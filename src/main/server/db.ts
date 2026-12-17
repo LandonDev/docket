@@ -945,6 +945,7 @@ function parseLinkFrom(json: string): LinkFrom | undefined {
     if (typeof v.host !== 'string' || typeof v.workspaceId !== 'string' || (v.by !== 'thread' && v.by !== 'owner')) return undefined
     const mark: LinkFrom = { host: v.host, workspaceId: v.workspaceId, by: v.by }
     if (v.by === 'thread' && typeof v.projectSector === 'string') mark.projectSector = v.projectSector
+    if (v.by === 'thread' && v.projectPress === true) mark.projectPress = true
     return mark
   } catch {
     return undefined

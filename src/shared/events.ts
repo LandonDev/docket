@@ -739,6 +739,8 @@ export interface LinkFrom {
   by: 'thread' | 'owner'
   /** Set only on a project thread's 'thread' mark. Older hosts still read the fence. */
   projectSector?: string
+  /** A project delegated this thread. Its acts require a press even after the starter is gone. */
+  projectPress?: true
 }
 
 export interface SessionMeta {

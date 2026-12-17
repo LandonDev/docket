@@ -47,7 +47,7 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 ## The stamp: `linkFrom`
 
 `sessions.link_from` (`SessionMeta.linkFrom`) is stamped once by `stampScope` (work/scope.ts):
-`{host, workspaceId, by, projectSector?}`, the other side of the link a thread came across.
+`{host, workspaceId, by, projectSector?, projectPress?}`, the other side of the link a thread came across.
 
 - A code thread a Work thread starts across a link: `by: 'thread'`, the **marked** thread. The row keeps it for
   good: it is how a report, the column and the board know where the thread came from.
@@ -88,6 +88,8 @@ global add-ons marked for Work. A repo key can span jobs, so it stays out.
 **What the app enforces.** The thread keeps Work’s provider and MCP fence.
 His own servers and plugins stay out. Every held project act waits for his
 press, even with an earned grant or automatic approval on for that job.
+A Work child and its descendants inherit that restriction through
+`projectPress`. This flag grants no tools and survives the starter’s deletion.
 `merge_branch` accepts only the thread’s own branch. Each new diff needs
 review, even with optional review off. The reviewer keeps the fence and
 gets no Work tools, token or LifeOS key.

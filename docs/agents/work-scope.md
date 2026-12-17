@@ -29,17 +29,25 @@ and never changes. A thread is a Work thread when:
 The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
 Work Chat). A start across a link into a repo makes a marked code thread.
+
+**Where a project thread lives.** A project thread cannot move today.
+`freezeForMove` refuses a tree with a marked row. `linkedJob` needs the job
+on the thread’s own computer, so the thread lives on the job’s home
+computer until a later slice supports stand-ins.
+
 **What the app enforces for [project threads](workspace-links.md#project-threads).**
 The local window or a remote key with `approve` can request a linked repo
 with `scope: 'work'` and `fromJob`. A remote create that names a project
 parent or starter needs `approve` too. The host refuses a model or a
-thread’s local socket. The code row keeps the mark and one job’s sector.
+thread’s local socket. A plain code parent or starter does not require
+Work to load. The project row keeps the mark and one job’s sector.
 `projectJob` checks the current link for tools, mentions and add-ons.
 Children keep the fence. A plan’s build must still match the job and link.
 The provider fence excludes Cursor, user MCP servers and plugins. Reviewers
 get no Work tools, token or LifeOS key. Held acts need his press regardless
-of grants or automatic approval. The app checks each new diff and the
-thread’s own branch at `merge_branch`.
+of grants or automatic approval. That rule follows delegation into Work
+and on to later children. The app checks each new diff and the thread’s
+own branch at `merge_branch`.
 
 **What the thread must follow.** Keep job mail, files and people out of
 commits, branch names, PRs and commands that leave the computer unless he

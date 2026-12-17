@@ -1,7 +1,7 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
-import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
+import { projectPressUp, ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { OutboxItem } from '@shared/contract-work-outbox'
-import { errorText, needsHim, projectThread, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
+import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { configureLifeosRow } from '../../addonStore'
 import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
@@ -117,10 +117,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     ctx,
     store,
     kinds,
-    isProject(sessionId) {
-      const session = rowOf(deps.registry, sessionId)
-      return !!session && projectThread(session)
-    },
+    needsProjectPress: id => projectPressUp(key => rowOf(deps.registry, key), id) !== false,
     scopeKeyOf(sessionId) {
       const session = deps.registry.get(sessionId)
       const key = session ? workAddonScope(facts, session) : null
@@ -261,7 +258,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   })
 
   // ── LifeOS's own held items, while Work is on ───────────────────────
-  const lifeos = new LifeosHeldItems({ ctx, outbox, session: (id) => deps.registry.get(id) ?? null })
+  const lifeos = new LifeosHeldItems({ ctx, outbox, session: (id) => rowOf(deps.registry, id) })
   // A cancel LifeOS still has to hear goes out with Work off too, and its drain runs from boot.
   outbox.cancelAnyway = (id) => lifeos.cancelMail(id)
   outbox.startDrain()

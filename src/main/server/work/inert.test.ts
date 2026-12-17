@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { workAdmissionFor } from '@shared/work/ids'
 import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import type { ClientRequest } from '@shared/contract'
 import type { WorkDeps } from './ctx'
@@ -55,6 +56,30 @@ describe('an inert Work', () => {
     const off = work.pushes.onPush(() => {})
     expect(() => off()).not.toThrow()
     expect(() => work.close()).not.toThrow()
+  })
+
+  it('skips the failed mount for plain code children and starts, but fails closed for project creates', async () => {
+    const { inertWork } = await import('./load')
+    const work = inertWork('Work failed')
+    const admit = vi.spyOn(work, 'admitSession')
+    const get = (id: string) => {
+      if (id === 'project') return { linkFrom: { by: 'thread', projectSector: 'purdue' } }
+      if (id === 'marked') return { linkFrom: { by: 'thread' } }
+      return id === 'plain' ? {} : null
+    }
+    const create = (params: Parameters<typeof workAdmissionFor>[0]) => {
+      if (workAdmissionFor(params, get)) work.admitSession(params as never, { kind: 'local', caps: [] })
+    }
+    create({ parentId: 'plain' })
+    create({ startedBy: 'plain' })
+    create({ startedBy: 'marked' })
+    create({ parentId: 'missing' })
+    expect(admit).not.toHaveBeenCalled()
+    expect(() => create({ startedBy: 'project' })).toThrow('Work failed')
+    expect(() => create({ parentId: 'project' })).toThrow('Work failed')
+    expect(() => create({ scope: 'work', fromJob: { host: 'here', workspaceId: 'job' } })).toThrow('Work failed')
+    expect(() => create({ scope: 'work' })).toThrow('Work failed')
+    expect(() => create({ about: {} })).toThrow('Work failed')
   })
 
   it('stands in when the registry cannot be loaded', async () => {

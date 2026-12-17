@@ -4,4 +4,4 @@
  * Outbox's grants, the scope (`routineRun`) and the Microsoft Forms withhold; it lives in scope.ts, which the host
  * loads at boot and which may load nothing a pillar could fail.
  */
-export { askedUp, ROUTINE_UNKNOWN, routineRunUp } from './scope'
+export { askedUp, projectPressUp, ROUTINE_UNKNOWN, routineRunUp } from './scope'

@@ -31,7 +31,7 @@ import {
   type SessionMovePart,
   type SessionMoveRowState
 } from '@shared/contract-session-move'
-import { projectThread } from '@shared/work/ids'
+import { projectPressRequired } from '@shared/work/ids'
 import type { WorkHome } from '@shared/contract-crosshost'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
@@ -716,9 +716,9 @@ export function matchForm(path: string): string {
 
 export class MoveRefused extends Error {}
 
-/** Older hosts discard projectSector, giving a moved thread reads of every job linked to its repo. */
+/** Older hosts discard the pinned job and the press requirement on delegated Work. */
 export function checkProjectMove(host: MoveHost, peer: string, rows: readonly Row[]): void {
-  if (rows.some(row => typeof row.link_from === 'string' && row.link_from && projectThread({ linkFrom: JSON.parse(row.link_from) })) &&
+  if (rows.some(row => typeof row.link_from === 'string' && row.link_from && projectPressRequired({ linkFrom: JSON.parse(row.link_from) })) &&
       !host.projectMoves?.(peer)) throw new MoveRefused('Both computers must support project threads to move this thread.')
 }
 

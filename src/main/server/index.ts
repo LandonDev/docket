@@ -374,7 +374,7 @@ import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
 type MountedWork = ReturnType<WorkLoader['start']>
 import { isWorkMethod } from '@shared/work/wire'
-import { workspaceKindOf } from '@shared/work/ids'
+import { workAdmissionFor, workspaceKindOf } from '@shared/work/ids'
 import { workProjectRefusal, type WorkProjectFacts } from './workProjectGate'
 import type { Caller as WorkCaller } from './work/modules'
 import { SkillMaterializer, configureMaterializedSkills } from './skills/materialize'
@@ -6302,8 +6302,7 @@ export async function startServer(
             })
             break
           case 'session.create': {
-            // A caller can also name an existing project thread as a parent or starter.
-            if (req.params.scope === 'work' || req.params.about || req.params.parentId || req.params.startedBy)
+            if (workAdmissionFor(req.params, id => registry.rowOf(id)))
               (work ?? (await workUp)).admitSession(req.params, workCaller(principal))
             // A key that may not approve may not hold full access, asked or by default (capabilities.ts requiredCapability).
             const ceiling = principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined

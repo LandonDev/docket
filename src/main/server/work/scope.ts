@@ -5,7 +5,7 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectThread, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
@@ -539,6 +539,18 @@ export interface CodeStamp {
  * switch is off, or asks for a kind of thread Work has none of.
  */
 export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp | null {
+  const stamp = scopeAtBirth(facts, input)
+  const link = stamp?.linkFrom
+  if (!stamp || link?.by !== 'thread' || projectPressRequired(stamp)) return stamp
+  // Across a link the new row names the other workspace. Preserve the press rule separately
+  // so a Work child never takes a repo thread's scope or relies on the starter staying here.
+  const delegated = input.inherited?.projectPress || [input.asked.parentId, input.asked.startedBy].some(
+    id => id && projectPressUp(key => facts.session(key), id) === true
+  )
+  return delegated ? { ...stamp, linkFrom: { ...link, projectPress: true } } : stamp
+}
+
+function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp | null {
   const { asked, project } = input
   const row = (id: string | null | undefined): SessionMeta | null => (id ? facts.session(id) : null)
   const work = (id: string | null | undefined): SessionMeta | null => {
@@ -883,15 +895,12 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
       return retry ?? homes.withClaim(sector, account, by, make)
     },
     admitSession(params, by) {
-      const inherits = [params.parentId, params.startedBy].some(id => {
-        const parent = id && rowOf(deps.registry, id)
-        return !!parent && projectThread(parent)
-      })
-      if ((params.scope === 'work' && params.fromJob) || inherits) {
+      const admission = workAdmissionFor(params, id => rowOf(deps.registry, id))
+      if (!admission) return
+      if (admission === 'project') {
         if (by.fromThread || by.kind === 'model' || (by.kind === 'remote' && !by.caps.includes('approve')))
           throw new WorkRefused('Starting a project thread requires approval access.')
       }
-      if (params.scope !== 'work' && !params.about && !inherits) return
       if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       // The scope is stamped, and a create Work cannot honour refused, where the row is made (stampScope).
       // What a thread is about is linked in LifeOS: until that is built, a create with a chip says so.
@@ -914,6 +923,25 @@ export const ROUTINE_UNKNOWN = 'unknown-run'
 
 /** What the walk reads of a thread's row: a `SessionMeta`, or a stand-in with the same three fields. */
 type ProvenanceRow = { routineRunId?: string | null; parentId?: string | null; startedBy?: string | null }
+
+/** Follow both parent and starter for older rows that predate the birth stamp.
+ * Null means the host cannot prove a complete line. A missing row or a cycle cannot earn automatic release. */
+export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<SessionMeta, 'linkFrom'>) | null | undefined, sessionId: string): boolean | null {
+  const pending = [sessionId]
+  let complete = true
+  for (let hops = 0; pending.length; hops++) {
+    if (hops > 32) return null
+    const row = get(pending.pop()!)
+    if (!row) {
+      complete = false
+      continue
+    }
+    if (projectPressRequired(row)) return true
+    if (row.parentId) pending.push(row.parentId)
+    if (row.startedBy && row.startedBy !== row.parentId) pending.push(row.startedBy)
+  }
+  return complete ? false : null
+}
 
 /** `get` reads a thread's row on this host. Null: no routine above it. `ROUTINE_UNKNOWN`: its line could not be followed. */
 export function routineRunUp(get: (sessionId: string) => ProvenanceRow | null | undefined, sessionId: string): string | null {

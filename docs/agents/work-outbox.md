@@ -17,8 +17,16 @@ adds to LifeOS drafts. `office_mail_send` creates an `office.mail.send`
 item through `ctx.held.create`. A LifeOS draft appears as `mail.send`.
 The thread cannot approve either item. Project acts carry `pressOnly`.
 Earned grants and “Approve everything automatically” leave them held,
-including items waiting when he turns on the switch. A LifeOS draft
-that names a thread the host can no longer find waits for his press too.
+including items waiting when he turns on the switch.
+
+The same rule covers threads the project starts or spawns, including a
+Work child in the same job and its children. `stampScope` keeps
+`linkFrom.projectPress` on the new row so the rule survives a deleted
+parent. For older rows, `projectPressUp` checks both `parentId` and
+`startedBy` on host acts and LifeOS mail and calendar drafts. A missing
+row or a line the host cannot verify within 32 links requires his press.
+Ordinary Work threads with no project ancestor still use his grants and
+the job’s automatic approval setting.
 
 ## Only what leaves him
 

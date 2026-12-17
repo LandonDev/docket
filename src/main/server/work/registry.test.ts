@@ -491,6 +491,9 @@ describe('with the Work switch on', () => {
   })
 
   describe('a move to another host', () => {
+    // create() returns while its eager harness can still be starting. Wait for the
+    // same idle subtree the move needs before testing the separate Work checks.
+    const readyToMove = (id: string) => vi.waitFor(() => expect(registry.moveBlocker(id)).toBeNull(), { timeout: 5_000, interval: 10 })
     const frozen: string[][] = []
     const freeze = (ids: string[]): void => {
       frozen.push(ids)
@@ -501,7 +504,7 @@ describe('with the Work switch on', () => {
     it('a code thread freezes and goes, asked nothing', async () => {
       const { projectId } = await codeWorkspace()
       const code = await registry.create({ threadType: 'chat', projectId })
-      await new Promise((r) => setTimeout(r, 0))
+      await readyToMove(code.id)
       const asked = vi.fn(async () => 'never asked')
       registry.workMove = { refusal: asked, thaw: () => {} }
       expect(await registry.freezeForMove(code.id, freeze)).toEqual([code.id])
@@ -511,7 +514,7 @@ describe('with the Work switch on', () => {
     it('a Work thread goes only when the other host says it keeps it one; refused, the freeze lifts', async () => {
       const purdue = await workWorkspace('purdue')
       const thread = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
-      await new Promise((r) => setTimeout(r, 0))
+      await readyToMove(thread.id)
       // nobody to ask: it stays, and is never frozen
       registry.workMove = null
       frozen.length = 0
@@ -542,9 +545,9 @@ describe('with the Work switch on', () => {
     it('a code thread with a Work thread anywhere in its tree is asked about too', async () => {
       const { projectId } = await codeWorkspace()
       const code = await registry.create({ threadType: 'chat', projectId })
-      await new Promise((r) => setTimeout(r, 0))
+      await readyToMove(code.id)
       const child = await registry.create({ parentId: code.id, projectId })
-      await new Promise((r) => setTimeout(r, 0))
+      await readyToMove(code.id)
       db.prepare(`UPDATE sessions SET scope = 'work' WHERE id = ?`).run(child.id)
       ;(registry as unknown as { indexCache: unknown }).indexCache = null
       registry.workMove = null

@@ -231,6 +231,17 @@ describe('a move between two computers, through the box', () => {
     expect(pc.store.getSession(ROOT)?.linkFrom).toEqual(mark)
   })
 
+  it('refuses to export a delegated press requirement to a host that would discard it', async () => {
+    seed(mini, true)
+    seed(box)
+    box.features = []
+    const mark = { by: 'thread', host: mini.env, workspaceId: 'repo', projectPress: true }
+    mini.db.prepare('UPDATE sessions SET link_from = ? WHERE id = ?').run(JSON.stringify(mark), ROOT)
+    await expect(mini.mover.move({ sessionId: ROOT, to: BOX })).rejects.toThrow(/Both computers must support project threads/)
+    expect(row(box)).toBeUndefined()
+    expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+  })
+
   it('keeps the registry ban on moving marked children even when both hosts support project threads', async () => {
     seed(mini, true)
     seed(box)

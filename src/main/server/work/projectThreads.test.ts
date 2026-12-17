@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { WORK_SETTING_KEY, fencedSession, projectThread } from '@shared/work'
+import { SessionMetaSchema } from '@shared/wireSchemas'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { visibleAddons, workspaceIdOf } from '../addons/scope'
 import { appLinkedWorkspaces, bridgeMcpConfig, setAppBridge, setAppToolsRegistry, setAppWork, withWorkTools } from '../apptools'
@@ -19,7 +20,7 @@ import { FakeOffice } from './office/fake'
 import { NOT_A_PERSON, outbox } from './outbox'
 import { here, linkedRig, pair } from './projectThreadsRig'
 import { linkPreambleHead, PROJECT_MATERIAL_RULE } from './preamble'
-import { setLinkSource } from './scope'
+import { projectPressUp, setLinkSource } from './scope'
 
 vi.mock('../drivers/title', () => ({ generateTitle: async () => null }))
 vi.mock('../drivers', () => ({ BUILT_IN_DRIVERS: {} }))
@@ -80,6 +81,20 @@ it('stamps a private project tree only by request, and keeps children and later 
     expect(next.cwd).not.toBe(stored.cwd)
     await expect(registry.create({ threadType: 'chat', scope: 'work', startedBy: thread.id })).rejects.toThrow(/own job/)
     await expect(registry.send(thread.id, 'no', { provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/Cursor/i)
+    const delegate = await registry.create({ workspaceId: job.id, threadType: 'chat', startedBy: thread.id })
+    const grandchild = await registry.create({ parentId: delegate.id })
+    const workLink = { host: here, workspaceId: code.id, by: 'thread', projectPress: true }
+    for (const id of [delegate.id, grandchild.id]) {
+      const row = store.getSession(id)!
+      expect(row.scope).toBe('work')
+      expect(projectThread(row)).toBe(false)
+      expect(SessionMetaSchema.parse(row).linkFrom).toEqual(workLink)
+      // No other row is available after the ancestor disappears.
+      expect(projectPressUp(key => key === id ? row : null, id)).toBe(true)
+    }
+    const back = await registry.create({ ...spec, startedBy: delegate.id })
+    expect(back.linkFrom).toEqual({ ...fromJob, by: 'thread', projectPress: true })
+    expect(projectThread(back)).toBe(false)
     const rootThread = await registry.create({ workspaceId: code.id, threadType: 'chat', scope: 'work', fromJob })
     const sub = await registry.create({ parentId: rootThread.id })
     expect(sub).toMatchObject({ workspaceId: code.id, cwd: rootThread.cwd, linkFrom: stored.linkFrom })
@@ -246,20 +261,53 @@ describe('two jobs share a repo', () => {
         await vi.waitFor(async () => expect(await rig.waiting()).toHaveLength(2))
         expect(await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, shown: [] })).toEqual({ on: true, released: 0 })
       }
-      await call(t.id)
+      // Older Work rows have only their parent/starter chain. The new stamp also
+      // survives deletion of the parent or starter, even on an otherwise ordinary row.
+      const work = { scope: 'work' as const, workspaceId: 'ws-purdue' }
+      const child = rig.thread('child', { ...work, startedBy: t.id })
+      const grandchild = rig.thread('grandchild', { ...work, parentId: child.id })
+      const orphan = rig.thread('orphan', {
+        ...work, startedBy: 'gone', linkFrom: { host: here, workspaceId: 'ws-code', by: 'thread', projectPress: true }
+      })
+      for (const row of [t, child, grandchild, orphan]) {
+        await call(row.id)
+        draft(row.id)
+      }
       await call('t-work')
-      draft(t.id)
       const ordinary = draft('t-work')
       rig.lifeos.fire()
       await vi.waitFor(() => expect(rig.lifeos.calls.filter(c => c.fn === 'compose:send').map(c => c.args.id)).toEqual([ordinary]))
       expect(rig.downstream.map(c => c.tool)).toEqual(['echo'])
-      const held = (await rig.waiting()).filter(item => item.sessionId === t.id)
-      expect(held).toHaveLength(mode === 'grant' ? 2 : 4)
-      expect(held.every(item => item.pressOnly && item.state === 'held')).toBe(true)
-      expect(new Set(held.map(item => item.kind))).toEqual(new Set(['addon.call', 'mail.send']))
-      const post = held.find(item => item.kind === 'addon.call')!
+      const waiting = await rig.waiting()
+      for (const row of [t, child, grandchild, orphan]) {
+        const held = waiting.filter(item => item.sessionId === row.id)
+        expect(held, row.id).toHaveLength(row === t && mode === 'automatic approval' ? 4 : 2)
+        expect(held.every(item => item.pressOnly && item.state === 'held'), row.id).toBe(true)
+        expect(new Set(held.map(item => item.kind))).toEqual(new Set(['addon.call', 'mail.send']))
+      }
+      const post = waiting.find(item => item.sessionId === grandchild.id && item.kind === 'addon.call')!
       await rig.rpc('work.outbox.send', { ref: post.ref, rev: post.updatedAt })
       expect(rig.downstream.map(c => c.tool)).toEqual(['echo', 'echo'])
+    } finally {
+      await rig.close()
+    }
+  })
+
+  it('checks both parents and starters and bounds an unverified line', async () => {
+    const { rig, thread } = await linkedRig()
+    try {
+      const t = thread('codex')
+      rig.thread('both', { parentId: 't-work', startedBy: t.id })
+      expect(projectPressUp(id => rig.sessions.get(id), 'both')).toBe(true)
+      expect(projectPressUp(id => rig.sessions.get(id), 't-work')).toBe(false)
+      const loop = vi.fn((id: string) => ({ parentId: id }))
+      expect(projectPressUp(loop, 'loop')).toBeNull()
+      expect(loop).toHaveBeenCalledTimes(33)
+      rig.thread('loop', { parentId: 'loop', scope: 'work', workspaceId: 'ws-purdue' })
+      await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, shown: [] })
+      rig.lifeos.draft({ threadId: 'loop', workspaceId: 'ws-purdue' })
+      rig.lifeos.fire()
+      await vi.waitFor(async () => expect(await rig.waiting()).toMatchObject([{ pressOnly: true, state: 'held' }]))
     } finally {
       await rig.close()
     }
@@ -271,7 +319,8 @@ describe('two jobs share a repo', () => {
       const t = thread('codex')
       await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, shown: [] })
       rig.lifeos.missing.clear()
-      rig.lifeos.calendarOp({ threadId: t.id, kind: 'accept', eventId: 'ev_1' })
+      const child = rig.thread('delegate', { scope: 'work', workspaceId: 'ws-purdue', startedBy: t.id })
+      rig.lifeos.calendarOp({ threadId: child.id, kind: 'accept', eventId: 'ev_1' })
       rig.lifeos.draft({ threadId: 'moved-away', workspaceId: 'ws-purdue' })
       rig.lifeos.fire()
       await vi.waitFor(async () => expect(await rig.waiting()).toHaveLength(2))

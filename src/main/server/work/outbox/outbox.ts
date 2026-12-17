@@ -85,8 +85,8 @@ export interface OutboxDeps {
   kinds: ActKinds
   /** A thread's grant scope: its Work workspace's id, `"~work"` for a Work Chat; null when it has none (a code thread, a Work thread with no Work home, a deleted thread). */
   scopeKeyOf(sessionId: string): string | null
-  /** A project thread has a job for display and scheduling, but every held act needs the owner's press. */
-  isProject?(sessionId: string): boolean
+  /** Project threads and their delegates need the owner's press, even in a job with automatic approval. */
+  needsProjectPress?(sessionId: string): boolean
   /** The routine a run belongs to, or null when no such run is known (the routines pillar keeps them). */
   routineOf(runId: string): string | null
   /** The thread at the top of a thread's tree: the one LifeOS links a task to. */
@@ -582,7 +582,7 @@ export class Outbox {
 
   /** Check the live origin too, for a row held before the project press rule. */
   private pressOnly(item: { sessionId?: string | null; pressOnly?: boolean }): boolean {
-    return !!item.pressOnly || (!!item.sessionId && !!this.deps.isProject?.(item.sessionId))
+    return !!item.pressOnly || (!!item.sessionId && !!this.deps.needsProjectPress?.(item.sessionId))
   }
 
   autoReleases(item: Pick<OutboxItem, 'state' | 'kind' | 'scheduledFor' | 'pressOnly' | 'sessionId'>): boolean {
@@ -1145,7 +1145,7 @@ export class Outbox {
    * fits only grants that name no routine.
    */
   grantFor(act: { kind: ActKind; payload: unknown; sessionId: string | null; routineRunId: string | null; createdAt: number }, def: ActKindDef): OutboxGrant | null {
-    if (!def.matcher || !def.matches || !act.sessionId || this.deps.isProject?.(act.sessionId) || notGrantable(act.payload)) return null
+    if (!def.matcher || !def.matches || !act.sessionId || this.deps.needsProjectPress?.(act.sessionId) || notGrantable(act.payload)) return null
     const scope = this.deps.scopeKeyOf(act.sessionId)
     if (!scope || this.store.standIn(scope)) return null
     const routineId = act.routineRunId ? this.deps.routineOf(act.routineRunId) : null
