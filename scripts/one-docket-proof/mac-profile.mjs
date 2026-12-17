@@ -1,7 +1,8 @@
 // The launch script calls these helpers on the scratch profile only.
 import { createHash } from 'node:crypto'
 import { lstatSync, realpathSync } from 'node:fs'
-import { read, remapLinks, settle, verifyQuiet } from './data.mjs'
+import { read, save, remapLinks, settle, verifyQuiet } from './data.mjs'
+import { mappedObject, redirectPaths, verifyLists } from './mac-paths.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
 const origin = 'http://127.0.0.1:18643'
@@ -22,7 +23,72 @@ function route(row) {
     throw Error('Route outside proof tunnel')
 }
 
-export function checkProfile(db, info, installed) {
+// Both aliases in src/shared/publicHosts.ts reach the same public tunnel.
+// Also keep any site-specific tunnel host before removing its saved row.
+const publicHosts = ['tempcode.landonhale.com', 'docket.landonhale.com']
+
+function captureHosts(db, info, run) {
+  const hosts = new Set(run.hosts ?? [])
+  const remember = (raw) => {
+    if (!raw) return
+    const host = new URL(raw).hostname.toLowerCase()
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) hosts.add(host)
+  }
+  for (const { value } of db
+    .prepare('SELECT value FROM settings WHERE key=?')
+    .all(prefix + info.liveId)) {
+    for (const route of JSON.parse(value).routes ?? []) remember(route.url)
+  }
+  for (const { value } of db.prepare('SELECT value FROM settings WHERE ' + origins).all())
+    remember(value)
+  run.hosts = [...hosts]
+}
+
+function rejectLive(value, info, hosts) {
+  const text = String(value).toLowerCase()
+  for (const token of [info.liveId, ...publicHosts, ...hosts])
+    if (text.includes(token.toLowerCase())) throw Error('Live box reference in proof data')
+}
+
+function snapshot(dir, info, action, hosts) {
+  const file = dir + '/launch-snapshot.json'
+  const stat = lstat(file)
+  if (!stat) return
+  if (!stat.isFile() || stat.nlink !== 1) throw Error('Unexpected launch snapshot path')
+  let value = read(file)
+  if (action === 'scrub' || action === 'install') {
+    if (action === 'scrub')
+      value = mappedObject(
+        dir,
+        JSON.parse(JSON.stringify(value).replaceAll(info.liveId, info.environmentId))
+      )
+    if (value.mirror) {
+      value.mirror.environments = value.mirror.environments.map(({ id, name, platform, via }) => {
+        if (id !== info.environmentId && via !== info.environmentId)
+          throw Error('Unknown snapshot host')
+        return {
+          id,
+          name,
+          platform,
+          via,
+          routes,
+          keyId: action === 'install' ? info.keyId : undefined
+        }
+      })
+    }
+    save(file, value)
+  }
+  rejectLive(JSON.stringify(value), info, hosts)
+  for (const e of value.mirror?.environments ?? []) {
+    if (e.id !== info.environmentId && e.via !== info.environmentId)
+      throw Error('Unexpected snapshot host')
+    route(e)
+  }
+}
+
+export function checkProfile(db, info, installed, hosts = []) {
+  for (const { value } of db.prepare('SELECT value FROM settings').iterate())
+    rejectLive(value, info, hosts)
   identity(info)
   const { environmentId: id, keyId } = info
   if (
@@ -154,13 +220,25 @@ export function profileStep(action, dir, run, info) {
   try {
     if (writing) db.exec('PRAGMA journal_mode=DELETE')
     if (action === 'scrub') {
+      captureHosts(db, info, run)
       settle(db, run.sourceId, run.macId)
+      db.prepare('UPDATE settings SET value=replace(value,?,?) WHERE instr(value,?)>0').run(
+        info.liveId,
+        info.environmentId,
+        info.liveId
+      )
       remapLinks(db, info.liveId, info.environmentId)
+      redirectPaths(db, dir)
       prepare(db, info, false)
     }
+    verifyLists(dir, {
+      workspaces: db.prepare('SELECT path FROM workspaces').all(),
+      projects: db.prepare('SELECT cwd FROM projects').all()
+    })
     const pending = verifyQuiet(db)
     if (action === 'install') prepare(db, info, true)
-    checkProfile(db, info, action === 'install' || action === 'check')
+    checkProfile(db, info, action === 'install' || action === 'check', run.hosts)
+    snapshot(dir, info, action, run.hosts ?? [])
     return pending
   } finally {
     db.close()

@@ -70,7 +70,7 @@ The script requires free space for `docket.db`, its WAL and 10 GiB. It opens
 the hot file for reading and runs `VACUUM main INTO`. In the copy it clears
 saved routes, push registrations, key hashes, webhooks, queued starts,
 resume records, pending reviews and merges, reports, device changes,
-mail nudges and waiting Outbox items. It stops active sessions, disarms
+mail nudges, fleet update requests and waiting Outbox items. It stops active sessions, disarms
 batches and disables routines. The copy keeps historical key IDs. Its
 local Work links point to a fresh environment ID. Check `pending` in
 `ready.json` for the post-boot counts, including saved environments.
@@ -85,14 +85,22 @@ workspace reply and health. Only the remote listener reaches `in.sock`.
 The implicit admin socket stays inside. Never run tc-local on the host against
 the copy's server.json. Its port belongs to another network namespace.
 
-## Launch a private Mac profile
+## Mac rehearsal checklist
 
-Keep the Mac disconnected until the master approves the launch scripts.
-First run `copy` on the box and wait for its checks above. The Mac needs
-Node 22.16 or newer, an unpackaged built tree, and noninteractive SSH
-access through the existing `box` alias. Use the reviewed scripts on both
-ends. On the Mac, run from the checkout containing the reviewed scripts.
-The only inputs are the built tree and the path of the remote Unix socket.
+Keep the Mac disconnected until the master approves this revision.
+Use the same clean, reviewed Git revision of the scripts on the box and
+Mac. The built tree can be separate. Run `copy` on the box first. It
+pins the SSH helper at `$R/box-copy/<commit>/proof`. Check the commit
+in `$C/ready.json` against the Mac script checkout's `git rev-parse HEAD`.
+The launcher needs Node 22.16 or newer and noninteractive SSH through
+the existing `box` alias. The only inputs are the unpackaged built tree
+and the remote Unix socket.
+
+### Before launch
+
+Run from the Mac checkout containing the reviewed scripts. The launcher
+reads the installed profile under `~/Library/Application Support`, checking
+`temp-code` then `Docket`. Leave the installed app running.
 
 ```bash
 set -e
@@ -101,67 +109,107 @@ M="$PWD/scripts/one-docket-proof/mac.mjs"
 TREE=$(pwd -P)
 SOCKET=/srv/agents/home/.one-docket-proof/box-copy/in.sock
 D="$HOME/Library/Application Support/temp-code-od-proof"
+df -k "$HOME/Library/Application Support"
+ssh -G box | grep -Ei '^(hostname|localforward|remoteforward|dynamicforward|localcommand) '
+plutil -p "$TREE/node_modules/electron/dist/Electron.app/Contents/Info.plist"
+```
+
+- [ ] Confirm free space covers the hot file, its WAL and 10 GiB. The launcher
+  enforces that minimum before creating the scratch profile. It skips cold
+  history, so long threads can look short.
+- [ ] Check that SSH shows a hostname and no LocalForward, RemoteForward,
+  DynamicForward or LocalCommand. The key calls also clear all forwards.
+- [ ] Check that the tree's Electron plist has no `CFBundleURLTypes`.
+- [ ] Require only the entries below at the scratch profile's top level.
+  The launcher checks the list before starting Electron and records it
+  with disk sizes and the helper commit in `.od-proof/preflight.json`.
+
+| Entry | Why the proof needs it |
+| --- | --- |
+| `docket.db` | Hot workspace, project, thread and launch-mirror rows from a read-only `VACUUM INTO` |
+| `Local Storage/leveldb` | Chromium data and journal files for renderer layout choices and tab labels |
+| `Preferences` | Chromium's profile preferences, including page zoom |
+| `launch-snapshot.json` | The first frame's saved layout, mirror and visible threads |
+| `window-state.json` | Window bounds and slots |
+| `environment.json` | A fresh Mac identity generated for this run |
+| `.od-proof` | New run records, logs, scratch home, empty vault and Work root |
+
+Optional profile files use `cp -c` one file at a time. No other source
+entry qualifies. The launcher skips links, harnesses, vaults, keys,
+cookies, network state and partitions. Scrub and install refuse a profile
+lock, linked database, WAL or journal. Never remove those by hand.
+
+Run the copy and launch in the background and retain its output privately.
+
+```bash
 node "$M" start "$TREE" "$SOCKET" > "$HOME/od-proof-start.log" 2>&1 </dev/null &
 ```
 
-Wait for `Ready` in `~/od-proof-start.log`. Do not drive a window on a
-timeout or error. The launcher starts only the tree's Electron binary.
-It uses `env -i`, a private home, vault and Work root, a short PATH, the
-proof switch, an ephemeral CDP port and no remote listener. It disables
-provider probes and directs provider and LifeOS endpoints to loopback.
-The Mac still has network access and real checkout paths. Use this profile
-only for inspection. Do not send a turn or change a real checkout.
+The script clears pending work, assigns missing scratch paths to checkouts
+and job folders, and checks settings and the launch snapshot for live box
+references. It uses the tunnel's public hello to confirm the copy ID, then
+installs a fresh copy key through the pinned helper. It starts Electron
+with `env -i`, a private home and vault, the proof switch, provider probes
+off and no remote listener. The Mac has network access. Inspect only.
+Do not send a turn or change a real checkout.
 
-The launcher reads the installed profile under `~/Library/Application Support`,
-checking `temp-code` then `Docket`. It never stops the installed app.
-It opens the source databases read-only, uses `VACUUM INTO` for hot and
-cold when present and `cp -c` for other profile data. It excludes links,
-lock files, boot instructions and the original identity. The scratch copy
-gets a new ID. Scrub and install refuse a single-instance lock, linked
-database, WAL or journal. Keep the source open as usual. Never remove
-a lock or WAL by hand.
+### During the run
 
-Before launching, the script clears the same pending work as the box
-copy and checks the result. It replaces saved routes and the launch
-mirror's routes with the one tunnel. It checks the public hello and
-installs a fresh key minted by the copy through its private `mac.sock`.
-The key stays out of logs and command arguments. No live key is needed.
-Startup fails if the key digest, host, profile identity or route changes.
+- [ ] Watch from startup for a Keychain or TCC permission prompt, a second
+  tray icon, a notification or a new global shortcut. Stop on any of them.
+- [ ] Check that the proof starts no `tc-computer` process. Compare the
+  process list with the one before launch.
+- [ ] As soon as `run.json` contains a PID, monitor writes with `fs_usage`
+  in another background job. Check the Electron PID after any restart.
+  Save the trace privately and confirm no writes to his checkouts,
+  worktrees, synced folders or job folders. If tracing lacks permission,
+  record that gap and leave this check open.
 
-Before using CDP, and after each app restart, run the check again. It
-verifies the process markers, log, tunnel, identity, key and database.
-It refuses either grant-removal warning, any resumed work or a missing
-boot record. Only use the port in a successful check.
+```bash
+PID=$(node -p 'require(process.argv[1]).pid' "$D/.od-proof/run.json")
+ps -axww | grep '[t]c-computer' || true
+sudo -n fs_usage -w -f filesys "$PID" > "$D/.od-proof/files.log" 2>&1 &
+trace=$!
+```
+
+- [ ] Wait for `Ready` in `~/od-proof-start.log`. The launcher checks the log
+  for grant removal before its read-only CDP requests. It rejects a real
+  checkout or home path in the local workspace and project lists. Before
+  driving the app and after each restart, check again. Use only the debug
+  port in a successful check. Stop on timeout, error or a changed identity.
+- [ ] Confirm all six computers in the launch mirror against the private
+  catalog. Check their identities and last-seen state. A count alone
+  cannot prove a live connection.
 
 ```bash
 node "$M" check
-cat "$D/.od-proof/evidence.json"
+cat "$D/.od-proof/preflight.json" "$D/.od-proof/evidence.json"
+sqlite3 -readonly "$D/docket.db" 'SELECT environment_id,written_at FROM launch_mirror_hosts'
 ```
 
-Stop the scratch app and its tunnel by their recorded PIDs. The layout
-switch may relaunch Electron. A replacement PID must hold the scratch
-profile lock and carry the run marker. Save evidence before cleaning.
+### After stop
+
+- [ ] Stop the recorded scratch PID and tunnel. The restart switch can
+  replace Electron. Its new PID must hold the profile lock and carry the
+  run marker. End the trace if still running. Save evidence before cleaning.
+- [ ] Confirm `ps -axwwE | grep temp-code-od-proof` shows no leftover
+  process. The bracket form below excludes grep itself. Keep process
+  environments private.
 
 ```bash
 node "$M" stop
+kill "$trace" 2>/dev/null || true
+if ps -axwwE | grep -q '[t]emp-code-od-proof'; then
+  echo 'A proof process remains. Inspect it privately before cleaning.'
+  exit 1
+fi
 node "$M" clean
 ```
 
-Clean refuses a locked profile. A failed launch can leave a private
-directory for inspection. Stop and clean that run before starting again.
-Then on the box run
-
-```bash
-"$P" stop box-copy
-"$P" clean box-copy
-```
-
-The offline tests cover SQLite copying with an open writer, source
-preservation, identity and route checks, cleanup of pending work, lock and
-WAL refusals, launch variables and log checks. Only a Mac run can prove
-APFS cloning, the installed profile's actual contents, SSH forwarding,
-Electron startup and restart, CDP, grant safety, and shutdown on that
-machine. Check the six launch-mirror rows there.
+Clean refuses a locked profile. Stop and clean the box copy with
+`"$P" stop box-copy` and `"$P" clean box-copy`. Only a Mac run can prove
+APFS cloning, the real profile, SSH forwarding, Electron startup and
+restart, permissions, CDP, folder safety, the six rows and shutdown.
 
 ## Run a Work thread on a second computer
 

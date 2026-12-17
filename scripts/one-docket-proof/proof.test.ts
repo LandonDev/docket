@@ -16,8 +16,10 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { macEnv, booted } from './mac.mjs'
-import { copyProfile, scratchName } from './mac-copy.mjs'
+import { helperPath } from './revision.mjs'
+import { redirect, verifyLists, windowLists } from './mac-paths.mjs'
+import { macEnv, booted, verifySsh } from './mac.mjs'
+import { copyProfile, scratchName, verifyEntries } from './mac-copy.mjs'
 import { prepare, checkProfile, profileStep, privateDatabase } from './mac-profile.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
@@ -56,7 +58,7 @@ function pendingDatabase(db: DatabaseSync) {
       CREATE TABLE work_routines(enabled); INSERT INTO work_routines VALUES(1);
       CREATE TABLE sessions(status,busy_since,owes_first);
       INSERT INTO sessions VALUES('running',1,1),('starting',1,0),('watching',1,0),('waiting',1,0),('queued',1,0),('idle',NULL,0);
-      CREATE TABLE settings(key,value); INSERT INTO settings(key) VALUES('remote.environments.a'),('remote.publicOrigin'),('work.enabled'),('landing:rearm:a'),('landing:promised:b'),('gate:waiting:c'),('review:run:d');
+      CREATE TABLE settings(key,value); INSERT INTO settings(key) VALUES('remote.environments.a'),('remote.publicOrigin'),('fleet.wants'),('fleet.asked'),('work.enabled'),('landing:rearm:a'),('landing:promised:b'),('gate:waiting:c'),('review:run:d');
       INSERT INTO settings VALUES('batch:a','{"armed":true,"phase":{},"ranChildren":[],"blocked":{},"steps":[{"status":"running"},{"status":"passed"}]}');
       CREATE TABLE work_links_rows(work_host,code_host,sector_owner);
       INSERT INTO work_links_rows VALUES('box','other','box'),('other','box',NULL);`)
@@ -414,7 +416,7 @@ describe('Mac launch without a device', () => {
     caps: ['read']
   }
   const clone = (src: string, to: string) => cpSync(src, to, { recursive: true })
-  it('copies hot and cold with an open writer, scrubs only the copy and verifies it again at boot', () => {
+  it('copies only hot data with an open writer and refuses an unsafe scratch profile', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'proof-mac-')))
     const source = join(root, 'Docket')
     mkdirSync(source)
@@ -425,25 +427,78 @@ describe('Mac launch without a device', () => {
       pendingDatabase(db)
       db.exec(`INSERT INTO settings VALUES('batch:old','{"armed":true}');
         INSERT INTO work_links_rows VALUES('old','other','old');
-        CREATE TABLE launch_mirror_hosts(environment_id,environment);
-        CREATE TABLE launch_mirror_sessions(environment_id);`)
+        UPDATE settings SET value='https://relay.invalid' WHERE key='remote.publicOrigin';
+        CREATE TABLE workspaces(path,work_settings);
+        INSERT INTO workspaces VALUES('/Users/test/work','{"folder":"/Users/test/office"}');
+        CREATE TABLE projects(cwd);
+        INSERT INTO projects VALUES('/Users/test/work'),('/Volumes/shared/folder');
+        ALTER TABLE sessions ADD COLUMN cwd;
+        ALTER TABLE sessions ADD COLUMN plan_path;
+        UPDATE sessions SET cwd='/Users/test/work',plan_path='/Users/test/plan';
+        CREATE TABLE work_files_copies(path,dir,copy);
+        INSERT INTO work_files_copies VALUES('doc','/Users/test/work','/Users/test/doc');
+        CREATE TABLE launch_mirror_hosts(environment_id,environment,workspaces,projects);
+        INSERT INTO launch_mirror_hosts VALUES('old',NULL,'[{"path":"/Users/test/work"}]','[]');
+        CREATE TABLE launch_mirror_sessions(environment_id,summary);
+        INSERT INTO launch_mirror_sessions VALUES('old','{"cwd":"/Users/test/work"}');`)
       const cold = new DatabaseSync(join(source, 'docket-cold.db'))
       cold.exec('CREATE TABLE history(n); INSERT INTO history VALUES(1)')
       cold.close()
       writeFileSync(join(source, 'environment.json'), JSON.stringify({ id: sourceId }))
       symlinkSync('host-123', join(source, 'SingletonLock'))
-      mkdirSync(join(source, 'files'))
-      writeFileSync(join(source, 'files', 'keep'), 'copy')
-      symlinkSync(source, join(source, 'files', 'back'))
-      const run = copyProfile(root, clone)
+      for (const name of [
+        'Cookies',
+        'Partitions',
+        'Network',
+        'harness',
+        'vault',
+        'keys',
+        'Login Data',
+        'unexpected'
+      ])
+        writeFileSync(join(source, name), 'no')
+      mkdirSync(join(source, 'Local Storage', 'leveldb'), { recursive: true })
+      writeFileSync(join(source, 'Local Storage', 'leveldb', '000123.ldb'), 'copy')
+      writeFileSync(join(source, 'Local Storage', 'leveldb', 'Cookies'), 'no')
+      symlinkSync(source, join(source, 'Local Storage', 'leveldb', '000124.log'))
+      for (const name of ['Preferences', 'window-state.json'])
+        writeFileSync(join(source, name), '{}')
+      const snapshot = {
+        mirror: { environments: [{ id: 'old', routes: [{ url: 'wss://relay.invalid/ws' }] }] },
+        threads: [{ meta: { cwd: '/Users/test/work' } }]
+      }
+      writeFileSync(join(source, 'launch-snapshot.json'), JSON.stringify(snapshot))
       const dir = join(root, scratchName)
+      expect(() => copyProfile(root, clone, () => ({ bavail: 10 * 1024 ** 3, bsize: 1 }))).toThrow(
+        '10 GiB'
+      )
+      expect(existsSync(dir)).toBe(false)
+      const run = copyProfile(root, clone, () => ({ bavail: 20 * 1024 ** 3, bsize: 1 }))
+      expect(run.disk.walSize).toBeGreaterThan(0)
       expect(run.macId).not.toBe(sourceId)
-      expect(() => copyProfile(root, clone)).toThrow()
-      expect(readFileSync(join(dir, 'files', 'keep'), 'utf8')).toBe('copy')
-      expect(existsSync(join(dir, 'files', 'back'))).toBe(false)
-      const history = new DatabaseSync(join(dir, 'docket-cold.db'), { readOnly: true })
-      expect(history.prepare('SELECT n FROM history').get()).toEqual({ n: 1 })
-      history.close()
+      expect(readFileSync(join(dir, 'Local Storage', 'leveldb', '000123.ldb'), 'utf8')).toBe('copy')
+      for (const name of ['Preferences', 'window-state.json'])
+        expect(readFileSync(join(dir, name), 'utf8')).toBe('{}')
+      expect(existsSync(join(dir, 'docket-cold.db'))).toBe(false)
+      for (const name of [
+        'Cookies',
+        'Partitions',
+        'Network',
+        'harness',
+        'vault',
+        'keys',
+        'Login Data',
+        'unexpected',
+        '.od-proof/keys',
+        'Local Storage/leveldb/Cookies'
+      ]) {
+        const bad = join(dir, name)
+        expect(existsSync(bad)).toBe(false)
+        writeFileSync(bad, 'no')
+        expect(() => verifyEntries(dir)).toThrow('Unexpected')
+        unlinkSync(bad)
+      }
+      verifyEntries(dir)
       expect(() => profileStep('scrub', dir, { ...run, sourceId: run.macId }, info)).toThrow(
         'fresh Mac'
       )
@@ -470,6 +525,40 @@ describe('Mac launch without a device', () => {
       })
       const scratch = new DatabaseSync(join(dir, 'docket.db'))
       try {
+        const rootPath = redirect(dir, '/Users/test/work')
+        for (const col of [
+          'path FROM workspaces',
+          'cwd FROM projects',
+          'cwd FROM sessions',
+          'dir FROM work_files_copies'
+        ]) {
+          expect(Object.values(scratch.prepare('SELECT ' + col + ' LIMIT 1').get()!)[0]).toBe(
+            rootPath
+          )
+        }
+        expect(existsSync(rootPath)).toBe(false)
+        expect(
+          scratch.prepare('SELECT summary FROM launch_mirror_sessions').get()?.summary
+        ).toContain(rootPath)
+        const file = join(dir, 'launch-snapshot.json')
+        const saved = JSON.parse(readFileSync(file, 'utf8'))
+        expect(saved.threads[0].meta.cwd).toEqual(rootPath)
+        expect(saved.mirror.environments[0].id).toBe('copy')
+        for (const token of [
+          'old',
+          'relay.invalid',
+          'docket.landonhale.com',
+          'TEMPcode.landonhale.com'
+        ]) {
+          writeFileSync(file, JSON.stringify({ ...saved, other: token }))
+          expect(() => profileStep('check', dir, run, info)).toThrow('Live box')
+          writeFileSync(file, JSON.stringify(saved))
+          scratch
+            .prepare("INSERT INTO settings VALUES('hidden',?)")
+            .run(JSON.stringify({ url: token }))
+          expect(() => profileStep('check', dir, run, info)).toThrow('Live box')
+          scratch.exec("DELETE FROM settings WHERE key='hidden'")
+        }
         expect(
           scratch.prepare("SELECT work_host FROM work_links_rows WHERE sector_owner='copy'").get()
         ).toEqual({ work_host: 'copy' })
@@ -496,6 +585,73 @@ describe('Mac launch without a device', () => {
       db.close()
       rmSync(root, { recursive: true })
     }
+  })
+  it('rejects outside list paths and extra home references', () => {
+    const dir = '/Users/test/Library/Application Support/temp-code-od-proof'
+    const path = redirect(dir, '/Users/test/checkout')
+    const lists = { workspaces: [{ path }], projects: [{ cwd: path }] }
+    expect(verifyLists(dir, lists, '/Users/test')).toEqual({ workspaces: 1, projects: 1 })
+    expect(() => verifyLists(dir, { ...lists, projects: [{ cwd: '/Users/test/repo' }] })).toThrow(
+      'checkout'
+    )
+    expect(() =>
+      verifyLists(
+        dir,
+        { ...lists, workspaces: [{ path, extra: '/Users/test/docs' }] },
+        '/Users/test'
+      )
+    ).toThrow('Home')
+  })
+  it('checks the local runtime lists and refuses another debug endpoint', async () => {
+    const dir = '/private/proof'
+    const path = redirect(dir, '/Users/test/path')
+    let target = 'ws://127.0.0.1:19777/devtools/page/1'
+    let cwd = path
+    vi.stubGlobal('fetch', async () =>
+      Response.json([{ url: 'file:///out/index.html', type: 'page', webSocketDebuggerUrl: target }])
+    )
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        onopen?: () => void
+        onmessage?: (event: { data: string }) => void
+        constructor() {
+          queueMicrotask(() => this.onopen?.())
+        }
+        send(raw: string) {
+          const frame = JSON.parse(raw)
+          expect(frame.params.expression).toContain('workspace.list')
+          expect(frame.params.expression).toContain('project.list')
+          this.onmessage?.({
+            data: JSON.stringify({
+              id: 1,
+              result: { result: { value: { workspaces: [{ path }], projects: [{ cwd }] } } }
+            })
+          })
+        }
+        close() {}
+      }
+    )
+    try {
+      await expect(windowLists(19777, dir)).resolves.toEqual({ workspaces: 1, projects: 1 })
+      cwd = '/Users/test/path'
+      await expect(windowLists(19777, dir)).rejects.toThrow('checkout')
+      target = 'ws://other.invalid/devtools/page/1'
+      await expect(windowLists(19777, dir)).rejects.toThrow('proof page')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+  it('only uses a commit-specific helper and refuses configured SSH commands and forwards', () => {
+    const rev = 'a'.repeat(40)
+    expect(helperPath(rev)).toContain('/box-copy/' + rev + '/proof')
+    expect(() => helperPath('master')).toThrow()
+    const config = 'hostname box\npermitlocalcommand no\nclearallforwardings no'
+    expect(() => verifySsh(config)).not.toThrow()
+    for (const key of ['localcommand', 'RemoteForward', 'localforward', 'dynamicforward']) {
+      expect(() => verifySsh(config + '\n ' + key + ' something')).toThrow('SSH')
+    }
+    expect(() => verifySsh('')).toThrow('SSH')
   })
   it('builds a fresh environment and requires the expected port, completed boot and clean logs', () => {
     const env = macEnv('/proof', 19333)

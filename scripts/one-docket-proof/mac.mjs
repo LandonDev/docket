@@ -16,14 +16,27 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { read, save } from './data.mjs'
-import { copyProfile, scratchName, sourceOf, stateDir } from './mac-copy.mjs'
+import { copyProfile, scratchName, sourceOf, stateDir, verifyEntries } from './mac-copy.mjs'
+import { windowLists } from './mac-paths.mjs'
 import { checkTunnel, profileStep } from './mac-profile.mjs'
+import { helperPath, revision } from './revision.mjs'
 
-const boxProof = '/srv/agents/work/temp-code/scripts/one-docket-proof/proof'
 const socket = '/srv/agents/home/.one-docket-proof/box-copy/in.sock'
 const ps = '/bin/ps'
 const ssh = '/usr/bin/ssh'
-const sshArgs = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ControlPath=none']
+const sshArgs = [
+  '-o',
+  'ClearAllForwardings=yes',
+  '-o',
+  'PermitLocalCommand=no',
+  '-T',
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'ConnectTimeout=10',
+  '-o',
+  'ControlPath=none'
+]
 const support = join(homedir(), 'Library/Application Support')
 const dir = join(support, scratchName)
 const state = join(dir, stateDir)
@@ -60,17 +73,33 @@ export function booted(text, debug) {
   )
 }
 
-function credentials(mint = false) {
+export function verifySsh(config) {
+  if (
+    !/^hostname\s+\S+/im.test(config) ||
+    /^\s*(?:localforward|remoteforward|dynamicforward|localcommand)\s+/im.test(config)
+  )
+    throw Error('Unsafe SSH configuration for box')
+}
+
+function sshPreflight() {
+  verifySsh(execFileSync(ssh, ['-G', 'box'], { encoding: 'utf8', timeout: 10000 }))
+}
+
+function credentials(commit, mint = false) {
+  sshPreflight()
+  const boxProof = helperPath(commit)
   try {
-    return JSON.parse(
+    const result = JSON.parse(
       execFileSync(ssh, [...sshArgs, 'box', boxProof, mint ? 'mac-key' : 'mac-info'], {
         encoding: 'utf8',
         timeout: 30000,
         stdio: ['ignore', 'pipe', 'pipe']
       })
     )
+    if (result.commit !== commit) throw Error()
+    return result
   } catch {
-    throw Error('Cannot reach the copy key helper')
+    throw Error('Cannot reach the pinned copy key helper')
   }
 }
 
@@ -155,12 +184,22 @@ async function check(run) {
   )
     throw Error('Proof is offline')
   if (!booted(readFileSync(log, 'utf8'), run.debug)) throw Error('Missing startup evidence')
-  const info = credentials()
+  if (revision() !== run.commit) throw Error('Mac proof scripts changed')
+  const info = credentials(run.commit)
   await checkTunnel(info)
   if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
   const pending = profileStep('check', dir, run, info)
   if (!booted(readFileSync(log, 'utf8'), run.debug)) throw Error('Lost startup evidence')
-  save(state + '/evidence.json', { pending, debug: run.debug, checkedAt: Date.now() })
+  const lists = await windowLists(run.debug, dir)
+  if (!booted(readFileSync(log, 'utf8'), run.debug)) throw Error('Lost startup evidence')
+  save(state + '/evidence.json', {
+    commit: run.commit,
+    disk: run.disk,
+    lists,
+    pending,
+    debug: run.debug,
+    checkedAt: Date.now()
+  })
   console.log('Ready on 127.0.0.1:' + run.debug)
 }
 
@@ -174,11 +213,19 @@ async function start(tree, endpoint) {
     !lstatSync(electron).isFile()
   )
     throw Error('Use an unpackaged Mac build')
-  const info = credentials()
+  const plist = execFileSync('/usr/bin/plutil', ['-p', join(electron, '../../Info.plist')], {
+    encoding: 'utf8'
+  })
+  if (plist.includes('CFBundleURLTypes')) throw Error('Electron bundle registers URL handlers')
+  const commit = revision()
+  const info = credentials(commit)
   const run = copyProfile(support)
+  run.commit = commit
   for (const folder of ['home', 'aliax', 'work']) mkdirSync(join(state, folder))
   profileStep('scrub', dir, run, info)
   profileStep('preflight', dir, run, info)
+  save(runFile, run)
+  sshPreflight()
   try {
     run.tunnel = detach(
       ssh,
@@ -190,6 +237,8 @@ async function start(tree, endpoint) {
         tunnelMark(run),
         '-o',
         'BatchMode=yes',
+        '-o',
+        'PermitLocalCommand=no',
         '-o',
         'ExitOnForwardFailure=yes',
         '-L',
@@ -210,10 +259,10 @@ async function start(tree, endpoint) {
         await sleep(300)
       }
     }
-    const fresh = credentials(true)
+    const fresh = credentials(commit, true)
     if (fresh.environmentId !== info.environmentId) throw Error('Copy changed')
     profileStep('install', dir, run, fresh)
-    profileStep('check', dir, run, credentials())
+    profileStep('check', dir, run, credentials(commit))
     await checkTunnel(fresh)
     if (sourceOf(support).sourceId !== run.sourceId) throw Error('Installed identity changed')
     const probe = createServer()
@@ -223,6 +272,8 @@ async function start(tree, endpoint) {
     probe.close()
     await once(probe, 'close')
     const env = Object.entries(macEnv(dir, run.debug)).map(([k, v]) => k + '=' + v)
+    const entries = verifyEntries(dir)
+    save(state + '/preflight.json', { commit, disk: run.disk, entries })
     run.pid = detach(
       '/usr/bin/env',
       ['-i', ...env, electron, app, '--tempcode-bundle-code', appMark(run)],

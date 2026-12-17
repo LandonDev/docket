@@ -31,7 +31,7 @@ export function rpc(method, params = {}, data = live) {
 // Match the Outbox's waiting rows in work/outbox/store.ts, including retries.
 const pending = {
   settings:
-    " WHERE key GLOB 'landing:rearm:*' OR key GLOB 'landing:promised:*' OR key GLOB 'gate:waiting:*' OR key GLOB 'review:run:*'",
+    " WHERE key IN ('fleet.wants','fleet.asked') OR key GLOB 'landing:rearm:*' OR key GLOB 'landing:promised:*' OR key GLOB 'gate:waiting:*' OR key GLOB 'review:run:*'",
   resume_after_boot: '',
   owed_starts: '',
   saved_queues: '',
@@ -123,12 +123,12 @@ export function remapLinks(db, oldId, id) {
   }
 }
 
-export function space(bytes, hot, wal) {
+export function space(bytes, hot, wal, location = root) {
   if (
     ![bytes, hot, wal].every((n) => Number.isSafeInteger(n) && n >= 0) ||
     bytes < hot + wal + 10 * 1024 ** 3
   )
-    throw Error('Need space for docket.db, its WAL and 10 GiB under ' + root)
+    throw Error('Need space for docket.db, its WAL and 10 GiB under ' + location)
 }
 
 export function snapshot() {

@@ -42,7 +42,9 @@ export async function macSocket(dir, environmentId, call = rpc) {
 
 if (process.argv[1] === import.meta.filename) {
   const dir = root + '/box-copy'
-  const { environmentId } = read(dir + '/ready.json')
+  const { environmentId, commit } = read(dir + '/ready.json')
+  if (!/^[0-9a-f]{40}$/.test(commit) || import.meta.dirname !== dir + '/' + commit)
+    throw Error('Use the pinned helper')
   const liveId = read('/srv/agents/temp-code-data/environment.json').id
   const mint = process.argv[2] === 'mac-key'
   if (
@@ -61,7 +63,7 @@ if (process.argv[1] === import.meta.filename) {
       if (res.statusCode !== 200) throw Error('Copy refused Mac credentials')
       const data = JSON.parse(body)
       if (data.environmentId !== environmentId) throw Error('Wrong copy')
-      process.stdout.write(JSON.stringify({ ...data, liveId }) + '\n')
+      process.stdout.write(JSON.stringify({ ...data, liveId, commit }) + '\n')
     }
   )
   req.end()
