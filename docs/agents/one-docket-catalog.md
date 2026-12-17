@@ -6,9 +6,57 @@ reads `getSnapshot()`, listens with `subscribe(listener)` and calls `dispose()`
 on exit. The entry exports `projectCatalog(input)` and `resolveTarget(snapshot, ref)`
 for callers that already have the data. The connected store takes the ref alone.
 
-The catalog reads the existing lists. It never edits a workspace, project, account,
+The native projection reads the existing lists. It never edits a workspace, project, account,
 link, checkout, mirror, session or read mark. It has no path to grant access.
 The host checks access when the caller acts. See [workspace links](workspace-links.md).
+
+## Manage workspaces
+
+With One Docket on, open **Settings → General → Manage workspaces**. On a
+narrow screen open Settings through Pages. The frame’s `settings` slot in
+`src/renderer/src/oneDocket/features/settings/` keeps the original gear and
+registers the General action only while the slot is mounted.
+
+1. Choose **Set up** once to copy the current names, order and repo
+   assignments to the box. Opening the manager never imports anything.
+2. **New workspace** offers a shared group or Work on an available computer.
+   A group holds projects and zero or more repos. It has no folder or chat
+   target of its own. Work creates a native folder with the usual Work
+   permissions and a fixed optional sector. Choose **Add to list** to bind
+   that job by host and ID. If the box misses the second step, add the existing
+   job under **On your computers**. The same list picks up new native repos.
+3. Open a workspace to add projects or manage existing ones. A new shared
+   project creates no checkout. To add a native project, use its parent’s
+   **On your computers** list. LifeOS keeps its own projects.
+4. Open **Edit workspace** or a project row to rename it, set or clear its
+   default computer, assign repos or change its archive flag. The default
+   records a preference. It never moves a checkout or overrides a native
+   target. Clear the archive flag to restore. The arrows change order within
+   one list and leave other workspaces’ projects in their slots.
+
+### Access and sectors
+
+Repo checkboxes change membership only. Remove project assignments first,
+including those on archived projects. A repo keeps its own source row. A
+shared rename leaves the native name and settings alone.
+
+Use **Access links** on the Work job to review the exact pair and confirm a
+grant or removal. The job host owns the link. A linked repo takes its sectors
+from its jobs. Removing the last link restores its own sector settings. An
+unlinked repo can change its own sector on its settings computer. The picker
+in `SectorPicker.tsx` uses the six existing keys and LifeOS labels. Keep
+future directory creation separate from the explicit owner action. An
+unknown key stays intact.
+
+The manager needs a ready box and matching revisions to edit. On conflict it
+keeps the proposal visible. Reopen a changed row to edit the latest version.
+Retry checks a lost box reply with the same operation ID. Switching off One
+Docket removes the manager and leaves the shared layout untouched.
+
+Run the manager checks with
+`NODE_ENV=test bunx vitest run src/renderer/src/oneDocket/features/settings src/renderer/src/surfaces/settings/General.dom.test.tsx`.
+They cover a Work job without Git, two repos in one workspace, sharing a repo
+without granting access, owner revocation, offline reads and retry.
 
 ## Reading a snapshot
 

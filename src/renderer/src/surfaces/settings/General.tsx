@@ -36,6 +36,7 @@ import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 import { SwitchListDialog } from "./parts/SwitchListDialog";
 import { setEnabled, useOneDocket } from "../../oneDocket/switch";
+import { useWorkspaceManager } from "../../oneDocket/features/settings/launcher";
 import { PickerRow } from "./PickerSettings";
 
 const MOD_ENTER = keyCaps("mod+return");
@@ -59,6 +60,7 @@ function useStoredFlag(load: () => boolean, save: (on: boolean) => void): [boole
  */
 export function GeneralPage() {
   const oneDocket = useOneDocket();
+  const manageWorkspaces = useWorkspaceManager();
   const [failed, setFailed] = useState(false);
   const [transcriptAnchor, setTranscriptAnchor] = useState(loadTranscriptAnchor);
   const [midTurn, setMidTurn] = useState<MidTurnDefault>(loadMidTurnDefault);
@@ -73,7 +75,14 @@ export function GeneralPage() {
 
   return (
     <>
-      <SettingSection of="general.oneDocket">
+      <SettingSection
+        of="general.oneDocket"
+        action={oneDocket && manageWorkspaces ? (
+          <Button size="sm" variant="ghost" onClick={manageWorkspaces}>
+            Manage workspaces…
+          </Button>
+        ) : null}
+      >
         <SettingRow id="general.oneDocket" description="Show Work and Code workspaces across the top of the window." error={failed ? "Couldn’t save the layout on this device." : undefined}>
           <SettingSwitch label="One Docket" on={oneDocket} onChange={(next) => setFailed(!setEnabled(next))} />
         </SettingRow>

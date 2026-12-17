@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { registerManager } from "../../oneDocket/features/settings/launcher";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectModalShape } from "../../chrome/modalShape.testkit";
@@ -145,10 +146,18 @@ describe("General", () => {
     page();
     await flush();
     const toggle = screen.getByRole("switch", { name: "One Docket" });
+    const open = vi.fn();
+    let release!: () => void;
+    act(() => { release = registerManager(open); });
+    expect(screen.queryByText("Manage workspaces…")).toBeNull();
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(toggle);
     expect(localStorage.getItem("docket.oneDocket.enabled.v1")).toBe("true");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Manage workspaces…" }));
+    expect(open).toHaveBeenCalledOnce();
+    act(release);
+    expect(screen.queryByText("Manage workspaces…")).toBeNull();
     fireEvent.click(toggle);
     expect(localStorage.getItem("docket.oneDocket.enabled.v1")).toBe("false");
   });
