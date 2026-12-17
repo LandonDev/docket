@@ -9,7 +9,7 @@ import { openDb, Store } from './db'
 import type { ApprovalRequest } from './drivers/types'
 import { SessionRegistry } from './sessions'
 import { AWAY_MECHANICS, AWAY_OFF, AWAY_ON, AWAY_QUESTION_REPLY } from './awayPrompts'
-import { implementerSpawnPrompt, MASTER_MECHANICS, setOrchestrationRegistry } from './orchestration'
+import { implementerSpawnPrompt, masterMechanicsFor, MASTER_MECHANICS, setOrchestrationRegistry } from './orchestration'
 import { setAppBridge } from './apptools'
 import { cancelMirrors } from './mirror'
 
@@ -859,4 +859,35 @@ describe('a code card (computer/codeCard.ts)', () => {
     gone.abort('lapsed')
     await expect(lapsed).resolves.toBeNull()
   })
+})
+
+it('keeps quiet prompts local to the opted-in thread at spawn, on flips and after a legacy send', async () => {
+  const quiet = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation', quietAway: true })
+  const legacy = await startThread()
+  await registry.send(quiet.id, 'build it')
+  await flush()
+  running(quiet.id)
+  running(legacy)
+  away.enabled = true
+  registry.awayChanged(BOTH)
+  await flush()
+  const footer = 'Decisions made while you were away'
+  for (const prompt of [sent(quiet.id).at(-1)!, implementerSpawnPrompt(quiet)]) {
+    expect(prompt).not.toContain(footer)
+    expect(prompt).toContain('Away history')
+    expect(prompt).toContain('note_decision')
+    expect(prompt).toContain('pay or subscribe')
+    expect(prompt).toContain('sign-in code')
+  }
+  expect(masterMechanicsFor(quiet)).not.toContain(footer)
+  expect(masterMechanicsFor(ctx(legacy).session)).toContain(footer)
+  expect(sent(legacy).at(-1)).toBe(AWAY_ON)
+  away.enabled = false
+  registry.awayChanged(BOTH)
+  await flush()
+  expect(sent(quiet.id).at(-1)).toContain('The person is back')
+  expect(sent(quiet.id).at(-1)).not.toContain(footer)
+  registry.setQuietAway(quiet.id, false)
+  away.enabled = true
+  expect(implementerSpawnPrompt(quiet)).toContain(footer)
 })

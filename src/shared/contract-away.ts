@@ -1,3 +1,4 @@
+import { AwayHistoryRequest } from './contract-awayHistory'
 import { z } from 'zod'
 import { AwayStateSchema, type AwayDecided, type AwayState } from './away'
 
@@ -8,6 +9,7 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })
 
 export const AwayRequestSchemas = [
+  AwayHistoryRequest,
   /** → { state, decided } */
   z.object({ id: z.string(), method: z.literal('away.get'), params: z.object({}).optional() }),
   /**

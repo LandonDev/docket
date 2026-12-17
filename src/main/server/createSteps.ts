@@ -22,7 +22,7 @@ import type { CanvasSource } from '@shared/work'
  * reboots a harness that is starting, and the first send used to join that boot and die with it.
  */
 
-export type CreateStepParams = Pick<CreateSessionParams, 'items' | 'mailAdopt' | 'bridge' | 'tune' | 'send'>
+export type CreateStepParams = Pick<CreateSessionParams, 'items' | 'mailAdopt' | 'bridge' | 'tune' | 'send' | 'quietAway'>
 export type ItemFailed = { title: string; error: string }
 
 /** The words a must step's failure stops the send with, the window's own (renderer commands.ts `afterCreate`). */
@@ -68,7 +68,7 @@ export async function runCreateSteps(
   }
   try {
     if (p.tune) await step(request(stepId(), 'session.tune', { sessionId, ...p.tune }))
-    if (p.send) await step(request(stepId(), 'session.send', { sessionId, ...p.send }))
+    if (p.send) await step(request(stepId(), 'session.send', { sessionId, ...p.send, ...(p.quietAway && { quietAway: true }) }))
   } catch (err) {
     return { itemsFailed, sendError: words(err) }
   }

@@ -66,11 +66,12 @@ export const CONTRACT_VERSION = 1
  *  `BRIDGE_FORWARD_FEATURE`).
  *  `copy.there`: it takes `ui.open` and `copy.piece`, Open on… and Copy to… (lane N6, shared/copyThere.ts).
  *  `resume.push`: a dial that names the shown thread gets its page pushed after hello (shared/resumeAsk.ts).
+ *  `away.history`: read saved Away notices and opt in to quiet reports.
  *  `reviewPins`: save individual results and watch for changes.
  *  `eta.summaries`: a single read of expected times for visible activity rows.
  *  `effort.persistent`: it knows the `persistent` effort (catalog.ts MODE_RUNGS); a host without it refuses a frame
  *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'reviewPins'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'reviewPins', 'away.history'] as const
 /** Direct owner lane on a headless box only. */
 export const WORKSPACE_CATALOG_FEATURE = 'workspaceCatalog.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
@@ -327,6 +328,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'host.tools.install': 'admin',
   'host.gh.login': 'admin',
   // Away from computer (contract-away.ts): anyone may look; the switch answers every thread's approvals (allowed, a money act denied), so it needs approve; the peer leg is admin.
+  'away.history': 'read',
   'away.get': 'read',
   'away.set': 'approve',
   'away.apply': 'admin',

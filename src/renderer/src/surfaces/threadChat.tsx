@@ -1,3 +1,4 @@
+import { useQuietAway, conversationRows } from "../oneDocket/features/awayHistory/quiet";
 import { AnimatePresence, motion } from "@renderer/motion/lite";
 import { useReducedMotion } from "../lib/motion";
 import { Button } from "../components/ui/button";
@@ -439,6 +440,8 @@ export function useThreadChat({
   // something else in it changes. The composer keeps it until a field it
   // draws changes (a busy master's activity moves on every batch push).
   const chrome = useKept(session, sameSessionChrome);
+  const quiet = useQuietAway(session.environmentId);
+  const blocks = useMemo(() => quiet ? conversationRows(session.blocks) : session.blocks, [quiet, session.blocks]);
   const composerSession = useKept(session, sameComposerChrome);
 
   const composerOf = (opts?: ChatOpts) => (
@@ -473,7 +476,7 @@ export function useThreadChat({
           <AgentTranscript
             sessionId={sessionId}
             turn={session}
-            blocks={session.blocks}
+            blocks={blocks}
             busy={!!session.busy}
             visible={visible}
             liveState={false}

@@ -101,3 +101,9 @@ describe('a folded create', () => {
     expect(s.asked.map((r) => r.method)).toEqual(['work.mail.chat.adopt'])
   })
 })
+
+it('passes the quiet opt-in through the first folded send', async () => {
+  const s = stepper()
+  await runCreateSteps('t1', { send: { text: 'start' }, quietAway: true }, s.step, s.id)
+  expect(paramsOf(s.asked[0])).toEqual({ sessionId: 't1', text: 'start', quietAway: true })
+})

@@ -134,6 +134,7 @@ export const SuccessorPlanSchema = z.object({
 export type SuccessorPlan = z.infer<typeof SuccessorPlanSchema>
 
 export const CreateSessionParams = z.object({
+  quietAway: z.literal(true).optional(),
   id: z.string().regex(/^[A-Za-z0-9_-]+$/).optional(),
   // provider/model/reasoning/permission omitted → the server fills them
   // from the thread defaults (workspace override, else global).
@@ -1074,6 +1075,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     // further: native resume can't cross harnesses, so the registry starts a
     // fresh native session seeded with a transcript handoff.
     params: z.object({
+      quietAway: z.literal(true).optional(),
       sessionId: z.string(),
       text: z.string(),
       provider: providerEnum.optional(),
@@ -1359,6 +1361,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('queue.add'),
     params: z.object({
+      quietAway: z.literal(true).optional(),
       sessionId: z.string(),
       text: z.string().min(1),
       provider: providerEnum.optional(),

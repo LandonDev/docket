@@ -3,7 +3,7 @@ import { gaveUpReport } from '@shared/limitResume'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
-import { awayMechanics } from './awayPrompts'
+import { awayMechanics, QUIET_REPORT } from './awayPrompts'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
 import { etas } from './eta/host'
@@ -1941,7 +1941,7 @@ judgment and user-facing work, low effort for trivial tasks.`
 
 /** What a project's master thread is told, on every turn (CLAUDE.md
  *  "Master threads"). Short: it rides every prompt of the master. */
-export const MASTER_MECHANICS = `## You are a master thread
+const masterBase = `## You are a master thread
 
 Your batch is the ROOT threads you start with app_start_thread: each one
 its own type, model, effort, context window and host (a thread is the
@@ -1992,7 +1992,9 @@ thread list, no recap, no counts. needs_you raises only what only he can do (a
 sign-in code, a publish press) and clears it when done.
 
 plan_threads names the threads you will start; again when work is added.
-Say "when" from your reports' times, not a guess.
+Say "when" from your reports' times, not a guess.`
+
+export const MASTER_MECHANICS = `${masterBase}
 
 While the person is away, your batch's final report gathers every child's
 decisions under "Decisions made while you were away".`
@@ -2018,7 +2020,8 @@ export const isSubMaster = (session: Pick<SessionMeta, 'id' | 'parentId' | 'isMa
 /** The master block a thread reads: the mechanics, the note of a batch that came from a job, and a sub-master's line. */
 export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId' | 'scope' | 'linkFrom'>): string {
   const live = registry?.get(session.id) ?? session
-  return `${MASTER_MECHANICS}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
+  const instructions = quietAway(session.id) ? `${masterBase}\n\n${QUIET_REPORT} Do not gather a second list from your batch.` : MASTER_MECHANICS
+  return `${instructions}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
 }
 
 /** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude: they are listed deferred on an unpinned root, apptools.ts). */
@@ -2041,6 +2044,10 @@ export function masterPinNotice(master: boolean, opts: { self?: boolean; deferre
     : '<master-unpinned>\nThis thread is no longer a master thread: it has no batch, the batch tools refuse it, and it works as an ordinary thread again.\n</master-unpinned>'
 }
 
+export function quietAway(id: string): boolean {
+  return registry?.quietAway?.(id) ?? false
+}
+
 /** The mechanics a session is prompted with: the spawn toolset, plus the
  *  master block when the session is its project's master. */
 export function mechanicsFor(session: SessionMeta): string {
@@ -2051,7 +2058,7 @@ export function mechanicsFor(session: SessionMeta): string {
   const role = policyRole(session)
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}${computer ? `\n\n${computer}` : ''}${routing}`
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${computer ? `\n\n${computer}` : ''}${routing}`
   return isMasterSession(session) ? `${base}\n\n${masterMechanicsFor(session)}` : base
 }
 

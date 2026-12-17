@@ -8,7 +8,7 @@ import type { ProjectMeta } from '@shared/domain'
 import { designSystemPointer, designSystemWords, type DesignSystem } from '@shared/designSystem'
 import { mirrorRelPath } from './mirror'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
-import { awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
+import { quietAway, awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 import { likeLine } from './eta/like'
 
@@ -128,7 +128,7 @@ export const mechanicsInSystemPrompt = (provider: SessionMeta['provider']): bool
 
 /** The notes, steer and away mechanics a harness with the app tools reads: in its first message, or agy's system prompt. */
 const bridgeMechanics = (session: SessionMeta): string =>
-  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}`
+  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}`
 
 /**
  * What agy appends to its own system prompt for this thread (`_meta.antigravity.systemPrompt.append`): what a

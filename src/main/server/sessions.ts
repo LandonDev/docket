@@ -1261,6 +1261,21 @@ export class SessionRegistry {
   admission: Pick<Admission, 'cap' | 'memoryLow'> | null = null
   /** Away from computer (away.ts). Set by the server; null is never away. */
   away: Pick<AwayService, 'on' | 'count'> | null = null
+  private readonly quietThreads = new Set<string>()
+
+  quietAway(id: string): boolean {
+    return this.quietThreads.has(id)
+  }
+
+  // The sending window opts in for this thread alone. A later legacy send
+  // restores the old instructions, including on a reused harness.
+  setQuietAway(id: string, quiet: boolean): void {
+    if (this.quietAway(id) === quiet || !this.knows(id)) return
+    if (quiet) this.quietThreads.add(id)
+    else this.quietThreads.delete(id)
+    if (this.awayToldAs.get(id) && this.awayFor(id)) this.awayToldAs.delete(id)
+  }
+
   /** What each live harness was last told about away (awayPrompts.ts): its
    *  spawn's mechanics, a whisper, or a catch-up ahead of its next turn. A
    *  harness with no entry was told nothing, which reads as off. */
@@ -4995,6 +5010,8 @@ export class SessionRegistry {
     if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     this.store.insertSession(meta)
+    const starter = params.parentId ?? params.startedBy
+    if (params.quietAway || (starter && this.quietAway(starter))) this.quietThreads.add(id)
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
     // is stored, even inside the far join below, removes the thread at its next boot (`dropUnbriefed`).
     if (internal.owesBrief) this.oweBrief(meta.id, true)
@@ -7922,7 +7939,7 @@ export class SessionRegistry {
       this.notesStreaks.delete(id)
       this.notedDecisions.delete(id)
       // Per-turn and per-spawn facts that outlive a turn but not the thread (sessions-leak.test.ts).
-      for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
+      for (const facts of [this.awayToldAs, this.quietThreads, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
       const meta = all.find((s) => s.id === id)
       if (meta) removeMirror(this, meta) // mirrors die with the thread
       if (meta) sweepThreadAttachments(meta) // and so do its uploaded attachments
@@ -10983,7 +11000,7 @@ export class SessionRegistry {
     const now = this.awayFor(sessionId)
     if ((this.awayToldAs.get(sessionId) ?? false) === now) return ''
     this.awayToldAs.set(sessionId, now)
-    return awayBlock(now, this.isMaster(sessionId))
+    return awayBlock(now, this.isMaster(sessionId), this.quietAway(sessionId))
   }
 
   /** Away flipped for these kinds (away.ts): every running turn of a kind
@@ -11004,7 +11021,7 @@ export class SessionRegistry {
       if ((this.awayToldAs.get(sessionId) ?? false) === enabled) continue
       this.awayToldAs.set(sessionId, enabled)
       this.lastActivity.set(sessionId, Date.now())
-      const block = awayBlock(enabled, this.isMaster(sessionId))
+      const block = awayBlock(enabled, this.isMaster(sessionId), this.quietAway(sessionId))
       // Codex, Muse and agy take a line into the running turn only as a steer (their whisper); a bare send there is
       // refused or starts a turn of its own. Not taken: the next turn catches up, and a master's settle wakes it.
       // agy takes no send into an open prompt, and a steer while its ask waits on him is untried: its next turn hears it.
@@ -11911,7 +11928,7 @@ export class SessionRegistry {
       // The notices may hold the text of reports claimed for a message of his: this send carries those too.
       taken = [...items, ...this.takeCarried(sessionId)]
       // A wake for Away with nothing held (a harness just spawned with the block in its prompt) still says it.
-      const body = [notices, text, opts.line].filter(Boolean).join('\n\n') || (opts.wake ? awayBlock(true, this.isMaster(sessionId)) : '')
+      const body = [notices, text, opts.line].filter(Boolean).join('\n\n') || (opts.wake ? awayBlock(true, this.isMaster(sessionId), this.quietAway(sessionId)) : '')
       // A wake writes no user row and carries no record: a silence on it sends nothing again.
       try {
         await handle.send(body, undefined, { still: live })

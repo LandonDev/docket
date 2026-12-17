@@ -1,0 +1,39 @@
+.one-window:has(> [data-away-history]) > :is(.app-shell, .one-side, [aria-label="Overview"], .row-start-3) {
+  visibility: hidden;
+}
+.away-result {
+  grid-template-columns: 80px minmax(0, 1fr) 16px;
+}
+@media (max-width: 980px) {
+  .one-window .one-tools .away-trigger {
+    width: 32px;
+    padding: 0;
+  }
+  .one-window .one-tools .away-trigger span {
+    display: none;
+  }
+  .one-window .one-tools button.away-trigger[data-size="sm"] > svg {
+    display: block;
+  }
+}
+@media (max-width: 540px) {
+  .away-result {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    column-gap: 8px;
+    padding-inline: 4px;
+  }
+  .away-result time {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+}
+/* With Back present all five controls share 248px on the smallest frame.
+   The Pages dialog trigger wraps its glyph, unlike the frame fallback. */
+@media (max-width: 359px) {
+  .one-window .one-tools:has(.away-trigger) {
+    gap: 0;
+  }
+  .one-window .one-tools:has(.away-trigger) button[data-slot="dialog-trigger"] > svg {
+    display: none;
+  }
+}

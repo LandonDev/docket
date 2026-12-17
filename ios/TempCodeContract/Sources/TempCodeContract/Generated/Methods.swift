@@ -240,6 +240,7 @@ public enum Methods {
         public static let name = "session.send"
 
         public struct Params: Codable, Hashable, Sendable {
+            public let quietAway: Bool?
             public let sessionId: String
             public let text: String
             public let provider: ProviderId?
@@ -249,7 +250,8 @@ public enum Methods {
             public let newPass: Bool?
             public let ask: Bool?
 
-            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, newPass: Bool? = nil, ask: Bool? = nil) {
+            public init(quietAway: Bool? = nil, sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, newPass: Bool? = nil, ask: Bool? = nil) {
+                self.quietAway = quietAway
                 self.sessionId = sessionId
                 self.text = text
                 self.provider = provider
@@ -890,6 +892,7 @@ public enum Methods {
                 }
             }
 
+            public let quietAway: Bool?
             public let id: String?
             public let provider: ProviderId?
             public let model: String?
@@ -924,7 +927,8 @@ public enum Methods {
             public let fromJob: FromJob?
             public let successor: Successor?
 
-            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil, successor: Successor? = nil) {
+            public init(quietAway: Bool? = nil, id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, masterRules: MasterRules? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil, successor: Successor? = nil) {
+                self.quietAway = quietAway
                 self.id = id
                 self.provider = provider
                 self.model = model
@@ -2641,6 +2645,7 @@ public enum Methods {
         public static let name = "queue.add"
 
         public struct Params: Codable, Hashable, Sendable {
+            public let quietAway: Bool?
             public let sessionId: String
             public let text: String
             public let provider: ProviderId?
@@ -2652,7 +2657,8 @@ public enum Methods {
             public let order: Bool?
             public let orderId: String?
 
-            public init(sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, steer: Bool? = nil, ask: Bool? = nil, order: Bool? = nil, orderId: String? = nil) {
+            public init(quietAway: Bool? = nil, sessionId: String, text: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, attachments: [Attachment]? = nil, steer: Bool? = nil, ask: Bool? = nil, order: Bool? = nil, orderId: String? = nil) {
+                self.quietAway = quietAway
                 self.sessionId = sessionId
                 self.text = text
                 self.provider = provider

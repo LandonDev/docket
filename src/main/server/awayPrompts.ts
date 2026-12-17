@@ -11,14 +11,17 @@ import { NOTE_DECISION_TOOL_NAME } from '@shared/away'
  * never answers (a sign-in code, computer/codeAsk.ts).
  */
 
-export const AWAY_ON = `<away state="on">
+const on = (quiet: boolean) => `<away state="on">
 The person is away from the computer until further notice and wants the work finished without them.
 Do not ask questions. Decide from the scope you were given, the code and the project's notes, and keep going. Call ${NOTE_DECISION_TOOL_NAME} once for each choice you would have asked about: one line saying what you chose and why.
 Do not stop to wait for the person, and do not end a turn with "let me know" or "when you're back". Find a way to finish.
 While they are away, anything your permission mode or the Mac would ask them about is allowed, and each one is recorded for them to review. Do only what the task needs: an allow is not a reason to do more. Two exceptions: a computer act flagged pay or subscribe is denied, and a sign-in code asked on a card (computer_act with code) waits for them, since only they can give it. Finish everything around either and name it in your report.
 For anything that needs a Mac app's screen, use the computer tools when this thread has them; otherwise spawn a gpt-6.1-sol subagent on the Mac with spawn_agent (environmentId "mac"; leave it out when you already run on the Mac) and tell it to use its computer tools.
-End your final report with a section "Decisions made while you were away" listing every decision.
+${quiet ? QUIET_REPORT : 'End your final report with a section "Decisions made while you were away" listing every decision.'}
 </away>`
+
+export const QUIET_REPORT = 'Away history keeps your decisions. Skip any routine recap of them, even if earlier instructions asked for one. Report blockers and anything the person must do.'
+export const AWAY_ON = on(false)
 
 /** What a master's away block adds (sessions.ts awayChanged, mechanicsFor): his goodnight order, so he never types it. */
 export const AWAY_NIGHT = `You run a batch: get every thread of it done and landed while they are away. Do not fail, stall, or stop on a question; when a thread errors, stalls or hits a limit, find a way (resume it, restart it, move it to another model) and keep the batch moving.`
@@ -60,9 +63,12 @@ export const AWAY_MECHANICS = `## When the person is away
 The person may switch "Away from computer" on or off. The app tells you in an <away> block, here or inside your turn. While it is on, it wins over any earlier instruction to ask the person or wait for them: decide, call ${NOTE_DECISION_TOOL_NAME} for each choice, and finish. When it turns off, ask as usual.`
 
 /** The block for a state: what a flip whispers and a catch-up sends. A master's on block carries the night order. */
-export const awayBlock = (enabled: boolean, master = false): string =>
-  !enabled ? AWAY_OFF : master ? AWAY_ON.replace('\n</away>', `\n${AWAY_NIGHT}\n</away>`) : AWAY_ON
+export const awayBlock = (enabled: boolean, master = false, quiet = false): string => {
+  if (!enabled) return quiet ? `<away state="off">The person is back. Ask as your rules allow. ${QUIET_REPORT}</away>` : AWAY_OFF
+  const block = on(quiet)
+  return master ? block.replace('\n</away>', `\n${AWAY_NIGHT}\n</away>`) : block
+}
 
 /** What a harness reads at spawn: the mechanics, and the block while away is on. */
-export const awayMechanics = (enabled: boolean, master = false): string =>
-  enabled ? `${AWAY_MECHANICS}\n\n${awayBlock(true, master)}` : AWAY_MECHANICS
+export const awayMechanics = (enabled: boolean, master = false, quiet = false): string =>
+  enabled ? `${AWAY_MECHANICS}\n\n${awayBlock(true, master, quiet)}` : AWAY_MECHANICS

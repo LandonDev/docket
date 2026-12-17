@@ -172,3 +172,25 @@ describe("AwayReturn", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   }, 30_000);
 });
+
+it("leaves the person in place without a toast, review dialog or thread open in One Docket", async () => {
+  const open = vi.fn();
+  const { setEnabled } = await import("../oneDocket/switch");
+  setEnabled(true);
+  try {
+    const push = host("local", snap(true, 1));
+    render(<AwayReturn onOpen={open} />);
+    push(snap(false, 2, [{ sessionId: "s", count: 1 }]));
+    await act(async () => {});
+    expect(toast.call).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => { setEnabled(false); });
+    push(snap(true, 3));
+    push(snap(false, 4, [{ sessionId: "s", count: 2 }]));
+    await waitFor(() => expect(toast.call).toHaveBeenCalledTimes(1));
+  } finally {
+    cleanup();
+    setEnabled(false);
+  }
+});

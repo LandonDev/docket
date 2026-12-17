@@ -1,3 +1,4 @@
+import { useQuietAway, accountEntries } from "../../../oneDocket/features/awayHistory/quiet";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { BatchTimeline, FeedSummary } from "@server/shared/contract-batch";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
@@ -356,5 +357,9 @@ export function useTimeline(holder: BatchHolder, masterId: string, environmentId
       store.rest();
     };
   }, [on, store, holder, environmentId]);
-  return { store, state };
+  const quiet = useQuietAway(environmentId);
+  const shown = useMemo(() => quiet
+    ? { ...state, pages: { ...state.pages, entries: accountEntries(state.pages.entries) } }
+    : state, [quiet, state]);
+  return { store, state: shown };
 }

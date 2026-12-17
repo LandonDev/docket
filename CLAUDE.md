@@ -283,6 +283,8 @@ Read the file a task touches before changing that subject.
 - **Away from computer** — a Code and a Work switch per host, each thread by
   its kind's: questions take the recommended option, approvals allowed (away.ts); a master hears the night order at once, or at its running turn's end.
   A question card never expires and his message answers it ("Questions").
+  One Docket shows saved notices across hosts through `away.history` and
+  skips routine recaps and the return toast. See
   [docs/agents/away-from-computer.md](docs/agents/away-from-computer.md)
 - **Add-ons** — MCP servers every harness reaches through `app`, one copy
   on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).

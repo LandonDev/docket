@@ -181,3 +181,26 @@ describe("EnvLink", () => {
     expect(heard).toBe(2);
   });
 });
+
+it("opts only enabled messages on a supporting host into quiet Away prompts", async () => {
+  const link = new EnvLink("box", "remote");
+  const session = new Scripted();
+  const transport = session.asTransport();
+  const ask = vi.spyOn(session, "request").mockResolvedValue(null);
+  link.setSession(transport);
+  let enabled = false;
+  vi.stubGlobal("localStorage", { getItem: () => String(enabled) });
+  try {
+    for (const [feature, on] of [[true, false], [false, true], [true, true]]) {
+      transport.hello = { features: feature ? ["away.history"] : [] } as unknown as typeof transport.hello;
+      enabled = on;
+      for (const method of ["session.create", "session.send", "queue.add", "session.events"]) {
+        await link.request(method, { sessionId: "a" });
+        expect(ask.mock.calls.at(-1)?.[1]).toEqual({ sessionId: "a", ...(on && feature && method !== "session.events" && { quietAway: true }) });
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    link.setSession(null);
+  }
+});

@@ -128,6 +128,7 @@ import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
+import { createAwayHistory } from './awayHistory'
 import { createReviewPins } from './reviewPins'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
@@ -812,6 +813,7 @@ export async function startServer(
     }
   })
   const registry = new SessionRegistry(store)
+  const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
   // An agent app's update on his press, held on Windows while its threads hold the binary (K2).
   const heldUpdates = new HeldUpdates({
@@ -6221,6 +6223,7 @@ export async function startServer(
             break
           }
           case 'session.send':
+            registry.setQuietAway(req.params.sessionId, !!req.params.quietAway)
             await registry.send(req.params.sessionId, req.params.text, {
               provider: req.params.provider,
               model: req.params.model,
@@ -6482,6 +6485,9 @@ export async function startServer(
           case 'admission.set':
             sendFrame({ id: req.id, ok: true, result: admission.set(req.params.cap) })
             break
+          case 'away.history':
+            sendFrame({ id: req.id, ok: true, result: await awayHistory(req.params.before) })
+            break
           case 'away.get':
             sendFrame({ id: req.id, ok: true, result: away.get() })
             break
@@ -6665,6 +6671,7 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: registry.queueList(req.params.sessionId) })
             break
           case 'queue.add':
+            registry.setQuietAway(req.params.sessionId, !!req.params.quietAway)
             sendFrame({
               id: req.id,
               ok: true,

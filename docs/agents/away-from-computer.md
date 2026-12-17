@@ -1,5 +1,40 @@
 # Away from computer: threads finish without the person
 
+## One Docket
+
+Choose **Away history** (the moon on narrow windows) to search decisions,
+reasons, threads, workspaces, projects and computers. Results show the
+original notice text, local time and source thread, newest first. Click a
+row or press Enter to open its thread. Back or Escape closes history and
+keeps the draft. Turning Away off opens nothing. Settings still offers the
+last stretch and the Outbox still holds work that needs approval.
+
+The frame loads `oneDocket/features/awayHistory/entry.ts`. Only an open
+history page requests `away.history` from connected hosts that advertise
+it. Like `session.events`, the method requires read access and supports a
+linked computer. Each host reads its own hot and cold event logs on a
+worker. `src/main/server/awayHistory.ts` keeps event coordinates in memory
+and scans new ranges on the next open. It checks thread visibility and
+reads the original payload for each page. The client combines pages by
+host, session ID and sequence number. It drops a disconnected host’s rows
+and reads them again on reconnect. Reading history never changes a read
+mark, saved result, approval or mute setting.
+
+A window with One Docket on sends `quietAway` on create, send and queue
+requests to a supporting host. The registry keeps that choice in memory
+for the thread. Local children inherit it at creation. A later send from
+the old layout or a host restart restores the default. Quiet instructions
+keep `note_decision` and skip routine recaps on startup, live flips and
+return, including the master’s batch recap. The display omits routine
+notices, successful decision tool calls and duplicate timeline decisions.
+It keeps denials, failures, open cards, sign-in requests and old messages.
+Older hosts keep their prompts and inline records.
+
+The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
+`AwayReturn.dom.test.tsx` and `features/awayHistory/` cover these paths.
+
+## Switches and defaults
+
 - The state is the person's, one copy per host, and has two switches: Code
   threads and Work threads, each on or off by itself (none, Code only, Work
   only, both). It is `{ enabled, code, work, at, by }` and the stretch's
@@ -43,7 +78,7 @@
   never answers for him where one kind still asks: `awayFor` of an id this
   host holds no row for; `MacComputer.awayFor` of a key with no call yet; a
   Mac card that names no kind at the flip. An old client's `away.get` reads
-  `enabled`, the same "both". The return toast and the review read the
+  `enabled`, the same "both". In the original layout, the toast and review read the
   stretch: they come when the last kind turns off.
 - The words (src/main/server/awayPrompts.ts): `AWAY_MECHANICS` rides every
   prompt beside the steer rule (claude's system prompt through
@@ -53,7 +88,7 @@
   block into every running or waiting turn (`awayChanged`), every other
   thread catches up ahead of its next turn (`takeNotices`: a send, the turn
   pass, a reports wake), so on and off again while idle tells it nothing.
-  A master's report gathers its batch's decisions.
+  By default a master gathers its batch’s decisions in the final report.
 - **The night, for a master** (lane F3; he typed "I'm going to sleep, get
   these threads done overnight and don't fail, stall, or error" into each
   master by hand, because a watching master heard Away only at its next
@@ -109,8 +144,8 @@
   `approval` is a denial, "Skipped while away", `allowed` "Allowed while
   away", drawn with the open lock; `question` is "Decided without asking"
   with the question and the option taken, one row a question) that counts
-  toward the tally. The
-  window draws the host's lead ("Allowed while away") in medium weight and
+  toward the tally. The original
+  layout draws the host's lead ("Allowed while away") in medium weight and
   the ask as its muted detail, with no colon and no question mark
   (NoticeRow.tsx `awayParts`); a decision, or an older row with no `away`
   part, is the message as one sentence.
@@ -132,8 +167,8 @@
   `{ quiet: true }` leaves to a page that shows its own line. Every Mac call a Work thread makes says `scope:
   'work'`, its background jobs' too (macTools.ts). Threads → Away for Code Threads and Away for
   Work Threads (checkbox rows, `MenuState.checked`; the Work row is
-  `workOnly`), the away notice line folded into the run, and on the way
-  back one toast "Decided without you in N threads" with Review
+  `workOnly`). The original layout folds the notice into the run and shows
+  one toast on return, "Decided without you in N threads" with Review
   (chrome/AwayReturn.tsx, AwayReviewDialog in the dialogs chunk). The phone
   has Away for Code and Away for Work in its host menu, each with its
   tally by the thread's scope (`AwayKinds`, `away.set {code}` or
