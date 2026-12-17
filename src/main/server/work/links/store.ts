@@ -42,6 +42,8 @@ const changed = (): void => {
   for (const fn of [...listeners]) fn()
 }
 
+export { changed as linksChanged }
+
 const insert = (db: DatabaseSync, l: WorkspaceLink): void =>
   void db
     .prepare(

@@ -1,3 +1,4 @@
+import { foldedHere } from '../../jobAuthority'
 import { lstatSync, mkdirSync, renameSync, rmdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { WorkspaceMeta } from '@shared/domain'
@@ -30,13 +31,24 @@ function clearScratch(deps: WorkDeps, row: WorkspaceMeta): void {
   }
 }
 
+// A copy may still be saving, or the editor may have replaced its bytes
+// before the dirty flag reached SQLite. Wait for Files to release it.
+export function hasJobFiles(db: WorkDeps['db'], id: string): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_job_open'").get() &&
+    !!db.prepare('SELECT 1 FROM work_job_open WHERE workspace=? LIMIT 1').get(id)
+}
+
 export class StandInCleanup {
   private closed = false
   private readonly timer: ReturnType<typeof setInterval>
   private readonly boot: ReturnType<typeof setTimeout>
 
   constructor(private deps: WorkDeps, private locate: (job: Job) => Promise<Home | null>, private reconcile: () => Promise<void>, private hasOpenActs: (id: string) => boolean) {
-    deps.db.exec(`CREATE TABLE IF NOT EXISTS work_stand_in_use (
+    deps.db.exec(`CREATE TABLE IF NOT EXISTS work_folded_jobs (
+      workspace TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+      computer TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS work_stand_in_use (
       workspace TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
       last_used INTEGER NOT NULL, device INTEGER, inode INTEGER
     );
@@ -83,7 +95,7 @@ export class StandInCleanup {
   }
 
   async retire(row: WorkspaceMeta): Promise<boolean> {
-    if (!this.current(row)) return false
+    if (!this.current(row) || foldedHere(this.deps.db, row.id) || hasJobFiles(this.deps.db, row.id)) return false
     // Check synchronously after any network wait. Workspace deletion also
     // closes pending acts and cancels scheduled sends.
     if (this.deps.db.prepare(

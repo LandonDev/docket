@@ -3964,6 +3964,16 @@ export class SessionRegistry {
     return this.store.listWorkspaces()
   }
 
+  jobFolded(workspaceId: string): void {
+    // A warm provider may still advertise the independent copy's tools.
+    // Pick up the home at the next turn boundary, keeping the same thread.
+    for (const id of new Set([...this.handles.keys(), ...this.starting.keys()])) {
+      const thread = this.store.getSession(id)
+      if (thread && this.workspaceIdOf(thread) === workspaceId) this.pendingReboot.add(id)
+    }
+    this.notifyCatalog('workspaces')
+  }
+
   /** Removing a stand-in leaves its thread history behind the Work fence.
    * A missing workspace is an orphan, never a Work Chat or another job. */
   retireStandIn(workspaceId: string): void {

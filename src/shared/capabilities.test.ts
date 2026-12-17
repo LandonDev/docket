@@ -25,6 +25,8 @@ describe('METHOD_CAPABILITY', () => {
       [
         ...methods.filter((m) => m.startsWith('app.')),
         'stall.report',
+        'work.home.fold',
+        'work.home.previous',
         'work.standIn.remove',
         'deploy.master',
         'dap.connect',

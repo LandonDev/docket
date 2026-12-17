@@ -51,6 +51,10 @@ counted from the tree's transcripts; unread), `asked`
 (unread), `failed` (unread), `fired` (a watch woke its thread), `skipped`
 (unused yet).
 
+Once the owner [folds a second copy](work.md#fold-a-second-copy), the
+local routine stays on file. The scheduler skips it. The engine also
+checks before firing, so a late trigger or Run now cannot start it.
+
 ## The scheduler
 
 `RoutinesEngine.tick()` every 30 s (`TICK_MS`, unref'd), from the module's

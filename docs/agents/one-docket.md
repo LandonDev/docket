@@ -90,7 +90,9 @@ deleted workspace offers **Dismiss**.
 The box keeps `work_job_homes` by sector. It seeds missing entries from
 its own job rows. A home can also live on another computer. The box checks
 the claim and the owner of a custom sector. `work.home.list` reports the
-homes and second copies. The scan moves no files.
+homes and second copies. The scan moves no files. On the computer with
+the copy the owner can [fold it into its home](work.md#fold-a-second-copy).
+Its folder stays on that computer and the job keeps one tab.
 
 - `src/main/server/work/home/index.ts` checks claims in `WorkHomes`.
   `store.ts` saves them. `rule.ts` excludes code, stand-ins and Work Chats.

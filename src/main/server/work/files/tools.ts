@@ -1,3 +1,4 @@
+import { foldedHere } from '../../jobAuthority'
 import { jobHome, jobPlace, jobTool, pressJobChange } from './jobTools'
 import { guardJobRefs, homePlace, inheritFolder, jobBound, JobAct } from './jobFolder'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1518,7 +1519,7 @@ export async function jobFileBytes(ctx: ToolCtx, workspaceId: string, a: { place
 export const filesTools: WorkTool[] = [
   tool({
     name: 'files_places',
-    description: "The job place, when listed, is the folder on the home computer. The folder place then holds only local scratch files. Lists the places this workspace's files live in, on this computer and on each computer the workspace may use: its own folder, Teams and OneDrive libraries, and a Google Drive per Google account of the workspace (only the files Docket made or the owner picked). Each has an id the other files_* tools take, says who else can open what is in it, and says what this thread may do there (`may`: list, read, copy out), with why not. Only the owner changes those, in Settings; a thread cannot.",
+    description: "The job place, when listed, is the folder on the home computer. The folder place is local scratch space or the original folder of a folded copy, named for this computer. Lists the places this workspace's files live in, on this computer and on each computer the workspace may use: its own folder, Teams and OneDrive libraries, and a Google Drive per Google account of the workspace (only the files Docket made or the owner picked). Each has an id the other files_* tools take, says who else can open what is in it, and says what this thread may do there (`may`: list, read, copy out), with why not. Only the owner changes those, in Settings; a thread cannot.",
     input: {},
     readOnly: true,
     run: async (_a, ctx, workspaceId) => {
@@ -1526,7 +1527,7 @@ export const filesTools: WorkTool[] = [
       const home = jobHome(ctx, workspaceId)
       const local = named.map(({ host, place }) => ({
         place: place.id,
-        name: home && host === ctx.host && place.id === PLACE.folder ? 'Thread scratch folder' : place.group && place.group !== place.name ? `${place.group}, ${place.name}` : place.name,
+        name: home && host === ctx.host && place.id === PLACE.folder && !foldedHere(ctx.db, workspaceId) ? 'Thread scratch folder' : place.group && place.group !== place.name ? `${place.group}, ${place.name}` : place.name,
         ...(host !== ctx.host ? { host } : {}),
         who: place.kind === 'drive' ? DRIVE_WHO : place.shared ? audienceOf(place, true) : 'Only the owner and his threads.',
         ...(place.state.state !== 'ok' ? { state: place.state.state } : {}),

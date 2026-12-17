@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { headlessOf } from "@shared/linkHomes";
-import type { Home, HomeList } from "@shared/contract-work-home";
+import type { Copy, Home, HomeList } from "@shared/contract-work-home";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import { capsMay } from "../../../lib/linkMay";
 import type { JobGroup, WorkspaceIdentity } from "../../identity";
@@ -48,7 +48,7 @@ export function useHomes(open: boolean, identity: WorkspaceIdentity) {
     set(undefined);
     void Promise.all([read(direct), read(local !== direct ? local : undefined)]).then(([claims, here]) => {
       if (!live) return;
-      const list = claims && here ? { homes: claims.homes, copies: [...claims.copies, ...here.copies] } : claims ?? here;
+      const list = claims && here ? { ...here, homes: claims.homes, copies: [...claims.copies, ...here.copies] } : claims ?? here;
       set({ list, box: claims ? direct : undefined });
     });
     return () => { live = false; };
@@ -71,6 +71,15 @@ export async function releaseHome(env: string, home: Home) {
   const result = await link.request<{ released: boolean }>("work.home.release",
     { sector, home: id, ...(sectorOwner ? { sectorOwner } : {}) }, { retry: false });
   if (!result.released) throw new Error("The project’s home changed. Check again.");
+}
+
+export async function foldCopy(copy: Copy & { home: string }) {
+  const link = registry.link("local");
+  if (registry.primaryEnvironmentId !== "local" || !link?.connected) throw new Error("Open this project on the computer with the second copy.");
+  const { workspaceId, sector, home, sectorOwner } = copy;
+  const result = await link.request<{ folded: boolean }>("work.home.fold",
+    { workspaceId, sector, home, ...(sectorOwner ? { sectorOwner } : {}) }, { retry: false });
+  if (!result.folded) throw new Error("The project changed. Check its home again.");
 }
 
 export async function removeStandIn(workspaceId: string) {

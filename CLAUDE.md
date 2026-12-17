@@ -408,6 +408,7 @@ Read the file a task touches before changing that subject.
   [Excel checkboxes](docs/agents/excel-controls.md).
 - **Work** ([guide](docs/agents/work.md)) — the box records one home per sector (`work/home/`).
   Stand-ins ask home for files, rules, settings and links. Their held acts need his press. Desktop pairing enables Work (`work.set`).
+  Only a local owner can fold a second copy (`work.home.fold`). Its folder stays here.
   Check `workspaces.kind` and `sessions.scope`. `WORK_MODULES` and `WorkCtx` share
   `withWorkTools` and `app.workTools`. Each pillar owns its folder and reaches the frame
   through `WorkCtx` (`work/pillarReach.test.ts`). The composer uses `mentions` within

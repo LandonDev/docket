@@ -24,7 +24,7 @@ const links: WorkspaceLinks = { identity, links: [], retry: vi.fn(), add: vi.fn(
 function mount(row: Home, over: Partial<Homes> = {}) {
   const homes: Homes = { list: { homes: [row], copies: [] }, loading: false, local: "local", own: false, releaseOn: "box", reload: vi.fn(), ...over };
   const close = vi.fn();
-  const request = vi.fn(async () => ({ released: true, removed: true }));
+  const request = vi.fn(async () => ({ released: true, removed: true, folded: true }));
   const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as never);
   render(<ProjectSettings name="School" sector={row.sector} job={job} links={links} homes={homes} onAdded={vi.fn()} close={close} />);
   return { close, request, link };
@@ -104,4 +104,39 @@ it("titles the sheet once and skips a matching sector and an empty read-only Cod
   expect(screen.getByRole("dialog", { name: "Purdue" })).toBeTruthy();
   expect(screen.getAllByText("Purdue")).toHaveLength(1);
   expect(screen.queryByText(/Sector|Code/)).toBeNull();
+});
+
+const second = { sector: home.sector, home: home.home, computer: identity.wireHost("local"), workspaceId: "local-copy" };
+
+it("asks once for the exact local copy and sends nothing on Cancel", async () => {
+  const { request, close, link } = mount(home, { own: true, list: { homes: [home], copies: [second] } });
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Fold into Desk…" }));
+  open();
+  const confirm = await screen.findByRole("alertdialog");
+  expect(confirm.textContent).toContain("settings, rules, links and grants stop applying");
+  fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(request).not.toHaveBeenCalled();
+  open();
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Fold" }));
+  await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(link).toHaveBeenCalledWith("local");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith("work.home.fold", { workspaceId: second.workspaceId, sector: "purdue", home: "box" }, { retry: false });
+});
+
+it.each(["remote", "offline", "not owned"])("only reports a second copy when %s", state => {
+  const row = state === "offline" ? { ...home, status: "offline" as const } : home;
+  mount(row, { own: state !== "not owned", list: { homes: [row], copies: [state === "remote" ? { ...second, computer: "other" } : second] } });
+  expect(screen.queryByRole("button", { name: /Fold into/ })).toBeNull();
+  expect(screen.getByText(/second copy/)).toBeTruthy();
+});
+
+it.each([true, false])("keeps retained folders and orphaned drafts out of removal, retained %s", kept => {
+  vi.spyOn(outbox, "useOutbox").mockReturnValue({ complete: true, waiting: [] } as never);
+  mount(home, { own: true, list: { homes: [home], copies: [], localFiles: {
+    retained: kept ? ["s"] : [], unsaved: kept ? [] : [{ workspaceId: "s", disk: "/here/edit.docx" }],
+  } } });
+  expect(screen.queryByText("Unused stand-in")).toBeNull();
+  expect(screen.getByText(kept ? /original folder/ : "/here/edit.docx")).toBeTruthy();
 });

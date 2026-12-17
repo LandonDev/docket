@@ -17,6 +17,12 @@ export function standInHome(db: DatabaseSync, workspaceId?: string | null): stri
   return typeof home === 'string' && home ? jobName(db, home) : null
 }
 
+// A second copy keeps its original directory, even after a long absence.
+export function foldedHere(db: DatabaseSync, workspaceId: string): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_folded_jobs'").get() &&
+    !!db.prepare('SELECT 1 FROM work_folded_jobs WHERE workspace=?').get(workspaceId)
+}
+
 export function requireJobHome(db: DatabaseSync, workspaceId?: string | null): void {
   const home = standInHome(db, workspaceId)
   if (home) throw new Error(`Change this on ${home}.`)

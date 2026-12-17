@@ -1,3 +1,4 @@
+import { standInHome } from '../../jobAuthority'
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -333,6 +334,13 @@ export class RoutinesEngine {
   async fire(seen: Routine, cause: string, folded = 0, o: { nextAt?: number | null; detail?: string; force?: boolean; by?: Caller; range?: TriggerRange } = {}): Promise<RoutineRun | null> {
     const r = this.store.get(seen.id)
     if (!r || r.proposed || r.ended || (!r.enabled && !o.force) || JSON.stringify(r.trigger) !== JSON.stringify(seen.trigger)) return null
+    // A scheduled read can finish after its job was folded. Recheck at
+    // dispatch, including a manual Run now from a window with an old list.
+    const home = standInHome(this.ctx.db, r.workspaceId)
+    if (home) {
+      if (o.force) throw new Error(`Run this routine on ${home}.`)
+      return null
+    }
     const now = this.now()
     let flying = this.store.inFlight(r.id)
     if (flying?.sessionId) {

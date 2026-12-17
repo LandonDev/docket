@@ -1,12 +1,12 @@
+import { foldCopy, localOwner, previous } from './fold'
 import { activeRules } from '../rules/store'
 import { outboxHostOf } from '../outbox/ctx'
-import { StandInCleanup } from './cleanup'
-import { jobName, jobNames } from '../../jobAuthority'
+import { hasJobFiles, StandInCleanup } from './cleanup'
+import { foldedHere, jobName, jobNames } from '../../jobAuthority'
 import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Principal } from '@shared/capabilities'
-import type { Home, Job } from '@shared/contract-work-home'
-import { StandInRequest } from '@shared/contract-work-home'
+import { StandInRequest, type Fold, type Home, type Job } from '@shared/contract-work-home'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { codeSideIs, type LinkSide } from '../links/rule'
 import type { WorkspaceMeta } from '@shared/domain'
@@ -82,11 +82,36 @@ export class StandIns {
     return result.location
   }
 
+  previous(id: string, by: Principal) {
+    localOwner(this.deps, by)
+    return previous(this.ctx, this.deps, id)
+  }
+
+  async fold(target: Fold, by: Principal): Promise<void> {
+    const check = () => {
+      localOwner(this.deps, by)
+      const row = this.row(target.sector)
+      if (!row || row.id !== target.workspaceId || row.home || target.home === this.ctx.host)
+        throw new Error('Check the second copy and its home again.')
+      const job = this.checkLocal(row)
+      if (!sameJob(job, target)) throw new Error(wrong)
+      return job
+    }
+    const job = check()
+    // A live read confirms both the box's binding and the other computer's row.
+    const { claim } = await this.ask({ job, read: 'settings' })
+    if (claim.home !== target.home || !sameJob(check(), claim))
+      throw new Error('The home of this job changed. Check it again.')
+    foldCopy(this.ctx, this.deps, target)
+  }
+
   async remove(id: string, by: Principal): Promise<void> {
     if (by.kind !== 'local' || by.thread !== undefined || !this.route.ownHost?.())
       throw new Error('Only your own window on this computer can remove a stand-in.')
     const row = this.deps.registry.listWorkspaces().find(w => w.id === id && w.home && w.kind === 'work')
     if (!row) throw new Error('This job is not a stand-in.')
+    if (hasJobFiles(this.ctx.db, id)) throw new Error('Close or recover this project’s working files before removing it.')
+    if (foldedHere(this.ctx.db, id)) throw new Error('This computer still holds the project’s original folder.')
     if (!await this.cleanup.retire(row)) throw new Error('This job still has threads or open outbox items here.')
   }
 

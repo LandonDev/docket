@@ -93,6 +93,19 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
+it('names a folded copy’s original local folder for this computer and keeps the home first', async () => {
+  const { hostLabel } = await import('../../../hostLabel')
+  const id = scope.scope.workspaceId!
+  peer.db.prepare('INSERT INTO work_folded_jobs VALUES (?,?)').run(id, 'peer')
+  const local = peer.store.listWorkspaces().find(w => w.id === id)!
+  writeFileSync(join(local.path, 'Local.txt'), 'local only')
+  expect((await call('places')).structuredContent?.places).toMatchObject([
+    { place: 'job', host: 'box' }, { place: 'folder', name: hostLabel() }
+  ])
+  expect((await call('list', { place: 'folder' })).text).toContain('Local.txt')
+  expect((await call('list', { place: 'job' })).text).not.toContain('Local.txt')
+})
+
 it('lists the home first, searches it and opens just the requested file, distinct from scratch', async () => {
   expect((await call('places')).structuredContent?.places).toMatchObject([
     { place: 'job', host: 'box' }, { place: 'folder', name: 'Thread scratch folder' }

@@ -170,6 +170,17 @@ describe('a routine', () => {
     expect(made.nextAt).toBe(Date.UTC(2026, 10, 24, 13))
   })
 
+  it('stops a late trigger and Run now after folding the job', async () => {
+    const made = await rig.rpc<RoutineRow>('work.routines.save', { workspaceId: 'ws-purdue', name: 'Standup', prompt: 'Post.',
+      trigger: { on: 'lifeos', kinds: ['task.created'] }, ends: { kind: 'never' } })
+    const engine = routinesEngine(rig.work.ctx)
+    const routine = engine.store.get(made.id)!
+    rig.work.ctx.db.prepare(`INSERT OR REPLACE INTO workspaces (id, name, path, git, created_at, kind, sector, home)
+      VALUES ('ws-purdue', 'Purdue', '/w/purdue', 0, 1, 'work', 'purdue', 'Desk')`).run()
+    expect(await engine.fire(routine, 'Late')).toBeNull()
+    await expect(rig.rpc('work.routines.runNow', { id: made.id })).rejects.toThrow('Desk')
+  })
+
   it("has its held act go only on one of its own grants: a grant from another thread's act does not fit it", async () => {
     const slack = await rig.addon('slack', 'ws-purdue')
     const e = routinesEngine(rig.work.ctx)

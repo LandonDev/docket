@@ -95,6 +95,12 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
     service.cleanup.close()
     work.close()
   }, async handle(req, by, socket) {
+    if (req.method === 'work.home.fold') {
+      await service.fold(req.params, by)
+      return { handled: true, result: { folded: true } }
+    }
+    if (req.method === 'work.home.previous')
+      return { handled: true, result: service.previous(req.params.workspaceId, by) }
     if (req.method === 'work.standIn.remove') {
       await service.remove(req.params.workspaceId, by)
       return { handled: true, result: { removed: true } }

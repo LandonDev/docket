@@ -1,3 +1,4 @@
+import { foldedHere } from '../../jobAuthority'
 import type { HostKind } from '@shared/computerKind'
 import type { DeviceBinding } from '@shared/contract-devices'
 import type { Principal } from '@shared/capabilities'
@@ -167,7 +168,19 @@ export class WorkHomes {
         }))
       : (await this.link().request<HomeList>('work.home.list', {})).homes
     if (this.readSector(by) !== sector) throw new Error('Your access changed. Check again.')
-    return { homes, copies: secondCopies(homes, localJobs(db, environmentId, registry.listWorkspaces())) }
+    const rows = registry.listWorkspaces()
+    const result: HomeList = { homes, copies: secondCopies(homes, localJobs(db, environmentId, rows)) }
+    // The box never receives local paths. No peer, key or thread receives
+    // them either, even if it has permission to read the home map.
+    if (by.kind === 'local' && by.thread === undefined && this.deps.homeRoute?.ownHost?.()) {
+      const kept = rows.filter(row => row.home && foldedHere(db, row.id)).map(row => row.id)
+      const unsaved = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_job_open'").get()
+        ? db.prepare(`SELECT workspace AS workspaceId,disk FROM work_job_open
+            WHERE dirty=1 AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.id=work_job_open.thread)`).all() as { workspaceId: string; disk: string }[]
+        : []
+      if (kept.length || unsaved.length) result.localFiles = { retained: kept, unsaved }
+    }
+    return result
   }
 
   /** The box receives this over the main process's registered peer link. A window cannot choose a host. */

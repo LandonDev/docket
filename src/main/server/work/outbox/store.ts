@@ -829,7 +829,7 @@ export class HeldStore {
 
   /** The jobs it is on for, each since when. */
   autoList(): { workspaceId: string; since: number }[] {
-    return (this.db.prepare(`SELECT workspace_id, since FROM ${AUTO_TABLE} ORDER BY since`).all() as { workspace_id: string; since: number }[]).map((r) => ({ workspaceId: r.workspace_id, since: Number(r.since) }))
+    return (this.db.prepare(`SELECT workspace_id, since FROM ${AUTO_TABLE} ORDER BY since`).all() as { workspace_id: string; since: number }[]).map((r) => ({ workspaceId: r.workspace_id, since: Number(r.since) })).filter(r => !this.standIn(r.workspaceId))
   }
 
   /** Turned on or off by his press (the caller checked it is his): true when it changed. */
@@ -867,6 +867,13 @@ export class HeldStore {
   /** Include scheduled sends and rows without a card while they can still change. */
   hasWaitingIn(workspaceId: string): boolean {
     return !!this.db.prepare(`SELECT 1 FROM ${HELD_TABLE} WHERE workspace_id = ? AND ${WAITING_SQL} LIMIT 1`).get(workspaceId)
+  }
+
+  handOver(workspaceId: string): void {
+    if (this.db.prepare(`SELECT 1 FROM ${HELD_TABLE} WHERE workspace_id=? AND state IN ('scheduled','sending')`).get(workspaceId))
+      throw new Error('Wait for the send to finish or cancel its scheduled time before folding this copy.')
+    this.db.prepare(`UPDATE ${HELD_TABLE} SET press_only=1, updated_at=MAX(updated_at + 1, ?)
+      WHERE workspace_id=? AND ${WAITING_SQL}`).run(this.now(), workspaceId)
   }
 
   /** A deleted workspace's waiting rows can no longer go: its add-ons and its key went with it. The rows stay, as the log. */

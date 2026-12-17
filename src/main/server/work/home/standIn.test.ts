@@ -33,6 +33,7 @@ import { mountStandInCalls } from './calls'
 import type { HomeRoute } from './index'
 import { standIns } from './standIn'
 
+const disposed = vi.fn()
 const sent = vi.fn()
 const whisper = vi.fn(async (_text: string) => true)
 vi.mock('../../drivers', () => {
@@ -47,13 +48,13 @@ vi.mock('../../drivers', () => {
       whisper,
       interrupt: () => {},
       alive: () => true,
-      dispose: async () => {}
+      dispose: async () => { disposed(ctx.session.id) }
     })
   })
   return { BUILT_IN_DRIVERS: { claude: driver('claude'), codex: driver('codex') } }
 })
 
-const job = { sector: 'purdue' }
+const job = { sector: 'purdue' } as const
 const by: Principal = { kind: 'remote', audience: 'client', name: 'Peer', caps: ['admin'], keyId: 'owned' }
 let root: string
 let kind: HostKind | null
@@ -651,4 +652,145 @@ it('a local home must still prove ownership and the exact sector to the box', as
   box.route.ownHost = () => true
   box.db.prepare('DELETE FROM work_job_homes WHERE sector = ?').run(job.sector)
   await expect(box.service.repoLinks(owner)).rejects.toThrow(/confirm/)
+})
+
+function secondCopy() {
+  peer.store.insertWorkspace({ kind: 'work', ...job, name: 'Mine', git: false, createdAt: 1, id: 'mine', path: root })
+  return { workspaceId: 'mine', home: 'box', sector: job.sector }
+}
+
+it('folds only the confirmed local copy, preserving its thread, folder, drafts and inactive controls', async () => {
+  const target = secondCopy()
+  const { workspaceId } = target
+  const local = { kind: 'local' as const, caps: ['admin' as const] }
+  const session = await peer.registry.create({ threadType: 'chat', workspaceId }, { eager: false })
+  writeFileSync(join(root, 'keep'), 'local')
+  box.work.settings.setWorkspace(box.registry.listWorkspaces()[0]!.id, { windowsVm: false })
+  peer.work.settings.setWorkspace(workspaceId, { windowsVm: true })
+  addRule(peer.db, workspaceId, 'Old local guidance')
+  const { store } = outboxHostOf(peer.work.ctx)!
+  store.setAuto(workspaceId, true, 'owner')
+  const wait = store.insert({ workspaceId, sessionId: session.id, sector: job.sector, kind: 'teams.post', origin: 'app',
+    why: 'pillar', summary: 'Wait', verb: 'Post', account: null, payload: {}, state: 'held' })
+  const grant = store.addGrant({ workspaceId, kind: 'teams.post', matcher: {}, label: 'Old', madeFrom: { at: 'host', id: wait.id } })
+  await setLink(peer.work.ctx, { workWorkspaceId: workspaceId, code: { host: 'far', workspaceId: 'old' }, linked: true }, local)
+  expect(allLinks(peer.db)).toHaveLength(1)
+  const push = vi.spyOn(peer.work.ctx, 'push')
+  const fold = () => peer.work.handle({ id: 'f', method: 'work.home.fold', params: target }, LOCAL_PRINCIPAL)
+  await expect(fold()).resolves.toMatchObject({ result: { folded: true } })
+  expect(push).toHaveBeenCalledWith({ push: 'work.outbox.auto', workspaceId, on: false }, { need: 'read' })
+  const row = peer.registry.listWorkspaces()[0]!
+  expect(row).toMatchObject({ id: workspaceId, home: 'box', path: root, sector: job.sector })
+  expect(readFileSync(join(root, 'keep'), 'utf8')).toBe('local')
+  expect(peer.registry.get(session.id)?.workspaceId).toBe(workspaceId)
+  expect(store.byRef({ at: 'host', id: wait.id })).toMatchObject({ state: 'held', pressOnly: true })
+  expect(store.autoOn(workspaceId)).toBe(false)
+  expect(store.autoList()).toEqual([])
+  expect(await peer.service.read(row, 'settings')).toMatchObject({ settings: { windowsVm: false } })
+  expect((await peer.service.read(row, 'rules')).rules).toEqual([])
+  expect(allLinks(peer.db)).toEqual([])
+  expect((await peer.service.read(row, 'links')).links).toEqual([])
+  const previous = (p: Principal) => peer.work.handle({ id: 'p', method: 'work.home.previous', params: { workspaceId } }, p)
+  expect(await previous(LOCAL_PRINCIPAL)).toMatchObject({ result: { settings: { windowsVm: true },
+    rules: [{ text: 'Old local guidance' }], grants: [{ id: grant.id }] } })
+  await expect(previous(by)).rejects.toThrow()
+  await expect(fold()).rejects.toThrow()
+})
+
+it.each(['given', 'managed', null] as const)('will not fold a copy on a %s computer even with a local press', async k => {
+  const target = secondCopy()
+  kind = k
+  await expect(peer.service.fold(target, LOCAL_PRINCIPAL)).rejects.toThrow()
+  expect(peer.registry.listWorkspaces()[0]!.home).toBeUndefined()
+})
+
+it('refuses a thread, remote key, wrong target, wrong sector, stale claim and a binding lost during the read', async () => {
+  const target = secondCopy()
+  for (const caller of [by, { kind: 'local' as const, thread: 't' }]) await expect(peer.service.fold(target, caller)).rejects.toThrow()
+  for (const patch of [{ sector: 'life' }, { workspaceId: 'other' }, { home: 'peer' }, { home: 'elsewhere' }] as const)
+    await expect(peer.service.fold({ ...target, ...patch }, LOCAL_PRINCIPAL)).rejects.toThrow()
+  const pending = peer.service.fold(target, LOCAL_PRINCIPAL)
+  peer.route.ownHost = () => false
+  await expect(pending).rejects.toThrow()
+  expect(peer.registry.listWorkspaces()[0]!.home).toBeUndefined()
+})
+
+it('refreshes provider tools at the turn boundary, keeping the folded thread', async () => {
+  const target = secondCopy()
+  const session = await peer.registry.startWith({ threadType: 'chat', provider: 'codex', workspaceId: target.workspaceId }, 'Draft a note.')
+  await peer.service.fold(target, LOCAL_PRINCIPAL)
+  expect(disposed).not.toHaveBeenCalledWith(session.id)
+  peer.registry.append(session.id, { type: 'status', status: 'idle' })
+  await vi.waitFor(() => expect(disposed).toHaveBeenCalledWith(session.id))
+  expect(peer.registry.get(session.id)?.workspaceId).toBe(target.workspaceId)
+})
+
+it('never moves or retires the original folder, even if the home disappears', async () => {
+  const target = secondCopy()
+  await peer.service.fold(target, LOCAL_PRINCIPAL)
+  box.db.exec('DELETE FROM work_job_homes')
+  await peer.service.cleanup.sweep(Date.now() + UNUSED_MS)
+  await expect(peer.service.remove(target.workspaceId, LOCAL_PRINCIPAL)).rejects.toThrow('original folder')
+  expect(peer.registry.listWorkspaces()[0]?.path).toBe(root)
+})
+
+it.each(['scheduled', 'sending'])('blocks folding during a %s send and rolls back the whole change', async state => {
+  const target = secondCopy()
+  const { store } = outboxHostOf(peer.work.ctx)!
+  const wait = store.insert({ workspaceId: target.workspaceId, sessionId: null, sector: job.sector, kind: 'teams.post', origin: 'app',
+    why: 'pillar', summary: 'Wait', verb: 'Post', account: null, payload: {}, state: 'held' })
+  peer.db.prepare('UPDATE work_held_acts SET state=? WHERE id=?').run(state, wait.id)
+  await expect(peer.service.fold(target, LOCAL_PRINCIPAL)).rejects.toThrow('send')
+  expect(peer.registry.listWorkspaces()[0]?.home).toBeUndefined()
+  expect(store.get(wait.id)).toMatchObject({ state, pressOnly: false })
+})
+
+it('shows the local owner unsent files from a deleted thread and blocks idle and manual retirement', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  peer.db.exec('CREATE TABLE work_job_open(workspace TEXT, disk TEXT, thread TEXT, dirty INTEGER)')
+  peer.db.prepare('INSERT INTO work_job_open VALUES (?,?,?,1)').run(row.id, '/private/edit', 'gone')
+  const list = (principal: Principal) => peer.work.handle({ method: 'work.home.list', id: 'read' }, principal)
+  ask.mockResolvedValueOnce({ homes: [], copies: [] } as never)
+  expect(await list(LOCAL_PRINCIPAL)).toMatchObject({ result: { localFiles: { unsaved: [{ workspaceId: row.id, disk: '/private/edit' }] } } })
+  await expect(list(by)).rejects.toThrow()
+  await expect(list({ kind: 'local', thread: 't' })).rejects.toThrow()
+  await peer.service.cleanup.sweep(Date.now() + UNUSED_MS)
+  await expect(peer.service.remove(row.id, LOCAL_PRINCIPAL)).rejects.toThrow('working files')
+  expect(peer.registry.listWorkspaces()).toHaveLength(1)
+  peer.db.exec('DELETE FROM work_job_open')
+  await peer.service.remove(row.id, LOCAL_PRINCIPAL)
+  expect(peer.registry.listWorkspaces()).toEqual([])
+})
+
+it('refuses a mismatched custom owner locally and checks the binding again after the reply', async () => {
+  const { ensureBindings, saveBinding, ownerTag } = await import('../lifeos/bindings')
+  const account = { issuer: 'test', ownerId: 'mine' }
+  const sector = 's_' + '1'.repeat(24)
+  const target = { workspaceId: 'mine', sector, home: 'box', sectorOwner: ownerTag(account) }
+  peer.store.insertWorkspace({ id: 'mine', kind: 'work', sector, name: 'Mine', git: false, createdAt: 1, path: root })
+  ensureBindings(peer.db)
+  saveBinding(peer.db, 'mine', sector, account as never)
+  vi.spyOn(lifeosHostOf(peer.work.ctx)!.directory, 'account').mockReturnValue(account as never)
+  await expect(peer.service.fold({ ...target, sectorOwner: '2'.repeat(64) }, LOCAL_PRINCIPAL)).rejects.toThrow('another LifeOS')
+  expect(ask).not.toHaveBeenCalled()
+  ask.mockResolvedValueOnce({ claim: { ...target, name: 'Box' } })
+  const fold = peer.service.fold(target, LOCAL_PRINCIPAL)
+  saveBinding(peer.db, 'mine', sector, { ...account, ownerId: 'someone else' } as never)
+  await expect(fold).rejects.toThrow('another LifeOS')
+  expect(peer.registry.listWorkspaces()[0]?.home).toBeUndefined()
+})
+
+it('keeps the independent row while offline and rolls the press mark back if the fold fails', async () => {
+  const target = secondCopy()
+  const { store } = outboxHostOf(peer.work.ctx)!
+  const item = store.insert({ workspaceId: target.workspaceId, sessionId: null, sector: job.sector, kind: 'mail.send',
+    summary: 'Draft', origin: 'test', why: 'lifeos', verb: 'Send', payload: {}, runKey: 'lifeos:outbox:pending' })
+  const link = peer.route.link!()!
+  link.connected = false
+  await expect(peer.service.fold(target, LOCAL_PRINCIPAL)).rejects.toThrow('offline')
+  link.connected = true
+  peer.db.exec("CREATE TRIGGER refuse_fold BEFORE INSERT ON work_folded_jobs BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+  await expect(peer.service.fold(target, LOCAL_PRINCIPAL)).rejects.toThrow('test failure')
+  expect(peer.registry.listWorkspaces()[0]?.home).toBeUndefined()
+  expect(store.get(item.id)).toMatchObject({ state: 'held', pressOnly: false })
 })

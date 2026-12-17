@@ -1,5 +1,7 @@
 import { discardJobCopy, jobEditor, retryJobCopy } from './farCopy'
 import { guardJobRefs, jobBound } from './jobFolder'
+import { foldedHere } from '../../jobAuthority'
+import { hostLabel } from '../../../hostLabel'
 import { randomUUID } from 'node:crypto'
 import { stagePiece } from './pieces'
 import { existsSync, realpathSync, rmSync, statSync } from 'node:fs'
@@ -177,6 +179,7 @@ function placesAnswer(ctx: WorkCtx, by: Caller, workspaceId: string): FilesPlace
  */
 function folderOf(ctx: WorkCtx, by: Caller, workspace: WorkspaceRow): FilePlace {
   const place = folderPlace(ctx.host, workspace)
+  if (foldedHere(ctx.db, workspace.id)) place.name = hostLabel()
   return by.kind !== 'local' && sharedOf(ctx, { at: 'file', host: ctx.host, path: workspace.path }) ? { ...place, shared: true } : place
 }
 /** A row of the workspace's folder as a caller is shown it: marked shared where the host calls its folder so, for a caller that is not his window here. */

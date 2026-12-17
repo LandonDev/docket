@@ -16,7 +16,7 @@ import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { useOutbox } from "../../../work/outbox/store";
 import type { JobGroup } from "../../identity";
 import { CodeSection, type OnRepoAdded, type WorkspaceLinks } from "../combine";
-import { canRelease, matchingHome, outOfReach, releaseHome, removeStandIn, type Homes } from "./homes";
+import { canRelease, foldCopy, matchingHome, outOfReach, releaseHome, removeStandIn, type Homes } from "./homes";
 
 type Props = {
   name: string;
@@ -40,6 +40,9 @@ export function ProjectSettings(props: Props) {
 export function SettingsSheet({ name, sector, job, homes, links, onAdded, close, children }: Props & { children?: ReactNode }) {
   const home = homes.list?.homes.find(h => h.sector === sector);
   const copies = homes.list?.copies.filter(c => c.sector === sector && c.home === home?.home && c.sectorOwner === home?.sectorOwner);
+  const copy = homes.own && homes.local && home && !home.status
+    ? copies?.find(c => c.computer === links.identity.wireHost("local")) : undefined;
+  const [fold, askFold] = useState<typeof copy>();
   const wire = home?.home ?? (job?.home && links.identity.wireHost(job.home.environmentId));
   // The window may know the home by a local alias and have no claim or
   // presence row. Use the host label's name, without its status sentence.
@@ -67,7 +70,18 @@ export function SettingsSheet({ name, sector, job, homes, links, onAdded, close,
                 {home && canRelease(home) ? (
                   <Release home={home} name={name} homes={homes} close={close} />
                 ) : (offline || home?.status === "offline") && <Unavailable retry={retry} inset={false} />}
-                {!!copies?.length && <p>A second copy of this project exists.</p>}
+                {!!copies?.length && (
+                  <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+                    {copy && computer ? (
+                      <>
+                        <span>This computer has a second copy.</span>
+                        <Button size="sm" variant="secondary" className="max-w-full" onClick={() => askFold(copy)}>
+                          <span className="truncate">Fold into {computer}…</span>
+                        </Button>
+                      </>
+                    ) : <span>A second copy of this project exists.</span>}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -79,6 +93,12 @@ export function SettingsSheet({ name, sector, job, homes, links, onAdded, close,
           {children}
         </ModalBody>
       </ModalPanel>
+      {fold && (
+        <ConfirmDialog title={"Fold this copy into " + computer + "?"}
+          body="Files and threads stay here, but this copy’s settings, rules, links and grants stop applying and pending sends wait for your approval."
+          confirmLabel="Fold" onCancel={() => askFold(undefined)} onDone={() => { homes.reload(); close(); }}
+          onConfirm={() => foldCopy(fold)} />
+      )}
     </Dialog>
   );
 }
@@ -106,7 +126,17 @@ function StandIn({ job, homes, close }: { job: JobGroup; homes: Homes; close(): 
   const outbox = useOutbox();
   const home = matchingHome(homes.list, job);
   const copy = job.copies.find(w => w.home && w.home === home?.home && w.environmentId === "local");
-  if (!copy || !outbox.complete) return null;
+  if (!copy) return null;
+  const files = homes.list?.localFiles;
+  const unsaved = files?.unsaved.filter(edit => edit.workspaceId === copy.id);
+  if (unsaved?.length) return (
+    <div className="grid gap-1 px-1 [overflow-wrap:anywhere]">
+      <p>Recover unsaved edits from a deleted thread on this computer.</p>
+      {unsaved.map(edit => <p className="select-text" key={edit.disk}>{edit.disk}</p>)}
+    </div>
+  );
+  if (files?.retained.includes(copy.id)) return <p className="px-1">The original folder stays on this computer.</p>;
+  if (!outbox.complete) return null;
   const owns = (row: { environmentId: string; workspaceId?: string | null; projectId?: string | null }) =>
     row.environmentId === "local" && (row.workspaceId === copy.id || (!!row.projectId && projects.some(p =>
       p.environmentId === "local" && p.id === row.projectId && p.workspaceId === copy.id)));

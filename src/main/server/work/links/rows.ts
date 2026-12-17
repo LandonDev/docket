@@ -40,7 +40,10 @@ const fromRow = (r: Row): WorkspaceLink => ({
 /** Every row this host holds, its own and its copies. Empty while the table is not made. */
 export function allLinks(db: DatabaseSync): WorkspaceLink[] {
   try {
-    return (db.prepare(`SELECT * FROM ${LINKS_TABLE} ORDER BY made_at, id`).all() as Row[]).map(fromRow)
+    // Preserve the old rows for inspection. They grant no access after a fold.
+    const filter = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_folded_jobs'").get()
+      ? 'WHERE NOT EXISTS (SELECT 1 FROM work_folded_jobs WHERE workspace=work_workspace_id AND computer=work_host)' : ''
+    return (db.prepare(`SELECT * FROM ${LINKS_TABLE} ${filter} ORDER BY made_at, id`).all() as Row[]).map(fromRow)
   } catch {
     return []
   }

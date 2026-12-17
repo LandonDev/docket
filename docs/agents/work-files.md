@@ -49,7 +49,9 @@ What is not proven, and why, is the last section ("Unproven").
 ## The job folder on its home
 
 On a [stand-in](work.md#running-a-job-elsewhere), `files_places` lists
-`job` first. The place `folder` is local scratch space. One Docket opens
+`job` first. The place `folder` is local scratch space unless the owner
+[folded a second copy](work.md#fold-a-second-copy). In that case it keeps
+the original files and takes this computer’s name. One Docket opens
 the project’s Files page on the home’s lane with the home’s workspace id.
 A stand-in cannot supply that page.
 
@@ -97,6 +99,9 @@ proposal and the stand-in must record the approval request before the
 copy counts as delivered. The owner’s local window can retry with
 `work.files.copyBack` or discard with `work.files.tabClose` and
 `discard: true`, using `job:<item id>` as the tab id. No folder sync runs.
+A working copy blocks stand-in retirement. If the thread is gone, Project
+settings on the owner’s computer shows the unsaved file’s local path.
+Copy it to a safe place before discarding it. No other thread can save it.
 
 ## The model
 

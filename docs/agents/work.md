@@ -844,7 +844,7 @@ thread. A given or managed computer cannot.
 If the job has no row here, the destination makes a Work row with
 `home` set to the computer that holds the job and a new scratch folder
 under Work. It never pairs the row by folder, name or link. An existing
-independent copy keeps its own settings, links and files.
+independent copy keeps its own settings, links and files until the owner folds it.
 
 A registered owner peer can ask the box for one sector’s location, claim,
 settings, links or active house rules over `work.standIn.ensure`. The box
@@ -878,12 +878,37 @@ box has reported a change.
 Docket retires a stand-in after a home change or 30 days of disuse.
 The owner’s local window can also call `work.standIn.remove` with the
 workspace ID. No thread or remote key can call it. All three paths wait
-until no thread or open outbox item remains, including scheduled sends.
+until no thread, working copy or open outbox item remains, including scheduled
+sends. A folded copy keeps its original folder and never retires this way.
+If someone deletes a thread with unsaved edits, Project settings shows the
+local owner the working file paths for recovery. Another thread cannot retry
+the save. The owner can copy the file out and discard the draft.
 
 Retirement asks LifeOS to revoke the key. If
 LifeOS is offline, the key service retries when it reconnects. Docket
 removes an empty scratch folder or moves files into `Work/Recovered`.
 It leaves a folder alone if its path or disk identity changed.
+
+## Fold a second copy
+
+In Project settings on the computer with the copy, **Fold into …** asks for
+confirmation. Only a local owner window with admin access can call
+`work.home.fold`. The server checks the workspace ID, sector, custom owner
+and expected home. The box checks the computer binding and confirms the
+other home with a live settings read. A changed answer stops the fold.
+
+`work/home/fold.ts` sets `workspaces.home` and records the original folder’s
+workspace in `work_folded_jobs`. Threads keep their IDs. A running provider picks up the home’s tools
+at the next turn boundary. Files stay in place. In Files on this computer the original folder takes the computer’s
+name. The home supplies the job folder, settings, links and rules.
+Local links, routines, grants and automatic approval lose effect. Held
+items stay in the local outbox for individual approval. A scheduled or
+running send blocks the fold until it finishes or the owner cancels its time.
+
+The local owner can call `work.home.previous` with the workspace ID to read
+the old settings, rules and grants and copy a choice by hand. Undo would
+restore an independent job and reactivate its old permissions and schedules.
+Docket offers no automatic reversal.
 
 ## The core columns
 

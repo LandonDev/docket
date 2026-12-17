@@ -1211,6 +1211,12 @@ export class Outbox {
     return held ? this.withChanged({ ...held, effect: this.effect(held.kind, held.payload, held.scheduledFor !== undefined), ...(LATER[held.kind] && held.state === 'held' ? { later: true as const } : {}) }) : null
   }
 
+  handOver(workspaceId: string): void {
+    if (this.lifeos?.items().some(i => i.workspaceId === workspaceId && (i.state === 'sending' || i.state === 'scheduled' || i.scheduledFor != null)))
+      throw new Error('Wait for the send to finish or cancel its scheduled time before folding this copy.')
+    this.store.handOver(workspaceId)
+  }
+
   /** Retirement must also preserve scheduled sends and LifeOS items awaiting a decision. */
   hasOpenIn(workspaceId: string): boolean {
     return this.store.hasWaitingIn(workspaceId) || this.undecided().some(item => item.workspaceId === workspaceId)
@@ -1250,6 +1256,7 @@ export class Outbox {
 
   /** An item with `changed` when what would go is not what the thread first wrote: his own edit while its revision stands, else the thread's. */
   withChanged<T extends OutboxItem>(item: T): T {
+    if (item.ref.at === 'lifeos' && this.store.standIn(item.workspaceId)) item = { ...item, pressOnly: true }
     // What it deletes of his, from its payload's facts: every surface says it before he presses (shared/work/deletes.ts).
     const deletes = deletesOf(item.kind, item.payload)
     if (deletes) item = { ...item, deletes }
