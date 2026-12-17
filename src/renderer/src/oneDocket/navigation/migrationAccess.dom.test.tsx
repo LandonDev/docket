@@ -7,7 +7,7 @@ import { newSession } from "../../lib/session";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { openWorkView, setWorkOn, workSwitch, workViewNow } from "../../lib/workSwitch";
-import { workspaceIdentity } from "../identity";
+import { threadWorkspace, workspaceIdentity } from "../identity";
 import { searchPorts } from "../ports/search";
 import type { FramePorts } from "../ports";
 import { openRoute, type Actions } from "./resolve";
@@ -168,7 +168,14 @@ it("folds a far repo by stamp into both jobs and follows the thread’s own job"
     workspaces: [repo, job, other].map(row => ({ ...row, environmentId: "box" })), links,
   });
   const member = { host: "box", workspaceId: repo.id };
-  expect(tabFor(identity, member, { host: "box", workspaceId: other.id })?.key).toBe("job:workshop");
+  const origin = { host: "box", workspaceId: other.id };
+  const unknown = { host: "offline", workspaceId: "gone" };
+  for (const [linkFrom, expected] of [[origin, "job:workshop"], [unknown, "job:lab"], [null, "job:lab"]] as const) {
+    const tab = tabFor(identity, member, linkFrom);
+    expect(tab?.key).toBe(expected);
+    expect(tab?.key).toBe(threadWorkspace(identity, { workspace: member, scope: "code", linkFrom }));
+  }
+  expect(tabFor(identity, unknown, origin)).toBeUndefined();
   const rows = workspaceRows(identity, new Set([job.path, other.path, repo.path]), reachable, new Map([["job:lab", 4]]), {});
   expect(rows.map(r => [r.key, r.count])).toEqual([["job:lab", 4], ["job:workshop", 0]]);
   expect(identity.tabs.map(t => t.code.map(c => c.key))).toEqual([["code:wl_site"], ["code:wl_site"]]);

@@ -9,7 +9,7 @@ import { hostFactsStore, useInHisOrder } from "../../lib/hostFacts";
 import { useWorkspaceCatalog, workspaceStore } from "../../lib/tcserver/workspaces";
 import { useWorkHosts, workSwitch } from "../../lib/workSwitch";
 import { localHostId } from "../../work/shell/actions";
-import { workspaceIdentity, type MemberRef, type WorkspaceIdentity } from "../identity";
+import { workspaceIdentity } from "../identity";
 
 import { hostOf, provisional } from "./host";
 
@@ -53,11 +53,7 @@ function useDirectories(workOn: ReadonlySet<string>) {
   return directories;
 }
 
-export function tabFor(identity: WorkspaceIdentity, member: MemberRef, from?: MemberRef | null) {
-  const owners = identity.tabsFor(member);
-  const job = from && identity.groupFor(from);
-  return owners.find(t => t.job === job) ?? owners[0];
-}
+export { ownerTab as tabFor } from "../identity";
 
 export function useWorkspaces() {
   const native = useWorkspaceCatalog();

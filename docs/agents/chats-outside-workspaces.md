@@ -34,6 +34,8 @@ project offers a loose draft. The shell picks the copy and keeps any
 unsent draft. Linked copies share one entry. Chats and Work Chats follow.
 Each opens its own draft. A check marks the current destination. When
 the pane has no toast anchor, the strip keeps notices above its controls.
+While the phone drawer covers the pane, notices sit at the bottom of
+the drawer. Closing it restores the previous position.
 
 The bar shows titles from the open panes across the workspace. Hover or focus a
 title for the full name, model and run details. Left and Right

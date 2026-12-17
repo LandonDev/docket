@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeTasksClient } from "work-kit/views";
 import { tooltipChunk } from "../../components/ui/tooltip";
+import { registerToastAnchor, toastAnchor } from "../../lib/toastAnchor";
 import { IDLE_STATUS, registry } from "../../lib/connection";
 import { HELLO } from "../../lib/connection/testing";
 import { sessionStore } from "../../lib/tcserver/store";
@@ -17,6 +18,8 @@ import { fileWorkDraft, project, projectStore } from "../../stores/project";
 import { shell } from "../../stores/shell";
 import { Tasks } from "../../work/tasks/TasksView";
 import * as native from "../navigation/resolve";
+import * as links from "../features/combine/useWorkspaceLinks";
+import { workspaceIdentity } from "../identity";
 import { loadThreadOwner } from "../navigation/resolve";
 import { hostOf, provisional } from "../navigation/host";
 import Frame, { canEscape } from "./Frame";
@@ -90,6 +93,46 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   localStorage.clear();
+});
+
+it("keeps the origin badge and pending project out of Chats before activity loads", () => {
+  const second = { ...job, id: "second", sector: "other", name: "Other", path: "/other" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, second, repo], projects: [] }]);
+  const shared = [job, second].map(w => ({
+    id: w.id, madeAt: 1, workHost: "box", workWorkspaceId: w.id, workName: w.name, workSector: w.sector,
+    codeHost: "box", codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: null,
+  }));
+  vi.spyOn(links, "useWorkspaceLinks").mockImplementation(input => ({
+    identity: workspaceIdentity({ ...input, links: shared }), links: shared, state: () => "ready",
+    retry: vi.fn(), add: vi.fn(), remove: vi.fn(),
+  }));
+  const base = { ...sessionStore.metaOf("linked")!, scope: "code" as const, updatedAt: Date.now() + 1000 };
+  sessionStore.hydrate([{ environmentId: "box", sessions: [
+    { ...base, id: "from-other", cwd: repo.path, workspaceId: repo.id,
+      linkFrom: { host: "box", workspaceId: second.id, by: "thread" } },
+    { ...base, id: "pending", cwd: "/loading", workspaceId: null, projectId: "pending" },
+  ] }]);
+  render(<Frame {...props} />);
+  const badge = (name: string) => screen.getByRole("button", { name }).querySelector(".one-count")?.textContent;
+  expect(badge("Other")).toBe("1");
+  expect(badge("Operations")).toBeUndefined();
+  expect(badge("Chats")).toBeUndefined();
+});
+
+it("puts the drawer toast at the bottom edge and returns it to the focused pane on close", () => {
+  const pane = document.createElement("div");
+  const release = registerToastAnchor(pane);
+  try {
+    const frame = render(<Frame {...props} />);
+    expect(toastAnchor()).toBe(pane);
+    frame.rerender(<Frame {...props} activityOpen />);
+    expect(toastAnchor()?.closest(".one-side[data-open]")).toBeTruthy();
+    expect(toastAnchor()?.classList.contains("bottom-0")).toBe(true);
+    frame.rerender(<Frame {...props} />);
+    expect(toastAnchor()).toBe(pane);
+  } finally {
+    release?.();
+  }
 });
 
 it("clears both retired places keys at launch and leaves page returns to Work", () => {

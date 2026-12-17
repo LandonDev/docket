@@ -17,6 +17,7 @@ import { bareKey } from "../../lib/keys";
 import { isWebMode } from "../../lib/native";
 import { placeState } from "../../lib/placeScheme";
 import { leaveParked } from "../../lib/parked";
+import { registerToastAnchor } from "../../lib/toastAnchor";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
 import { useSessionMetas } from "../../lib/tcserver/store";
 import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
@@ -152,7 +153,10 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
           ...native,
           ref,
           label: tab?.label ?? "Chats",
-          row: { ref, workspace, scope: m.scope === "work" ? "work" as const : "code" as const, housed: false },
+          row: {
+            ref, workspace, linkFrom: m.linkFrom, projectId: m.projectId,
+            scope: m.scope === "work" ? "work" as const : "code" as const, housed: false,
+          },
           needsYou: native.needsYou || match?.needsYou === true,
           activity: typeof step === "string" && step ? step : native.activity,
         };
@@ -664,7 +668,12 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
           </div>
         )}
       </div>
-      {!overview && route.kind !== "utility" && <div data-open={activityOpen || undefined} className="one-side col-start-1 row-start-2 row-end-4 min-h-0">{slot("sidebar")}</div>}
+      {!overview && route.kind !== "utility" && (
+        <div data-open={activityOpen || undefined} className="one-side relative col-start-1 row-start-2 row-end-4 min-h-0">
+          {slot("sidebar")}
+          {activityOpen && <div ref={registerToastAnchor} className="absolute inset-x-0 bottom-0 h-0" />}
+        </div>
+      )}
       {!overview && route.kind === "thread" && (
         <div className="col-start-2 row-start-3 flex min-w-0">
           {slot("footer")}
