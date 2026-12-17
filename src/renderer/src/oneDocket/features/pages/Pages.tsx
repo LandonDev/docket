@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Blocks, ChevronRight, Folder } from "../../../chrome/icons";
+import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog, DialogTrigger } from "../../../components/ui/dialog";
@@ -57,9 +58,9 @@ export function Pages({ ports }: { ports: FramePorts }) {
           }
         }}
       >
-        <DialogTrigger render={<Button size="sm" variant="ghost" />}>
-          <Blocks /> Pages
-        </DialogTrigger>
+        <Tip label="Pages"><DialogTrigger render={<Button size="sm" variant="ghost" aria-label="Pages" className="one-pages" />}>
+          <Blocks /> <span>Pages</span>
+        </DialogTrigger></Tip>
         <ModalPanel
           title="Pages"
           instant
@@ -100,9 +101,9 @@ export function Pages({ ports }: { ports: FramePorts }) {
               (group, index) =>
                 group.items.length > 0 && (
                   <section key={index} className="shrink-0">
-                    <h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground" title={group.name}>
+                    <TruncateTip text={group.name}><h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
                       {group.name}
-                    </h3>
+                    </h3></TruncateTip>
                     <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
                       {group.items.map((item) => (
                         <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
@@ -111,7 +112,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                             variant="ghost"
                             aria-label={"Open " + item.label}
                             aria-current={selected(item, model.route) || undefined}
-                            className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-1 font-normal"
+                            className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 font-normal"
                             onClick={() => visit(item)}
                           >
                             <item.icon className="text-muted-foreground" />
@@ -133,7 +134,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                     variant="ghost"
                     size="sm"
                     onClick={() => browse(job.key)}
-                    className="flex h-8 w-full justify-start px-1 font-normal"
+                    className="flex h-7 w-full justify-start gap-2 px-1 font-normal"
                     aria-label={job.name + " pages on " + job.computer}
                   >
                     <Folder />

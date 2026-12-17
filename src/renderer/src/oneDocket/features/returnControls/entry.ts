@@ -13,7 +13,7 @@ export function ReturnControls({ ports }: { ports: FramePorts }) {
     if (position && index >= 0) commitResult(ports, position, index)
   }, [ports, position, index])
   return createElement(ReturnBar, {
-    sequence: position && index >= 0 ? { order: position.order, index } : undefined,
+    sequence: position && index >= 0 ? { ...position, index } : undefined,
     back: ports.back,
     open: ({ thread, target, anchor }: Result) => ports.navigate({ version: 1, kind: 'thread', thread, target, anchor }, 'replace')
   })

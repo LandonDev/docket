@@ -1,3 +1,4 @@
+import type { ActivityRow } from '../activity/activity'
 import { threadKey, type NativeTarget, type Route, type ThreadRef } from '../../navigation/routes'
 
 export type Result = {
@@ -7,7 +8,19 @@ export type Result = {
   unavailable?: boolean
 }
 
-export type Sequence = { order: readonly Result[]; index: number }
+export type Identity = Pick<ActivityRow, 'title' | 'threadType' | 'isMaster' | 'environmentId'> & Partial<Pick<ActivityRow, 'model' | 'provider'>> & {
+  space: string
+  workspaceId?: string
+  glyph?: string
+  host?: string
+}
+export type Sequence = {
+  order: readonly Result[]
+  index: number
+  ranks?: readonly number[]
+  total?: number
+  identities?: readonly Identity[]
+}
 
 export function resultIndex({ order, index }: Sequence, route: Route) {
   if (route.kind !== 'thread') return -1

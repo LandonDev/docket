@@ -1,6 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
-import { ChevronLeft, ChevronRight } from '../../../chrome/icons'
+import { ChevronLeft, ChevronRight, MessageMultiple, Star } from '../../../chrome/icons'
 import { IconButton } from '../../../chrome/TitleBar'
+import { ModelMark, modelMarkName } from '../../../surfaces/threads/ModelMark'
+import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
+import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
+import { HostGlyph } from '../../../chrome/HostGlyph'
+import { Tip } from '../../../components/tip'
 import { Button } from '../../../components/ui/button'
 import { adjacent, type Result, type Sequence } from './sequence'
 import './return.css'
@@ -31,25 +36,44 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
     }, options)
     return stop
   }, [])
+  const item = sequence?.identities?.[sequence.index]
+  const total = sequence?.total ?? sequence?.order.length ?? 0
+  const rank = sequence && (sequence.ranks?.[sequence.index] ?? sequence.index + 1)
+  const more = !next && sequence && (sequence.ranks?.at(-1) ?? total) < total
+  const title = item?.title || 'Untitled thread'
   return (
-    <div className="ov-return flex shrink-0 items-center gap-1" role="group" aria-label="Overview results">
+    <div className="ov-return flex items-center gap-1 border-b border-border bg-sidebar px-3" role="group" aria-label="Overview results">
       <Button ref={button} variant="ghost" size="sm" aria-label="Back to Overview" onClick={back}>
         <ChevronLeft />
-        <span className="ov-back-long">Back to Overview</span>
-        <span className="ov-back-short">Overview</span>
-        <span className="ov-back-small">Back</span>
+        <span>Back<span className="ov-back-long"> to Overview</span></span>
       </Button>
+      {item && <>
+        {item.isMaster ? <Star aria-label="Master" className="size-4 shrink-0" /> : <TypeGlyph type={item.threadType} className="size-4 shrink-0" />}
+        <Tip side="bottom" label={[title, item.space, item.host, modelMarkName(item.provider,item.model)].filter(Boolean).join(', ')}>
+          <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+        </Tip>
+        <span className="ov-return-facts flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            {item.glyph && item.workspaceId ? <WorkspaceGlyph {...workspaceLook(item.glyph)} projectKey={item.glyph} workspaceId={item.workspaceId} className="size-3.5" /> : <MessageMultiple className="size-3.5" />}
+            <span className="max-w-40 truncate">{item.space}</span>
+          </span>
+          {item.host && <span className="flex items-center gap-1"><HostGlyph bare environmentId={item.environmentId} /><span className="max-w-40 truncate">{item.host}</span></span>}
+          <ModelMark meta={item} />
+        </span>
+      </>}
       {sequence && (
         <>
-          <span role="status" className="ms-1 text-xs tabular-nums text-muted-foreground">
-            {sequence.index + 1} of {sequence.order.length}
-          </span>
           <IconButton label="Previous result" disabled={!previous} onClick={() => previous && open(previous)}>
             <ChevronLeft />
           </IconButton>
-          <IconButton label="Next result" disabled={!next} onClick={() => next && open(next)}>
-            <ChevronRight />
-          </IconButton>
+          <span role="status" className="text-center text-xs tabular-nums text-muted-foreground" style={{ minWidth: (String(total).length * 2 + 4) + 'ch' }}>
+            {rank}<span className="ov-of"> of </span>{total}
+          </span>
+          <Tip label={more ? 'More results are in Overview' : 'Next result'}>
+            <Button variant="ghost" size="icon-sm" aria-disabled={!next} aria-label="Next result" className="aria-disabled:opacity-50" onClick={() => next && open(next)}>
+              <ChevronRight />
+            </Button>
+          </Tip>
         </>
       )}
     </div>

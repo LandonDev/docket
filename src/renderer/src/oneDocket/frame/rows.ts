@@ -6,6 +6,7 @@ export type Row = {
   label: string;
   glyph: string;
   hostName: string;
+  environmentId?: string;
   offline: boolean;
   count: number;
   choices?: Row[];

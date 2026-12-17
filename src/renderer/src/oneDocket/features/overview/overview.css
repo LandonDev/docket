@@ -7,10 +7,10 @@
   height: 100%;
   min-width: 0;
   font-size: 13px;
-  line-height: 18px;
+  line-height: 20px;
 }
 .ov-header {
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
 .ov-tools,
@@ -20,9 +20,9 @@
   gap: 8px;
   min-width: 0;
 }
-.ov-tools h2 {
-  margin-right: 8px;
-  font-size: 15px;
+.ov-filter[aria-pressed='true'] {
+  background: var(--muted);
+  color: var(--foreground);
 }
 .ov-tools .ov-search {
   width: min(34%, 400px);
@@ -30,7 +30,7 @@
   height: 28px;
 }
 .ov-filters {
-  margin-top: 6px;
+  margin-top: 8px;
   gap: 4px;
 }
 .ov-filters .ov-filter {
@@ -75,7 +75,7 @@
   gap: 16px 0;
 }
 .ov[data-view='Workspaces'] section {
-  padding: 0 10px;
+  padding: 0 12px;
   border-inline-start: 1px solid var(--border);
 }
 .ov[data-view='Workspaces'] section:first-child {
@@ -91,7 +91,7 @@
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
 }
 .ov-group svg {
@@ -132,14 +132,14 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   grid-template-areas: 'title model' 'step step' 'context host' 'time time' 'progress progress';
   align-items: start;
   gap: 2px 8px;
-  padding: 7px 6px;
+  padding: 8px;
   border: 0;
   font-size: 13px;
-  line-height: 18px;
+  line-height: 20px;
 }
 .ov-title,
 .ov-host,
@@ -170,7 +170,7 @@
 .ov-model {
   grid-area: model;
   justify-content: flex-end;
-  min-height: 18px;
+  min-height: 20px;
 }
 .ov-detail {
   grid-area: step;
@@ -192,7 +192,7 @@
 .ov-context,
 .ov-legend {
   font-size: 12px;
-  line-height: 17px;
+  line-height: 16px;
   color: var(--muted-foreground);
 }
 .ov-host {
@@ -220,7 +220,7 @@
 }
 .ov-progress {
   grid-area: progress;
-  height: 3px;
+  height: 4px;
   margin: 4px 0 0 24px;
   background: var(--border);
 }
@@ -259,9 +259,18 @@
 }
 @container results (min-width: 650px) {
   .ov[data-view='Inspector'] .ov-row {
-    grid-template-columns: 14% minmax(0, 1fr) 16% 13% 18%;
+    grid-template-columns: 14% minmax(0, 1fr) minmax(0, 12%) min(20%, 160px) 20%;
     grid-template-areas: 'space title model host time' 'space step model host time';
     align-items: center;
+  }
+  .ov[data-view='Inspector'][data-single-host] :is(.ov-row, .ov-inspector-head) {
+    grid-template-columns: 14% minmax(0, 1fr) 20% 22%;
+  }
+  .ov[data-view='Inspector'][data-single-host] .ov-row {
+    grid-template-areas: 'space title model time' 'space step model time';
+  }
+  .ov[data-view='Inspector'] .ov-batch {
+    padding-inline-start: calc(16px + 14% - 0.14 * (var(--info-size) + 16px));
   }
   .ov[data-view='Inspector'] .ov-space {
     margin-left: 0;
@@ -285,13 +294,13 @@
   content: '';
   display: inline-block;
   width: 24px;
-  height: 5px;
+  height: 4px;
   vertical-align: middle;
-  margin-right: 6px;
+  margin-right: 8px;
   background: currentColor;
 }
 .ov[data-view='Timeline'] .ov-row {
-  grid-template-columns: minmax(0, 1fr) 36%;
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   grid-template-areas: 'title time' 'model time' 'space host' 'axis axis';
   align-items: center;
 }
@@ -308,7 +317,7 @@
   grid-template-columns: 42% minmax(0, 1fr) 28%;
   gap: 8px;
   margin-right: var(--info-size);
-  padding: 4px 6px;
+  padding: 4px 8px;
   color: var(--muted-foreground);
   font-size: 12px;
 }
@@ -345,7 +354,7 @@
 @container results (min-width: 650px) {
   .ov-inspector-head {
     display: grid;
-    grid-template-columns: 14% minmax(0, 1fr) 16% 13% 18%;
+    grid-template-columns: 14% minmax(0, 1fr) minmax(0, 12%) min(20%, 160px) 20%;
   }
 }
 .ov-axis {
@@ -364,8 +373,8 @@
 }
 .ov-axis > span {
   position: absolute;
-  height: 6px;
-  top: calc(50% - 3px);
+  height: 4px;
+  top: calc(50% - 2px);
   background: currentColor;
 }
 .ov-elapsed {
@@ -379,7 +388,7 @@
   background: repeating-linear-gradient(-55deg, currentColor 0 1px, transparent 1px 3px);
 }
 .ov-dot {
-  width: 6px;
+  width: 4px;
   border-radius: 50%;
 }
 @container results (width < 680px) {
@@ -389,11 +398,12 @@
   .ov-axis-head > span:not(.ov-ticks) {
     display: none;
   }
+  .ov[data-view='Timeline'] .ov-host { justify-content: flex-end; }
   .ov-axis {
     height: 16px;
   }
   .ov-axis::before {
-    inset-block: 0;
+    display: none;
   }
 }
 @container results (width < 300px) {
@@ -403,13 +413,13 @@
 }
 @container results (min-width: 680px) {
   .ov-axis-head {
-    grid-template-columns: 22% 13% minmax(0, 1fr) 16%;
+    grid-template-columns: 24% min(22%, 164px) minmax(0, 1fr) 20%;
   }
   .ov-ticks {
     grid-column: 3;
   }
   .ov[data-view='Timeline'] .ov-row {
-    grid-template-columns: 22% 13% minmax(0, 1fr) 16%;
+    grid-template-columns: 24% min(22%, 164px) minmax(0, 1fr) 20%;
     grid-template-areas: 'title space axis time' 'model host step time';
   }
   .ov[data-view='Timeline'] .ov-detail {
@@ -422,15 +432,15 @@
 .ov-preview {
   width: clamp(300px, 32%, 480px);
   background: var(--sidebar);
-  padding: 18px;
+  padding: 16px;
   overflow-wrap: anywhere;
 }
 .ov-preview > * + * {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .ov-preview h2 {
   font-size: 16px;
-  line-height: 22px;
+  line-height: 24px;
 }
 .ov-preview .ov-title > span:first-of-type {
   display: block;
@@ -442,7 +452,7 @@
 .ov-preview dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 6px 14px;
+  gap: 4px 12px;
   font-size: 12px;
 }
 .ov-preview dt {
@@ -477,9 +487,6 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .ov-tools h2 {
-    display: none;
-  }
   .ov-tools:first-child [aria-label='Workspace'] {
     grid-column: 2 / -1;
     width: 100%;
@@ -491,10 +498,7 @@
   .ov-list .ov-line[data-active] {
     background: transparent;
   }
-  .ov-header,
-  .ov-list {
-    padding-inline: 6px;
-  }
+
 
   .ov-tools > [aria-label='Workspace'] {
     max-width: none;
@@ -506,7 +510,7 @@
     padding: 0;
   }
   .ov[data-view='Inspector'] .ov-row {
-    grid-template-columns: minmax(0, 1fr) 30%;
+    grid-template-columns: minmax(0, 1fr) fit-content(60%);
     grid-template-areas: 'title time' 'step time' 'model host' 'space space';
   }
   .ov[data-view='Inspector'] .ov-model {
@@ -516,22 +520,22 @@
 }
 @media (pointer: coarse) {
   .ov-list {
-    --info-size: 36px;
+    --info-size: 44px;
   }
   .ov-line > [data-slot='button'] {
-    min-width: 36px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
   }
   .ov-header [role='combobox'] {
-    min-height: 36px;
+    min-height: 44px;
   }
 }
 
 .ov .ov-batch {
-  padding: 5px 8px;
+  padding: 4px 8px;
   flex-wrap: nowrap;
   font-size: 12px;
-  line-height: 18px;
+  line-height: 20px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
   gap: 8px;
@@ -568,10 +572,31 @@
 }
 @media (pointer: coarse) {
   .ov .ov-batch {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 /* A different workspace column must not become the browser's scroll anchor. */
 .ov-list:has([data-overview-key]:focus) {
   overflow-anchor: none;
+}
+
+.ov-time .ov-duration + span:last-child {
+  margin-inline-start: -4px;
+}
+.ov-time [data-slot='status-mark'] {
+  max-width: 100%;
+  white-space: normal;
+}
+.ov-time [data-slot='status-detail'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ov[data-view='Timeline'] .ov-model [data-model] {
+  gap: 8px;
+}
+.ov[data-view='Timeline'] .ov-model svg {
+  width: 16px;
+}
+.ov[data-view='Catch-up'] .ov-detail {
+  line-height: 20px;
 }

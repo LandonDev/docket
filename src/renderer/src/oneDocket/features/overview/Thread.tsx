@@ -1,6 +1,8 @@
 import { dueClock, noFinishWords } from '@shared/etaWords'
 import { HostGlyph } from '../../../chrome/HostGlyph'
 import { Info, Pin, Star } from '../../../chrome/icons'
+import { Tip, TruncateTip } from '../../../components/tip'
+import { StatusMark, threadStateOf, STATUS_WORD } from '../../../components/ui/status'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
 import { clockTime, duration } from '../../../lib/duration'
@@ -37,32 +39,23 @@ export function detail({ row, state }: Item) {
   if (row.wait) return causeWords(row.wait, row.model ?? '')
   return row.currentTask || row.latestStep || state
 }
+export function attention({ row, state }: Item) {
+  const own = threadStateOf(row.status)
+  const mark = ['idle', 'done', 'working', 'watching'].includes(own) && state === 'Needs you' ? 'waiting' : own
+  return ['waiting', 'failed', 'queued', 'stopped', 'paused'].includes(mark) ? mark : null
+}
 const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 export function Timing({ item, now }: { item: Item; now: number }) {
   const { row, host, state } = item
   const offline = !host || host.state === 'offline' || host.state === 'stale'
   const eta = liveForecast(item)
-  const status = offline
-    ? 'Offline'
-    : row.stalled
-      ? 'Stalled'
-      : state === 'Needs me'
-        ? state
-        : row.phase === 'finishing' || row.forecast?.finishing
-          ? 'Finishing'
-          : state === 'Waiting'
-            ? row.status === 'error'
-              ? 'Failed'
-              : row.status === 'paused'
-                ? 'Paused'
-                : row.status === 'queued'
-                  ? 'Queued'
-                  : row.status === 'stopped'
-                    ? 'Stopped'
-                    : state
-            : null
+  const mark = attention(item)
+  const status = offline ? 'Offline' : row.stalled ? 'Stalled'
+    : row.phase === 'finishing' || row.forecast?.finishing ? 'Finishing' : null
+  const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
     <span className="ov-time">
+      {mark && <StatusMark state={mark} detail={reason !== state && reason !== STATUS_WORD[mark] && reason !== row.title ? reason : undefined} />}
       {status && <span>{status}</span>}
       {row.activeElapsed != null && <span className="ov-duration">{duration(row.activeElapsed)}</span>}
       {eta && row.estimatedPercent != null && <strong className="text-foreground">{row.estimatedPercent}%</strong>}
@@ -71,11 +64,11 @@ export function Timing({ item, now }: { item: Item; now: number }) {
           <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, now)}
         </span>
       ) : state === 'Finished' ? (
-        <span title={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}>
+        <Tip label={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}><span>
           {new Date(row.updatedAt).toDateString() === new Date(now).toDateString() ? clockTime(row.updatedAt) : day.format(row.updatedAt)}
-        </span>
+        </span></Tip>
       ) : (
-        !status && state === 'Running' && <span>No estimate</span>
+        !status && !mark && state === 'Running' && <span>{row.activeElapsed != null ? ', no estimate' : 'No estimate'}</span>
       )}
     </span>
   )
@@ -109,6 +102,7 @@ export function Thread({
   now,
   scale,
   active,
+  showHost,
   open,
   preview
 }: {
@@ -116,6 +110,7 @@ export function Thread({
   view: View
   now: number
   scale: number
+  showHost: boolean
   active: boolean
   open: () => void
   preview: () => void
@@ -135,21 +130,21 @@ export function Thread({
         onKeyDown={(event) => previewKeyDown(event, preview)}
       >
         {!grouped && (
-          <span className="ov-space truncate" title={item.space.name}>
+          <TruncateTip text={item.space.name}><span className="ov-space truncate">
             {item.space.name}
-          </span>
+          </span></TruncateTip>
         )}
         <Title item={item} />
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>
-        {step !== title && step !== item.state && (
-          <span className="ov-detail" title={step}>
+        {!attention(item) && step !== title && step !== item.state && (
+          <TruncateTip text={step}><span className="ov-detail">
             {step}
-          </span>
+          </span></TruncateTip>
         )}
         {context && <span className="ov-context truncate">{context}</span>}
-        <Host item={item} />
+        {showHost && <Host item={item} />}
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}
         <Timing item={item} now={now} />
         {grouped && liveForecast(item) && row.estimatedPercent != null && (
@@ -158,7 +153,7 @@ export function Thread({
           </span>
         )}
       </ItemButton>
-      <Button size="icon-sm" variant="ghost" aria-label={'Preview ' + title} onClick={preview}>
+      <Button tabIndex={-1} size="icon-sm" variant="ghost" aria-label={'Preview ' + title} onClick={preview}>
         <Info />
       </Button>
     </div>

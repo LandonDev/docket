@@ -7,10 +7,12 @@ function Choice<T extends string>({
   name,
   value,
   options,
+  count,
   change
 }: {
   name: string
   value: T
+  count?: number
   options: readonly T[]
   change: (value: T) => void
 }) {
@@ -22,7 +24,7 @@ function Choice<T extends string>({
       }}
     >
       <SelectTrigger aria-label={name} size="sm">
-        <SelectValue>{value}</SelectValue>
+        <SelectValue>{value}{count != null && ' ' + count}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
@@ -55,15 +57,16 @@ export function Controls({
   criteria: Criteria
   edit: (patch: Partial<Criteria>) => void
   counts: Record<Filter, number>
-  spaces: { name: string; key: string }[]
+  spaces: { computer?: string; name: string; key: string }[]
   scale: number
   resize: (scale: number) => void
 }) {
   const { filter, scope, query, sort, minutes } = criteria
+  const selected = spaces.find(s => s.key === scope)
   return (
     <header className="ov-header">
       <div className="ov-tools">
-        <h2 className="font-semibold">Overview</h2>
+        <h2 className="sr-only">Overview</h2>
         <Choice name="View" value={view} options={views} change={choose} />
         <Select
           value={scope}
@@ -72,13 +75,13 @@ export function Controls({
           }}
         >
           <SelectTrigger aria-label="Workspace" size="sm" className="min-w-0 max-w-52">
-            <SelectValue>{scope ? spaces.find((s) => s.key === scope)?.name || 'Unavailable workspace' : 'All workspaces'}</SelectValue>
+            <SelectValue>{scope ? [selected?.name, selected?.computer].filter(Boolean).join(', ') || 'Unavailable workspace' : 'All workspaces'}</SelectValue>
           </SelectTrigger>
           <SelectContent className="w-auto max-w-[90vw]">
             <SelectItem value="">All workspaces</SelectItem>
             {spaces.map((s) => (
               <SelectItem key={s.key} value={s.key}>
-                {s.name}
+                {s.name}{s.computer && <span className="ms-auto text-xs text-muted-foreground">{s.computer}</span>}
               </SelectItem>
             ))}
           </SelectContent>
@@ -100,7 +103,7 @@ export function Controls({
             aria-label={f + ' ' + counts[f]}
             key={f}
             size="sm"
-            variant={filter === f ? 'secondary' : 'ghost'}
+            variant="ghost"
             aria-pressed={filter === f}
             onClick={() => edit({ filter: f })}
           >
@@ -109,8 +112,7 @@ export function Controls({
           </Button>
         ))}
         <div className="ov-compact">
-          <Choice name="Filter" value={filter} options={filters} change={(filter) => edit({ filter })} />
-          <span role="status">{counts[filter]}</span>
+          <Choice name="Filter" value={filter} count={counts[filter]} options={filters} change={(filter) => edit({ filter })} />
         </div>
         <Choice
           name="Time range"

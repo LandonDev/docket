@@ -9,7 +9,7 @@ import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import type { FramePorts, ResultRef } from '../../ports'
 import type { ResultsSnapshot } from '../results/entry'
 import type { Item } from './model'
-import { Host, Timing, Title, detail } from './Thread'
+import { Host, Timing, Title, attention, detail } from './Thread'
 
 function owner({ row }: Item) {
   const { sessionId, host } = row.ref
@@ -171,7 +171,7 @@ export function Preview({
         <Title item={item} />
       </h2>
       <Timing item={item} now={now} />
-      {step !== row.title && step !== item.state && <p>{step}</p>}
+      {!attention(item) && step !== row.title && step !== item.state && <p>{step}</p>}
       {row.currentTask && row.latestStep && row.latestStep !== step && row.latestStep !== row.title && row.latestStep !== item.state && (
         <p className="text-muted-foreground">{row.latestStep}</p>
       )}

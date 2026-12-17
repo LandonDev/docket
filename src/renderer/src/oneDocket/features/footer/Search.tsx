@@ -12,7 +12,14 @@ import { housedIds, threadRow } from "../../../lib/workspaceSessions";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import type { Chat, FooterPorts } from "./chats";
-import { details, statusOf } from "./details";
+import { StatusMark } from "../../../components/ui/status";
+import { reveal } from "../../../components/ui/reveal";
+import { details, chatStatus } from "./details";
+
+function ChatStatus({ chat }: { chat: Chat }) {
+  const mark = chatStatus(chat);
+  return mark ? <StatusMark state={mark.state} detail={mark.detail} still /> : <span className="text-xs text-muted-foreground">Draft</span>;
+}
 
 const filters = ["All", "Here", "Masters", "Running", "Waiting", "Unread"] as const;
 type Filter = (typeof filters)[number];
@@ -54,7 +61,7 @@ export default function Search({
       if (filter === "Running" && m?.status !== "running" && m?.status !== "starting") return false;
       if (filter === "Waiting" && m?.status !== "waiting") return false;
       if (filter === "Unread" && (!m || !threadRow(m, seen, floor, housed.has(chat.id)).unread)) return false;
-      return !text || [chat.title, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);
+      return !text || [chat.title, chat.scope.place, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);
     });
   }, [all, active.scope.key, query, filter, seen, floor]);
   const cursor = Math.max(
@@ -88,7 +95,7 @@ export default function Search({
         closeLabel="Close search"
         initialFocus={input}
         finalFocus={trigger}
-        className="max-h-[85dvh] [&_[data-slot=dialog-title]]:line-clamp-2 [&_[data-slot=dialog-title]]:[overflow-wrap:anywhere]"
+        className="od-chat-picker max-h-[85dvh] [&_[data-slot=dialog-title]]:line-clamp-2 [&_[data-slot=dialog-title]]:[overflow-wrap:anywhere]"
       >
         <ModalBody className="shrink-0 gap-2 pb-2">
           <Input
@@ -137,25 +144,25 @@ export default function Search({
         </div>
         <div className="min-h-0 overflow-x-hidden overflow-y-auto px-3 pb-2">
           {rows.slice(0, limit).map((chat) => (
-            <div key={chat.key} className="flex items-center">
+            <div key={chat.key} className="group/row flex items-center">
               <ItemButton
                 size="xs"
                 ref={chat === current ? result : null}
-                className="min-w-0 flex-1 flex-nowrap items-start rounded-none hover:bg-hover-fill aria-[current=true]:bg-muted"
+                className="min-w-0 flex-1 flex-nowrap items-start rounded-md hover:bg-hover-fill aria-[current=true]:bg-muted"
                 aria-label={chat.title}
                 aria-description={details(chat)}
                 aria-current={chat === current || undefined}
                 onClick={() => open(chat)}
               >
                 <TypeGlyph type={chat.meta?.threadType} className="mt-0.5 size-4 shrink-0" />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-[13px] leading-[18px]">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-[13px] leading-5">
                   <span className="flex items-start gap-2">
                     <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{chat.title}</span>
                     {chat.meta && <ModelMark meta={chat.meta} className="max-w-[40%]" />}
                   </span>
-                  <span className="truncate text-xs text-muted-foreground">{statusOf(chat)}</span>
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="truncate">{chat.scope.place}</span>
+                  <ChatStatus chat={chat} />
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {filter !== "Here" && <span className="truncate">{chat.scope.place}</span>}
                     <HostGlyph bare environmentId={chat.environmentId} />
                     <span className="max-w-[45%] shrink-0 truncate">{chat.computer}</span>
                     {chat.offline && <span>Offline</span>}
@@ -163,6 +170,7 @@ export default function Search({
                 </span>
               </ItemButton>
               {tabs.length > 1 && tabs.includes(chat) && (
+                <span className={reveal("row", { row: true })}>
                 <Button
                   size="icon-sm"
                   variant="ghost"
@@ -175,6 +183,7 @@ export default function Search({
                 >
                   <X />
                 </Button>
+                </span>
               )}
             </div>
           ))}

@@ -205,10 +205,9 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
               <Tip
                 side="top"
                 label={
-                  <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
-                    {chat.title}
-                    <br />
-                    {description}
+                  <span className="grid min-w-0">
+                    <span className="truncate">{chat.title}</span>
+                    <span className="truncate">{description}</span>
                   </span>
                 }
               >

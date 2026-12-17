@@ -1,11 +1,12 @@
 import { useState, useSyncExternalStore } from "react";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { ChevronDown, Star } from "../../../chrome/icons";
+import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { DAILY_VIEWS, rowOfView } from "../../../work/views/registry";
 import { record } from "../../navigation/routes";
 import type { FramePorts } from "../../ports";
-import { selected } from "./directory";
+import { changes, selected } from "./directory";
 import { useDirectory, useSnapshot } from "./useDirectory";
 
 type Choice = ReturnType<typeof useDirectory>["current"];
@@ -106,18 +107,17 @@ export function FavoriteStar({ stars, id, label }: { stars: Stars; id: string; l
   const pinned = stars.ids.includes(id);
   const title = (pinned ? "Unpin " : "Pin ") + label;
   return (
-    <Button
+    <Tip label={title}><Button
       size="icon-sm"
       variant="ghost"
       className="page-pin text-muted-foreground aria-pressed:text-foreground"
       aria-label={title}
-      title={title}
       aria-pressed={pinned}
       disabled={!stars.editable}
       onClick={() => stars.toggle(id, label)}
     >
       <Star className={pinned ? "fill-current" : undefined} />
-    </Button>
+    </Button></Tip>
   );
 }
 
@@ -164,24 +164,27 @@ export function Favorites({ ports }: { ports: FramePorts }) {
   const model = useDirectory(ports);
   const stars = useFavorites(ports, model.current, !!model.job);
   const items = model.groups.flatMap((group) => group.items);
+  const holdChanges = model.current?.w.git && !model.job && !items.includes(changes);
+  if (holdChanges) items.push(changes);
   const pinned = stars.ids.flatMap((id) => items.filter((item) => item.favorite === id));
   if (!model.current || !pinned.length) return null;
   return (
     <div className="page-favorites" role="group" aria-label="Favorite pages">
       {pinned.slice(0, 4).map((item) => (
+        <Tip label={item.label} key={item.id} side="bottom">
         <Button
           variant="ghost"
           size="sm"
           className="one-choice"
-          key={item.id}
-          title={item.label}
+          disabled={item === changes && holdChanges}
           aria-label={item.label}
           aria-current={selected(item, model.route) || undefined}
           onClick={() => model.open(item)}
         >
           <item.icon />
-          <span>{item.label}</span>
+          <span className="one-name" data-label={item.label}>{item.label}</span>
         </Button>
+        </Tip>
       ))}
       {pinned.length > 4 && (
         <RowsMenu

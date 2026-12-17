@@ -17,7 +17,8 @@ import { threadKey } from '../../navigation/routes'
 import type { FramePorts, Store, ThreadRef } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
-import { returnRow, type Result } from '../returnControls/sequence'
+import { returnRow, type Identity, type Result } from '../returnControls/sequence'
+import { useRowKeys } from '../useRowKeys'
 import { Controls } from './Controls'
 import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
 import { openFromOverview, overviewPosition } from './navigation'
@@ -96,6 +97,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const [limit, more] = useState(pageSize)
   const [retained, retain] = useState<{ key: string; index: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
+  const keys = useRowKeys(list, '[data-overview-key], .ov-group, .ov-batch[aria-expanded], .ov-more')
   const lastPreview = useRef<string | null>(null)
   const previewOffset = useRef<number | null>(null)
   const returning = useRef(false)
@@ -122,6 +124,21 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const columns = layouts(view, page, collapsed)
   const roots = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
   const shown = nested ? flatten(roots, expanded) : roots
+  // Group the whole filter before assigning positions. The page cut can
+  // split a workspace, so a loaded row's DOM index is not its rank.
+  const ranks = useMemo(() => {
+    const positions = new Map<string, number>()
+    function visit(item: Item) {
+      positions.set(item.key, positions.size + 1)
+      if (!nested || !expanded.has(item.key)) return
+      item.children.forEach(visit)
+      for (const child of item.pending) positions.set(threadKey(child.ref), positions.size + 1)
+    }
+    for (const column of layouts(view, selected, []))
+      for (const [, rows] of column.groups) rows.forEach(visit)
+    return positions
+  }, [view, selected, nested, expanded])
+  const showHost = new Set(shown.map(i => i.row.ref.host)).size > 1
   const previewKey = ports.previewed && threadKey(ports.previewed)
   const explicit = previewKey && shown.find((i) => i.key === previewKey)
   const queued =
@@ -266,7 +283,14 @@ export function Overview({ ports }: { ports: FramePorts }) {
     // Pending children have no activity row yet. Follow keyboard order so
     // Back can also restore a child that became active while we were away.
     const links = new Map<string, Result>()
+    const identities = new Map<string, Identity>()
     for (const item of shown) {
+      const { title, threadType, isMaster, environmentId, provider, model } = item.row
+      const workspaceId = item.space.target?.workspaceId
+      const identity = { title, threadType, isMaster, environmentId, provider, model, space: item.space.name,
+        workspaceId, glyph: workspaceId ? aliases.workspaceId(workspaceId) : undefined,
+        host: activity && activity.hosts.length > 1 ? item.host?.name ?? item.row.ref.host : undefined }
+      identities.set(item.key, identity)
       const event = item.key === key ? seq : anchor(item)
       links.set(item.key, {
         thread: item.row.ref,
@@ -277,10 +301,17 @@ export function Overview({ ports }: { ports: FramePorts }) {
         unavailable: criteria.filter === 'Review later' && event === undefined
       })
       if (nested && expanded.has(item.key)) {
-        for (const child of item.pending) links.set(threadKey(child.ref), { thread: child.ref })
+        for (const child of item.pending) {
+          const host = activity?.hosts.find(h => h.host === child.ref.host)
+          links.set(threadKey(child.ref), { thread: child.ref })
+          identities.set(threadKey(child.ref), { ...identity, title: child.title, threadType: null, isMaster: false,
+            environmentId: host?.environmentId ?? child.ref.host, provider: undefined, model: undefined,
+            host: activity && activity.hosts.length > 1 ? host?.name ?? child.ref.host : undefined })
+        }
       }
     }
-    const order = [...nodes.keys()].map((id) => links.get(id)).filter((link): link is Result => !!link)
+    const keys = [...links.keys()].filter(id => ranks.has(id)).sort((a,b) => ranks.get(a)! - ranks.get(b)!)
+    const order = keys.map(id => links.get(id)!)
     const index = order.findIndex((link) => threadKey(link.thread) === key)
     if (index < 0) return
     openedPage.current = page
@@ -293,6 +324,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
       scale,
       index,
       order,
+      ranks: keys.map(id => ranks.get(id)!),
+      total: ranks.size,
+      identities: keys.map(id => identities.get(id)!),
       offset:
         (previewKey === key ? previewOffset.current : null) ?? node.getBoundingClientRect().top - container.getBoundingClientRect().top,
       scroll: container.scrollTop
@@ -310,10 +344,11 @@ export function Overview({ ports }: { ports: FramePorts }) {
     return (
       <div
         key={item.key}
+        data-thread-row=""
         className={depth ? 'ov-child' : undefined}
-        style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 10 + 'px' } as CSSProperties) : undefined}
+        style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 12 + 'px' } as CSSProperties) : undefined}
       >
-        <Thread {...{ item, now, scale, view }} active={preview === item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
+        <Thread {...{ item, now, scale, view, showHost }} active={preview === item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
         {nested && total > 0 && (
           <>
             <ItemButton
@@ -345,7 +380,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                       <span className="truncate">{child.title}</span>
                       <span className="ml-auto">{pendingLabel(child.status)}</span>
                     </ItemButton>
-                    <Button size="icon-sm" variant="ghost" aria-label={'Preview ' + child.title} onClick={() => inspect(child.ref)}>
+                    <Button tabIndex={-1} size="icon-sm" variant="ghost" aria-label={'Preview ' + child.title} onClick={() => inspect(child.ref)}>
                       <Info />
                     </Button>
                   </div>
@@ -358,8 +393,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
     )
   }
   return (
-    <div className="ov" data-view={view}>
-      <Controls {...{ view, choose, criteria, edit, counts, scale, resize }} spaces={data.spaces} />
+    <div className="ov" data-view={view} data-single-host={!showHost || undefined}>
+      <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={{ ...counts, [criteria.filter]: ranks.size }} spaces={data.spaces} />
       <div className="ov-body">
         <div
           className="ov-list"
@@ -369,14 +404,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
           onScroll={(event) => {
             if (event.currentTarget.scrollTop !== restored.current?.top) restored.current = null
           }}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-            const rows = [...rowNodes().values()]
-            const index = rows.indexOf(event.target as HTMLElement)
-            if (index < 0) return
-            event.preventDefault()
-            rows[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus()
-          }}
+          {...keys}
         >
           {selected.length === 0 ? (
             <Empty>
@@ -412,7 +440,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                   <span>Workspace</span>
                   <span>Thread</span>
                   <span>Model</span>
-                  <span>Host</span>
+                  {showHost && <span>Host</span>}
                   <span>Finish</span>
                 </div>
               )}
@@ -422,12 +450,13 @@ export function Overview({ ports }: { ports: FramePorts }) {
                     {view === 'Workspaces' ? (
                       <ItemButton
                         className="ov-group"
-                        aria-label={label + ' ' + count}
+                        aria-label={[label, data.spaces.find(s => s.key === id)?.computer, count].filter(Boolean).join(' ')}
                         aria-expanded={!collapsed.includes(id)}
                         onClick={() => fold(collapsed.includes(id) ? collapsed.filter((k) => k !== id) : [...collapsed, id])}
                       >
                         {glyph(id)}
                         <span className="truncate">{label}</span>
+                        <span className="truncate text-xs font-normal text-muted-foreground">{data.spaces.find(s => s.key === id)?.computer}</span>
                         <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, !collapsed.includes(id) && 'rotate-90')} />
                       </ItemButton>
                     ) : (
@@ -448,7 +477,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                 ))}
               </div>
               {page.length < selected.length && (
-                <Button size="sm" variant="outline" className="mx-auto my-4 flex" onClick={() => more(limit + pageSize)}>
+                <Button size="sm" variant="outline" className="ov-more mx-auto my-4 flex" onClick={() => more(limit + pageSize)}>
                   Show more threads
                 </Button>
               )}

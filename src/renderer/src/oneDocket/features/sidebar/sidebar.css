@@ -1,29 +1,30 @@
 .local-activity {
-  width: min(286px, 33vw);
+  width: min(288px, 33vw);
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
   font-size: 13px;
-  line-height: 18px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 .local-activity section + section {
-  margin-top: 10px;
+  margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
 .local-activity .local-toggle,
 .local-activity .local-thread {
   flex-wrap: nowrap;
-  padding-block: 6px;
-  padding-right: 8px;
-  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: none;
+  gap: 8px;
   font: inherit;
   border-radius: var(--radius-md);
 }
-.local-activity .local-toggle svg {
+.local-activity .local-section > svg:last-child {
   width: 14px;
   height: 14px;
   margin-left: auto;
@@ -43,7 +44,7 @@
 .local-pair {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .local-heading {
   align-items: flex-start;
@@ -51,7 +52,7 @@
 .local-heading > span {
   min-width: 0;
 }
-.local-heading > span[title] {
+.local-heading > .local-title {
   overflow: hidden;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -67,7 +68,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  padding-left: 22px;
+  padding-left: 24px;
+  line-height: 16px;
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
   font-size: 12px;
@@ -87,18 +89,17 @@
   border-radius: var(--radius-md);
 }
 .local-children {
-  padding-left: 4px;
-  margin-left: 8px;
-}
-.local-children .local-children {
-  margin-left: 2px;
+  padding-left: 12px;
+  box-shadow: inset 1px 0 var(--border);
 }
 .local-entry:has(.local-batch) .local-thread {
   padding-bottom: 0;
 }
 .local-entry .local-batch {
   flex-wrap: nowrap;
-  padding: 2px 8px 6px 30px;
+  height: 28px;
+  border: none;
+  padding: 4px 8px 4px 32px;
   gap: 4px;
   font-size: 12px;
   color: var(--muted-foreground);
@@ -113,8 +114,10 @@
 .local-activity[data-native] {
   width: 40px;
 }
-.one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell [data-native-navigation]:not(.hidden) {
-  display: flex;
+@media (width > 760px) {
+  .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell [data-native-navigation]:not(.hidden) {
+    display: flex;
+  }
 }
 @media (max-width: 760px) {
   .local-activity {
@@ -130,4 +133,27 @@
   .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell[data-navigation] [data-native-navigation] {
     left: 40px;
   }
+  .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell[data-navigation] [data-native-navigation]:not(.hidden) {
+    display: flex;
+  }
+}
+
+.local-activity .local-foot {
+  flex: none;
+  margin-top: auto;
+  height: calc(36px + 1px);
+  padding-inline: 16px;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+}
+.local-foot > svg {
+  width: 16px;
+  height: 16px;
+}
+.local-activity[data-native] .local-foot {
+  justify-content: center;
+  padding-inline: 0;
+}
+.local-activity .local-entry ~ .local-toggle {
+  padding-left: 32px;
 }

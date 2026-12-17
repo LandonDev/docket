@@ -1,0 +1,63 @@
+import { useLayoutEffect, type KeyboardEvent, type RefObject } from "react";
+import { bareKey } from "../../lib/keys";
+
+// A list may reorder, fold or gain children without a keyboard event.
+// Keep its current stop if it survived, otherwise start at the selected row.
+export function useRowKeys(container: RefObject<HTMLElement | null>, selector: string, groups?: string) {
+  function buttons(group: Element) {
+    return Array.from(group.querySelectorAll<HTMLButtonElement>(selector));
+  }
+  function settle(group: Element) {
+    const rows = buttons(group);
+    const stop = rows.find(row => row === document.activeElement) ?? rows.find(row => row.dataset.stop)
+      ?? rows.find(row => row.getAttribute("aria-current") === "true") ?? rows[0];
+    for (const row of rows) {
+      const active = row === stop;
+      if (row.tabIndex !== (active ? 0 : -1)) row.tabIndex = active ? 0 : -1;
+      if (active) row.dataset.stop = "true";
+      else delete row.dataset.stop;
+    }
+  }
+  useLayoutEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    if (groups) el.querySelectorAll(groups).forEach(settle);
+    else settle(el);
+  });
+  function groupOf(target: EventTarget) {
+    if (target instanceof HTMLElement && target.matches(selector)) return groups ? target.closest(groups) : container.current;
+    return null;
+  }
+  function onFocus(event: React.FocusEvent) {
+    const group = groupOf(event.target);
+    if (group) settle(group);
+  }
+  function onKeyDown(event: KeyboardEvent) {
+    if (!bareKey(event) || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    const group = groupOf(event.target);
+    if (!group) return;
+    const row = event.target as HTMLButtonElement;
+    const rows = buttons(group);
+    const index = rows.indexOf(row);
+    const next = { Home: 0, End: rows.length - 1, ArrowDown: index + 1, ArrowUp: index - 1 };
+    if (event.key in next) {
+      event.preventDefault();
+      rows[next[event.key as keyof typeof next]]?.focus();
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const batch = row.matches("[aria-expanded]") ? row : row.closest("[data-thread-row]")?.querySelector<HTMLButtonElement>(":scope > [aria-expanded]");
+      const right = event.key === "ArrowRight";
+      if (batch && (batch.getAttribute("aria-expanded") === "true") !== right) {
+        event.preventDefault();
+        batch.click();
+      } else if (!right) {
+        const parent = row.parentElement?.closest("[data-children]");
+        const toggle = parent?.previousElementSibling;
+        if (toggle instanceof HTMLElement) {
+          event.preventDefault();
+          toggle.focus();
+        }
+      }
+    }
+  }
+  return { onFocus, onKeyDown };
+}

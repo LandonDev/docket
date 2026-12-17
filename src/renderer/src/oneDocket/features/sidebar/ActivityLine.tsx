@@ -4,7 +4,9 @@ import { Star, ChevronRight } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
-import { duration } from "../../../lib/duration";
+import { Tip, TruncateTip } from "../../../components/tip";
+import { StatusMark, STATUS_WORD, threadStateOf } from "../../../components/ui/status";
+import { dayTime, duration } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { causeWords } from "../../../surfaces/threads/master/boardModel";
@@ -42,6 +44,7 @@ export function ActivityLine({
   item,
   host,
   current,
+  showHost,
   section,
   expanded,
   toggle,
@@ -50,6 +53,7 @@ export function ActivityLine({
   item: Item;
   host?: ActivityHost;
   current: boolean;
+  showHost: boolean;
   section: Section;
   expanded: boolean;
   toggle: () => void;
@@ -61,23 +65,18 @@ export function ActivityLine({
   const title = row.title || "Untitled thread";
   const wait = row.wait && causeWords(row.wait, row.model ?? "");
   const batch = item.children.length + item.pending.length > 0;
-  const status = row.heldBy
-    ? noFinishWords(row.heldBy)
-    : wait ||
-      (row.stalled
-        ? "Stalled"
-        : row.phase === "finishing" || row.forecast?.finishing
-          ? "Finishing"
-          : ["paused", "stopped", "error", "waiting", "queued"].includes(row.status)
-            ? statusWord(row.status)
-            : null);
-  const detail = [row.latestStep, row.currentTask].find((line) => line && line !== title && line !== section);
+  const state = threadStateOf(row.status);
+  const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
+  const status = row.heldBy ? noFinishWords(row.heldBy) : wait ||
+    (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : null);
+  const detail = [row.latestStep, row.currentTask].find((line) => line && line !== title && line !== section && line !== STATUS_WORD[state]);
   const lines = new Set([detail, status]);
   lines.delete(title);
   lines.delete(section);
+  const done = finished(item);
   return (
     <>
-      <div className="local-entry" data-current={current || undefined}>
+      <div className="local-entry" data-thread-row="" data-current={current || undefined}>
         <ItemButton className="local-thread" aria-current={current || undefined} onClick={() => open(row.ref)}>
           <span className="local-pair local-heading">
             {row.isMaster ? (
@@ -85,30 +84,23 @@ export function ActivityLine({
             ) : (
               <TypeGlyph type={row.threadType} className="size-4" />
             )}
-            <span className={unread ? "font-semibold" : "font-medium"} title={title}>
+            <TruncateTip text={title}><span className={cn("local-title", unread ? "font-semibold" : "font-medium")}>
               {title}
-            </span>
+            </span></TruncateTip>
             <ModelMark meta={row} />
           </span>
           <span className="local-details">
-            {[...lines].map((line) =>
-              line ? (
-                <span
-                  key={line}
-                  className="line-clamp-2"
-                  title={
-                    line === detail && row.currentTask && row.currentTask !== detail
-                      ? [row.currentTask, line].join("\n")
-                      : line
-                  }
-                >
-                  {line}
-                </span>
-              ) : null,
-            )}
-            {(row.activeElapsed != null || eta) && (
+            {marked ? <StatusMark state={state} detail={status || detail} /> : [...lines].map((line) => {
+              if (!line) return null;
+              const task = line === detail && row.currentTask && row.currentTask !== detail ? row.currentTask : undefined;
+              return <Tip key={line} label={task ? [task, line].join("\n") : line}>
+                <span className="line-clamp-2" aria-description={task}>{line}</span>
+              </Tip>;
+            })}
+            {(done || row.activeElapsed != null || eta) && (
               <span className="local-pair flex-wrap">
                 {row.activeElapsed != null && <span>{duration(row.activeElapsed)}</span>}
+                {done && <span className="ml-auto">{dayTime(row.updatedAt)}</span>}
                 {eta && (
                   <span className="ml-auto inline-flex gap-1">
                     {row.estimatedPercent != null && (
@@ -124,18 +116,18 @@ export function ActivityLine({
                 )}
               </span>
             )}
-            <span className="local-pair">
+            {(item.project || offline || showHost) && <span className="local-pair">
               {item.project && (
-                <span className="truncate text-foreground" title={item.project}>
+                <TruncateTip text={item.project}><span className="truncate text-foreground">
                   {item.project}
-                </span>
+                </span></TruncateTip>
               )}
               {offline && <span className="shrink-0">Offline</span>}
-              <span className="ml-auto flex min-w-0 max-w-[60%] items-center gap-1">
+              {showHost && <span className={cn("flex min-w-0 items-center gap-1", item.project && "ml-auto max-w-[60%]")}>
                 <HostGlyph environmentId={row.environmentId} bare />
                 <span className="truncate">{host?.name || row.ref.host}</span>
-              </span>
-            </span>
+              </span>}
+            </span>}
             {!batch && <Counts item={item} />}
           </span>
         </ItemButton>

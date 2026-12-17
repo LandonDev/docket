@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { ArrowLeft, Columns2 } from "../../../chrome/icons";
+import { Tip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { useWorkspaceTabs } from "../../../stores/workspace";
 import { useSessionShells } from "../../../lib/tcserver/store";
@@ -42,10 +43,9 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
   if (!here) return null;
   return (
     <div className="one-wide flex items-center gap-1">
-      <Button
+      <Tip label={owned ? "Return to thread" : "Close page"}><Button
         variant="ghost"
         size="sm"
-        title={owned ? "Return to thread" : "Close page"}
         aria-label={owned ? "Return to thread" : "Close page"}
         onClick={() => {
           choose();
@@ -53,7 +53,7 @@ export function PageControls({ model }: { model: ReturnType<typeof useDirectory>
         }}
       >
         <ArrowLeft /> {owned ? "Thread" : "Close"}
-      </Button>
+      </Button></Tip>
       {canShare && wide && (
         <Button
           size="sm"

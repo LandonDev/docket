@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight, PanelLeft } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
+import { useRowKeys } from "../useRowKeys";
+import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { cn } from "../../../lib/cn";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
@@ -73,6 +75,16 @@ function List({
     observer.observe(container.current);
     return () => observer.disconnect();
   }, []);
+  const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
+  const keys = useRowKeys(container, "button:not(.local-section)", "section");
+  const computers = new Set<string>();
+  function collect(item: Item) {
+    computers.add(item.row.ref.host);
+    if (!folds[threadKey(item.row.ref)]) return;
+    item.children.forEach(collect);
+    item.pending.forEach(child => computers.add(child.ref.host));
+  }
+  for (const [name, items] of groups) if (!folds[name]) items.forEach(collect);
   const hosts = new Map(activity.hosts.map((host) => [host.host, host]));
   const refs: ThreadRef[] = [];
   const sections = [];
@@ -86,13 +98,14 @@ function List({
           item={item}
           section={section}
           host={hosts.get(ref.host)}
+          showHost={computers.size > 1}
           current={key === selected}
           open={ports.openThread}
           expanded={!!folds[key]}
           toggle={() => toggle(key)}
         />
         {folds[key] && (
-          <div className="local-children border-l border-border">
+          <div className="local-children" data-children="">
             {item.children.map((child) => line(child, section))}
             {item.pending.map((c) => (
               <ItemButton key={threadKey(c.ref)} className="local-toggle" onClick={() => ports.openThread(c.ref)}>
@@ -117,7 +130,7 @@ function List({
     const hasMore = items.length > limit + (current ? 1 : 0);
     sections.push(
       <section key={name}>
-        <ItemButton className="local-toggle" aria-expanded={!folds[name]} onClick={() => toggle(name)}>
+        <ItemButton className="local-toggle local-section" aria-expanded={!folds[name]} onClick={() => toggle(name)}>
           <span className="font-semibold">{name}</span>
           <span className="text-muted-foreground">{term ? `${items.length} of ${roots.length}` : roots.length}</span>
           <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folds[name] && "rotate-90")} />
@@ -145,7 +158,8 @@ function List({
   return (
     <aside ref={container} className="local-activity" data-native={native || undefined} aria-label="Workspace activity">
       {!native && (
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2">
+        <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
+          <div className="p-2">
           {searchable && (
             <Input
               className="mb-2"
@@ -162,10 +176,11 @@ function List({
           {sections.length ? sections : (
             <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
           )}
+          </div>
         </div>
       )}
       <ItemButton
-        className="local-toggle"
+        className="local-toggle local-foot"
         onClick={() => setNative(!native)}
         aria-label={native ? "Show activity" : "Show native sidebar"}
       >

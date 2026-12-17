@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { CATALOG, type ProviderId } from "@server/shared/catalog";
 import { ChevronLeft, ChevronRight, Moon } from "../../../chrome/icons";
 import { HostGlyph } from "../../../chrome/HostGlyph";
+import { Tip } from "../../../components/tip";
+import { Facts } from "../../../surfaces/settings/hosts/Facts";
 import { Region } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -22,7 +24,7 @@ const availability = {
   offline: "is offline",
   unsupported: "needs an update to show history",
   denied: "didn’t grant access to history",
-  failed: "couldn’t load history",
+  failed: "did not answer.",
   loading: "is loading history",
 };
 
@@ -46,16 +48,15 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
     <Button
       data-away-key={row.key}
       variant="ghost"
-      className="away-result grid h-auto w-full items-start gap-x-4 gap-y-2 rounded-none border-t border-border px-2 py-3.5 text-left whitespace-normal"
+      className="away-result grid h-auto w-full items-start gap-x-4 gap-y-2 rounded-none border-t border-border px-2 py-3 text-left whitespace-normal"
       onClick={visit}
     >
-      <time
+      <Tip label={new Date(ts).toLocaleString()}><time
         dateTime={new Date(ts).toISOString()}
-        title={new Date(ts).toLocaleString()}
         className="text-right text-xs font-normal text-muted-foreground tabular-nums"
       >
         {dayTime(ts)}
-      </time>
+      </time></Tip>
       <span className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
         <span className="font-medium">
           {away.kind !== "decision" && <span className="me-2 font-normal text-muted-foreground">{labels[away.kind]}</span>}
@@ -68,19 +69,14 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
             </>
           )}
         </span>
-        <span className="flex flex-wrap items-start justify-between gap-1.5 text-xs font-normal text-muted-foreground">
+        <span className="flex flex-wrap items-start justify-between gap-2 text-xs font-normal text-muted-foreground">
           <span className="flex min-w-0 flex-1 items-start gap-2">
             <TypeGlyph type={row.threadType} className="mt-px size-3.5" />
             <span className="min-w-0">
               <span className="block text-foreground">{title || "Untitled thread"}</span>
-              <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                {workspace && <span>{workspace}</span>}
-                {project && <span>{project}</span>}
-                <span className="inline-flex min-w-0 items-center gap-1">
-                  <HostGlyph environmentId={environmentId} bare />
-                  {name}
-                </span>
-              </span>
+              <Facts className="mt-1" parts={[workspace, project,
+                <span className="inline-flex min-w-0 items-center gap-1"><HostGlyph environmentId={environmentId} bare />{name}</span>
+              ]} />
             </span>
           </span>
           {Object.hasOwn(CATALOG, provider) && <ModelMark className="max-w-[45%]" meta={{ provider: provider as ProviderId, model }} />}
@@ -93,7 +89,7 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
 
 function LoadingRows() {
   return [0, 1, 2].map((i) => (
-    <div key={i} className="away-result grid items-start gap-x-4 gap-y-2 border-t border-border px-2 py-3.5">
+    <div key={i} className="away-result grid items-start gap-x-4 gap-y-2 border-t border-border px-2 py-3">
       <time className="text-right text-xs">00:00</time>
       <div className="flex flex-col gap-2">
         <span>Decision and reason for the choice</span>
@@ -114,6 +110,7 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
   useEffect(() => watchHistory(setHistory), [attempt]);
   const results = useMemo(() => matching(history.rows, query), [history.rows, query]);
   const pending = history.hosts.some((h) => h.state === "loading");
+  const firstFailure = history.hosts.find(h => h.state === "failed");
   const available = history.hosts.some((h) => h.state === "online");
   const bookmark = useRef<{ key: string; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -137,13 +134,14 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
       hidden={hidden}
       className="z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
     >
-      <div className="mx-auto flex min-h-0 w-full max-w-[752px] flex-1 flex-col px-3 sm:px-4">
-        <div className="flex items-center gap-2 py-3">
-          <Button size="icon" variant="ghost" aria-label="Back from Away history" onClick={close}>
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+          <Button size="icon-sm" variant="ghost" aria-label="Back from Away history" onClick={close}>
             <ChevronLeft />
           </Button>
-          <h2 className="text-base font-semibold leading-6 tracking-[-0.01em]">Away history</h2>
-        </div>
+          <Moon aria-hidden className="size-3.5 text-muted-foreground" />
+          <h2 className="font-medium">Away history</h2>
+      </header>
+      <div className="mx-auto flex min-h-0 w-full max-w-[768px] flex-1 flex-col px-3 pt-6 sm:px-6">
         <Input
           autoFocus
           aria-label="Search Away history"
@@ -170,10 +168,10 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
                 h.state !== "online" &&
                 (h.state !== "loading" || history.rows.length > 0) && (
                   <div key={h.environmentId} className="flex items-center justify-between gap-2 py-2">
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                    <span className={"min-w-0 [overflow-wrap:anywhere]" + (h.state === "failed" ? " text-destructive" : "")}>
                       {h.name} {availability[h.state]}
                     </span>
-                    {h.state === "failed" && (
+                    {h === firstFailure && (
                       <Button variant="ghost" size="sm" onClick={() => retry((n) => n + 1)}>
                         Retry
                       </Button>
@@ -263,12 +261,11 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
   const label = source ? "Back to Away history" : "Away history";
   return (
     <>
-      <Button
+      <Tip label={label} side="bottom"><Button
         ref={trigger}
         variant="ghost"
         size="sm"
         className="away-trigger"
-        title={label}
         aria-label={label}
         aria-expanded={!!root && !source}
         onClick={(event) => {
@@ -283,7 +280,7 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
       >
         {source ? <ChevronLeft /> : <Moon />}
         <span>Away history</span>
-      </Button>
+      </Button></Tip>
       {root &&
         createPortal(
           <HistoryView

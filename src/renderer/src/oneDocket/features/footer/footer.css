@@ -2,8 +2,8 @@
 .od-chat-strip {
   display: flex;
   align-items: center;
-  height: 37px;
-  gap: 6px;
+  height: calc(36px + 1px);
+  gap: 8px;
   background: var(--sidebar);
   border-top: 1px solid var(--border);
   font-size: 13px;
@@ -13,22 +13,22 @@
 }
 .od-chat-scope {
   flex: none;
-  max-width: min(19%, 175px);
-  padding-inline: 7px 6px;
+  max-width: min(19%, 176px);
+  padding-inline: 8px;
 }
 .od-chat-strip {
   flex: 1;
-  padding-inline-end: 7px;
+  padding-inline-end: 8px;
 }
 .od-chat-scope button,
 .od-chat-strip .od-chat-browse {
   flex: none;
   max-width: 100%;
   min-width: 0;
-  padding-inline: 6px;
+  padding-inline: 8px;
   height: 28px;
   font: inherit;
-  gap: 5px;
+  gap: 4px;
 }
 .od-chat-strip .od-chat-browse {
   color: var(--muted-foreground);
@@ -36,8 +36,8 @@
 .od-chat-scope button svg,
 .od-chat-strip .od-chat-browse svg {
   color: var(--muted-foreground);
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 .od-chat-rail {
   position: relative;
@@ -72,7 +72,7 @@
   border-radius: 0;
   min-width: 0;
   min-height: 0;
-  padding: 0 26px 0 13px;
+  padding: 0 28px 0 12px;
   font: inherit;
   letter-spacing: normal;
   background: transparent;
@@ -106,10 +106,6 @@
   opacity: 1;
   pointer-events: auto;
 }
-.od-chat-strip .od-chat-slot button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -3px;
-}
 @media (hover: hover) and (pointer: fine) {
   .od-chat-slot:hover .od-chat-close {
     opacity: 1;
@@ -129,12 +125,12 @@
 @media (max-width: 679px) {
   .od-chat-strip,
   .od-chat-scope {
-    height: 43px;
+    height: calc(42px + 1px);
     gap: 2px;
   }
   .od-chat-scope {
     max-width: 32%;
-    padding-inline: 4px 2px;
+    padding-inline: 4px;
   }
   .od-chat-strip {
     padding-inline-end: 4px;
@@ -142,13 +138,27 @@
   .od-chat-scope button,
   .od-chat-strip .od-chat-browse {
     height: 36px;
-    padding-inline: 5px;
+    padding-inline: 4px;
   }
   .od-chat-strip .od-chat-tab {
-    padding: 0 9px;
+    padding: 0 8px;
     justify-content: center;
   }
   .od-chat-strip .od-chat-browse svg {
     display: none;
+  }
+}
+@media (pointer: coarse) {
+  .od-chat-scope,
+  .od-chat-strip {
+    height: calc(44px + 1px);
+  }
+  .od-chat-scope button,
+  .od-chat-strip button {
+    min-height: 44px;
+  }
+  .od-chat-picker .hover-reveal {
+    opacity: 1;
+    pointer-events: auto;
   }
 }

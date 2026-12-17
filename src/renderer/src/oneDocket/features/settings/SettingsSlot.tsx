@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { keyOf } from "@shared/oneDocket/identity";
 import { IconButton } from "../../../chrome/TitleBar";
-import { Settings, ChevronDown, ChevronUp, ChevronRight, ChevronLeft } from "../../../chrome/icons";
+import { Settings, ArrowDownLong, ArrowUpLong, ChevronRight, ChevronLeft } from "../../../chrome/icons";
 import { dayTime } from "../../../lib/duration";
 import { Boundary } from "../../frame/Mount";
 import { PageEmpty, PageError, PageRow, PageSection } from "../../../components/page";
@@ -70,7 +70,7 @@ export function Manager({ sync, catalog }: { sync: CatalogSync | null; catalog: 
               ? "Waiting for the workspace list to match the box."
               : "";
   return (
-    <div className="flex min-w-0 flex-col gap-6 text-[13px] [overflow-wrap:anywhere]">
+    <div className="one-manager flex min-w-0 flex-col gap-6 text-[13px] [overflow-wrap:anywhere]">
       {message && (
         <PageRow title="Shared list is read only" description={message}>
           {status?.state === "offline" && (
@@ -157,7 +157,7 @@ function List(props: Context) {
             description={
               <>
                 {current.archived && <span className="block">Archived</span>}
-                <span className="block">{describeRepos(snapshot)(current)}</span>
+                <span className="block">{describeRepos(snapshot)(current).text}</span>
               </>
             }
           >
@@ -243,19 +243,22 @@ function describeRepos(snapshot: CatalogSnapshot) {
   const hosts = new Map(snapshot.hosts.map((h) => [h.host, h.name]));
   return (row: Row) => {
     const source = sources.get(keyOf(row.key));
-    return (
+    let named = false;
+    const text = (
       row.repoKeys
         ?.map((k) => {
           const repo = repos.get(keyOf(k));
           if (!repo) return "Unavailable repo";
           if (source && same(source, k)) {
+            named ||= repo.copies.some(copy => copy.host === row.defaultHost);
             const computers = repo.copies.map((c) => hosts.get(c.host) ?? c.host);
             return (row.label === repo.label ? "Repository" : repo.label) + " on " + computers.join(", ");
           }
           return repo.label;
         })
-        .join(", ") || "No repositories"
+        .join(", ") || (row.archived ? "no repositories" : "No repositories")
     );
+    return { text, named };
   };
 }
 
@@ -279,12 +282,13 @@ function Rows({
         });
       });
     };
-    const host = row.defaultHost && (snapshot.hosts.find((h) => h.host === row.defaultHost)?.name ?? "Unavailable computer");
+    const { text, named } = describe(row);
+    const host = !named && row.defaultHost && (snapshot.hosts.find((h) => h.host === row.defaultHost)?.name ?? "Unavailable computer");
     return (
       <PageRow
         key={keyOf(row.key)}
         title={row.label}
-        description={[row.archived && "Archived", describe(row), host].filter(Boolean).join(", ")}
+        description={[row.archived && "Archived", text, host].filter(Boolean).join(", ")}
         onOpen={() => open(row)}
         openDisabled={project ? actions.blocked : actions.busy || !!actions.retry}
         openLabel={(project ? "Edit " : "Open ") + row.label}
@@ -297,7 +301,7 @@ function Rows({
           aria-label={"Move " + row.label + " up"}
           onClick={(e) => move(i - 1, e.currentTarget)}
         >
-          <ChevronUp />
+          <ArrowUpLong />
         </Button>
         <Button
           variant="ghost"
@@ -306,7 +310,7 @@ function Rows({
           aria-label={"Move " + row.label + " down"}
           onClick={(e) => move(i + 1, e.currentTarget)}
         >
-          <ChevronDown />
+          <ArrowDownLong />
         </Button>
         <ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />
       </PageRow>

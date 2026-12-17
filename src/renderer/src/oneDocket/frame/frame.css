@@ -16,12 +16,6 @@
 .one-window .one-compact {
   display: none;
 }
-@media (max-width: 980px) {
-  .one-window .one-count,
-  .one-window .one-extra {
-    display: none;
-  }
-}
 @media (max-width: 760px) {
   /* Activity owns the compact rail. Keep Back and Forward in the native bar. */
   .one-window [data-rail-nav] > span,
@@ -29,7 +23,7 @@
   .one-window .body-glass header button[aria-label="Sidebar"] {
     display: none;
   }
-  .one-window > .row-start-1:has(.one-tools button[aria-label="Back to Overview"]) ~ .app-shell [data-rail-nav] button[aria-label="Back"] {
+  .one-window > .row-start-1:has(button[aria-label="Back to Overview"]) ~ .app-shell [data-rail-nav] button[aria-label="Back"] {
     display: none;
   }
   .one-window .one-top {
@@ -39,22 +33,22 @@
   .one-window .one-actions {
     order: 2;
     position: absolute;
-    right: 5px;
-    top: 43px;
-    height: 38px;
+    right: 4px;
+    top: 40px;
+    height: 40px;
   }
   .one-window .one-top {
     position: relative;
   }
   .one-window .one-top nav {
-    min-height: 42px;
+    min-height: 40px;
   }
   .one-window .one-tools {
     order: 1;
     flex: 0 0 calc(100% + 16px);
     margin-inline: -8px;
     padding-inline: 4px 68px;
-    min-height: 38px;
+    min-height: 40px;
     border-top: 1px solid var(--border);
   }
   .one-window .one-wide {
@@ -63,8 +57,7 @@
   .one-window .one-compact {
     display: flex;
   }
-  .one-window .one-choice,
-  .one-window .one-more {
+  .one-window :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
     padding-inline: 4px;
     gap: 4px;
   }
@@ -96,18 +89,140 @@
     background: var(--sidebar);
   }
 }
-@media (max-width: 360px) {
-  .one-window .one-choice > svg:first-child {
+.one-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}
+.one-top :is(.one-choice,.one-sample) {
+  padding-inline: 8px;
+}
+.one-top .one-name {
+  display: grid;
+  max-width: 160px;
+  white-space: nowrap;
+}
+.one-name::before {
+  content: attr(data-label);
+  font-weight: 600;
+  visibility: hidden;
+  height: 0;
+}
+.one-name > [data-tab-name], .one-name::before {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.one-window .one-choice[data-offline] {
+  color: var(--faint-foreground);
+}
+.one-choice[data-offline] > :first-child {
+  opacity: 0.5;
+}
+.one-compact[aria-pressed=true] {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.one-top:not([data-fit="full"]) .one-extra,
+.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger span,
+.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites .one-name {
+  display: none;
+}
+.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger,
+.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites button {
+  width: 28px;
+  padding: 0;
+}
+@media (min-width: 761px) {
+  .one-top:is([data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .one-pages {
+    width: 28px;
+    padding: 0;
+  }
+  .one-top:is([data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .one-pages span {
+    display: none;
+  }
+}
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-count,.one-more svg,.one-sample-more svg) {
+  display: none;
+}
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
+  padding-inline: 4px;
+}
+.one-top[data-fit="minimal"] {
+  column-gap: 4px;
+}
+.one-top[data-fit="minimal"] nav :is(.one-choice,.one-sample):not(.one-chats) > :first-child {
+  display: none;
+}
+@media (max-width: 760px) {
+  .one-window .one-top .one-extra,
+  .one-window .one-top .away-trigger span {
+    display: none;
+  }
+  .one-window .one-top .away-trigger {
+    width: 28px;
+    padding: 0;
+  }
+}
+@media (max-width: 450px) {
+  .one-window .one-tools button {
+    padding-inline: 4px;
+  }
+  .one-window .one-tools :is(.one-compact,.one-choice,.one-pages) > svg {
     display: none;
   }
 }
 
-@media (max-width: 450px) {
-  .one-window .one-tools button {
-    padding-inline: 5px;
-  }
-  .one-window .one-tools button[data-size="sm"] > svg,
-  .one-window .one-tools .one-compact svg {
+.one-back {
+  width: 28px;
+  flex: none;
+}
+@media (max-width: 760px) {
+  .one-back:empty {
     display: none;
   }
+}
+/* The pane and the frame are siblings so enabling the frame never remounts a draft. */
+.one-window {
+  reading-flow: grid-rows;
+}
+/* Native pages use besideRail to remove Back and Sidebar too. The empty
+   caption spacer alone belongs to the upper title bar. */
+.one-window .app-shell [data-tauri-drag-region="deep"] > div.w-\[78px\].shrink-0:first-child:empty {
+  display: none;
+}
+.one-notice {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  min-height: 32px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+}
+@media (pointer: coarse) {
+  .one-top :is(nav, .one-tools, .one-actions, .one-wide) button,
+  .one-window :is(.one-notice, .ov-return, .local-activity, .ov, [data-away-history]) :is(button, input, [role=combobox]),
+  :is(.one-manager, .page-directory, .od-chat-picker) :is(button, input, [role=combobox]) {
+    min-height: 44px;
+  }
+  .one-window .local-activity .local-foot,
+  .one-window [data-away-history] > header {
+    height: calc(44px + 1px);
+  }
+  .one-window .one-actions {
+    top: 44px;
+    height: calc(44px + 1px);
+  }
+  .one-window .one-top nav {
+    min-height: 44px;
+  }
+}
+.one-window > .row-start-3 {
+  reading-order: 1;
 }

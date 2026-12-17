@@ -7,6 +7,7 @@ import { Blocks, ChevronLeft, Inbox, Layers, PanelLeft, Plus, Search, Settings }
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
 import { WindowControls } from "../../chrome/WindowControls";
+import { StatusMark } from "../../components/ui/status";
 import { Spinner } from "../../components/ui/spinner";
 import { Button } from "../../components/ui/button";
 import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
@@ -77,6 +78,12 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   const lookup = useRef<number | null>(null);
   const openingId = useRef<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const [showWait, setShowWait] = useState(false);
+  useEffect(() => {
+    if (!opening) return setShowWait(false);
+    const timer = setTimeout(() => setShowWait(true), 300);
+    return () => clearTimeout(timer);
+  }, [opening]);
   function cancelLookup() {
     openingId.current = null;
     lookup.current = null;
@@ -192,6 +199,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
         path: normalizeProjectPath(w.path),
         label: index.get(key)?.label || workspaceNameAt(workspaces, w.path, labels) || w.name,
         glyph: workspaceLabelKey(workspaces, w.path, w.name),
+        environmentId: w.environmentId,
         hostName: registry.environment(w.environmentId)?.name ?? w.environmentId,
         count: counts.byKey.get(key) ?? 0,
         offline: statuses.get(w.environmentId)?.transport !== "open",
@@ -524,10 +532,10 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
 
   return (
     <>
-      <div className="col-span-full row-start-1 bg-sidebar text-[13px]">
+      <div className="relative col-span-full row-start-1 bg-sidebar text-[13px]">
         <header
           data-tauri-drag-region="deep"
-          className="one-top flex min-h-10 min-w-0 select-none items-center gap-1 border-b border-border px-2"
+          className="one-top flex min-h-10 min-w-0 select-none items-center gap-3 border-b border-border px-2"
         >
           <TrafficLightSpacer />
           <WorkspaceRow
@@ -555,14 +563,11 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
             </IconButton>
           </div>
           <div className="one-tools flex items-center gap-1">
-            {slot(
-              "returnControls",
-              (overview || returnTo || failure || opening || navigationOpen || previewed) && (
-                <IconButton label={!opening && returnTo ? "Back to Overview" : "Back"} onClick={back}>
-                  <ChevronLeft />
-                </IconButton>
-              ),
-            )}
+            <div className="one-back">
+              {(overview || failure || opening || previewed) && (
+                <IconButton label="Back" onClick={back}><ChevronLeft /></IconButton>
+              )}
+            </div>
             <Button
               size="sm"
               variant="ghost"
@@ -590,9 +595,9 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
                 onPick={pick}
                 align="start"
                 trigger={
-                  <Button size="sm" variant="ghost">
+                  <Button size="sm" variant="ghost" aria-label="Pages" className="one-pages">
                     <Blocks />
-                    Pages
+                    <span>Pages</span>
                   </Button>
                 }
               />,
@@ -607,7 +612,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
               onClick={() => (overview ? back() : navigate(overviewRoute))}
             >
               <Layers />
-              Overview
+              <span className="one-name" data-label="Overview">Overview</span>
               {counts.running > 0 && (
                 <span className="one-extra ms-2 font-normal text-muted-foreground">
                   <span className="font-medium tabular-nums text-foreground">{counts.running}</span> running
@@ -628,7 +633,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
               )}
             </div>
           </div>
-          <div className="one-actions flex items-center">
+          <div className="one-actions flex items-center gap-1">
             {slot(
               "search",
               <IconButton label="Search" onClick={() => navigate(utility("search"))}>
@@ -653,8 +658,13 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           </div>
           <WindowControls />
         </header>
-        {opening && (
-          <div className="flex items-center gap-2 border-b border-border px-3 py-1">
+        {returnTo && !covered && !failure && slot("returnControls",
+          <div className="flex h-9 items-center border-b border-border px-3">
+            <Button size="sm" variant="ghost" onClick={back}><ChevronLeft /> Back to Overview</Button>
+          </div>
+        )}
+        {opening && showWait && (
+          <div className="one-notice">
             <Spinner aria-label="Opening thread" />
             <span className="flex-1">Opening thread</span>
             <Button size="sm" variant="ghost" onClick={stopOpening}>
@@ -663,7 +673,8 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           </div>
         )}
         {failure && (
-          <div ref={alert} role="alert" className="flex items-center gap-2 border-b border-border px-3 py-1">
+          <div ref={alert} role="alert" className="one-notice">
+            <StatusMark state="failed" />
             <span className="min-w-0 flex-1 break-words">{failure.reason}</span>
             <Button size="sm" variant="ghost" onClick={retry}>
               Retry
@@ -674,7 +685,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           </div>
         )}
       </div>
-      {!overview && route.kind !== "utility" && <div className="one-side col-start-1 row-start-2 min-h-0">{slot("sidebar")}</div>}
+      {!overview && route.kind !== "utility" && <div className="one-side col-start-1 row-start-2 row-end-4 min-h-0">{slot("sidebar")}</div>}
       {!overview && route.kind === "thread" && (
         <div className="col-start-2 row-start-3 flex min-w-0">
           {slot("footer")}

@@ -1,3 +1,5 @@
+import { TrafficLightSpacer } from "../../chrome/TitleBar";
+import { WindowControls } from "../../chrome/WindowControls";
 import { Bones } from "../../components/bones";
 import { Component, lazy, Suspense, type ReactNode, type RefObject } from "react";
 import { Button } from "../../components/ui/button";
@@ -28,6 +30,16 @@ export class Boundary extends Component<{ children: ReactNode; fallback: ReactNo
   }
 }
 
+function ShellHeader({ children }: { children: ReactNode }) {
+  return (
+    <header data-tauri-drag-region="deep" className="col-span-full row-start-1 flex min-h-10 min-w-0 items-center gap-3 border-b border-border bg-sidebar px-2 text-[13px]">
+      <TrafficLightSpacer />
+      <div className="min-w-0 flex-1 overflow-hidden">{children}</div>
+      <WindowControls />
+    </header>
+  );
+}
+
 export function FrameMount(props: FrameProps) {
   const escape = (
     <Button variant="ghost" size="sm" onClick={() => setEnabled(false)}>
@@ -37,14 +49,14 @@ export function FrameMount(props: FrameProps) {
   return (
     <Boundary
       fallback={
-        <div role="alert" className="col-span-full flex items-center gap-2 px-3 text-[13px]">
+        <ShellHeader><div role="alert" className="flex flex-wrap items-center gap-2">
           One Docket couldn’t load. {escape}
-        </div>
+        </div></ShellHeader>
       }
     >
       <Suspense
         fallback={
-          <div role="status" aria-label="Opening One Docket" className="col-span-full h-10 overflow-hidden bg-sidebar px-3">
+          <ShellHeader><div role="status" aria-label="Opening One Docket">
             <Bones>
               <div className="flex h-10 items-center gap-5 text-[13px]">
                 <span>Chats</span>
@@ -53,7 +65,7 @@ export function FrameMount(props: FrameProps) {
                 <span>Overview</span>
               </div>
             </Bones>
-          </div>
+          </div></ShellHeader>
         }
       >
         <Frame {...props} />
