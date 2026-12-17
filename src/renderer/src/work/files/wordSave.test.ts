@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { cloudLine } from "./fileText";
-import { lossesLine, saveAsWord, saveForLive, serviceOf, WORD_LOSSES, wordLine, wordPress, wordWaitsWords } from "./wordSave";
+import { changedHints, lossesLine, saveAsWord, saveForLive, serviceOf, WORD_LOSSES, wordLine, wordPress, wordWaitsWords } from "./wordSave";
 
 /** A Word file of another computer opened as its document: the header's words, and Save as Word's one confirm. */
 
@@ -34,11 +34,12 @@ describe("Save as Word", () => {
     said: vi.fn(),
   });
 
-  it("on the way to Live, Replace over a change made there goes over that change by its version, as the header's does", async () => {
-    const d = deps("action", [{ conflict: { changed: AT, version: "v7" } }, { at: AT }]);
-    expect(await saveForLive(TAB, d.save, d)).toBe(true);
-    expect(d.save.mock.calls).toEqual([[false], [false, true, "v7"]]);
-    // Keep Both, or a newer change met again, leaves the Word file without his edits: the switch stays.
+  it("on the way to Live, a change made there stops the switch with nothing written or asked again: the line holds the presses", async () => {
+    const d = deps("action", [{ conflict: { changed: AT, version: "v7" } }]);
+    expect(await saveForLive(TAB, d.save, d)).toBe(false);
+    expect(d.save.mock.calls).toEqual([[false]]);
+    expect(d.choose).toHaveBeenCalledTimes(1);
+    // Keep Both leaves the Word file without his edits: the switch stays.
     expect(await saveForLive(TAB, deps("other", [{ copy: { name: "AD Screening 9-2 2.docx" } }]).save, deps("other", []))).toBe(false);
   });
 
@@ -95,20 +96,13 @@ describe("Save as Word", () => {
     expect(none.save).not.toHaveBeenCalled();
   });
 
-  it("over a file that changed there says when, holds Keep Both in focus, and Replace on his press writes over it", async () => {
-    const d = deps("action", [{ conflict: { changed: AT, version: "v-colleague" } }, { at: NOW }]);
-    d.choose.mockResolvedValueOnce("action").mockResolvedValueOnce("action");
-    expect(await saveAsWord(TAB, d, NOW)).toBe("saved");
-    expect(d.choose.mock.calls[1]![0]).toMatchObject({ title: "AD Screening 9-2.docx changed in Teams 9:12 PM, after you opened it.", action: "Replace", other: "Keep Both", focusOther: true });
-    expect(d.choose.mock.calls[1]![0].body).toContain("version history");
-    // Replace names the version of the change the line said, never only its time.
-    expect(d.save.mock.calls).toEqual([[false], [false, true, "v-colleague"]]);
-    const both = deps("action", [{ conflict: { changed: AT } }, { copy: { name: "AD Screening 9-2 (mine).docx" } }]);
-    both.choose.mockResolvedValueOnce("action").mockResolvedValueOnce("other");
-    expect(await saveAsWord(TAB, both, NOW)).toBe("kept");
-    expect(both.save.mock.calls).toEqual([[false], [true]]);
+  it("over a file that changed there writes nothing and asks nothing more: the header's line says it and holds the presses", async () => {
+    const d = deps("action", [{ conflict: { changed: AT, version: "v-colleague" } }]);
+    expect(await saveAsWord(TAB, d)).toBeNull();
+    expect(d.choose).toHaveBeenCalledTimes(1);
+    expect(d.save.mock.calls).toEqual([[false]]);
     const gone = deps("action", [{ conflict: { gone: true } }], false);
-    expect(await saveAsWord(TAB, gone, NOW)).toBeNull();
+    expect(await saveAsWord(TAB, gone)).toBeNull();
     expect(gone.save).toHaveBeenCalledTimes(1);
   });
 
@@ -119,6 +113,16 @@ describe("a Word file saved by itself", () => {
     expect(wordLine({ since: true, auto: true }, "Teams", "the Windows VM", NOW)).toMatchObject({ state: "saving", words: "Saving to the Windows VM…" });
     expect(wordLine({ since: false, auto: true, at: AT }, "Teams", "the Windows VM", NOW)).toMatchObject({ state: "saved", words: "Saved to the Windows VM 9:12 PM" });
     expect(wordLine({ since: true, auto: true, at: AT, stopped: AT }, "OneDrive", "MacBook", NOW)).toMatchObject({ state: "conflict", words: "This file changed in OneDrive 9:12 PM" });
+    // His review of that change: the line says so, quietly, until his save over the version he reviewed.
+    expect(wordLine({ since: true, auto: true, at: AT, stopped: AT, stoppedVersion: "v2", reviewing: "br1" }, "Teams", "MacBook", NOW)).toEqual({ state: "copy", words: "Reviewing the changes from Teams" });
+  });
+
+  it("says what each press on a changed file does to his words and to theirs", () => {
+    expect(changedHints("Teams")).toEqual({
+      theirs: "Your document becomes the file in Teams. Your version stays in History",
+      replace: "Your version goes over theirs in Teams",
+      keep: "Their file stays. Yours is saved beside it",
+    });
   });
 
   it("says Teams only once OneDrive has the file: before that, the computer that holds it", () => {

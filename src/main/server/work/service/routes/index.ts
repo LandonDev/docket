@@ -7,6 +7,7 @@ import { formRoute } from './form'
 import { fullEditorRoute } from './fullEditor'
 import { guestsRoute, internalGuestRoutes } from './guests'
 import { historyRoutes } from '../../history/serviceRoutes'
+import { theirsRoutes } from '../../files/theirsRoutes'
 import { healthzRoute } from './healthz'
 import { hostedRoute } from './hosted'
 import { internalDocRoutes } from './internal'
@@ -38,11 +39,12 @@ import type { ServiceOrigins } from '../wire'
  *                         the docs pillar's in work/docs/serviceRoutes.ts 20,
  *                         the formats pillar's in work/formats/serviceRoutes.ts 21,
  *                         the guests' /internal/guests/seen in routes/guests.ts 31,
- *                         the google pillar's in work/google/serviceRoutes.ts 30
+ *                         the google pillar's in work/google/serviceRoutes.ts 30,
+ *                         a changed Word file's /internal/word/theirs in work/files/theirsRoutes.ts 44
  */
 export const PUBLIC_ROUTES: readonly PublicRoute[] = [docRoute, hostedRoute, healthzRoute, sheetRoute, itemRoute, guestsRoute, officeRoute, formRoute, fullEditorRoute, meetRoute]
 
-export const INTERNAL_ROUTES = [...internalDocRoutes, ...historyRoutes, ...docsRoutes, ...formatsRoutes, ...internalGuestRoutes, ...googleRoutes]
+export const INTERNAL_ROUTES = [...internalDocRoutes, ...historyRoutes, ...theirsRoutes, ...docsRoutes, ...formatsRoutes, ...internalGuestRoutes, ...googleRoutes]
 
 /** What the meeting pages' own host answers: its routes, the hosted pages' files and the health mark. Nothing of the owner's, a guest's or a form's. */
 const ON_MEET: readonly PublicRoute[] = [meetRoute, hostedRoute, healthzRoute]

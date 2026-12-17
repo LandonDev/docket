@@ -41,7 +41,9 @@ export const wordWaitsWords = (tab: Pick<FileTab, "copyOf" | "name" | "key">): s
  * once OneDrive there says it has the file (`cloudLine`, laid over this line).
  */
 export function wordLine(word: WordBack, service: string, computer: string, now = Date.now(), saving = word.since): HeaderLine {
-  // Stopped: an autosave met a change made there; nothing goes until his press.
+  // He took that change in as suggestions: his save waits for each to be decided, then goes over the version reviewed.
+  if (word.stopped && word.reviewing) return { state: "copy", words: `Reviewing the changes from ${service}` };
+  // Stopped: a save met a change made there; nothing goes until his press.
   if (word.stopped) return { state: "conflict", words: `This file changed in ${service} ${whenWords(word.stopped, now)}` };
   // Refused: the holder said no to the last save (its policy, the fence), in its own words; never still saving.
   if (word.refused) {
@@ -63,6 +65,17 @@ export function wordLine(word: WordBack, service: string, computer: string, now 
   return { state: "copy", words: `The Word file in ${service} has not changed` };
 }
 
+/**
+ * What each press on a file that changed there does to his words and to theirs, as its tip says it. The labels stay
+ * short; these are the sentences.
+ */
+export const changedHints = (service: string) =>
+  ({
+    theirs: `Your document becomes the file in ${service}. Your version stays in History`,
+    replace: `Your version goes over theirs in ${service}`,
+    keep: "Their file stays. Yours is saved beside it",
+  }) as const;
+
 /** The Word file's save as every press reaches the host: Keep Both, and Replace over the change a question named, by its version. */
 export type WordSave = (keep: boolean, replace?: boolean, version?: string) => Promise<WordSaved>;
 
@@ -78,8 +91,8 @@ export const saveForLive = (tab: Pick<FileTab, "copyOf" | "name" | "key">, save:
  * Save to Teams: one question, naming only the losses this file has (`lossesLine`). His first press on a file
  * (`first`, no choice kept for it yet) asks once whether to save it as he works from then on, and either answer saves
  * it now; after "Ask me each time", each press asks Replace or Keep Both. Over a file that changed there since he
- * opened it, one plain line says when, Keep Both holds the focus, and Replace still writes over it on his press.
- * Answers what was done.
+ * opened it nothing is written and nothing more is asked: the header's line says when it changed and holds every press
+ * for it (See Changes, Use Theirs, Replace, Keep Both). Answers what was done.
  */
 export async function saveAsWord(
   tab: Pick<FileTab, "copyOf" | "name" | "key">,
@@ -93,7 +106,6 @@ export async function saveAsWord(
     /** his first press on the file: his choice from then on is kept for it */
     first?: { set(on: boolean): Promise<unknown> };
   },
-  now = Date.now(),
 ): Promise<"saved" | "kept" | null> {
   const name = wordName(tab);
   const service = serviceOf(tab);
@@ -130,15 +142,6 @@ export async function saveAsWord(
     const again = await deps.confirm({ title: `${name} was moved or deleted in ${service}.`, body: "Keep Both puts your version where it was.", action: "Keep Both" });
     return again ? kept(await deps.save(true)) : null;
   }
-  const again = await deps.choose({
-    title: `${name} changed in ${service} ${whenWords(got.conflict.changed, now)}, after you opened it.`,
-    body: `Replace puts your version over that change; ${service} keeps its own version history. Keep Both puts yours beside it.`,
-    action: "Replace",
-    other: "Keep Both",
-    focusOther: true,
-  });
-  if (again === null) return null;
-  if (again === "other") return kept(await deps.save(true));
-  // Replace goes over the change the line named, by its version, and no later one: a newer change there is said again.
-  return "at" in (await deps.save(false, true, got.conflict.version)) ? "saved" : null;
+  // It changed there: the header's line says so and holds what he can do about it.
+  return null;
 }

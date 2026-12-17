@@ -386,7 +386,13 @@ export const FilesRequestSchemas = [
    * file by the version it was read at, never over a file that changed there; `keep` puts it beside the file under
    * the keep-both name instead. His own edit of that file: his window, or a key that may approve.
    */
-  request('work.files.wordSave', z.object({ workspaceId: Workspace, tabId: z.string().max(100), keep: z.boolean().optional(), /** his press on Replace over a file that changed there */ replace: z.boolean().optional(), /** the change time the Replace dialog named (a window a release behind; it alone is asked again) */ seen: z.number().int().optional(), /** the file's version the Replace named (its conflict's `version`): Replace writes over that version alone, and none named is asked again */ version: z.string().max(200).optional(), /** the window's own save after a pause in his typing */ auto: z.boolean().optional() })),
+  request('work.files.wordSave', z.object({ workspaceId: Workspace, tabId: z.string().max(100), keep: z.boolean().optional(), /** his press on Replace over a file that changed there */ replace: z.boolean().optional(), /** the change time the Replace dialog named (a window a release behind; it alone is asked again) */ seen: z.number().int().optional(), /** the file's version the Replace named (its conflict's `version`): Replace writes over that version alone, and none named is asked again */ version: z.string().max(200).optional(), /** the window's own save after a pause in his typing */ auto: z.boolean().optional(), /** his save after reviewing a change made there (`wordTheirs` suggest): over the version reviewed, alone */ reviewed: z.boolean().optional() })),
+  /**
+   * → WordTheirs: a Word file that changed where it lies, against the document he has of it. `see`: the compare,
+   * nothing written. `use`: his document becomes the file's, his own kept as a version first. `suggest`: their changes
+   * over his document as suggestions to accept or reject. `use` and `suggest` name the `version` he saw. His press alone.
+   */
+  request('work.files.wordTheirs', z.object({ workspaceId: Workspace, tabId: z.string().max(100), act: z.enum(['see', 'use', 'suggest']), version: z.string().max(200).optional() })),
   /** → FilesTabs: his choice for a Word file opened as its document: save it by itself (`on`), or ask each time. */
   request('work.files.wordAuto', z.object({ workspaceId: Workspace, tabId: z.string().max(100), on: z.boolean() })),
   /**
@@ -625,6 +631,8 @@ export interface WordBack {
   stopped?: number
   /** the version of that change: his Replace writes over it alone */
   stoppedVersion?: string
+  /** he took that change in as suggestions: the branch that holds them (History's review); his save after it goes over the version reviewed alone */
+  reviewing?: string
   /** the last autosave was refused, in the holder's words (a policy, a fence): no save has landed since */
   refused?: string
   /** the autosaves since this time found its computer or drive not answering: tried again on each look, none landed since */
@@ -632,6 +640,17 @@ export interface WordBack {
 }
 /** What Save as Word answers: written over the file, the file changed there or went (nothing written), or kept beside it. */
 export type WordSaved = { at: number } | { conflict: { changed: number; version?: string } | { gone: true } } | { copy: { name: string } }
+/**
+ * What `work.files.wordTheirs` answers: the file went (`gone`); it changed again since the version he named, nothing
+ * done (`moved`); the compare of his document against it with their changes made (`diff`; `based`: read against the
+ * file as he had it, so only their changes show); how many changes Use theirs made, or became suggestions.
+ */
+export type WordTheirs =
+  | { gone: true }
+  | { moved: { changed: number; version: string } }
+  | { diff: import('work-kit/formats/diff').BlockDiff; based: boolean; changed: number; version: string }
+  | { used: number }
+  | { suggested: number; branchId?: string }
 /** What a copy's own host answers a send back: the file's version after it, the conflict, or the keep-both file it made. */
 /** Save as Word to…: the Word file made, by its name and where it lies. */
 export interface SavedAsWord {
@@ -789,6 +808,7 @@ export const FILES_CAPS = {
   'work.files.copyReload': 'operate',
   'work.files.copyKeep': 'operate',
   'work.files.wordSave': 'operate',
+  'work.files.wordTheirs': 'operate',
   'work.files.wordAuto': 'operate',
   // Another host of his only: the workspace's host sending a copy back (its origin says his window's press).
   'work.files.writeBack': 'operate',
@@ -848,6 +868,7 @@ export const FILES_RELAY = {
   'work.files.copyReload': 'screen',
   'work.files.copyKeep': 'screen',
   'work.files.wordSave': 'screen',
+  'work.files.wordTheirs': 'screen',
   'work.files.wordAuto': 'screen',
   'work.files.writeBack': 'screen',
   'work.files.writeBackPiece': 'screen',

@@ -250,7 +250,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   compacting.unref()
   // Yjs updates are small; an import's bulk comes through the internal routes, never a socket.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 })
-  const ctx: RouteCtx = { config: () => config, collab, history, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, log: io.log }
+  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, log: io.log }
 
   // Every op that lands on a sheet, whoever wrote it, is told to main: his open desktop grid on that sheet asks for it.
   if (io.sheetCommit) {

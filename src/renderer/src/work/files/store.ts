@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { CopyBack, FileCrumb, FilePage, FileSearchFilter, FilesHome, FilesListing, FilesOpened, FilesPlaces, FilesTabs, FileTab, SavedFileSearch, WordSaved } from "@shared/contract-work-files";
+import type { CopyBack, FileCrumb, FilePage, FileSearchFilter, FilesHome, FilesListing, FilesOpened, FilesPlaces, FilesTabs, FileTab, SavedFileSearch, WordSaved, WordTheirs } from "@shared/contract-work-files";
 import type { TeamsEntry, TeamsLibrariesAnswer } from "@shared/contract-work-office";
 import type { CanvasSource } from "@shared/work";
 import { DEFAULT_SORT, PLACE, refKey, sortEntries, type FileEntry, type FileSort, type FolderRef } from "@shared/work/files";
@@ -676,6 +676,17 @@ export const sendCopyBack = (link: string, workspaceId: string, tabId: string): 
  */
 export const saveWordFile = (link: string, workspaceId: string, tabId: string, keep: boolean, replace = false, version?: string): Promise<WordSaved> =>
   ask<WordSaved>(link, "work.files.wordSave", { workspaceId, tabId, ...(keep ? { keep: true } : {}), ...(replace ? { replace: true } : {}), ...(replace && version !== undefined ? { version } : {}) }, { timeoutMs: 180_000 });
+
+/** His save after he took a change there in as suggestions and decided each: over the version he reviewed alone (files/word.ts). */
+export const saveWordReviewed = (link: string, workspaceId: string, tabId: string): Promise<WordSaved> => ask<WordSaved>(link, "work.files.wordSave", { workspaceId, tabId, reviewed: true }, { timeoutMs: 180_000 });
+
+/**
+ * A Word file that changed where it lies (files/word.ts `wordTheirs`): `see` the change against his document, `use`
+ * their version in the document's place (his kept in History first), or take it in as `suggest`ions. The last two name
+ * the version he saw; a newer change there is answered `moved`, nothing done.
+ */
+export const wordTheirs = (link: string, workspaceId: string, tabId: string, act: "see" | "use" | "suggest", version?: string): Promise<WordTheirs> =>
+  ask<WordTheirs>(link, "work.files.wordTheirs", { workspaceId, tabId, act, ...(version !== undefined ? { version } : {}) }, { timeoutMs: 180_000 });
 
 /** ⌘S on a Word file that saves by itself: the save its pause would make, now (files/word.ts `wordSave` with `auto`). */
 export const saveWordNow = (link: string, workspaceId: string, tabId: string): Promise<WordSaved> => ask<WordSaved>(link, "work.files.wordSave", { workspaceId, tabId, auto: true }, { timeoutMs: 180_000 });

@@ -109,6 +109,9 @@ export function ensureFilesTables(db: DatabaseSync): void {
   if (!have.has('stopped_version')) db.exec(`ALTER TABLE work_files_word ADD COLUMN stopped_version TEXT`)
   // The sha256 of the last export sent whose answer never came (`tried_sha`): found there, it is his own write.
   if (!have.has('tried_sha')) db.exec(`ALTER TABLE work_files_word ADD COLUMN tried_sha TEXT`)
+  // A change made there that he took in as suggestions (word.ts `wordTheirs`): the file's version he is reviewing
+  // (`reviewed_version`: his save after the review goes over it alone) and the branch that holds it (`review_branch`).
+  for (const column of ['reviewed_version', 'review_branch']) if (!have.has(column)) db.exec(`ALTER TABLE work_files_word ADD COLUMN ${column} TEXT`)
   // A file the Word store took from a workspace's folder (wordStore.ts): the old path, its copy, the store path a record
   // must name before the old one goes (`named`), and the sha256 it was copied with (null for a folder of branches).
   db.exec(`CREATE TABLE IF NOT EXISTS work_files_word_moved (old TEXT PRIMARY KEY, new TEXT NOT NULL, named TEXT NOT NULL, sha TEXT, at INTEGER NOT NULL)`)

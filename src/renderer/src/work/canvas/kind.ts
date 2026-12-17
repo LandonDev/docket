@@ -131,13 +131,15 @@ export interface SavedLine {
   detail?: string;
   /** when his last edit not yet in the file was made (epoch ms), where the kind says: a Word file's line counts its pause from it */
   edited?: number;
-  /** at most two presses, in order */
+  /** the line's presses, in order: two as a rule; a file that changed where it lies has one for each thing he can do */
   actions?: SavedAction[];
 }
 export interface SavedAction {
   /** unique among the line's actions */
   id: string;
   label: string;
+  /** what the press does to his words and to theirs, where the label alone cannot say: its tip */
+  hint?: string;
   run(): void | Promise<void>;
 }
 

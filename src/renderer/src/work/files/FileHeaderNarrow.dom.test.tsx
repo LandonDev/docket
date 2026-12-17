@@ -10,7 +10,7 @@ import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import type { SavedAction } from "../canvas/kind";
 
 const { FileHeader } = await import("./FileTabView");
-const { SaveActions, SaveLine, tuckedRows, TUCKED } = await import("./SaveLine");
+const { SaveActions, SaveLine, drawnAt, tuckedAction, tuckedRows, TUCKED } = await import("./SaveLine");
 const { SeatBar } = await import("./Looks");
 
 let width = 400;
@@ -119,10 +119,31 @@ describe("a narrow file header", () => {
   });
 
   it("puts no row first while a press is under way, and none with one press alone", () => {
-    expect(tuckedRows([], actions, true, null)[0]).toMatchObject({ id: TUCKED, label: "Keep Both", disabled: false });
-    expect(tuckedRows([], actions, true, "reload")[0]).toMatchObject({ id: TUCKED, disabled: true });
-    expect(tuckedRows([], actions.slice(0, 1), true, null)).toEqual([]);
-    expect(tuckedRows([], actions, false, null)).toEqual([]);
+    expect(tuckedRows([], actions, 1, null)[0]).toMatchObject({ id: TUCKED, label: "Keep Both", disabled: false });
+    expect(tuckedRows([], actions, 1, "reload")[0]).toMatchObject({ id: TUCKED, disabled: true });
+    expect(tuckedRows([], actions.slice(0, 1), 1, null)).toEqual([]);
+    expect(tuckedRows([], actions, 2, null)).toEqual([]);
+  });
+
+  /** A Word file that changed there has four presses: the header draws two under 840px, and ⋯ holds the rest in order. */
+  it("draws a third and a fourth press from 840px, and holds them in ⋯ under it", async () => {
+    const four: SavedAction[] = ["see", "theirs", "replace", "keep"].map((id) => ({ id, label: id, run: async () => undefined }));
+    expect([drawnAt(400), drawnAt(479), drawnAt(480), drawnAt(839), drawnAt(840)]).toEqual([1, 1, 2, 2, Infinity]);
+    const ids = (drawn: number): string[] => tuckedRows([{ kind: "item", id: "rename", label: "Rename" }], four, drawn, null).map((row) => (row.kind === "item" ? row.id : row.kind));
+    expect(ids(1)).toEqual([TUCKED, "save-line:2", "save-line:3", "sep", "rename"]);
+    expect(ids(2)).toEqual(["save-line:2", "save-line:3", "sep", "rename"]);
+    expect(ids(Infinity)).toEqual(["rename"]);
+    expect([TUCKED, "save-line:2", "save-line:3", "rename", "save-line:0"].map((id) => tuckedAction(id, four)?.id)).toEqual(["theirs", "replace", "keep", undefined, undefined]);
+    render(<SaveActions actions={four} busy={null} onRun={() => undefined} tuck />);
+    const classes = four.map((a) => screen.getByRole("button", { name: a.label }).className.split(" "));
+    expect(classes[0]).not.toContain("hidden");
+    expect(classes[1]).toContain("@[480px]/file-head:inline-flex");
+    for (const later of classes.slice(2)) expect(later).toEqual(expect.arrayContaining(["hidden", "@[840px]/file-head:inline-flex"]));
+  });
+
+  it("says in a press's tip what it does to his words and to theirs", () => {
+    render(<SaveActions actions={[{ id: "replace", label: "Replace", hint: "Your version goes over theirs in Teams", run: async () => undefined }]} busy={null} onRun={() => undefined} />);
+    expect(screen.getByRole("button", { name: "Replace" }).getAttribute("data-slot")).toBe("tooltip-trigger");
   });
 });
 

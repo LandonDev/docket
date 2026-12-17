@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { fileDocName } from 'work-kit/collab-server'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import type { FileTab, WordBack, WordSaved } from '@shared/contract-work-files'
+import type { FileTab, WordBack, WordSaved, WordTheirs } from '@shared/contract-work-files'
 import { filesPaneOf, filesPaneWorkspace, type CanvasItem } from '@shared/work'
 import { extOf, freeName, splitName } from '@shared/work/files'
 import type { Caller, WorkCtx } from '../modules'
@@ -11,7 +11,7 @@ import { blankOf } from './make'
 import { workspaceHere } from './policy'
 import { admitOwner, deliver, freshBytes, freshVersion, NOT_SAVING, unreachable } from './copies'
 import { filesState } from './handle'
-import { sameBody } from './body'
+import { keepBody, looseParts, sameBody } from './body'
 import { wordStore } from './wordStore'
 
 /**
@@ -48,6 +48,10 @@ export interface WordRow {
   /** the document's live revision last written to the Word file, and as it stood when made of the file */
   saved_rev: string | null
   base_rev: string | null
+  /** the version of the file whose changes he took in as suggestions: his save after the review goes over it alone */
+  reviewed_version?: string | null
+  /** the branch of his document that holds those suggestions */
+  review_branch?: string | null
 }
 
 /**
@@ -137,7 +141,7 @@ export function recordWord(ctx: Pick<WorkCtx, 'db'>, w: { workspaceId: string; h
   ctx.db
     .prepare(
       `INSERT INTO work_files_word (workspace_id, host, path, vm, name, version, sha, doc, doc_at, saved_at, saved_doc_at, at) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)
-       ON CONFLICT (workspace_id, host, path) DO UPDATE SET vm = excluded.vm, name = excluded.name, version = excluded.version, sha = excluded.sha, doc = NULL, doc_at = NULL, saved_at = NULL, saved_doc_at = NULL, saved_rev = NULL, base_rev = NULL, stopped = NULL, stopped_version = NULL, tried_sha = NULL, at = excluded.at`
+       ON CONFLICT (workspace_id, host, path) DO UPDATE SET vm = excluded.vm, name = excluded.name, version = excluded.version, sha = excluded.sha, doc = NULL, doc_at = NULL, saved_at = NULL, saved_doc_at = NULL, saved_rev = NULL, base_rev = NULL, stopped = NULL, stopped_version = NULL, tried_sha = NULL, reviewed_version = NULL, review_branch = NULL, at = excluded.at`
     )
     .run(w.workspaceId, w.host, w.path, w.vm ? 1 : 0, w.name, w.version, w.sha, Date.now())
   // A Word file still exactly our blank (New → Document) holds only what our editor makes: it saves by itself, unasked.
@@ -172,9 +176,17 @@ export function wordFollowed(ctx: WorkCtx, old: CanvasItem, next: CanvasItem): v
   // The tab may already have followed to the document (TabStore.follow hears the replace too, in either order).
   const tab = wordTab(ctx, old.id, workspaceId) ?? wordTab(ctx, next.id, workspaceId)
   if (!tab) return
-  ctx.db
+  const made = ctx.db
     .prepare(`UPDATE work_files_word SET doc = ?, doc_at = ? WHERE workspace_id = ? AND host = ? AND path = ? AND doc IS NULL`)
     .run(next.source.path, mtime(next.source.path), workspaceId, tab.copyOf!.host, tab.copyOf!.path)
+  // The Word file as the document was made of it, kept beside it: what a change made there is read against (`wordTheirs`).
+  if (made.changes > 0 && old.source.at === 'file') {
+    try {
+      keepBase(next.source.path, readFileSync(old.source.path))
+    } catch {
+      // no copy to keep: a change there is then shown whole
+    }
+  }
 }
 
 /** Each Word file of the workspace opened as its document, by where it lies (`host\0path`), as its tab says it. */
@@ -237,7 +249,7 @@ export function wordBackOf(r: WordRow): WordBack | null {
   const stands = refused && !(r.saved_at && r.saved_at >= refused.at)
   const away = awayFrom.get(keyOf(r))
   const awayStands = away !== undefined && !(r.saved_at && r.saved_at >= away)
-  return { ...(r.saved_at ? { at: r.saved_at } : {}), since, ...(r.auto === null ? {} : { auto: r.auto === 1 }), ...(r.stopped ? { stopped: r.stopped, ...(r.stopped_version ? { stoppedVersion: r.stopped_version } : {}) } : {}), ...(stands ? { refused: refused.words } : {}), ...(awayStands ? { away } : {}) }
+  return { ...(r.saved_at ? { at: r.saved_at } : {}), since, ...(r.auto === null ? {} : { auto: r.auto === 1 }), ...(r.stopped ? { stopped: r.stopped, ...(r.stopped_version ? { stoppedVersion: r.stopped_version } : {}) } : {}), ...(r.stopped && r.reviewed_version && r.review_branch ? { reviewing: r.review_branch } : {}), ...(stands ? { refused: refused.words } : {}), ...(awayStands ? { away } : {}) }
 }
 
 /** `work.files.wordAuto`: his choice for the file, kept on its record: save by itself, or ask each time. */
@@ -279,6 +291,7 @@ export async function wordsLeft(ctx: Pick<WorkCtx, 'db' | 'canvas' | 'service' |
     ctx.db.prepare(`DELETE FROM work_files_word WHERE workspace_id = ? AND host = ? AND path = ?`).run(r.workspace_id, r.host, r.path)
     seenRevs.delete(keyOf(r))
     if (now !== null) rmSync(r.doc!, { force: true })
+    rmSync(basePath(r.doc!), { force: true })
   }
 }
 /** Whether another open item shows this document: in the same pane, or in any thread's or pane's of any workspace. */
@@ -339,9 +352,16 @@ function keepOriginal(ctx: WorkCtx, r: WordRow, data: Buffer): void {
  * over it. Before the first write over the file its bytes are kept in the workspace's Word store. `keep` puts his
  * version beside the file instead.
  */
-export async function wordSave(ctx: WorkCtx, by: Caller, p: { workspaceId: string; tabId: string; keep?: boolean; replace?: boolean; seen?: number; version?: string; auto?: boolean }): Promise<WordSaved> {
+export async function wordSave(ctx: WorkCtx, by: Caller, p: { workspaceId: string; tabId: string; keep?: boolean; replace?: boolean; seen?: number; version?: string; auto?: boolean; reviewed?: boolean }): Promise<WordSaved> {
   const r = recordOfWordTab(ctx, p.workspaceId, p.tabId)
   admitOwner(by, r)
+  if (p.reviewed) {
+    // After his review of a change made there: over the version he reviewed and no later one, with no question. Each
+    // suggestion is decided first: one still waiting is their words left out of the file unseen.
+    if (!r.reviewed_version) throw new Error('No change from there is being reviewed.')
+    if (r.review_branch && (await branchWaits(ctx, r.doc!, r.review_branch))) throw new Error('Accept or reject each change first.')
+    return (await saveRow(ctx, r, { workspaceId: p.workspaceId, replace: true, version: r.reviewed_version }))!
+  }
   if (!p.auto) return (await saveRow(ctx, r, p))!
   // ⌘S on a file that saves by itself (decision 11): the save its pause would make, made now. It takes its turn with
   // the host's own (`saving`) from the press, before its read of the revision, so the two never run at once, and
@@ -361,6 +381,123 @@ export async function wordSave(ctx: WorkCtx, by: Caller, p: { workspaceId: strin
     if (saving.get(key) === turn) saving.delete(key)
     done()
   }
+}
+
+/** Where the Word file as the document last read it or wrote it is kept: beside the document, in the Word store. */
+const basePath = (doc: string): string => `${doc}.base.docx`
+function keepBase(doc: string, data: Uint8Array): void {
+  try {
+    writeFileSync(basePath(doc), data)
+  } catch {
+    // not kept: a change made there is then shown whole, never wrongly
+  }
+}
+
+/**
+ * Whether two Word files say the same: the same blocks, comments, tracked changes, notes, page set-up and styles as
+ * the import reads them, the same parts by name and the same pictures byte for byte. A service that writes a file's
+ * XML again after an upload (other namespaces, other order, its own parts: body.ts knows only the rewrite seen on
+ * 2026-11-24) changes its bytes and its body's hash and none of this. A file the import cannot read says nothing: not the same.
+ */
+export async function saysSame(a: Uint8Array, b: Uint8Array): Promise<boolean> {
+  try {
+    const { readDocx } = await import('work-kit/formats/docx')
+    const said = (data: Uint8Array): string => {
+      const read = readDocx(new Uint8Array(data), { idPrefix: 's-' })
+      const { source: _source, ...sidecar } = read.sidecar
+      return JSON.stringify([read.blocks, sidecar, looseParts(data)])
+    }
+    return said(a) === said(b)
+  } catch {
+    return false
+  }
+}
+
+/** Whether the file found there says what the file said as the document last read or wrote it (`basePath`). */
+async function saysBase(r: WordRow, now: Uint8Array): Promise<boolean> {
+  let base: Buffer
+  try {
+    base = readFileSync(basePath(r.doc!))
+  } catch {
+    return false
+  }
+  // The kept file must be the one the record's version names: an older one would call a change no change.
+  return shaOf(base) === knownSha(r) && (await saysSame(base, now))
+}
+
+/** A Word file's blocks as its import shows them: a change tracked in the file is not yet made. */
+async function blocksOfWord(data: Uint8Array): Promise<unknown[]> {
+  const [{ readDocx }, { resolveChanges }] = await Promise.all([import('work-kit/formats/docx'), import('work-kit/formats')])
+  const read = readDocx(new Uint8Array(data))
+  return resolveChanges(read.blocks, read.sidecar.changes, () => false).blocks
+}
+
+const targetOfDoc = async (ctx: WorkCtx, doc: string): Promise<Record<string, unknown>> => {
+  const { serviceTarget } = await import('../docs/target')
+  return serviceTarget({ at: 'file' as const, doc, path: doc, source: { at: 'file' as const, host: ctx.host, path: doc } }, false, 'all')
+}
+
+/** Whether a branch of the document still has a suggestion he has not decided. */
+async function branchWaits(ctx: WorkCtx, doc: string, branchId: string): Promise<boolean> {
+  const got = (await ctx.service.internal('/internal/history/branches', await targetOfDoc(ctx, doc))) as { branches?: { id: string; status?: string }[] }
+  return (got.branches ?? []).some((b) => b.id === branchId && (b.status ?? 'pending') === 'pending')
+}
+
+/**
+ * `work.files.wordTheirs`: a Word file that changed where it lies, from his line (docs/agents/work-files.md "A Word
+ * file that changed there"). The file as it is there now is read and set against his document, and against the file
+ * as the document last read or wrote it where that is kept (`basePath`), so his own edits never read as their
+ * deletions. `see` answers the compare and writes nothing. `use` makes his document the file's, his own kept first as
+ * a version in History; the record then stands as a file just read. `suggest` puts their changes over his document
+ * as suggestions he accepts or rejects, and marks the version reviewed: his save after it (`wordSave` with `reviewed`)
+ * goes over that version alone. `use` and `suggest` name the version he saw (`version`); a newer change there is said
+ * again and nothing is done. His press alone, as a save is.
+ */
+export async function wordTheirs(ctx: WorkCtx, by: Caller, p: { workspaceId: string; tabId: string; act: 'see' | 'use' | 'suggest'; version?: string }): Promise<WordTheirs> {
+  const r = recordOfWordTab(ctx, p.workspaceId, p.tabId)
+  admitOwner(by, r)
+  const row = { workspace_id: r.workspace_id, host: r.host, path: r.path, vm: r.vm, name: r.name, version: r.version }
+  const where = [r.workspace_id, r.host, r.path] as const
+  let now: { data: Buffer; version: string }
+  try {
+    now = await freshBytes(ctx, row)
+  } catch (err) {
+    if (/not there any more|gone|not found|No file/i.test(err instanceof Error ? err.message : String(err))) return { gone: true }
+    throw err
+  }
+  const changed = changedOf(now.version)
+  if (p.act !== 'see' && p.version !== now.version) {
+    // Changed again since he looked: said again, as Replace says it, and nothing is taken in unseen.
+    ctx.db.prepare(`UPDATE work_files_word SET stopped = ?, stopped_version = ?, reviewed_version = NULL, review_branch = NULL WHERE workspace_id = ? AND host = ? AND path = ?`).run(changed, now.version, ...where)
+    filesState(ctx).tabs.touch(p.workspaceId)
+    return { moved: { changed, version: now.version } }
+  }
+  const theirs = await blocksOfWord(now.data)
+  let base: unknown[] | undefined
+  try {
+    base = await blocksOfWord(readFileSync(basePath(r.doc!)))
+  } catch {
+    // no base kept (a document made before this was kept): their file is shown whole
+  }
+  const asked = { ...(await targetOfDoc(ctx, r.doc!)), file: r.doc!, act: p.act, theirs, ...(base ? { base } : {}), ...(r.review_branch ? { drop: r.review_branch } : {}), label: p.act === 'use' ? `Before using the Word file's version` : `Before the Word file's changes`, author: `external:${r.name}` }
+  const got = (await ctx.service.internal('/internal/word/theirs', asked)) as { diff?: unknown; based?: boolean; changed?: number; rev?: string; branchId?: string }
+  if (p.act === 'see') return { diff: got.diff as never, based: !!got.based, changed, version: now.version }
+  if (p.act === 'suggest') {
+    if (!got.branchId) return { suggested: 0 }
+    ctx.db.prepare(`UPDATE work_files_word SET stopped = ?, stopped_version = ?, reviewed_version = ?, review_branch = ? WHERE workspace_id = ? AND host = ? AND path = ?`).run(changed, now.version, now.version, got.branchId, ...where)
+    filesState(ctx).tabs.touch(p.workspaceId)
+    return { suggested: got.changed ?? 0, branchId: got.branchId }
+  }
+  // Use theirs: the document says what the file says, so the record stands as a file just read at this version. The
+  // file as it is there is kept before any later save of his goes over it, as the first save keeps one.
+  if (!bornHere(shaOf(now.data)) && !ourBytes(r, shaOf(now.data))) keepOriginal(ctx, r, now.data)
+  const rev = got.rev ?? (await liveRev(ctx, r.doc!).catch(() => null))
+  ctx.db.prepare(`UPDATE work_files_word SET version = ?, sha = ?, saved_rev = ?, stopped = NULL, stopped_version = NULL, tried_sha = NULL, reviewed_version = NULL, review_branch = NULL WHERE workspace_id = ? AND host = ? AND path = ?`).run(now.version, shaOf(now.data), rev, ...where)
+  if (rev) seenRevs.set(keyOf(r), { doc: r.doc!, rev, at: Date.now() })
+  keepBody(ctx, r, now.data)
+  keepBase(r.doc!, now.data)
+  filesState(ctx).tabs.touch(p.workspaceId)
+  return { used: got.changed ?? 0 }
 }
 
 /** One save of a Word file's document as Word, as `wordSave` and the host's autosave run it. */
@@ -394,16 +531,17 @@ async function saveRow(ctx: WorkCtx, r: WordRow, p: { workspaceId: string; keep?
     const nowVersion = now?.version ?? seen!
     // the same version, the same bytes, or only SharePoint's own rewrite of them after an upload (body.ts)
     // An export of his whose answer was lost (`tried_sha`) found there is his own write, not a change made there.
-    const same = nowVersion === r.version || (!!now && ((knownSha(r) !== null && shaOf(now.data) === knownSha(r)) || (!!r.tried_sha && shaOf(now.data) === r.tried_sha) || sameBody(ctx, r, now.data)))
+    // Last, a file whose bytes and body both differ but which says what it said (`saysSame`): a rewrite, no one's edit.
+    const same = nowVersion === r.version || (!!now && ((knownSha(r) !== null && shaOf(now.data) === knownSha(r)) || (!!r.tried_sha && shaOf(now.data) === r.tried_sha) || sameBody(ctx, r, now.data) || (await saysBase(r, now.data))))
     // His Replace covers the change its dialog named by its version, never one made there after he read it, even in
     // the same millisecond; a Replace that names none (a window a release behind) is asked again.
     if (!same && (!p.replace || p.version !== nowVersion)) {
       // An autosave that meets a change made there stops for this file until his press: never a silent overwrite. A
       // stopped file that changed again says the newer change, which his next Replace names.
-      if (p.auto || r.stopped) {
-        ctx.db.prepare(`UPDATE work_files_word SET stopped = ?, stopped_version = ? WHERE workspace_id = ? AND host = ? AND path = ?`).run(changedOf(nowVersion), nowVersion, r.workspace_id, r.host, r.path)
-        filesState(ctx).tabs.touch(p.workspaceId)
-      }
+      // His own press that meets one says it on his line too, where he can see the change and take it in. A review of
+      // an older change ends here: its version is no longer the file's.
+      ctx.db.prepare(`UPDATE work_files_word SET stopped = ?, stopped_version = ?, reviewed_version = NULL, review_branch = NULL WHERE workspace_id = ? AND host = ? AND path = ?`).run(changedOf(nowVersion), nowVersion, r.workspace_id, r.host, r.path)
+      filesState(ctx).tabs.touch(p.workspaceId)
       return { conflict: { changed: changedOf(nowVersion), version: nowVersion } }
     }
     // An autosave goes only where he chose it and nothing stopped it.
@@ -429,7 +567,9 @@ async function saveRow(ctx: WorkCtx, r: WordRow, p: { workspaceId: string; keep?
   if ('conflict' in got) return { conflict: 'gone' in got.conflict ? { gone: true } : { changed: got.conflict.changed, version: got.conflict.version } }
   if ('copy' in got) return { copy: { name: got.copy.name } }
   const at = Date.now()
-  ctx.db.prepare(`UPDATE work_files_word SET version = ?, sha = ?, saved_at = ?, saved_doc_at = ?, saved_rev = ?, stopped = NULL, stopped_version = NULL, tried_sha = NULL WHERE workspace_id = ? AND host = ? AND path = ?`).run(got.version, shaOf(data), at, docAt, writtenRev, r.workspace_id, r.host, r.path)
+  ctx.db.prepare(`UPDATE work_files_word SET version = ?, sha = ?, saved_at = ?, saved_doc_at = ?, saved_rev = ?, stopped = NULL, stopped_version = NULL, tried_sha = NULL, reviewed_version = NULL, review_branch = NULL WHERE workspace_id = ? AND host = ? AND path = ?`).run(got.version, shaOf(data), at, docAt, writtenRev, r.workspace_id, r.host, r.path)
+  // What the file says now is what the document said: the next change there is read against it.
+  keepBase(r.doc!, data)
   filesState(ctx).tabs.touch(p.workspaceId)
   return { at }
 }

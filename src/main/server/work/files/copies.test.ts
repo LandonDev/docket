@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { shiftMtime } from '../mtime.testkit'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { strToU8, zipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PeerCallDropped } from '../../remote/peerCalls'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
@@ -21,7 +21,8 @@ import { approver, HOST, makeRig, phone, reader, thread, window, WS, type Rig } 
 import { versionOf, withFileLocks, writeSeams } from './write'
 import { startFileAutosaves } from './autosave'
 import type { DocRevision } from '../service/wire'
-import { adoptWordCopies, autosaveWords, wordFollowed, wordImportPlace, wordRow, wordsLeft, wordTiming } from './word'
+import { adoptWordCopies, autosaveWords, saysSame, wordFollowed, wordImportPlace, wordRow, wordsLeft, wordTiming } from './word'
+import { bodyOf } from './body'
 import { stayFollowed, staysLeft } from './copyStays'
 import { cloudOf, forgetUploads, lookAll, setUploadReader, uploadTiming, uploadWrote } from './uploads'
 import { wordStoreOf } from './wordStore'
@@ -1225,6 +1226,193 @@ describe('a Word file of another computer', () => {
     await expect(call('work.files.wordSave', { tabId }, reader)).rejects.toThrow('this key may not change it')
     await expect(call('work.files.wordSave', { tabId }, phone)).rejects.toThrow('this key may not change it')
     expect(readFileSync(path, 'utf8')).toBe('word bytes')
+  })
+
+  describe('that changed there', () => {
+    /** A real Word file of these paragraphs. */
+    const docx = async (...lines: string[]): Promise<Buffer> => {
+      const { writeDocx } = await import('work-kit/formats/docx')
+      return Buffer.from(await writeDocx(lines.map((text, i) => ({ id: `b${i}`, type: 'paragraph', props: {}, content: [{ type: 'text', text, styles: {} }], children: [] })) as never, { threads: [], changes: [], notes: [], page: { headers: [], footers: [], sections: [] }, dropped: {} }))
+    }
+    const said = (blocks: unknown): string[] => (blocks as { content?: { text?: string }[] }[]).map((b) => (b.content ?? []).map((c) => c.text ?? '').join('')).filter(Boolean)
+    type Asked = { act: string; theirs: unknown; base?: unknown; label: string; author: string; drop?: string; file: string }
+    /** The Work service as these tests need it: it notes what main hands it, and answers as its route would. */
+    function service(answer: (asked: Asked) => Record<string, unknown> = () => ({})) {
+      const asked: Asked[] = []
+      const state = { pending: true }
+      ;(box.ctx as { service: unknown }).service = {
+        internal: async (route: string, body: Asked) => {
+          if (route === '/internal/docs/rev') return { rev: 'r1' }
+          if (route === '/internal/history/branches') return { branches: [{ id: 'br1', status: state.pending ? 'pending' : 'merged' }] }
+          if (route !== '/internal/word/theirs') return {}
+          asked.push(body)
+          return answer(body)
+        }
+      }
+      return { asked, state }
+    }
+    /** A Word file opened as its document, then changed there by a colleague. */
+    async function changed() {
+      const got = await imported('Plan.docx', await docx('one', 'two'))
+      writeFileSync(got.path, await docx('one', 'two, their edit'))
+      shiftMtime(got.path, 9000)
+      return got
+    }
+
+    /** The same package with its document part written another way: a namespace nothing uses, stored not deflated. */
+    const rewritten = (data: Buffer, extra: Record<string, string> = {}): Buffer => {
+      const parts = unzipSync(data)
+      const xml = strFromU8(parts['word/document.xml']!)
+      expect(xml).toContain('<w:document ')
+      parts['word/document.xml'] = strToU8(xml.replace('<w:document ', '<w:document xmlns:sp="urn:schemas-there:rewrite" '))
+      for (const [name, text] of Object.entries(extra)) parts[name] = strToU8(text)
+      return Buffer.from(zipSync(parts, { level: 0 }))
+    }
+
+    /** His stop of 2026-12-17: an autosave's upload came back rewritten, twice its size, and the next autosave stopped on it. */
+    it('is never called changed when the file was written again there and says what it said (saysSame)', async () => {
+      const first = await docx('one', 'two')
+      const { tabId, path } = await imported('Plan.docx', first)
+      const there = rewritten(first, { 'word/webSettings.xml': '<w:webSettings/>', 'docProps/thumbnail.jpeg': 'jpeg' })
+      expect(bodyOf(there)).not.toBe(bodyOf(first))
+      writeFileSync(path, there)
+      shiftMtime(path, 2000)
+      try {
+        exported.data = await docx('one', 'two', 'three')
+        expect((await call<{ at?: number }>('work.files.wordSave', { tabId, auto: false })).at).toBeGreaterThan(0)
+        expect(readFileSync(path).equals(exported.data)).toBe(true)
+        expect(wordRow(box.ctx, WS, MAC, path)).toMatchObject({ stopped: null })
+        // Written again there with a word of a colleague's in it: a change, and the save stops.
+        const theirs = rewritten(await docx('one', 'two', 'three, their edit'))
+        writeFileSync(path, theirs)
+        shiftMtime(path, 4000)
+        exported.data = await docx('one', 'two', 'three', 'four')
+        expect((await call<{ conflict?: unknown }>('work.files.wordSave', { tabId })).conflict).toBeTruthy()
+        expect(readFileSync(path).equals(theirs)).toBe(true)
+        expect(wordRow(box.ctx, WS, MAC, path)!.stopped).toEqual(expect.any(Number))
+      } finally {
+        exported.data = null
+      }
+    })
+
+    it('reads two Word files as saying the same only when their words, their parts and their pictures are the same', async () => {
+      const first = await docx('one', 'two')
+      expect(await saysSame(first, rewritten(first))).toBe(true)
+      expect(await saysSame(first, rewritten(await docx('one', 'two ')))).toBe(false)
+      // a picture changed, a part added: someone's edit
+      expect(await saysSame(rewritten(first, { 'word/media/image1.png': 'a' }), rewritten(first, { 'word/media/image1.png': 'b' }))).toBe(false)
+      // words a reader of the document's blocks never sees: a header, a comment, an insertion still pending
+      expect(await saysSame(first, rewritten(first, { 'word/header9.xml': '<w:hdr><w:p><w:r><w:t>Draft</w:t></w:r></w:p></w:hdr>' }))).toBe(false)
+      expect(await saysSame(first, rewritten(first, { 'word/comments.xml': '<w:comments><w:comment><w:p><w:r><w:t xml:space="preserve">why? </w:t></w:r></w:p></w:comment></w:comments>' }))).toBe(false)
+      const xml = strFromU8(unzipSync(first)['word/document.xml']!)
+      expect(xml).toContain('</w:body>')
+      const pending = xml.replace('</w:body>', '<w:p><w:ins w:id="9" w:author="A"><w:r><w:t>theirs</w:t></w:r></w:ins></w:p></w:body>')
+      expect(await saysSame(first, rewritten(first, { 'word/document.xml': pending }))).toBe(false)
+      // parts that say nothing, and SharePoint's own, are no one's edit; a file that is no Word file says nothing
+      expect(await saysSame(first, rewritten(first, { 'word/webSettings.xml': '<w:webSettings/>', 'word/people.xml': '<w15:people/>', 'docProps/thumbnail.jpeg': 'jpeg', 'customXml/item1.xml': '<ct/>', 'docProps/custom.xml': '<c/>' }))).toBe(true)
+      expect(await saysSame(Buffer.from('word bytes'), Buffer.from('word bytes'))).toBe(false)
+    })
+
+    it('See changes reads the file as it is there and as he opened it, hands both to the compare, and writes nothing', async () => {
+      const { tabId, path, doc } = await changed()
+      const { asked } = service(() => ({ diff: { stats: {}, rows: [], lines: [] }, based: true }))
+      const before = readFileSync(path)
+      const record = wordRow(box.ctx, WS, MAC, path)
+      const got = await call<{ diff: unknown; based: boolean; changed: number; version: string }>('work.files.wordTheirs', { tabId, act: 'see' })
+      expect(got).toMatchObject({ based: true, changed: expect.any(Number), version: expect.any(String) })
+      expect(got.version).not.toBe(record!.version)
+      expect(asked).toHaveLength(1)
+      expect(asked[0]).toMatchObject({ act: 'see', file: doc })
+      expect(said(asked[0]!.theirs)).toEqual(['one', 'two, their edit'])
+      expect(said(asked[0]!.base)).toEqual(['one', 'two'])
+      expect(readFileSync(path).equals(before)).toBe(true)
+      expect(wordRow(box.ctx, WS, MAC, path)).toEqual(record)
+    })
+
+    it('Use theirs makes his document the file by the version he saw: the record stands as a file just read, and his next save goes over it unasked', async () => {
+      const { tabId, path } = await changed()
+      const { asked } = service((a) => (a.act === 'see' ? { diff: {}, based: true } : { changed: 1, versionId: 'v1', rev: 'r1' }))
+      // His own save meets the change: said on his line, where he can look at it.
+      expect(await call('work.files.wordSave', { tabId })).toMatchObject({ conflict: {} })
+      const line = (await tabOf(tabId))!.word!
+      expect(line.stopped).toBeGreaterThan(0)
+      const theirs = readFileSync(path)
+      expect(await call('work.files.wordTheirs', { tabId, act: 'use', version: line.stoppedVersion })).toEqual({ used: 1 })
+      expect(asked.at(-1)).toMatchObject({ act: 'use', label: expect.stringContaining('Before') })
+      // Nothing was written there, and the line no longer says changed.
+      expect(readFileSync(path).equals(theirs)).toBe(true)
+      expect((await tabOf(tabId))?.word).toEqual({ since: false })
+      // The file as it was there is kept before his next save goes over it, and that save asks nothing.
+      expect((await call<{ at: number }>('work.files.wordSave', { tabId })).at).toBeGreaterThan(0)
+      expect(readFileSync(path, 'utf8')).toBe('word export')
+      expect(readFileSync(wordRow(box.ctx, WS, MAC, path)!.original!).equals(theirs)).toBe(true)
+    })
+
+    it('takes nothing in from a version he did not see: a newer change there is said again', async () => {
+      const { tabId, path } = await changed()
+      const { asked } = service(() => ({ diff: {}, based: true }))
+      const seen = await call<{ version: string }>('work.files.wordTheirs', { tabId, act: 'see' })
+      writeFileSync(path, await docx('one', 'two, their second edit'))
+      shiftMtime(path, 19000)
+      for (const act of ['use', 'suggest']) {
+        const got = await call<{ moved?: { version: string } }>('work.files.wordTheirs', { tabId, act, version: seen.version })
+        expect(got.moved?.version).not.toBe(seen.version)
+        expect((await tabOf(tabId))?.word?.stoppedVersion).toBe(got.moved!.version)
+      }
+      expect(asked.map((a) => a.act)).toEqual(['see'])
+    })
+
+    it('their changes as suggestions: his save waits for each to be decided, then goes over the version he reviewed with no question', async () => {
+      const { tabId, path } = await changed()
+      const { asked, state } = service((a) => (a.act === 'suggest' ? { changed: 2, versionId: 'v1', branchId: 'br1' } : { diff: {}, based: true }))
+      const seen = await call<{ version: string }>('work.files.wordTheirs', { tabId, act: 'see' })
+      expect(await call('work.files.wordTheirs', { tabId, act: 'suggest', version: seen.version })).toEqual({ suggested: 2, branchId: 'br1' })
+      expect(asked.at(-1)).toMatchObject({ act: 'suggest', author: 'external:Plan.docx' })
+      expect((await tabOf(tabId))?.word).toMatchObject({ reviewing: 'br1', stoppedVersion: seen.version })
+      await expect(call('work.files.wordSave', { tabId, reviewed: true })).rejects.toThrow('Accept or reject each change first.')
+      expect(said(await blocks(path))).toEqual(['one', 'two, their edit'])
+      state.pending = false
+      expect((await call<{ at: number }>('work.files.wordSave', { tabId, reviewed: true })).at).toBeGreaterThan(0)
+      expect(readFileSync(path, 'utf8')).toBe('word export')
+      const after = (await tabOf(tabId))!.word!
+      expect(after.reviewing).toBeUndefined()
+      expect(after.stopped).toBeUndefined()
+      await expect(call('work.files.wordSave', { tabId, reviewed: true })).rejects.toThrow('No change from there is being reviewed.')
+    })
+
+    it('a change made there during his review ends it: the save writes nothing, and the next look replaces the old suggestions', async () => {
+      const { tabId, path } = await changed()
+      const { asked, state } = service((a) => (a.act === 'suggest' ? { changed: 1, versionId: 'v1', branchId: 'br1' } : { diff: {}, based: true }))
+      const seen = await call<{ version: string }>('work.files.wordTheirs', { tabId, act: 'see' })
+      await call('work.files.wordTheirs', { tabId, act: 'suggest', version: seen.version })
+      state.pending = false
+      const newer = await docx('one', 'two, their second edit')
+      writeFileSync(path, newer)
+      shiftMtime(path, 19000)
+      expect(await call('work.files.wordSave', { tabId, reviewed: true })).toMatchObject({ conflict: { version: expect.any(String) } })
+      expect(readFileSync(path).equals(newer)).toBe(true)
+      const line = (await tabOf(tabId))!.word!
+      expect(line.reviewing).toBeUndefined()
+      expect(line.stoppedVersion).not.toBe(seen.version)
+      // The record forgot the branch with the review; one still on record is handed over to be dropped.
+      box.ctx.db.prepare(`UPDATE work_files_word SET review_branch = 'br1' WHERE path = ?`).run(path)
+      await call('work.files.wordTheirs', { tabId, act: 'suggest', version: line.stoppedVersion })
+      expect(asked.at(-1)).toMatchObject({ act: 'suggest', drop: 'br1' })
+    })
+
+    it('refuses a thread, a read key and a key that may not approve, for every act', async () => {
+      const { tabId } = await changed()
+      const { asked } = service()
+      for (const act of ['see', 'use', 'suggest']) {
+        await expect(call('work.files.wordTheirs', { tabId, act }, thread('t1'))).rejects.toThrow('files_* tools')
+        await expect(call('work.files.wordTheirs', { tabId, act }, reader)).rejects.toThrow('this key may not change it')
+        await expect(call('work.files.wordTheirs', { tabId, act }, phone)).rejects.toThrow('this key may not change it')
+      }
+      await expect(call('work.files.wordSave', { tabId, reviewed: true }, thread('t1'))).rejects.toThrow('files_* tools')
+      expect(asked).toEqual([])
+    })
+
+    const blocks = async (path: string): Promise<unknown> => (await import('work-kit/formats/docx')).readDocx(new Uint8Array(readFileSync(path))).blocks
   })
 })
 

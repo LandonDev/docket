@@ -112,32 +112,52 @@ export function FolderLink({ place, onShow, hidden = false }: { place: string; o
   );
 }
 
-/** Narrower than this, a file's header keeps the line's first press alone and its second is a row of ⋯ (`tuckedRows`). */
+/** Narrower than this, a file's header keeps the line's first press alone; the rest are rows of ⋯ (`tuckedRows`). */
 export const HEAD_NARROW = 480;
+/** Narrower than this, a file's header draws the line's first two presses; a third and a fourth are rows of ⋯. */
+export const HEAD_WIDE = 840;
+
+/** How many of the line's presses a file's header of this width draws; ⋯ holds the rest. */
+export const drawnAt = (width: number): number => (width < HEAD_NARROW ? 1 : width < HEAD_WIDE ? 2 : Infinity);
 
 /**
- * The line's presses, at the header's end before the file's menu: at most two, the first the one he most likely
- * wants. In a file's header (`tuck`) under 480px the second is drawn in ⋯ instead, so the name and the line keep room
- * to be read. Anywhere else (a side file's bar, the Files place's Beside seat) there is no ⋯ to hold it, so both are
- * always drawn: a conflict's Keep Both is never hidden where Reload alone would drop his edits.
+ * The line's presses, at the header's end before the file's menu, the first the one he most likely wants. In a file's
+ * header (`tuck`) under 480px all but the first are drawn in ⋯ instead, and under 840px all but the first two, so the
+ * name and the line keep room to be read. Anywhere else (a side file's bar, the Files place's Beside seat) there is no
+ * ⋯ to hold them, so all are always drawn: a conflict's Keep Both is never hidden where Reload alone would drop his
+ * edits. A press whose label cannot say what it does to his words and to theirs says it in its tip (`hint`).
  */
-export function SaveActions({ actions, busy, onRun, tuck = false }: { actions: readonly SavedAction[]; busy: string | null; onRun(action: SavedAction): void; /** true only in a file's header, whose ⋯ holds the second press (`tuckedRows`) */ tuck?: boolean }) {
+export function SaveActions({ actions, busy, onRun, tuck = false }: { actions: readonly SavedAction[]; busy: string | null; onRun(action: SavedAction): void; /** true only in a file's header, whose ⋯ holds what is not drawn (`tuckedRows`) */ tuck?: boolean }) {
   return (
     <>
-      {actions.slice(0, 2).map((action, index) => (
-        <Button key={action.id} variant={index === 0 ? "secondary" : "ghost"} size="xs" className={index === 0 || !tuck ? "shrink-0" : "hidden shrink-0 @[480px]/file-head:inline-flex"} disabled={busy !== null} onClick={() => onRun(action)}>
-          <BusyLabel busy={busy === action.id} label={action.label} />
-        </Button>
-      ))}
+      {actions.map((action, index) => {
+        const press = (
+          <Button key={action.id} variant={index === 0 ? "secondary" : "ghost"} size="xs" className={index === 0 || !tuck ? "shrink-0" : index === 1 ? "hidden shrink-0 @[480px]/file-head:inline-flex" : "hidden shrink-0 @[840px]/file-head:inline-flex"} disabled={busy !== null} onClick={() => onRun(action)}>
+            <BusyLabel busy={busy === action.id} label={action.label} />
+          </Button>
+        );
+        return action.hint ? (
+          <Tooltip key={action.id}>
+            <TooltipTrigger render={press} />
+            <TooltipContent>{action.hint}</TooltipContent>
+          </Tooltip>
+        ) : (
+          press
+        );
+      })}
     </>
   );
 }
 
-/** The id of the ⋯ row that stands for the line's second press in a narrow header. */
+/** The id of the ⋯ row that stands for the line's second press in a narrow header; a later press's row is `tuckedId`. */
 export const TUCKED = "save-line:second";
+const tuckedId = (index: number): string => (index === 1 ? TUCKED : `save-line:${index}`);
 
-/** The file's menu with the line's second press first, where the header is too narrow to draw it. */
-export function tuckedRows(rows: readonly MenuRow[], actions: readonly SavedAction[] | undefined, narrow: boolean, busy: string | null): MenuRow[] {
-  const second = narrow ? actions?.[1] : undefined;
-  return second ? [{ kind: "item", id: TUCKED, label: second.label, disabled: busy !== null }, { kind: "sep" }, ...rows] : [...rows];
+/** The line's press a ⋯ row stands for, if it is one. */
+export const tuckedAction = (id: string, actions: readonly SavedAction[] | undefined): SavedAction | undefined => actions?.find((_, index) => index > 0 && tuckedId(index) === id);
+
+/** The file's menu with the line's presses the header does not draw (`drawn` of them are) first, in their order. */
+export function tuckedRows(rows: readonly MenuRow[], actions: readonly SavedAction[] | undefined, drawn: number, busy: string | null): MenuRow[] {
+  const tucked = (actions ?? []).flatMap((action, index): MenuRow[] => (index >= drawn ? [{ kind: "item", id: tuckedId(index), label: action.label, disabled: busy !== null }] : []));
+  return tucked.length ? [...tucked, { kind: "sep" }, ...rows] : [...rows];
 }

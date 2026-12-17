@@ -3330,8 +3330,7 @@ picks, and stays linked to that file: each later edit is written to it.
 - **The fence.** `saveAs` is in `GUEST_METHODS` and `ELSEWHERE_METHODS`, as `saveAsWord` was.
 
 Not yet: a folder of Google Drive or a LifeOS project (refused in a sentence: their adapters make no bytes in a folder
-that a link could write again by version), a VM library on another host, Reload of a changed Word file into the
-document, and Save As… for sheets and decks (the sheet and its contract are the document's; each kind would hand its
+that a link could write again by version), a VM library on another host, and Save As… for sheets and decks (the sheet and its contract are the document's; each kind would hand its
 own formats and exporter).
 
 ## A Word file from another computer
@@ -3383,9 +3382,10 @@ over a colleague's Word file but his own press.
   `offeredStem`). The file as it is
   there now is read first (`freshBytes`): unchanged since it was read, by its version or, when only the version moved
   (a sync's touch, a copy an older build left with no version on record), by its bytes' sha256 against the bytes it
-  was read with (`sha`, or the copy beside the document: `knownSha`), it is written over by that version. Changed
-  there, the window says when in one line ("Plan.docx changed in Teams 9:12 PM, after you opened it.") with Keep Both
-  holding the focus, and Replace on his press writes over it (`replace`). Before the first write over a file its bytes
+  was read with (`sha`, or the copy beside the document: `knownSha`), or by what it says against the file as this host
+  last read or wrote it (`saysBase`, "A Word file that changed there" below), it is written over by that version. Changed
+  there, the header's line says when and holds what he can do ("A Word file that changed there"): no second question
+  opens, on his press as on an autosave. Replace on his press writes over it (`replace`). Before the first write over a file its bytes
   are kept once as "Plan (before TempCode saved it).docx" in the hidden Word store (`keepOriginal`, the record's
   `original`), unless the holder proves the file is still TempCode's own bytes: the sha256 its version word carries
   (`size:mtime:sha256`, the door's and the VM helper's alike) for the very version it names is the export TempCode's
@@ -3403,15 +3403,15 @@ over a colleague's Word file but his own press.
   there. A save asks the file for its version first, with one byte of it (`freshVersion`, copies.ts), and pulls it
   whole only when it must: its version moved (its bytes tell SharePoint's touch from an edit), its host is a build
   behind, or its original is still owed its copy in the store (the first save over a file not proven TempCode's own). Save As asks a far target the
-  same way, never pulling it. Such a change stops autosave for that file (`stopped`, said on the tab's `word`) until his Replace or Keep
-  Both. The Work service posts the file's live revision to main. Main queues one save per document and keeps
+  same way, never pulling it. Such a change stops autosave for that file (`stopped`, said on the tab's `word`) until he
+  answers it from the line. The Work service posts the file's live revision to main. Main queues one save per document and keeps
   a newer edit pending through any export already under way. One sweep every 30 s checks for missed notices
   and retries linked files whose place was away. It also drops Word records for documents gone from both disk
   and Files' Trash. An autosave the holder refuses (not a computer or drive that did not answer) is said on the
   tab's `word.refused` until a save lands, "MacBook refused the save." and its reason, never Saving; one that met an
   away computer or drive is tried on each look and said on the tab's `word.away` (since when) until a save lands:
   "MacBook is not answering. Changes wait here", as a copy says it, never Saving for hours. The header says "Saving to MacBook…" while his newest words are not in the file, then what OneDrive did with them
-  ("Saved, uploading to Teams…", "In Teams 9:12 PM": "Saved is not uploaded" below), and "This file changed in Teams 9:12 PM" with Keep Both and Replace when stopped. The
+  ("Saved, uploading to Teams…", "In Teams 9:12 PM": "Saved is not uploaded" below), and "This file changed in Teams 9:12 PM" with See Changes, Use Theirs, Replace and Keep Both when stopped. The
   choice is asked on his first Save to Teams, never as he types (above); the file's menu changes it after.
   Only his document's live text is written: a thread's change to it waits as a suggestion, and a thread or a read
   key can neither save nor set the choice.
@@ -3434,6 +3434,63 @@ over a colleague's Word file but his own press.
   release behind, which sends only `seen`) is asked again. A stopped autosave keeps the version it met
   (`stopped_version`, the tab's `word.stoppedVersion`), which the header's Replace names; a newer change moves the line
   to it.
+
+## A Word file that changed there
+
+The owner's report of 2026-12-17: a save stopped on "This file changed in Teams" and he could neither see the change
+nor take it in. The line now holds every way on (`wordActions`, FileTabView.tsx; `wordTheirs`, files/word.ts).
+
+- **The line and its presses.** "This file changed in Teams 9:12 PM", then See Changes, Use Theirs, Replace, Keep
+  Both. A header 840px wide or more draws all four, one from 480px draws two, a narrower one draws one, and the rest
+  are rows of the ⋯ menu (`drawnAt`, `tuckedRows`, SaveLine.tsx). Use Theirs, Replace and Keep Both each say on hover
+  what the press does to his words and to theirs (`changedHints`, wordSave.ts). A save that meets a change, his press
+  or the way to Live included, opens no dialog of its own: the line says it. A file gone there still offers Keep Both
+  alone.
+- **The file as he opened it.** The host keeps the Word file's bytes beside the document, `<doc>.base.docx` in the
+  hidden Word store, whenever it reads or writes the file: at the import (`wordFollowed`), after each save and after
+  Use Theirs (`keepBase`). It is the base both compares read against. A document made before this has none until
+  its next save.
+- **See Changes** (`work.files.wordTheirs {act: 'see'}`; WordChanges.tsx) reads the file as it is there, imports it,
+  and draws Work's compare (`CompareDoc`) of his document against his document with their changes made in it. With a
+  base, only what they changed since it shows, so his own edits never read as their deletions; with none, their file
+  is shown whole and the dialog says "Your own edits since you opened it show as changes too". It writes nothing.
+- **How theirs is worked out** (files/theirs.ts, on the Work service by `/internal/word/theirs`, theirsRoutes.ts).
+  Two reads of one file share no block id, so blocks pair by what they say (`saidBy`, `matched`). Each run of base
+  blocks they changed replaces his where he still has that run as it was; where he changed it too, theirs goes after
+  his and nothing of his goes (`withTheirs`). The blocks they left alone keep his ids (`underMine`).
+- **Review Each Change** (`act: 'suggest'`, the dialog's one press). A version of his document is cut, then their
+  changes become a pending branch of suggestions over it, which History's Review Changes opens beside the file. He
+  accepts or rejects each. The record keeps the version he is reviewing and the branch (`reviewed_version`,
+  `review_branch`; the tab's `word.reviewing`), and the line reads "Reviewing the changes from Teams" with Save to
+  Teams and Review Changes. Save to Teams (`wordSave {reviewed: true}`) is refused while a suggestion waits
+  ("Accept or reject each change first.") and then writes over the version he reviewed, by that version, with no
+  second question.
+- **Use Theirs** (`act: 'use'`) asks once, cuts a version of his document named "Before using the Word file's
+  version" (the ruling of 2026-11-23: his edits are never thrown away), then makes the document say what the file
+  says. The record stands as a file just read at that version and autosave goes on.
+- **A newer change is said again.** Use Theirs and Review Each Change name the version he saw; one that moved
+  answers `moved`, takes nothing in, and the line and the dialog show the newer time. A save after review that meets
+  a newer change stops again, ends the review, and the next take-in rejects the old branch whole first (`drop`).
+- **The hold.** Every act is the owner's press (`admitOwner`): a thread and a read key are refused, as for a save.
+  `see` writes nothing anywhere; `use` and `suggest` write only his document; only Save to Teams and Replace write
+  the Word file.
+- **Live.** Where the file's place supports the live editor, the header's own switch to Office stays beside the
+  line (work-office-live.md); it is not a fifth press.
+- **A file written again there is not a change** (`saysSame`, `saysBase`). His stop of 2026-12-17: an autosave
+  uploaded 8,315 bytes, SharePoint wrote the upload again as 16,736 bytes within the second, and the next autosave
+  read its own file as a colleague's change. Where the version and the bytes moved and the document part's hash
+  (`sameBody`) moved too, the file is imported and set against the import of the base. The same blocks, the same
+  sidecar, and under `word/` the same pictures and other parts that are not XML, the same text in every XML part and
+  the same count of tracked changes (`looseParts`, body.ts: a header, a comment, a footnote, a pending insertion)
+  mean no one edited it, and the save goes on. Parts that say nothing (web settings, a list of people, a thumbnail) may
+  come and go. Only against a base whose sha256 is the one on record. Its limit: a change to a style or a setting
+  alone reads as the same. His file's rewritten bytes were gone before they could be read, so the rule is proved on
+  a rewrite made in a test, not on SharePoint's own.
+- **Not read from their file:** a tracked change left pending reads as not made; their page set-up and styles are
+  not brought in, only their blocks.
+
+Not yet: the same for a sheet or a deck of a library, and a merge inside one paragraph both changed (theirs lands
+after his, whole).
 
 ## Saved is not uploaded
 

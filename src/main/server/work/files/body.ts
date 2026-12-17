@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { unzip, unzipSync, type Unzipped } from 'fflate'
+import { strFromU8, unzip, unzipSync, type Unzipped } from 'fflate'
 import type { WorkCtx } from '../modules'
 
 /**
@@ -100,6 +100,29 @@ export async function bodyOfAsync(data: Uint8Array): Promise<string> {
     if (parts) return hashParts(parts)
   }
   return createHash('sha256').update(data).digest('hex')
+}
+
+/**
+ * What a Word package says outside what a reader of the format keeps (word.ts `saysSame`), part by part under
+ * `word/`: a part that is not XML (a picture, a font, an embedded file) as the hash of its bytes; an XML part as the
+ * text in it and its count of tracked changes, whichever runs hold them. A part that says nothing (web settings, the
+ * settings, a style sheet, an empty header) is left out, so a service that writes the file again with more of those
+ * says the same; a colleague's pending insertion, comment or footnote does not.
+ */
+export function looseParts(data: Uint8Array): string {
+  const parts = unzipSync(data, { filter: (f) => f.name.startsWith('word/') && !/\.rels$/i.test(f.name) })
+  const out: string[] = []
+  for (const name of Object.keys(parts).sort()) {
+    if (!/\.xml$/i.test(name)) {
+      out.push(`${name}\u0001${createHash('sha256').update(parts[name]!).digest('hex')}`)
+      continue
+    }
+    const xml = strFromU8(parts[name]!)
+    const text = [...xml.matchAll(/<w:(?:t|delText|instrText)(?:\s[^>]*)?>([^<]*)</g)].map((m) => m[1]).join('')
+    const tracked = xml.match(/<w:(?:ins|del|moveFrom|moveTo)[\s>]/g)?.length ?? 0
+    if (text || tracked) out.push(`${name}\u0001${tracked}\u0001${text}`)
+  }
+  return out.join('\n')
 }
 
 type FileAt = { workspace_id: string; host: string; path: string }

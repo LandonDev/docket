@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { confirmAction, confirmChoice } from "../../chrome/ConfirmDialog";
 import type { CopyBack, FileCrumb, FilePage, FileTab } from "@shared/contract-work-files";
 import type { OfficeLiveOf } from "@shared/contract-work-office";
@@ -19,7 +19,7 @@ import { shell as appShell } from "../../stores/shell";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { CanvasPane, useKindModule } from "../canvas/CanvasPane";
 import { CANVAS, kindDefOf } from "../canvas/registry";
-import { useKeptState } from "../canvas/store";
+import { keepState, openItem, useKeptState } from "../canvas/store";
 import { sayError, useFrame } from "../canvas/frame";
 import { PAUSE_MS } from "../canvas/calm";
 import { useLast, useSaving, useSince, useStage } from "../canvas/useCalm";
@@ -40,8 +40,8 @@ import { Dock, DockSash } from "./Dock";
 import type { DockThread } from "./dockThread";
 import { dockShape, EXPORT_AS, exportAsRow, shownName, type ActRow, type EntryAct } from "./model";
 import type { ExportFormat } from "@shared/work/exportFormats";
-import { saveWordFile, saveWordNow, sendCopyBack, setWordAuto, useDock, useDockWidth } from "./store";
-import { saveAsWord, saveForLive, serviceOf, wordLine, wordPress, wordWaitsWords, type WordSave } from "./wordSave";
+import { saveWordFile, saveWordNow, saveWordReviewed, sendCopyBack, setWordAuto, useDock, useDockWidth, wordTheirs } from "./store";
+import { changedHints, saveAsWord, saveForLive, serviceOf, wordLine, wordName, wordPress, wordWaitsWords, type WordSave } from "./wordSave";
 import { wordDefault } from "./wordDefault";
 import { importLosses } from "../formats/importOnce";
 import { askWithin } from "../formats/command";
@@ -51,10 +51,13 @@ import { NameField, useSideOver } from "./rowParts";
 import { Trail } from "./Page";
 import { useEscapeOver } from "./escapeOver";
 import { cloudLine, cloudOfBack, copyBackDue, copyLine, isCopyBack, newestBack, offlineNamed, staysLine, type CopyAsk, type HeaderLine } from "./fileText";
-import { FolderLink, HEAD_NARROW, LINK_ROOM, SaveActions, SaveLine, TUCKED, tuckedRows } from "./SaveLine";
+import { drawnAt, FolderLink, LINK_ROOM, SaveActions, SaveLine, tuckedAction, tuckedRows } from "./SaveLine";
 import { SidePane, SideSash, sideWidth } from "./SideFile";
 import { dropsOf, openSaveAs } from "./saveAsPort";
 import { useWorkspaceOf } from "./workspaceOf";
+
+// What changed in a Word file where it lies: a dialog he opens from the changed line, loaded when he does.
+const WordChanges = lazy(() => import("./WordChanges"));
 
 /**
  * A file open as itself in a Files tab (docs/DESIGN.md "The Files place"): its own header, then its kind's bar and
@@ -218,20 +221,21 @@ export function FileHeader({
   /** a control before ⋯ (a shared Office file's Edit here or Live) */
   end?: ReactNode;
 }) {
-  // Under 480px of header the line's second press is a row of ⋯ (SaveActions hides its button at the same width).
-  const [narrow, setNarrow] = useState(false);
+  // How many of the line's presses the header's width draws; ⋯ holds the rest (SaveActions hides them at the same widths).
+  const [drawn, setDrawn] = useState(Infinity);
   const head = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = head.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setNarrow(!!entry && entry.contentRect.width < HEAD_NARROW));
+    const observer = new ResizeObserver(([entry]) => setDrawn(entry ? drawnAt(entry.contentRect.width) : Infinity));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
   const actions = line?.actions?.length && !note ? line.actions : undefined;
-  const menuRows = tuckedRows(rows, actions, narrow, running);
+  const menuRows = tuckedRows(rows, actions, drawn, running);
   const pick = (id: string): void => {
-    if (id === TUCKED && actions?.[1]) return onRun(actions[1]);
+    const tucked = tuckedAction(id, actions);
+    if (tucked) return onRun(tucked);
     onPick(id);
   };
   const crumbs = !!trail?.steps.length;
@@ -451,10 +455,44 @@ export function FileTabView({
     setWordAuto(workspace.environmentId, workspace.id, tab.id, chosen === "auto").catch((err: unknown) => sayError(err, "The choice was not kept", workspace.environmentId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copy, word?.auto]);
+  // A Word file that changed there: the compare of that change (WordChanges.tsx), their version in the document's
+  // place, and the review of their changes as suggestions, which is History's own beside the file.
+  const [changes, setChanges] = useState(false);
+  const say = (text: string): void => void loadToast().then((toast) => toast.message(text));
+  const takeTheirs = async (version?: string): Promise<void> => {
+    const service = serviceOf(tab);
+    if (!(await confirmAction({ title: `Use the version in ${service}?`, body: "Your document becomes that file. Your version stays in History.", action: "Use Theirs" }))) return;
+    const got = await wordTheirs(workspace.environmentId, workspace.id, tab.id, "use", version);
+    if ("used" in got) say(`This is the version in ${service} now`);
+    else if ("moved" in got) say(`It changed again in ${service}. Nothing was replaced`);
+    else if ("gone" in got) say(`${wordName(tab)} was moved or deleted in ${service}`);
+  };
+  const openReview = async (branchId: string): Promise<void> => {
+    if (!item) return;
+    const history = await openItem(workspace.environmentId, owner, { kind: "history", source: item.source, title: item.title });
+    keepState(history.id, { view: "review", branchId, current: 0 });
+  };
   const wordActions = (w: NonNullable<typeof word>): SavedAction[] => {
     const save = (keep: boolean, replace = false, version?: string): Promise<void> => saveTo(keep, replace, version).then(() => undefined);
-    // Replace goes over the change the line names (its version); a newer one there stops it again, and the line says so.
-    if (w.stopped) return [{ id: "keep", label: "Keep Both", run: () => save(true) }, { id: "replace", label: "Replace", run: () => save(false, true, w.stoppedVersion) }];
+    // His review of the change there: the save goes over the version he reviewed, once each suggestion is decided.
+    if (w.stopped && w.reviewing) {
+      const branchId = w.reviewing;
+      return [
+        { id: "reviewed", label: wordPress(tab), run: () => saveWordReviewed(workspace.environmentId, workspace.id, tab.id).then(() => undefined) },
+        { id: "review", label: "Review Changes", run: () => openReview(branchId) },
+      ];
+    }
+    // It changed there: he can read the change (and take it in from there), take their version, or put his over or
+    // beside it. Each names the change the line names (its version); a newer one there is said on the line again.
+    if (w.stopped) {
+      const hints = changedHints(serviceOf(tab));
+      return [
+        { id: "see", label: "See Changes", run: () => setChanges(true) },
+        { id: "theirs", label: "Use Theirs", hint: hints.theirs, run: () => takeTheirs(w.stoppedVersion) },
+        { id: "replace", label: "Replace", hint: hints.replace, run: () => save(false, true, w.stoppedVersion) },
+        { id: "keep", label: "Keep Both", hint: hints.keep, run: () => save(true) },
+      ];
+    }
     return w.auto || !w.since ? [] : [{ id: "word", label: wordPress(tab), run: saveWord }];
   };
   // ⌘S on a Word file whose save is his press: the document takes his edits, and the toast says the Word file waits.
@@ -612,6 +650,11 @@ export function FileTabView({
       data-files-full={full || undefined}
       className={full ? "fixed inset-0 z-(--layer-dialog) flex min-h-0 min-w-0 flex-col bg-background" : "flex min-h-0 min-w-0 flex-1 flex-col bg-background"}
     >
+      {changes ? (
+        <Suspense fallback={null}>
+          <WordChanges env={workspace.environmentId} workspaceId={workspace.id} tabId={tab.id} name={wordName(tab)} service={serviceOf(tab)} onClose={() => setChanges(false)} onReview={(branchId) => (setChanges(false), void openReview(branchId).catch((err: unknown) => sayError(err, "Couldn't open the review", workspace.environmentId)))} />
+        </Suspense>
+      ) : null}
       <FileHeader
         name={name}
         line={line}

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { CollabServer, ConvexCall } from 'work-kit/collab-server'
+import type { CollabServer, ConvexCall, VersionStore } from 'work-kit/collab-server'
 import type { WebSocketServer } from 'ws'
 import type { GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject } from '../wire'
 import type { QueuedHistory } from '../../history/hostQueue'
@@ -16,6 +16,8 @@ export interface RouteCtx {
   collab: CollabServer
   /** versions, compare, restore and branches of the live documents (milestone 19) */
   history: QueuedHistory
+  /** where a `.tcdoc`'s versions and branches are kept: a branch made of a changed Word file's version (files/theirsRoutes.ts); absent in a test's context */
+  fileBranches?: VersionStore
   /** LifeOS as the owner (an unfenced device JWT main hands over) */
   convex: ConvexCall
   /** guest links by id, as main last pushed them */
