@@ -297,6 +297,11 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${H}/digest/rule.ts`]: [
     ["Sent mail with no answer", "read"],
   ],
+  [`${H}/files/jobDrafts.ts`]: [
+    // The local draft still differs from the last version confirmed by the home.
+    ["`Not saved to ${jobName(ctx.db, home)}`", "local"],
+    ["`Not saved to ${jobName(ctx.db, row.home)}. Save again. ${err instanceof Error ? err.message : ''}`", "answer"],
+  ],
   [`${H}/files/jobBytes.ts`]: [
     // The job's home answers after saveFile checks the version and replaces the bytes.
     ["Restored", "answer"],

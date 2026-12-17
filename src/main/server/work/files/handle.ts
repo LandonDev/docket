@@ -1,4 +1,4 @@
-import { jobEditor } from './farCopy'
+import { discardJobCopy, jobEditor, retryJobCopy } from './farCopy'
 import { guardJobRefs, jobBound } from './jobFolder'
 import { randomUUID } from 'node:crypto'
 import { stagePiece } from './pieces'
@@ -1343,12 +1343,14 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled(await archiveListing({ roots }, path))
     }
     case 'work.files.write': {
-      const job = await jobEditor(ctx, by, p as never)
+      const job = await jobEditor(ctx, by, p as never, true)
       if (job) {
-        if (p.copy) throw new Error('Open the job folder to make a separate copy.')
-        const result = await saveFile({ roots: [dirname(job.path)] }, job.path, job.path, Buffer.from(p.text as string), p.version as string)
-        if (!('conflict' in result)) await job.saved()
-        return handled(result)
+        try {
+          if (p.copy) throw new Error('Open the job folder to make a separate copy.')
+          const result = await saveFile({ roots: [dirname(job.path)] }, job.path, job.path, Buffer.from(p.text as string), p.version as string)
+          if (!('conflict' in result)) await job.saved()
+          return handled(result)
+        } finally { job.finish() }
       }
       return handled(await write(ctx, by, p as never, m, signal))
     }
@@ -1367,6 +1369,10 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
     }
     case 'work.files.tabClose': {
       const workspace = ownRows(ctx, by, p.workspaceId)
+      if (p.discard === true && typeof p.tabId === 'string' && p.tabId.startsWith('job:')) {
+        discardJobCopy(ctx, p.workspaceId, p.tabId.slice(4), by)
+        return handled(tabsFor(ctx, by, p.workspaceId))
+      }
       const tab = p.side === true ? undefined : filesState(ctx).tabs.list(p.workspaceId).tabs.find((t) => t.id === p.tabId)
       // Discard drops his changes to a file others can open before they reach it: his press alone, as his Reload's.
       if (p.discard === true && tab?.copyOf && (copyRecord(ctx, p.workspaceId, tab.copyOf.host, tab.copyOf.path) || isStay(ctx, p.workspaceId, tab)) && !pressesFor(by)) throw new Error(NEEDS_PRESS)
@@ -1390,6 +1396,10 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
     // A copy saves back (copies.ts): his window's three presses, and the file's own host's verb.
     case 'work.files.copyBack':
       ownRows(ctx, by, p.workspaceId)
+      if (typeof p.tabId === 'string' && p.tabId.startsWith('job:')) {
+        await retryJobCopy(ctx, p.workspaceId, p.tabId.slice(4), by)
+        return handled({ is: 'ok' })
+      }
       return handled(await copyBack(ctx, by, p as never))
     case 'work.files.copiesMoved':
       ownRows(ctx, by, p.workspaceId)

@@ -61,16 +61,41 @@ home. The home checks the job and the LifeOS owner of a custom sector.
 paths, parent steps, links and a destination in another place.
 
 Make, copy, move, rename, Trash and save go through `admitChange` at home.
-The thread gets Undo for a private change. A shared change waits for the
-owner’s press in the stand-in’s outbox. The home checks the file again
-on approval. It keeps the proposed edit or the previous bytes for Undo in
-`work_job_file_changes` for up to 30 days, keyed by workspace and thread.
-The existing file operation log handles Undo for moves and other file verbs.
+The home checks the native spelling and real path of each component. It
+checks the changed paths again after the write. This catches a local
+process swapping in a link before the answer. The check cannot prevent
+every race with a process already running on the home.
 
-Opening one file makes a working copy for its canvas item. A save goes
-back to the home by version. Closing the item or losing access drops the
-copy. An unreachable home stays in the list with Retry. Each new open
-asks the home again. No folder sync runs.
+The thread gets Undo for a private change. A shared change waits in the
+stand-in’s outbox. **The stand-in judges the owner’s press.** As with
+project threads, the home trusts that decision only because the box
+verified the stand-in as one of the owner’s computers. A compromised own
+computer could falsely claim a press for a proposal from that job’s
+thread. The home checks the file and its version again. It takes the
+proposal once, shares the result with concurrent retries and keeps the
+receipt for 24 hours. A missing receipt after a crash requires checking
+the file. A retry cannot run that proposal twice.
+
+The home keeps proposed edits and prior bytes for Undo in private files
+under `work-job-history` in its app data directory. SQLite holds the index
+in `work_job_file_changes`. The latest version for each file and thread
+replaces its predecessor. Each job retains at most 512 MiB, removing
+the oldest first. Versions expire after 30 days. A press or Undo for an
+expired version asks the owner to check the file. Moves and other file
+verbs still use the existing operation log.
+
+Opening a file makes one private working copy. Each new open asks the home.
+An unreachable home stays listed with Retry. Closing the item, archiving or
+deleting the thread, or losing the connection removes clean copies.
+A failed save keeps the changed file under `work-job-open` through a
+restart. It cannot serve as a current read. The job place in `files_places`
+shows “Not saved to” with the home’s name and the **Save again** arguments
+for `files_open`. Only the original thread can use them. The home checks
+the original version again. For a shared edit, the home must hold the
+proposal and the stand-in must record the approval request before the
+copy counts as delivered. The owner’s local window can retry with
+`work.files.copyBack` or discard with `work.files.tabClose` and
+`discard: true`, using `job:<item id>` as the tab id. No folder sync runs.
 
 ## The model
 

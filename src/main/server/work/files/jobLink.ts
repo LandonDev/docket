@@ -1,3 +1,4 @@
+import { sweepHistory } from './jobHistory'
 import { clearAbandonedJobCopies, dropJobCopies } from './farCopy'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -32,7 +33,15 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
   const route = deps.homeRoute
   deps.whileOn(() => {
     clearAbandonedJobCopies(ctx)
-    return () => dropJobCopies(ctx)
+    sweepHistory(ctx)
+    const close = (thread: string) => dropJobCopies(ctx, undefined, thread)
+    const offMeta = deps.registry.onMeta?.(session => { if (session.archived) close(session.id) })
+    const offRemoved = deps.registry.onRemoved?.(ids => ids.forEach(close))
+    return () => {
+      offMeta?.()
+      offRemoved?.()
+      dropJobCopies(ctx)
+    }
   })
   const facts = scopeFactsOf(deps.registry)
   const pending = new Map<string, { host: string; take: () => Envelope }>()
@@ -62,7 +71,7 @@ export function jobFileLink(ctx: WorkCtx, deps: WorkPartDeps, send: Send) {
       const current = () => {
         const thread = deps.registry.get(scope.sessionId)
         const row = thread && workspaceOfSession(facts, thread)
-        if (signal?.aborted || !thread || !fencedSession(thread) || sessionScopeOf(thread) !== 'work' ||
+        if (signal?.aborted || !thread || thread.archived || !fencedSession(thread) || sessionScopeOf(thread) !== 'work' ||
             !row || row.kind !== 'work' || row.id !== scope.workspaceId || row.home !== home ||
             !row.sector || row.sector !== scope.sector) throw new Error(denied)
         const job = standIns(ctx).checkLocal(row)

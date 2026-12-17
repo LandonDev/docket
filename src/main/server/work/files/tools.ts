@@ -121,7 +121,7 @@ const hostsOf = (ctx: ToolCtx): string[] => [...new Set([ctx.host, ...(ctx.scope
 async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
   if (jobBound(ctx)) {
     if (host !== ctx.host) throw new Error(NOT_A_PATH)
-    guardJobRefs(ctx, [params.at, ...(params.refs as unknown[] ?? [])])
+    guardJobRefs(ctx, [params.at, ...(params.refs as unknown[] ?? [])], verb === 'stat')
   }
   if (host !== ctx.host) return (await ctx.peer(host).call('files', verb, params)) as T
   // His window's own press (`carryFromWindow`) looks as his window; a thread as itself.
@@ -768,6 +768,7 @@ const needsPress = (text: string): string | null => (text.includes(IN_PLACE_ONLY
 
 /** What a press did, as the Outbox records it: what went, and what was refused. */
 function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone, via?: string): { summary: string; ref: unknown } {
+  checkJobResult(act, p.request, done)
   // A delete answers what it sent to the bin, not entries: what was not refused went.
   const went = p.verb === 'trash' ? p.things.filter((t) => !done.refused.some((r) => r.name === t.name)).map((t) => ({ key: t.key, name: t.name })) : done.entries
   const why = done.refused.map((r) => `${r.name}: ${r.text}`).join(' ')
@@ -869,6 +870,14 @@ function report(ctx: ToolCtx, entries: readonly Pick<FileEntry, 'ref' | 'name'>[
   }
 }
 
+// Moved or trashed sources can be gone. Their parents, the destination
+// and every file returned by the writer must still be inside this job.
+function checkJobResult(ctx: WorkCtx, request: FileAct['request'], done: FileDone) {
+  if (!jobBound(ctx)) return
+  guardJobRefs(ctx, request.refs, true)
+  guardJobRefs(ctx, [request.to, ...done.entries.map(refOfEntry)])
+}
+
 /** A change through the door: run now in his own place with its Undo, or held as a `file.act` where others can open it. */
 async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<WorkToolResult> {
   const { host, place } = a.named
@@ -911,6 +920,7 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
   }
   const op = `tool:${randomUUID()}`
   const done = far ? await copyFromFar(ctx, me, { workspaceId, op, host, refs: [...a.request.refs], to: a.request.to! }, method) : await runHere(ctx, me, workspaceId, a, op, method)
+  checkJobResult(ctx, a.request, done)
   ctx.db.prepare(`UPDATE work_files_ops SET session_id = ?, seal = ? WHERE id = ?`).run(ctx.sessionId, JSON.stringify(sealsOf(ctx.host, done.entries)), op)
   if (a.verb === 'make') markMade(ctx, workspaceId, ctx.sessionId, done.entries)
   if (a.verb !== 'trash') report(ctx, done.entries, 'write')
@@ -1140,6 +1150,7 @@ async function undo(ctx: ToolCtx, workspaceId: string, op: string): Promise<Work
     // Put back changes the place it goes back to as a delete there does: where others can open it now, the owner does it.
     if (await restoresShared(ctx, workspaceId, done.trashed)) return fail(UNDO_SHARED)
     const put = await restoreRows(ctx, me, workspace, done.trashed, back)
+    checkJobResult(ctx, { refs: [] }, put)
     return answerOf('Put back', put)
   }
   if (done.entries.some(inDrive)) return undoDrive(ctx, workspaceId, row.verb, done, back, (asked as { to?: FolderRef }).to)
@@ -1156,13 +1167,17 @@ async function undo(ctx: ToolCtx, workspaceId: string, op: string): Promise<Work
   if (row.verb === 'make' || row.verb === 'copy') {
     const refs = left.map(refOfEntry)
     if (admitChange(ctx, me, 'trash', { workspaceId, refs }, method) === 'hold') return fail(UNDO_SHARED)
-    return answerOf('Put in Trash', await trashFiles(ctx, me, workspaceId, refs, back), left.map((e) => e.name))
+    const trashed = await trashFiles(ctx, me, workspaceId, refs, back)
+    checkJobResult(ctx, { refs }, trashed)
+    return answerOf('Put in Trash', trashed, left.map((e) => e.name))
   }
   if (row.verb === 'rename') {
     const was = asked.ref ? canvasSourcePath(asked.ref as CanvasSource) ?? (asked.ref as { path?: string }).path : null
     if (!was || !left[0]) return fail(UNDO_GONE)
     if (admitChange(ctx, me, 'rename', { workspaceId, refs: [refOfEntry(left[0])], name: basename(was) }, method) === 'hold') return fail(UNDO_SHARED)
-    return answerOf('Renamed back', await renameVerb(ctx, me, { workspaceId, op: back, ref: refOfEntry(left[0]), name: basename(was) }, method))
+    const renamed = await renameVerb(ctx, me, { workspaceId, op: back, ref: refOfEntry(left[0]), name: basename(was) }, method)
+    checkJobResult(ctx, { refs: [refOfEntry(left[0])] }, renamed)
+    return answerOf('Renamed back', renamed)
   }
   if (row.verb === 'move') {
     // Each thing back to the folder it came from: by the move's own record of where each came from, or, for a move
@@ -1188,6 +1203,7 @@ async function undo(ctx: ToolCtx, workspaceId: string, op: string): Promise<Work
         continue
       }
       const got = await moveVerb(ctx, me, { workspaceId, op: `${back}:${out.entries.length + out.refused.length}`, refs: [refOfEntry(e)], to }, method)
+      checkJobResult(ctx, { refs: [refOfEntry(e)], to }, got)
       out.entries.push(...got.entries)
       out.refused.push(...got.refused)
     }
@@ -1561,8 +1577,8 @@ export const filesTools: WorkTool[] = [
   }),
   tool({
     name: 'files_open',
-    description: "Opens a file beside this thread, in its canvas, as canvas_open does: by `place` and `path`, or by `name` alone (it is found by name first; when several match, nothing opens and they are listed: call again with the chosen place and path).",
-    input: { place: Place.optional(), path: PathIn.optional(), name: z.string().min(1).max(500).optional().describe('A file name to find, when place and path are left out.'), host: Host },
+    description: "To retry a failed save, use the exact Save again arguments in files_places. Opens a file beside this thread, in its canvas, as canvas_open does: by `place` and `path`, or by `name` alone (it is found by name first; when several match, nothing opens and they are listed: call again with the chosen place and path).",
+    input: { place: Place.optional(), saveAgain: z.string().min(1).max(100).optional(), path: PathIn.optional(), name: z.string().min(1).max(500).optional().describe('A file name to find, when place and path are left out.'), host: Host },
     readOnly: false,
     run: async (a, ctx, workspaceId) => {
       let named: Named

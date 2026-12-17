@@ -1,11 +1,10 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { join, relative } from 'node:path'
 import { workText, type WorkToolResult } from '@shared/work'
 import { COPY_ACROSS_MAX, seatOf } from '@shared/work/files'
-import { jobResult } from './jobTools'
+import { copiesRoot, draftById, hash, markDirty, releaseCopy, saving, sendDraft, trackCopy, tracked, type Draft } from './jobDrafts'
 import type { JobReply } from './jobFolder'
 import { JOB_FILES } from './jobLink'
-import { readWhole } from './save'
 import type { FileDone, FileRef } from '@shared/contract-work-files'
 import type { FolderRef } from '@shared/work/files'
 import type { Caller, ToolCtx, WorkCtx } from '../modules'
@@ -52,19 +51,15 @@ export async function copyFromFar(ctx: ToolCtx, by: Caller, p: { workspaceId: st
 }
 
 type OpenCopy = {
-  home: string
-  workspaceId: string
-  itemId: string
+  row: Draft
   check: () => Promise<void>
+  pin: () => () => void
   saved: () => Promise<void>
   save: () => Promise<void>
-  close: () => void
+  close: (discard?: boolean) => void
 }
 const copies = new WeakMap<WorkCtx['db'], Map<string, OpenCopy>>()
 
-// Library copies live in a bridge attachment root. Job files must never be
-// readable there by a remote key. No path survives as an offline source.
-const copiesRoot = (ctx: WorkCtx) => join(ctx.dataDir, 'work-job-open')
 export function clearAbandonedJobCopies(ctx: WorkCtx) {
   const parent = copiesRoot(ctx)
   if (!existsSync(parent) || !lstatSync(parent).isDirectory()) return
@@ -75,7 +70,11 @@ export function clearAbandonedJobCopies(ctx: WorkCtx) {
       for (const file of readdirSync(dir, { withFileTypes: true })) {
         if (!file.isFile()) continue
         const path = join(dir, file.name)
-        if (!copies.get(ctx.db)?.has(realpathSync(path))) unlinkSync(path)
+        const disk = realpathSync(path)
+        if (copies.get(ctx.db)?.has(disk)) continue
+        const row = tracked(ctx, disk)
+        if (row) releaseCopy(ctx, row)
+        else unlinkSync(path)
       }
       rmdirSync(dir)
     } catch { /* Still open or already removed. */ }
@@ -100,56 +99,58 @@ export function openJobCopy(ctx: ToolCtx, home: string, path: string, name: stri
   const disk = join(realpathSync(dir), name)
   const active = copies.get(ctx.db) ?? new Map<string, OpenCopy>()
   copies.set(ctx.db, active)
-  let version = value.version
-  let last = Promise.resolve()
-  let sending = last
+  let record: Draft | undefined
   let off: (() => void) | undefined
-  function close() {
+  let editing = 0
+  let closing = false
+  function close(discard = false) {
+    if (editing) {
+      if (discard) throw new Error('Wait for the save to finish.')
+      closing = true
+      return
+    }
+    if (record) releaseCopy(ctx, record, discard)
     off?.()
     active.delete(disk)
-    try {
-      if (realpathSync(dir) !== dirname(disk)) return
-      unlinkSync(file)
-      rmdirSync(dir)
-    } catch { /* Canvas cleanup may already have removed it. */ }
   }
+  writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
   try {
-    writeFileSync(file, bytes, { mode: 0o600, flag: 'wx' })
     const source = { at: 'file' as const, host: ctx.host, path: disk }
     const item = ctx.canvas.open(pane, seatOf(name), source, name)
+    const row: Draft = { id: item.id, workspace: ctx.scope.workspaceId!, thread: ctx.sessionId, home, path, disk,
+      confirmed: hash(bytes), version: value.version, dirty: 0 }
+    trackCopy(ctx, row)
+    record = row
     const present = () => ctx.canvas.forSession(pane).some(i => i.id === item.id)
-    const save = async () => {
-      if (!present() || !active.has(disk)) return
-      const stat = lstatSync(file)
-      if (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== disk) throw new Error('The working copy moved.')
-      const { data } = await readWhole(file, COPY_ACROSS_MAX)
-      const current = ctx.scopeOf(ctx.sessionId)
-      if (!current || current.workspaceId !== ctx.scope.workspaceId || !active.has(disk)) return
-      const live: ToolCtx = { ...ctx, scope: current, signal: AbortSignal.timeout(30_000) }
-      const reply = await live.peer(home).call('files', JOB_FILES, { tool: 'save', path, version, data: data.toString('base64') }) as JobReply
-      const result = jobResult(live, home, reply)
-      if (result.isError) throw new Error('The home refused the change.')
-      const next = result.structuredContent?.version
-      if (typeof next === 'string') version = next
+    let sending = Promise.resolve()
+    const save = () => {
+      markDirty(ctx, row)
+      sending = sendDraft(ctx, row, () => active.has(disk))
+      return sending
     }
     const check = async () => {
       if (!present() || !active.has(disk) || realpathSync(file) !== disk) throw new Error('Open the file again.')
+      if (row.dirty) throw new Error('This working copy has unsaved changes. Use Save again.')
       const live = { ...ctx, signal: AbortSignal.timeout(30_000) }
       const { result } = await live.peer(home).call('files', JOB_FILES, { tool: 'version', path }) as JobReply
-      if (result.structuredContent?.version !== version || !active.has(disk)) throw new Error('The file changed. Open it again.')
+      if (result.structuredContent?.version !== row.version || !active.has(disk)) throw new Error('The file changed. Open it again.')
     }
-    active.set(disk, { home, close, workspaceId: ctx.scope.workspaceId!, itemId: item.id, check, saved: () => sending, save: () => {
-      const sent = last.then(save)
-      sending = sent
-      last = sent.catch(() => {})
-      return sent
-    } })
-    off = ctx.canvas.onListChanged?.(owner => { if (owner === pane && !present()) void last.finally(close) })
+    const pin = () => {
+      if (!present() || !active.has(disk) || realpathSync(file) !== disk) throw new Error('Open the file again.')
+      editing++
+      return () => { if (--editing === 0 && closing) close() }
+    }
+    active.set(disk, { row, close, check, pin, saved: () => sending, save })
+    off = ctx.canvas.onListChanged?.(owner => { if (owner === pane && !present()) close() })
     const text = bytes.length <= 64 * 1024 && /\.(txt|md|csv|json|log)$/i.test(name) ? bytes.toString('utf8') : undefined
     return { ...workText(`Opened ${name} (${item.id}). Changes save back to the job’s home. Shared changes need the owner’s press.` +
         (text === undefined ? '' : '\n' + text)),
       structuredContent: { item: { id: item.id, kind: item.kind, title: name }, copyOf: { host: home, place: 'job' }, ...(text === undefined ? {} : { text }) } }
-  } catch (err) { close(); throw err }
+  } catch (err) {
+    if (record) close()
+    else { unlinkSync(disk); rmdirSync(dir) }
+    throw err
+  }
 }
 
 export function jobCopySaved(ctx: WorkCtx, path: string): boolean {
@@ -165,16 +166,40 @@ export function jobCopySaved(ctx: WorkCtx, path: string): boolean {
  * remote key the right to borrow the thread's authority. */
 export async function jobEditor(ctx: WorkCtx, by: Caller, p: {
   workspaceId: string; ref: { at: string; host?: string; path?: string }; itemId?: string
-}) {
+}, writing = false) {
   if (p.ref.at !== 'file' || p.ref.host !== ctx.host || !p.ref.path) return null
   const copy = copies.get(ctx.db)?.get(p.ref.path)
   if (!copy) return null
-  if (by.kind !== 'local' || by.peer || by.sessionId || p.workspaceId !== copy.workspaceId ||
-      (p.itemId && p.itemId !== copy.itemId)) throw new Error('Open the job on its home to use this file.')
-  await copy.check()
-  return { path: p.ref.path, saved: copy.saved }
+  if (!owner(by) || p.workspaceId !== copy.row.workspace ||
+      (p.itemId && p.itemId !== copy.row.id)) throw new Error('Open the job on its home to use this file.')
+  if (!writing) await copy.check()
+  return { path: p.ref.path, saved: copy.saved, finish: writing ? copy.pin() : () => {} }
 }
 
-export function dropJobCopies(ctx: Pick<WorkCtx, 'db'>, home?: string) {
-  for (const copy of copies.get(ctx.db)?.values() ?? []) if (!home || copy.home === home) copy.close()
+export function dropJobCopies(ctx: Pick<WorkCtx, 'db'>, home?: string, thread?: string) {
+  for (const copy of copies.get(ctx.db)?.values() ?? []) {
+    if ((!home || copy.row.home === home) && (!thread || copy.row.thread === thread)) copy.close()
+  }
+}
+
+const owner = (by: Caller) => by.kind === 'local' && !by.peer && !by.sessionId && !by.fromThread
+
+/** Retries belong to the original session. A window may also ask that
+ * session for a retry, but cannot change its destination or submit bytes. */
+export async function retryJobCopy(ctx: WorkCtx, workspace: string, id: string, by: Caller) {
+  const row = draftById(ctx, workspace, id)
+  if (!(owner(by) || (by.kind === 'model' && by.sessionId === row.thread)) || !row.dirty)
+    throw new Error('Only the original thread can retry this save.')
+  const active = copies.get(ctx.db)
+  const copy = active?.get(row.disk)
+  await (saving(ctx, id) ?? copy?.save() ?? sendDraft(ctx, row, () => false))
+}
+
+export function discardJobCopy(ctx: WorkCtx, workspace: string, id: string, by: Caller) {
+  if (!owner(by)) throw new Error('Discard this edit in your own window.')
+  const row = draftById(ctx, workspace, id)
+  const copy = copies.get(ctx.db)?.get(row.disk)
+  if (copy) copy.close(true)
+  else releaseCopy(ctx, row, true)
+  if (ctx.canvas.get(id)) ctx.canvas.close(id)
 }

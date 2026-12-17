@@ -4,7 +4,8 @@ import type { ActCtx, ToolCtx, WorkCtx } from '../modules'
 import { jobName, standInHome } from '../../jobAuthority'
 import { JobAct, jobBound, JOB_PLACE, type JobReply } from './jobFolder'
 import { JOB_FILES } from './jobLink'
-import { openJobCopy } from './farCopy'
+import { unsent } from './jobDrafts'
+import { openJobCopy, retryJobCopy } from './farCopy'
 
 export function jobHome(ctx: WorkCtx, id: string): string | null {
   if (jobBound(ctx) || !standInHome(ctx.db, id)) return null
@@ -14,7 +15,8 @@ export function jobHome(ctx: WorkCtx, id: string): string | null {
 export async function jobPlace(ctx: ToolCtx, home: string) {
   const on = jobName(ctx.db, home)
   const name = `Job folder on ${on}`
-  const request = { place: JOB_PLACE, host: home, name }
+  const edits = unsent(ctx, home)
+  const request = { place: JOB_PLACE, host: home, name, ...(edits.length ? { unsaved: edits } : {}) }
   try {
     const { result } = await ctx.peer(home).call('files', JOB_FILES, { tool: 'describe' }) as JobReply
     if (result.isError || typeof result.structuredContent?.shared !== 'boolean') throw new Error('The home could not open this folder.')
@@ -58,7 +60,7 @@ export async function pressJobChange(ctx: ActCtx, op: string, home: string) {
   return { summary }
 }
 
-type Args = { place?: string; path?: string; name?: string; host?: string; op?: string; to?: { place: string; host?: string; path: string } }
+type Args = { saveAgain?: string; place?: string; path?: string; name?: string; host?: string; op?: string; to?: { place: string; host?: string; path: string } }
 export async function jobTool(ctx: ToolCtx, tool: string, raw: unknown): Promise<WorkToolResult | null> {
   const id = ctx.scope.workspaceId
   if (!id || jobBound(ctx) || tool === 'files_places') return null
@@ -75,6 +77,10 @@ export async function jobTool(ctx: ToolCtx, tool: string, raw: unknown): Promise
     return jobResult(ctx, home, await ask(op.startsWith('edit:') ? { tool: 'undoEdit', op: op.slice(5) } : { tool, args: { op } }))
   }
   if (tool === 'files_open') {
+    if (a.saveAgain) {
+      await retryJobCopy(ctx, id, a.saveAgain, { kind: 'model', sessionId: ctx.sessionId, caps: [] })
+      return workText('The home received the edit. Shared edits still need approval.')
+    }
     let path = a.path
     if (a.name && !path) {
       const { result } = await ask({ tool: 'files_search', args: { query: a.name } })

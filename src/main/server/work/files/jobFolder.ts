@@ -18,18 +18,22 @@ const part = (s: string) => !!s && s !== '.' && s !== '..' && !/[\\/:\0]/.test(s
 
 /** Reject links even into another allowed library. Every existing component
  * must still have the real spelling underneath the home row's own root. */
-export function jobPath(root: string, words: string): string {
+export function jobPath(root: string, words: string, allowMissingLeaf = false): string {
   if (!lstatSync(root).isDirectory()) throw new Error(outside)
-  const top = realpathSync(root)
+  const top = realpathSync.native(root)
   let path = top
-  for (const name of words ? words.split('/') : []) {
+  const parts = words ? words.split('/') : []
+  for (const [i, name] of parts.entries()) {
     if (!part(name)) throw new Error(outside)
     path = resolve(path, name)
-    const stat = lstatSync(path)
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    // A held move checks that the destination name is still free.
+    if (!stat && allowMissingLeaf && i === parts.length - 1) return path
+    if (!stat) throw new Error('That path is missing from the job folder.')
     if (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1)) throw new Error(outside)
-    const real = realpathSync(path)
+    const real = realpathSync.native(path)
     const rel = relative(top, real)
-    if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel) || relative(real, path)) throw new Error(outside)
+    if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel) || real !== path) throw new Error(outside)
   }
   return path
 }
@@ -41,7 +45,7 @@ export function inheritFolder(from: WorkCtx, to: WorkCtx): void {
   if (folder) bound.set(to, folder)
 }
 export const jobBound = (ctx: WorkCtx) => bound.get(ctx)
-export function guardJobRefs(ctx: WorkCtx, refs: readonly unknown[]): void {
+export function guardJobRefs(ctx: WorkCtx, refs: readonly unknown[], allowMissingLeaf = false): void {
   const job = jobBound(ctx)
   if (!job) return
   job.check()
@@ -50,7 +54,7 @@ export function guardJobRefs(ctx: WorkCtx, refs: readonly unknown[]): void {
     const f = ref as { at: string; path: string; host: string }
     if (f.at !== 'file' || f.host !== ctx.host || !isAbsolute(f.path)) throw new Error(outside)
     const words = relative(job.root, f.path).split(sep).join('/')
-    jobPath(job.root, words)
+    jobPath(job.root, words, allowMissingLeaf)
   }
 }
 
@@ -98,18 +102,17 @@ export async function serveJobFolder(ctx: WorkCtx, row: WorkspaceMeta, owner: st
   if (request?.tool === 'press') {
     const p = z.object({ tool: z.literal('press'), op: z.string().uuid() }).strict().parse(raw)
     const { takeChange } = await import('./jobBytes')
-    const action = await takeChange(tool, root, p.op, check)
-    if ('result' in action) return action
-    const { payload } = action
-    guardJobRefs(tool, [...payload.request.refs, payload.request.to])
-    const act: ActCtx = { ...tool, decidedBy: 'owner', item: {
-      sessionId, workspaceId: row.id, sector: workspace.sector, ref: { at: 'host', id: p.op },
-      kind: 'file.act', state: 'sending', payload, ...fileActKind.words(payload),
-      account: null, createdAt: Date.now(), decidedAt: Date.now(), decidedBy: 'owner'
-    } }
-    bound.set(act, { root, check })
-    const done = await fileActKind.execute(payload, act)
-    return { result: workText(done.summary) }
+    return takeChange(tool, root, p.op, check, async payload => {
+      guardJobRefs(tool, [...payload.request.refs, payload.request.to])
+      const act: ActCtx = { ...tool, decidedBy: 'owner', item: {
+        sessionId, workspaceId: row.id, sector: workspace.sector, ref: { at: 'host', id: p.op },
+        kind: 'file.act', state: 'sending', payload, ...fileActKind.words(payload),
+        account: null, createdAt: Date.now(), decidedAt: Date.now(), decidedBy: 'owner'
+      } }
+      bound.set(act, { root, check })
+      const done = await fileActKind.execute(payload, act)
+      return { result: workText(done.summary) }
+    })
   }
   const { tool: name, args } = toolRequest.parse(raw)
   if (args.name && !part(args.name)) throw new Error(outside)

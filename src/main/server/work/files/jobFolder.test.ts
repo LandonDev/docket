@@ -17,7 +17,7 @@ import { outboxHostOf } from '../outbox/ctx'
 import { files } from './index'
 import { JOB_FILES, TAKE_JOB_FILES, jobFileLink } from './jobLink'
 import { readWhole, saveFile } from './save'
-import { clearAbandonedJobCopies } from './farCopy'
+import { clearAbandonedJobCopies, discardJobCopy, dropJobCopies } from './farCopy'
 import { filesTools } from './tools'
 import type { ToolCtx } from '../modules'
 
@@ -114,7 +114,8 @@ it('saves a change through the working copy and refuses overwriting a newer home
   await vi.waitFor(() => expect(peer.ctx.canvas.forSession(scope.sessionId)).toHaveLength(1))
   expect(readFileSync(disk, 'utf8')).toBe('newer')
   peer.ctx.canvas.close((item.structuredContent!.item as { id: string }).id)
-  await vi.waitFor(() => expect(existsSync(copy)).toBe(false))
+  expect(readFileSync(copy, 'utf8')).toBe('stale')
+  expect((await call('places')).text).toContain('Save again')
 })
 
 it('holds a shared edit for his press on the stand-in, including its version', async () => {
@@ -291,4 +292,193 @@ it('relays between two own desktops through the box and honours a change to the 
     await desk.registry.close()
     desk.db.close()
   }
+})
+
+it('moves once when two presses arrive together and returns the receipt on a later retry', async () => {
+  mkdirSync(join(folder, 'OneDrive'))
+  mkdirSync(join(folder, 'OneDrive', 'done'))
+  writeFileSync(join(folder, 'OneDrive', 'Team.txt'), 'one')
+  const heldMove = await call('move', { place: 'job', paths: ['OneDrive/Team.txt'], to: { place: 'job', path: 'OneDrive/done' } })
+  expect(heldMove.structuredContent?.held, heldMove.text).toBeTruthy()
+  const row = box.db.prepare("SELECT id FROM work_job_file_changes WHERE kind='change'").get()!
+  const { fileActKind } = await import('./tools')
+  const act = vi.spyOn(fileActKind, 'execute')
+  const press = () => peer.link.start(scope.scope, 'box', { tool: 'press', op: row.id })
+  try {
+    const [first, second] = await Promise.all([press(), press()])
+    expect(first).toMatchObject({ result: { content: [{ text: expect.stringMatching(/Moved/i) }] } })
+    expect(second).toEqual(first)
+    expect(await press()).toEqual(first)
+    expect(act).toHaveBeenCalledTimes(1)
+    expect(box.db.prepare('SELECT id FROM work_job_file_changes WHERE id=?').get(row.id)).toBeFalsy()
+    expect(readFileSync(join(folder, 'OneDrive', 'done', 'Team.txt'), 'utf8')).toBe('one')
+  } finally { act.mockRestore() }
+})
+
+it('preserves an unsent canvas edit across disconnect, close and restart until Save again succeeds', async () => {
+  const { filesHandle } = await import('./handle')
+  const reply = await open('Schedule.txt')
+  const itemId = (reply.structuredContent!.item as { id: string }).id
+  const ref = peer.ctx.canvas.get(itemId)!.source
+  if (ref.at !== 'file') throw new Error('Expected a working copy')
+  const workspaceId = scope.scope.workspaceId!
+  const owner = { kind: 'local' as const, caps: [] }
+  const version = (await readWhole(ref.path, 1024)).version
+  box.work.settings.set({ enabled: false })
+  const write = { id: 'x', method: 'work.files.write', params: { workspaceId, ref, text: 'keep my edits', version } } as const
+  await expect(filesHandle(write, peer.ctx, owner)).rejects.toThrow('Not saved to Copy box')
+  peer.ctx.canvas.close(itemId)
+  dropJobCopies(peer.ctx)
+  clearAbandonedJobCopies(peer.ctx)
+  const places = await call('places')
+  expect(places.text).toContain('Not saved to Copy box')
+  expect(places.text).toContain('Save again')
+  expect(places.text).not.toContain('keep my edits')
+  expect(readFileSync(ref.path, 'utf8')).toBe('keep my edits')
+  expect(readFileSync(join(folder, 'Schedule.txt'), 'utf8')).toBe('first draft')
+  const retry = { place: 'job', saveAgain: itemId }
+  expect((await call('open', retry)).isError).toBe(true)
+  expect(readFileSync(ref.path, 'utf8')).toBe('keep my edits')
+  box.work.settings.set({ enabled: true })
+  const saved = await call('open', retry)
+  expect(saved.isError, saved.text).toBeFalsy()
+  expect(readFileSync(join(folder, 'Schedule.txt'), 'utf8')).toBe('keep my edits')
+  expect(existsSync(ref.path)).toBe(false)
+  expect((await call('places')).text).not.toContain('Save again')
+})
+
+it('keeps a conflicting edit private and only lets the owner discard it', async () => {
+  const reply = await open('Schedule.txt')
+  const itemId = (reply.structuredContent!.item as { id: string }).id
+  const workspaceId = scope.scope.workspaceId!
+  writeFileSync(join(folder, 'Schedule.txt'), 'edited on the home')
+  const path = await change(reply, 'my other version')
+  await vi.waitFor(() => expect(vi.mocked(peer.ctx.log).mock.calls.join()).toContain('Not saved to'))
+  dropJobCopies(peer.ctx)
+  expect((await call('open', { place: 'job', saveAgain: itemId })).isError).toBe(true)
+  expect(readFileSync(join(folder, 'Schedule.txt'), 'utf8')).toBe('edited on the home')
+  expect(() => discardJobCopy(peer.ctx, workspaceId, itemId, { kind: 'model', sessionId: scope.sessionId, caps: [] })).toThrow()
+  expect(() => discardJobCopy(peer.ctx, workspaceId, itemId, { kind: 'remote', caps: ['admin'] })).toThrow()
+  expect(readFileSync(path, 'utf8')).toBe('my other version')
+  const { filesHandle } = await import('./handle')
+  await filesHandle({ id: 'x', method: 'work.files.tabClose', params: { workspaceId, tabId: 'job:' + itemId, discard: true } },
+    peer.ctx, { kind: 'local', caps: [] })
+  expect(existsSync(path)).toBe(false)
+  expect((await call('places')).text).not.toContain('Save again')
+})
+
+it('keeps only the latest bytes for each file and thread and evicts oldest first within this job', async () => {
+  const { journal, historyBytes, JOB_HISTORY_BYTES } = await import('./jobHistory')
+  expect(JOB_HISTORY_BYTES).toBe(512 * 1024 * 1024)
+  const db = peer.db
+  const history = journal(scope, 9)
+  const other = journal({ ...scope, sessionId: 'another-thread' }, 9)
+  const file = (id: string) => join(peer.ctx.dataDir, 'work-job-history', id)
+  const put = async (name: string, bytes: string, j = history) =>
+    (await j.stage(Buffer.from(bytes))).publish('edit', name, 'v1')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  try {
+    const first = await put('Draft', 'aaa')
+    const second = await put('Draft', 'bbb', other)
+    const newest = (await history.stage(Buffer.from('ccc'))).publish('undo', 'Draft', 'v2')
+    expect(existsSync(file(first))).toBe(false)
+    expect(existsSync(file(second))).toBe(true)
+    expect(() => history.get(second)).toThrow()
+    expect((await historyBytes(scope, newest, history.get(newest))).toString()).toBe('ccc')
+    const last = await put('Another', 'ddd')
+    expect(existsSync(file(second))).toBe(true)
+    const extra = await put('Next', 'ee')
+    expect(existsSync(file(second))).toBe(false)
+    expect(() => other.get(second)).toThrow()
+    for (const id of [newest, last, extra]) expect(existsSync(file(id))).toBe(true)
+    expect(db.prepare('PRAGMA table_info(work_job_file_changes)').all().map(c => c.type)).not.toContain('BLOB')
+    await expect(history.stage(Buffer.alloc(10))).rejects.toThrow('limit')
+    expect(readFileSync(file(newest), 'utf8')).toBe('ccc')
+    clock.mockReturnValue(Date.now() + 31 * 86400_000)
+    journal(scope)
+    expect(existsSync(file(newest))).toBe(false)
+    expect(() => history.get(last)).toThrow()
+  } finally { clock.mockRestore() }
+})
+
+it('keeps the history limit separate for each job and rejects changed proposal bytes', async () => {
+  const { journal, historyBytes, sweepHistory } = await import('./jobHistory')
+  const first = journal(scope, 4)
+  mkdirSync(join(root, 'second-job'))
+  const row = await peer.registry.createWorkspace(join(root, 'second-job'), 'Life', { kind: 'work', sector: 'life' })
+  const second = journal({ ...scope, scope: { ...scope.scope, workspaceId: row.id } }, 4)
+  const original = (await first.stage(Buffer.from('mine'))).publish('edit', 'Draft', 'v1')
+  const other = (await second.stage(Buffer.from('more'))).publish('edit', 'Draft', 'v1')
+  expect((await historyBytes(scope, original, first.get(original))).toString()).toBe('mine')
+  writeFileSync(join(scope.dataDir, 'work-job-history', original), 'oops')
+  await expect(historyBytes(scope, original, first.get(original))).rejects.toThrow()
+  peer.db.prepare('DELETE FROM work_job_file_changes WHERE id=?').run(other)
+  sweepHistory(scope)
+  expect(existsSync(join(scope.dataDir, 'work-job-history', other))).toBe(false)
+  expect(existsSync(join(scope.dataDir, 'work-job-history', original))).toBe(true)
+})
+
+it.each(['archive', 'delete'])('drops an open copy on thread %s', async how => {
+  const reply = await open('Schedule.txt')
+  const itemId = (reply.structuredContent!.item as { id: string }).id
+  const ref = peer.ctx.canvas.get(itemId)!.source
+  if (ref.at !== 'file') throw new Error('Expected a working copy')
+  expect(existsSync(ref.path)).toBe(true)
+  if (how === 'archive') await peer.registry.setArchived(scope.sessionId, true)
+  else await peer.registry.delete(scope.sessionId)
+  expect(existsSync(ref.path)).toBe(false)
+  expect((await open('Schedule.txt')).isError).toBe(true)
+})
+
+it('rejects a returned file replaced with a link before the save is acknowledged', async () => {
+  const { onFileSaved } = await import('./save')
+  const disk = join(folder, 'Schedule.txt')
+  const outside = join(root, 'outside.txt')
+  writeFileSync(outside, 'elsewhere')
+  const item = await open('Schedule.txt')
+  const off = onFileSaved(path => {
+    if (path === disk) {
+      rmSync(path)
+      symlinkSync(outside, path)
+    }
+  })
+  try {
+    const copy = await change(item, 'save now')
+    await vi.waitFor(() => expect(vi.mocked(peer.ctx.log).mock.calls.join()).toContain('Not saved to'))
+    expect(readFileSync(copy, 'utf8')).toBe('save now')
+    expect(readFileSync(outside, 'utf8')).toBe('elsewhere')
+    expect((await call('places')).text).toContain('Save again')
+  } finally { off() }
+})
+
+it('refuses a name whose native spelling differs from the requested component', async () => {
+  const { realpathSync } = await import('node:fs')
+  const { jobPath } = await import('./jobFolder')
+  const native = realpathSync.native
+  const real = vi.spyOn(realpathSync, 'native').mockImplementation(((path: string) =>
+    path.endsWith('Schedule.txt') ? join(folder, 'SCHEDULE.txt') : native(path)) as typeof native)
+  try {
+    expect(() => jobPath(folder, 'Schedule.txt')).toThrow('inside this job')
+  } finally { real.mockRestore() }
+})
+
+it('lets the local window retry an unsent edit and keeps another thread from doing so', async () => {
+  const { filesHandle } = await import('./handle')
+  const reply = await open('Schedule.txt')
+  const id = (reply.structuredContent!.item as { id: string }).id
+  const workspaceId = scope.scope.workspaceId!
+  const sibling = await peer.registry.create({ threadType: 'chat', workspaceId }, { eager: false })
+  const other = { ...scope, scope: peer.ctx.scopeOf(sibling.id)!, sessionId: sibling.id }
+  box.work.settings.set({ enabled: false })
+  const draft = await change(reply, 'recover this one')
+  await vi.waitFor(() => expect(vi.mocked(peer.ctx.log).mock.calls.join()).toContain('Not saved to'))
+  box.work.settings.set({ enabled: true })
+  expect((await call('places', {}, other)).text).not.toContain('Save again')
+  expect((await call('open', { place: 'job', saveAgain: id }, other)).isError).toBe(true)
+  const req = { id: 'retry', method: 'work.files.copyBack', params: { workspaceId, tabId: 'job:' + id } } as const
+  await expect(filesHandle(req, peer.ctx, { kind: 'remote', caps: ['operate'] })).rejects.toThrow()
+  expect(readFileSync(draft, 'utf8')).toBe('recover this one')
+  await filesHandle(req, peer.ctx, { kind: 'local', caps: [] })
+  expect(readFileSync(join(folder, 'Schedule.txt'), 'utf8')).toBe('recover this one')
+  expect(existsSync(draft)).toBe(false)
 })
