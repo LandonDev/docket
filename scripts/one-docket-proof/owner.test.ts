@@ -100,16 +100,22 @@ describe.runIf(process.platform === 'linux')('proof ownership', () => {
       expect(command(other, 'pair', tree, '18643', name).status).toBe(1)
       expect(command(other, 'stop', name).stderr).toContain('Wrong proof owner')
       expect(command(other, 'clean', name).stderr).toContain('Wrong proof owner')
-      const sibling = record(macRun, other)
+      expect(command('', 'clean-stale', name).status).toBe(1)
+      const sibling = record('copy-other', other)
       writeFileSync(join(sibling, 'pid'), String(child.pid))
-      expect(command(other, 'clean', macRun).stderr).toContain('different launch')
+      const stop = command(other, 'stop', 'copy-other')
+      expect(stop.stderr).toContain('not ours, not signalled')
+      expect(stop.status).toBe(0)
+      const clean = command(other, 'clean', 'copy-other')
+      expect(clean.stderr).toContain('not ours, not signalled')
+      expect(clean.status).toBe(0)
       expect(child.signalCode).toBeNull()
       expect(command(first, 'stop', name).status).toBe(0)
       await exited
       expect(child.signalCode).toBe('SIGTERM')
       expect(command(first, 'clean', name).status).toBe(0)
       expect(existsSync(join(root, name))).toBe(false)
-      expect(existsSync(sibling)).toBe(true)
+      expect(existsSync(sibling)).toBe(false)
     } finally {
       if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL')
       await exited
@@ -140,6 +146,76 @@ describe.runIf(process.platform === 'linux')('proof ownership', () => {
       expect(command(other, 'clean', name).status).toBe(0)
       expect(command(other, 'clean', name).status).toBe(0)
       expect(existsSync(mac)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
+  })
+
+  it('blocks the reserved name without an explicit Mac flag', () => {
+    const { dir, tree, proof, record, command } = fixture()
+    try {
+      const mac = record(macRun, first)
+      expect(command(first, 'copy', tree, '18643', macRun).stderr).toContain('OD_MAC_REHEARSAL=1')
+      for (const action of ['stop', 'clean', 'clean-stale', 'audit']) {
+        expect(command(first, action, macRun).stderr).toContain('OD_MAC_REHEARSAL=1')
+      }
+      expect(existsSync(mac)).toBe(true)
+      expect(
+        spawnSync(proof, ['clean', macRun], {
+          env: { OD_MAC_REHEARSAL: '1', OD_PROOF_OWNER: first }
+        }).status
+      ).toBe(0)
+      expect(existsSync(mac)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true })
+    }
+  })
+  it('checks the whole process list even with a missing pid file and an unlocked directory', async () => {
+    const { dir, record, command } = fixture()
+    const name = 'copy-' + randomBytes(5).toString('hex')
+    const path = record(name, first)
+    const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], {
+      env: { OD_RUN: name }
+    })
+    const exited = new Promise((resolve) => child.once('exit', resolve))
+    try {
+      expect(command('', 'clean-stale', name).stderr).toContain('live process')
+      expect(existsSync(path)).toBe(true)
+      expect(child.signalCode).toBeNull()
+      child.kill('SIGTERM')
+      await exited
+      expect(command('', 'clean-stale', name).status).toBe(0)
+      expect(existsSync(path)).toBe(false)
+    } finally {
+      if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL')
+      await exited
+      rmSync(dir, { recursive: true })
+    }
+  })
+  it('logs legacy cleanup, rejects symlinks and removes only the matching helper', () => {
+    const { dir, root, record, command } = fixture()
+    const commit = 'b'.repeat(40)
+    const legacy = join(root, 'box-copy')
+    const helper = join(root, 'box-helper-' + commit)
+    const sibling = record('pair-quiet', first)
+    try {
+      symlinkSync(sibling, join(root, 'copy-alias'))
+      expect(command('', 'clean-stale', 'copy-alias').status).toBe(1)
+      expect(command('', 'clean-stale', '../runs').status).toBe(1)
+      mkdirSync(legacy)
+      mkdirSync(helper)
+      writeFileSync(join(legacy, 'run.json'), JSON.stringify({ mode: 'copy', commit }))
+      writeFileSync(join(root, 'clean-stale.log'), 'previous\n')
+      expect(command('', 'clean-stale', 'box-copy').status).toBe(0)
+      expect(existsSync(legacy)).toBe(false)
+      expect(existsSync(helper)).toBe(false)
+      expect(existsSync(sibling)).toBe(true)
+      const log = readFileSync(join(root, 'clean-stale.log'), 'utf8')
+      expect(log.startsWith('previous\n')).toBe(true)
+      expect(JSON.parse(log.trim().split('\n').at(-1)!)).toMatchObject({
+        name: 'box-copy',
+        event: 'removed'
+      })
     } finally {
       rmSync(dir, { recursive: true })
     }

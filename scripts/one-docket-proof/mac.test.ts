@@ -435,6 +435,30 @@ describe('native preflight', () => {
       expect(() => checkNative(tree, 'linux', run)).toThrow('private node_modules')
       expect(run).not.toHaveBeenCalled()
     }))
+  it.each(['extra', '@scope/extra', 'binding-file'])(
+    'refuses external native code in %s before rebuild',
+    (name) =>
+      fixture((tree) => {
+        const outside = tree + '-other'
+        mkdirSync(outside)
+        try {
+          const pkg = join(tree, 'node_modules', name)
+          writeFileSync(join(outside, 'binding.gyp'), '{}')
+          if (name === 'binding-file') {
+            mkdirSync(pkg)
+            symlinkSync(join(outside, 'binding.gyp'), join(pkg, 'binding.gyp'))
+          } else {
+            if (name.startsWith('@')) mkdirSync(join(tree, 'node_modules', '@scope'))
+            symlinkSync(outside, pkg)
+          }
+          const run = vi.fn()
+          expect(() => checkNative(tree, 'linux', run)).toThrow('outside the proof tree')
+          expect(run).not.toHaveBeenCalled()
+        } finally {
+          rmSync(outside, { recursive: true })
+        }
+      })
+  )
   it('runs the Mac postinstall only on failure and stops after the second probe', () =>
     fixture((tree) => {
       const first = vi.fn()

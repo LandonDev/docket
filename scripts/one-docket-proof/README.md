@@ -50,6 +50,13 @@ after taking the run lock. Both require the name. `drive`, `shot` and
 After a successful clean, remove your marker with
 `unlink "$OWNER_FILE"` and `unset OD_PROOF_OWNER`. Keep the log private.
 
+If you lost the marker, first confirm the owner has finished. Run
+`"$P" clean-stale "$NAME"` only for an abandoned run. It takes the run lock,
+refuses any live proof process with that name, and logs each removal in
+`$R/clean-stale.log`. It never signals a process. This also handles the old
+`box-copy` directory. A reused PID in normal cleanup prints
+`not ours, not signalled` and the lock still protects the live run.
+
 The old shared `box-copy` let one checkout stop another's run. On December
 17, PID 130469 stopped abruptly after the last app log entry at 19:58:19 UTC.
 The PID and readiness files remained. The service recorded no OOM kill.
@@ -81,7 +88,9 @@ names alone prove nothing about access to files or threads on those computers.
 ## Boot the copy for changes
 
 Use a private `node_modules` in the build checkout. A symlink to another
-checkout would let a rebuild change that checkout's native modules. The
+checkout would let a rebuild change that checkout's native modules.
+Native packages and their `binding.gyp` files must resolve inside the tree.
+The
 script takes the copy lock, rebuilds the native dependencies and makes
 that checkout's Electron load `node-pty` before copying the database. It
 stops if either command fails. To check those steps in the private Linux
@@ -97,7 +106,8 @@ ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron -e "require('node-pty
 ```
 
 Pick a unique name. For the approved Mac rehearsal only, use
-`NAME=mac-rehearsal-box` in place of the first line. Keep that name
+both `export OD_MAC_REHEARSAL=1` and `NAME=mac-rehearsal-box` in place
+of the first line. Keep the flag set for stop and cleanup. Keep that name
 reserved even when the rehearsal is idle.
 
 ```bash
@@ -149,7 +159,8 @@ and the master asks you to stop it.
 
 Keep the Mac disconnected until the master approves this revision.
 Use the same clean, reviewed Git revision of the scripts on the box and
-Mac. Run the copy steps above with `NAME=mac-rehearsal-box` first.
+Mac. On the box, run `export OD_MAC_REHEARSAL=1` and follow the copy
+steps above with `NAME=mac-rehearsal-box` first.
 Only this name opens the Mac key socket and pins the SSH helper at
 `$R/mac-helper-<commit>/proof` beside the run
 directory, outside the copy's mount. Check the commit

@@ -11,9 +11,14 @@ require_owner() {
   [[ ${OD_PROOF_OWNER:-} =~ ^[a-f0-9]{32}$ ]] ||
     { echo 'Set OD_PROOF_OWNER to your own run marker.' >&2; exit 1; }
 }
+guard_mac() {
+  [[ $1 != mac-rehearsal-box || ${OD_MAC_REHEARSAL:-} == 1 ]] ||
+    { echo 'Reserved run. Set OD_MAC_REHEARSAL=1 for the Mac rehearsal.' >&2; exit 1; }
+}
 case ${1:-} in
   copy|pair|window)
     [[ $# -ge 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
+    guard_mac "${4:-}"
     tree=$(realpath "$2")
     if [[ $1 == copy ]]; then
       [[ $tree == /srv/agents/work/temp-code/.claude/worktrees/?* ]] ||
@@ -38,22 +43,26 @@ case ${1:-} in
     lock=-s
     if [[ $1 == copy ]]; then lock=-x; fi
     flock -n "$lock" 8 || { echo "Build in use. Use another worktree." >&2; exit 1; }
-    exec env -i PATH="$PATH" OD_RUN="$name" OD_PROOF_OWNER="$OD_PROOF_OWNER" \
+    exec env -i PATH="$PATH" OD_RUN="$name" OD_MAC_REHEARSAL="${OD_MAC_REHEARSAL:-}" OD_PROOF_OWNER="$OD_PROOF_OWNER" \
       flock -n -F "$base/$name.lock" node "$bin/run.mjs" "$1" "$tree" "$3"
     ;;
-  stop|clean)
-    require_owner
+  stop|clean|clean-stale)
     [[ $# == 2 && $2 =~ ^[a-z0-9-]{1,25}$ ]] || { echo 'Specify your run name.' >&2; exit 1; }
     name=$2
+    guard_mac "$name"
     cd "$base" || exit 1
-    [[ ! -L $name ]]
+    [[ ! -L $name && ! -L $name.lock ]]
+    if [[ $1 == clean-stale ]]; then
+      exec flock -n -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
+    fi
+    require_owner
     node "$bin/finish.mjs" signal "$name"
     exec flock -w 45 -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
   drive) shift; exec node "$bin/drive.mjs" "$@" ;;
   mac-info|mac-key) exec node "$bin/mac-key.mjs" "$1" ;;
-  audit|revoke) exec node "$bin/audit.mjs" "$@" ;;
+  audit|revoke) guard_mac "${2:-}"; exec node "$bin/audit.mjs" "$@" ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|pair TREE PORT NAME, window TREE PORT, stop|clean NAME, drive NAME box|far|own SECTOR|- [JSON], dump [computer=file ...], audit [NAME], mac-info|mac-key, shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair TREE PORT NAME, window TREE PORT, stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON], dump [computer=file ...], audit [NAME], mac-info|mac-key, shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac

@@ -15,6 +15,8 @@ const port = Number(rawPort)
 const name = process.env.OD_RUN
 if (runMode(name) !== mode || (mode === 'window' && name !== 'window-' + port))
   throw Error('Use ./proof')
+if (name === macRun && process.env.OD_MAC_REHEARSAL !== '1') throw Error('Reserved Mac rehearsal')
+delete process.env.OD_MAC_REHEARSAL
 const ownerHash = claim(name)
 const dir = root + '/' + name
 if (mode === 'window') checkWindows(root)
