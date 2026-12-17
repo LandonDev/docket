@@ -24,9 +24,6 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.lifeos.jwt',
   'work.lifeos.sectors',
   'work.lifeos.sectors.apply',
-  // Only a direct admin screen may read or change the box catalog.
-  'workspaceCatalog.get',
-  'workspaceCatalog.apply',
   'work.lifeos.pairStart',
   'work.lifeos.pairCancel',
   'work.lifeos.signOut',

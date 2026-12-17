@@ -2,10 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { IDLE_STATUS, registry } from "../../../lib/connection";
-import { CONTRACT_VERSION, WORKSPACE_CATALOG_FEATURE } from "@shared/capabilities";
-import type { Hello } from "../../../lib/connection/types";
-import { useFeatures } from "../../ports/useFeatures";
-import { FakeTransport, HELLO } from "../../../lib/connection/testing";
+import { HELLO } from "../../../lib/connection/testing";
 import { newTab } from "../../../lib/layout";
 import { newSession } from "../../../lib/session";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -425,81 +422,13 @@ it("finds an exact page from global Chats without picking a workspace on the use
   expect(api.navigate).not.toHaveBeenCalled();
 });
 
-it("keeps defaults without writing before setup, then pins Files through the real catalog and sync providers and waits for the box readback", async () => {
-  const host = "env_" + "b".repeat(22);
-  const hello: Hello = {
-    environmentId: host,
-    contract: CONTRACT_VERSION,
-    caps: ["admin"],
-    key: { id: "key", name: "me" },
-    features: [WORKSPACE_CATALOG_FEATURE],
-    build: { headless: true, platform: "linux" } as Hello["build"],
-  };
-  const env = { id: host, name: "Box", routes: [], credentialRef: host, keyId: "key" };
-  const link = registry.add(env, { paused: true });
-  const transport = new FakeTransport("ws://fixture.invalid", "remote");
-  transport.answerHello(hello);
-  link.setSession(transport.asTransport());
-  const status = { ...online, lastHello: hello };
-  vi.mocked(registry.statuses).mockReturnValue(new Map([[host, status]]));
-  vi.mocked(registry.statusOf).mockReturnValue(status);
-  vi.mocked(registry.environment).mockReturnValue(env);
-  workspaceStore.reset();
-  workspaceStore.hydrate([{ environmentId: host, workspaces: [job], projects: [] }]);
-  setWorkOn(host, true);
-  const api = ports({ version: 1, kind: "workspace", target: { host, workspaceId: job.id } });
-  const layout = (revision: number, favorites?: string[]) => ({
-    version: 1,
-    revision,
-    workspaces: [{ key, label: job.name, favorites }],
-    projects: [],
-    aliases: [{ source: ["job", host, job.id], key }],
-  });
-  function Controls() {
-    const frame = { ...api, ...useFeatures() };
-    return (
-      <>
-        <Favorites ports={frame} />
-        <Pages ports={frame} />
-      </>
-    );
-  }
-  const reads = () => transport.requests.filter((request) => request.method === "workspaceCatalog.get");
-  try {
-    render(<Controls />);
-    await waitFor(() => expect(reads()).toHaveLength(1));
-    const empty = { version: 1, revision: 0, workspaces: [], projects: [], aliases: [] };
-    await act(async () => reads()[0]!.resolve(empty));
-    for (const name of ["Mail", "Tasks", "Agenda", "Messages"]) expect(button(name)).toBeTruthy();
-    await show();
-    expect(button("Open Files")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^(Unpin|Pin) / })).toBeNull();
-    expect(transport.pendingMethods()).not.toContain("workspaceCatalog.apply");
-
-    // Settings set up the catalog in another window. The push alone grants no edit.
-    act(() => transport.deliver({ push: "workspaceCatalog.changed", revision: 1 }));
-    expect(screen.queryByRole("button", { name: "Pin Files" })).toBeNull();
-    await act(async () => reads()[1]!.resolve(layout(1)));
-    expect(await screen.findByRole("button", { name: "Unpin Mail" })).toBeTruthy();
-    expect(transport.pendingMethods()).not.toContain("workspaceCatalog.apply");
-    const favorites = ["mail", "tasks", "agenda", "messages", "files"];
-    fireEvent.click(await screen.findByRole("button", { name: "Pin Files" }));
-    const write = transport.requests.find((request) => request.method === "workspaceCatalog.apply");
-    expect(write?.params).toMatchObject({
-      baseRevision: 1,
-      operationId: expect.any(String),
-      change: { type: "workspace.update", key, patch: { favorites } },
-    });
-    await act(async () => write!.resolve({ ok: true, revision: 2 }));
-    expect(button("Pin Files").getAttribute("aria-pressed")).toBe("false");
-    await act(async () => reads()[2]!.resolve(layout(2, favorites)));
-    expect(button("Unpin Files").getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(button("Open Files"));
-    await waitFor(() => expect(button("More favorites")).toBeTruthy());
-  } finally {
-    cleanup();
-    registry.remove(host);
-  }
+it("shows the native shortcuts and directory without a layout provider", async () => {
+  const api = ports();
+  render(<><Favorites ports={api} /><Pages ports={api} /></>);
+  for (const name of ["Mail", "Tasks", "Agenda", "Messages"]) expect(button(name)).toBeTruthy();
+  await show();
+  expect(button("Open Files")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^(Unpin|Pin) / })).toBeNull();
 });
 
 it("reports only the visible beside thread or its shown child and yields to full views", () => {

@@ -79,7 +79,7 @@ export function askSources() {
   };
   const files = [
     ...sourcePaths(WORK),
-    ...sourcePaths(`${R}/oneDocket/features/settings`),
+    ...sourcePaths(`${R}/oneDocket/features/newWorkspace`),
     ...sourcePaths(`${R}/lib`).filter((file) => /^work[^/]*\.ts$/.test(file.slice(R.length + 5)) && !file.endsWith(".test-support.ts")),
     `${SETTINGS}/Work.tsx`, `${SETTINGS}/Workspace.tsx`, `${SETTINGS}/General.tsx`, `${SETTINGS}/Updates.tsx`,
     ...sourcePaths(`${SETTINGS}/hosts`),

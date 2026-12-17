@@ -350,7 +350,6 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   // facts watch, coordinates sync and checks update requests with the box.
   'hosts.facts', 'hosts.unwatch', 'sync.status', 'sync.now',
   'fleet.wants', 'fleet.update.run', 'fleet.update.cancel',
-  'workspaceCatalog.get', 'workspaceCatalog.apply',
   'host.deployStatus',
   'host.deploy',
   'host.log',

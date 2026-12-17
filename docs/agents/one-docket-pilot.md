@@ -6,7 +6,7 @@ Keep One Docket off by default. In a test profile, use Settings → General → 
 
 ## Regression checks
 
-Run these two files from the checkout with its dependencies installed.
+Run these checks from the 1.0.524 checkout with its dependencies installed. The current renderer test checks native activity with the pilot layout providers removed.
 
 ```sh
 NODE_ENV=test bunx vitest run src/main/server/work/hosts.test.ts src/renderer/src/oneDocket/pilot.dom.test.tsx

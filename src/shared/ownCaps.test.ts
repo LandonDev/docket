@@ -37,7 +37,7 @@ describe('own: capabilityRefusal', () => {
     for (const m of OWN_DENIED) expect(ask(m), m).toBe(METHOD_CAPABILITY[m as ClientRequest['method']] === 'local' ? `forbidden: ${m} is local-only` : `forbidden: ${m} is not for one of his own computers`)
   })
 
-  it.each(['workspaceCatalog.get', 'workspaceCatalog.apply', 'work.lifeos.sectors', 'work.lifeos.sectors.apply'] as const)(
+  it.each(['work.lifeos.sectors', 'work.lifeos.sectors.apply'] as const)(
     'keeps %s off device keys even with admin or own', method => {
       expect(OWN_DENIED.has(method)).toBe(true)
       expect(capabilityRefusal([...OWN, 'admin'], { method })).not.toBeNull()

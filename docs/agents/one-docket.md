@@ -1,7 +1,6 @@
 # One Docket on desktop
 
-Every launch opens the classic app. Settings hides the switch and the
-workspace manager. The app ignores a saved opt-in and leaves it intact.
+Every launch opens the classic app. Settings hides the switch. The app ignores a saved opt-in and leaves it intact.
 
 Under `src/renderer/src`, `root/choice.ts` returns false until launch can
 choose between two roots. Keep the old root (`App.tsx`) independent of
@@ -15,23 +14,41 @@ when another view covers the pane. `lib/awayRows.ts` holds row filters.
 The classic app shows Away decisions inline and leaves `EnvLink`'s
 `quietAway` option off.
 
+## Workspace sync and older desktops
+
+Code workspaces use the [existing linker](one-project-across-hosts.md) and
+its `linkId`. Work jobs use their sector. The box no longer offers the
+pilot’s shared layout. There is no setup or import step. Leave any old
+layout and operation tables alone. Docket neither reads nor drops them.
+
+A 1.0.524 desktop with One Docket on sees no layout feature in the box’s
+hello. Its sync client reports `unsupported` and keeps the native workspace
+and project lists. To check both lists against a temporary server, run
+`NODE_ENV=test bunx vitest run src/main/server/desktop524.pair.test.ts`
+in a checkout that includes the 1.0.524 release commit.
+
+`oneDocket/features/newWorkspace/` keeps `SectorPicker` and `useSectors`
+for the new workspace sheet. Creating a [sector](work-lifeos.md#sector-directory-v1)
+in LifeOS grants no workspace access. [Workspace links](workspace-links.md)
+still control access between jobs and code.
+
+Use **Manage sectors** to rename, move, archive or restore. The name and order come from LifeOS. These edits leave workspace names, drafts and project links alone. Archive blocks new links and filing. It keeps existing access and scheduled work. Restore puts the same key last.
+
+A lost reply offers **Retry edit** for the same request. A conflict keeps the draft for review against the latest list. After a link fails, retry the link. Older hosts still offer the six existing choices. See [directory v1](work-lifeos.md#sector-directory-v1).
+
+Sector rollout is separate. Before relying on file access checks for old
+mail, follow LifeOS `docs/SECTORS.md`. Audit each owner on a copy and run
+`internal.sectors.indexMailFiles` for that owner, passing the returned
+cursor until `done`. Only fixtures have exercised this step.
+
 ## 1.0.524 trial and rollback
 
 The rest of this page records the retired pilot. These steps apply only to
 1.0.524. [Pilot notes](one-docket-pilot.md) describe the original checks.
 
-Keep the trial off by default on new and existing profiles. Turning it on
-loads the frame and reads the current lists. Only **Manage workspaces →
-Set up** imports the layout, even on an empty box. Turning it off stops
-the frame's watches and restores native navigation. The host keeps the
-catalog, read marks and saved results. Turning it back on reads the last
-confirmed layout. See [migration and access checks](one-docket-catalog.md#migration-and-access-checks).
-
-- A missing or incompatible catalog leaves the native lists available.
-  On reconnect, check the owner and revision again. Retry a lost reply
-  with the same operation ID. For a [linked task](workspace-links.md#one-docket-task-handoffs),
+- For a [linked task](workspace-links.md#one-docket-task-handoffs),
   keep an uncertain start pending until the original host confirms it.
-  A workspace assignment grants no access. Outbox approvals still apply.
+  Outbox approvals still apply.
 - [Read marks](read-and-unread.md) use the update time the reader saw and
   the host's `unreadVersion` when present. Hosts without `readAt` use local
   marks. Preview and Review later leave the read mark alone.
@@ -43,21 +60,6 @@ confirmed layout. See [migration and access checks](one-docket-catalog.md#migrat
   keep inline records. Providers without `note_decision` keep their report.
   A supporting host keeps the thread's quiet setting until a send or queue
   request updates it. Switching off changes it on the next such request.
-
-## Workspace access
-
-Only the box owner can read or edit the [shared catalog](one-docket-catalog.md#owner-reconnect-and-rollback) over a direct admin connection. Keys marked `device`, `own` or `pending` cannot do either, even with admin access. Other Macs marked `own` use their native lists.
-
-In workspace settings, choose **New sector** while adding a Work workspace or changing a standalone repo’s sector. Create saves the name in LifeOS and selects the new key for review. Only **Create and link** or **Link sector** grants access. Cancel leaves the sector in LifeOS. For a repo linked to jobs, manage access on those jobs. An existing job keeps its sector.
-
-Use **Manage sectors** to rename, move, archive or restore. The name and order come from LifeOS. These edits leave workspace names, drafts and project links alone. Archive blocks new links and filing. It keeps existing access and scheduled work. Restore puts the same key last.
-
-A lost reply offers **Retry edit** for the same request. A conflict keeps the draft for review against the latest list. After a link fails, retry the link. Older hosts still offer the six existing choices. See [directory v1](work-lifeos.md#sector-directory-v1).
-
-Sector rollout is separate. Before relying on file access checks for old
-mail, follow LifeOS `docs/SECTORS.md`. Audit each owner on a copy and run
-`internal.sectors.indexMailFiles` for that owner, passing the returned
-cursor until `done`. Only fixtures have exercised this step.
 
 ## Try the pilot
 
@@ -96,17 +98,17 @@ Open **Pages** from the top bar. Type a name and press Enter to open the first m
 
 Workspaces start with Mail, Tasks, Agenda and Messages. On a wide screen the top bar shows the first four available favorites and puts the rest under More favorites. On a small screen use Pages. A Code thread with a checkout and room for its panel can open Changes. The Work switch on each computer controls which jobs appear. A page keeps its own sign-in, account and access checks.
 
-Pages makes no changes on first use. The stars appear once Settings has set up the catalog and the box confirms the workspace. A star changes only that workspace’s ordered favorites. The box confirms a change before the shortcuts update. During a disconnect the last confirmed list stays visible. Retry an uncertain save after reconnecting. If another window changed the list, check the new stars before choosing again. Without the sync provider the native shortcuts and directory still work.
+The native shortcuts and directory work without a shared layout.
 
 On a Work page, **Beside thread** shows the job’s current single-pane chat when the content area has at least 866 pixels. Narrowing the window, changing pages or choosing another tab ends the split. Thread closes the page. Read marks follow the visible chat or its displayed child until another view covers it. The same pane owns the reply throughout. Mail keeps its draft, Files keeps its tabs and Agenda remembers its day and view through their existing stores.
 
-The frame loads `oneDocket/features/pages/entry.ts` into its Pages and favorites slots. `directory.ts` reads the Work view and place registries. The controls use the frame’s native routes, the shell’s utility actions and the existing Changes panel. `App.tsx` checks the selected tab against `beside.ts` before it exposes a pane. The split choice stays in this window. The directory never writes page content or draft text to the catalog.
+The frame loads `oneDocket/features/pages/entry.ts` into its Pages and favorites slots. `directory.ts` reads the Work view and place registries. The controls use the frame’s native routes, the shell’s utility actions and the existing Changes panel. `App.tsx` checks the selected tab against `beside.ts` before it exposes a pane. The split choice stays in this window.
 
-Run `NODE_ENV=test bunx vitest run src/renderer/src/oneDocket/features/pages/Pages.dom.test.tsx` for the directory, return state, split and sync checks.
+Run `NODE_ENV=test bunx vitest run src/renderer/src/oneDocket/features/pages/Pages.dom.test.tsx` for the directory, return state, split and shortcut checks.
 
 ## Code and state
 
-The computer picker, top row and native rail share the same computer check and Retry action. They keep the chosen computer and workspace together through a theme change or thread load. Only their own threads and drafts qualify, even when two computers share a folder path. At the last step the frame checks the owner again. Search, Space preview and moving focus to another pane cancel a pending open, including a task link still loading its thread. A catalog refresh alone leaves the choice in place. Work skips saved pages and events tagged for another computer or sector. On return, Tasks uses its latest sheet selection, including a sheet the user closed. A new selection updates the current history entry. Back returns to the sheet after Open thread and to the list after dismissal or a failed link. A task that leaves the list clears the sheet without cancelling a pending open. Refreshing a computer preserves each existing folder’s position. An empty visit saves its computer and workspace IDs in the window layout. The window also keeps the owner for editors and project tabs. A focused session identifies its own computer. A computer with no workspaces opens a loose chat in Chats. Work waits for that computer before reading or updating its page. Turning the frame off clears the selection guard, and the old layout ignores saved frame owners. A rename updates the label. At relaunch the saved copy takes priority over other computers at the same path, even if it answers last. When you turn the frame back on, the active pane identifies its computer again. Selecting a tab or workspace on another computer changes the owner even if the path is the same.
+The computer picker, top row and native rail share the same computer check and Retry action. They keep the chosen computer and workspace together through a theme change or thread load. Only their own threads and drafts qualify, even when two computers share a folder path. At the last step the frame checks the owner again. Search, Space preview and moving focus to another pane cancel a pending open, including a task link still loading its thread. Work skips saved pages and events tagged for another computer or sector. On return, Tasks uses its latest sheet selection, including a sheet the user closed. A new selection updates the current history entry. Back returns to the sheet after Open thread and to the list after dismissal or a failed link. A task that leaves the list clears the sheet without cancelling a pending open. Refreshing a computer preserves each existing folder’s position. An empty visit saves its computer and workspace IDs in the window layout. The window also keeps the owner for editors and project tabs. A focused session identifies its own computer. A computer with no workspaces opens a loose chat in Chats. Work waits for that computer before reading or updating its page. Turning the frame off clears the selection guard, and the old layout ignores saved frame owners. A rename updates the label. At relaunch the saved copy takes priority over other computers at the same path, even if it answers last. When you turn the frame back on, the active pane identifies its computer again. Selecting a tab or workspace on another computer changes the owner even if the path is the same.
 
 New thread and both split shortcuts (⌘D and ⇧⌘D) check the computer, workspace and project before they focus or create a draft. A linked project needs exactly one matching copy on the chosen computer. If a copy goes missing, choose another workspace or wait for it to return. With no saved layout, startup opens a recent folder’s draft only when the folder has one clear owner. Otherwise the window opens Chats without writing a draft. The first send checks the computer before submission and again before creating a thread. The native draft keeps its words and attachments until the host confirms creation. A refused send returns the words and context chips to the open composer. Text typed during the wait stays with the draft. The first send keeps its chosen computer even if you turn off the frame. Filing a draft moves its record and sets the next New thread destination, including No project. An archived or explicitly deleted project leaves the selection. Its workspace can reopen empty. A project card can still open a linked thread on its own computer. A split follows the focused thread, including the pane left after closing its sibling. Choose folder can register a new folder on the chosen computer before it moves a blank draft. A failed request leaves the draft in place. An editor remembers which workspace or Chats opened it, even for project checkouts. Closing the only file in an empty job returns to the job. Back skips tabs whose workspace is unavailable and keeps them open. The frame refuses duplicate workspace IDs because native Work resolves those by ID alone. If Back cannot open a page, Retry keeps the original Forward history.
 
@@ -114,7 +116,7 @@ All paths below start at `src/renderer/src`. `App.tsx` mounts `oneDocket/frame/M
 
 - `oneDocket/navigation/routes.ts` defines Route v1. Use a host and native workspace, project or session ID. Global and Work Chats have null targets. Workspace chats require an explicit null project. An explicit native destination takes precedence over memory.
 - `switch/places.ts` keeps the current page visible until Chats commits. A link from Today, search or Back opens the requested page without creating a tab. The top row and rail restore the saved Work page and its valid thread on the same computer. A page link may reuse an open tab in that workspace. If none is available, closing the page shows New chat. The frame selects or parks the pane before a link starts loading Files or Scheduling. An empty active tab ID parks all tabs. Back and Forward record the empty workspace and its computer. Closing Settings after switch-off or reloading leaves that workspace open. The previous pane keeps its draft and gets no read marks until you return to it. Back follows a linked tab to its own computer. Files in an empty job use that computer’s project or the job folder. In either layout, file links and diffs in an empty workspace open an editor tab without starting a chat. Filing a draft under Another job checks the destination computer and folder before moving its record and session. A successful move cancels older navigation. An unreachable copy leaves the draft where it was. The composer stays focused. After a relaunch, returning to that workspace checks the remembered draft ID and computer before reopening it, even under a saved page. A file lookup that finishes after you change tabs or workspaces leaves the new tab alone in either layout.
-- `navigation/native.ts` checks the selected copy, registry, Work switch and view at the press. A page goes straight to the native Work view. A normal visit tries the last page, thread, editor or draft, then the existing landing rule. The [catalog](one-docket-catalog.md) can group copies. It grants no access. Missing copies stay unavailable. Unsupported hosts can use a verified native copy. A cold thread link asks the native store for metadata and checks the owner before opening.
+- `navigation/native.ts` checks the selected copy, registry, Work switch and view at the press. A page goes straight to the native Work view. A normal visit tries the last page, thread, editor or draft, then the existing landing rule. Missing copies stay unavailable. Unsupported hosts can use a verified native copy. A cold thread link asks the native store for metadata and checks the owner before opening.
 - `navigation/usePlaces.ts` keeps the last place in `docket.oneDocket.places.v1`, up to 64 workspaces per window and eight windows. A new window inherits the last saved window’s places until it records its own. It stores IDs, including tab and pane IDs, and the selected page with its item. It never stores content. The native [Back and Forward trail](navigation.md) and [Work return records](work-return.md) still own history and page state. Push uses the native recorder. Replace changes the current visit. Restore can move back to a matching visit while retaining Forward.
 - Overview and compact Activity suspend local and host read marks, including Work messages. Panel commands still target the native pane. A new choice cancels an offline retry or a delayed thread open. On return, the frame checks that the focus signal names the destination before resuming host marks.
 - The composer, project draft store and native tab layout own unsent text, picks, files and pane state. On reload the draft ID finds its original record. The active draft recovers its title, Master choice, type and rules before the writer starts. Snapshot hydration retains matching checkout metadata until native startup clears legacy checkout pins and any provider session tied to the old worktree. Work Chats and global Chats keep separate drafts even when both use the home folder. The saved home folder (`~`) keeps global Chats selected on relaunch. Only older layouts with no folder infer one from the focused pane. The top row uses the native rail’s list so locally archived workspaces stay hidden. With One Docket on, a workspace switch and a thread open keep drafts with content or picks, including a context chip on its own. Native cleanup can reclaim untouched starter tabs once you select a different tab. The frame never sends, archives or copies a draft.
@@ -125,7 +127,6 @@ Use `oneDocket/features/<id>/entry.ts`. The enabled frame discovers these paths 
 
 | Entry directory | Owned slots |
 | --- | --- |
-| settings | settings |
 | footer | footer, chatPicker |
 | pages | pages, favorites |
 | sidebar | sidebar |
@@ -136,7 +137,7 @@ Use `oneDocket/features/<id>/entry.ts`. The enabled frame discovers these paths 
 
 Use `ports.getRoute()`, `navigate(route, mode)`, `openThread(ref, anchor?)`, `preview(ref)` and `back()`. A hidden Overview stays mounted once visited. Check the route before requesting activity. Pass visible thread refs to `ports.interest(refs)` and call the returned cleanup when the list changes or hides.
 
-Data entries export `{ version: 1, id, connect }`. The store provides `getSnapshot`, `subscribe` and `dispose`. Catalog resolves native targets. Activity receives the union of visible refs. The frame joins [activity](etas.md) by host and native IDs. Optional catalogSync supplies shared snapshots and `apply`. Optional results supplies `set` for one observed event, identified by host, session ID and sequence number. A missing provider is null. Keep shared writes unavailable while it is absent. The loader ignores unknown directories, old versions and foreign or duplicate slots.
+Data entries export `{ version: 1, id, connect }`. The store provides `getSnapshot`, `subscribe` and `dispose`. Activity receives the union of visible refs. The frame joins [activity](etas.md) by host and native IDs. Optional results supplies `set` for one observed event, identified by host, session ID and sequence number. A missing provider is null. Keep shared writes unavailable while it is absent. The loader ignores unknown directories, old versions and foreign or duplicate slots.
 
 Focused tests live under `oneDocket/{frame,navigation,ports}`. The Tasks test uses an isolated task client and the native thread port. The desktop setting and tab sweep have separate tests in `surfaces/settings` and `stores`.
 

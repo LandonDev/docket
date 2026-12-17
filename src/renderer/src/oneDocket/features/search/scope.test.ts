@@ -1,45 +1,25 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
 import { parseSearchQuery } from "../../../lib/crossHostSearch";
-import { projectCatalog } from "../catalog/catalog";
 import { checkoutPairs, permitted, projectResults } from "../../../lib/search/scope";
 import { openHostLink, projectPickerHost, publishSearchFrame } from "../../../lib/search/bridge";
 import type { FramePorts } from "../../ports";
 
 const location = { environmentId: "local", workspaceId: "a" };
-function catalog(linkId?: string, projectLink?: string) {
-  const workspaces = ["local", "box"].map((environmentId, i) => ({
+function catalog(repo?: string, project?: string) {
+  const copies = ["local", "box"].map((environmentId, i) => ({
     environmentId,
-    id: i ? "b" : "a",
+    host: i ? "box" : "mac",
+    workspaceId: i ? "b" : "a",
     name: "Tools",
     path: "/tools",
-    createdAt: i,
-    git: true,
-    linkId,
+    state: "online",
   }));
-  return projectCatalog({
-    hosts: workspaces.map((w) => ({
-      environmentId: w.environmentId,
-      name: w.environmentId,
-      host: w.environmentId === "local" ? "mac" : "box",
-      state: "online",
-      asOf: 1,
-    })),
-    workspaces,
-    links: [],
-    lifeosProjects: [],
-    projects: workspaces.map((w) => ({
-      ...w,
-      id: "p" + w.id,
-      workspaceId: w.id,
-      name: "Parser",
-      mode: "local",
-      cwd: w.path,
-      archived: false,
-      branch: null,
-      linkId: projectLink,
-    })),
-  });
+  const projects = copies.map((c) => ({ ...c, name: "Parser", projectId: "p" + c.workspaceId, cwd: c.path, archived: false }));
+  return {
+    repos: [{ key: [repo ?? "a"], label: "Tools", copies: repo ? copies : copies.slice(0, 1) }],
+    projects: [{ key: [project ?? "pa"], label: "Parser", kind: "code", copies: project ? projects : projects.slice(0, 1) }],
+  };
 }
 
 it("only searches a second repository or checkout through a valid catalog group", () => {

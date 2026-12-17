@@ -268,7 +268,7 @@ Read the file a task touches before changing that subject.
   lib/search/ holds shared search helpers. Work keeps its own picker.
   [docs/agents/search-across-hosts.md](docs/agents/search-across-hosts.md)
 - **One project across hosts** — linked projects by `linkId`, settings homed on
-  the box, one rail, host glyphs (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
+  the box, one rail, no manual import (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
   clones the repo first, `project.cloneAll` for Clone all (server/projectLinks.ts); checkouts, his pick (checkouts.ts).
   [docs/agents/one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is
@@ -385,7 +385,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- [One Docket](docs/agents/one-docket.md) is off during the rebuild. `App.tsx` loads only the classic layout. Keep the boundary in `lib/oneDocketFence.test.ts`.
+- [One Docket](docs/agents/one-docket.md) is off during the rebuild. See `lib/oneDocketFence.test.ts` and the [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

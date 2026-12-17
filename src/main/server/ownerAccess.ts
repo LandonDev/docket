@@ -1,7 +1,7 @@
 import type { Caller } from './work/modules'
 
-/** Shared by the workspace catalog and Work. A local window or a client
- * key must hold the exact capability. Peers and model calls never qualify. */
+/** A local window or client key must hold the exact capability.
+ * Peers and model calls never qualify. */
 export const NOT_A_PERSON =
   "forbidden: only the owner decides a held act, a grant or a tool's rule; a thread cannot"
 
