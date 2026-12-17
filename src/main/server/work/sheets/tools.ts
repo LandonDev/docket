@@ -21,6 +21,7 @@ import { ensureCsvSheet, heldOf, heldOfPath, host, sheetsOf, storeKey, type Held
 import type { A1Cell } from './host/wire'
 import { mutationsOf } from './mutations'
 import { PACKAGE_UNIT } from './packages'
+import type { SheetRead } from './jobs'
 import { waitsNote } from './excelWaits'
 import { suggestedIn } from '../outbox/words'
 
@@ -343,6 +344,40 @@ const show = (c: { at: string; v?: unknown; f?: string; note?: string }): string
   return c.note === undefined ? cell : `${cell || c.at} note ${JSON.stringify(c.note)}`
 }
 
+/** Keep saved answers beside the cells they belong to, including controls with
+ * no cell value. Put loss notices first so a clipped reply cannot imply a blank. */
+export function sheetReadLines(rows: SheetRead['cells'], excel?: SheetRead['excel']): string[] {
+  if (!rows.length) return ['(no rows to show)']
+  const lines: string[] = []
+  const explicit = excel && rows.length * rows[0].length <= 100
+  const unknown = excel?.incomplete || excel?.truncated
+  let left = 48_000
+  let cut = false
+  for (const row of rows) {
+    const cells: string[] = []
+    for (const cell of row) {
+      const word = show(cell)
+      const saved = excel?.cells[cell.at]
+      const text = saved ? `${word || cell.at} · saved ${saved.join(', ')}` : word || (explicit ? `${cell.at} ${unknown ? 'no cell value' : 'blank'}` : '')
+      if (!text) continue
+      if (text.length + 5 > left) {
+        cut = true
+        if (left > 10) cells.push(text.slice(0, left - 5) + '…')
+        break
+      }
+      left -= text.length + 5
+      cells.push(text)
+    }
+    if (cells.length) lines.push(cells.join('  |  '))
+    if (cut) break
+  }
+  if (!lines.length) lines.push(unknown ? '(no cell values returned)' : '(every cell in that range is empty)')
+  if (excel?.other) lines.unshift('Excel objects are listed by anchor only. Open workbook details for previews, links and source data.')
+  if (excel?.incomplete) lines.unshift('Some Excel details are missing or uncertain. A cell without a value may still hold a control. Check in Excel.')
+  if (cut || excel?.truncated) lines.unshift('Limited result. Some text or answers were left out. Read a smaller range before treating cells as blank.')
+  return lines
+}
+
 async function announceItem(s: Sheets, item: CanvasItem | null): Promise<void> {
   if (!item) return
   const { announce } = await import('./index')
@@ -395,7 +430,7 @@ export const sheetTools: WorkTool[] = [
   {
     name: 'sheet_read',
     description:
-      'Reads cells of a sheet: each cell\'s value, its formula when it has one, and its note\'s words when it has one. `range` is A1 (B4:D9, or \'Q1 Budget\'!A1:F40 for another tab; at most 10,000 cells a call). ' +
+      'Reads cells and saved Excel controls at their anchors (including checkboxes on blank cells). Check warnings before inferring a blank. Reports each cell\'s value, its formula when it has one, and its note\'s words when it has one. `range` is A1 (B4:D9, or \'Q1 Budget\'!A1:F40 for another tab; at most 10,000 cells a call). ' +
       'Pass `item` for a sheet open in the canvas, or `file` for an .xlsx, .xlsm or .tcsheet path. It names the tab\'s filter; `rows: "visible"` leaves out hidden rows.',
     input: z.object({
       ...target,
@@ -408,19 +443,19 @@ export const sheetTools: WorkTool[] = [
       try {
         const t = await targetOf(ctx, a, false)
         const s = await sheetsOf(ctx)
-        const got = t.held.at === 'package' ? await s.packages.read(t.held.path, a.range) : await host(ctx, 'range', { sheet: t.held.ref, range: a.range })
+        const got: SheetRead = t.held.at === 'package' ? await s.packages.read(t.held.path, a.range, a.rows ?? 'all') : await host(ctx, 'range', { sheet: t.held.ref, range: a.range })
         report(ctx, t, 'read')
         const first = parseA1(a.range)?.startRow ?? 0
         const hidden = new Set(got.hidden ?? [])
         const visible = a.rows === 'visible'
         const kept = visible ? got.cells.filter((_, i) => !hidden.has(first + i)) : got.cells
-        const lines = kept.map((row) => row.map(show).filter(Boolean).join('  |  ')).filter(Boolean)
+        const lines = sheetReadLines(kept, got.excel)
         const head = [got.sheet, ...(got.filter ? [`Filter on ${rangeName(got.filter.ref)}${got.filter.columns.length ? ` (criteria on ${[...got.filter.columns].sort((a, b) => a - b).map(colName).join(', ')})` : ''}`] : [])]
         // Where the store cannot say which rows are hidden, every row is given, and said so.
         const left = !visible ? '' : got.hidden === undefined ? '(hidden rows not known here)' : got.cells.length > kept.length ? `(${got.cells.length - kept.length === 1 ? '1 hidden row' : `${got.cells.length - kept.length} hidden rows`} left out)` : ''
         // What the sheet tools do not reach in this file, so the thread does not claim a change it could not make.
         const waits = t.held.at === 'package' ? waitsNote((await s.packages.open(t.held.path)).inspected.reach?.parts) : ''
-        return workText(`${head.join('\n')}\n${lines.length ? lines.join('\n') : '(every cell in that range is empty)'}${left ? `\n${left}` : ''}${waits ? `\n\n${waits}` : ''}`)
+        return workText([...head, ...lines, left, waits && '\n' + waits].filter(Boolean).join('\n'))
       } catch (err) {
         return fail(errorText(err))
       }

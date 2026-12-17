@@ -141,6 +141,24 @@ afterEach(() => {
 });
 
 describe("the sheet kind", () => {
+  it("refreshes saved Excel details after a remote edit without resetting the grid or writing anything", async () => {
+    open(sheetView({ reach: { parts: [], to: "excel" } }));
+    const decode = grid.decode;
+    grid.decode = async (...args) => ({ ...(await decode(...args)), excel: [{ kind: "chart", label: "Radar" }] });
+    await gridUp();
+    expect(screen.getByText("Workbook details")).toBeTruthy();
+    const original = cell("A2");
+    act(() => sheetHost.land([set(1, 0, "New value")]));
+    fireEvent.click(await screen.findByText("Refresh"));
+    await waitFor(() => expect(screen.queryByText("Refresh")).toBeNull());
+    expect(cell("A2")).toBe(original);
+    expect(cell("A2").textContent).toBe("New value");
+    expect(edits()).toEqual([]);
+    act(() => grid.edit(set(1, 0, "My edit")));
+    await screen.findByText(/The grid has changed/);
+    expect(screen.queryByText("Refresh")).toBeNull();
+  });
+
   it("holds the contract's limits", () => {
     expect(LOAD_MAX).toBe(SHEET_LOAD_MAX);
     expect(EDIT_MAX).toBe(SHEET_EDIT_MAX);

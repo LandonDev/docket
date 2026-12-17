@@ -2,10 +2,11 @@ import { useSyncExternalStore } from "react";
 import type { SheetCellJson, SheetMutationJson, SheetView } from "@shared/contract-work-sheets";
 import type { ObjectChange, SheetObjects, SheetRange } from "work-kit/sheet";
 import { typedDrawn } from "@shared/work/cellInput";
-import { AUTO_FIT, forPackage, isObjectList, latestRules, ruleKinds, SHEET_MOVES, sheetStopWords, type ObjectIds, type RulesSetParams, type SheetRuleKind } from "@shared/work/sheets";
+import { LAYOUT_SAVED, AUTO_FIT, forPackage, isObjectList, latestRules, ruleKinds, SHEET_MOVES, sheetStopWords, type ObjectIds, type RulesSetParams, type SheetRuleKind } from "@shared/work/sheets";
 import { cellText, holds } from "./model";
 import { FileIds, listChanges, listMedia, MadePictures, objectListOf, pictureAdded, tabList } from "./objects";
 import { EDIT_MAX, fromBase64, LOAD_MAX, type LoadAnswer, type SheetHost, type SheetPushed } from "./host";
+import type { ExcelItem } from "@shared/work/excelView/types";
 import type { Draft } from "@shared/work/drafts";
 import type { DraftJournal } from "../canvas/drafts";
 import { CloseRefused } from "../canvas/flush";
@@ -70,6 +71,8 @@ export interface SheetSyncState {
   current: number;
   /** goes up whenever a cell changes, for what reads the grid (a chart) */
   tick: number;
+  /** The editable grid has moved past the last read of the Excel-only objects. */
+  excelChanged?: boolean;
   /** a book of more than one piece is on its way: the bytes read of it so far, of its size; null otherwise */
   loading: { at: number; size: number } | null;
   /**
@@ -83,6 +86,7 @@ export interface SheetSyncState {
 /** A workbook as it was read, with its charts and pictures and their bytes by part where it holds any (an Excel file's own; absent elsewhere). */
 export interface Book {
   workbook: Workbook;
+  excel?: ExcelItem[];
   objects?: SheetObjects;
   media?: ReadonlyMap<string, { bytes: Uint8Array; type: string }>;
 }
@@ -317,6 +321,18 @@ export class SheetSync {
    * each into its place, with what has come said for a book of more than one piece.
    */
   private async load(rev: number, first?: LoadAnswer, mine = ++this.loads): Promise<void> {
+    const { head, book } = await this.readBook(rev, first, true);
+    // No body shows the item now (its tab went while the book came): the book is not kept, so it never sits outside
+    // the two kept ones (sol S6); a body that comes back reads the file again.
+    // A newer load begun meanwhile (the tab shown again) has its own book: this one would replace it and drop the edits
+    // made on it (sol S6).
+    if (!this.isShown() || mine !== this.loads) return;
+    this.kept = { book, rev: head.rev, ...(head.gen ? { gen: head.gen } : {}) };
+    this.reset(head.rev, head.gen);
+    this.set({ book: this.drawn(), excelChanged: false });
+  }
+
+  private async readBook(rev: number, first?: LoadAnswer, progress = false) {
     const head = first && first.rev === rev ? first : await this.host.load(rev, 0, LOAD_MAX);
     const start = fromBase64(head.data);
     const size = Math.max(head.size, start.length);
@@ -325,27 +341,39 @@ export class SheetSync {
     const offsets: number[] = [];
     if (start.length > 0) for (let at = start.length; at < size; at += LOAD_MAX) offsets.push(at);
     let got = start.length;
-    if (offsets.length) this.set({ loading: { at: got, size } });
+    if (progress && offsets.length) this.set({ loading: { at: got, size } });
     try {
       await inTurns(offsets, LOAD_AT_ONCE, async (at) => {
         const bytes = fromBase64((await this.host.load(rev, at, LOAD_MAX)).data);
         if (bytes.length !== Math.min(LOAD_MAX, size - at)) throw new Error("The workbook did not come whole. Try again");
         whole.set(bytes, at);
         got += bytes.length;
-        this.set({ loading: { at: got, size } });
+        if (progress) this.set({ loading: { at: got, size } });
       });
     } finally {
-      if (this.state.loading) this.set({ loading: null });
+      if (progress && this.state.loading) this.set({ loading: null });
     }
     const book = await this.decode(got === size ? whole : whole.subarray(0, got), head.format);
-    // No body shows the item now (its tab went while the book came): the book is not kept, so it never sits outside
-    // the two kept ones (sol S6); a body that comes back reads the file again.
-    // A newer load begun meanwhile (the tab shown again) has its own book: this one would replace it and drop the edits
-    // made on it (sol S6).
-    if (!this.isShown() || mine !== this.loads) return;
-    this.kept = { book, rev: head.rev, ...(head.gen ? { gen: head.gen } : {}) };
-    this.reset(head.rev, head.gen);
-    this.set({ book: this.drawn() });
+    return { head, book };
+  }
+
+  /** Read just the saved details back into this view. Never commit an open cell,
+   * replace a running grid, or lay an older answer over a newer revision. */
+  async refreshExcel(): Promise<void> {
+    const { book, tick } = this.state;
+    const rev = this.rev;
+    const busy = () => this.state.saving || this.state.reloading || this.state.sendError || this.queue.length || this.inflight.length;
+    if (!book || busy()) throw new Error("Wait for the sheet to save first.");
+    const next = await this.readBook(rev);
+    if (next.head.rev !== rev || this.rev !== rev || tick !== this.state.tick || this.state.book !== book || busy()) throw new Error("The sheet changed. Refresh the details again.");
+    this.set({ book: { ...book, excel: next.book.excel }, excelChanged: false });
+  }
+
+  private changedExcel(mutations: readonly SheetMutationJson[]): void {
+    if (!this.state.book?.excel?.length || this.state.excelChanged) return;
+    if (mutations.some(({ id }) => !LAYOUT_SAVED[id] && id !== AUTO_FIT && id !== "sheet.mutation.set-worksheet-col-width" && id !== "sheet.mutation.set-worksheet-row-height")) {
+      this.set({ excelChanged: true });
+    }
   }
 
   /** What a grid drawn afresh starts from: the revision of the book it draws, and nothing of the last grid's. */
@@ -381,7 +409,7 @@ export class SheetSync {
       this.reset(this.kept.rev, this.kept.gen);
       this.owed = false;
       this.behind = true;
-      this.set({ book: this.drawn() });
+      this.set({ book: this.drawn(), excelChanged: false });
     };
     if (this.busy === 0) void redraw();
     else {
@@ -444,6 +472,7 @@ export class SheetSync {
       moveStop = null;
       commands = 0;
       if (why) return this.stop(grid, why, grid.onCommand ? ran : 1);
+      this.changedExcel([...taken, ...lists]);
       if (typed.length) grid.apply(typed);
       if (lists.length) {
         const keys = new Set(lists.map(listKey));
@@ -930,6 +959,7 @@ export class SheetSync {
     for (const op of answer.ops) {
       if (op.rev <= this.rev) continue;
       if (!this.mine.has(op.rev)) {
+        this.changedExcel(op.mutations);
         this.applyFrom(grid, op.mutations);
         for (const listener of this.appliedListeners) listener({ by: op.by, mutations: op.mutations });
       }

@@ -6,7 +6,10 @@ import type { ICellData, IWorkbookData } from '@univerjs/core'
 import { importXlsx, type ImportReport } from 'work-kit/sheet/xlsx'
 import type { SheetCellDiff, SheetMutationJson, SheetReach } from '@shared/contract-work-sheets'
 import { RULES_SET, type ObjectIds, type ObjectListKind, type RulesSetParams } from '@shared/work/sheets'
-import { cellName, rangeCells, READ_MAX_CELLS, type A1Range } from './a1'
+import { readExcelView } from '@shared/work/excelView'
+import type { ExcelItem } from '@shared/work/excelView/types'
+import { excelRange, type ExcelRead } from './excelRead'
+import { cellName, colName, rangeCells, READ_MAX_CELLS, type A1Range } from './a1'
 import { readThemeXml } from 'work-kit/format/theme'
 import { defaultPageSetup, type SheetPageSetup } from 'work-kit/sheet/pages'
 import { independent } from './patch/depends'
@@ -68,6 +71,7 @@ export interface ReadCell {
 type Box = { startRow: number; endRow: number; startColumn: number; endColumn: number }
 /** A range as a read answers it: its tab's name, its cells row by row, and what the tab hides (`hidden` absent where that is not known). */
 export interface SheetRead {
+  excel?: ExcelRead
   sheet: string
   cells: ReadCell[][]
   /** the range's rows hidden, by the filter or by hand: sheet rows, zero-based */
@@ -99,19 +103,24 @@ export function reachOf(report: Pick<ImportReport, 'unsupported'>): SheetReach |
 }
 
 /** The last few imports, by path and the file's stamp: a 100,000-row file imports in about a second. */
-const imported = new Map<string, { stamp: string; workbook: IWorkbookData; report: ImportReport }>()
+type PackageImport = { workbook: IWorkbookData; report: ImportReport; excel: ExcelItem[] }
+const imported = new Map<string, PackageImport & { stamp: string }>()
 const KEEP = 3
 
-export function importPackage(path: string): { workbook: IWorkbookData; report: ImportReport } {
+export function importPackage(path: string): PackageImport {
   const st = statSync(path)
-  const stamp = `${st.size}:${st.mtimeMs}`
+  const stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
   const hit = imported.get(path)
   if (hit?.stamp === stamp) {
     imported.delete(path)
     imported.set(path, hit)
     return hit
   }
-  const got = importXlsx(new Uint8Array(readFileSync(path)))
+  const bytes = new Uint8Array(readFileSync(path))
+  const source = importXlsx(bytes)
+  // No preview bytes, target URLs or chart data in the host cache or worker reply.
+  const excel = readExcelView(bytes, source).map(({ kind, sheet, anchor, label, state, caption, limited }) => ({ kind, sheet, anchor, label, state, caption, limited }))
+  const got = { workbook: source.workbook, report: source.report, excel }
   imported.set(path, { stamp, ...got })
   while (imported.size > KEEP) imported.delete(imported.keys().next().value!)
   return got
@@ -119,11 +128,11 @@ export function importPackage(path: string): { workbook: IWorkbookData; report: 
 
 export function inspect(path: string): Inspected {
   try {
-    const { workbook, report } = importPackage(path)
+    const { workbook, report, excel } = importPackage(path)
     const sheets = workbook.sheetOrder.map((id) => ({ id, name: workbook.sheets[id]?.name ?? id }))
     // Every workbook has a sheet: none read means the importer could not read this one (a .xlsb's or Strict's parts).
     if (!sheets.length) throw new Error('xlsx: a workbook with no sheets')
-    return { sheets, date1904: report.date1904, reach: reachOf(report) }
+    return { sheets, date1904: report.date1904, reach: reachOf(report) ?? (excel.length ? { parts: [], to: 'excel' } : null) }
   } catch (err) {
     // A file the importer refuses (Strict OOXML, a password, a binary .xlsb, a hostile zip) is not ours to edit. Its
     // cause is said in the window's words, naming this computer (workErrorWords).
@@ -168,6 +177,13 @@ export function sheetOf(workbook: IWorkbookData, name: string | undefined): { id
   const id = name === undefined ? workbook.sheetOrder[0] : workbook.sheetOrder.find((s) => workbook.sheets[s]?.name === name)
   if (!id) throw new Error(name === undefined ? 'The workbook has no sheets.' : `There is no sheet named ${name}. Sheets: ${workbook.sheetOrder.map((s) => workbook.sheets[s]?.name).join(', ')}.`)
   return { id, name: workbook.sheets[id]?.name ?? id }
+}
+
+export function readPackageRange(path: string, range: A1Range, rows?: 'all' | 'visible'): SheetRead {
+  const { workbook, excel } = importPackage(path)
+  const read = readWorkbookRange(workbook, range, colName)
+  if (rows && excel.length) read.excel = excelRange(excel, read.sheet, range, new Set(rows === 'visible' ? read.hidden : []))
+  return read
 }
 
 export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colName: (col: number) => string): SheetRead {

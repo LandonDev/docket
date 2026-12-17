@@ -15,7 +15,7 @@ import type { StructuralOp } from './structural'
 
 export type WorkerAsk = { id: number } & (
   | { op: 'inspect'; path: string }
-  | { op: 'read'; path: string; range: A1Range }
+  | { op: 'read'; path: string; range: A1Range; rows?: 'all' | 'visible' }
   | { op: 'save'; path: string; output: string; edits: EditSpec[]; ironcalcDir: string | null; formats?: SheetMutationJson[] }
   | { op: 'compare'; from: string; to: string; max: number }
   | { op: 'graft'; original: string; written: string; output: string; ops: StructuralOp[] }
@@ -31,7 +31,7 @@ export type WorkerAnswer = { id: number; ok: true; value: unknown } | { id: numb
 
 export interface SheetJobs {
   inspect(path: string): Promise<Inspected>
-  read(path: string, range: A1Range): Promise<SheetRead>
+  read(path: string, range: A1Range, rows?: 'all' | 'visible'): Promise<SheetRead>
   /** writes the patched package to `output`; the caller moves it into place. `formats` are the grid's formatting mutations, each named by its tab. */
   save(path: string, output: string, edits: EditSpec[], ironcalcDir: string | null, formats?: SheetMutationJson[]): Promise<SaveAnswer>
   compare(from: string, to: string, max: number): Promise<{ cells: SheetCellDiff[]; truncated: boolean }>
@@ -103,7 +103,7 @@ export function workerJobs(fork: () => Child): SheetJobs {
     })
   return {
     inspect: (path) => call({ op: 'inspect', path }),
-    read: (path, range) => call({ op: 'read', path, range }),
+    read: (path, range, rows) => call({ op: 'read', path, range, rows }),
     save: (path, output, edits, ironcalcDir, formats) => call({ op: 'save', path, output, edits, ironcalcDir, ...(formats?.length ? { formats } : {}) }),
     compare: (from, to, max) => call({ op: 'compare', from, to, max }),
     graft: (original, written, output, ops) => call({ op: 'graft', original, written, output, ops }),
@@ -122,13 +122,12 @@ export function workerJobs(fork: () => Child): SheetJobs {
 
 /** The same jobs in this process: for tests, and for a host that has no utility processes. */
 export async function localJobs(): Promise<SheetJobs> {
-  const { comparePackages, graftPackage, importPackage, inspect, packageCsv, packageFilteredOut, packageRules, packageUnworked, readWorkbookRange, savePackage } = await import('./jobs')
+  const { comparePackages, graftPackage, inspect, packageCsv, packageFilteredOut, packageRules, packageUnworked, readPackageRange, savePackage } = await import('./jobs')
   const { formatMutations } = await import('./compose')
-  const { colName } = await import('./a1')
   const { writeFileSync } = await import('node:fs')
   return {
     inspect: async (path) => inspect(path),
-    read: async (path, range) => readWorkbookRange(importPackage(path).workbook, range, colName),
+    read: async (path, range, rows) => readPackageRange(path, range, rows),
     async save(path, output, edits, ironcalcDir, formats) {
       const { bytes, report } = await savePackage(path, edits, ironcalcDir, formats)
       writeFileSync(output, bytes)

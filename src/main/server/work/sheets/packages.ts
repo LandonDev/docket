@@ -504,11 +504,11 @@ export class PackageStore {
   }
 
   /** Reads the cells of an A1 range as the package holds them now. */
-  async read(path: string, range: string): Promise<SheetRead> {
+  async read(path: string, range: string, rows?: 'all' | 'visible'): Promise<SheetRead> {
     const r = parseA1(range)
     if (!r) throw new Error(`${range} is not a range: write it like B4:D9 or 'Q1 Budget'!B4:D9.`)
     this.sync(path)
-    return this.jobs.read(path, r)
+    return this.jobs.read(path, r, rows)
   }
 
   /** The cells as they are now, by sheet id, for undo and for a suggestion's base. */

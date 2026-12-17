@@ -1,4 +1,5 @@
-import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -74,6 +75,41 @@ describe('what waits in Excel', () => {
     expect((await call<SheetView>('work.sheets.open', { itemId: open('pivot.xlsx', 'Pivot.xlsx') })).reach).toEqual({ parts: ['2 pivot tables'], to: 'excel' })
     expect((await call<SheetView>('work.sheets.open', { itemId: open('macro.xlsm', 'Macro.xlsm') })).reach?.parts).toEqual(['macros', 'a form control'])
     expect((await call<SheetView>('work.sheets.open', { itemId: open('formulas.xlsx', 'Budget.xlsx') })).reach).toBeUndefined()
+  })
+
+  it('reads exact saved answers from the canvas and a file without writing the package', async () => {
+    const path = join(dir, 'Answers.xlsx')
+    copyFileSync(join(import.meta.dirname, '../../../../shared/work/excelView/controls.test.xlsx'), path)
+    const before = readFileSync(path)
+    const item = canvasStoreOf(db).open('t1', { kind: 'sheet', source: file(path), title: 'Answers.xlsx' }).id
+    const read = await tool('sheet_read', { item, range: 'C2:C6' })
+    expect(read).toContain('C2 · saved "Checkbox, No, checked"')
+    expect(read).toContain('C3 · saved "Checkbox, No, unchecked"')
+    expect(read).toContain('C4 1 · saved "Checkbox, checked"')
+    expect(read).toContain('C5 0 · saved "Checkbox, unchecked"')
+    expect(read).toContain('C6 blank')
+    expect(read).not.toMatch(/B7|Additional|Status|https:|data:image/)
+    expect(await tool('sheet_read', { file: path, range: 'Additional!C2' })).toContain('C2 0 · saved "Checkbox, unchecked"')
+    expect(await tool('sheet_read', { item, range: 'E2:E9' })).not.toContain('Checkbox')
+    expect(await tool('sheet_read', { item, range: 'D9' })).toContain('Comment body')
+    expect(await tool('sheet_read', { item, range: 'F2' })).not.toMatch(/I7|K7|3, 8, 5/)
+    expect(readFileSync(path)).toEqual(before)
+  })
+
+  it('filters controls before returning visible rows and rereads a changed file', async () => {
+    const file = join(dir, 'Visible.xlsx')
+    const original = readFileSync(join(import.meta.dirname, '../../../../shared/work/excelView/controls.test.xlsx'))
+    const files = unzipSync(original)
+    const part = 'xl/worksheets/sheet1.xml'
+    files[part] = strToU8(strFromU8(files[part]).replace('<row r="2"', '<row r="2" hidden="1"'))
+    writeFileSync(file, zipSync(files))
+    const args = { file, range: 'C2:C3', rows: 'visible' }
+    const visible = await tool('sheet_read', args)
+    expect(visible).not.toContain('C2')
+    expect(visible).toContain('C3 · saved "Checkbox, No, unchecked"')
+    expect(visible).toContain('1 hidden row')
+    writeFileSync(file, original)
+    expect(await tool('sheet_read', args)).toContain('C2 · saved "Checkbox, No, checked"')
   })
 
   it('is said to a thread that reads the workbook, once, after the cells', async () => {

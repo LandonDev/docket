@@ -118,7 +118,7 @@ export const univerGrid: SheetGrid = {
       // An Excel file's charts and pictures are read with it, and each picture's bytes kept by its part for the grid to
       // draw; in a worker, its bytes handed over (perf M9), so a big book never holds the window still while it is read.
       const got = await decodeOffThread(bytes);
-      return { workbook: got.workbook as never, objects: got.objects, media: new Map(got.media.map((m) => [m.part, { bytes: m.bytes, type: m.type }])) };
+      return { workbook: got.workbook as never, objects: got.objects, excel: got.excel, media: new Map(got.media.map((m) => [m.part, { bytes: m.bytes, type: m.type }])) };
     }
     // A sheet the service holds keeps its charts and pictures in its snapshot, a made picture's bytes beside them.
     const workbook = JSON.parse(new TextDecoder().decode(bytes)) as Workbook & { resources?: Array<{ name: string; data: string }> };

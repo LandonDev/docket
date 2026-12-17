@@ -1,3 +1,4 @@
+import { readExcelView } from "../../../../shared/work/excelView";
 import { importXlsx, readMedia } from "work-kit/sheet/xlsx";
 
 /**
@@ -7,12 +8,14 @@ import { importXlsx, readMedia } from "work-kit/sheet/xlsx";
  */
 export interface XlsxDecoded {
   workbook: unknown;
+  excel: ReturnType<typeof readExcelView>;
   objects: ReturnType<typeof importXlsx>["objects"];
   media: Array<{ part: string; bytes: Uint8Array; type: string }>;
 }
 
 export function decodeXlsx(bytes: Uint8Array): XlsxDecoded {
-  const { workbook, objects } = importXlsx(bytes);
+  const source = importXlsx(bytes);
+  const { workbook, objects } = source;
   const media: XlsxDecoded["media"] = [];
   const seen = new Set<string>();
   for (const picture of objects.pictures) {
@@ -22,5 +25,5 @@ export function decodeXlsx(bytes: Uint8Array): XlsxDecoded {
     // (a copy of its own, so its buffer can be handed back whole)
     if (got) media.push({ part: picture.part, bytes: got.slice(), type: picture.contentType });
   }
-  return { workbook, objects, media };
+  return { workbook, objects, media, excel: readExcelView(bytes, source) };
 }

@@ -1,8 +1,8 @@
 import { writeFileSync } from 'node:fs'
 import { formatMutations } from './compose'
 import { runAct } from './acts'
-import { comparePackages, graftPackage, importPackage, packageCsv, packageFilteredOut, packageRules, packageUnworked, inspect, readWorkbookRange, savePackage } from './jobs'
-import { colName, type A1Range } from './a1'
+import { comparePackages, graftPackage, packageCsv, packageFilteredOut, packageRules, packageUnworked, inspect, readPackageRange, savePackage } from './jobs'
+import type { A1Range } from './a1'
 import type { WorkerAsk, WorkerAnswer } from './workerClient'
 
 /**
@@ -24,7 +24,7 @@ async function run(ask: WorkerAsk): Promise<unknown> {
     case 'inspect':
       return inspect(ask.path)
     case 'read':
-      return readWorkbookRange(importPackage(ask.path).workbook, ask.range as A1Range, colName)
+      return readPackageRange(ask.path, ask.range as A1Range, ask.rows)
     case 'save': {
       const { bytes, report } = await savePackage(ask.path, ask.edits, ask.ironcalcDir, ask.formats)
       writeFileSync(ask.output, bytes)

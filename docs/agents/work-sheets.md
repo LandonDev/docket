@@ -34,6 +34,65 @@ sector and LifeOS is connected, else a `.tcsheet` under
 
 A workbook from a mail (`{at: 'mail'}`: .xlsx, .xlsm or .csv) is held as the file the host fetched into the item's own folder (`heldOf`, work-canvas.md "Fetched sources"): a package, or a CSV's sheet of our own. Edits write that copy, never the mail or his folder; Download saves it. An .xls, .ods or .tsv from a mail opens as the Excel copy of the fetched file ("Other formats in"); its Save as Excel lands in the workspace's own folder.
 
+## Saved Excel details
+
+The Work grid and `sheet_read` use `src/shared/work/excelView/index.ts` on
+the same bytes as `importXlsx`. This includes a mail attachment held as
+an Excel package. Live Office and Google sheets use their own paths.
+The window runs the readers in `xlsxDecode.worker.ts`. The host runs them
+in the sheet worker (`jobs.ts`) and keeps text and positions with the
+cached import. A failure in one reader leaves the rest available and adds
+a warning. The readers never change the workbook, follow external
+references, run macros or refresh data.
+
+- `controls.ts` distinguishes in-cell checkboxes from ordinary Booleans.
+  A floating form control can sit on a cell with no value. A check,
+  an empty box, a dash and a question mark mean checked, unchecked,
+  mixed and unknown. Radio buttons and buttons also show saved state
+  or text. Hidden controls and ActiveX stay in details.
+- `visuals.ts` draws text boxes, common shapes, embedded raster cell
+  images and line, column and win/loss sparklines. It uses the first
+  text run for style and estimates wrapping. Complex shapes, rotation
+  and date spacing may differ. The reader limits a workbook to 2,000
+  visuals and 50,000 sparkline source cells. It skips workbook SVG.
+- `analysis.ts` shows saved pivot filters, slicers, what-if results and
+  data source types. It omits connection strings, commands and credentials.
+  A chart the grid cannot plot may have a flat preview from its saved
+  series or local cells, up to six series of 120 points. Specialized
+  charts may use lines, columns or points on a shared scale. A chart
+  sheet has a preview in details even without a grid tab.
+- `layout.ts` shows outline groups, split positions, saved excerpts,
+  conditional formatting and links on values. Group previews can include
+  hidden cells, so opening one takes a separate press. Link destinations
+  in details are plain text.
+
+`ExcelLayer.tsx` reads work-kit's own grid surface after mount. It clips
+to each pane and follows the active tab, scroll, zoom and row or column
+size. It mounts at most 400 visible objects across panes and warns on
+overflow. The layer takes no presses and never adds an editable chart,
+picture or cell. A grid edit or suggestion can make a saved preview
+stale. The sheet says so, hides affected previews and checks in-cell
+marks against live values. After a save, Refresh reads details again
+without replacing the grid. `sync.ts` rejects a refresh if another
+change arrived meanwhile.
+
+**Workbook details** opens a searchable list across tabs, 20 entries
+at a time. A cell address takes the reader to that cell. Limits lists
+partial previews and omissions. The line above the grid keeps the
+Excel or full editor action in narrow panes too, subject to
+`reachHere`. The switch can appear with an empty list of counted parts
+when the extra details alone call for it.
+
+For `sheet_read`, `excelRead.ts` checks the exact tab and anchor and
+honours `rows: "visible"` before limiting the result. The text gives
+saved control labels and states beside cell values and notes. It leaves
+out image data, URLs and series values that could come from other
+cells. For small ranges it distinguishes a blank from an unknown
+answer. A warning comes first if the reader cannot establish that
+distinction or cuts the reply short. Read a smaller range after a size
+warning. Tests live in `excelRead.test.ts`, `excelGoogle.wire.test.ts`,
+`ExcelDetails.dom.test.tsx` and `SheetBody.dom.test.tsx`.
+
 ## Packages
 
 A restored package appears in sheet history as "Restored an earlier
@@ -1792,15 +1851,14 @@ paste (⌘V on a Mac, Ctrl+V elsewhere). It fails on any miss, and with no Chrom
   runs (`changeRuns`), a conflict alone, orphaned cells last.
 - The switch: when `view.reach` is set (macros, pivot tables, charts, Power
   Query, data connections, links to other workbooks, form controls,
-  slicers, what-if tables), "TempCode | Excel" or "TempCode | Full editor"
+  slicers, what-if tables or other saved details), "Docket | Excel" or "Docket | Full editor"
   sits in the tab row (`reach.to`). For an opened Excel file the parts are
   counted from the importer's report (`excelWaits.ts` `waitsOf`: a
   workbook's pivot tables and charts summed across its sheets, one as "a
   pivot table", macros and Power Query named without a count), and the
   kind's bar says them in one muted line at the end of its tools, under
   the switch, "2 pivot tables and macros open in Excel"
-  (`excelWaits.tsx`): cut at the bar's room, whole in a tip while it is
-  cut. A workbook Excel or Google holds has the switch and no
+  (`excelWaits.tsx`). The bar drops the line when space runs short. A workbook Excel or Google holds has the switch and no
   line. Excel opens the file in desktop Excel
   where it is installed; Full editor opens it in ONLYOFFICE on the box (next
   section), and its side spins until the host answers the page, which opens

@@ -42,6 +42,8 @@ import { Preview } from "../formats/PreviewFrame";
 import { sheetPreviewSource } from "./preview";
 import { useSheetPresence } from "./presence";
 import { useAgentMarks } from "./agentMarks";
+import { ExcelDetails } from "./ExcelDetails";
+import { ExcelLayer } from "./ExcelLayer";
 import { ExcelWaits } from "./excelWaits";
 import { reachHere } from "./fullHere";
 import { useSaveToGoogle } from "./toGoogle";
@@ -196,6 +198,15 @@ export function Body(props: Props) {
   const source = useMemo(() => (previewStore && previewName !== undefined ? sheetPreviewSource({ env: props.env, itemId: item.id, store: previewStore, name: previewName, written }) : null), [props.env, item.id, previewStore, previewName, written]);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const width = useWidth(box);
+  const [excelIssue, setExcelIssue] = useState("");
+  const proposed = view?.suggestions.some((s) => s.state === "pending" || s.state === "conflict");
+  const changed = !!(state.excelChanged || state.reloading || proposed);
+  const overlays = useMemo(() => book?.excel?.filter((item) => {
+    if (!item.overlay) return false;
+    // A linked control can depend on any tab, and a picture or chart can have
+    // moved. Keep unlinked form objects and check in-cell ticks against live values.
+    return !changed || (["checkbox", "radio", "button", "control"].includes(item.kind) && !item.detail);
+  }), [book?.excel, changed]);
   const frameRef = useCallback((node: HTMLDivElement | null) => {
     frame.current = node;
     setBox(node);
@@ -249,6 +260,8 @@ export function Body(props: Props) {
   // Until the view names its controls the row is kept: a sheet is his to edit far more often than not.
   if (!view || !book || prepared !== true || faces !== book.key) return <SheetSkeleton loading={book ? null : state.loading} name={view?.name ?? item.title} row={view ? controls.length > 0 : true} />;
   const Canvas = grid.Canvas;
+  const editor = reachHere(view.reach, props.env);
+  const editorName = editor?.to === "full" ? "full editor" : "Excel";
   return (
     <KitWaits>
       <div
@@ -290,6 +303,18 @@ export function Body(props: Props) {
         ) : null}
         {/* A sheet that is the Excel copy of an .xls, .ods or .tsv says so in one quiet line, with its one press. */}
         {view.imported ? <ImportLine imported={view.imported} shared={view.shared} run={(act) => runImport(importAsk(sync), view.imported!, act, showFolder)} /> : null}
+        {!!book.excel?.length && (
+          <ExcelDetails
+            key={book.key}
+            handle={handle}
+            items={book.excel}
+            issue={overlays?.length ? excelIssue : ""}
+            changed={changed}
+            refresh={!proposed && !state.reloading && !state.saving ? () => sync.refreshExcel().catch((error: unknown) => sayError(error, "Couldn’t refresh workbook details", props.env)) : undefined}
+            editor={editor ? { label: `Open in ${editorName}`, open: () => sync.host.switchApp().catch((error: unknown) => sayError(error, `Couldn’t open ${editorName}`, props.env)) } : undefined}
+            elsewhere={!editor && view.reach?.to === "full" ? "Open the full editor on the host computer." : undefined}
+          />
+        )}
         {handle && controls.includes("picture") ? <PictureInput ref={pictureInput} handle={handle} /> : null}
         {handle && customFormat !== null ? <CustomFormat current={customFormat} onClose={() => setCustomFormat(null)} onApply={(pattern) => handle.format({ pattern })} /> : null}
         {google.dialog}
@@ -329,6 +354,7 @@ export function Body(props: Props) {
             {...(view.layout?.length && !locked && !state.reloading ? { layout: view.layout } : {})}
             className="min-h-0 min-w-0 flex-1"
           />
+          {handle && box && !!overlays?.length && <ExcelLayer key={`excel-${book.key}`} handle={handle} frame={box} items={overlays} tick={state.tick} onIssue={setExcelIssue} />}
           {siding ? (
             <div data-sheet-rules="" className={stacked ? "h-[344px] shrink-0" : "w-80 shrink-0"}>
               <RulesSheet sheet={handle} open={siding} onOpen={setRules} onClose={() => setRules(null)} kinds={kinds} stacked={stacked} className="size-full" />
