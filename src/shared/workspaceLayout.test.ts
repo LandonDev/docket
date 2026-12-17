@@ -111,3 +111,21 @@ it('bounds saved link history, rejects window IDs and merges departures by time'
   expect(WorkspaceLayoutSchema.safeParse({ links }).success).toBe(false)
   expect(Object.keys(parseWorkspaceLayout({ links }).links!)).toHaveLength(512)
 })
+
+it('merges colour and mascot separately and keeps a reset after compacting a hidden flag', () => {
+  const a = { workspaces: { [job]: { color: { value: '#abc123', at: 30 }, mascot: { value: 'ghost', at: 10 }, hidden: no } } }
+  const b = { workspaces: { [job]: { color: { value: 3, at: 20 }, mascot: { value: null, at: 40 } } } }
+  const result = merge(a, b)
+  expect(result).toEqual(merge(b, a))
+  expect(result.workspaces?.[job]).toMatchObject({ color: a.workspaces[job].color, mascot: b.workspaces[job].mascot })
+  const aged = merge(result, { order: { at: 1e12, value: [job] } })
+  expect(aged.workspaces?.[job]).toEqual({ color: a.workspaces[job].color, mascot: b.workspaces[job].mascot })
+  expect(merge(aged, a)).toBe(aged)
+  expect(parseWorkspaceLayout(aged, false, 35).workspaces?.[job]).toEqual({ color: a.workspaces[job].color })
+})
+
+it('rejects paths and invalid colours on the layout wire', () => {
+  for (const [field, value] of [['mascot', '/tmp/icon'], ['color', 'red'], ['color', 99]]) {
+    expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [job]: { [field]: { value, at: 10 } } } }).success).toBe(false)
+  }
+})

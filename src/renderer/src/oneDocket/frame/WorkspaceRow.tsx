@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, PanelLeft, PanelRight, Plus } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
-import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
+import { tabAppearance } from "../features/layout/appearance";
+import { WorkspaceGlyph } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
@@ -19,7 +20,7 @@ import type { CodeKey, JobKey } from "../identity";
 import { reorderSlots, type Row } from "./rows";
 
 function glyph(row: Row, size: string) {
-  return <WorkspaceGlyph {...workspaceLook(row.glyph)} projectKey={row.key} workspaceId={row.repoId} className={size} />;
+  return <WorkspaceGlyph {...tabAppearance(row.key, row.glyph, row.look).glyph} projectKey={row.key} workspaceId={row.repoId} className={size} />;
 }
 
 function menuRow(row: Row): Extract<MenuRow, { kind: "item" }> {
@@ -193,7 +194,7 @@ function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect, sort
 }
 
 export function WorkspaceRow({
-  rows: all,
+  rows: source,
   ports,
   layout,
   active,
@@ -217,7 +218,8 @@ export function WorkspaceRow({
   const [creating, setCreating] = useState(false);
   const [intent, setIntent] = useState<Intent | null>(null);
   const readOnly = !layout.confirmed || layout.follow;
-  const rows = all.filter(row => !layout.hidden.has(row.key));
+  const all = source.map(row => ({ ...row, look: layout.look?.(row.key) }));
+  const rows: Row[] = all.filter(row => !layout.hidden.has(row.key));
   const hidden = all.filter(row => layout.hidden.has(row.key));
   const reserve = hidden.length > 0 || !!railActions?.onOpenProject;
   const {
@@ -310,7 +312,7 @@ export function WorkspaceRow({
     const props: RowsMenuProps = {
       label: row.label + " tab options", align: "start", open: open && index >= 0,
       rows: () => {
-        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject) : actions;
+        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject, !readOnly) : actions;
         return tab.fromMore ? [{ kind: "label", label: row.label }, ...items] : items;
       },
       finalFocus: optionOrigin,
@@ -320,7 +322,7 @@ export function WorkspaceRow({
       onPick(id) {
         if (index < 0) return;
         if (!["first", "left", "right", "last", "hide"].includes(id)) {
-          if (target) runWorkspaceAction(id, target, setIntent);
+          if (target) runWorkspaceAction(id, target, ports.workspaceLinks.identity, setIntent);
           return;
         }
         if (readOnly) return;
@@ -338,7 +340,7 @@ export function WorkspaceRow({
     if (key === "new-workspace") return setCreating(true);
     const show = hidden.find(row => key === "show:" + row.key);
     if (show && !readOnly) return workspaceLayout.show(show.key);
-    const row = all.find((row) => row.key === key);
+    const row = source.find((row) => row.key === key);
     if (row) onSelect(row);
   }
   const probe = buttonVariants({ variant: "ghost", size: "sm" });
@@ -387,7 +389,7 @@ export function WorkspaceRow({
               sortable={readOnly || visible.length < 2 ? undefined : sortable}
               options={canManage(row) ? options : undefined}
               focusable={current && active === row.key}
-              onSelect={onSelect}
+              onSelect={item => pick(item.key)}
             />
           ))}
           {count > 0 && (

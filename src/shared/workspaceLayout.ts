@@ -23,6 +23,10 @@ const wireCode = key.refine(id => /^code:[^:]+:.+$/.test(id))
 const lastLink = stamped(z.string().max(512).regex(/^code:[^:]+$/).nullable())
 const entry = z.object({
   hidden: flag.optional(),
+  // Null explicitly restores the default. Keep it so older local settings
+  // cannot import the previous choice again. Never send a local logo path.
+  color: stamped(z.union([z.number().int().min(0).max(8), z.string().regex(/^#[a-fA-F0-9]{6}$/)]).nullable()).optional(),
+  mascot: stamped(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).nullable()).optional(),
   favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
 const schema = (key: z.ZodString) => z.object({
@@ -55,7 +59,8 @@ export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp 
       if (!row.success) continue
       // Reject future edits before they can move the removal cutoff. Zod
       // returns a copy, so filtering never changes the sender's record.
-      if (row.data.hidden && row.data.hidden.at > maxStamp) delete row.data.hidden
+      for (const field of ['hidden', 'color', 'mascot'] as const)
+        if (row.data[field] && row.data[field].at > maxStamp) delete row.data[field]
       if (row.data.favorites) {
         for (const [page, choice] of Object.entries(row.data.favorites))
           if (choice.at > maxStamp) delete row.data.favorites[page]
@@ -67,7 +72,7 @@ export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp 
 }
 
 function latest(row: LayoutEntry): number {
-  let at = row.hidden?.at ?? 0
+  let at = Math.max(row.hidden?.at ?? 0, row.color?.at ?? 0, row.mascot?.at ?? 0)
   for (const choice of Object.values(row.favorites ?? {})) at = Math.max(at, choice.at)
   return at
 }
@@ -111,9 +116,10 @@ function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
       else if (active.length !== flags.length || flags.length > MAX_PAGES)
         favorites = limit(Object.fromEntries(active), MAX_PAGES, choice => choice.at)
     }
-    if ((hidden || favorites) && hidden === row.hidden && favorites === row.favorites) continue
+    const keep = hidden || favorites || row.color || row.mascot
+    if (keep && hidden === row.hidden && favorites === row.favorites) continue
     if (kept === rows) kept = { ...rows }
-    if (hidden || favorites) kept[key] = { hidden, favorites }
+    if (keep) kept[key] = { ...row, hidden, favorites }
     else delete kept[key]
   }
   kept = limit(kept, MAX_LAYOUT_KEYS, latest)
@@ -130,14 +136,16 @@ function newest<T extends { at: number; value: unknown }>(a: T | undefined, b: T
 
 export function mergeLayoutEntry(current: LayoutEntry, incoming: LayoutEntry): LayoutEntry {
   const hidden = newest(current.hidden, incoming.hidden)
+  const color = newest(current.color, incoming.color)
+  const mascot = newest(current.mascot, incoming.mascot)
   let favorites = current.favorites
   for (const [id, choice] of Object.entries(incoming.favorites ?? {})) {
     if (newest(favorites?.[id], choice) === favorites?.[id]) continue
     if (favorites === current.favorites) favorites = { ...favorites }
     favorites![id] = choice
   }
-  if (hidden === current.hidden && favorites === current.favorites) return current
-  return { hidden, favorites }
+  if (hidden === current.hidden && favorites === current.favorites && color === current.color && mascot === current.mascot) return current
+  return { hidden, favorites, color, mascot }
 }
 
 /** Returns the same object on a replay, so neither sockets nor windows echo it. */

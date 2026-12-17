@@ -1,17 +1,31 @@
+import { useState } from "react";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { CustomizeGroupDialog } from "../../../chrome/CustomizeGroupDialog";
 import { RenameWorkspaceDialog } from "../../../chrome/RenameWorkspaceDialog";
-import { RemoveProjectDialog } from "../../../chrome/RemoveProjectDialog";
-import { workspaceLook } from "../../../chrome/WorkspaceGlyph";
-import {
-  loadTabGroupColors, loadTabGroupCustomColors, notifyTabGroupLabelsChanged, resolveTabGroupColorIndex,
-  resolveTabGroupCustomColor, saveTabGroupColor, saveTabGroupCustomColor, saveTabGroupLabel, saveTabGroupMascot,
-} from "../../../lib/tabGroups";
+import { useSessionMetas } from "../../../lib/tcserver/store";
+import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
+import type { WorkspaceMeta } from "../../../lib/tcserver/types";
+import { projectMascot } from "../../../lib/projectMascots";
+import { notifyTabGroupLabelsChanged, saveTabGroupLabel } from "../../../lib/tabGroups";
+import { workspaceLayout } from "../layout";
+import { tabAppearance } from "../layout/appearance";
 import { renameWorkspace } from "../../../lib/tcserver/projects";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";
 import type { OnRepoAdded, WorkspaceLinks } from "../combine";
 import { AddDialog } from "../combine/AddDialog";
-import { nativeRow, removeWorkspace, type Intent } from "./actions";
+import { nativeRow, ownsName, removeWorkspace, type Intent } from "./actions";
+
+function RemoveFolder({ row, close, confirm }: { row: WorkspaceMeta; close(): void; confirm(): Promise<void> }) {
+  const { projects } = useWorkspaceCatalog();
+  const saved = useSessionMetas();
+  const children = new Set(projects.filter(p => p.environmentId === row.environmentId && p.workspaceId === row.id).map(p => p.id));
+  const count = saved.filter(t => !t.parentId && t.environmentId === row.environmentId &&
+    (t.workspaceId === row.id || (t.projectId && children.has(t.projectId)))).length;
+  const threads = count === 1 ? "1 thread" : count + " threads";
+  return <ConfirmDialog title={`Remove “${row.name}”?`}
+    body={`This deletes the workspace, its projects and ${threads}, and keeps the files on disk.`}
+    confirmLabel="Remove" danger onCancel={close} onDone={close} onConfirm={confirm} />;
+}
 
 export function WorkspaceDialog({ intent, model, rail, onAdded, close }: {
   intent: Intent;
@@ -33,8 +47,7 @@ export function WorkspaceDialog({ intent, model, rail, onAdded, close }: {
   const row = nativeRow(group);
   if (!row) return null;
   if (action === "delete") return (
-    <RemoveProjectDialog name={row.name} path={row.path} onCancel={close} onDone={close}
-      onConfirm={() => removeWorkspace(group, rail)} />
+    <RemoveFolder row={row} close={close} confirm={() => removeWorkspace(group, rail)} />
   );
   function renamed() {
     saveTabGroupLabel(group.key, "");
@@ -44,22 +57,35 @@ export function WorkspaceDialog({ intent, model, rail, onAdded, close }: {
   if (action === "rename") return (
     <RenameWorkspaceDialog workspaceId={row.id} name={row.name} onClose={close} onRenamed={renamed} />
   );
+  return <Customize intent={intent} row={row} renamed={renamed} close={close} />;
+}
+
+function Customize({ intent: { group }, row, renamed, close }: {
+  intent: Intent; row: WorkspaceMeta; renamed(): void; close(): void;
+}) {
   const key = group.key;
-  const colors = loadTabGroupColors();
-  const custom = loadTabGroupCustomColors();
-  const look = workspaceLook(key);
+  // Compare against what the dialog opened with, so a simultaneous edit
+  // on another computer survives Save when this field wasn't touched.
+  const [initial] = useState(() => tabAppearance(key, key, workspaceLayout.getSnapshot().look?.(key)));
+  const look = initial.glyph;
   return (
-    <CustomizeGroupDialog environmentId={row.environmentId} groupId={key} label={row.name}
-      colorIndex={resolveTabGroupColorIndex(key, colors, custom)}
-      customColor={resolveTabGroupCustomColor(key, custom)}
+    <CustomizeGroupDialog environmentId={row.environmentId} groupId={key} label={group.label} showName={ownsName(group)}
+      colorIndex={initial.colorIndex}
+      customColor={initial.customColor}
       currentColor={look.color} logoPath={look.logoPath} logoProject={key}
       mascotName={look.mascotName} mascotProject={key}
       onSave={async next => {
-        if (next.name && next.name !== row.name) await renameWorkspace(row.id, next.name);
-        if (next.customColor) saveTabGroupCustomColor(key, next.customColor);
-        else saveTabGroupColor(key, next.colorIndex);
-        saveTabGroupMascot(key, next.mascot);
-        renamed();
+        const layout = workspaceLayout.getSnapshot();
+        if (!layout.confirmed || layout.follow) throw Error("This window can only follow workspace changes.");
+        if (ownsName(group) && next.name && next.name !== group.label) {
+          await renameWorkspace(row.id, next.name);
+          renamed();
+        }
+        const color = next.customColor ?? next.colorIndex;
+        workspaceLayout.setLook(key, {
+          color: color === (initial.customColor ?? initial.colorIndex) ? undefined : color,
+          mascot: next.mascot === projectMascot(key, look.mascotName).name ? undefined : next.mascot,
+        });
       }} onClose={close} />
   );
 }

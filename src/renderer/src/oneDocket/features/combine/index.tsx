@@ -102,7 +102,11 @@ export function AddToJobItem({ model, codeKey, rows, onPick, onAdded, ...menu }:
       <RowsMenu {...menu}
         rows={() => {
           const items = typeof rows === "function" ? rows() : rows;
-          return show ? [...items, add] : items;
+          if (!show) return items;
+          const danger = items.findIndex(item => item.kind === "item" && item.danger);
+          if (danger < 0) return [...items, add];
+          const at = items[danger - 1]?.kind === "sep" ? danger - 1 : danger;
+          return [...items.slice(0, at), add, ...items.slice(at)];
         }}
         onPick={(id) => id === add.id ? setOpen(true) : onPick(id)}
       />

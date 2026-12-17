@@ -62,7 +62,10 @@ The row writes the full order on a move and each tab’s visibility on Hide
 or Show. See [workspace routes](one-docket.md#workspace-routes).
 
 - `src/shared/workspaceLayout.ts` stamps the full order, each page star
-  within a workspace and each tab's visibility. Newest wins per field.
+  within a workspace, visibility, colour and mascot. Newest wins per field.
+  The first writable local window imports explicit colours and mascots
+  into empty fields at stamp 1. A reset keeps its stamp so the old choice
+  stays cleared. Logo paths stay local.
   At the same millisecond, a star beats an unstar and hide beats show.
   For order, the greater JSON string wins. Both ends drop unstars and
   show choices more than 90 days behind the record's newest stamp.

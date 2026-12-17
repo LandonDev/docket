@@ -152,7 +152,7 @@ it("refetches on reconnect and clears a revoked directory even if an older respo
   t.push({ state: "refused" });
   await act(async () => resolve({ ok: true, value: t.data } as never));
   expect(screen.queryByText("New sector…")).toBeNull();
-  expect(screen.getByText(/Sign in as the owner/)).toBeTruthy();
+  expect(screen.getByText(/Sign in as the owner/).getAttribute("role")).toBe("status");
 });
 
 it("uses the legacy list if the backend rejects v1 and hides editing from readers", async () => {

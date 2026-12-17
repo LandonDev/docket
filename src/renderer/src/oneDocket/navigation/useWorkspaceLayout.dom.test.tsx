@@ -42,3 +42,32 @@ it("binds the layout to the local host once, hears pushes and waits for the cata
   expect(off).toHaveBeenCalledTimes(2);
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
+
+it("carries a native mascot and the newer tab colour only on an owner's first writable answer", async () => {
+  const { saveTabGroupMascot, saveTabGroupColor, saveTabGroupCustomColor } = await import("../../lib/tabGroups");
+  saveTabGroupColor("w", 3);
+  saveTabGroupCustomColor("code:wl_shop", "#abc123");
+  saveTabGroupMascot("w", "cat");
+  const identity = workspaceIdentity({
+    workspaces: [{ id: "w", linkId: "wl_shop", path: "/shop", environmentId: "local", name: "Shop", createdAt: 1, git: true }],
+    links: [], primary: "local", box: null, ownOrder: [], workOn: new Set(), reachable: new Set(),
+  });
+  let push!: (value: unknown) => void;
+  const link = {
+    environmentId: "local", connected: false,
+    onOpen: () => () => {}, onPush: (fn: typeof push) => { push = fn; return () => {}; },
+  };
+  vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("local");
+  vi.spyOn(registry, "onLink").mockImplementation(add => {
+    add(link as never, "added");
+    return () => {};
+  });
+  const view = renderHook(() => useWorkspaceLayout(identity, true));
+  const look = () => view.result.current.look?.("code:wl_shop");
+  act(() => push({ push: "workspaceLayout", follow: true, workspaceLayout: {} }));
+  expect(look()).toEqual({});
+  act(() => push({ push: "workspaceLayout", follow: false, workspaceLayout: {} }));
+  expect(look()).toEqual({ color: "#abc123", mascot: "cat" });
+  view.unmount();
+  localStorage.clear();
+});

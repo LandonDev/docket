@@ -1,3 +1,4 @@
+import type { Look } from "../features/layout";
 import { projectName } from "../../lib/paths";
 import { normalizeProjectPath } from "../../lib/recents";
 import { loadTabGroupColors, loadTabGroupCustomColors, loadTabGroupLogos, loadTabGroupMascots, resolveTabGroupLabel } from "../../lib/tabGroups";
@@ -7,6 +8,7 @@ export type Row = {
   key: WorkspaceTab["key"];
   label: string;
   glyph: string;
+  look?: Look;
   repoId?: string;
   detail?: string;
   offline: boolean;
@@ -33,7 +35,7 @@ export function workspaceRows(
     const group = tab.job ?? tab.code[0]!;
     const row = group.kind === "job" ? group.home ?? group.copies[0]! : group.leader;
     if (!visible.has(normalizeProjectPath(row.path))) continue;
-    const label = tab.job ? tab.label : resolveTabGroupLabel(row.id, labels, tab.label);
+    const label = tab.job || row.linkId ? tab.label : resolveTabGroupLabel(row.id, labels, tab.label);
     if (names.has(label)) repeated.add(label);
     names.add(label);
     const repos = tab.code.map(code => code.leader.githubRepo || projectName(code.path));

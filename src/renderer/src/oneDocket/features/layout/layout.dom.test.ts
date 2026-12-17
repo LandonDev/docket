@@ -412,3 +412,35 @@ it("imports stars when the frame starts the local store before Pages loads", asy
   expect(peer.read().workspaces?.[job].favorites?.mail.value).toBe(true);
   stop();
 });
+
+it("carries looks once, keeps a peer edit and a reset, and follows a link across restarts", async () => {
+  const store = createWorkspaceLayoutStore();
+  const peer = host();
+  const legacy = new Map([[wire, { color: 3, mascot: "ghost" }]] as const);
+  store.importLooks(legacy);
+  store.setLook(job, { color: 2 });
+  expect(store.getSnapshot().look?.(job)).toEqual({});
+  const stop = store.start(peer.link);
+  await flush();
+  store.importLooks(legacy);
+  store.moveKeys(new Map([[wire, linked]]));
+  expect(store.getSnapshot().look?.(linked)).toEqual({ color: 3, mascot: "ghost" });
+  store.setLook(linked, { color: null });
+  store.importLooks(legacy);
+  await flush();
+  stop();
+  const next = createWorkspaceLayoutStore();
+  next.start(peer.link);
+  next.moveKeys(new Map([[wire, linked]]));
+  await flush();
+  expect(next.getSnapshot().look?.(linked)).toEqual({ color: null, mascot: "ghost" });
+  next.setLook(linked, { mascot: "cat" });
+  await flush();
+  expect(peer.read().workspaces?.[linked]?.color?.value).toBeNull();
+  peer.publish(peer.read(), true);
+  const count = peer.request.mock.calls.length;
+  next.setLook(linked, { color: "#abcdef" });
+  next.importLooks(new Map([[job, { color: 4 }]]));
+  expect(peer.request).toHaveBeenCalledTimes(count);
+  expect(next.getSnapshot().look?.(linked)).toEqual({ color: null, mascot: "cat" });
+});

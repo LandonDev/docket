@@ -35,7 +35,7 @@ function Window({ data = input }: { data?: GroupInput }) {
     <>
       <output data-testid="tabs">{model.identity.tabs.map((tab) => tab.key).join(",")}</output>
       <CodeSection model={model} onAdded={go} jobKey="job:campus" />
-      <AddToJobItem model={model} onAdded={go} codeKey="code:wl_site" rows={[]} label="Site menu" onPick={() => {}}
+      <AddToJobItem model={model} onAdded={go} codeKey="code:wl_site" rows={[{ kind: "item", id: "delete", label: "Remove workspace…", danger: true }]} label="Site menu" onPick={() => {}}
         trigger={<Button>Site menu</Button>} />
     </>
   );
@@ -62,7 +62,9 @@ async function add(box: FakeTransport, side: "job" | "code") {
   if (side === "job") click("Add code…");
   else {
     click("Site menu");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
+    const add = await screen.findByRole("menuitem", { name: "Add to a project…" });
+    expect(screen.getAllByRole("menuitem").at(-1)?.textContent).toContain("Remove workspace");
+    fireEvent.click(add);
   }
   const radio = await screen.findByRole("radio", { name: side === "job" ? "Site" : "Campus" });
   expect(screen.getAllByRole("radio")).toHaveLength(1);

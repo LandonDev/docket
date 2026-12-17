@@ -6,11 +6,11 @@ import * as offline from "../../../chrome/hostOffline";
 import * as access from "../../../lib/linkMay";
 import * as fs from "../../../lib/fs";
 import * as seen from "../../../lib/sessionSeen";
-import * as read from "../../../lib/markRead";
 import * as batch from "../../../lib/threadBatch";
+import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import * as projects from "../../../lib/tcserver/projects";
-import { loadTabGroupMascots } from "../../../lib/tabGroups";
+import { workspaceLayout } from "../layout";
 import { projectStore } from "../../../stores/project";
 import { workspaceIdentity } from "../../identity";
 import { WorkspaceDialog } from "./WorkspaceDialog";
@@ -28,6 +28,9 @@ const tab = identity.tabs[0];
 const model = { identity, links, retry: vi.fn(), state: () => "ready" as const, remove: vi.fn(), add: vi.fn() };
 const rail = { onOpenChats: vi.fn(), onSelectProject: vi.fn(), onRemoveProject: vi.fn() };
 const nested = (verb: string) => verb + "/" + tab.code[0].key;
+const folder = { ...repo, linkId: undefined };
+const standalone = { ...tab.code[0], key: "code:box:c" as const, leader: folder, copies: [folder] };
+const folderTab = { ...tab, key: standalone.key, job: null, code: [standalone] };
 const menu = () => workspaceMenu(tab, model, [], true);
 const sub = () => menu().find(row => row.kind === "sub" && row.label === "Cart");
 
@@ -41,18 +44,27 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  sessionStore.reset();
   workspaceStore.reset();
   localStorage.clear();
 });
 
-it("keeps job deletion outside the repo menu and never deletes a linked repo", () => {
-  expect(menu()).toContainEqual(expect.objectContaining({ id: "delete", danger: true }));
+it("never deletes a job home, a stand-in, a linked repo or a nested repo", async () => {
+  const other = { ...job, id: "mirror", environmentId: "local", home: "box" };
+  const withMirror = { ...tab.job!, copies: [job, other] };
+  const code = tab.code[0];
+  for (const target of [tab, { ...tab, job: withMirror }, { ...folderTab, code: [code] },
+    { ...folderTab, code: [{ ...code, copies: [repo], leader: repo }] }]) {
+    expect(workspaceMenu(target, model, [], true)).not.toContainEqual(expect.objectContaining({ id: "delete" }));
+    await expect(removeWorkspace(target.job ?? target.code[0], rail)).rejects.toThrow("no longer available");
+  }
+  expect(rail.onRemoveProject).not.toHaveBeenCalled();
   const row = sub();
   if (row?.kind !== "sub") throw Error("missing repo");
   expect(row.items).toContainEqual(expect.objectContaining({ id: nested("detach"), label: "Remove from Shop…" }));
   expect(row.items).not.toContainEqual(expect.objectContaining({ id: nested("delete") }));
   const open = vi.fn();
-  runWorkspaceAction(nested("delete"), tab, open);
+  runWorkspaceAction(nested("delete"), tab, identity, open);
   expect(open).not.toHaveBeenCalled();
 });
 
@@ -62,7 +74,7 @@ it("holds unavailable actions without naming a computer and hides host actions o
   expect(JSON.stringify(menu())).not.toContain("Studio");
   vi.mocked(offline.hostsHeld).mockReturnValue(null);
   vi.mocked(registry.holds).mockReturnValue(false);
-  expect(menu()).toContainEqual(expect.objectContaining({ id: "rename", disabled: true }));
+  expect(menu()).toContainEqual(expect.objectContaining({ id: "customize", disabled: true }));
   vi.mocked(registry.holds).mockReturnValue(true);
   vi.mocked(access.linkMay).mockReturnValue(false);
   const readOnly = workspaceMenu(tab, { ...model, state: () => "readonly" }, [], true);
@@ -72,32 +84,49 @@ it("holds unavailable actions without naming a computer and hides host actions o
 it("targets only the actual local folder for Reveal", () => {
   const reveal = vi.spyOn(fs, "revealPath").mockResolvedValue(undefined);
   vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("local");
-  runWorkspaceAction("reveal", tab, vi.fn());
-  runWorkspaceAction(nested("reveal"), tab, vi.fn());
+  runWorkspaceAction("reveal", tab, identity, vi.fn());
+  runWorkspaceAction(nested("reveal"), tab, identity, vi.fn());
   expect(reveal).toHaveBeenCalledExactlyOnceWith(twin.path);
 });
 
 it.each(["pause", "resume", "stop", "archiveDone"])("sends %s through the fleet handler with each repo copy", action => {
   const request = vi.spyOn(batch, "requestThreadBatch").mockResolvedValue(undefined);
-  runWorkspaceAction(nested("batch-" + action), tab, vi.fn());
+  runWorkspaceAction(nested("batch-" + action), tab, identity, vi.fn());
   expect(request).toHaveBeenCalledWith(action, expect.objectContaining({
     kind: "project", paths: expect.arrayContaining(["/cart", "/local-cart"]),
   }), expect.any(Function));
   expect(request.mock.calls[0][1]).not.toMatchObject({ paths: expect.arrayContaining(["/shop"]) });
 });
 
-it("marks the job and the repo separately with exactly the IDs and clock the rail uses", () => {
-  const select = vi.spyOn(read, "threadsToMarkRead").mockReturnValue({ ids: ["one"], at: 123 });
+it("marks the job and both copies of its repo, leaving the other project's threads alone", () => {
+  const other = { ...job, sector: "sales", id: "j2", path: "/sales" };
+  const both = workspaceIdentity({ workspaces: [job, other, repo, twin], primary: "local", box: "box",
+    workOn: new Set(["box"]), reachable: new Set(["box", "local"]), ownOrder: [],
+    links: [...links, { ...links[0], workWorkspaceId: other.id, workSector: other.sector, id: "second" }] });
+  const stamp = Date.now() + 50000;
+  const common = { status: "idle", updatedAt: stamp };
+  const hosts = [
+    { environmentId: "box", sessions: [
+      { ...common, id: "work", workspaceId: job.id, scope: "work" },
+      { ...common, id: "code", workspaceId: repo.id },
+      { ...common, id: "other", workspaceId: repo.id, linkFrom: { host: "box", workspaceId: other.id } },
+      { ...common, id: "archived", workspaceId: repo.id, archived: true },
+    ], cursor: null, writtenAt: 1 },
+    { environmentId: "local", sessions: [{ ...common, id: "twin", workspaceId: twin.id }], cursor: null, writtenAt: 1 },
+  ];
+  sessionStore.hydrate(hosts);
   const mark = vi.spyOn(seen, "markSessionsSeen").mockImplementation(() => {});
-  runWorkspaceAction("read", tab, vi.fn());
-  expect(select.mock.calls[0][2]).toEqual(["/shop"]);
-  expect(mark).toHaveBeenCalledWith(["one"], 123);
-  runWorkspaceAction(nested("read"), tab, vi.fn());
-  expect(select.mock.calls[1][2]).toEqual(expect.arrayContaining(["/cart", "/local-cart"]));
+  runWorkspaceAction("read", tab, both, vi.fn());
+  expect(mark.mock.calls[0][0]).toEqual(expect.arrayContaining(["work", "code", "twin"]));
+  expect(mark.mock.calls[0][0]).toHaveLength(3);
+  expect(mark.mock.calls[0][1]).toBe(stamp);
+  runWorkspaceAction(nested("read"), tab, both, vi.fn());
+  expect(mark.mock.calls[1][0]).toEqual(expect.arrayContaining(["code", "other", "twin"]));
+  expect(mark.mock.calls[1][0]).toHaveLength(3);
 });
 
 function dialog(id: string) {
-  runWorkspaceAction(id, tab, intent => render(
+  runWorkspaceAction(id, tab, identity, intent => render(
     <WorkspaceDialog intent={intent} model={model} rail={rail} onAdded={vi.fn()} close={vi.fn()} />,
   ));
 }
@@ -110,23 +139,64 @@ it("confirms unlink through combine without deleting the repo", async () => {
   expect(rail.onRemoveProject).not.toHaveBeenCalled();
 });
 
-it("uses the native rename dialog for a job", async () => {
+it("keeps the sector name in Rename and Customize", async () => {
+  expect(menu()).not.toContainEqual(expect.objectContaining({ id: "rename" }));
+  const open = vi.fn();
+  runWorkspaceAction("rename", tab, identity, open);
+  expect(open).not.toHaveBeenCalled();
+  dialog("customize");
+  await screen.findByRole("button", { name: "Save" });
+  expect(screen.queryByLabelText("Name")).toBeNull();
+});
+
+it("uses the home-aware rename path for linked code", async () => {
   const rename = vi.spyOn(projects, "renameWorkspace").mockResolvedValue(undefined);
-  dialog("rename");
+  dialog(nested("rename"));
   fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Store" } });
   fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-  await waitFor(() => expect(rename).toHaveBeenCalledWith("j", "Store"));
+  await waitFor(() => expect(rename).toHaveBeenCalledWith(tab.code[0].leader.id, "Store"));
 });
 
 it("saves a job look under its stable workspace key", async () => {
+  const view = { ...workspaceLayout.getSnapshot(), follow: false, confirmed: true, look: () => ({ color: 1, mascot: "ghost" }) };
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue(view);
+  const save = vi.spyOn(workspaceLayout, "setLook").mockImplementation(() => {});
   dialog("customize");
-  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
-  await waitFor(() => expect(loadTabGroupMascots()[tab.key]).toBeTruthy());
+  fireEvent.click(await screen.findByLabelText("Colour 3"));
+  fireEvent.click(screen.getByLabelText("Mascot cat"));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(tab.key, { color: 2, mascot: "cat" }));
 });
 
-const standalone = { ...tab.code[0], leader: repo, copies: [repo] };
+it("leaves Customize out when this window follows or is waiting for confirmation", () => {
+  expect(JSON.stringify(workspaceMenu(tab, model, [], true, false))).not.toContain("Customize");
+});
+
+function hydrateFolder() {
+  const project = { id: "p", workspaceId: folder.id, name: "Branch", cwd: "/branch", mode: "worktree", branch: null, createdAt: 1, archived: false };
+  const hosts = [{ environmentId: "box", workspaces: [folder], projects: [project], sessions: [
+    { id: "a", workspaceId: folder.id, status: "idle", updatedAt: 10 },
+    { id: "b", workspaceId: null, projectId: "p", status: "idle", updatedAt: 11 },
+    { id: "c", workspaceId: null, status: "idle", updatedAt: 12 },
+  ], cursor: null, writtenAt: 1 }];
+  workspaceStore.hydrate(hosts);
+  sessionStore.hydrate(hosts);
+}
+
+it("counts direct and project threads and refuses a folder linked after the menu opened", async () => {
+  hydrateFolder();
+  expect(workspaceMenu(folderTab, model, [], true).at(-1)).toMatchObject({ id: "delete", danger: true });
+  runWorkspaceAction("delete", folderTab, identity, intent => render(
+    <WorkspaceDialog intent={intent} model={model} rail={rail} onAdded={vi.fn()} close={vi.fn()} />,
+  ));
+  expect(await screen.findByText(/projects and 2 threads/)).toBeTruthy();
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]);
+  await expect(removeWorkspace(standalone, rail)).rejects.toThrow("no longer available");
+  expect(rail.onRemoveProject).not.toHaveBeenCalled();
+});
 
 it("leaves the active folder before the host can publish its deletion", async () => {
+  hydrateFolder();
   const state = { ...projectStore.getState(), projectCwd: repo.path };
   vi.spyOn(projectStore, "getState").mockReturnValue(state);
   rail.onOpenChats.mockImplementationOnce(() => { state.projectCwd = "~"; });
@@ -139,6 +209,7 @@ it("leaves the active folder before the host can publish its deletion", async ()
 });
 
 it.each(["~", "/other"])("restores a refused removal only if still in Chats (%s)", async place => {
+  hydrateFolder();
   const state = { ...projectStore.getState(), projectCwd: repo.path };
   vi.spyOn(projectStore, "getState").mockReturnValue(state);
   rail.onOpenChats.mockImplementationOnce(() => { state.projectCwd = "~"; });

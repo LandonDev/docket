@@ -65,7 +65,7 @@ function Legacy({ environmentId, value, onChange, disabled }: Props) {
 
 function Unavailable({ directory: d }: { directory: Directory }) {
   if (d.state === "loading") return <p role="status">Loading sectors…</p>;
-  if (d.state === "denied") return <PageError>Sign in as the owner to use LifeOS sectors.</PageError>;
+  if (d.state === "denied") return <p role="status" className="text-muted-foreground">Sign in as the owner to use LifeOS sectors.</p>;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
       <span role="status">{d.state === "offline" ? "Offline. Sectors may be out of date." : "Couldn’t verify the sector list."}</span>

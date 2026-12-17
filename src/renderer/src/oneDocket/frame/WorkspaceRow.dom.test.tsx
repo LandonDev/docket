@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { saveTabGroupColor } from "../../lib/tabGroups";
 import { workspaceIdentity, type WorkspaceKey } from "../identity";
+import { tabAppearance } from "../features/layout/appearance";
 import { workspaceLayout } from "../features/layout";
 import { inWorkspaceOrder, reorderSlots, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
@@ -287,4 +288,20 @@ it("adds a lone repo to a project and opens the repo there after confirmation", 
     version: 2, kind: "workspace", workspaceKey: "job:one", repoKey: "code:box:new",
   }));
   expect(model.add).toHaveBeenCalledOnce();
+});
+
+it("shows the synced name of linked code over an old native label", () => {
+  const identity = workspaceIdentity({
+    workspaces: [repo], links: [], primary: "local", box: "box", ownOrder: [], reachable: new Set(["box"]), workOn: new Set(),
+  });
+  const [row] = workspaceRows(identity, new Set([repo.path]), new Set(["box"]), new Map(), { repo: "Old" });
+  expect(row.label).toBe(repo.name);
+});
+
+it("renders a peer's custom colour and mascot over a local look, including a later reset", () => {
+  saveTabGroupColor("first", 3);
+  const look = { color: "#fabcde", mascot: "cat" };
+  expect(tabAppearance("job:one", "first", look).glyph).toMatchObject({ color: look.color, mascotName: "cat" });
+  expect(tabAppearance("job:one", "first", { color: null }).glyph.color)
+    .toBe(tabAppearance("job:one", "job:one").glyph.color);
 });

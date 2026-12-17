@@ -31,6 +31,8 @@ type Props = {
   environmentId: string;
   groupId: string;
   label: string;
+  /** Omit the editor for a name supplied by another service. */
+  showName?: boolean;
   colorIndex: number | null;
   customColor: string | null;
   /** The colour shown now, the custom picker's starting value. */
@@ -69,6 +71,7 @@ function CustomizeForm({
   environmentId,
   groupId,
   label,
+  showName = true,
   colorIndex,
   customColor,
   currentColor,
@@ -126,9 +129,11 @@ function CustomizeForm({
       }}
     >
       <div className="flex flex-col gap-4 px-5 py-4">
-        <Field label="Name">
-          <Input autoFocus onFocus={(e) => e.currentTarget.select()} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
+        {showName && (
+          <Field label="Name">
+            <Input autoFocus onFocus={(e) => e.currentTarget.select()} value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
+        )}
 
         {logoProject ? (
           <FieldRow label="Logo">

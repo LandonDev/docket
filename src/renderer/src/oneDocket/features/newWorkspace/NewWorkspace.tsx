@@ -6,7 +6,7 @@ import { Field } from "../../../chrome/DialogField";
 import { ChoiceToggle } from "../../../components/choice-toggle";
 import { BusyLabel, Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../../../components/ui/sheet";
+import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "../../../components/ui/sheet";
 import { registry, useEnvironmentStatuses, type EnvironmentStatus } from "../../../lib/connection";
 import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { capsMay } from "../../../lib/linkMay";
@@ -37,28 +37,24 @@ export function NewWorkspace({ rail, identity, close }: Props) {
   const dismiss = () => setOpen(false);
   return (
     <Sheet open={open} onOpenChange={next => { if (!pending) setOpen(next); }} onOpenChangeComplete={next => { if (!next) close(); }}>
-      <SheetContent showCloseButton={!pending}>
+      <SheetContent showCloseButton={!pending} className="h-fit max-h-[calc(100dvh-1.5rem)]">
         <SheetHeader>
           <SheetTitle>New workspace</SheetTitle>
-          <SheetDescription>Create a project for Work or open a folder for code.</SheetDescription>
         </SheetHeader>
         <div className="px-5 pb-4">
           <ChoiceToggle label="Workspace type" value={kind} onChange={setKind} disabled={pending}
             options={[{ value: "job", label: "Project" }, { value: "code", label: "Code folder" }]} />
         </div>
         {kind === "code" ? (
-          <>
-            <p className="px-5 text-muted-foreground">Choose a folder to open. You can add it to a project later.</p>
-            <SheetFooter>
-              <Button variant="ghost" onClick={dismiss}>Cancel</Button>
-              <Button onClick={() => { dismiss(); rail.onOpenProject?.(undefined, "Add workspace"); }}>Choose folder…</Button>
-            </SheetFooter>
-          </>
+          <SheetFooter>
+            <Button variant="ghost" onClick={dismiss}>Cancel</Button>
+            <Button onClick={() => { dismiss(); rail.onOpenProject?.(undefined, "Add workspace"); }}>Choose folder…</Button>
+          </SheetFooter>
         ) : home && allowed ? (
           <ProjectForm key={home} home={home} identity={identity} rail={rail} close={dismiss}
             pending={pending} setPending={setPending} />
         ) : (
-          <p role="status" className="px-5 text-muted-foreground">
+          <p role="status" className="px-5 pb-5 text-muted-foreground">
             {home ? "You don’t have permission to create a project here." : "Turn on Work in Settings to create a project."}
           </p>
         )}

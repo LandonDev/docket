@@ -5,18 +5,19 @@ import { registry } from "../../../lib/connection";
 import { revealPath } from "../../../lib/fs";
 import { linkMay } from "../../../lib/linkMay";
 import { threadsToMarkRead } from "../../../lib/markRead";
+import { housedIds } from "../../../lib/workspaceSessions";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { IS_MAC } from "../../../lib/platform";
 import { sameProjectPath } from "../../../lib/recents";
 import { markSessionsSeen } from "../../../lib/sessionSeen";
 import { sessionStore } from "../../../lib/tcserver/store";
-import { workspaceByPath, workspaceStore } from "../../../lib/tcserver/workspaces";
+import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { requestThreadBatch, type BatchScope } from "../../../lib/threadBatch";
 import { batchActionOfMenuId, batchCounts, batchMenuRows } from "../../../lib/threadBatchMenu";
 import { selectionFor } from "../../../lib/threadBatchSelection";
 import { projectStore } from "../../../stores/project";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";
-import type { WorkspaceGroup, WorkspaceTab } from "../../identity";
+import { threadWorkspace, type WorkspaceGroup, type WorkspaceIdentity, type WorkspaceTab } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
 
 export const nativeRow = (group: WorkspaceGroup) => group.kind === "job" ? group.home : group.leader;
@@ -46,13 +47,20 @@ function access(group: WorkspaceGroup) {
   };
 }
 
+export const ownsName = (group: WorkspaceGroup) =>
+  group.kind === "code" || !group.copies.some(row => row.sector);
+
+function singleFolder(group: WorkspaceGroup) {
+  return group.kind === "code" && group.copies.length === 1 && !group.leader.linkId && !group.leader.home;
+}
+
 // Removal in the shell accepts a path. Never let a colliding path on
 // another host turn a confirmation into a different workspace's delete.
 export function removable(group: WorkspaceGroup) {
   const row = nativeRow(group);
-  if (!row) return false;
+  if (!row || !singleFolder(group)) return false;
   const match = workspaceByPath(workspaceStore.getSnapshot().workspaces, row.path);
-  return match?.id === row.id && match.environmentId === row.environmentId;
+  return match?.id === row.id && match.environmentId === row.environmentId && !match.linkId && !match.home && match.kind !== "work";
 }
 
 // The shell registers a missing current folder as a new workspace on
@@ -82,13 +90,15 @@ export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
 export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-code";
 export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab };
 
-export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean) {
+export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean, canCustomize = true) {
   const main = tab.job ?? tab.code[0];
   function verbs(group: WorkspaceGroup, nested: boolean): MenuRow[] {
     const { edit, operate, held, batchHeld } = access(group);
     const rows: MenuRow[] = [];
-    if (edit) rows.push(...heldRows([
+    if (edit && ownsName(group)) rows.push(...heldRows([
       { kind: "item", id: "rename", label: "Rename…", icon: Pencil },
+    ], held));
+    if (canCustomize && edit) rows.push(...heldRows([
       { kind: "item", id: "customize", label: "Customize…", icon: Palette },
     ], held));
     if (localCopy(group)) rows.push({ kind: "item", id: "reveal", label: revealLabel, icon: FolderOpen });
@@ -121,13 +131,43 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
     if (model.state(tab.job) !== "readonly") rows.push({ kind: "item", id: "add-code", label: "Add code…", icon: Plus });
   }
   const { edit, held } = access(main);
-  if (canRemove && edit) rows.push({ kind: "sep" }, ...heldRows([
+  if (canRemove && edit && singleFolder(main)) rows.push({ kind: "sep" }, ...heldRows([
     { kind: "item", id: "delete", label: "Remove workspace…", icon: Trash2, danger: true },
   ], held ?? (removable(main) ? null : unavailable)));
   return rows;
 }
 
-export function runWorkspaceAction(id: string, tab: WorkspaceTab, open: (intent: Intent) => void) {
+// Use the badge's ownership rule. Two projects can share a repo, and
+// two hosts can have unrelated folders at the same path. The read-mark
+// queue sends each selected thread to its own host.
+function markRead(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup) {
+  const catalog = workspaceStore.getSnapshot();
+  const metas = sessionStore.metas();
+  const byId = new Map(metas.map(m => [m.id, m]));
+  const housed = housedIds(metas);
+  const members = metas.filter(meta => {
+    if (housed.has(meta.id)) return false;
+    let root = meta;
+    for (let depth = 0; root.parentId && depth < 64; depth++) {
+      const parent = byId.get(root.parentId);
+      if (!parent) break;
+      root = parent;
+    }
+    const host = root.environmentId;
+    if (!registry.holds(host) || !linkMay(host, "session.batch")) return false;
+    const workspaceId = workspaceIdOf(root, catalog.projects, catalog.workspaces);
+    if (!workspaceId) return false;
+    const workspace = { host, workspaceId };
+    if (nested) return identity.groupFor(workspace)?.key === nested.key;
+    return threadWorkspace(identity, {
+      workspace, scope: root.scope === "work" ? "work" : "code", linkFrom: root.linkFrom,
+    }) === tab.key;
+  });
+  const { ids, at } = threadsToMarkRead(members, catalog, null);
+  if (ids.length) markSessionsSeen(ids, at);
+}
+
+export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: WorkspaceIdentity, open: (intent: Intent) => void) {
   const split = id.indexOf("/");
   const action = split === -1 ? id : id.slice(0, split);
   const group = split === -1 ? tab.job ?? tab.code[0] : tab.code.find(code => code.key === id.slice(split + 1));
@@ -141,13 +181,13 @@ export function runWorkspaceAction(id: string, tab: WorkspaceTab, open: (intent:
   } else if (action === "detach" && tab.job && group.kind === "code") {
     open({ action, group, tab });
   } else if (action === "rename" || action === "customize" || action === "delete") {
+    if (action === "rename" && !ownsName(group)) return;
     if (edit && !held && (action !== "delete" || (split === -1 && removable(group)))) open({ action, group, tab });
   } else if (operate && !batchHeld) {
     const scope = scopeOf(group);
     const batch = batchActionOfMenuId(action);
     if (action === "read") {
-      const { ids, at } = threadsToMarkRead(sessionStore.metas(), workspaceStore.getSnapshot(), group.copies.map(copy => copy.path));
-      markSessionsSeen(ids, at);
+      markRead(identity, tab, split === -1 ? undefined : group);
     } else if (batch) void requestThreadBatch(batch, scope, () => selectionFor(scope));
   }
 }

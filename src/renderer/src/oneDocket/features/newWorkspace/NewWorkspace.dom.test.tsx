@@ -50,6 +50,7 @@ it("lets a project without a sector use the native creation path and enters it",
 it("opens the local folder picker without a computer choice", async () => {
   vi.mocked(work.useWorkHosts).mockReturnValue(new Set());
   render(<NewWorkspace rail={rail} identity={identity} close={vi.fn()} />);
+  expect(screen.queryByText(/Create a project for Work|Choose a folder to open/)).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Choose folder…" }));
   expect(rail.onOpenProject).toHaveBeenCalledExactlyOnceWith(undefined, "Add workspace");
 });

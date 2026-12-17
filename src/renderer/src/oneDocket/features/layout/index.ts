@@ -4,9 +4,9 @@ import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
 import { takeStars } from "../pages/legacy";
-import { reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
+import { reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves, type Look } from "./snapshot";
 
-export type { LayoutSnapshot } from "./snapshot";
+export type { LayoutSnapshot, Look } from "./snapshot";
 type Answer = Omit<WorkspaceLayoutPush, "push">;
 type Link = Pick<EnvLink, "connected" | "request" | "onPush" | "onOpen">;
 // The host persists choices. A window cache would outlive a revoked grant.
@@ -156,6 +156,27 @@ export function createWorkspaceLayoutStore() {
       const changed = next !== record;
       update(next, { remap: true });
       if (changed) send?.();
+    },
+    importLooks(looks: ReadonlyMap<WorkspaceKey, Look>) {
+      if (!view.confirmed || follow || !looks.size) return;
+      const workspaces: NonNullable<WorkspaceLayout["workspaces"]> = {};
+      for (const [key, { color, mascot }] of looks) {
+        const target = moves.get(key) ?? key;
+        const old = entries.get(target);
+        // Older than any user edit, even when two windows import offline.
+        if (color != null && !old?.color) (workspaces[target] ??= {}).color = { value: color, at: 1 };
+        if (mascot != null && !old?.mascot) (workspaces[target] ??= {}).mascot = { value: mascot, at: 1 };
+      }
+      if (Object.keys(workspaces).length) edit({ workspaces });
+    },
+    setLook(key: WorkspaceKey, { color, mascot }: Look) {
+      if (!view.confirmed || follow) return;
+      key = moves.get(key) ?? key;
+      const old = entries.get(key);
+      edit({ workspaces: { [key]: {
+        color: color === undefined || color === old?.color?.value ? undefined : { value: color, at: stamp(old?.color) },
+        mascot: mascot === undefined || mascot === old?.mascot?.value ? undefined : { value: mascot, at: stamp(old?.mascot) },
+      } } });
     },
     setOrder(keys: readonly WorkspaceKey[]) {
       const value = [...new Set(keys.map(key => moves.get(key) ?? key))];

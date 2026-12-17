@@ -3,11 +3,14 @@ import { moveSavedOrder, moveSavedState, type WorkspaceKey } from "../../identit
 
 export type KeyMoves = ReadonlyMap<WorkspaceKey, WorkspaceKey>;
 
+export type Look = { color?: number | string | null; mascot?: string | null };
+
 export interface LayoutSnapshot {
   readonly order: readonly WorkspaceKey[];
   readonly hidden: ReadonlySet<WorkspaceKey>;
   readonly follow: boolean;
   readonly confirmed: boolean;
+  look?(key: WorkspaceKey): Look;
   favorites(key: WorkspaceKey, defaults?: readonly string[]): readonly string[];
 }
 
@@ -44,6 +47,10 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
     hidden,
     follow,
     confirmed,
+    look(key) {
+      const row = entries.get(moves.get(key) ?? key);
+      return { color: row?.color?.value, mascot: row?.mascot?.value };
+    },
     favorites(key, defaults = []) {
       const flags = entries.get(moves.get(key) ?? key)?.favorites ?? {};
       const ids = defaults.filter(id => !flags[id]);

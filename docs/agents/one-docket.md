@@ -151,7 +151,7 @@ New jobs follow the last saved job, or come first. New repos go at the
 end. Thread updates leave the order alone.
 
 `src/shared/workspaceLayout.ts` gives the whole order one clock. Each
-workspace key has a clock for visibility and one per page star. The
+workspace key has separate clocks for visibility, colour, mascot and each page star. The
 newest value wins for each field. An unstar records false so an older
 copy cannot immediately bring the star back.
 
@@ -185,13 +185,13 @@ live in `features/workspaceMenu`, and the sheet in `features/newWorkspace`.
 | --- | --- | --- |
 | 1 | Add workspace | New… → Code folder → Choose folder… uses `onOpenProject`. |
 | 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. |
-| 14, 15 | Rename and Customize | The same dialogs change the native name and save the look by workspace key. |
+| 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
-| 19 | Mark all read | The job or repo and all its copies use the rail’s seen stamps. |
+| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks just that repo. The rail sends marks to each thread’s host. |
 | 20 | Pause, Resume, Stop and Archive done | Each uses the same batch scope and confirmation rules as the rail. Job actions cover the job. Each linked repo has its own submenu and scope. |
 | 21 | Archive workspace | Hide tab and Show replace the local archive list so all windows agree. |
-| 22 | Remove | The same confirmation and shell callback remove a workspace. Leave an active code folder for Chats first so the shell cannot register it again. A linked repo offers only Remove from the project, which keeps files and threads. |
+| 22 | Remove | Only a single unlinked code folder can be deleted. Confirm the thread count, then leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
 | 23 | Held actions | Read keys omit host edits. Unreachable actions wait with a reason. Tab order and visibility still follow layout permissions. |
 | 24, 25 | Link to and LifeOS sector | Add code… and Add to a project… use the project grant. The tab omits the old direct sector link because it bypasses that grant. The new project’s sector belongs to the job. |
 
