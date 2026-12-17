@@ -86,8 +86,8 @@ function serverCwd(cwd: string): string | undefined {
 }
 
 /** The link of a session the store knows; a draft's is its project's or workspace's host, never the window's own (draftHost.ts). */
-async function linkOfSession(session: Pick<Session, "id" | "environmentId" | "projectId" | "workspaceId">): Promise<Link> {
-  if (oneDocketEnabled() && !sessionStore.metaOf(session.id) && !sessionStore.isProvisional(session.id)) {
+async function linkOfSession(session: Pick<Session, "id" | "environmentId" | "projectId" | "workspaceId">, pinned: boolean): Promise<Link> {
+  if (pinned && !sessionStore.metaOf(session.id) && !sessionStore.isProvisional(session.id)) {
     const refusal = draftRefusal(session, workspaceStore.getSnapshot());
     if (refusal) throw new Error(refusal);
     return registry.linkOf(session.environmentId);
@@ -256,7 +256,7 @@ export const SUCCESSOR_MOVED = "This master follows one on another computer. Mov
  * steps between the create and the message, and the host runs them all (`sent`: nothing is left to send). A must step
  * that fails there stops the message and keeps the thread; the step then runs here before the next send.
  */
-async function createDraft(session: Session, first?: FirstSend): Promise<{ meta: SessionMeta; sent: boolean }> {
+async function createDraft(session: Session, first?: FirstSend, pinned = oneDocketEnabled()): Promise<{ meta: SessionMeta; sent: boolean }> {
   const existing = sessionStore.metaOf(session.id);
   if (existing) {
     // A must step that failed on the first send runs again before this one goes.
@@ -269,9 +269,9 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
   // A successor goes to the old master's host alone: elsewhere there is no master for it to follow.
   if (session.draftMaster && session.draftSuccessor && session.draftSuccessorHost && session.environmentId !== session.draftSuccessorHost)
     throw new Error(SUCCESSOR_MOVED);
-  const link = await linkOfSession(session);
+  const link = await linkOfSession(session, pinned);
   const fold = await foldOf(session, link.environmentId, first);
-  if (oneDocketEnabled()) {
+  if (pinned) {
     const refusal = draftRefusal(session, workspaceStore.getSnapshot());
     if (refusal || link.environmentId !== session.environmentId) throw new Error(refusal ?? DRAFT_OWNER_CHANGED);
   }
@@ -336,6 +336,7 @@ export async function send(
   attachments: Attachment[] = [],
   extra?: UserTurnExtra,
   display?: UserTurnDisplay,
+  pinned = oneDocketEnabled(),
 ): Promise<void> {
   sessionStore.appendOptimisticUser(
     session.id,
@@ -344,12 +345,12 @@ export async function send(
     extra,
     extra?.newPass,
   );
-  const link = await linkOfSession(session);
+  const link = await linkOfSession(session, pinned);
   const files = [...(await toServerAttachments(link.environmentId, attachments, session.id)), ...(extra?.attachments ?? [])];
   // A draft he picked no model on runs on what the host chose at the create: its first send switches nothing.
   const picked = !!sessionStore.metaOf(session.id) || !!session.modelPicked;
   // A draft's first send rides its create when its host takes it whole (`createDraft`).
-  const { meta, sent } = await createDraft(session, extra?.newPass ? undefined : { text, attachments: files });
+  const { meta, sent } = await createDraft(session, extra?.newPass ? undefined : { text, attachments: files }, pinned);
   if (sent) return sessionStore.waitIdle(session.id);
   const model = nativeModelId(session.model);
   const reasoning = reasoningOf(session);

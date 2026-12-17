@@ -119,7 +119,8 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
   const activeTab = tabs.find(tab => tab.id === activeTabId);
   const focused = activeTab?.focusedId;
   const active = sessions.find(session => session.id === focused);
-  const environmentId = active?.environmentId ?? (activeTab && focusedFileTab(activeTab)?.environmentId);
+  const file = activeTab && focusedFileTab(activeTab);
+  const environmentId = active?.environmentId ?? file?.visit?.environmentId ?? file?.environmentId;
   const projectCwd =
     typeof value.projectCwd === "string" && value.projectCwd.trim()
       ? value.projectCwd.trim()
@@ -275,6 +276,7 @@ function isUnsentStub(
   if (!session || serverKnown.has(id) || session.blocks.length > 0) return false;
   const stub = stubs.get(id);
   if (stub && isPersistedStub(stub)) return false;
+  if (stub?.persisted === false && projectDrafts.keyOfDraft(id)) return true;
   return !session.title || isPlaceholderTitle(session.title);
 }
 
@@ -582,10 +584,17 @@ function sanitizeFile(raw: unknown): FilePaneTab | null {
   ) {
     return null;
   }
+  const source = value.visit as Partial<FilePaneTab["visit"]> | undefined;
+  const visit = source && typeof source.path === "string" && source.path
+    ? source.path === "~" || source.path === "~work" ? { path: source.path }
+      : typeof source.id === "string" && source.id && typeof source.environmentId === "string" && source.environmentId
+        ? { path: source.path, id: source.id, environmentId: source.environmentId } : undefined
+    : undefined;
   return {
     id: value.id,
     path: value.path,
     cwd: value.cwd,
+    ...(visit && { visit }),
     ...(typeof value.environmentId === "string" && value.environmentId && { environmentId: value.environmentId }),
     ...(releaseNotes ? { releaseNotes } : {}),
     ...(value.review === true ? { review: true } : {}),

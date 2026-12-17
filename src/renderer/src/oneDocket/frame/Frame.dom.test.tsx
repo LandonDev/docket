@@ -2440,3 +2440,55 @@ it("closing the only file in an empty job skips the parked foreign tab and Back 
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]);
   expect(placeAlive(place)).toBe(false);
 });
+
+it.each(["success", "wrong host", "failed", "superseded"])("filing into a chosen unlisted folder on a specific computer: %s", async outcome => {
+  const { setEnabled } = await import("../switch");
+  const { registerDraftFolder } = await import("../../stores/project");
+  const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+  setEnabled(true);
+  const draft = newSession("box", "codex", "~");
+  const tab = newTab(draft.id);
+  project.setProjectCwd("~");
+  sessionStore.mutate([draft]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  projectDrafts.put("loose:", { ...draftPicks(draft), segments: [{ text: "Keep" }], attachments: [] });
+  const row = { ...repo, id: "sub", path: "/repo/sub", environmentId: outcome === "wrong host" ? "box" : "mac" };
+  const create = vi.spyOn(await import("../../lib/tcserver/projects"), "createWorkspace").mockImplementation(async () => {
+    if (outcome === "failed") throw Error("No connection");
+    if (outcome === "superseded") choose();
+    workspaceStore.hydrate([{ environmentId: row.environmentId, workspaces: [row], projects: [] }]);
+    return row;
+  });
+  try {
+    const result = await registerDraftFolder(draft.id, row.path, "mac", choose());
+    expect(create).toHaveBeenCalledWith("mac", row.path);
+    expect(result).toBe(outcome === "success" ? true : outcome === "superseded" ? undefined : false);
+    expect(sessionStore.get(draft.id)?.environmentId).toBe(outcome === "success" ? "mac" : "box");
+    expect(projectDrafts.get(outcome === "success" ? "loose:sub" : "loose:")?.segments).toEqual([{ text: "Keep" }]);
+  } finally { projectDrafts.clear(projectDrafts.keyOfDraft(draft.id)!); }
+});
+
+it.each(["/checkout", "~", "~work"])("a host-tagged file keeps its opening visit from %s through relaunch and Back", async cwd => {
+  const { setEnabled } = await import("../switch");
+  const { placeAlive } = await import("../../stores/placeVisits");
+  const { openFileInWorkspace } = await import("../../stores/workspaceActions");
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  setEnabled(true);
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo, job], projects: [{ id: "project", cwd: "/checkout", workspaceId: repo.id }] }]);
+  const file = { ...newFileTab("/doc", cwd, false, "monaco", "box"), ...(cwd.startsWith("~") && { visit: { path: cwd } }) };
+  const state = openFileInWorkspace(initialWorkspaceTabsState(), file, false);
+  const saved = collectWorkspaceSnapshot(state.tabs, [], state.activeTabId, cwd);
+  const restored = hydrateWorkspaceSnapshot(saved, new Map())!;
+  workspaceTabsStore.setState(initialWorkspaceTabsState(restored.tabs, restored.activeTabId), true);
+  expect(placeAlive({ kind: "tab", tabId: restored.activeTabId })).toBe(true);
+  expect(project.followEditor(restored.tabs[0]!)).toBe(true);
+  expect(projectStore.getState().projectCwd).toBe(cwd.startsWith("~") ? cwd : repo.path);
+});
+
+it("remembers an empty job even when the last editor left no tabs", async () => {
+  const { setEnabled } = await import("../switch");
+  setEnabled(true);
+  project.enterWorkspace(job.path);
+  workspaceTabsStore.setState(initialWorkspaceTabsState(), true);
+  expect(renderHook(() => usePlaces()).result.current.places.get(target)).toEqual({ ...target, empty: true });
+});

@@ -20,12 +20,12 @@ vi.mock("../connection", () => {
 });
 const known = vi.hoisted(() => new Set<string>());
 vi.mock("./store", () => ({
-  sessionStore: { metaOf: (id: string) => (known.has(id) ? { id } : undefined), isProvisional: () => false, linkFor: () => undefined, adopt: (meta: { id: string }) => void known.add(meta.id) },
+  sessionStore: { appendOptimisticUser: () => {}, metaOf: (id: string) => (known.has(id) ? { id } : undefined), isProvisional: () => false, linkFor: () => undefined, adopt: (meta: { id: string }) => void known.add(meta.id) },
 }));
 vi.mock("../macBridge", () => ({ bridgeNewThread: async () => undefined, bridgesNewThreads: () => false, bridgeFor: async () => null }));
 
 import { newSession } from "../session";
-import { ensureCreated } from "./commands";
+import { ensureCreated, send } from "./commands";
 import { DRAFT_OWNER_CHANGED, DRAFT_HOST_UNKNOWN, draftRefusal, DRAFT_HOST_WAIT_MS, draftHostOf } from "./draftHost";
 import { workspaceStore } from "./workspaces";
 
@@ -131,4 +131,11 @@ it("explains an archived project and a duplicate workspace separately from a slo
   expect(draftRefusal(target, { ...catalog, projects: catalog.projects.map(p => ({ ...p, archived: true })) })).toContain("archived");
   expect(draftRefusal(target, { ...catalog, workspaces: [...catalog.workspaces, ...catalog.workspaces] })).toContain("workspace ID");
   expect(draftRefusal(target, { workspaces: [], projects: [] })).toBe(DRAFT_HOST_UNKNOWN);
+});
+
+it("a send begun with an owner retains that check after switch-off", async () => {
+  workspaceStore.hydrate([boxLists]);
+  await expect(send(draft("switched", { workspaceId: "w1" }), "hello", [], undefined, undefined, true))
+    .rejects.toThrow(DRAFT_OWNER_CHANGED);
+  expect(wire.creates).toHaveLength(0);
 });

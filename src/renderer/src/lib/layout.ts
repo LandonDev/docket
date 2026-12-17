@@ -33,6 +33,8 @@ export type LayoutNode =
     };
 
 export type FilePaneTab = {
+  /** A checkout or bridged file may live outside the workspace that opened it. */
+  visit?: { path: string; id?: string; environmentId?: string };
   id: string;
   path: string;
   cwd: string;

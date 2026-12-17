@@ -25,11 +25,11 @@ import {
   workspaceStore,
   type WorkspaceCatalog,
 } from "../lib/tcserver/workspaces";
-import { choose } from "../lib/workSwitch";
+import { choose, stillChosen } from "../lib/workSwitch";
 import type { WorkspaceOwner } from "../lib/inFlight";
 import type { ProjectMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { currentCopy, draftDestination, foreignWorkPane, linkedDestination, localEditor, ownsPane, paneOwner } from "../oneDocket/switch/workPane";
+import { currentCopy, draftDestination, editorVisit, foreignWorkPane, linkedDestination, localEditor, ownsPane, paneOwner } from "../oneDocket/switch/workPane";
 import { planWorkspaceTabClose } from "../lib/workspaceTabGroups";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
@@ -319,6 +319,15 @@ export const project = {
     project.followWorkspace(cwd);
     return true;
   },
+  followEditor: (tab: WorkspaceTab) => {
+    if (!oneDocketEnabled()) return false;
+    const visit = editorVisit(tab, workspaceStore.getSnapshot());
+    if (visit === undefined) return false;
+    if (visit?.id && visit.environmentId) {
+      project.followWorkspace(visit.path, { id: visit.id, environmentId: visit.environmentId });
+    } else if (visit?.path === "~" || visit?.path === WORK_CHATS) project.setProjectCwd(visit.path);
+    return true;
+  },
   /** Pick a project in this workspace; the choice is remembered per folder. */
   selectProject: (projectId: string | null) => {
     const before = projectStore.getState();
@@ -342,6 +351,28 @@ export function useActivePane(): {
     () => activeSessionOf(tabs, activeTabId, sessions),
     [tabs, activeTabId, sessions],
   );
+}
+
+/** Only a folder picked by the user may register a new workspace.
+ * A refresh or a late reply must never move a different visit's draft. */
+export async function registerDraftFolder(id: string, path: string, computer: string | undefined, mine: number) {
+  const source = sessionStore.get(id);
+  const catalog = workspaceStore.getSnapshot();
+  if (!source || !catalog.loaded || !looksLikeProject(path) || workspaceByPath(catalog.workspaces, path) ||
+      (source.workspaceId && sameProjectPath(source.cwd, path)) || !sessionStore.isDraft(id)) return false;
+  const host = computer ?? source.environmentId;
+  if (!host) return false;
+  const current = () => oneDocketEnabled() && stillChosen(mine, null, "") && currentActivePane().active?.id === id;
+  if (!current()) return;
+  const { createWorkspace } = await import("../lib/tcserver/projects");
+  if (!current()) return;
+  const row = await createWorkspace(host, path).catch(() => null);
+  if (!current()) return;
+  const draft = sessionStore.get(id);
+  if (!draft || draft.environmentId !== source.environmentId || draft.workspaceId !== source.workspaceId ||
+      draft.projectId !== source.projectId || draft.cwd !== source.cwd || !row || row.environmentId !== host ||
+      !sameProjectPath(row.path, path) || !currentCopy(row, workspaceStore.getSnapshot())) return false;
+  return fileWorkDraft(id, { environmentId: host, workspaceId: row.id, cwd: row.path, projectId: null });
 }
 
 /** File a live draft without changing its ID, tab or composer. */

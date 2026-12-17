@@ -505,6 +505,15 @@ describe("restoring unsent drafts", () => {
     expect(workspace.activeTabId).toBe("tab-d2");
   });
 
+  it("a late refusal preserves a titled draft's choices on relaunch", () => {
+    const saved = draft("refused", "p1", { title: "Words from the first send" });
+    projectDrafts.put("p1", { ...draftPicks(saved), master: true, title: "Keep title", segments: [{ text: "Try again" }], attachments: [] });
+    const tab = newTab(saved.id);
+    const snapshot = collectWorkspaceSnapshot([tab], [saved], tab.id, "/repo/p1");
+    expect(hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts)?.sessions[0])
+      .toMatchObject({ id: saved.id, draftMaster: true, draftTitle: "Keep title" });
+  });
+
   it("opens the active tab on the project's remembered draft, with its text", () => {
     projectDrafts.put("p1", {
       ...draft("remembered", "p1"),

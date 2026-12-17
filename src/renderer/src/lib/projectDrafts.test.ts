@@ -235,3 +235,18 @@ it("keeps the submitted words across a late refusal and blank field saves until 
   projectDrafts.settleSend(base.id, true);
   expect(projectDrafts.get("plain")).toBeUndefined();
 });
+
+it.each([true, false])("a follow-up typed during the first send survives pane closure, created %s", async created => {
+  const { saveComposerDraft, takeComposerDraft } = await import("./composerDrafts");
+  projectDrafts.put("plain", base);
+  projectDrafts.holdSend("plain", "First", []);
+  expect(projectDrafts.keyOfDraft(base.id)).toBeNull();
+  saveComposerDraft(base.id, { segments: [{ text: "Second" }], attachments: [] });
+  projectDrafts.settleSend(base.id, created);
+  if (created) {
+    expect(takeComposerDraft(base.id)?.segments).toEqual([{ text: "Second" }]);
+    expect(projectDrafts.get("plain")).toBeUndefined();
+  } else {
+    expect(projectDrafts.get("plain")?.segments).toEqual([{ text: "First" }, { text: "\n\n" }, { text: "Second" }]);
+  }
+});

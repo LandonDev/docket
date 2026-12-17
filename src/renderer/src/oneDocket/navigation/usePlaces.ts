@@ -108,7 +108,7 @@ export function usePlaces(catalog?: CatalogSnapshot) {
     }
     if (view) return;
     if (!active) {
-      if (tabs.length && !activeId && current.kind === "work") places.remember({ ...w, empty: true });
+      if ((tabs.length || pinned) && !activeId && current.kind === "work") places.remember({ ...w, empty: true });
       return;
     }
     const here = new Set(
@@ -126,6 +126,6 @@ export function usePlaces(catalog?: CatalogSnapshot) {
       tabs: open.map((t) => t.id),
       paneId: active.focusedId,
     });
-  }, [places, current, native, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view]);
+  }, [places, current, native, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view, pinned]);
   return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index };
 }

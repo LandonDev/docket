@@ -46,6 +46,11 @@ describe("movedDraftKey", () => {
   const at = (records: Record<string, DraftRecord>, args: { fromKey: string; toScope: string; sent?: (id: string) => boolean }) =>
     movedDraftKey({ id: "d1", record: (k) => records[k], sent: args.sent ?? none, ...args });
 
+  it.each([{ title: "Picked" }, { modelPicked: true }, { master: true }])("keeps a blank draft with picks %o", picks => {
+    const other = record({ ...picks, id: "d2", segments: [] });
+    expect(at({ "p-budget": other }, { fromKey: "p-lan", toScope: "p-budget" })).not.toBe("p-budget");
+  });
+
   it("takes the new scope's key", () => {
     expect(at({}, { fromKey: "p-lan", toScope: "p-budget" })).toBe("p-budget");
     expect(at({}, { fromKey: "p-lan", toScope: "loose:w-purdue" })).toBe("loose:w-purdue");

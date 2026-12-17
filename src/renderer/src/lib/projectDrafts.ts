@@ -2,6 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { WORK_CHATS } from "./tcserver/workspaces";
 import type { ThreadRules } from "@server/shared/rules";
 import type { SuccessorPick } from "@server/shared/contract";
+import { takeComposerDraft } from "./composerDrafts";
 import { segmentsText, type ComposerSegment } from "./composerText";
 import { HARNESS_LABEL, newThreadAccess, withNewThreadModel, type Attachment, type HarnessId, type RuntimeMode, type Session } from "./session";
 import { stripScopeKey } from "./threadHeaderModel";
@@ -150,10 +151,10 @@ export const projectDraftsStore = createStore<{ records: DraftRecords }>()(() =>
   records: loadProjectDrafts(),
 }));
 
-/** Pasted attachments by draft id: this run only. */
 // The input clears synchronously. A delayed first create may still fail
 // after preparing a mention or attachment, or after a catalog refresh.
 const heldSends = new Map<string, "sending" | "refused">();
+/** Pasted attachments by draft id: this run only. */
 const pastedById = new Map<string, Attachment[]>();
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -184,15 +185,23 @@ export const projectDrafts = {
     heldSends.set(draft.id, "sending");
     projectDrafts.flush();
   },
-  settleSend(id: string, created: boolean): void {
-    if (!heldSends.has(id)) return;
+  settleSend(id: string, created: boolean): DraftRecord | undefined {
+    if (heldSends.get(id) !== "sending") return;
+    heldSends.delete(id);
     const key = projectDrafts.keyOfDraft(id);
-    if (!created && key) {
-      heldSends.set(id, "refused");
+    if (!key) return;
+    if (created) {
+      projectDrafts.clear(key);
       return;
     }
-    heldSends.delete(id);
-    if (key) projectDrafts.clear(key);
+    const saved = projectDrafts.get(key)!;
+    const later = takeComposerDraft(id);
+    if (later) projectDrafts.put(key, {
+      segments: [...saved.segments, { text: "\n\n" }, ...later.segments],
+      attachments: [...saved.attachments, ...later.attachments],
+    });
+    heldSends.set(id, "refused");
+    return projectDrafts.get(key);
   },
   /** Merge `patch` into the key's record; a key with none needs the whole
    *  record (an `id` and its place) to start one. */
@@ -244,6 +253,9 @@ export const projectDrafts = {
   /** The key whose draft is session `id`, else null: only a remembered
    *  draft writes here, so a sent thread never makes a record again. */
   keyOfDraft(id: string): string | null {
+    // The field now holds a follow-up. Native composer cleanup stores
+    // that separately until the host confirms creation.
+    if (heldSends.get(id) === "sending") return null;
     for (const [key, record] of Object.entries(projectDraftsStore.getState().records)) {
       if (record.id === id) return key;
     }
@@ -347,7 +359,9 @@ export function movedDraftKey(args: {
   const at = fromKey.indexOf(ABOUT);
   const target = toScope + (at >= 0 ? fromKey.slice(at) : "");
   const other = record(target);
-  if (!other || other.id === id || sent(other.id) || holdsNothing(other)) return target;
+  const picked = other && (other.title || other.master || other.successor || other.threadRules ||
+    other.accessPicked || other.modelPicked || other.threadType !== "chat");
+  if (!other || other.id === id || sent(other.id) || (!picked && holdsNothing(other))) return target;
   return `${toScope}${MOVED}${id}`;
 }
 

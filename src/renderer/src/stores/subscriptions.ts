@@ -1,6 +1,5 @@
 import { chipPort } from "../lib/contextChips";
-import { focusedFileTab } from "../lib/layout";
-import { foreignWorkPane, paneOwner, restoredVisit } from "../oneDocket/switch/workPane";
+import { foreignWorkPane, restoredVisit } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";
@@ -379,10 +378,7 @@ export function installActiveSessionSync(): Teardown {
       if (!before || !tab || tab.focusedId === before.focusedId) return;
       const session = sessionStore.get(tab.focusedId);
       if (session) project.followSession(session);
-      else {
-        const file = focusedFileTab(tab);
-        if (file) project.followWorkspace(file.cwd, paneOwner(file.cwd, undefined, tab, workspaceStore.getSnapshot()));
-      }
+      else project.followEditor(tab);
     }),
     onCoverChange(syncFocus),
     onRevealHoldChange(() => markId(focusedId)),

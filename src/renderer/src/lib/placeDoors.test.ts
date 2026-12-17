@@ -130,7 +130,8 @@ describe("one computer through native choices", () => {
   });
   it("a new draft folder choice cancels every older open before any write", () => {
     const door = app.slice(app.indexOf("const onCwdChange ="), app.indexOf("const onDraftFile ="));
-    const claim = door.indexOf("choose();");
+    const claim = door.indexOf("framed ? choose()");
+    expect(door.indexOf("registerDraftFolder(sessionId, normalized, computer, mine)")).toBeGreaterThan(claim);
     expect(claim).toBeGreaterThan(0);
     expect(door.indexOf("project.enterWorkspace")).toBeGreaterThan(claim);
     expect(door.indexOf("setSessions")).toBeGreaterThan(claim);

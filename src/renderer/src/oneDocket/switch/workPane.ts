@@ -49,7 +49,9 @@ export function cardLanding(projectId: string, selected: WorkspaceMeta, shown?: 
  * of its path. This is the same on relaunch and on re-enabling the frame. */
 export function paneOwner(cwd: string, active: Owner | undefined, tab: WorkspaceTab | undefined,
   catalog: WorkspaceCatalog, saved?: WorkspaceOwner): WorkspaceOwner | undefined {
-  const environmentId = active?.environmentId ?? (tab && focusedFileTab(tab)?.environmentId);
+  const file = tab && focusedFileTab(tab);
+  if (!active && file?.visit?.id && file.visit.environmentId) return { id: file.visit.id, environmentId: file.visit.environmentId };
+  const environmentId = active?.environmentId ?? file?.environmentId;
   if (!environmentId) return saved;
   const project = active?.projectId && catalog.projects.find(p => p.id === active.projectId && p.environmentId === environmentId);
   const local = catalog.workspaces.filter(w => w.environmentId === environmentId && sameProjectPath(w.path, cwd));
@@ -88,10 +90,25 @@ export function foreignWorkPane(cwd: string, active: SessionShell | undefined, c
   return workspace.environmentId !== active.environmentId || workspaceIdOf(active, catalog.projects, catalog.workspaces) !== workspace.id;
 }
 
+/** Files follow their opening visit. Older tabs can still name a
+ * project checkout rather than the workspace root. */
+export function editorVisit(tab: WorkspaceTab, catalog: WorkspaceCatalog) {
+  const file = focusedFileTab(tab);
+  if (!file) return;
+  if (file.visit) return file.visit;
+  if (file.cwd === "~" || file.cwd === WORK_CHATS) return { path: file.cwd };
+  const matches = catalog.workspaces.filter(w => localEditor(tab, w, catalog));
+  const w = matches.length === 1 ? matches[0] : undefined;
+  if (w) return { path: w.path, id: w.id, environmentId: w.environmentId };
+  return file.environmentId ? null : undefined;
+}
+
 /** A file-only editor has no session ID to establish its workspace. */
 export function localEditor(tab: WorkspaceTab, workspace: WorkspaceMeta, catalog: WorkspaceCatalog) {
   const file = focusedFileTab(tab);
   if (!file) return false;
+  if (file.visit) return file.visit.id === workspace.id && file.visit.environmentId === workspace.environmentId &&
+    sameProjectPath(file.visit.path, workspace.path);
   if (!sameProjectPath(file.cwd, workspace.path) && !catalog.projects.some(p =>
     p.workspaceId === workspace.id && p.environmentId === file.environmentId && file.environmentId === workspace.environmentId &&
     !p.archived && sameProjectPath(p.cwd, file.cwd))) return false;

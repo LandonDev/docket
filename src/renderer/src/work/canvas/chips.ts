@@ -174,6 +174,7 @@ chipPort.set({
     if (!held) return;
     submitted.delete(id);
     if (!created) {
+      abouts.delete(id);
       const later = contextChipsOf(id).filter(c => !held.chips.some(prev => same(prev, c)));
       put(id, [...held.chips, ...later]);
     }

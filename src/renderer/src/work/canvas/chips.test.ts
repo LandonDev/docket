@@ -193,6 +193,7 @@ it("restores chips on a refused first send and keeps chips picked since", async 
     addContextChip("draft", mail);
     chipPort.get()!.settleSend?.("draft", false);
     expect(contextChipsOf("draft")).toEqual([task, mail]);
+    expect(aboutFor("draft", () => false)).toBeUndefined();
     chipPort.get()!.send("draft", true, "read it");
     chipPort.get()!.settleSend?.("draft", true);
     expect(contextChipsOf("draft")).toEqual([]);

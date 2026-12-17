@@ -9,6 +9,9 @@ import { markKeyNav } from "./lib/navByKey";
 import { registry } from "./lib/connection";
 import { notSentWords } from "./lib/dialogErrorWords";
 import { environmentOfCwd } from "./lib/tcserver/projects";
+import { requestAddToChat } from "./lib/quoteDraft";
+import { giveComposerFiles } from "./lib/composerDrafts";
+import { segmentsText } from "./lib/composerText";
 import { chipPort } from "./lib/contextChips";
 import { DRAFT_OWNER_CHANGED, draftRefusal } from "./lib/tcserver/draftHost";
 import { copiesOf, newThreadContext, preferredHost } from "./lib/projectHostChoice";
@@ -206,6 +209,7 @@ import {
   currentGitCwd,
   fileDestination,
   fileWorkDraft,
+  registerDraftFolder,
   parkForeignWorkPane,
   gitCwdOf,
   project,
@@ -488,6 +492,9 @@ async function openWindowFile(
   const editor = (mode === "diff" ? undefined : options?.editor) ?? editorForPath(resolved);
   const file = {
     ...newFileTab(resolved, folder, mode === "diff", editor === "monaco" ? "monaco" : undefined, fileHost(resolved, options) ?? (parked ? job?.environmentId : undefined)),
+    ...(oneDocketEnabled() && { visit: job
+      ? { id: job.id, environmentId: job.environmentId, path: job.path }
+      : { path: projectStore.getState().projectCwd } }),
     ...(options?.readOnly ? { readOnly: true as const } : {}),
     ...(options?.note ? { note: options.note } : {}),
   };
@@ -834,7 +841,7 @@ export default function App() {
       // The window follows the thread it shows: one outside every workspace
       // takes it to the home, so the next New chat never drafts in the last folder.
       project.followSession(shown);
-    } else if (tab) {
+    } else if (tab && !project.followEditor(tab)) {
       const cwd = workspaceTabCwd(
         tab,
         rebaseToWorkspace(sessionStore.getSnapshot(), workspaceStore.getSnapshot()),
@@ -2262,12 +2269,19 @@ export default function App() {
   const onCwdChange = useCallback(
     (sessionId: string, cwd: string, computer?: string) => {
       const framed = oneDocketEnabled();
-      if (framed) choose();
+      const mine = framed ? choose() : undefined;
       const normalized = normalizeProjectPath(cwd);
       const current = sessionStore.getSnapshot().find((s) => s.id === sessionId);
       const previous = current?.cwd;
       const moved = cwdContext(normalized);
-      if (framed) {
+      if (mine !== undefined) {
+        if (!moved.workspaceId && !moved.projectId && current && isBlankSession(current) && sessionStore.isDraft(sessionId)) {
+          void registerDraftFolder(sessionId, normalized, computer, mine).then(moved => {
+            if (moved === false) draftUnavailable();
+            if (moved) workspaceActions.leaveGroupIfMoved(sessionId, projectName(normalized), projectOfTab);
+          });
+          return;
+        }
         const catalog = workspaceStore.getSnapshot();
         const row = workspaceByPath(catalog.workspaces, normalized);
         const host = environmentForContext(moved);
@@ -2968,8 +2982,13 @@ export default function App() {
         stopWaiting();
         stopWaiting = undefined;
         const created = !!sessionStore.metaOf(sessionId);
-        projectDrafts.settleSend(sessionId, created);
+        const refused = projectDrafts.settleSend(sessionId, created);
         chipPort.get()?.settleSend?.(sessionId, created);
+        if (refused && currentActiveTab()?.focusedId === sessionId) {
+          // Use the native insertion paths. Never restore into a different pane.
+          requestAddToChat(segmentsText(refused.segments), "plain");
+          if (refused.attachments.length) giveComposerFiles(sessionId, refused.attachments);
+        }
       };
       // The turn can keep streaming long after the host has accepted the draft.
       if (first) stopWaiting = sessionStore.onMetaChange(() => {
@@ -3152,6 +3171,7 @@ export default function App() {
             prepared,
             { ...cards, attachments: derived },
             { text: visibleText, attachments: visible },
+            first,
           );
           if (turnGen.current.get(sessionId) !== gen) return;
           if (wrap) {
