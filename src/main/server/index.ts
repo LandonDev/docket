@@ -5743,6 +5743,7 @@ export async function startServer(
           case 'project.cloneAll':
             sendFrame({ id: req.id, ok: true, result: await cloneAll(linkedCopies, req.params, { afar: principal.kind !== 'local' }) })
             readiness.forget()
+            void checkouts.round()
             break
           case 'project.settings.get':
             sendFrame({ id: req.id, ok: true, result: registry.getProjectSettings(req.params.projectId) })

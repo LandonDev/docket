@@ -10,7 +10,9 @@ import type { Host } from "../parts/hostRpc";
 import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { SectionRead, lacksMethod, useComputerRead } from "./read";
 import { GitHubSignIn } from "./GitHubSignIn";
-import type { ToolResult } from "@server/shared/tools";
+import type { CloneAllResult } from "@server/shared/wireSchemas";
+import { cloneError, cloneFailures } from "./cloneResult";
+import type { GhLogin, ToolResult } from "@server/shared/tools";
 
 /** The mark a row's state takes, as Connections marks its rows: a fact that is neither ready nor his says its own word. */
 export function readyMark(row: Pick<ReadyRow, "state" | "word">): { state: ThreadState; word: string } {
@@ -104,21 +106,36 @@ export function useFixPress(host: Host, fixes: readonly ReadyFix[], onDone: () =
   const first = fixes[0];
   if (!first) return { press: null, error };
   const run = async (): Promise<void> => {
-    if (first.method === "host.gh.login") return setSignIn(true);
+    if (first.method === "host.gh.login" && !first.setupGit) return setSignIn(true);
     setBusy(true);
     setError(null);
     const failed: string[] = [];
+    let refresh = false;
     for (const fix of fixes) {
       const line = await host.request<unknown>(fix.method, fix.params).then(
-        (answer) => (fix.method === "host.tools.install" && !installed(answer as ToolResult) ? (answer as ToolResult).line : null),
-        (err: unknown) => refusalWords(err),
+        (answer) => {
+          if (fix.method === "project.cloneAll") {
+            refresh = true;
+            return cloneFailures(answer as CloneAllResult);
+          }
+          if (fix.method === "host.gh.login") {
+            const login = answer as GhLogin;
+            if (login.state === "waiting") setSignIn(true);
+            if (login.state === "done" && login.gitSetupFailed) {
+              refresh = true;
+              return "Git setup failed. Check that git is installed and try again.";
+            }
+          }
+          return fix.method === "host.tools.install" && !installed(answer as ToolResult) ? (answer as ToolResult).line : null;
+        },
+        (err: unknown) => fix.method === "project.cloneAll" ? cloneError(err) : refusalWords(err),
       );
       if (line) failed.push(fixes.length > 1 && typeof fix.params.tool === "string" ? `${fix.params.tool}: ${line}` : line);
     }
     setBusy(false);
     if (failed.length) setError(failed.join(" · "));
     // A press that did anything reads again: one tool of two installed is a row that moved.
-    if (failed.length < fixes.length) onDone();
+    if (refresh || failed.length < fixes.length) onDone();
   };
   const press = (
     <>

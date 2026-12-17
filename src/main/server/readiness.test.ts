@@ -23,7 +23,7 @@ const ANSWERS: Record<string, Ran> = {
   'node --version': { ok: true, out: 'v24.11.1' },
   'git --version': { ok: true, out: 'git version 2.50.1' },
   'gh --version': { ok: false, out: '', missing: true },
-  'gh auth status': { ok: false, out: '', missing: true },
+  'gh auth status --hostname github.com': { ok: false, out: '', missing: true },
   '/bin/launchctl print gui/501/dev.landon.tempcode.backup': { ok: true, out: '' },
   '/usr/bin/security find-generic-password -s tempcode-restic': { ok: false, out: 'could not be found' }
 }
@@ -109,7 +109,7 @@ describe('ReadinessReader', () => {
     const { run, calls } = fake()
     const read = await new ReadinessReader({ platform: 'linux', run, home: home(false), checkouts: async () => null }).read()
     expect(read.rows.map((r) => r.check)).toEqual(['bun', 'node', 'git', 'gh'])
-    expect(calls.sort()).toEqual(['brew --version', 'bun --version', 'gh --version', 'gh auth status', 'git --version', 'node --version'])
+    expect(calls.sort()).toEqual(['brew --version', 'bun --version', 'gh --version', 'gh auth status --hostname github.com', 'git --version', 'node --version'])
     const gh = read.rows.find((r) => r.check === 'gh')
     expect(gh?.line).toBe('Not installed. Asks for an admin password there: sudo apt-get install -y gh')
     expect(gh?.fix).toBeUndefined()
@@ -123,7 +123,7 @@ describe('ReadinessReader', () => {
       'C:\\Docket\\claude.exe --version': { ok: true, out: '2.1.4 (Claude Code)' },
       'git --version': { ok: true, out: 'git version 2.47.1.windows.1' },
       'gh --version': { ok: false, out: '', missing: true },
-      'gh auth status': { ok: false, out: '', missing: true },
+      'gh auth status --hostname github.com': { ok: false, out: '', missing: true },
       'node --version': { ok: true, out: 'v24.11.1' },
       'bun --version': { ok: false, out: '', missing: true }
     }
@@ -173,7 +173,8 @@ describe('ReadinessReader', () => {
       'systemctl show box-backup.service -p Result': { ok: true, out: 'Result=success\n' },
       'git --version': { ok: true, out: 'git version 2.43.0' },
       'gh --version': { ok: true, out: 'gh version 2.63.0' },
-      'gh auth status': { ok: true, out: 'Logged in to github.com account LandonDev' },
+      'gh auth status --hostname github.com': { ok: true, out: 'Logged in to github.com account LandonDev' },
+      'git config --global --get-all credential.https://github.com.helper': { ok: true, out: '!/usr/bin/gh auth git-credential' },
       'node --version': { ok: true, out: 'v24.11.1' },
       'bun --version': { ok: true, out: '1.3.4' }
     }

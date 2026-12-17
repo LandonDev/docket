@@ -24,6 +24,8 @@ export type ReadyFixMethod = (typeof READY_FIX_METHODS)[number]
 export interface ReadyFix {
   method: ReadyFixMethod
   params: Record<string, unknown>
+  /** With a live GitHub account, run setup on the row without asking for a code. */
+  setupGit?: boolean
   /** The button's verb. */
   label: string
 }
@@ -255,8 +257,12 @@ export function toolRow(check: Tool, ran: Ran, platform = 'darwin', have: ToolHa
 }
 
 /** `gh auth status`: exit 0 with an account, else Sign in: `gh auth login` runs there and its code shows on his window. */
-export function ghAuthRow(ran: Ran): ReadyRow {
+export function ghAuthRow(ran: Ran, helper?: Ran): ReadyRow {
   if (ran.ok) {
+    // setup-git resets the helper list with an empty entry, then adds its shell-quoted executable.
+    const entries = helper?.ok ? helper.out.replace(/\r?\n$/, '').split(/\r?\n/) : []
+    if (!entries.slice(entries.lastIndexOf('') + 1).some(line => /^!['"]?(?:.*[\\/])?gh(?:\.exe)?['"]? auth git-credential$/i.test(line)))
+      return row('ghAuth', 'needs', 'Signed in, but git cannot use it yet', { fix: { method: 'host.gh.login', params: {}, label: 'Set up git', setupGit: true } })
     const account = /Logged in to \S+ (?:account|as) (\S+)/.exec(ran.out)?.[1]
     return row('ghAuth', 'ready', account ? `Signed in as ${account}` : 'Signed in')
   }
@@ -459,7 +465,7 @@ export function managedRows(rows: readonly ReadyRow[], managed: ManagedBy | null
   const head = row('managed', 'none', 'Its administrators set its policies, so each fix is made there', { title: `Managed by ${managed.by}`, word: 'Managed' })
   return [
     head,
-    ...rows.map(({ fix, ...rest }) => (fix ? { ...rest, line: `${rest.line}: ${FIX_THERE[fix.method]}` } : rest)),
+    ...rows.map(({ fix, ...rest }) => (fix ? { ...rest, line: `${rest.line}: ${fix.setupGit ? 'run gh auth setup-git --hostname github.com on that computer' : FIX_THERE[fix.method]}` } : rest)),
   ]
 }
 

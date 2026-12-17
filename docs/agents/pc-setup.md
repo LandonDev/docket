@@ -710,7 +710,10 @@ For the giver and his own computers: bun, node, git and gh, and gh's sign-in, fr
 - **`host.gh.login {op}`**: `start` runs `gh auth login --hostname github.com --git-protocol https --web` there with
   no browser (`GH_BROWSER` a command that does nothing) and answers once gh printed its one-time code (`waiting`,
   with the code, github.com/login/device and when it runs out, 15 minutes); `read` says how it stands (`done` with the
-  account, `failed` with gh's reason); `cancel` stops gh. A computer signed in already answers `done` and runs nothing.
+  account, `failed` with gh's reason); `cancel` stops gh. After login, or right away if gh already has a
+  github.com account, Docket runs `gh auth setup-git --hostname github.com` once. It discards the output.
+  If setup fails, login still answers `done` with `gitSetupFailed`. Ready for work checks the helper again
+  and offers Set up git on the same row. This press uses `start` again and skips the code card while signed in.
   Docket reads the code after a colon or in parentheses. gh 2.108 uses parentheses when it copies the code to the clipboard itself.
   gh keeps its token in its own store; neither the code nor gh's output is logged or kept past the sign-in.
 - **Who.** Both are rows of the manage table (`manage`, src/shared/manage.ts `TOOL_ROWS`): the giver's window and his

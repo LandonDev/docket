@@ -11,6 +11,7 @@ import { useHostRead } from "../../../lib/connection/hostRead";
 import { useCheckoutsFact, useHostFactsFeed } from "../../../lib/hostFacts";
 import { refusalWords } from "../../../lib/settingsHome";
 import { hostRequest, useHost } from "../parts/hostRpc";
+import { cloneError, cloneFailures } from "./cloneResult";
 import { SectionRead } from "./read";
 
 /**
@@ -103,10 +104,9 @@ function CheckoutsBody({ list, environmentId, onList }: { list: CheckoutsList; e
 async function cloneThere(environmentId: string, projects: CheckoutProject[]): Promise<string | null> {
   try {
     const done = await hostRequest<CloneAllResult>(environmentId, "project.cloneAll", { projects });
-    const failed = done.results.filter((r) => !r.project && !r.cwd).map((r) => r.note).filter(Boolean);
-    return failed.length ? failed.join("\n") : null;
+    return cloneFailures(done);
   } catch (err) {
-    return refusalWords(err);
+    return cloneError(err);
   }
 }
 

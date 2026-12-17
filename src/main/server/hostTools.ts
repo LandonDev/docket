@@ -158,10 +158,16 @@ export class HostTools {
     }
   }
 
+  private async setupGit(account: string | null): Promise<GhLogin> {
+    // Keep only the exit status. Readiness checks the actual helper on the next read.
+    const ok = await this.deps.run('gh', ['auth', 'setup-git', '--hostname', 'github.com']).then(r => r.ok, () => false)
+    return ok ? { state: 'done', account } : { state: 'done', account, gitSetupFailed: true }
+  }
+
   private async startLogin(): Promise<GhLogin> {
-    const status = await this.deps.run('gh', ['auth', 'status'])
+    const status = await this.deps.run('gh', ['auth', 'status', '--hostname', 'github.com'])
     if (status.missing) throw new Error('Install gh on that computer first.')
-    if (status.ok) return (this.ended = { state: 'done', account: /Logged in to \S+ (?:account|as) (\S+)/.exec(status.out)?.[1] ?? null })
+    if (status.ok) return (this.ended = await this.setupGit(/Logged in to \S+ (?:account|as) (\S+)/.exec(status.out)?.[1] ?? null))
     // No browser opens there: the code is typed in his. A command that does nothing stands in for one.
     const env: NodeJS.ProcessEnv = { ...(await this.deps.env()), GH_BROWSER: this.deps.platform === 'win32' ? 'cmd /c rem' : 'true' }
     delete env.DISPLAY
@@ -185,12 +191,18 @@ export class HostTools {
     // gh asks for Enter before it opens a browser only at a terminal; stdin closed, it goes straight on.
     child.stdin.end()
     const ended = new Promise<void>((resolve) => {
-      const finish = (code: number | null): void => {
+      let finished = false
+      const finish = async (code: number | null): Promise<void> => {
+        if (finished) return
+        finished = true
         clearTimeout(login.timer)
         if (this.login !== login) return resolve()
-        this.login = null
         const account = /Logged in as (\S+)/.exec(out)?.[1] ?? null
-        this.ended = code === 0 ? { state: 'done', account } : { state: 'failed', reason: lastLine(scrubGhCodes(out)) || 'gh stopped before the sign-in finished.' }
+        const result: GhLogin = code === 0 ? await this.setupGit(account) : { state: 'failed', reason: lastLine(scrubGhCodes(out)) || 'gh stopped before the sign-in finished.' }
+        if (this.login === login) {
+          this.login = null
+          this.ended = result
+        }
         resolve()
       }
       child.once('close', finish)

@@ -216,9 +216,9 @@ export class ReadinessReader {
         })
     if (want('ghAuth'))
       job(async () => {
-        const status = await run('gh', ['auth', 'status'])
+        const status = await run('gh', ['auth', 'status', '--hostname', 'github.com'])
         // No gh at all: its own row says so.
-        if (!status.missing) put(ghAuthRow(status))
+        if (!status.missing) put(ghAuthRow(status, status.ok ? await run('git', ['config', '--global', '--get-all', 'credential.https://github.com.helper']) : undefined))
       })
     if (want('checkouts'))
       job(async () => {

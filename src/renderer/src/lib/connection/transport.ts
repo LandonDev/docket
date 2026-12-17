@@ -98,6 +98,8 @@ const LONG_WRITES: Readonly<Record<string, number>> = {
   "session.move.preview": LONG_TIMEOUT_MS,
   "session.create": LONG_TIMEOUT_MS,
   "workspace.create": LONG_TIMEOUT_MS,
+  // The host clones one project at a time and replies once for the entire list.
+  "project.cloneAll": 120 * 60_000,
   "project.create": LONG_TIMEOUT_MS,
   "project.mergeFrom": LONG_TIMEOUT_MS,
   "project.mergeInto": LONG_TIMEOUT_MS,

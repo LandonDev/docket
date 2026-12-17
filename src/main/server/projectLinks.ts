@@ -73,7 +73,7 @@ export const GIVEN_CLONE_REFUSAL = 'refused: this computer clones a checkout onl
 /** A far clone's refusal here: a given or managed computer's, never one of his own (devices/hostRules.ts `actsAsGiven`). */
 export const givenCloneRefusal = (): string | null => (actsAsGiven() ? GIVEN_CLONE_REFUSAL : null)
 /** The words when this host has no GitHub sign-in to clone with. */
-export const NO_GITHUB_SIGN_IN = 'no GitHub sign-in on this computer: run gh auth login there, then try again'
+export const NO_GITHUB_SIGN_IN = 'Git cannot use GitHub on this computer. Check GitHub sign-in under Ready for work, then try again.'
 
 const isDir = (path: string): boolean => {
   try {
@@ -153,7 +153,10 @@ async function cloneCopy(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, lookedF
   try {
     await deps.cloneRepo(repo, dest)
   } catch (err) {
-    return { row: null, note: `could not clone ${repo} into ${dest}: ${err instanceof Error ? err.message : String(err)}` }
+    const reason = err instanceof Error ? err.message : String(err)
+    if (reason.startsWith(NO_GITHUB_SIGN_IN) || /could not read (?:username|password)|terminal prompts disabled|authentication failed|invalid username or token|permission denied \(publickey\)/i.test(reason))
+      return { row: null, note: `${repo}: ${NO_GITHUB_SIGN_IN}` }
+    return { row: null, note: `could not clone ${repo} into ${dest}: ${reason}` }
   }
   return { row: await deps.createWorkspace(dest, { linkId: args.workspaceLinkId }), note: `cloned ${repo} into ${dest}` }
 }

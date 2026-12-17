@@ -1135,11 +1135,21 @@ Not installed, Signing None, Backups Off) and `unknown` (Not checked). Where mac
 click ("System Settings › Lock Screen"). The page draws each row not yet ready, in order, and puts what is ready
 behind one row, "N checks ready", whose sheet lists it: the section shows what needs him.
 
+**GitHub sign-in.** Ready means `gh auth status --hostname github.com` succeeds and
+`git config --global --get-all credential.https://github.com.helper` lists gh's `auth git-credential` helper.
+The git check reads local config without a prompt or a network call. Sign in sets up git too. If only the helper
+is missing, the row says “Signed in, but git cannot use it yet” and offers Set up git through `host.gh.login`.
+
+**Clone all.** The computer clones one project at a time. The window keeps the button busy and allows two hours
+for the whole list, including through the relay. The relay's own deadline covers delivery of each frame.
+The computer refreshes checkout facts and the checklist reads readiness again. Both views show failed projects
+and their reasons. If the reply goes missing, check the copies before trying again.
+
 **In setup.** The setup checklist (pc-setup.md "One checklist") folds these rows into its Tools, GitHub sign-in,
 Accessibility and Screen Recording, Checkouts, Kept running and Ready for work rows.
 
 **Fixes.** A fix names a method from `READY_FIX_METHODS` with its params, so setup (plan two M1, M3) can run it as a
-step: `keeper.set {on: true}`, `host.tools.install {tool}` on a missing tool with a user-level way, `host.gh.login` (its code on a card) and `project.cloneAll` with each linked project the peers hold that has no copy here
+step: `keeper.set {on: true}`, `host.tools.install {tool}` on a missing tool with a user-level way, `host.gh.login` (Sign in or Set up git) and `project.cloneAll` with each linked project the peers hold that has no copy here
 (`ProjectLinker.uncopied`: a Work workspace's and an archived project left out). The page offers the press only where
 `host.may` allows it, then reads the rows again; on a far computer `keeper.set` is a row of the manage table.
 

@@ -87,7 +87,7 @@ export function ghCodeOf(out: string): GhCode | null {
 }
 
 /** A sign-in as the computer tells it: waiting for his code, done (as whom), failed (why), or none running. */
-export type GhLogin = { state: 'none' } | { state: 'waiting'; code: string; url: string; until: number } | { state: 'done'; account: string | null } | { state: 'failed'; reason: string }
+export type GhLogin = { state: 'none' } | { state: 'waiting'; code: string; url: string; until: number } | { state: 'done'; account: string | null; gitSetupFailed?: true } | { state: 'failed'; reason: string }
 
 /** The arguments of the sign-in: the browser flow, https for git, no prompt for either. */
 export const GH_LOGIN_ARGS = ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web']

@@ -68,6 +68,36 @@ describe("Ready for work", () => {
     expect(sheet.textContent).toContain("Never sleeps");
   });
 
+  it("repairs git without opening a code card and reports a setup failure", async () => {
+    const rows = [{ check: "ghAuth", title: "GitHub sign-in", state: "needs", line: "Signed in, but git cannot use it yet", fix: { method: "host.gh.login", params: {}, label: "Set up git", setupGit: true } }];
+    const { host, calls } = hostOf({ answer: async (method) => method === "host.readiness" ? { ...READINESS, rows } : { state: "done", gitSetupFailed: true } });
+    render(<Ready host={host} rows="pc" />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Set up git" }));
+    await flush();
+    expect(calls.map(c => c.method)).toEqual(["host.readiness", "host.gh.login", "host.readiness"]);
+    expect(document.querySelector("[data-gh-sign-in]")).toBeNull();
+    expect(document.body.textContent).toContain("Git setup failed");
+  });
+
+  it("holds Clone all until the batch ends, shows each failure and reads again", async () => {
+    let finish!: (answer: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const { host, calls } = hostOf({ answer: async method => method === "host.readiness" ? READINESS : pending });
+    render(<Ready host={host} rows="pc" />);
+    await flush();
+    const button = screen.getByRole("button", { name: "Clone all" });
+    fireEvent.click(button);
+    await flush();
+    expect(button.hasAttribute("disabled")).toBe(true);
+    finish({ results: [{ note: "Alpha needs GitHub sign-in" }, { note: "Beta needs space" }, { cwd: "/gamma", note: "cloned Gamma" }] });
+    await flush();
+    expect(document.body.textContent).toContain("Alpha needs GitHub sign-in");
+    expect(document.body.textContent).toContain("Beta needs space");
+    expect(document.body.textContent).not.toContain("cloned Gamma");
+    expect(calls.map(c => c.method)).toEqual(["host.readiness", "project.cloneAll", "host.readiness"]);
+  });
+
   it("runs a fix this key may send, then reads again", async () => {
     const { host, calls } = hostOf({ answer: async (method) => (method === "host.readiness" ? READINESS : { results: [] }) });
     render(<Ready host={host} rows="pc" />);

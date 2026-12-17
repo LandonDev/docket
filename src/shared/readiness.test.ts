@@ -113,7 +113,14 @@ describe('readiness rows', () => {
   it('tools and the GitHub sign-in', () => {
     expect(toolRow('git', ok('git version 2.50.1 (Apple Git-155)'))).toMatchObject({ state: 'ready', line: '2.50.1' })
     expect(toolRow('bun', { ok: false, out: '', missing: true })).toMatchObject({ state: 'needs', line: 'Not installed', fix: { method: 'host.tools.install', params: { tool: 'bun' }, label: 'Install' } })
-    expect(ghAuthRow(ok('github.com\n  ✓ Logged in to github.com account LandonDev (keyring)\n')).line).toBe('Signed in as LandonDev')
+    for (const cmd of ['gh', '/opt/homebrew/bin/gh', "'C:\\Program Files\\GitHub CLI\\gh.exe'"]) {
+      expect(ghAuthRow(ok('signed in'), ok(`\n!${cmd} auth git-credential\n`)).state).toBe('ready')
+    }
+    expect(ghAuthRow(ok('signed in'), ok('!/usr/bin/gh auth git-credential\n\n')).state).toBe('needs')
+    expect(ghAuthRow(ok('signed in'), ok('osxkeychain'))).toMatchObject({
+      state: 'needs', line: 'Signed in, but git cannot use it yet', fix: { method: 'host.gh.login', label: 'Set up git' }
+    })
+    expect(ghAuthRow(ok('github.com\n  ✓ Logged in to github.com account LandonDev (keyring)\n'), ok('!/usr/bin/gh auth git-credential')).line).toBe('Signed in as LandonDev')
     expect(ghAuthRow(failed('You are not logged into any GitHub hosts.'))).toMatchObject({ state: 'needs', fix: { method: 'host.gh.login', label: 'Sign in' } })
   })
 
@@ -286,12 +293,14 @@ describe('a managed computer', () => {
       checkoutsRow({ projects: [{ projectLinkId: 'pl_1' }] }, 2)!,
       { check: 'sleep', title: 'Sleep', state: 'ready', line: 'Never sleeps' }
     ]
+    rows.push(ghAuthRow(ok('signed in'), failed('no helper')))
     const managed = managedRows(rows, { by: 'Purdue', sector: 'purdue' })
     expect(managed[0]).toEqual({ check: 'managed', title: 'Managed by Purdue', state: 'none', word: 'Managed', line: 'Its administrators set its policies, so each fix is made there' })
     expect(managed.some((r) => r.fix)).toBe(false)
     expect(managed[1]!.line).toBe('Does not open at login: turn it on in Settings on that computer')
     expect(managed[2]!.line).toBe('1 linked project with none here: clone them from Settings on that computer')
     expect(managed[3]).toEqual(rows[2])
+    expect(managed[4]!.line).toContain('gh auth setup-git --hostname github.com')
   })
 
   it('leaves every other computer as it is', () => {

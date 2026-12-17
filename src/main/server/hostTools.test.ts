@@ -9,12 +9,17 @@ const node = (script: string): ChildProcessWithoutNullStreams => spawn(process.e
 const GH_WAITS = `process.stderr.write('! First copy your one-time code: 4F2A-9C1B\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n'); setTimeout(() => { process.stderr.write('✓ Authentication complete.\\n✓ Logged in as LandonDev\\n'); process.exit(0) }, 300)`
 
 function tools(over: Partial<HostToolsDeps> & { have?: Record<string, Ran> } = {}) {
+  const runs: string[] = []
   const calls: { file: string; args: string[]; env: NodeJS.ProcessEnv }[] = []
   const have: Record<string, Ran> = { brew: { ok: true, out: 'Homebrew 4.5.0' }, ...over.have }
   const deps: HostToolsDeps = {
     platform: 'darwin',
     target: () => 'own',
-    run: async (file) => have[file] ?? { ok: false, out: '', missing: true },
+    run: async (file, args) => {
+      runs.push([file, ...args].join(' '))
+      if (args[1] === 'setup-git') return have.setup ?? { ok: true, out: '' }
+      return have[file] ?? { ok: false, out: '', missing: true }
+    },
     spawn: (file, args, env) => {
       calls.push({ file, args, env })
       return node(file === 'gh' ? GH_WAITS : `process.stdout.write('installed\\n'); process.exit(0)`)
@@ -22,7 +27,7 @@ function tools(over: Partial<HostToolsDeps> & { have?: Record<string, Ran> } = {
     env: async () => ({ PATH: '/usr/bin' }),
     ...over
   }
-  return { host: new HostTools(deps), calls, have }
+  return { host: new HostTools(deps), calls, runs, have }
 }
 
 describe('host.tools.install', () => {
@@ -107,12 +112,20 @@ describe('host.gh.login', () => {
     // A second press while it waits answers the same code.
     expect(await t.host.start()).toEqual(started)
     await new Promise((r) => setTimeout(r, 800))
+    expect(t.runs).toEqual(['gh auth status --hostname github.com', 'gh auth setup-git --hostname github.com'])
     expect(t.host.read()).toEqual({ state: 'done', account: 'LandonDev' })
   })
 
-  it('signed in already: done, and gh is not run', async () => {
+  it('sets up git without a browser when signed in already', async () => {
     const t = tools({ have: { gh: { ok: true, out: 'github.com\n  ✓ Logged in to github.com account LandonDev (keyring)\n' } } })
     expect(await t.host.start()).toEqual({ state: 'done', account: 'LandonDev' })
+    expect(t.runs).toEqual(['gh auth status --hostname github.com', 'gh auth setup-git --hostname github.com'])
+    expect(t.calls).toHaveLength(0)
+  })
+
+  it('keeps the sign-in and discards setup failure output', async () => {
+    const t = tools({ have: { gh: { ok: true, out: '' }, setup: { ok: false, out: 'secret' } } })
+    expect(await t.host.start()).toEqual({ state: 'done', account: null, gitSetupFailed: true })
     expect(t.calls).toHaveLength(0)
   })
 

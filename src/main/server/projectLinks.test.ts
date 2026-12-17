@@ -322,11 +322,11 @@ describe('ensureLinked {clone}: a checkout made on first use (D3)', () => {
     expect(other.workspaces).toEqual([])
   })
 
-  it("a failed clone (no GitHub sign-in) makes nothing and says gh's words", async () => {
-    const { deps, workspaces } = withClone({ cloneFails: NO_GITHUB_SIGN_IN })
+  it.each([NO_GITHUB_SIGN_IN, "fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'Authentication failed'])('points to GitHub sign-in for %s', async cloneFails => {
+    const { deps, workspaces } = withClone({ cloneFails })
     const r = await ensureLinked(deps, args({ clone: true, workspaceGithubRepo: REPO }))
     expect(r).toMatchObject({ cwd: null, project: null })
-    expect(r.note).toBe(`could not clone ${REPO} into ${BOX_ROOT}/alpha: ${NO_GITHUB_SIGN_IN}`)
+    expect(r.note).toBe(`${REPO}: ${NO_GITHUB_SIGN_IN}`)
     expect(workspaces).toEqual([])
   })
 

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { CheckoutProject, CheckoutRow, CheckoutsList } from "@server/shared/checkouts";
 import { registry, type Link } from "../../../lib/connection";
 import { resetHostFactsForTest, takeOwn, takeRow } from "../../../lib/hostFacts";
+import { TimeoutError } from "../../../lib/connection/transport";
 import { CheckoutsDialog } from "./CheckoutsDialog";
 
 /**
@@ -23,7 +24,7 @@ const project = (id: string, name: string): CheckoutProject => ({
 const row = (id: string, name: string, over: Partial<CheckoutRow> = {}): CheckoutRow => ({ project: id, name, branch: "master", ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1, ...over });
 
 let list: CheckoutsList;
-let fail: string | null = null;
+let fail: Error | string | null = null;
 const requests: { method: string; params: unknown }[] = [];
 const link = {
   environmentId: "local",
@@ -33,7 +34,7 @@ const link = {
   onClose: () => () => {},
   request: (method: string, params: Record<string, unknown>) => {
     requests.push({ method, params });
-    if (fail) return Promise.reject(new Error(fail));
+    if (fail) return Promise.reject(typeof fail === "string" ? new Error(fail) : fail);
     if (method === "checkouts.list") return Promise.resolve(list);
     if (method === "checkouts.pick.set") {
       list = { ...list, picks: { ...list.picks, [params.host as string]: params.projects as string[] } };
@@ -75,6 +76,19 @@ describe("CheckoutsDialog", () => {
     await flush();
     const clone = requests.find((r) => r.method === "project.cloneAll")!.params as { projects: CheckoutProject[] };
     expect(clone.projects.map((p) => p.projectLinkId)).toEqual(["p2"]);
+  });
+
+  it("keeps Clone busy and treats a lost answer as uncertain", async () => {
+    takeOwn("local", { environmentId: "env_mac", facts: { checkouts: { at: 5, rows: [row("p1", "temp-code")] } } });
+    render(<CheckoutsDialog environmentId="env_mac" name="This Mac" onClose={() => {}} />);
+    await flush();
+    fail = new TimeoutError("project.cloneAll", 7200000);
+    const button = screen.getByRole("button", { name: "Clone 2 projects" });
+    fireEvent.click(button);
+    expect(button.hasAttribute("disabled")).toBe(true);
+    await flush();
+    expect(document.body.textContent).toContain("Cloning may still be running");
+    expect(document.body.textContent).not.toContain("timed out");
   });
 
   it("sets his pick on the box from the switch, and says a refusal", async () => {

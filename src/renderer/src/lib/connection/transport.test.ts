@@ -273,6 +273,7 @@ describe("Transport", () => {
     expect(requestTimeoutMs("doctor.profile")).toBe(120_000);
     expect(requestTimeoutMs("providers.update")).toBe(31 * 60_000);
     expect(requestTimeoutMs("session.move")).toBe(600_000);
+    expect(requestTimeoutMs("project.cloneAll")).toBe(120 * 60_000);
     expect(requestTimeoutMs("project.mergeInto")).toBe(120_000);
     // a wake of the Windows VM is the keeper's to bound: his took 42 s
     expect(requestTimeoutMs("work.winvm.wake")).toBe(660_000);
