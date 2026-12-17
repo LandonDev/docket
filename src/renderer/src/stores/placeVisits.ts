@@ -80,6 +80,11 @@ function placeKept(place: Place): boolean {
 
 /** Whether a step may land on an entry now: kept, and for Work's places, Work on. */
 export function placeAlive(place: Place): boolean {
+  if (place.kind === "tab" && oneDocketEnabled()) {
+    const tab = workspaceTabsStore.getState().tabs.find(t => t.id === place.tabId);
+    const session = tab && sessionStore.get(tab.focusedId);
+    return !!tab && (!session || threadWorkspace(session, workspaceStore.getSnapshot()) !== null);
+  }
   if (place.kind === "workspace") return workSwitch.hosts().has(place.environmentId) && !!emptyJob(place);
   return placeKept(place) && (place.kind === "tab" || workSwitch.anyOn());
 }

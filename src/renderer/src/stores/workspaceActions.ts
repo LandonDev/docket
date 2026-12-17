@@ -68,8 +68,8 @@ export function openFileInWorkspace(state: WorkspaceTabsState, file: FilePaneTab
 }
 
 /** Drop a tab. The caller picks and activates what comes next. */
-export function closeTab(state: WorkspaceTabsState, id: string): WorkspaceTabsState {
-  return setTabs(state, (tabs) =>
+export function closeTab(state: WorkspaceTabsState, id: string, park = false): WorkspaceTabsState {
+  return setTabs(park && state.activeTabId === id ? setActiveTabId(state, "") : state, (tabs) =>
     tabs.some((tab) => tab.id === id) ? tabs.filter((tab) => tab.id !== id) : tabs,
   );
 }
@@ -271,7 +271,7 @@ export const workspaceActions = {
   focusPane: (paneId: string) => apply((s) => focusPane(s, paneId)),
   appendTab: (tab: WorkspaceTab, projectOf?: TabProjectLookup) =>
     apply((s) => appendTab(s, tab, projectOf)),
-  closeTab: (id: string) => apply((s) => closeTab(s, id)),
+  closeTab: (id: string, park = false) => apply((s) => closeTab(s, id, park)),
   focusSession: (sessionId: string): string | null => {
     let tabId: string | null = null;
     apply((s) => {

@@ -18,6 +18,18 @@ export const DRAFT_HOST_WAIT_MS = 15_000;
 
 export const DRAFT_HOST_UNKNOWN = "This thread's host is not connected yet. Try again in a moment.";
 
+/** A frame draft already has an owner. Never use a different computer's
+ * row to route its first message, even if that row has the same ID. */
+export function ownsDraftTarget(draft: Draft, catalog: Catalog): boolean {
+  const { environmentId, projectId, workspaceId } = draft;
+  const project = projectId ? catalog.projects.find(p => p.id === projectId && p.environmentId === environmentId) : undefined;
+  if (projectId && (!project || project.archived || (workspaceId && project.workspaceId !== workspaceId))) return false;
+  const id = workspaceId ?? project?.workspaceId;
+  if (!id) return !projectId;
+  const rows = catalog.workspaces.filter(w => w.id === id);
+  return rows.length === 1 && rows[0]!.environmentId === environmentId;
+}
+
 /** The draft's host by the catalog; null while the catalog does not know its project or workspace. */
 export function draftHostOf(draft: Draft, catalog: Catalog): string | null {
   if (draft.projectId) return catalog.projects.find((p) => p.id === draft.projectId)?.environmentId ?? null;

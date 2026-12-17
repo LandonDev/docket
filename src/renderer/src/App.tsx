@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/workPane";
+import { canOpenDraft, cardLanding, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/workPane";
 import { changeChats, enterLooseChat, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -9,6 +9,7 @@ import { markKeyNav } from "./lib/navByKey";
 import { registry } from "./lib/connection";
 import { notSentWords } from "./lib/dialogErrorWords";
 import { environmentOfCwd } from "./lib/tcserver/projects";
+import { DRAFT_HOST_UNKNOWN, ownsDraftTarget } from "./lib/tcserver/draftHost";
 import { copiesOf, newThreadContext, preferredHost } from "./lib/projectHostChoice";
 import {
   draftKeyOf,
@@ -451,6 +452,11 @@ function retypedDraft(session: Session, retype: DraftRetype): Session {
   if (retype.threadType !== "research" || session.harness === "claude") return next;
   const resolved = resolveModel("claude");
   return withHarnessChoice(next, "claude", resolved.id, preferredModelSettings(resolved, session.modelSettings));
+}
+
+function draftUnavailable() {
+  void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+    toast.error("This chat couldn’t open on the selected computer."));
 }
 
 /** The host a file tab reads from: decided once at open when a thread named the path (lib/pathHost.ts). */
@@ -951,8 +957,7 @@ export default function App() {
     ): { id: string; placed: boolean } => {
       const draft = resolveProjectDraft(scope, opts);
       if (!draft) {
-        void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
-          toast.error("This chat couldn’t open on the selected computer."));
+        draftUnavailable();
         return { id: "", placed: false };
       }
       if (opts.takePane) {
@@ -1010,26 +1015,29 @@ export default function App() {
   /** Card click: select the project and bring its latest open tab forward. */
   const onSelectProjectCard = useCallback(
     (projectId: string | null) => {
-      const catalog = workspaceStore.getSnapshot();
       const choice = oneDocketEnabled() ? choose() : undefined;
-      const target = draftTarget({ projectId }, catalog);
-      if (target === null) return;
-      const owner = target && catalog.workspaces.find(w => w.id === target.workspaceId && w.environmentId === target.environmentId);
-      if (target) projectId = target.projectId;
       perfMark("project-select", projectId ?? undefined);
+      const tabs = workspaceTabsStore.getState();
+      const shown = tabs.tabs.find(tab => tab.id === tabs.activeTabId)?.focusedId;
+      if (choice !== undefined && projectId) {
+        const state = projectStore.getState();
+        const row = visitWorkspace(state.projectCwd, state.selectedWorkspace, workspaceStore.getSnapshot());
+        const landing = row && cardLanding(projectId, row, shown);
+        if (landing) {
+          void onSelectHistorySessionRef.current?.(landing.id, undefined, { owner: landing.owner, frameChoice: choice })
+            .catch(() => draftUnavailable());
+        } else {
+          openProjectDraft({ projectId }, { placement: "tab", takePane: true });
+        }
+        return;
+      }
       project.selectProject(projectId);
       if (!projectId) return;
-      // A full-screen view (inbox, notes, search) would otherwise stay on top
-      // of the pane, most visibly when that project's tab is already active.
       shell.closeViews();
-      const tabs = workspaceTabsStore.getState();
       if (tabShowsProject(tabs, sessionStore.getSnapshot(), projectId)) return;
-      // Coming back from elsewhere: the one landing rule, else the draft.
-      const shown = tabs.tabs.find((tab) => tab.id === tabs.activeTabId)?.focusedId;
-      const candidates = owner ? sessionStore.metas().filter(s => ownsPane(owner, s, catalog)) : sessionStore.metas();
-      const landing = landingOf({ projectId }, candidates, catalog, seenNow(), shown)?.id;
-      if (landing) void onSelectHistorySessionRef.current?.(landing, undefined, owner && { owner, frameChoice: choice });
-      else openProjectDraft(target ?? { projectId }, { placement: "tab" });
+      const landing = landingOf({ projectId }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), shown)?.id;
+      if (landing) void onSelectHistorySessionRef.current?.(landing);
+      else openProjectDraft({ projectId }, { placement: "tab" });
     },
     [openProjectDraft],
   );
@@ -1454,7 +1462,12 @@ export default function App() {
             // The project's own draft takes the tab's place; when another
             // pane already shows it, that pane comes forward and this tab goes.
             const draft = openProjectDraft({ cwd: file.cwd || projectCwd }, { placement: "replace" });
-            if (!draft.id) return;
+            if (!draft.id) {
+              // The close was confirmed. Do not leave a discarded buffer
+              // on screen or activate a tab in another workspace.
+              workspaceActions.closeTab(tab.id, true);
+              return;
+            }
             if (!draft.placed) {
               onCloseTab(tab.id, file.terminal ? { confirmedTerminalIds: [fileId] } : undefined);
               return;
@@ -1651,6 +1664,10 @@ export default function App() {
       if (oneDocketEnabled() && currentActiveTab()?.focusedId !== paneId) choose();
       setProjectTerminalFocused(false);
       workspaceActions.focusPane(paneId);
+      if (oneDocketEnabled()) {
+        const session = sessionStore.get(paneId);
+        if (session && currentActiveTab()?.focusedId === paneId) project.followSession(session);
+      }
       setComposerFocused(
         sessionStore.getSnapshot().some((session) => session.id === paneId),
       );
@@ -2427,7 +2444,7 @@ export default function App() {
     project.setProjectCwd("~");
     const state = workspaceTabsStore.getState();
     const catalog = workspaceStore.getSnapshot();
-    const open = filterTabsForWorkspace(state.tabs, sessionStore.getSnapshot(), catalog, null);
+    const open = filterTabsForWorkspace(state.tabs, sessionStore.getSnapshot(), catalog, null, oneDocket);
     if (open.some((tab) => tab.id === state.activeTabId)) return;
     const landing = landingOf({ workspacePath: "~" }, sessionStore.metas(), catalog, seenNow())?.id;
     if (landing) {
@@ -2443,7 +2460,7 @@ export default function App() {
     project.setProjectCwd(WORK_CHATS);
     const state = workspaceTabsStore.getState();
     const catalog = workspaceStore.getSnapshot();
-    const open = filterTabsForWorkspace(state.tabs, sessionStore.getSnapshot(), catalog, WORK_CHATS);
+    const open = filterTabsForWorkspace(state.tabs, sessionStore.getSnapshot(), catalog, WORK_CHATS, oneDocket);
     if (open.some((tab) => tab.id === state.activeTabId)) return;
     const landing = landingOf({ workspacePath: WORK_CHATS }, sessionStore.metas(), catalog, seenNow())?.id;
     if (landing) {
@@ -2926,6 +2943,9 @@ export default function App() {
         return;
       }
       if (isPreparingHandoff(current)) return;
+      // Return a reason before the composer or its native record is cleared.
+      if (oneDocketEnabled() && sessionStore.isDraft(sessionId) &&
+          !ownsDraftTarget(current, workspaceStore.getSnapshot())) return DRAFT_HOST_UNKNOWN;
       // A master's Also send to: the same words to each picked master, as his own message there (lib/alsoSend.ts).
       if (options?.alsoTo?.length) {
         const { alsoTo } = options;
@@ -3150,6 +3170,7 @@ export default function App() {
         setActiveTabId(nextTab.id);
       }
 
+      if (oneDocketEnabled()) project.followSession(session);
       setProjectTerminalFocused(false);
       setComposerFocused(focusComposer);
     },

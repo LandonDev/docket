@@ -1,4 +1,6 @@
 import { choose, stillChosen, workViewNow, type WorkEntry } from "../../lib/workSwitch";
+import { sameFolder } from "../../lib/projectContext";
+import { landingOf, seenNow } from "../../lib/projectLanding";
 import { registry } from "../../lib/connection";
 import { sameProjectPath } from "../../lib/recents";
 import type { WorkspaceOwner } from "../../lib/inFlight";
@@ -32,6 +34,17 @@ export function threadWorkspace(session: Owner, catalog: WorkspaceCatalog) {
   return w;
 }
 
+/** The native column shows projects from all linked copies. A card can
+ * open an existing thread there even when no local draft is possible. */
+export function cardLanding(projectId: string, selected: WorkspaceMeta, shown?: string) {
+  const catalog = workspaceStore.getSnapshot();
+  const inGroup = catalog.workspaces.filter(w => w === selected || (selected.linkId && w.linkId === selected.linkId));
+  const rows = sessionStore.metas().filter(s => inGroup.some(w => ownsPane(w, s, catalog, true)));
+  const thread = landingOf({ projectId }, rows, catalog, seenNow(), shown);
+  const owner = thread && threadWorkspace(thread, catalog);
+  return thread && owner ? { id: thread.id, owner } : null;
+}
+
 /** Recover the pane's owner before consulting any other computer's copy
  * of its path. This is the same on relaunch and on re-enabling the frame. */
 export function paneOwner(cwd: string, active: Owner | undefined, tab: WorkspaceTab | undefined,
@@ -43,6 +56,23 @@ export function paneOwner(cwd: string, active: Owner | undefined, tab: Workspace
   const id = (project && project.workspaceId) || active?.workspaceId ||
     (saved?.environmentId === environmentId && saved.id) || (local.length === 1 && local[0]?.id);
   return { environmentId, ...(id && { id }) };
+}
+
+/** A legacy Work page may still have a different workspace's tab
+ * underneath. Recover the visit and visibility together, before read marks. */
+export function restoredVisit(cwd: string, active: Owner | undefined, tab: WorkspaceTab | undefined,
+  catalog: WorkspaceCatalog, saved?: WorkspaceOwner, viewId?: string) {
+  const pane = paneOwner(cwd, active, tab, catalog, saved);
+  const row = workspaceByPath(catalog.workspaces, cwd);
+  const known = pane?.id && catalog.workspaces.find(w => w.id === pane.id && w.environmentId === pane.environmentId);
+  const path = (known && known.path) || active?.cwd || (tab && focusedFileTab(tab)?.cwd);
+  const view = viewId && catalog.workspaces.find(w => w.id === viewId && sameProjectPath(w.path, cwd));
+  const foreign = path && !sameFolder(path, cwd, catalog) && (known || !active?.projectId);
+  const chosen = view || (foreign && row?.kind === "work" ? row : null);
+  if (!chosen) return { owner: pane, park: false };
+  const owner = { id: chosen.id, environmentId: chosen.environmentId };
+  const park = !!tab && (active ? !ownsPane(chosen, active, catalog, true) : !localEditor(tab, chosen, catalog));
+  return { owner, park };
 }
 
 /** A Work page can enter a job with no tabs. The previous tab stays mounted,

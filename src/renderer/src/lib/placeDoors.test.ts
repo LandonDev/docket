@@ -12,6 +12,13 @@ describe("the doors to a place", () => {
     return app.slice(start, app.indexOf("\n  );\n", start));
   };
 
+  it("follows a split or focused thread before Work can park the tab", () => {
+    const split = body("openSessionBeside");
+    expect(split).toContain("workspaceActions.splitBeside(");
+    expect(split.indexOf("project.followSession(session)")).toBeGreaterThan(split.indexOf("workspaceActions.splitBeside("));
+    expect(body("onFocusPane")).toContain("project.followSession(session)");
+  });
+
   it("wraps a workspace row (and Work's pages entering a job through workEnterPort) whole", () => {
     const door = body("onSelectProject");
     // The choice is claimed at the press; the writes, and a page's own view after them, land inside the one picture.

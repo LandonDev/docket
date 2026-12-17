@@ -1,3 +1,4 @@
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
 import { LOCAL_ENVIRONMENT_ID } from "./connection";
 import { isPlaceholderTitle } from "@server/shared/placeholderTitles";
 import { collapseBlankTabs, isBlankSession } from "./blankTabs";
@@ -104,7 +105,7 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
   const tabs = value.tabs
     .map(sanitizeTab)
     .filter((tab): tab is WorkspaceTab => tab != null);
-  if (tabs.length === 0) return null;
+  if (!tabs.length && (value.tabs.length || value.activeTabId !== "")) return null;
   const sessions = Array.isArray(value.sessions)
     ? value.sessions
         .map(sanitizeStub)
@@ -134,6 +135,7 @@ export function parseWorkspaceSnapshot(raw: unknown): WorkspaceSnapshot | null {
     (!active?.workspaceId || active.workspaceId === owner.id) &&
     typeof owner.environmentId === "string" && owner.environmentId
     ? { id: owner.id, environmentId: owner.environmentId } : undefined;
+  if (!tabs.length && !selectedWorkspace) return null;
   return { tabs, sessions, activeTabId, projectCwd, projectTerminals, ...(selectedWorkspace && { selectedWorkspace }) };
 }
 
@@ -236,10 +238,10 @@ export function hydrateWorkspaceSnapshot(
     tabs.push(newTab(id));
   }
 
-  if (tabs.length === 0) return null;
+  if (!tabs.length && !parsed.selectedWorkspace) return null;
   const activeTabId = parsed.activeTabId === "" || tabs.some((tab) => tab.id === parsed.activeTabId)
     ? parsed.activeTabId
-    : tabs[0].id;
+    : parsed.selectedWorkspace ? "" : tabs[0].id;
   return {
     tabs,
     sessions: [...sessions.values()],
@@ -288,6 +290,11 @@ function restoreDraft(record: DraftRecord, saved: Session): Session {
   return draft;
 }
 
+function matchesOwner(record: DraftRecord, saved: Session) {
+  return record.environmentId === saved.environmentId && (record.workspaceId ?? null) === (saved.workspaceId ?? null) &&
+    (record.projectId ?? null) === (saved.projectId ?? null);
+}
+
 function dropUnsentDrafts(
   tabs: WorkspaceTab[],
   sessions: Map<string, Session>,
@@ -300,10 +307,10 @@ function dropUnsentDrafts(
   if (unsent.size === 0) return;
   const active = tabs.find((tab) => tab.id === activeTabId);
   const keepId = active && unsent.has(active.focusedId) ? active.focusedId : null;
-  const kept = keepId ? sessions.get(keepId)! : null;
+  let kept = keepId ? sessions.get(keepId)! : null;
   let shownId: string | null = null;
   // The draft on screen claims its project's record first when it has none.
-  const order = kept ? [kept.id, ...[...unsent].filter((id) => id !== kept.id)] : [...unsent];
+  const order = keepId ? [keepId, ...[...unsent].filter((id) => id !== keepId)] : [...unsent];
   for (const id of order) {
     const session = sessions.get(id)!;
     // A dock's draft (a file's Ask) is its subject's, under its own record: it never seeds the workspace's.
@@ -316,6 +323,13 @@ function dropUnsentDrafts(
     }
     const key = original ?? drafts.keyOf(session);
     const record = projectDrafts.get(key);
+    // Linked projects share a key. A foreign record must stay untouched
+    // and must never replace a tab in this saved workspace.
+    if (record && oneDocketEnabled() && !matchesOwner(record, session) && !drafts.known?.(record.id)) {
+      if (kept?.id === id) kept = null;
+      sessions.delete(id);
+      continue;
+    }
     if (!record || drafts.known?.(record.id)) {
       projectDrafts.put(key, { ...draftPicks(session), segments: [], attachments: [] });
     }

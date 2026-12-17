@@ -1,5 +1,5 @@
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { paneOwner, workspaceDraft } from "../oneDocket/switch/workPane";
+import { restoredVisit, workspaceDraft } from "../oneDocket/switch/workPane";
 import { registry } from "../lib/connection";
 import { historyStore } from "../lib/historyStore";
 import type { ResumedWorkspace } from "../lib/inFlight";
@@ -150,7 +150,12 @@ export function bootstrapWorkspace(input: BootInput): BootWorkspace {
     const tab = workspace.tabs.find(t => t.id === workspace.activeTabId);
     const active = sessions.find(s => s.id === tab?.focusedId);
     const catalog = workspaceStore.getSnapshot();
-    selectedWorkspace = paneOwner(workspace.projectCwd, active, tab, catalog, saved);
+    const restored = restoredVisit(workspace.projectCwd, active, tab, catalog, saved);
+    selectedWorkspace = restored.owner;
+    if (restored.park) {
+      workspace.activeTabId = "";
+      workspace.composerFocused = false;
+    }
     const row = selectedWorkspace && catalog.workspaces.find(w =>
       w.id === selectedWorkspace?.id && w.environmentId === selectedWorkspace.environmentId);
     // A project draft may have a worktree cwd. Older layouts could also

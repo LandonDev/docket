@@ -311,6 +311,15 @@ function landWorkspace(
   }
 
   const place = draftDestination(w, catalog, explicit !== undefined ? explicit : last?.projectId);
+  if (!place && explicit === undefined && last?.projectId) {
+    // An old project may no longer exist. The workspace itself is
+    // still reachable, without silently starting a different chat.
+    enter(() => {
+      workspace.setActiveTabId("");
+      openWorkView(null);
+    });
+    return null;
+  }
   if (!place) return missing;
   if (!canOpenDraft(place, catalog)) {
     return { reason: "This project already has a draft on another computer. Open that copy to continue." };

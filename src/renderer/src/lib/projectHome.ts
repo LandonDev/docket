@@ -1,3 +1,5 @@
+import { enabled as oneDocketEnabled } from "../oneDocket/switch";
+import { project as selection, projectStore } from "../stores/project";
 import { useMemo } from "react";
 import { settingsHomeOf, type HostBuild } from "@server/shared/linkHomes";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
@@ -119,6 +121,10 @@ export async function archiveLinked(project: ProjectMeta, archived: boolean, cle
 
 /** Delete a project, and the other copies the person picked (`alsoIds`). */
 export async function deleteLinked(project: ProjectMeta, alsoIds: readonly string[], cleanup?: ProjectCleanup): Promise<void> {
-  await deleteProject(project.id, cleanup);
-  for (const id of alsoIds) await deleteProject(id);
+  // A successful delete releases the selection. An absent catalog row
+  // alone can just mean the computer is still reconnecting.
+  for (const id of [project.id, ...alsoIds]) {
+    await deleteProject(id, id === project.id ? cleanup : undefined);
+    if (oneDocketEnabled() && projectStore.getState().selectedProjectId === id) selection.selectProject(null);
+  }
 }

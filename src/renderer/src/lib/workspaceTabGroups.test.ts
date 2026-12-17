@@ -299,6 +299,12 @@ describe("filterTabsForWorkspace", () => {
     ]);
   });
 
+  it.each([null, "~work"])("a file-only tab cannot stand in for an active chat in %s", destination => {
+    const chat = { ...session("selected", "~"), ...(destination && { scope: "work" as const }) };
+    const open = filterTabsForWorkspace([tab("file", "editor"), tab("active", chat.id)], [chat], catalog, destination, true);
+    expect(open.map(t => t.id)).toEqual(["active"]);
+  });
+
   it("the home keeps the chats outside every workspace", () => {
     expect(filterTabsForWorkspace(tabs, sessions, catalog, null).map((t) => t.id)).toEqual([
       "c",

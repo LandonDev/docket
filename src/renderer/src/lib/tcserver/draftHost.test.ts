@@ -112,3 +112,14 @@ describe("the window's session.create paths", () => {
     for (const [file, marker] of Object.entries(CREATE_PATHS)) expect(readFileSync(join(root, file), "utf8")).toContain(marker);
   });
 });
+
+it.each([{ workspaceId: "w1" }, { workspaceId: "w1", projectId: "p1" }])("the frame refuses a replacement computer before asking it to create $workspaceId", async ctx => {
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === "docket.oneDocket.enabled.v1" ? "true" : null });
+  try {
+    workspaceStore.hydrate([boxLists]);
+    await expect(ensureCreated(draft("wrong", ctx))).rejects.toThrow(DRAFT_HOST_UNKNOWN);
+    expect(wire.creates).toHaveLength(0);
+    await ensureCreated({ ...draft("right", ctx), environmentId: "box" });
+    expect(wire.creates.map(c => c.environmentId)).toEqual(["box"]);
+  } finally { vi.unstubAllGlobals(); }
+});

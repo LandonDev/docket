@@ -1,5 +1,5 @@
 import { chipPort } from "../lib/contextChips";
-import { foreignWorkPane, paneOwner } from "../oneDocket/switch/workPane";
+import { foreignWorkPane, restoredVisit } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";
@@ -234,10 +234,18 @@ export function installActiveSessionSync(): Teardown {
   // switch that crosses folders lands on the thread's own project.
   let selectionCwd = projectStore.getState().projectCwd;
   let selectionKey: string | undefined;
+  let previousDraft: Session | undefined;
   const syncSelection = () => {
     const { projectCwd } = projectStore.getState();
     const active = currentActiveSession();
-    const key = `${active?.id ?? ""}\n${active?.projectId ?? ""}`;
+    const prior = previousDraft;
+    previousDraft = active && sessionStore.isDraft(active.id) ? active : undefined;
+    if (oneDocketEnabled() && active && previousDraft && prior?.id === active.id &&
+        prior.environmentId !== active.environmentId && !workViewNow()) {
+      // The native draft host picker moves the same session to a linked copy.
+      project.followSession(active);
+    }
+    const key = `${active?.id ?? ""}\n${active?.projectId ?? ""}\n${active?.environmentId ?? ""}`;
     const moved = selectionCwd !== projectCwd;
     const changed = key !== selectionKey;
     if (!moved && !changed) return;
@@ -255,7 +263,7 @@ export function installActiveSessionSync(): Teardown {
     if (!catalog.loaded || !selectedProjectId) return;
     const meta = catalog.projects.find((p) => p.id === selectedProjectId);
     // A delayed or removed computer is not an explicit choice of loose chat.
-    if (!oneDocketEnabled() && (!meta || meta.archived)) project.selectProject(null);
+    if (meta?.archived || (!meta && !oneDocketEnabled())) project.selectProject(null);
   };
 
   // First boot after the upgrade: remembered folders become workspaces.
@@ -350,11 +358,10 @@ export function installActiveSessionSync(): Teardown {
         const { active, activeTab } = currentActivePane();
         const catalog = workspaceStore.getSnapshot();
         const view = workViewNow();
-        const job = view && catalog.workspaces.find(w => w.id === view.workspaceId);
-        const owner = job ? saved ?? { environmentId: job.environmentId, id: job.id } :
-          paneOwner(projectCwd, active, activeTab, catalog, saved);
+        const { owner, park } = restoredVisit(projectCwd, active, activeTab, catalog, saved, view?.workspaceId);
+        if (park) workspace.setActiveTabId("");
         if (owner) {
-          const projectId = !view && active?.projectId;
+          const projectId = !view && !park && active?.projectId;
           projectStore.setState({ selectedWorkspace: owner, ...(projectId && { selectedProjectId: projectId }) });
           workspaceStore.restorePathOwner(projectCwd, owner);
         }

@@ -340,3 +340,11 @@ describe("dropLeftDrafts: a draft lives only on screen", () => {
     expect(dropLeftDrafts(shown, "a", isDraft)).toBe(shown);
   });
 });
+
+it("closing a last editor without a replacement leaves the previous tabs parked", () => {
+  const parked = tab("draft");
+  const opened = openFileInWorkspace(state([parked], ""), newFileTab("/job/doc", "/job"), false);
+  const closed = closeTab(opened, opened.activeTabId, true);
+  expect(closed.activeTabId).toBe("");
+  expect(closed.tabs).toEqual([parked]);
+});

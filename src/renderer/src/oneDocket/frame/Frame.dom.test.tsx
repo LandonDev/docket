@@ -2165,7 +2165,9 @@ it("draft ownership rejects an ambiguous recent folder and a missing remembered 
   setEnabled(true);
   const copy = { host: "box", workspaceId: repo.id };
   const route = { version: 1, kind: "workspace", target: copy } as const;
-  expect(openNative(route, actions, null, () => ({ ...copy, projectId: "lost" }))?.reason).toBeTruthy();
+  expect(openNative(route, actions, null, () => ({ ...copy, projectId: "lost" }))).toBeNull();
+  expect(projectStore.getState().projectCwd).toBe(repo.path);
+  expect(workspaceTabsStore.getState().activeTabId).toBe("");
   expect(actions.draft).not.toHaveBeenCalled();
   workspaceStore.hydrate([{ environmentId: "mac", workspaces: [{ ...repo, id: "other" }], projects: [] }]);
   const put = vi.spyOn(projectDrafts, "put");
@@ -2191,4 +2193,185 @@ it("draft ownership survives a replacement Work row until the user picks it", as
   project.enterWorkspace(repo.path);
   expect(workspaceTabsStore.getState().activeTabId).toBe("");
   expect(draft()).toMatchObject({ environmentId: "mac", workspaceId: "foreign" });
+});
+
+it("releases an archived project but holds its selection while its computer is missing", async () => {
+  const { setEnabled } = await import("../switch");
+  const { draftTarget } = await import("../../stores/project");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  setEnabled(true);
+  const p = { id: "one", workspaceId: repo.id, cwd: repo.path };
+  const publish = (archived: boolean) => workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [{ ...p, archived }] }]);
+  publish(false);
+  project.enterWorkspace(repo.path);
+  project.selectProject(p.id);
+  const stop = installActiveSessionSync();
+  try {
+    workspaceStore.hydrate([{ environmentId: "box", workspaces: [job], projects: [] }]);
+    await Promise.resolve();
+    expect(projectStore.getState().selectedProjectId).toBe(p.id);
+    expect(draftTarget({}, workspaceStore.getSnapshot())).toBeNull();
+    publish(true);
+    await waitFor(() => expect(projectStore.getState().selectedProjectId).toBeNull());
+    expect(draftTarget({}, workspaceStore.getSnapshot())).toMatchObject({ workspaceId: repo.id, projectId: null });
+  } finally { stop(); }
+});
+
+it("a linked card may open its existing thread even without a local project twin", async () => {
+  const { cardLanding } = await import("../switch/workPane");
+  const other = { ...job, id: "other", path: "/mac", linkId: "group" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [{ ...job, linkId: "group" }],
+    projects: [{ id: "boxOnly", workspaceId: job.id, cwd: job.path }] },
+    { environmentId: "mac", workspaces: [other], projects: [] }]);
+  sessionStore.adopt({ ...sessionStore.metaOf("linked")!, projectId: "boxOnly", updatedAt: 2 });
+  expect(cardLanding("boxOnly", workspaceStore.workspaces.find(w => w.id === other.id)!, undefined))
+    .toMatchObject({ id: "linked", owner: { id: job.id, environmentId: "box" } });
+});
+
+it("only a confirmed project deletion releases the selected project", async () => {
+  const { setEnabled } = await import("../switch");
+  const { deleteLinked } = await import("../../lib/projectHome");
+  const api = await import("../../lib/tcserver/projects");
+  const remove = vi.spyOn(api, "deleteProject").mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+  setEnabled(true);
+  project.enterWorkspace(repo.path);
+  project.selectProject("removed");
+  const row = { id: "removed", environmentId: "box" } as never;
+  await expect(deleteLinked(row, [])).rejects.toThrow("offline");
+  expect(projectStore.getState().selectedProjectId).toBe("removed");
+  await deleteLinked(row, []);
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(projectStore.getState().selectedProjectId).toBeNull();
+});
+
+it("restores a saved empty job even when the window never had a tab", async () => {
+  const { setEnabled } = await import("../switch");
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  setEnabled(true);
+  const owner = { environmentId: "box", id: job.id };
+  const snap = collectWorkspaceSnapshot([], [], "", job.path, [], undefined, owner);
+  expect(hydrateWorkspaceSnapshot(snap, new Map())).toMatchObject({ selectedWorkspace: owner, activeTabId: "", tabs: [], sessions: [] });
+});
+
+it("never hydrates a shared project record from another computer into the selected tab", async () => {
+  const { setEnabled } = await import("../switch");
+  const { collectWorkspaceSnapshot, hydrateWorkspaceSnapshot } = await import("../../lib/workspaceSnapshot");
+  const { projectDrafts, draftPicks } = await import("../../lib/projectDrafts");
+  setEnabled(true);
+  const mac = newSession("mac", "codex", "/mac", undefined, undefined, { projectId: "local", workspaceId: "macRepo" });
+  const box = newSession("box", "codex", repo.path, undefined, undefined, { projectId: "remote", workspaceId: repo.id });
+  const tab = newTab(mac.id);
+  const owner = { environmentId: "mac", id: "macRepo" };
+  const snap = collectWorkspaceSnapshot([tab], [mac], tab.id, mac.cwd, [], undefined, owner);
+  projectDrafts.put("shared", { ...draftPicks(box), segments: [{ text: "Box words" }], attachments: [] });
+  try {
+    const restored = hydrateWorkspaceSnapshot(snap, new Map(), undefined, { keyOf: () => "shared" });
+    expect(restored?.selectedWorkspace).toEqual(owner);
+    expect(restored?.sessions.some(s => s.environmentId === "box")).toBe(false);
+    expect(projectDrafts.get("shared")).toMatchObject({ id: box.id, segments: [{ text: "Box words" }] });
+  } finally { projectDrafts.clear("shared"); }
+});
+
+it.each(["switch", "resume"])("parks an unrelated legacy tab under a Work folder on %s", async how => {
+  const { setEnabled } = await import("../switch");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  const { bootstrapWorkspace } = await import("../../stores/bootstrap");
+  const { draftTarget } = await import("../../stores/project");
+  const session = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  const tab = newTab(session.id);
+  setEnabled(how === "resume");
+  const resumed = { tabs: [tab], activeTabId: tab.id, projectCwd: job.path, sessions: [session] };
+  bootstrapWorkspace({ resumed, history: [], historyCwd: null, windowTransfer: null, installedUpdate: null });
+  const stop = installActiveSessionSync();
+  try {
+    if (how === "switch") setEnabled(true);
+    expect(projectStore.getState().selectedWorkspace?.id).toBe(job.id);
+    expect(workspaceTabsStore.getState().activeTabId).toBe("");
+    expect(draftTarget({}, workspaceStore.getSnapshot())?.workspaceId).toBe(job.id);
+  } finally { stop(); }
+});
+
+it("a Work visit made with the frame off supersedes a stale owner on the same path", async () => {
+  const { setEnabled } = await import("../switch");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  setEnabled(true);
+  project.enterWorkspace(job.path);
+  const stop = installActiveSessionSync();
+  try {
+    setEnabled(false);
+    workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] },
+      { environmentId: "mac", workspaces: [{ ...job, id: "newJob" }], projects: [] }]);
+    setWorkOn("mac", true);
+    project.enterWorkspace(job.path);
+    openWorkView({ workspaceId: "newJob", view: "tasks" });
+    setEnabled(true);
+    expect(projectStore.getState().selectedWorkspace).toEqual({ id: "newJob", environmentId: "mac" });
+    expect(workViewNow()?.workspaceId).toBe("newJob");
+  } finally { stop(); }
+});
+
+it("skips an unavailable tab on Back but leaves it in the window", async () => {
+  const { setEnabled } = await import("../switch");
+  const { placeVisits, placeVisitsStore } = await import("../../stores/placeVisits");
+  setEnabled(true);
+  const sessions = [repo, { ...job, id: "gone", path: "/gone" }, job].map(row =>
+    newSession("box", "codex", row.path, undefined, undefined, { workspaceId: row.id }));
+  const tabs = sessions.map(s => newTab(s.id));
+  sessionStore.mutate(sessions);
+  workspaceTabsStore.setState(initialWorkspaceTabsState(tabs, tabs[2]!.id), true);
+  placeVisitsStore.setState({ entries: tabs.map(t => ({ kind: "tab", tabId: t.id })), cursor: 2 });
+  const restore = vi.fn(() => true);
+  try {
+    await placeVisits.step("back", restore);
+    expect(restore).toHaveBeenCalledWith({ kind: "tab", tabId: tabs[0]!.id });
+    expect(workspaceTabsStore.getState().tabs).toHaveLength(3);
+  } finally { placeVisits.reset(); }
+});
+
+it("an explicit linked draft move changes the next New and Split target", async () => {
+  const { setEnabled } = await import("../switch");
+  const { draftTarget } = await import("../../stores/project");
+  const { retargetDraft } = await import("../../chrome/DraftHostPicker");
+  const { installActiveSessionSync } = await import("../../stores/subscriptions");
+  setEnabled(true);
+  const box = { ...repo, linkId: "same" };
+  const mac = { ...box, id: "other", path: "/mac" };
+  const p = { id: "p", workspaceId: box.id, linkId: "shared", cwd: box.path };
+  const twin = { ...p, id: "twin", workspaceId: mac.id, cwd: mac.path, environmentId: "mac" };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [box], projects: [p] },
+    { environmentId: "mac", workspaces: [mac], projects: [twin] }]);
+  const session = newSession("box", "codex", box.path, undefined, undefined, { projectId: p.id, workspaceId: box.id });
+  const tab = newTab(session.id);
+  sessionStore.mutate([session]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.enterWorkspace(box.path);
+  const stop = installActiveSessionSync();
+  try {
+    retargetDraft(session.id, twin);
+    await waitFor(() => expect(draftTarget({}, workspaceStore.getSnapshot())).toMatchObject({
+      environmentId: "mac", workspaceId: mac.id, projectId: twin.id,
+    }));
+  } finally { stop(); }
+});
+
+it("follows a cross-workspace Search split and the pane chosen on return", async () => {
+  const { setEnabled } = await import("../switch");
+  const { workspaceActions } = await import("../../stores/workspaceActions");
+  const { currentActivePane } = await import("../../stores/project");
+  setEnabled(true);
+  const work = newSession("box", "codex", job.path, undefined, undefined, { workspaceId: job.id });
+  const code = newSession("box", "codex", repo.path, undefined, undefined, { workspaceId: repo.id });
+  const tab = newTab(work.id);
+  sessionStore.mutate([work, code]);
+  workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
+  project.enterWorkspace(job.path);
+  expect(workspaceActions.splitBeside(work.id, code.id)).toBe(true);
+  project.followSession(code);
+  expect(projectStore.getState().selectedWorkspace?.id).toBe(repo.id);
+  expect(currentActivePane().active?.id).toBe(code.id);
+  workspaceActions.focusPane(work.id);
+  project.followSession(work);
+  expect(projectStore.getState().selectedWorkspace?.id).toBe(job.id);
+  expect(currentActivePane().active?.id).toBe(work.id);
+  expect(workspaceTabsStore.getState().activeTabId).toBe(tab.id);
 });

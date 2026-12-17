@@ -103,8 +103,13 @@ export function filterTabsForWorkspace(
   sessions: readonly Pick<Session, "id" | "projectId" | "workspaceId" | "cwd">[],
   catalog: Catalog,
   workspaceId: string | null,
+  focusedChatOnly = false,
 ): WorkspaceTab[] {
   return tabs.filter((tab) => {
+    if (focusedChatOnly) {
+      const focused = sessions.find(s => s.id === tab.focusedId);
+      return !!focused && workspaceIdOf(focused, catalog.projects, catalog.workspaces) === workspaceId;
+    }
     for (const id of leafIds(tab.layout)) {
       const session = sessions.find((entry) => entry.id === id);
       if (session) return workspaceIdOf(session, catalog.projects, catalog.workspaces) === workspaceId;
