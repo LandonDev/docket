@@ -40,7 +40,7 @@ import { usePlaces } from "../navigation/usePlaces";
 import type { FramePorts, SlotName } from "../ports";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
-import { inWorkspaceOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
+import { inWorkspaceOrder, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { WorkspaceRow } from "./WorkspaceRow";
 import "./frame.css";
 
@@ -71,7 +71,7 @@ export function canEscape(event: KeyboardEvent) {
 
 export default function Frame({ actions, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
   const { slots, activitySnapshot: activity, ...providers } = useFeatures();
-  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, identity, workspaceLinks, snapshot, active } = usePlaces();
+  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, identity, workspaceLinks, snapshot, active, layout } = usePlaces();
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
   const displayed = displayedRoute(route, child, host);
   const displayedKey = displayed.kind === "thread" ? threadKey(displayed.thread) : null;
@@ -191,7 +191,8 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
   const [order, setOrder] = useState<readonly WorkspaceKey[]>([]);
   const nextOrder = workspaceOrder(order, candidates, identity, threads);
   if (nextOrder !== order) setOrder(nextOrder);
-  const rows = inWorkspaceOrder(nextOrder, candidates, row => row.key);
+  const ordered = tabOrder(layout.order, nextOrder);
+  const rows = inWorkspaceOrder(ordered, candidates, row => row.key);
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
@@ -434,7 +435,7 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
   const ports: FramePorts = {
     ...providers,
     identity,
-    workspaceOrder: nextOrder,
+    workspaceOrder: ordered,
     workspaceLinks,
     member: target,
     hasList,
@@ -520,6 +521,8 @@ export default function Frame({ actions, park, backRef, nativeOverlay, activityO
         >
           <TrafficLightSpacer />
           <WorkspaceRow
+            ports={ports}
+            layout={layout}
             rows={rows}
             active={active ?? ""}
             home={cwd === "~" || cwd === WORK_CHATS}

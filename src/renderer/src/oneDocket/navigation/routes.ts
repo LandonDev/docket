@@ -1,5 +1,5 @@
 import type { ViewPlace } from "../../lib/placeVisits";
-import type { MemberRef, WorkspaceKey, WorkspaceTab } from "../identity";
+import type { CodeKey, MemberRef, WorkspaceKey, WorkspaceTab } from "../identity";
 
 export type { WorkspaceKey };
 export type TabKey = WorkspaceTab["key"];
@@ -12,7 +12,7 @@ export type Page = Omit<ViewPlace, "workspaceId"> & { at?: string };
 export const utilities = ["settings", "search", "inbox", "outbox", "notes", "computers", "masters", "today", "projects", "review"] as const;
 export type Utility = (typeof utilities)[number];
 export type Route = { version: 2 } & (
-  | { kind: "workspace"; workspaceKey: TabKey; projectId?: string }
+  | { kind: "workspace"; workspaceKey: TabKey; projectId?: string; repoKey?: CodeKey }
   | { kind: "page"; workspaceKey: TabKey; page: Page }
   | { kind: "thread"; thread: ThreadRef; anchor?: number; workspaceKey?: WorkspaceKey; target?: NativeTarget }
   | { kind: "chats"; workspaceKey: WorkspaceKey }
@@ -46,7 +46,9 @@ export function validRoute(value: unknown): value is Route {
   if (target !== undefined && value.kind !== "thread") return false;
   switch (value.kind) {
     case "workspace":
-      return tabKey(value.workspaceKey) && (value.projectId === undefined || id(value.projectId));
+      return tabKey(value.workspaceKey) && (value.projectId === undefined || id(value.projectId)) &&
+        (value.repoKey === undefined || (value.workspaceKey.startsWith("job:") && value.projectId === undefined &&
+          tabKey(value.repoKey) && value.repoKey.startsWith("code:")));
     case "thread":
       return (
         threadRef(value.thread) &&

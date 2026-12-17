@@ -6604,6 +6604,9 @@ whole workspace. Put remaining tabs under More workspaces,
 keeping the current one in view. Show one tab per job with its linked
 repos and one per repo outside a job. A press opens the workspace.
 Distinguish repeated names by repo in the tip and More workspaces.
+Use the rail’s drag gesture. A right-click or Shift+F10 opens tab actions.
+More workspaces offers Tab options and lists hidden entries under Hidden.
+A thread update keeps the order. A follower gets no layout edits.
 Keep computer names, glyphs and letters out of both. Only unread counts
 add digits. If a job is out of reach, keep its tab and offer Retry.
 At 760px and below use two rows. Activity

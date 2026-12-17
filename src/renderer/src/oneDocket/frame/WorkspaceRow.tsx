@@ -1,19 +1,25 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, MessageMultiple } from "../../chrome/icons";
-import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
+import { ChevronDown, MessageMultiple, MoreHorizontal } from "../../chrome/icons";
+import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
 import { TabName, lastWord } from "../../work/canvas/TabName";
 import { tabEnds } from "../../work/canvas/tabShrink";
-import type { Row } from "./rows";
+import { workspaceLayout, type LayoutSnapshot } from "../features/layout";
+import type { FramePorts } from "../ports";
+import { useSortable } from "../../hooks/useSortable";
+import { moveItem } from "../../lib/reorder";
+import { AddToJobItem } from "../features/combine";
+import type { CodeKey, JobKey } from "../identity";
+import { reorderSlots, type Row } from "./rows";
 
 function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...workspaceLook(row.glyph)} projectKey={row.key} workspaceId={row.repoId} className={size} />;
 }
 
-function menuRow(row: Row): MenuRow {
+function menuRow(row: Row): Extract<MenuRow, { kind: "item" }> {
   return {
     kind: "item", id: row.key, label: row.label, icon: () => glyph(row, "size-3.5"),
     description: row.detail, hint: row.count ? String(row.count) : undefined,
@@ -22,18 +28,18 @@ function menuRow(row: Row): MenuRow {
 
 // Find the longest contiguous interval containing the current workspace.
 // Prefer the first such interval so selecting a visible tab keeps its neighbours.
-export function visibleRows(rows: Row[], active: string, room: number, widths: number[] = [], more = 0) {
+export function visibleRows(rows: Row[], active: string, room: number, widths: number[] = [], more = 0, reserve = false) {
   const index = Math.max(
     0,
     rows.findIndex((row) => row.key === active),
   );
-  const { first, length } = interval(index, room, widths, more);
+  const { first, length } = interval(index, room, widths, more, reserve);
   // Only the extra neighbour can shrink. Reserve its gap, padding and
   // glyph, then about four letters and an ellipsis before any count.
   const used = widths.slice(first, first + length).reduce((sum, w) => sum + w + 4, more);
   const spare = room - used;
   const visible = rows.slice(first, first + Math.max(1, length));
-  if (length && length + 1 < rows.length) {
+  if (length && (reserve || length + 1 < rows.length)) {
     for (const i of [first + length, first - 1]) {
       const extra = rows[i];
       if (!extra) continue;
@@ -45,8 +51,8 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
   return { visible, extra: undefined };
 }
 
-function interval(index: number, room: number, widths: number[], more: number) {
-  if (widths.reduce((sum, w) => sum + w + 4, -4) <= room) return { first: 0, length: widths.length };
+function interval(index: number, room: number, widths: number[], more: number, reserve: boolean) {
+  if (!reserve && widths.reduce((sum, w) => sum + w + 4, -4) <= room) return { first: 0, length: widths.length };
   let first = index,
     length = 0,
     start = 0,
@@ -74,7 +80,7 @@ function move(e: KeyboardEvent<HTMLElement>) {
   items[next]?.focus();
 }
 
-function useRoom(selected: number, size: number) {
+function useRoom(selected: number, size: number, keys: string, reserve: boolean) {
   const rail = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ room: 0, widths: [] as number[], more: 0 });
@@ -93,7 +99,7 @@ function useRoom(selected: number, size: number) {
         const available = room();
         const widths = widthsOfTabs();
         const more = menuWidth();
-        const { length: count } = interval(selected, available, widths, more);
+        const { length: count } = interval(selected, available, widths, more, reserve);
         if (count > best.count || best.count === 0) best = { step, count, room: available, widths, more };
         // After the toolbar has given up its labels, compact the tabs
         // one detail at a time until the active tab has a neighbour.
@@ -113,7 +119,7 @@ function useRoom(selected: number, size: number) {
     observer.observe(rack);
     if (bar) observer.observe(bar);
     return () => observer.disconnect();
-  }, [selected, size]);
+  }, [selected, size, keys, reserve]);
   return { rail, measure, ...fit };
 }
 
@@ -133,7 +139,13 @@ function TabContents({ row, keep, titleRef }: {
   );
 }
 
-function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect }: {
+type Sortable = ReturnType<typeof useSortable>;
+type TabMenu = { row: Row; left: number; top: number; open: boolean };
+
+function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect, sortable, index, options }: {
+  sortable?: Sortable;
+  index: number;
+  options?: (row: Row, origin: HTMLElement) => void;
   row: Row;
   keep: number | null;
   selected: boolean;
@@ -142,27 +154,45 @@ function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect }: {
   onSelect(row: Row): void;
 }) {
   const { ref, cut } = useTruncated(row.label);
+  const drop = sortable?.toIndex === index && sortable.fromIndex !== null ? sortable.fromIndex - index : 0;
   const label = row.detail ? row.label + ", " + row.detail : row.label;
   return (
-    <Tip label={label} disabled={!cut && !row.detail} side="bottom">
+    <Tip label={label} disabled={!!sortable?.draggingId || (!cut && !row.detail)} side="bottom">
       <Button
         variant="ghost"
         size="sm"
-        className={extra ? "one-choice min-w-0 shrink" : "one-choice"}
+        ref={node => sortable?.setItemRef(row.key, node)}
+        className={`one-choice relative ${extra ? "min-w-0 shrink" : ""} ${sortable ? "touch-none" : ""}
+          ${sortable?.draggingId === row.key ? "z-10 bg-sidebar" : ""}`}
         data-offline={row.offline || undefined}
         tabIndex={focusable ? 0 : -1}
         aria-current={selected || undefined}
         aria-label={label}
-        onClick={() => onSelect(row)}
+        onPointerDown={event => sortable?.onItemPointerDown(row.key, event)}
+        onClick={event => {
+          if (!event.detail || !sortable?.consumeClick()) onSelect(row);
+        }}
+        onContextMenu={options && (event => {
+          event.preventDefault();
+          options(row, event.currentTarget);
+        })}
+        onKeyDown={options && (event => {
+          if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+          event.preventDefault();
+          options(row, event.currentTarget);
+        })}
       >
         <TabContents row={row} keep={keep} titleRef={ref} />
+        {drop !== 0 && <span aria-hidden className={`pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-accent ${drop > 0 ? "-left-0.5" : "-right-0.5"}`} />}
       </Button>
     </Tip>
   );
 }
 
 export function WorkspaceRow({
-  rows,
+  rows: all,
+  ports,
+  layout,
   active,
   home,
   chatCount,
@@ -171,6 +201,8 @@ export function WorkspaceRow({
   empty,
 }: {
   rows: Row[];
+  ports: Pick<FramePorts, "navigate" | "workspaceOrder" | "workspaceLinks">;
+  layout: LayoutSnapshot;
   active: string;
   home: boolean;
   chatCount: number;
@@ -178,6 +210,9 @@ export function WorkspaceRow({
   onSelect(row: Row): void;
   empty: ReactNode;
 }) {
+  const rows = all.filter(row => !layout.hidden.has(row.key));
+  const hidden = all.filter(row => layout.hidden.has(row.key));
+  const reserve = hidden.length > 0;
   const {
     rail,
     measure,
@@ -190,83 +225,175 @@ export function WorkspaceRow({
       rows.findIndex((row) => row.key === active),
     ),
     rows.length,
+    JSON.stringify(rows.map(row => row.key)),
+    reserve,
   );
-  const { visible, extra } = visibleRows(rows, active, room, widths, moreWidth);
+  const { visible, extra } = visibleRows(rows, active, room, widths, moreWidth, reserve);
   const more = rows.filter((row) => !visible.includes(row));
   const names = rows.map((row) => row.label);
   const cuts = tabEnds(names);
   const current = !home && visible.some((row) => row.key === active);
+  const optionOrigin = useRef<HTMLElement | null>(null);
+  const [menu, setMenu] = useState<TabMenu | null>(null);
+  const [added, setAdded] = useState<{ workspaceKey: JobKey; repoKey: CodeKey } | null>(null);
+  // Add publishes its replacement link list before it resolves. Navigate
+  // from the next render, even if that replacement unmounted the old tab.
+  useLayoutEffect(() => {
+    if (!added) return;
+    setAdded(null);
+    ports.navigate({ version: 2, kind: "workspace", ...added });
+  }, [added, ports]);
+
+  function reorder(keys: string[], next: string[]) {
+    if (layout.follow) return;
+    const full = ports.workspaceOrder;
+    const result = reorderSlots(full, keys, next);
+    if (result !== full) workspaceLayout.setOrder(result);
+  }
+  const dragKeys = visible.map(row => row.key);
+  const sortable = useSortable(dragKeys, next => reorder(dragKeys, next));
+  const ids = rows.map(row => row.key);
+  const index = menu ? ids.indexOf(menu.row.key) : -1;
+  const count = more.length + hidden.length;
+  const canAdd = layout.follow && ports.workspaceLinks.identity.tabs.some(tab =>
+    tab.job && ports.workspaceLinks.state(tab.job) !== "readonly");
+  const canManage = (row: Row) => !layout.follow || (canAdd && row.key.startsWith("code:"));
+  const manageable = rows.filter(canManage);
+  const hasRoom = widths.length === rows.length && widths.reduce((n, width) => n + width + 4, moreWidth) <= room;
+  function options(row: Row, origin: HTMLElement) {
+    const { left, bottom } = origin.getBoundingClientRect();
+    optionOrigin.current = origin;
+    setMenu({ row, left, top: bottom, open: true });
+  }
+  function menuFor(tab: TabMenu) {
+    const { row, open, left, top } = tab;
+    const actions: MenuRow[] = [{ kind: "label", label: row.label }];
+    if (!layout.follow && ids.length > 1) {
+      actions.push(
+        { kind: "item", id: "first", label: "Move to start", disabled: index === 0 },
+        { kind: "item", id: "left", label: "Move left", disabled: index === 0 },
+        { kind: "item", id: "right", label: "Move right", disabled: index === ids.length - 1 },
+        { kind: "item", id: "last", label: "Move to end", disabled: index === ids.length - 1 },
+        { kind: "sep" },
+      );
+    }
+    if (!layout.follow) actions.push({ kind: "item", id: "hide", label: "Hide tab" });
+    const props: RowsMenuProps = {
+      label: row.label + " tab options", rows: actions, align: "start", open: open && index >= 0,
+      finalFocus: optionOrigin,
+      onOpenChange: next => setMenu({ ...tab, open: next }),
+      // A separate anchor leaves the tab's own press and arrow keys intact.
+      trigger: <Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left, top }} />,
+      onPick(id) {
+        if (index < 0 || layout.follow) return;
+        if (id === "hide") return workspaceLayout.hide(row.key);
+        const to = id === "first" ? 0 : id === "last" ? ids.length - 1 : index + (id === "left" ? -1 : 1);
+        reorder(ids, moveItem(ids, index, to));
+      },
+    };
+    return row.key.startsWith("code:")
+      ? <AddToJobItem key={row.key} {...props} model={ports.workspaceLinks} codeKey={row.key as CodeKey}
+          onAdded={(workspaceKey, repoKey) => setAdded({ workspaceKey, repoKey })} />
+      : <RowsMenu {...props} />;
+  }
   function pick(key: string) {
-    const row = rows.find((row) => row.key === key);
+    const option = rows.find(row => key === "options:" + row.key);
+    const trigger = rail.current?.querySelector<HTMLElement>(".one-more");
+    if (option && trigger) return options(option, trigger);
+    const show = hidden.find(row => key === "show:" + row.key);
+    if (show) return workspaceLayout.show(show.key);
+    const row = all.find((row) => row.key === key);
     if (row) onSelect(row);
   }
   const probe = buttonVariants({ variant: "ghost", size: "sm" });
   return (
-    <nav aria-label="Workspaces" onKeyDown={move} className="flex min-w-0 flex-1 items-center gap-1">
-      <Tip label="Chats" side="bottom">
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Chats"
-          tabIndex={current ? -1 : 0}
-          aria-current={home || undefined}
-          onClick={onChats}
-          className="one-choice one-chats"
-        >
-          <MessageMultiple aria-hidden />
-          <span className="one-name" data-label="Chats">
-            Chats
-          </span>
-          {chatCount > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{chatCount}</span>}
-        </Button>
-      </Tip>
-      <div ref={rail} className="flex min-w-0 flex-1 items-center gap-1">
-        <div aria-hidden className="one-probe">
-          <div ref={measure} className="flex w-max gap-1">
-            {rows.map((row) => (
-              <span key={row.key} className={probe + " one-sample"}>
-                <TabContents row={row} />
-              </span>
-            ))}
+    <>
+      <nav aria-label="Workspaces" onKeyDown={move} className="flex min-w-0 flex-1 items-center gap-1">
+        <Tip label="Chats" side="bottom">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Chats"
+            tabIndex={current ? -1 : 0}
+            aria-current={home || undefined}
+            onClick={onChats}
+            className="one-choice one-chats"
+          >
+            <MessageMultiple aria-hidden />
+            <span className="one-name" data-label="Chats">
+              Chats
+            </span>
+            {chatCount > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{chatCount}</span>}
+          </Button>
+        </Tip>
+        <div ref={rail} className="flex min-w-0 flex-1 items-center gap-1">
+          <div aria-hidden className="one-probe">
+            <div ref={measure} className="flex w-max gap-1">
+              {rows.map((row) => (
+                <span key={row.key} className={probe + " one-sample"}>
+                  <TabContents row={row} />
+                </span>
+              ))}
+            </div>
+            <span className={probe + " one-sample-more tabular-nums"}>
+              +{Math.max(1, all.length - 1)}
+              <ChevronDown />
+            </span>
           </div>
-          <span className={probe + " one-sample-more tabular-nums"}>
-            +{Math.max(1, rows.length - 1)}
-            <ChevronDown />
-          </span>
+          {visible.map((row, index) => (
+            <WorkspaceButton
+              key={row.key}
+              row={row}
+              keep={cuts[rows.indexOf(row)] ?? lastWord(row.label)}
+              selected={active === row.key}
+              extra={row === extra}
+              index={index}
+              sortable={layout.follow || visible.length < 2 ? undefined : sortable}
+              options={canManage(row) ? options : undefined}
+              focusable={current && active === row.key}
+              onSelect={onSelect}
+            />
+          ))}
+          {(count > 0 || (manageable.length > 0 && hasRoom)) && (
+            <RowsMenu
+              label="More workspaces"
+              align="start"
+              rows={() => {
+                const items: MenuRow[] = more.map(menuRow);
+                if (manageable.length) {
+                  const tabs = manageable.map(row => ({ ...menuRow(row), id: "options:" + row.key }));
+                  if (count) items.push({ kind: "sep" }, { kind: "sub", id: "options", label: "Tab options", items: tabs });
+                  else items.push({ kind: "label", label: "Tab options" }, ...tabs);
+                }
+                if (hidden.length) {
+                  items.push({ kind: "label", label: "Hidden" });
+                  for (const row of hidden) {
+                    items.push(layout.follow ? menuRow(row) : {
+                      kind: "item", id: "show:" + row.key, label: "Show " + row.label, description: row.detail,
+                      icon: () => glyph(row, "size-3.5"),
+                    });
+                  }
+                }
+                return items;
+              }}
+              onPick={pick}
+              trigger={
+                <Button
+                  tabIndex={-1}
+                  variant="ghost"
+                  size="sm"
+                  className="one-more text-muted-foreground tabular-nums"
+                  aria-label="More workspaces"
+                >
+                  {count ? <>+{count}<ChevronDown aria-hidden /></> : <MoreHorizontal aria-hidden />}
+                </Button>
+              }
+            />
+          )}
+          {!all.length && empty}
         </div>
-        {visible.map((row) => (
-          <WorkspaceButton
-            key={row.key}
-            row={row}
-            keep={cuts[rows.indexOf(row)] ?? lastWord(row.label)}
-            selected={active === row.key}
-            extra={row === extra}
-            focusable={current && active === row.key}
-            onSelect={onSelect}
-          />
-        ))}
-        {more.length > 0 && (
-          <RowsMenu
-            label="More workspaces"
-            align="start"
-            rows={() => more.map(menuRow)}
-            onPick={pick}
-            trigger={
-              <Button
-                tabIndex={-1}
-                variant="ghost"
-                size="sm"
-                className="one-more text-muted-foreground tabular-nums"
-                aria-label="More workspaces"
-              >
-                +{more.length}
-                <ChevronDown aria-hidden />
-              </Button>
-            }
-          />
-        )}
-        {!rows.length && empty}
-      </div>
-    </nav>
+      </nav>
+      {menu && canManage(menu.row) && menuFor(menu)}
+    </>
   );
 }

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { saveTabGroupColor } from "../../lib/tabGroups";
 import { workspaceIdentity, type WorkspaceKey } from "../identity";
-import { inWorkspaceOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
+import { workspaceLayout } from "../features/layout";
+import { inWorkspaceOrder, reorderSlots, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
 
 vi.mock("../../components/tip", async importOriginal => ({
@@ -120,9 +121,130 @@ it("only tips a cut label or a repeated name that needs the repo", () => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(40);
   const tabs: Row[] = rows().slice(0, 3);
   tabs[2].detail = "org/repo";
-  render(<header><WorkspaceRow rows={tabs} active="" home chatCount={0} onChats={vi.fn()} onSelect={vi.fn()} empty={null} /></header>);
+  renderRow(tabs);
   const tip = (name: string) => screen.getByRole("button", { name }).parentElement?.dataset.tip;
   expect(tip("First")).toBeUndefined();
   expect(tip("Second")).toBe("Second");
   expect(tip("Recent, org/repo")).toBe("Recent, org/repo");
+});
+
+function renderRow(tabs: Row[], hidden: WorkspaceKey[] = [], follow = false, width = 600) {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, this.matches(".one-sample, .one-sample-more") ? 100 : width, 32);
+  });
+  const layout = { ...workspaceLayout.getSnapshot(), order: tabs.map(r => r.key), hidden: new Set(hidden), follow };
+  const online = new Set(["box", "local"]);
+  const identity = workspaceIdentity({ workspaces, primary: "local", box: "box", ownOrder: [], reachable: online, workOn: online, links: [] });
+  const model = { identity, links: [], state: () => "ready" as const, retry: vi.fn(), add: vi.fn(), remove: vi.fn() };
+  const ports = { workspaceOrder: layout.order, navigate: vi.fn(), workspaceLinks: model };
+  const onSelect = vi.fn();
+  const view = render(<header><WorkspaceRow rows={tabs} layout={layout} ports={ports} active="" home chatCount={0}
+    onChats={vi.fn()} onSelect={onSelect} empty={null} /></header>);
+  return { view, onSelect, ports, model };
+}
+
+it("respects a saved mixed order and keeps missing, hidden and overflow slots on drag", () => {
+  const saved = ["code:wl_site", "job:missing", "job:ops", "code:wl_other"] as const;
+  const order = tabOrder(saved, ["job:ops", "job:new", "code:wl_site", "code:wl_new"]);
+  expect(order).toEqual([...saved, "job:new", "code:wl_new"]);
+  const visible = ["code:wl_site", "job:new"];
+  expect(reorderSlots(order, visible, [...visible].reverse()))
+    .toEqual(["job:new", "job:missing", "job:ops", "code:wl_other", "code:wl_site", "code:wl_new"]);
+  expect(reorderSlots(order, visible, ["job:new", "job:new"])).toBe(order);
+  expect(reorderSlots(order, [...visible].reverse(), visible)).toBe(order);
+});
+
+it("keeps Show available under Hidden even after hiding every tab", async () => {
+  const show = vi.spyOn(workspaceLayout, "show").mockImplementation(() => {});
+  const tabs = rows().slice(0, 2);
+  renderRow(tabs, tabs.map(r => r.key));
+  expect(screen.queryByRole("button", { name: "First" })).toBeNull();
+  fireEvent.click(screen.getByLabelText("More workspaces"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Show First" }));
+  expect(show).toHaveBeenCalledWith(tabs[0].key);
+});
+
+it("lets a follower visit a hidden workspace without editing the layout", async () => {
+  const tabs = rows().slice(0, 2);
+  const { onSelect } = renderRow(tabs, [tabs[0].key], true);
+  fireEvent.click(screen.getByLabelText("More workspaces"));
+  const item = await screen.findByRole("menuitem", { name: "First" });
+  expect(screen.getByText("Hidden")).toBeTruthy();
+  expect(screen.queryByText(/Show |Move |Hide tab|Reorder/)).toBeNull();
+  fireEvent.click(item);
+  expect(onSelect).toHaveBeenCalledWith(tabs[0]);
+});
+
+it("moves a tab without opening it or changing a hidden slot", async () => {
+  const tabs = rows();
+  const set = vi.spyOn(workspaceLayout, "setOrder").mockImplementation(() => {});
+  const { onSelect } = renderRow(tabs, [tabs[1].key]);
+  fireEvent.contextMenu(screen.getByRole("button", { name: "First" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Move right" }));
+  expect(set).toHaveBeenCalledExactlyOnceWith([tabs[2].key, tabs[1].key, tabs[0].key, tabs[3].key]);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it("offers Hide from the keyboard", async () => {
+  const tabs = rows();
+  const hide = vi.spyOn(workspaceLayout, "hide").mockImplementation(() => {});
+  renderRow(tabs);
+  fireEvent.keyDown(screen.getByRole("button", { name: "First" }), { key: "F10", shiftKey: true });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Hide tab" }));
+  expect(hide).toHaveBeenCalledExactlyOnceWith(tabs[0].key);
+});
+
+it("moves a tab via More without opening it", async () => {
+  const tabs = rows();
+  const set = vi.spyOn(workspaceLayout, "setOrder").mockImplementation(() => {});
+  const { onSelect } = renderRow(tabs);
+  fireEvent.click(screen.getByLabelText("More workspaces"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Second" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Move to start" }));
+  expect(set).toHaveBeenCalledExactlyOnceWith([tabs[1].key, tabs[0].key, tabs[2].key, tabs[3].key]);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it("drags in the row and swallows the pointer click at release", () => {
+  const tabs = rows();
+  const set = vi.spyOn(workspaceLayout, "setOrder").mockImplementation(() => {});
+  const { onSelect } = renderRow(tabs);
+  const first = screen.getByRole("button", { name: "First" });
+  const second = screen.getByRole("button", { name: "Second" });
+  first.setPointerCapture = () => {};
+  first.releasePointerCapture = () => {};
+  vi.spyOn(first, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 32));
+  vi.spyOn(second, "getBoundingClientRect").mockReturnValue(new DOMRect(104, 0, 100, 32));
+  fireEvent.pointerDown(first, { button: 0, pointerId: 1, clientX: 25, clientY: 10 });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: 120, clientY: 10 });
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: 120, clientY: 10 });
+  fireEvent.click(first, { detail: 1 });
+  expect(set).toHaveBeenCalledExactlyOnceWith([tabs[1].key, tabs[0].key, tabs[2].key, tabs[3].key]);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it("offers no moves or visibility edits on a follower", () => {
+  const set = vi.spyOn(workspaceLayout, "setOrder");
+  renderRow(rows().slice(0, 2), [], true);
+  const first = screen.getByRole("button", { name: "First" });
+  fireEvent.contextMenu(first);
+  fireEvent.keyDown(first, { key: "F10", shiftKey: true });
+  fireEvent.pointerDown(first, { button: 0, pointerId: 4, clientX: 10 });
+  fireEvent.pointerMove(window, { pointerId: 4, clientX: 500 });
+  fireEvent.pointerUp(window, { pointerId: 4, clientX: 500 });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(set).not.toHaveBeenCalled();
+});
+
+it("adds a lone repo to a project and opens the repo there after confirmation", async () => {
+  const { model, ports } = renderRow(rows());
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Recent" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "First" }));
+  expect(ports.navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(ports.navigate).toHaveBeenCalledExactlyOnceWith({
+    version: 2, kind: "workspace", workspaceKey: "job:one", repoKey: "code:box:new",
+  }));
+  expect(model.add).toHaveBeenCalledOnce();
 });

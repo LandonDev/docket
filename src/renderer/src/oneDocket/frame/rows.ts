@@ -97,3 +97,20 @@ export function inWorkspaceOrder<T>(order: readonly WorkspaceKey[], items: reado
   }
   return [...sorted, ...pending.values()];
 }
+
+// An explicit order can mix jobs and repos. Keep its missing keys too:
+// the window on another computer may still have those tabs.
+export function tabOrder(saved: readonly WorkspaceKey[], opening: readonly WorkspaceKey[]): readonly WorkspaceKey[] {
+  return saved.length ? [...new Set([...saved, ...opening])] : opening;
+}
+
+// As on the classic rail, only replace the slots that took part in the
+// move. Hidden, overflow and absent members keep their places.
+export function reorderSlots(order: readonly WorkspaceKey[], keys: readonly string[], next: readonly string[]) {
+  const slots = new Set(keys);
+  if (slots.size !== next.length || new Set(next).size !== next.length || next.some(key => !slots.has(key))) return order;
+  const before = order.filter(key => slots.has(key));
+  if (before.length !== keys.length || before.some((key, i) => keys[i] !== key)) return order;
+  let index = 0;
+  return order.map(key => slots.has(key) ? next[index++] as WorkspaceKey : key);
+}

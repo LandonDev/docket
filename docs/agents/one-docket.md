@@ -55,13 +55,25 @@ The classic app shows Away decisions inline and leaves `EnvLink`'s
 
 The top row uses `oneDocket/identity`. A job holds all the repos he linked
 to it. A repo in two jobs appears in both. Only a repo outside every job
-gets its own tab. Until the synced order is connected, jobs come first,
-then lone repos. Each group starts with the most recent thread activity
-when the window opens. Jobs that arrive later go after the last job and
-before the first repo. New repos go at the end. When a repo joins a
-job, its own tab disappears. The remaining tabs keep their order through
-link changes, tab presses and thread updates. Pages uses the frame’s
-`workspaceOrder` for its job list.
+gets its own tab. The [workspace layout](appearance.md#workspace-layout)
+sets the order, including any mix of jobs and repos. Keys absent from the
+record follow in opening order. Jobs come before repos in that group.
+Each list starts with the most recent activity when the window opens.
+Late jobs go after the last job in that group. Thread updates leave tabs
+in place. Pages reads the same order from `FramePorts.workspaceOrder`.
+
+Drag a tab or open its menu with a right-click or Shift+F10. **More
+workspaces** also has **Tab options**. Move left or right, move to either
+end, or choose **Hide tab**. Find hidden tabs under **Hidden** and choose
+**Show** to restore one. Moving the other tabs keeps slots for hidden
+and absent keys. A window that follows the layout can open a hidden
+workspace without editing the record.
+
+**Add to a project…** opens the existing grant dialog on a standalone
+repo. Once the home confirms the link, the frame opens that repo through
+the rail under its project. A workspace route with `repoKey` requires a
+job key and a current membership.
+
 A tab keeps its look by workspace key and honours older custom looks.
 More workspaces holds the next tab until about four letters fit beside
 its glyph and count. A tip expands a cut name

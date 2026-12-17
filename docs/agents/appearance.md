@@ -57,7 +57,9 @@ lib/appearanceSync.dom.test.ts.
 
 Tab order, page stars and hidden tabs share one record across the box,
 the giver and his own computers. The classic rail keeps its own order.
-The tab row and Pages still need to connect to the new store.
+The One Docket frame starts the store and shares tab order with Pages.
+The row writes the full order on a move and each tab’s visibility on Hide
+or Show. See [workspace routes](one-docket.md#workspace-routes).
 
 - `src/shared/workspaceLayout.ts` stamps the full order, each page star
   within a workspace and each tab's visibility. Newest wins per field.

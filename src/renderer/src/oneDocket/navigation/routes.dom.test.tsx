@@ -7,6 +7,7 @@ it("requires v2 workspace keys and keeps a thread’s own address", () => {
     { kind: "page", workspaceKey: "job:ops", page: { view: "tasks", task: "one" } },
     { kind: "thread", thread: { host: "box", sessionId: "one" }, anchor: 0 },
     { kind: "workspace", workspaceKey: "code:wl_link" },
+    { kind: "workspace", workspaceKey: "job:ops", repoKey: "code:wl_site" },
     { kind: "workspace", workspaceKey: "code:local:id", projectId: "p" },
     { kind: "workspace", workspaceKey: "job:local:id" },
     { kind: "overview" },
@@ -20,6 +21,8 @@ it("requires v2 workspace keys and keeps a thread’s own address", () => {
   for (const route of [
     ...["job:", "job::id", "code:", "code:box", "code:a:b:c", "chats", "workChats"].map(workspaceKey => ({ kind: "workspace", workspaceKey })),
     { kind: "page", workspaceKey: "code:wl_link", page: { view: "tasks" } },
+    { kind: "workspace", workspaceKey: "code:wl_site", repoKey: "code:wl_site" },
+    { kind: "workspace", workspaceKey: "job:ops", repoKey: "job:ops" },
     { kind: "workspace", target: { host: "box", workspaceId: "job" } },
     { kind: "thread", thread: { sessionId: "a" } },
     { kind: "utility", utility: "madeUp" },

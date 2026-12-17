@@ -134,7 +134,8 @@ export function openRoute(
   const before = workViewNow();
   let deferred = false;
   let issue: Failure | null = null;
-  changePlace(key.startsWith("job:") ? "work" : "code", () => {
+  const repoKey = route.kind === "workspace" ? route.repoKey : undefined;
+  changePlace(!repoKey && key.startsWith("job:") ? "work" : "code", () => {
     if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;
     issue = enter(snapshot());
     if (deferred && issue) lateFailure?.(issue);
@@ -146,7 +147,12 @@ export function openRoute(
     if (route.kind !== "workspace" && route.kind !== "page" && route.kind !== "chats") return missing;
     if (key === "chats" || key === "workChats") return missing;
     const resolved = identity.moves.get(key) ?? key;
-    const group = identity.groups.get(resolved);
+    // Add can close the repo tab before the dialog returns. Recheck the
+    // destination against the current membership and let the rail open it.
+    const repo = repoKey && (identity.moves.get(repoKey) ?? repoKey);
+    const group = repo
+      ? identity.tabs.find(tab => tab.job?.key === resolved)?.code.find(code => code.key === repo)
+      : identity.groups.get(resolved);
     if (!group) return missing;
     const row = group.kind === "job" ? group.home : group.leader;
     if (!row) return { reason: "This job is out of reach.", environmentId: group.copies.length === 1 ? group.copies[0]?.environmentId : undefined };

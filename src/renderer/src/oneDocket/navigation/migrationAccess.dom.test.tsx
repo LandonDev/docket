@@ -204,3 +204,17 @@ it("converts native search results to the workspace key before navigation", () =
     [{ version: 2, kind: "page", workspaceKey: "job:lab", page: { view: "tasks" } }],
   ]);
 });
+
+it("opens the joined repo through the rail and refuses the route after unlink", () => {
+  const route = { version: 2, kind: "workspace", workspaceKey: "job:lab", repoKey: "code:wl_site" } as const;
+  const joined = workspaceIdentity({
+    primary: "local", box: "box", ownOrder: [], workOn: workSwitch.hosts(), reachable,
+    workspaces: workspaceStore.getSnapshot().workspaces,
+    links: [{ id: "joined", madeAt: 1, workHost: "box", workWorkspaceId: job.id, workSector: job.sector,
+      workName: job.name, codeHost: "box", codeWorkspaceId: repo.id, codeName: repo.name, codeLinkId: repo.linkId }],
+  });
+  expect(openRoute(route, actions, "mac", () => joined)).toBeNull();
+  expect(actions.onSelectProject).toHaveBeenCalledExactlyOnceWith("/local");
+  expect(open(route)?.reason).toContain("no longer available");
+  expect(actions.onSelectProject).toHaveBeenCalledTimes(1);
+});

@@ -708,7 +708,7 @@ it("keeps the opening tab order through a press and a session meta push until th
   fireEvent.click(screen.getByRole("button", { name: "More workspaces" }));
   const menu = () => screen.getAllByRole("menuitem").map(el => el.textContent);
   await screen.findByRole("menuitem", { name: "Repository" });
-  expect(menu()).toEqual(["Repository", "Tools"]);
+  expect(menu()).toEqual(["Repository", "Tools", "Tab options"]);
   await act(async () => {
     await new Promise<void>(resolve => {
       const unsubscribe = sessionStore.onMetaChange(() => {
@@ -721,7 +721,7 @@ it("keeps the opening tab order through a press and a session meta push until th
   expect(sessionStore.metaOf("second")?.updatedAt).toBe(50);
   expect(labels()).toEqual(initial);
   expect(selected()).toBe("Workshop");
-  expect(menu()).toEqual(["Repository", "Tools"]);
+  expect(menu()).toEqual(["Repository", "Tools", "Tab options"]);
   view.unmount();
   render(<Frame {...props} />);
   expect(labels().slice(0, 2)).toEqual(["Workshop", "Operations"]);

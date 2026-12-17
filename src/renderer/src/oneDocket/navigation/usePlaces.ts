@@ -7,12 +7,14 @@ import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
 import { pageOf, type Route } from "./routes";
 import { utilityOf } from "./resolve";
+import { useWorkspaceLayout } from "./useWorkspaceLayout";
 import { tabFor, useWorkspaces } from "./workspaces";
 
 export function usePlaces() {
   const model = useWorkspaces();
   const { native, identity, host } = model;
   const { workspaces, projects } = native;
+  const layout = useWorkspaceLayout(identity, native.loaded);
   const cwd = useProject(s => s.projectCwd);
   const pinned = useProject(s => s.selectedWorkspace);
   const tabs = useWorkspaceTabs(s => s.tabs);
@@ -51,5 +53,5 @@ export function usePlaces() {
       // Navigation also works with storage disabled.
     }
   }, []);
-  return { ...model, workspaces, projects, current, target, cwd, location, route, active: tab?.key };
+  return { ...model, layout, workspaces, projects, current, target, cwd, location, route, active: tab?.key };
 }
