@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
 import { ChevronLeft, ChevronRight, MessageMultiple, Star } from '../../../chrome/icons'
-import { IconButton } from '../../../chrome/TitleBar'
 import { ModelMark, modelMarkName } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
 import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
@@ -51,7 +50,7 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
       role="group"
       aria-label="Overview results"
     >
-      <Button ref={button} variant="ghost" size="sm" aria-label="Back to Overview" onClick={back}>
+      <Button ref={button} className="mr-2" variant="ghost" size="sm" aria-label="Back to Overview" onClick={back}>
         <ChevronLeft />
         <span>
           Back<span className="ov-back-long"> to Overview</span>
@@ -96,9 +95,18 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
       )}
       {sequence && (
         <>
-          <IconButton label="Previous result" disabled={!previous} onClick={() => previous && open(previous)}>
-            <ChevronLeft />
-          </IconButton>
+          <Tip label="Previous result">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-disabled={!previous}
+              aria-label="Previous result"
+              className="aria-disabled:opacity-50"
+              onClick={() => previous && open(previous)}
+            >
+              <ChevronLeft />
+            </Button>
+          </Tip>
           <span
             role="status"
             className="text-center text-xs tabular-nums text-muted-foreground"

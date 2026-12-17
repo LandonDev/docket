@@ -126,25 +126,26 @@
   background: var(--muted);
 }
 .one-top:not([data-fit="full"]) .one-extra,
-.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger span,
-.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites .one-name {
+.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger span,
+.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites .one-name {
   display: none;
 }
-.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger,
-.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites button {
+.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger,
+.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites button {
   width: 28px;
   padding: 0;
 }
 @media (min-width: 761px) {
-  .one-top:is([data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .one-pages {
+  .one-top:is([data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .one-pages {
     width: 28px;
     padding: 0;
   }
-  .one-top:is([data-fit="pages"],[data-fit="compact"],[data-fit="minimal"]) .one-pages span {
+  .one-top:is([data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .one-pages span {
     display: none;
   }
 }
-.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-host,.one-count,.one-more svg,.one-sample-more svg) {
+.one-top[data-fit="dense"] .one-chats .one-name,
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-count,.one-more svg,.one-sample-more svg) {
   display: none;
 }
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
@@ -212,7 +213,25 @@
   background: var(--sidebar);
   border-bottom: 1px solid var(--border);
 }
+/* Give a state more weight than its detail even when both use muted ink. */
+:is(.one-window .ov, .one-window .local-activity, .od-chat-picker) [data-slot="status-word"]:has(+ [data-slot="status-detail"]) {
+  font-weight: 600;
+}
 @media (pointer: coarse) {
+  .one-window .one-top .one-choice[aria-current="true"] {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+  }
+  .one-window .one-top .one-choice[aria-current="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 8px 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--sidebar-group-selected);
+    pointer-events: none;
+  }
   .one-top :is(nav, .one-tools, .one-actions, .one-wide) button,
   .one-window :is(.one-notice, .ov-return, .local-activity, .ov, [data-away-history]) :is(button, input, [role=combobox]),
   :is(.one-manager, .page-directory, .od-chat-picker) :is(button, input, [role=combobox]) {

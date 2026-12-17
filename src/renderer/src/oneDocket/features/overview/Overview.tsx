@@ -123,19 +123,23 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const shown = nested ? flatten(roots, expanded) : roots
   // Group the whole filter before assigning positions. The page cut can
   // split a workspace, so a loaded row's DOM index is not its rank.
-  const ranks = useMemo(() => {
+  const { ranks, showHost } = useMemo(() => {
+    const hosts = new Set<string>()
     const positions = new Map<string, number>()
     function visit(item: Item) {
+      hosts.add(item.row.ref.host)
       positions.set(item.key, positions.size + 1)
       if (!nested || !expanded.has(item.key)) return
       item.children.forEach(visit)
-      for (const child of item.pending) positions.set(threadKey(child.ref), positions.size + 1)
+      for (const child of item.pending) {
+        hosts.add(child.ref.host)
+        positions.set(threadKey(child.ref), positions.size + 1)
+      }
     }
     for (const column of layouts(view, selected, []))
       for (const [, rows] of column.groups) rows.forEach(visit)
-    return positions
+    return { ranks: positions, showHost: hosts.size > 1 }
   }, [view, selected, nested, expanded])
-  const showHost = new Set(shown.map(i => i.row.ref.host)).size > 1
   const previewKey = ports.previewed && threadKey(ports.previewed)
   const explicit = previewKey && shown.find((i) => i.key === previewKey)
   const queued =
@@ -391,7 +395,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }
   return (
     <div className="ov" data-view={view} data-single-host={!showHost || undefined}>
-      <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={{ ...counts, [criteria.filter]: ranks.size }} spaces={data.spaces} />
+      <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
       <div className="ov-body">
         <div
           className="ov-list"

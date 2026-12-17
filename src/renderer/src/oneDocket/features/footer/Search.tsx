@@ -64,6 +64,7 @@ export default function Search({
       return !text || [chat.title, chat.scope.place, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);
     });
   }, [all, active.scope.key, query, filter, seen, floor]);
+  const showHost = new Set(rows.map((chat) => chat.ref.host)).size > 1;
   const cursor = Math.max(
     0,
     rows.findIndex((chat) => chat.key === pointed),
@@ -161,12 +162,18 @@ export default function Search({
                     {chat.meta && <ModelMark meta={chat.meta} className="max-w-[40%]" />}
                   </span>
                   <ChatStatus chat={chat} />
-                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    {filter !== "Here" && <span className="truncate">{chat.scope.place}</span>}
-                    <HostGlyph bare environmentId={chat.environmentId} />
-                    <span className="max-w-[45%] shrink-0 truncate">{chat.computer}</span>
-                    {chat.offline && <span>Offline</span>}
-                  </span>
+                  {(filter !== "Here" || showHost || chat.offline) && (
+                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {filter !== "Here" && <span className="truncate">{chat.scope.place}</span>}
+                      {showHost && (
+                        <>
+                          <HostGlyph bare environmentId={chat.environmentId} />
+                          <span className="max-w-[45%] shrink-0 truncate">{chat.computer}</span>
+                        </>
+                      )}
+                      {chat.offline && <span>Offline</span>}
+                    </span>
+                  )}
                 </span>
               </ItemButton>
               {tabs.length > 1 && tabs.includes(chat) && (

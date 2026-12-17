@@ -21,11 +21,11 @@ import "./history.css";
 
 const labels = { decision: "Decision", question: "Answered", approval: "Skipped while away", allowed: "Allowed" };
 const availability = {
-  offline: "is offline",
-  unsupported: "needs an update to show history",
-  denied: "didn’t grant access to history",
+  offline: "is offline.",
+  unsupported: "needs an update to show history.",
+  denied: "didn’t grant access to history.",
   failed: "did not answer.",
-  loading: "is loading history",
+  loading: "is loading history.",
 };
 
 export function matching(rows: RecordRow[], query: string) {

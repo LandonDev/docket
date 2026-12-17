@@ -27,7 +27,7 @@ import { EmptyWorkPane } from "./Mount";
 import Frame, { canEscape } from "./Frame";
 import { groupedRows } from "./rows";
 import { readFileSync } from "node:fs";
-import { visibleRows } from "./WorkspaceRow";
+import { hostHint, visibleRows } from "./WorkspaceRow";
 
 const target = { host: "box", workspaceId: "job" };
 const job = { id: "job", path: "/job", name: "Operations", kind: "work", sector: "purdue", git: false, createdAt: 1 };
@@ -281,6 +281,9 @@ it("keeps the active copy visible in a narrow window and groups only catalog cop
     offline: false,
     count: 1,
   }));
+  expect(hostHint(rows[0], rows)).toBe("B");
+  const twins = rows.map(row => ({ ...row, hostName: "Office" }));
+  expect(new Set(twins.map(row => hostHint(row, twins))).size).toBe(3);
   const key = refKey(rows[2]!.target);
   expect(visibleRows(rows, key, 160, [90, 90, 90], 48)).toEqual([rows[2]]);
   expect(visibleRows(rows, key, 235, [90, 90, 90], 48)).toEqual([rows[2]]);
@@ -2584,7 +2587,7 @@ it("drops toolbar details before moving a whole inactive tab to the menu", () =>
   const steps: string[] = [];
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const step = this.closest("header")?.dataset.fit;
-    if (step && this.matches(".one-probe > div")) steps.push(step);
+    if (step && this.matches(".one-sample-more")) steps.push(step);
     const width = this.matches(".one-probe > div") ? 408 : this.matches(".one-sample") ? 202 :
       this.matches(".one-sample-more") ? 48 : 320;
     return new DOMRect(0, 0, width, 32);
@@ -2594,6 +2597,7 @@ it("drops toolbar details before moving a whole inactive tab to the menu", () =>
   const active = screen.getByRole("button", { name: /Operations on/ });
   expect(active.tabIndex).toBe(0);
   expect(active.closest("nav")?.querySelectorAll("button.one-choice")).toHaveLength(2);
+  expect(document.querySelector("header")?.dataset.fit).toBe("full");
   const more = screen.getByLabelText("More workspaces");
   expect(more.textContent).toBe("+1");
   fireEvent.keyDown(active, { key: "End" });
@@ -2622,4 +2626,21 @@ it("moves only the empty Mac inset into the frame and preserves both native cont
   for (const control of screen.getAllByRole("button")) expect(getComputedStyle(control).display).not.toBe("none");
   rerender(page(false));
   expect(getComputedStyle(spacer).display).not.toBe("none");
+});
+
+it.each([
+  ["counts", 212, 212, 212],
+  ["dense", 190, 212, 212],
+  ["compact", 190, 190, 212],
+])("keeps the earliest toolbar layout that fits a second tab at %s", (expected, regular, dense, compact) => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const fit = this.closest("header")?.dataset.fit;
+    const room = fit === "full" ? 160 : fit === "dense" ? dense : fit === "compact" ? compact : regular;
+    const width = this.matches(".one-sample") ? 104 : this.matches(".one-sample-more") ? 40 : Number(room);
+    return new DOMRect(0, 0, width, 32);
+  });
+  render(<Frame {...props} />);
+  expect(document.querySelector("header")?.dataset.fit).toBe(expected);
+  expect(screen.getByRole("button", { name: /Repository on/ })).toBeTruthy();
+  expect(screen.queryByLabelText("More workspaces")).toBeNull();
 });

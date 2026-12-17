@@ -280,6 +280,8 @@ it("shows one title on phones, with search and close available from either end",
   const dialog = within(await screen.findByRole("dialog"));
   const result = dialog.getByRole("button", { name: "Title 2" });
   expect(result.textContent).not.toContain("Alpha in Source");
+  expect(result.textContent).not.toContain("Box");
+  expect(result.getAttribute("aria-description")).toContain("Box");
   expect(result.textContent).toContain("Idle");
   const close = dialog.getByRole("button", { name: "Close tab Title 2" });
   expect(close.parentElement?.className).toContain("focus-visible");

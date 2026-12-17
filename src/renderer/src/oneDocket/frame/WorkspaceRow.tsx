@@ -5,7 +5,7 @@ import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
 import { Tip } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
-import { useNamedHost } from "../../lib/hostPlatform";
+import { hostKind, platformOf } from "../../lib/hostPlatform";
 import { hostLabel } from "../../lib/hostState";
 import { bareKey } from "../../lib/keys";
 import { TabName, lastWord } from "../../work/canvas/TabName";
@@ -24,14 +24,17 @@ function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...workspaceLook(row.glyph)} projectKey={row.glyph} workspaceId={row.target.workspaceId} className={size} />;
 }
 
-function WorkspaceHost({ id }: { id?: string }) {
-  const name = useNamedHost(id);
-  return (
-    <>
-      <HostGlyph bare environmentId={id} />
-      {name && <span className="one-host max-w-20 truncate text-xs font-normal text-muted-foreground">{name}</span>}
-    </>
-  );
+// The same platform glyph may name two computers. Only in that case
+// add the host initial, or its ordinal when those initials coincide.
+export function hostHint(row: Row, peers: Row[]) {
+  const kind = (item: Row) => hostKind(item.environmentId ? platformOf(item.environmentId) : undefined);
+  const group = peers.filter((item) => kind(item) === kind(row));
+  if (group.length < 2) return "";
+  const initial = (item: Row) => Array.from(item.hostName.trim())[0]?.toUpperCase();
+  const letter = initial(row);
+  if (letter && group.filter((item) => initial(item) === letter).length === 1) return letter;
+  const hosts = [...new Set(group.map((item) => item.target.host))].sort();
+  return String(hosts.indexOf(row.target.host) + 1);
 }
 
 function menuRow(row: Row, hosts: boolean): MenuRow {
@@ -51,10 +54,14 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
     0,
     rows.findIndex((row) => refKey(row.target) === active),
   );
-  if (!widths.length) return rows.slice(index, index + 1);
-  if (widths.reduce((sum, w) => sum + w + 4, -4) <= room) return rows;
+  const { first, length } = interval(index, room, widths, more);
+  return rows.slice(first, first + Math.max(1, length));
+}
+
+function interval(index: number, room: number, widths: number[], more: number) {
+  if (widths.reduce((sum, w) => sum + w + 4, -4) <= room) return { first: 0, length: widths.length };
   let first = index,
-    length = 1,
+    length = 0,
     start = 0,
     used = more;
   for (let end = 0; end < widths.length; end++) {
@@ -65,7 +72,7 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
       length = end - start + 1;
     }
   }
-  return rows.slice(first, first + length);
+  return { first, length };
 }
 
 function move(e: KeyboardEvent<HTMLElement>) {
@@ -80,10 +87,10 @@ function move(e: KeyboardEvent<HTMLElement>) {
   items[next]?.focus();
 }
 
-function useRoom() {
+function useRoom(selected: number, size: number) {
   const rail = useRef<HTMLDivElement>(null);
   const measure = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState({ room: 0, widths: [] as number[], more: 0, single: false });
+  const [fit, setFit] = useState({ room: 0, widths: [] as number[], more: 0 });
   useLayoutEffect(() => {
     const rack = measure.current!;
     const bar = rail.current!.closest("header");
@@ -91,31 +98,26 @@ function useRoom() {
       const room = () => rail.current!.getBoundingClientRect().width;
       const widthsOfTabs = () => Array.from(rack.children, (el) => el.getBoundingClientRect().width);
       const menuWidth = () => rack.nextElementSibling!.getBoundingClientRect().width;
-      // Read each progressively shorter toolbar against the same uncut names.
-      if (bar) {
-        for (const step of ["full", "counts", "history", "favorites", "pages", "compact", "minimal"]) {
-          bar.dataset.fit = step;
-          if (rack.getBoundingClientRect().width <= room()) break;
-          // Only trim the tabs themselves if a single name and the menu
-          // no longer fit. The widest tab sets this floor across selections.
-          if (step === "pages" || step === "compact") {
-            const floor = Math.max(0, ...widthsOfTabs()) + (rack.childElementCount > 1 ? menuWidth() + 4 : 0);
-            if (room() >= floor) break;
-          }
-        }
+      // Count complete tabs including the cost of More. Keep the first
+      // layout on a tie, so a label only gives way for another whole tab.
+      let best = { step: "full", count: -1, room: 0, widths: [] as number[], more: 0 };
+      for (const step of ["full", "counts", "history", "favorites", "pages", "dense", "compact", "minimal"]) {
+        if (bar) bar.dataset.fit = step;
+        const available = room();
+        const widths = widthsOfTabs();
+        const more = menuWidth();
+        const { length: count } = interval(selected, available, widths, more);
+        if (count > best.count || best.count === 0) best = { step, count, room: available, widths, more };
+        // After the toolbar has given up its labels, compact the tabs
+        // one detail at a time until the active tab has a neighbour.
+        if (count === size || (["pages", "dense", "compact"].includes(step) && best.count >= 2)) break;
       }
-      const single = bar?.dataset.fit === "compact" || bar?.dataset.fit === "minimal";
-      const widths = widthsOfTabs();
-      const more = menuWidth();
-      const available = room();
+      if (bar) bar.dataset.fit = best.step;
+      const { widths, more, room: available } = best;
       setFit((old) =>
-        old.single === single &&
-        old.room === available &&
-        old.more === more &&
-        old.widths.length === widths.length &&
-        widths.every((w, i) => w === old.widths[i])
+        old.room === available && old.more === more && old.widths.length === widths.length && widths.every((w, i) => w === old.widths[i])
           ? old
-          : { room: available, widths, more, single },
+          : { room: available, widths, more },
       );
     };
     read();
@@ -124,7 +126,7 @@ function useRoom() {
     observer.observe(rack);
     if (bar) observer.observe(bar);
     return () => observer.disconnect();
-  }, []);
+  }, [selected, size]);
   return { rail, measure, ...fit };
 }
 
@@ -145,8 +147,20 @@ export function WorkspaceRow({
   onSelect(row: Row): void;
   empty: ReactNode;
 }) {
-  const { rail, measure, room, widths, single, more: moreWidth } = useRoom();
-  const visible = visibleRows(rows, active, room, single ? [] : widths, moreWidth);
+  const {
+    rail,
+    measure,
+    room,
+    widths,
+    more: moreWidth,
+  } = useRoom(
+    Math.max(
+      0,
+      rows.findIndex((row) => refKey(row.target) === active),
+    ),
+    rows.length,
+  );
+  const visible = visibleRows(rows, active, room, widths, moreWidth);
   const more = rows.filter((row) => !visible.includes(row));
   const names = rows.map((row) => row.label);
   const cuts = tabEnds(names);
@@ -158,14 +172,21 @@ export function WorkspaceRow({
   }
   function contents(row: Row, measuring = false) {
     const i = rows.indexOf(row);
-    const same = rows.some((other) => other.label === row.label && other.target.host !== row.target.host);
+    const peers = rows.filter((other) => other.label === row.label);
+    const same = peers.some((other) => other.target.host !== row.target.host);
+    const hint = same && hostHint(row, peers);
     return (
       <>
         {measuring ? <span className="size-4 shrink-0" /> : glyph(row, "size-4 shrink-0")}
         <span className="one-name" data-label={row.label}>
           {!measuring && <TabName name={row.label} keep={cuts[i] ?? lastWord(row.label)} titleRef={() => {}} />}
         </span>
-        {same && <WorkspaceHost id={row.environmentId} />}
+        {same && (
+          <span className="inline-flex shrink-0 items-center text-xs font-normal text-muted-foreground">
+            <HostGlyph bare environmentId={row.environmentId} />
+            {hint && <span aria-hidden>{hint}</span>}
+          </span>
+        )}
         {row.count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{row.count}</span>}
         {row.choices && <ChevronDown aria-hidden />}
       </>

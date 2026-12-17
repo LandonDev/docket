@@ -6593,15 +6593,19 @@ The top row is 40px plus a hairline. Leave 12px between the workspace,
 favorite, tool and action groups and 4px within each. Measure names at
 the selected weight. A workspace name gets up to 160px before a middle
 cut. Give up Overview counts, the Away history label, favorite labels
-and the Pages label in that order. Put whole tabs under More workspaces,
+and the Pages label in that order, only as far as needed to fit another
+whole workspace. Put remaining tabs under More workspaces,
 keeping the current one in view. A repeated name gets the computer glyph
-and the menu names its computer. At 760px and below use two rows. Activity
+and the tip and menu name its computer. If the glyph also repeats, add
+the computer initial or a number for matching initials.
+At 760px and below use two rows. Activity
 covers the pane until dismissed, even with the native sidebar open.
 
 An Overview result adds a 36px return line and hairline. Back, type and
 title come first. Workspace, computer and model yield in that order.
-Previous and Next flank the rank and full filter count. Count expanded
-children in place. Keep the order from the press. Step among loaded
+Filter counts stay fixed. Previous and Next flank the rank and total
+for the entire filtered order, including expanded children in place.
+Keep the order from the press. Step among loaded
 results only. On phones, allow two title lines and reserve one character
 for the slash between the numbers.
 

@@ -79,6 +79,8 @@ it("includes catalog copies and explicit origins once, without importing unrelat
     workspaces: [{ copies: [workspace, remote] }],
   } as unknown as Parameters<typeof scope>[1];
   expect(scope(route, catalog, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBe("Alpha");
+  const same = { ...catalog!, workspaces: [{ ...catalog!.workspaces[0], label: "Alpha" }] };
+  expect(scope(route, same, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBeUndefined();
   expect(
     scope(route, catalog, snap, undefined, {}, 0)
       ?.groups.get("Running")

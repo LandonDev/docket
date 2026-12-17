@@ -70,6 +70,12 @@ export function scope(
   const roots = activityRoots(catalog, activity, results, seen, floor, (row) =>
     !!((row.workspace && copies.has(refKey(row.workspace))) || (row.linkFrom && copies.has(refKey(row.linkFrom)))),
   );
+  // Inside the current workspace its own name adds no project context.
+  if (group?.label) {
+    for (const item of roots.values()) {
+      if (item.project === group.label && item.row.workspace && copies.has(refKey(item.row.workspace))) item.project = undefined;
+    }
+  }
   const groups = new Map<Section, Item[]>(sections.map((name) => [name, []]));
   for (const root of roots.values()) {
     const name = section(root);
