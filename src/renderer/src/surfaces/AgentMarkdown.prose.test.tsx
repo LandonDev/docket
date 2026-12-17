@@ -146,3 +146,17 @@ describe("AgentMarkdown prose", () => {
     expect(container.querySelector("ul")?.classList.contains("contains-task-list")).toBe(true);
   });
 });
+
+it.each([
+  ["docs/box.md:12:3", "/repo/docs/box.md", 12, 3],
+  ["file:///tmp/a.md#L9", "/tmp/a.md", 9, undefined],
+  ["sandbox:src/main.ts:4", "/repo/src/main.ts", 4, undefined],
+  ["sandbox:/tmp/a.md:8", "/tmp/a.md", 8, undefined],
+  ["~/Desktop/report.pdf:2", "~/Desktop/report.pdf", 2, undefined],
+] as const)("opens %s only through the thread opener", (href, path, line, column) => {
+  const onOpenFile = vi.fn();
+  const view = render(<AgentMarkdown text={`[open](${href})`} cwd="/repo" onOpenFile={onOpenFile} />);
+  expect(view.container.querySelector("a[href]")).toBeNull();
+  fireEvent.click(view.getByRole("link", { name: "open" }));
+  expect(onOpenFile).toHaveBeenCalledWith(path, { line, column }, undefined);
+});

@@ -26,7 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { FileRefMenu } from "./FileRefMenu";
 import { createLazyMermaidPlugin } from "./mermaidPlugin";
 import { cachedParse, restoreHast } from "../lib/markdownCache";
-import { createBlockSplitter, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
+import { createBlockSplitter, FILE_FRAGMENT, MARKDOWN_REHYPE_PLUGINS, MARKDOWN_REMARK_PLUGINS } from "../lib/markdownPipeline";
 import { onRawLoaded, rawLoaded } from "../lib/rehypeRawLazy";
 import { StreamRevealContext, type StreamReveal } from "../lib/streamReveal";
 import { parseFileHref } from "../lib/paths";
@@ -138,9 +138,21 @@ function MarkdownLink({
   if (lifeos) return <LifeosLinkChip link={lifeos}>{children}</LifeosLinkChip>;
   const guest = guestChipOf(href);
   if (guest) return <GuestLinkChip id={guest}>{children}</GuestLinkChip>;
-  const file = href && !threadId ? parseFileHref(href, cwd) : undefined;
+  const target = href?.startsWith(FILE_FRAGMENT) ? href.slice(FILE_FRAGMENT.length) : href;
+  const file = target && !threadId ? parseFileHref(target, cwd) : undefined;
+  if (file && onOpenFile) {
+    return (
+      <FileRefMenu target={file.path} cwd={cwd} onOpenFile={onOpenFile}>
+        <button type="button" role="link" className="focus-ring cursor-pointer text-link underline-offset-2 hover:underline"
+          onClick={() => openAt(onOpenFile, file, threadHost, sessionId)}>
+          {children}
+        </button>
+      </FileRefMenu>
+    );
+  }
+  if (!threadId && (!href || !/^https?:\/\//i.test(href))) return <>{children}</>;
 
-  const anchor = (
+  return (
     <a
       href={href}
       className={`text-link underline-offset-2 hover:underline ${className ?? ""}`}
@@ -153,11 +165,6 @@ function MarkdownLink({
           onSelectSession(threadId);
           return;
         }
-        if (file && onOpenFile) {
-          event.preventDefault();
-          openAt(onOpenFile, file, threadHost, sessionId);
-          return;
-        }
         if (!href || !/^https?:\/\//i.test(href)) {
           event.preventDefault();
         }
@@ -166,7 +173,6 @@ function MarkdownLink({
       {children}
     </a>
   );
-  return file ? <FileRefMenu target={file.path} cwd={cwd} onOpenFile={onOpenFile}>{anchor}</FileRefMenu> : anchor;
 }
 
 type MarkdownCodeProps = ComponentProps<"code"> & { node?: unknown };

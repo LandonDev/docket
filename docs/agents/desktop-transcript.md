@@ -175,6 +175,7 @@
   place of `void el.offsetHeight` (heightGlide.observed.dom.test.ts).
   `watchMotion` in the no-jerk runner and the soak's `--height-report`
   hold it.
+- File links pass through the shared parser as inert fragments. Only the thread opener resolves them, with `~/` expanded on its host. Unsupported links keep their words.
 - Settled markdown parses in `lib/markdown.worker.ts` (streamdown's own
   block split and plugin chain, shared through `lib/markdownPipeline.ts`);
   the answer fills the hast cache under each block's text and the row

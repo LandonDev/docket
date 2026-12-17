@@ -65,7 +65,7 @@ export function resolveWorkspacePath(
   href: string,
   cwd?: string,
 ): string | undefined {
-  let value = href.trim();
+  let value = href.trim().replace(/^sandbox:/i, "");
   if (!value || /^(https?:|mailto:|tel:)/i.test(value)) return undefined;
 
   if (value.startsWith("file://")) {
@@ -80,6 +80,9 @@ export function resolveWorkspacePath(
   if (!value || value === "." || value.startsWith("#") || value.startsWith("?") || value.includes("://")) {
     return undefined;
   }
+  // A drive letter is a path. Other schemes must never become cwd-relative files.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[a-z]:\//i.test(value)) return undefined;
+  if (value.startsWith("~/")) return value; // The thread host expands home (fspaths.ts).
   if (!looksLikeFilePath(value)) return undefined;
 
   if (/^[A-Za-z]:\//.test(value)) return value;

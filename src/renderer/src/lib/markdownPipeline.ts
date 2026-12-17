@@ -14,7 +14,22 @@ import remarkRehype from "remark-rehype";
 import remend from "remend";
 import { defaultRehypePlugins, defaultRemarkPlugins, parseMarkdownIntoBlocks } from "streamdown";
 import { unified, type PluggableList } from "unified";
+import { visit } from "unist-util-visit";
+import { parseFileHref } from "./paths";
 import remarkGfmRead from "./remarkGfmRead";
+
+/** Keep file targets inert through sanitizing and hardening. The cache belongs
+ *  to the text alone, so only MarkdownLink resolves against the real cwd. */
+export const FILE_FRAGMENT = "#docket-file:";
+function fileLinks() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node) => {
+      if (node.tagName !== "a") return;
+      const href = node.properties.href;
+      if (typeof href === "string" && parseFileHref(href, "/")) node.properties.href = FILE_FRAGMENT + href;
+    });
+  };
+}
 
 /**
  * `raw` is streamdown's own import of rehype-raw, which the build aliases to
@@ -24,12 +39,14 @@ import remarkGfmRead from "./remarkGfmRead";
  */
 export const MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   defaultRehypePlugins.raw,
+  fileLinks,
   defaultRehypePlugins.sanitize,
   [
     harden,
     {
       allowedImagePrefixes: [] as string[],
       allowedLinkPrefixes: ["*"],
+      linkBlockPolicy: "text-only" as const,
       allowDataImages: true,
       imageBlockPolicy: "remove" as const,
     },

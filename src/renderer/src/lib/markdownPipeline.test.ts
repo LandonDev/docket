@@ -1,7 +1,7 @@
 import remend from "remend";
 import { parseMarkdownIntoBlocks } from "streamdown";
 import { describe, expect, it } from "vitest";
-import { createBlockSplitter } from "./markdownPipeline";
+import { createBlockSplitter, FILE_FRAGMENT, parseMarkdownBlocks } from "./markdownPipeline";
 
 /** Every kind of block the split knows, and the ones that reach across a blank line. */
 const PIECES = [
@@ -147,5 +147,26 @@ describe("the block split that remembers", () => {
       for (const part of seen) expect(part === text || text.endsWith(part) && !part.startsWith("next"), part).toBe(true);
       expect(split(text)).toEqual(parseMarkdownIntoBlocks(text));
     }
+  });
+});
+
+describe("transcript links", () => {
+  it.each([
+    "https://example.com/x", "/srv/agents/work/temp-code/docs/box.md", "./docs/box.md",
+    "docs/box.md", ".temp-code/plan-x.md", "src/main/update.ts:12",
+    "file:///srv/agents/work/temp-code/docs/box.md", "sandbox:/srv/agents/work/temp-code/.temp-code/plan-x.md",
+    "sandbox:docs/box.md", "~/Desktop/report.pdf", "C:/Users/x/file.txt",
+    "#thread:abc", "#lifeos:people:abc", "#guest:abcdefgh",
+  ])("keeps %s", (href) => {
+    const tree = parseMarkdownBlocks(`[open](${href})`)[0].hast;
+    const target = /^(https:|#)/.test(href) ? href : FILE_FRAGMENT + href;
+    expect(JSON.stringify(tree)).toContain(`"href":"${target}"`);
+  });
+
+  it.each(["javascript:alert(1)", "data:text/html,test", "vbscript:evil.js", "unknown:abc"])("drops %s but keeps its words", (href) => {
+    const tree = JSON.stringify(parseMarkdownBlocks(`[open](${href})`)[0].hast);
+    expect(tree).toContain('"value":"open"');
+    expect(tree).not.toContain('"tagName":"a"');
+    expect(tree).not.toContain("[blocked]");
   });
 });
