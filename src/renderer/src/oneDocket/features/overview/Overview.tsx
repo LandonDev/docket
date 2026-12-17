@@ -81,7 +81,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     () => (activity ? dataset(activity, catalog, results, seen, floor) : { items: [], spaces: [] }),
     [activity, catalog, results, seen, floor]
   )
-  const { selected, counts } = useMemo(() => select(data.items, criteria, now), [data, criteria, Math.floor(now / 60000)])
+  const { selected, counts } = useMemo(() => select(data.items, criteria, now), [data, criteria, now])
   const columns = layouts(view, selected.slice(0, limit), collapsed)
   const roots = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
   const shown = nested ? flatten(roots, expanded) : roots

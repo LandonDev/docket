@@ -1,6 +1,6 @@
 import { createElement, useLayoutEffect } from 'react'
 import type { Entry, FramePorts } from '../../ports'
-import { overviewPosition } from '../overview/navigation'
+import { commitResult, overviewPosition } from '../overview/navigation'
 import { ReturnBar } from './ReturnBar'
 import { resultIndex, type Result } from './sequence'
 
@@ -10,8 +10,8 @@ export function ReturnControls({ ports }: { ports: FramePorts }) {
   // Remember only a committed step. A failed or cancelled open leaves the
   // cursor and the return anchor on the thread still in front of the reader.
   useLayoutEffect(() => {
-    if (position && index >= 0) position.index = index
-  }, [position, index])
+    if (position && index >= 0) commitResult(ports, position, index)
+  }, [ports, position, index])
   return createElement(ReturnBar, {
     sequence: position && index >= 0 ? { order: position.order, index } : undefined,
     back: ports.back,

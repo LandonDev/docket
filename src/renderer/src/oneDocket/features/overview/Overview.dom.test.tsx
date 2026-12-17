@@ -71,6 +71,7 @@ function setup(rows = [run, result], available = true) {
     interest,
     release,
     screen,
+    refresh: () => screen.rerender(<Harness />),
     update: (next: ActivityRow[], visible = true) => {
       active = visible
       activity = { ...activity, rows: next, revision: activity.revision + 1 }
@@ -196,18 +197,40 @@ it('doesn’t open the latest thread in place of an unavailable saved event', ()
   expect(openThread).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Unavailable result' }).hasAttribute('disabled')).toBe(true)
 })
-it('keeps a rejected save visible for retry and shows the saved event time', async () => {
+it.each(['conflict', 'unavailable', 'rejection'])('allows retry after a pin %s and keeps the saved event time', async (error) => {
   const { save } = setup()
-  save.mockResolvedValueOnce('conflict')
+  if (error === 'rejection') save.mockRejectedValueOnce(new Error('offline'))
+  else save.mockResolvedValueOnce(error)
   fireEvent.click(screen.getByLabelText('Preview Report'))
   const preview = within(screen.getByRole('complementary'))
   expect(document.querySelector('time')?.dateTime).toBe(new Date(pin.ts).toISOString())
   fireEvent.click(preview.getByText('Remove'))
-  expect(await preview.findByText(/Saved results changed/)).toBeTruthy()
+  const message = error === 'conflict' ? /Saved results changed/ : /Check the connection and retry/
+  expect(await preview.findByText(message)).toBeTruthy()
   expect(preview.getByText('Saved result')).toBeTruthy()
   await act(async () => fireEvent.click(preview.getByText('Remove')))
   expect(save).toHaveBeenCalledTimes(2)
+  expect(save).toHaveBeenLastCalledWith(pin.ref, false, 7, expect.any(String))
   expect(save.mock.calls[1][3]).not.toBe(save.mock.calls[0][3])
+  expect(preview.queryByText(message)).toBeNull()
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+})
+
+it('applies the exact time range boundary even when the clock advances within one minute', async () => {
+  const now = 60 * 60000 + 15000
+  const time = vi.spyOn(clock, 'useMinuteClock').mockReturnValue(now)
+  const { refresh } = setup([{ ...result, updatedAt: now - 30 * 60000 }])
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Time range' }), { key: 'ArrowDown' })
+  const option = await screen.findByRole('option', { name: '30 minutes' })
+  await act(async () => {
+    fireEvent.pointerDown(option, { pointerType: 'mouse' })
+    fireEvent.click(option)
+  })
+  expect(screen.getByRole('combobox', { name: 'Time range' }).textContent).toContain('30 minutes')
+  expect(row('Report')).toBeTruthy()
+  time.mockReturnValue(now + 1)
+  refresh()
+  expect(screen.queryByText('Report', { selector: '.ov-row .ov-title > span' })).toBeNull()
 })
 
 it.each(views)('folds nested threads in %s without losing the child forecast, result anchor or return order', (view) => {

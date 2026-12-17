@@ -41,6 +41,17 @@ async function observe(item: Item) {
   return completion ? { seq: completion, text: '' } : undefined
 }
 
+async function updatePin(results: NonNullable<FramePorts['results']>, ref: ResultRef, saved: boolean, revision: number) {
+  try {
+    const outcome = await results.set(ref, saved, revision, crypto.randomUUID())
+    if (outcome === 'applied') return
+    if (outcome === 'conflict') return 'Saved results changed. Check the list and retry.'
+  } catch {
+    // A lost connection and a rejected write both allow a fresh attempt.
+  }
+  return 'Couldn’t update Review later. Check the connection and retry.'
+}
+
 function ResultActions({
   item,
   ports,
@@ -76,19 +87,9 @@ function ResultActions({
     if (!canEdit || !ports.results || pending) return
     say('')
     setPending(true)
-    try {
-      const outcome = await ports.results.set(ref, saved, host.revision!, crypto.randomUUID())
-      if (outcome !== 'applied')
-        say(
-          outcome === 'conflict'
-            ? 'Saved results changed. Check the list and retry.'
-            : 'Couldn’t update Review later. Check the connection and retry.'
-        )
-    } catch {
-      say('Couldn’t update Review later. Check the connection and retry.')
-    } finally {
-      setPending(false)
-    }
+    const error = await updatePin(ports.results, ref, saved, host.revision!)
+    if (error) say(error)
+    setPending(false)
   }
   return (
     <>

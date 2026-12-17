@@ -267,46 +267,6 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     const row = focus.current;
     (row?.isConnected ? row : directory.current)?.focus({ preventScroll: true });
   }
-  const intercept = () => {
-    if (lookup.current !== null) stopOpening();
-    else if (placeState.pending && cancelled.current !== placeState.pending && (covered || transition.current === placeState.pending)) {
-      // Back cancels the outstanding change. Keep the page over the old pane
-      // until another Back actually asks to see it.
-      choose();
-      cancelled.current = placeState.pending;
-      transition.current = null;
-      pending.current = null;
-    } else if (failure) dismissFailure();
-    else if (navigationOpen) showNavigation(false);
-    else if (previewed) closePreview();
-    else if (overview) {
-      const origin = caller.current;
-      if (origin && origin.location !== visitLocation && (!origin.place || placeAlive(origin.place))) {
-        // Keep Overview over the last result until the original pane commits.
-        if (origin.place) {
-          pending.current = pendingVisit(origin.route, "restore");
-          const prior = placeState.pending;
-          void restorePlace(origin.place, actions.activateTab).then((restored) => {
-            if (!restored && caller.current === origin && !transition.current) pending.current = null;
-          });
-          transition.current = prior !== placeState.pending ? placeState.pending : null;
-        } else navigate(origin.route, "restore");
-        return true;
-      }
-      showOverview(false);
-      remember(null);
-    } else if (returnTo && route.kind !== "utility") {
-      showOverview(true);
-      remember(null);
-    } else return false;
-    return true;
-  };
-  const back = () => {
-    if (!intercept()) actions.back();
-  };
-  useLayoutEffect(() => {
-    backRef.current = intercept;
-  });
   useLayoutEffect(() => {
     // A missing task also closes the sheet. Only an actual dismissal
     // supersedes an open that is waiting on a host or a theme change.
@@ -432,6 +392,47 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     const result = (mode === "push" && overview) || (mode === "replace" && returnTo);
     remember(result && next.kind === "thread" ? threadKey(next.thread) : null);
   }
+
+  const intercept = () => {
+    if (lookup.current !== null) stopOpening();
+    else if (placeState.pending && cancelled.current !== placeState.pending && (covered || transition.current === placeState.pending)) {
+      // Back cancels the outstanding change. Keep the page over the old pane
+      // until another Back actually asks to see it.
+      choose();
+      cancelled.current = placeState.pending;
+      transition.current = null;
+      pending.current = null;
+    } else if (failure) dismissFailure();
+    else if (navigationOpen) showNavigation(false);
+    else if (previewed) closePreview();
+    else if (overview) {
+      const origin = caller.current;
+      if (origin && origin.location !== visitLocation && (!origin.place || placeAlive(origin.place))) {
+        // Keep Overview over the last result until the original pane commits.
+        if (origin.place) {
+          pending.current = pendingVisit(origin.route, "restore");
+          const prior = placeState.pending;
+          void restorePlace(origin.place, actions.activateTab).then((restored) => {
+            if (!restored && caller.current === origin && !transition.current) pending.current = null;
+          });
+          transition.current = prior !== placeState.pending ? placeState.pending : null;
+        } else navigate(origin.route, "restore");
+        return true;
+      }
+      showOverview(false);
+      remember(null);
+    } else if (returnTo && route.kind !== "utility") {
+      showOverview(true);
+      remember(null);
+    } else return false;
+    return true;
+  };
+  const back = () => {
+    if (!intercept()) actions.back();
+  };
+  useLayoutEffect(() => {
+    backRef.current = intercept;
+  });
 
   useLayoutEffect(() => {
     if (!railRef) return;
