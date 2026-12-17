@@ -13,6 +13,7 @@ import { registry } from "../../../lib/connection";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { limitStripChunk, menuChunk } from "../../../surfaces/chunks";
 import { warmMenus } from "../../../chrome/menuRows";
+import { tooltipChunk, warmTooltips } from "../../../components/ui/tooltip";
 import { IS_MAC } from "../../../lib/platform";
 import * as watchers from "../../../lib/videoWatchers";
 import * as accounts from "../../../stores/accounts";
@@ -83,7 +84,8 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
   vi.spyOn(away, "startAway").mockImplementation(() => {});
   const toggle = vi.spyOn(away, "toggleAway").mockImplementation(() => {});
-  await menuChunk.load();
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
   warmMenus();
   const snapshot = emptyAccounts();
   snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
@@ -138,11 +140,15 @@ it("puts one limit notice in the frame for a stopped thread even after its link 
   } as never] }]);
   const { container } = render(<Notices ports={ports} />);
   await waitFor(() => expect(container.querySelectorAll("[data-limit]")).toHaveLength(1));
-  expect(container.textContent).toContain("1 thread stopped");
+  const notice = container.querySelector(".one-limit [data-limit]");
+  expect(notice?.closest(".one-limit")?.querySelector("span")?.textContent).toBe("Claude limit");
+  expect(notice?.querySelector("[data-limit-title]")?.textContent).toContain("Fable");
+  expect(notice?.querySelector("[data-limit-detail]")?.textContent).toBe("1 thread stopped");
 });
 
 it("keeps Move and Open on in the foot menu and delegates a pick for the shown thread", async () => {
-  await menuChunk.load();
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
   warmMenus();
   vi.spyOn(registry, "holds").mockReturnValue(true);
   const id = "menu-thread";

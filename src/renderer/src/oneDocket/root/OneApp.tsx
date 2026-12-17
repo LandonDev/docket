@@ -69,12 +69,11 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
   );
 }
 
+// Only the launch switch imports this root. AppShell reads the command
+// during render, before any layout effect can run.
+const releaseActivity = bindActivityCommand();
+import.meta.hot?.dispose(releaseActivity);
+
 export default function OneApp() {
-  const [bound, setBound] = useState(false);
-  useLayoutEffect(() => {
-    const unbind = bindActivityCommand();
-    setBound(true);
-    return unbind;
-  }, []);
-  return bound ? <AppShell Layout={OneLayout} /> : null;
+  return <AppShell Layout={OneLayout} />;
 }

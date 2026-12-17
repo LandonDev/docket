@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useLayoutEffect } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ShellParts } from "../../shell/AppShell";
@@ -55,6 +56,16 @@ vi.mock("../frame/Frame", () => ({
 import OneApp from "./OneApp";
 
 afterEach(cleanup);
+
+it("mounts the pane on the first commit, before the boot splash leaves", () => {
+  const firstCommit = vi.fn();
+  function BootGate() {
+    useLayoutEffect(() => { firstCommit(!!document.querySelector("main textarea")); }, []);
+    return <OneApp />;
+  }
+  render(<BootGate />);
+  expect(firstCommit).toHaveBeenCalledWith(true);
+});
 
 it("routes both chat doors and a thread through the rail and keeps the same pane under covers", () => {
   const { container } = render(<OneApp />);

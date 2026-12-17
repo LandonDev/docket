@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ACCOUNT_PROVIDERS } from "@server/shared/accounts";
+import { ACCOUNT_PROVIDERS, type AccountProvider } from "@server/shared/accounts";
+import { PROVIDER_NAME } from "@server/shared/usageMeter";
 import { Eye } from "../../../chrome/icons";
 import { RailRow } from "../../../chrome/RailRow";
 import { SignInRow, useSignInTarget } from "../../../chrome/SignInRow";
@@ -71,8 +72,19 @@ export function Notices({ ports }: { ports: FramePorts }) {
       <Watched />
       {signIn && <SignInRow provider={signIn} />}
       {update && update.kind !== "check" && <UpdateRow state={update} onOpenWhatsNew={ports.rail?.onOpenWhatsNew} />}
-      {stopped && ACCOUNT_PROVIDERS.map(provider => <LimitStrip key={provider} provider={provider} />)}
+      {stopped && ACCOUNT_PROVIDERS.map(provider => (
+        <LimitNotice key={provider} provider={provider}><LimitStrip provider={provider} /></LimitNotice>
+      ))}
     </NoticeBar>
+  );
+}
+
+export function LimitNotice({ provider, children }: { provider: AccountProvider; children: ReactNode }) {
+  return (
+    <div className="one-limit">
+      <span className="text-[13px] font-medium text-foreground">{PROVIDER_NAME[provider]} limit</span>
+      {children}
+    </div>
   );
 }
 
