@@ -99,6 +99,12 @@ it('stamps a private project tree only by request, and keeps children and later 
       // No other row is available after the ancestor disappears.
       expect(projectPressUp(key => key === id ? row : null, id)).toBe(true)
     }
+    const recipient = await registry.create({ workspaceId: job.id, threadType: 'chat' })
+    registry.queueAdd(recipient.id, 'take a look', { by: { kind: 'thread', sessionId: thread.id } })
+    expect(store.getSession(recipient.id)?.projectPress).toBe(true)
+    const after = await registry.create({ parentId: recipient.id })
+    expect(after.projectPress).toBe(true)
+    expect(after.linkFrom).toBeFalsy()
     const back = await registry.create({ ...spec, startedBy: delegate.id })
     expect(back.linkFrom).toEqual({ ...fromJob, by: 'thread', projectPress: true })
     expect(projectThread(back)).toBe(false)
@@ -242,6 +248,54 @@ describe('two jobs share a repo', () => {
       await rig.close()
       WORK_MODULES.splice(WORK_MODULES.lastIndexOf(office), 1)
       setCarrier(() => null)
+    }
+  })
+
+  it.each(['grant', 'automatic approval'])('protects the next act of a message recipient under %s, here and on a far host', async mode => {
+    const { rig, db, thread } = await linkedRig()
+    const store = new Store(db)
+    store.setSetting('workspace.root', rig.dir)
+    const sessions = new SessionRegistry(store)
+    // Give the real Outbox the same updated session rows as the queue.
+    const stop = store.observeSessionRows(change => {
+      if ('row' in change && change.row) rig.sessions.set(change.id, change.row)
+    })
+    try {
+      const template = await sessions.create({ threadType: 'chat' })
+      const writer = thread('codex')
+      store.insertSession({ ...template, ...writer })
+      const work = { ...template, workspaceId: 'ws-purdue', scope: 'work' as const }
+      store.insertSession({ ...work, id: 'other' })
+      store.insertSession({ ...work, id: 'recipient' })
+      store.insertSession({ ...work, id: 'earlier', startedBy: 'recipient' })
+      store.insertSession({ ...work, id: 'remote', farStarter: 'clean', startedBy: 'on-box' })
+      const addon = await rig.addon('slack', null, { forWork: true })
+      const call = (id: string) => rig.bridgeCall(id, 'slack__echo', { text: 'same act' })
+      if (mode === 'grant') {
+        await call('t-work')
+        const [first] = await rig.waiting()
+        await rig.rpc('work.outbox.grant', { from: first!.ref, matcher: { addonId: addon.id, tool: 'echo' } })
+      } else await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, shown: [] })
+
+      const message = (from: string, to: string) => sessions.queueAdd(to, 'please follow up', { by: { kind: 'thread', sessionId: from } })
+      message('other', 'recipient')
+      await call('recipient')
+      await call('remote')
+      expect(rig.downstream).toHaveLength(2)
+      message(writer.id, 'recipient')
+      message('recipient', 'other')
+      sessions.admitThreadWrite('remote', true)
+      sessions.queueAdd('remote', 'from a different computer', { by: { kind: 'thread', sessionId: 'on-box', environmentId: 'box' } })
+      for (const id of ['recipient', 'earlier', 'other', 'remote']) {
+        expect(new Store(db).getSession(id)?.projectPress).toBe(true)
+        await call(id)
+        expect(await rig.waiting()).toContainEqual(expect.objectContaining({ sessionId: id, state: 'held', pressOnly: true }))
+      }
+      expect(rig.downstream).toHaveLength(2)
+    } finally {
+      stop()
+      await sessions.close()
+      await rig.close()
     }
   })
 

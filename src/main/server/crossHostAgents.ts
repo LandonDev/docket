@@ -12,6 +12,7 @@ import {
   CROSS_HOST_PLACING_PROTOCOL,
   START_ONCE,
   CROSS_HOST_REACH,
+  CROSS_HOST_PRESS,
   CROSS_HOST_CALL_SLACK_MS,
   CROSS_HOST_READ_MS,
   CROSS_HOST_WAIT_WINDOW_MS,
@@ -62,7 +63,7 @@ import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from '
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
 import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostsAnswer } from '@shared/hostFacts'
-import { projectPressUp, routineRunUp, WorkRefused } from './work/scope'
+import { projectPressUp, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
 /**
  * The asking side of threads on another host (docs/box.md "Threads across
@@ -276,6 +277,7 @@ export interface CrossHostAgentsDeps {
   sessions: {
     get(id: string): SessionMeta | null | undefined
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
+    admitThreadWrite?(target: string, writer: true): void
     deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean; fenced?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
@@ -1150,7 +1152,7 @@ export class CrossHostAgents {
       this.startsOut.add(r.sessionId)
       try {
         const caller = r.linkedTask ? { ...who.caller, title: '' } : who.caller
-        const result = await this.deps.links.call<ThreadStartResult>(host, 'thread.start', { caller, args: r.resend }, CROSS_HOST_CALL_MS)
+        const result = await this.deps.links.call<ThreadStartResult>(host, 'thread.start', { caller: this.writingTo(host, caller), args: r.resend }, CROSS_HOST_CALL_MS)
         // Answered under another id (a host that took it as an older build does): that thread is the record, as the
         // first send's legacy answer is, and the proposed id goes.
         if (result.sessionId !== r.sessionId) {
@@ -1297,13 +1299,23 @@ export class CrossHostAgents {
     return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, master: !!session.isMaster, fenced: fencedSession(session), ...(workspace ? { workspace } : {}) }
   }
 
+  /** Read the author here on every write, including a kept start retried
+   * after a restart. Never take an approval exemption from tool input. */
+  private writingTo(host: string, caller: CrossHostCaller): CrossHostCaller {
+    if (!writerNeedsPress(id => this.deps.sessions.get(id), caller.sessionId)) return caller
+    if (this.deps.links.via(host) && !this.offers(host, CROSS_HOST_PRESS))
+      throw new PeerRefusal(`Update Docket on ${this.deps.hostName?.(host) ?? host} before sending there. It cannot keep this thread’s approval requirement.`)
+    return { ...caller, projectPress: true }
+  }
+
   private call<T>(envId: string, session: SessionMeta, method: CrossHostPeerMethod, args: unknown, deadlineMs = CROSS_HOST_CALL_MS): Promise<T> {
     const caller = this.callerOf(session)
     if (isWork(session) && (method === 'thread.events' || method === 'thread.check' || method === 'thread.wait')) {
       const job = this.standInJob?.(session)
       if (job) caller.standIn = job
     }
-    return this.deps.links.call<T>(envId, method, { caller, args }, deadlineMs)
+    const writes = method === 'thread.send' || method === 'thread.answer' || method === 'thread.start' || method === 'thread.spawn'
+    return this.deps.links.call<T>(envId, method, { caller: writes ? this.writingTo(envId, caller) : caller, args }, deadlineMs)
   }
 
   /** The link facts of a project here, the ids minted on first use; null with no project. */
@@ -1930,6 +1942,10 @@ export class CrossHostAgents {
     if (!wordsReach(parent, rec?.fenced) || (rec?.linkedTask && !taskAccess.get(this.deps.store)?.stillLinked(rec.linkedTask))) {
       this.deps.sessions.deliverAgentReport(parentId, { agentId, title: FENCED_TITLE, status: params.status, settle: true, ...which, text: statusOnlyReport({ id: agentId, status: params.status }) })
       return { ok: true }
+    }
+    if (params.projectPress) {
+      if (!this.deps.sessions.admitThreadWrite) throw new Error('Cannot keep this report’s approval requirement.')
+      this.deps.sessions.admitThreadWrite(parentId, true)
     }
     const body =
       (rec?.linkedTask ? taskReport(rec.linkedTask) : '') +

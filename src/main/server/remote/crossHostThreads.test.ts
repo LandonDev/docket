@@ -544,6 +544,28 @@ describe('CrossHostThreads', () => {
     const own = await registry.create({ provider: 'claude', cwd: '/x', title: 'T' })
     await expect(svc.handle('thread.read', { caller, args: { sessionId: own.id } }, ctx)).rejects.toThrow('cannot read threads')
   })
+  it('requires a durable press stamp before a far answer or message, including a forward', async () => {
+    const { svc, registry } = service()
+    const { sessionId } = await svc.handle('thread.start', { caller, args: startArgs }, ctx) as { sessionId: string }
+    const protectedCaller = { ...caller, projectPress: true as const }
+    const send = () => svc.handle('thread.send', { caller: protectedCaller, args: { sessionId, message: 'later' } }, ctx)
+    const before = registry.sent.length
+    await expect(send()).rejects.toThrow(/approval/)
+    expect(registry.sent).toHaveLength(before)
+    const admit = vi.fn(() => {
+      expect(registry.answers).toHaveLength(0)
+      expect(registry.sent).toHaveLength(before)
+    })
+    Object.assign(registry, { admitThreadWrite: admit })
+    registry.append(sessionId, { type: 'question-request', requestId: 'q1', questions: [] } as AgentEvent)
+    await svc.handle('thread.answer', { caller: protectedCaller, args: { sessionId, requestId: 'q1', answers: [['ok']] } }, ctx)
+    expect(admit).toHaveBeenCalledWith(sessionId, true)
+    expect(registry.answers).toHaveLength(1)
+    admit.mockImplementation(() => { throw new Error('moving') })
+    await expect(send()).rejects.toThrow('moving')
+    expect(registry.sent).toHaveLength(before)
+  })
+
   it('thread.answer decides an approval with allow and a question with answers', async () => {
     const { svc, registry } = service()
     const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
@@ -3716,6 +3738,17 @@ describe('CrossHostThreads: a call the box carried from another of his computers
     })
     return { ...made, reported }
   }
+
+  it('keeps the press mark through the box and writes it before the far forward', async () => {
+    const { svc, registry } = forwardedService()
+    const { sessionId } = await svc.handle('thread.start', { caller: asker, args: startArgs, forwarded: own }, ctx) as { sessionId: string }
+    const before = registry.sent.length
+    const admit = vi.fn(() => expect(registry.sent).toHaveLength(before))
+    Object.assign(registry, { admitThreadWrite: admit })
+    await svc.handle('thread.send', { caller: { ...asker, projectPress: true }, args: { sessionId, message: 'go on' }, forwarded: own }, ctx)
+    expect(admit).toHaveBeenCalledWith(sessionId, true)
+    expect(registry.sent.at(-1)).toEqual({ id: sessionId, text: 'go on' })
+  })
 
   it("starts, sends, waits and settles as the asker's thread: owned by the asker, counted against its cap, its settle told to the asker once", async () => {
     vi.useFakeTimers()

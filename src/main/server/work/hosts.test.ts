@@ -2,6 +2,7 @@ import { jobLinkReaders } from './links/rows'
 import { encodeAgentId } from '@shared/contract-crosshost'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -151,7 +152,7 @@ const linkFrom = (from: string): HostTransport => ({
   }
 })
 
-function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old?: boolean; report?: LinkRequest; deliver?: boolean } = {}): Host {
+function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old?: boolean; report?: LinkRequest; deliver?: boolean; trusted?: boolean } = {}): Host {
   const dir = join(root, id === BOX ? 'box' : 'mac')
   mkdirSync(dir, { recursive: true })
   const db = openDb(join(dir, 'app.db'))
@@ -166,6 +167,12 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
       registry,
       environments: () => [...hosts.keys()].filter((e) => e !== id).map((e) => ({ id: e, name: e === BOX ? 'The box' : 'The Mac' })),
       link: () => opts.report ?? null,
+      ...(opts.trusted ? { trustWorkStarter: (from: string) => from === BOX } : {}),
+      // Exercise the current host's offers even when a test drops a report reply.
+      ...(opts.report ? { links: {
+        ...linkFrom(id),
+        call: <T>(_host: string, method: string, params: unknown) => opts.report!(method, params) as Promise<T>
+      } } : {}),
       attachmentDirs: () => [],
       pathMap: () => ({ roots: {}, prefixes: {} }),
       workRoot: () => dir,
@@ -321,7 +328,7 @@ afterEach(async () => {
     host.db.close()
   }
   hosts.clear()
-  rmSync(root, { recursive: true, force: true, maxRetries: 3 })
+  await rm(root, { recursive: true, force: true, maxRetries: 3 })
 })
 
 describe('a Work thread starts a thread on another host', () => {
@@ -372,6 +379,52 @@ describe('a Work thread starts a thread on another host', () => {
     mac.store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: false }))
     expect(await start(box, caller)).toMatch(new RegExp(`\\(${WORK_OFF}\\)`))
     expect(mac.registry.list()).toEqual([])
+  })
+
+  it('an existing far Work child keeps its grant until a message from the parent after repo_open', async ({ onTestFinished }) => {
+    onTestFinished(() => { lifeosSeamsFor.current = null })
+    lifeosSeamsFor.current = { tokens: memoryDeviceToken() }
+    const lifeos = new FakeOutboxLifeos()
+    const box = makeHost(BOX, [])
+    const mac = makeHost(MAC, [outbox], { work: false, trusted: true })
+    mac.work.ctx.lifeos = {
+      connected: () => true, owner: () => lifeos, jwt: async () => 'fixture',
+      subscribe: (fn, args, on) => {
+        const watcher = { fn, args: (args ?? {}) as Record<string, unknown>, on: on as (value: unknown) => void }
+        lifeos.watchers.push(watcher)
+        return () => { lifeos.watchers.splice(lifeos.watchers.indexOf(watcher), 1) }
+      }
+    }
+    mac.work.settings.set({ enabled: true })
+    lifeos.fire()
+    actAs(box)
+    const job = await workWorkspace(box, 'purdue')
+    const workspaceId = await workWorkspace(mac, 'purdue')
+    const me = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
+    const { threadId } = await start(box, me) as { threadId: string }
+    const child = await madeOn(mac, me.id)
+    expect(child.farStarter).toBe('clean')
+    const host = outboxHostOf(mac.work.ctx)!.outbox
+    const draft = () => {
+      const id = lifeos.draft({ host: MAC, threadId: child.id, workspaceId })
+      lifeos.fire()
+      return id
+    }
+    const first = draft()
+    await vi.waitFor(() => expect(host.list().items).toContainEqual(expect.objectContaining({ ref: expect.objectContaining({ id: first }) })))
+    await host.grant({ at: 'lifeos', table: 'outbox', id: first }, { recipients: ['dana@purdue.edu'] })
+    const released = draft()
+    const sentIds = () => lifeos.mutations().filter(c => c.fn === 'compose:send').map(c => c.args.id)
+    await vi.waitFor(() => expect(sentIds()).toEqual([released]))
+    box.store.openJobRepo(me.id, { linkId: 'live', workspaceId: 'code', projectId: null, sector: 'purdue', target: 'main', base: '/base', cwd: '/private' })
+    expect(mac.store.getSession(child.id)?.projectPress).toBeUndefined()
+    expect(await agentsOf(box).send(me, threadId, 'please follow up')).toMatch(/^(sent|queued)/)
+    expect(mac.store.getSession(child.id)?.projectPress).toBe(true)
+    const held = draft()
+    await vi.waitFor(() => expect(host.list().items).toContainEqual(expect.objectContaining({
+      ref: expect.objectContaining({ id: held }), state: 'held', pressOnly: true
+    })))
+    expect(sentIds()).toEqual([released])
   })
 
   it('a host from before Work refuses it: the message is not where that build looks, so it starts no code thread', async () => {

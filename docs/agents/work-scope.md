@@ -46,8 +46,10 @@ Work to load. The project row keeps the mark and one job’s sector.
 Children keep the fence. A plan’s build must still match the job and link.
 The provider fence excludes Cursor, user MCP servers and plugins. Reviewers
 get no Work tools, token or LifeOS key. Held acts need his press regardless
-of grants or automatic approval. That rule follows delegation into Work
-and on to later children. The app checks each new diff and the thread’s
+of grants or automatic approval. The rule follows starts, spawns,
+messages and answers through the app, including across computers.
+The recipient and its children keep the [press requirement](work-outbox.md)
+even after the sender disappears. The app checks each new diff and the thread’s
 own branch at `merge_branch`.
 
 **What the thread must follow.** Keep job mail, files and people out of
@@ -56,7 +58,9 @@ asks for exactly that. At full access the shell can run `git push origin tc/link
 push, push a tag, run `gh pr create`, `git remote add`, `curl` or `ssh`,
 or read Docket’s and Aliax’s data directories. None of these actions goes
 through `merge_branch`, review or the Outbox. No network or file sandbox
-enforces the rule.
+enforces the rule. Other full-access threads on this computer can read or
+change the worktree and its branch. The app checks the reviewed head again
+before it lands.
 
 `stampScope` refuses:
 

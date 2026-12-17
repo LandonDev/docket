@@ -237,7 +237,7 @@ import { composePreambled, decidePreamble, normalizePreamble } from './projectPr
 import { MasterRules } from './masterRules'
 import { fencedSession, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -525,6 +525,8 @@ export type StartWithOpts = RunSettings & {
   farWork?: boolean
   /** The receiver's decision about the caller's line, taken before storing a far start. */
   farStarter?: SessionMeta['farStarter']
+  /** Only the sending host can name a far writer as press-only. */
+  projectPress?: true
   /** The most access the asker may give the thread (`newThreadPermission`): a paired key without approve. */
   ceiling?: SessionMeta['permission']
   /** A thread of another host started this one across a workspace link (remote/crossHostThreads.ts, which checked the link): the stamp its row carries. */
@@ -4763,11 +4765,11 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, farStarter, ceiling, before, linkFrom, kept, ...sendOpts } = opts
+    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, kept, ...sendOpts } = opts
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}) })
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) {
       try {
@@ -4871,7 +4873,7 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -5055,17 +5057,13 @@ export class SessionRegistry {
     // before the first send (a Work thread joins only its own job's batch, work/scope.ts batchMayHold).
     if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
-    // Check again after the async parts of create. A parent may have opened
-    // its repo while the child waited for its folder or home.
-    if (stamp || linkFrom?.by === 'thread') {
-      const planner = meta.planPath && (meta.threadType === 'implementation' || meta.threadType === 'orchestration')
-        ? plannerOf(this.store.listSessions(), meta, x => this.workspaceIdOf(x)) : null
-      const sources = [meta.parentId, !meta.farStarter && meta.startedBy, planner?.id]
-      if (sources.some(key => {
-        const row = key && this.store.getSession(key)
-        return row && (row.openedRepo || row.projectPress)
-      })) meta.projectPress = true
-    }
+    // Check again after the async parts of create, immediately before insert.
+    // A writer may have opened a repo or received a protected message meanwhile.
+    const planner = meta.planPath && (meta.threadType === 'implementation' || meta.threadType === 'orchestration')
+      ? plannerOf(this.store.listSessions(), meta, x => this.workspaceIdOf(x)) : null
+    const writer = internal.writer?.kind === 'thread' ? internal.writer : null
+    const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
+    if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
     this.store.insertSession(meta)
     if (params.quietAway) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
@@ -5229,10 +5227,27 @@ export class SessionRegistry {
     return { meta, handoff }
   }
 
+  private writerNeedsPress(id: string): boolean {
+    return writerNeedsPress(key => this.store.getSession(key), id)
+  }
+
+  /** One admission rule, before the queue, live steer, answer or report.
+   * A remote writer's id belongs to its host. That host carries the answer. */
+  admitThreadWrite(target: string, writer: string | true): void {
+    if (writer !== true && !this.writerNeedsPress(writer)) return
+    this.assertNotMoving(target)
+    if (!this.store.getSession(target)?.projectPress) this.store.requireProjectPress(target)
+  }
+
+  private admitMessage(target: string, by?: UserTextBy): void {
+    if (by?.kind === 'thread' && !by.environmentId) this.admitThreadWrite(target, by.sessionId)
+  }
+
   /** One message into a thread (sendTurn). A /compact typed straight takes the one-compaction claim at admission, as
    *  the Compact press and the queue do: one sent while another boots, runs or waits is that one, never a second. A
    *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own. */
   async send(sessionId: string, text: string, opts?: SendArgs): Promise<SendOutcome> {
+    this.admitMessage(sessionId, opts?.by)
     // A sound a window sent as a file is a sound from here on: its row says so and its driver reads it.
     if (opts?.attachments?.length) opts = { ...opts, attachments: withAudioKind(opts.attachments) }
     // A marked root an older version left in a shared checkout takes nothing more, a steer into its live turn neither (R2-S4).
@@ -7229,10 +7244,11 @@ export class SessionRegistry {
   }
 
   /** True when the card was settled: a live harness took the answer, or the stale card was resolved here. */
-  async answer(sessionId: string, requestId: string, answers: string[][] | null): Promise<boolean> {
+  async answer(sessionId: string, requestId: string, answers: string[][] | null, writer?: string): Promise<boolean> {
     // Only a question the thread still waits on, live harness or not: a driver may keep the call of a question his Stop
     // ended (Codex keeps it past turn/completed), and taking an answer there would run an ended turn.
     if (!this.openQuestions(sessionId).some((open) => open.requestId === requestId)) return false
+    if (writer) this.admitThreadWrite(sessionId, writer)
     if (this.answerLive(sessionId, requestId, answers)) return true
     // Stale request: settle the card, then deliver the answers as an
     // ordinary message so the model still receives the decisions.
@@ -11268,6 +11284,7 @@ export class SessionRegistry {
    *  which happened, so a caller never looks for its text in the list. */
   queueAdd(sessionId: string, text: string, opts?: QueuedSendOpts, front = false): QueueAddResult {
     this.assertNotMoving(sessionId)
+    this.admitMessage(sessionId, opts?.by)
     // A board's order while the master waits on a question would be taken as its answer: refused, in words the phone
     // and the desktop know, so they open the master and he sees the card. Judged here, where the order is taken, so a
     // card that opened after the press was drawn is covered too. At admission only: an order already taken that comes
@@ -11761,6 +11778,7 @@ export class SessionRegistry {
    *  (a landing's promise, mergeReview.ts) lets that record go only on true. */
   deliverAgentReport(sessionId: string, report: AgentReport, opts: { hold?: boolean } = {}): boolean {
     if (this.closed) return false
+    if (this.store.getSession(report.agentId) && report.agentId !== sessionId) this.admitThreadWrite(sessionId, report.agentId)
     // A report is a model's next input: a guest link's address in it (a child's reply, a far host's) reads as its chip.
     // One settle an agent: a newer one takes the place of the one still parked, whose reply it repeats or outdates.
     const same = (r: AgentReport): boolean => !!report.settle && !!r.settle && (r.settleKey ?? r.agentId) === (report.settleKey ?? report.agentId)

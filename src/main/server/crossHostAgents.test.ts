@@ -38,7 +38,7 @@ function mac(calls: PeerCalls, envId: string, handler: PeerCallHandler, connecti
   const request = async (method: string, p?: unknown): Promise<unknown> =>
     handlePeerRequest(calls, socket, { method, params: p } as Parameters<typeof handlePeerRequest>[2])
   const build = as.platform ? { build: { release: 1, version: '1.0.1', sha: null, platform: as.platform } } : {}
-  handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: envId, offers: ['mac-bridge', CROSS_HOST_OFFER, ...(reach ? [CROSS_HOST_REACH] : [])], ...build } })
+  handlePeerRequest(calls, socket, { method: 'peer.register', params: { from: envId, offers: ['mac-bridge', CROSS_HOST_OFFER, ...(reach ? [CROSS_HOST_REACH, 'threads.projectPress'] : [])], ...build } })
   return socket
 }
 
@@ -165,6 +165,32 @@ describe('CrossHostAgents: a Work start carries its starter\'s link mark (A R6-S
     const b = setup({ parent: plainWork })
     await b.agents.startThread(plainWork, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work } as never)
     expect((b.seen.find((c) => c.method === 'thread.start')!.params.args as { work: { mark?: unknown } }).work.mark).toBeUndefined()
+  })
+
+  it.each([true, false])('checks a pre-open far child again at send and answer (current host %s)', async current => {
+    const me: SessionMeta = { ...parent, scope: 'work' }
+    const { agents, seen } = setup({ parent: me, reach: current })
+    const work = { kind: 'start' as const, message: 'Check this.', sector: 'purdue', workspaceLinkId: null, workspaceName: 'Purdue' }
+    const child = await agents.startThread(me, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work })
+    expect(await agents.send(me, child.threadId, 'before')).toBe('sent')
+    expect(seen.at(-1)?.params.caller).not.toHaveProperty('projectPress')
+    const stale = { ...me }
+    me.openedRepo = { linkId: 'live', workspaceId: 'repo', projectId: null, sector: 'purdue', base: '/base', target: 'main', cwd: '/private' }
+    const mark = seen.length
+    const sent = await agents.send(stale, child.threadId, 'after')
+    const answer = await agents.answer(stale, child.threadId, 'q1', [['reply']])
+    if (current) {
+      expect(sent).toBe('sent')
+      expect(answer).toContain('answered')
+      expect(seen.slice(mark)).toMatchObject(['thread.send', 'thread.answer'].map(method => ({
+        method, params: { caller: { projectPress: true } }
+      })))
+      await agents.startThread(me, 'mac', { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/x', work })
+      expect(seen.at(-1)).toMatchObject({ method: 'thread.start', params: { caller: { projectPress: true } } })
+    } else {
+      for (const result of [sent, answer]) expect(result).toContain('Update Docket on Landon Mac')
+      expect(seen).toHaveLength(mark)
+    }
   })
 
   it('answers for the caller from its own rows even when the start supplies a clean answer', async () => {
@@ -534,6 +560,13 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     ])
     expect(agents.children('box-thread')).toHaveLength(2)
   })
+  it('a remote spawn carries the same requirement as its writer', async () => {
+    const me = { ...parent, projectPress: true as const }
+    const { agents, seen } = setup({ parent: me })
+    await agents.spawn(me, MAC, [{ provider: 'claude', model: 'm', reasoning: 'medium', context1m: false, agentType: 'explorer', task: 't', useWorktree: false, preamble: true }])
+    expect(seen.at(-1)).toMatchObject({ method: 'thread.spawn', params: { caller: { projectPress: true } } })
+  })
+
   it('send, check, interrupt and answer route by the encoded id and refuse an id this thread did not spawn', async () => {
     const { agents, seen } = setup()
     const [{ agentId }] = await agents.spawn(parent, MAC, [{ provider: 'claude', model: 'm', reasoning: 'medium', context1m: false, agentType: 'explorer', task: 't', useWorktree: false, preamble: true }])

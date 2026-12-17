@@ -4,3 +4,6 @@ export const MOVE_FEATURE = 'threads.move'
 
 /** Both ends must preserve the job pinned in link_from. */
 export const PROJECT_THREAD_FEATURE = 'threads.projectSector'
+
+/** The receiving host stores the writer’s approval rule before delivery. */
+export const CROSS_HOST_PRESS = 'threads.projectPress'

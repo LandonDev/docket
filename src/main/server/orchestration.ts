@@ -1575,7 +1575,7 @@ export async function orchAnswerAgent(
   if (pending.kind === 'approval') {
     return 'refused: this agent is waiting on a permission approval, which only the user can grant. Tell the user and keep working on other agents.'
   }
-  if (!(await registry.answer(args.agentId, args.requestId, args.answers)))
+  if (!(await registry.answer(args.agentId, args.requestId, args.answers, parent.id)))
     return `refused: ${args.requestId} is no longer open (its turn ended, or it was answered meanwhile); nothing was answered.`
   return 'answered — the agent resumes; wait_for_agent to collect its result'
 }

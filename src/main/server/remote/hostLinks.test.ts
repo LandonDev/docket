@@ -137,6 +137,19 @@ describe('HostLinks: the way through the box (lane E4)', () => {
     return { hosts, roster, sent, setAnswer: (f: typeof answer) => (answer = f), boxDown: () => (boxUp = false) }
   }
 
+  it('carries protected writes only when both the box and target know the mark', async () => {
+    const msg = { caller: { projectPress: true }, args: { message: 'later' } }
+    const old = relaySetup()
+    await expect(old.hosts.call(MINI, 'thread.send', msg, 3000)).rejects.toThrow(BOX)
+    expect(old.sent).toHaveLength(0)
+    const { hosts, roster, sent } = relaySetup(['threads.forward', 'threads.projectPress'])
+    await expect(hosts.call(MINI, 'thread.send', msg, 3000)).rejects.toThrow(MINI)
+    expect(sent).toHaveLength(0)
+    roster.set(BOX, [{ environmentId: MINI, link: 'up', features: ['threads.forward', 'threads.projectPress'], kind: 'own' }])
+    await hosts.call(MINI, 'thread.send', msg, 3000)
+    expect(sent).toMatchObject([{ method: 'thread.forward', params: { params: msg } }])
+  })
+
   it("reaches one of his own computers the box lists up by thread.forward to the box; never itself, the box, a given computer or an older app", async () => {
     const { hosts, sent } = relaySetup()
     expect(hosts.reachable()).toEqual([

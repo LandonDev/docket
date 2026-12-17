@@ -18,6 +18,7 @@ import {
   CROSS_HOST_OFFER,
   START_ONCE,
   CROSS_HOST_REACH,
+  CROSS_HOST_PRESS,
   START_AGAIN,
   CROSS_HOST_REPLY_MAX,
   CROSS_HOST_ROW_TEXT_MAX,
@@ -107,7 +108,7 @@ import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
-import { workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
 import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -231,7 +232,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -799,6 +800,11 @@ export class CrossHostThreads {
     if (caller.protocol !== undefined) this.heardOwner(ctx.from, caller.protocol)
     const line = (what: string): void => this.log(`${env.name} (${env.id}) thread=${caller.sessionId} ${method} → ${what}`)
     const args = params.args as Record<string, unknown>
+    const admit = (target: string) => {
+      if (!caller.projectPress) return
+      if (!this.deps.registry.admitThreadWrite) throw new Error('Cannot keep this message’s approval requirement. Update Docket on ' + this.deps.environmentId + '.')
+      this.deps.registry.admitThreadWrite(target, true)
+    }
     switch (method) {
       case 'thread.start': {
         // An effort a newer host names and this one does not know: the model's own default (softEfforts.ts).
@@ -861,6 +867,7 @@ export class CrossHostThreads {
       case 'thread.send': {
         const a = ThreadSendArgsSchema.parse(args)
         const target = this.own(caller, a.sessionId)
+        admit(a.sessionId)
         // A live turn takes it by the tracked steer path, as a local master's word goes (deliver.ts).
         const { queueAdd, queueSteer, send, steerOutcome } = this.deps.registry
         let kind: 'sent' | 'steered' | 'queued' = 'sent'
@@ -1031,11 +1038,13 @@ export class CrossHostThreads {
           if (a.allow === undefined) throw new Error('this thread is waiting on a permission approval: pass allow')
           // A parent model's answer_agent: it may never allow its child's add-on.
           assertMayAnswer(pending.toolName, a.allow, { kind: 'model' })
+          admit(a.sessionId)
           await this.deps.registry.approve(a.sessionId, a.requestId, a.allow)
           line(`${a.allow ? 'allowed' : 'denied'} ${a.requestId} on ${a.sessionId}`)
           return { ok: true, kind: 'approval' }
         }
         if (!a.answers) throw new Error('this thread is waiting on a question: pass answers')
+        admit(a.sessionId)
         if (!(await this.deps.registry.answer(a.sessionId, a.requestId, a.answers)))
           throw new Error(`${a.requestId} is no longer open (its turn ended, or it was answered meanwhile); nothing was answered`)
         line(`answered ${a.requestId} on ${a.sessionId}`)
@@ -1498,7 +1507,7 @@ export class CrossHostThreads {
         cwd: placed.cwd
       },
       args.firstMessage,
-      { by: farBy(caller), ...this.keptBy(id) }
+      { by: farBy(caller), projectPress: caller.projectPress, ...this.keptBy(id) }
     ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
@@ -1554,7 +1563,7 @@ export class CrossHostThreads {
       throw new Error(notLinkedWords('the calling workspace', job.name))
     const home = job ? { chat: false as const, workspace: job } : await this.workHome(work, from)
     const origin = across?.from ?? work.mark
-    const starter = work.starter
+    const starter = caller.projectPress ? { projectPress: true as const, noRoutine: undefined } : work.starter
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
@@ -1575,7 +1584,7 @@ export class CrossHostThreads {
       work.message,
       {
         farWork: true,
-        by: farBy(caller),
+        by: farBy(caller), projectPress: caller.projectPress,
         farStarter: !starter ? 'unknown' : starter.projectPress ? 'project' : starter.noRoutine ? 'clean' : 'no-project',
         // Keep the link on a Work child without granting a link to an ordinary far start.
         ...(origin ? { linkFrom: {
@@ -1656,7 +1665,7 @@ export class CrossHostThreads {
         ...(args.masterId && !this.deps.registry.get(args.masterId) ? { masterId: args.masterId } : {})
       },
       link.message,
-      { by: farBy(caller), linkFrom: { host: source.host, workspaceId: source.workspaceId, by: 'thread' }, ...this.keptBy(id) }
+      { by: farBy(caller), projectPress: caller.projectPress, linkFrom: { host: source.host, workspaceId: source.workspaceId, by: 'thread' }, ...this.keptBy(id) }
     ))
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
@@ -1730,7 +1739,7 @@ export class CrossHostThreads {
         parentId: caller.sessionId
       },
       work.task,
-      { farWork: true, by: farBy(caller), ...(args.rules ? { standing: args.rules } : {}) }
+      { farWork: true, by: farBy(caller), projectPress: caller.projectPress, ...(args.rules ? { standing: args.rules } : {}) }
     ))
     const created = this.deps.registry.get(child.id) ?? child
     // The row decides: a child that is not a Work thread here is removed, never left running.
@@ -1773,7 +1782,7 @@ export class CrossHostThreads {
       args.task,
       {
         preamble: args.preamble !== false,
-        by: farBy(caller),
+        by: farBy(caller), projectPress: caller.projectPress,
         ...(args.rules ? { standing: args.rules } : {}),
         // Spawned from under a prototype: merge_branch refuses this child and its own subagents here (landsNothing.ts).
         // Marked between the create and the first message, so no call of its first turn can come before the mark.
@@ -2303,14 +2312,17 @@ export class CrossHostThreads {
     // What the push carries is chosen by its recipient's fence, on the owner (its record's `fenced`, `wordsReach`): a
     // Work starter takes its child's reply, a code master its state (A R7-S8). Only an owner that does not say it applies
     // a source's fence (an older Docket, no CROSS_HOST_REACH) is sent a fenced source's settle as its state alone (A R7-S5).
-    const statusOnly = fencedSession(meta) && this.refusesReach(owner)
+    const protectedReply = writerNeedsPress(id => this.deps.registry.get(id), meta.id)
+    const statusOnly = (fencedSession(meta) && this.refusesReach(owner)) ||
+      (protectedReply && !this.deps.links?.offers(owner, CROSS_HOST_PRESS))
     try {
       await this.reportTo(owner, 'crossHost.settled', {
+        ...(protectedReply && !statusOnly ? { projectPress: true } : {}),
         from: this.deps.environmentId,
         sessionId: meta.id,
         // The thread that spawned it, else the one that started it: the owner's record sits under that thread.
         parentSessionId: meta.parentId ?? meta.startedBy ?? null,
-        title: meta.title,
+        title: protectedReply && statusOnly ? 'Thread' : meta.title,
         status: meta.status,
         // A prototype names the looks it shows, as a local one's settle does: the master has them without opening it.
         reply: statusOnly ? '' : `${report.reply.slice(-600)}${this.deps.settleLines?.(meta) ?? ''}`.slice(0, SETTLE_REPLY_MAX),
@@ -2594,7 +2606,7 @@ export class CrossHostThreads {
 }
 
 /** The offer this Mac adds to its peer.register: it runs threads for the hosts it links to. */
-export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH, START_AGAIN]
+export const crossHostOffers = (): string[] => [CROSS_HOST_OFFER, START_ONCE, CROSS_HOST_REACH, CROSS_HOST_PRESS, START_AGAIN]
 
 /** A settle's fixed id on this host: the seq of the thread's newest own status row (a subagent's is its own business).
  *  Undefined with none. */

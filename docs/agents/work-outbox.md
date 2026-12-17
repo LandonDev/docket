@@ -19,7 +19,8 @@ The thread cannot approve either item. Project acts carry `pressOnly`.
 Earned grants and “Approve everything automatically” leave them held,
 including items waiting when he turns on the switch.
 
-An ordinary Work thread keeps its grants until it opens a linked repo.
+An ordinary Work thread keeps its grants until it opens a linked repo
+or gets a message from a thread that needs his press.
 `Store.openJobRepo` saves the checkout and stamps existing local descendants
 with `project_press` in one write. The registry checks new children and
 plan builds at birth. `projectPressUp` reads both marks even after unlink,
@@ -31,6 +32,24 @@ Work child in the same job and its children. `stampScope` keeps
 parent. For host acts and LifeOS mail and calendar drafts, `projectPressUp`
 checks both `parentId` and `startedBy`. A missing local row or a line the
 host cannot verify within 32 links requires his press.
+
+**Messages through the app.** `writerNeedsPress` checks the sender’s current
+row. Before a protected message enters the queue, reaches a live turn or
+answers a question, `admitThreadWrite` marks the recipient and its local
+descendants in one database write. This includes an ordinary thread of
+the job and any child that started before its parent opened a repo.
+`sessions.project_press` stays set even if delivery fails, the sender
+goes away or the recipient later hears from an ordinary thread.
+A child or plan build inherits the requirement before its first input.
+
+For a start, spawn, message or answer across computers, the sending host
+sets `caller.projectPress`. The receiver must support `threads.projectPress`,
+as must the box when it forwards the call. Otherwise the sender names
+the computer that needs an update and refuses delivery. A child already
+running elsewhere keeps its old rule until a protected message reaches it.
+A protected reply in an automatic report also carries the mark. An older
+owner gets only status. These checks govern app messages. They cannot
+control what a thread passes through a shell or a shared file.
 
 On a Work `thread.start` across computers, the caller’s host checks its
 own line. When it knows the answer, it sets `starter.projectPress` in

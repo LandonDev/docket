@@ -40,6 +40,7 @@ export const START_ONCE = 'threads.startOnce'
  * words (its settle's reply, its posts) from a receiver that does not.
  */
 export const CROSS_HOST_REACH = 'threads.reach'
+export { CROSS_HOST_PRESS } from './moveFeature'
 /** A host that starts a thread from another's work kept on the box (`ThreadStartArgs.wip`, startAgain.ts): named in its
  *  registration's offers. An older one would drop `wip` and start the thread on a bare checkout, so none is sent it. */
 export const START_AGAIN = 'threads.startAgain'
@@ -122,6 +123,7 @@ export const isRemoteAgentId = (agentId: string): boolean => {
 
 /** The box thread behind a call: shown on the Mac's thread as its origin, and the owner every later call must match. */
 export const CrossHostCallerSchema = z.object({
+  projectPress: z.literal(true).optional(),
   /** The box's environment id. */
   environmentId: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),
@@ -860,6 +862,7 @@ export const isCrossHostReportMethod = (m: string): m is CrossHostReportMethod =
 
 /** A thread this host runs for another settled: the owner wakes the thread that started it, as a local child's settle would. */
 export const CrossHostSettledSchema = z.object({
+  projectPress: z.literal(true).optional(),
   /** The running host's environment id. */
   from: z.string().min(1).max(200),
   sessionId: z.string().min(1).max(200),

@@ -2,7 +2,8 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import type { MacPeerMethod } from '@shared/contract-macjobs'
 import { FORWARD_FEATURE } from '@shared/forwarding'
 import type { HostKind } from '@shared/computerKind'
-import { PeerOfflineError, answerLost, type LinkRequest, type PeerCalls } from './peerCalls'
+import { CROSS_HOST_PRESS } from '@shared/moveFeature'
+import { PeerOfflineError, PeerRefusal, answerLost, type LinkRequest, type PeerCalls } from './peerCalls'
 
 /**
  * One way to call another host's main process, whichever way the socket
@@ -122,6 +123,14 @@ export class HostLinks implements HostTransport {
   }
 
   async call<T>(id: string, method: string, params: unknown, deadlineMs: number): Promise<T> {
+    // Check the current socket as well as the caller's last view. This runs
+    // again on the box, including for a report parked until reconnection.
+    const write = params as { caller?: { projectPress?: boolean }; projectPress?: boolean } | null
+    if ((method.startsWith('thread.') && write?.caller?.projectPress) || (method === 'crossHost.settled' && write?.projectPress)) {
+      const box = this.relayRow(id) && this.relayBox()
+      if (box && !this.offers(box, CROSS_HOST_PRESS)) throw new PeerRefusal(`Update Docket on ${box} to forward messages that require approval.`)
+      if (this.via(id) && !this.offers(id, CROSS_HOST_PRESS)) throw new PeerRefusal(`Update Docket on ${id} to receive messages that require approval.`)
+    }
     if (this.relayRow(id)) return this.callRelayed<T>(id, method, params, deadlineMs)
     if (this.deps.calls.online(id, this.deps.offer))
       return this.deps.calls.call<T>(id, method as MacPeerMethod, params as Extract<MacBridgePush, { push: 'peer.call' }>['params'], deadlineMs)

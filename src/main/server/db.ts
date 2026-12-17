@@ -1258,21 +1258,27 @@ export class Store {
 
   /** repo_open is one-way. A move that froze this row first wins. */
   openJobRepo(id: string, repo: NonNullable<SessionMeta['openedRepo']>): SessionMeta {
-    // One write also covers children already running here. Far starter ids
-    // belong to another host and cannot name a local ancestor.
+    return this.requireProjectPress(id, repo)
+  }
+
+  /** A protected write is admitted only after the recipient and its local
+   * descendants are durable. Far starter ids belong to another computer.
+   * Only repo_open may also set opened_repo. Neither operation clears a bit. */
+  requireProjectPress(id: string, repo?: NonNullable<SessionMeta['openedRepo']>): SessionMeta {
+    const opening = repo ? 1 : 0
     const rows = this.stmt(`WITH RECURSIVE tree(id) AS (
-        SELECT id FROM sessions WHERE id = ? AND scope = 'work' AND opened_repo IS NULL
+        SELECT id FROM sessions WHERE id = ? AND (? = 0 OR (scope = 'work' AND opened_repo IS NULL))
           AND moving_to IS NULL AND moving_from IS NULL AND moved_to IS NULL
         UNION
         SELECT s.id FROM sessions s JOIN tree t ON s.parent_id = t.id OR
           (s.far_starter IS NULL AND s.started_by = t.id) OR s.plan_thread_id = t.id
       ) UPDATE sessions SET
-        opened_repo = CASE WHEN id = ? THEN ? ELSE opened_repo END,
-        project_press = CASE WHEN id = ? THEN project_press ELSE 1 END,
+        opened_repo = CASE WHEN id = ? AND ? THEN ? ELSE opened_repo END,
+        project_press = CASE WHEN id = ? AND ? THEN project_press ELSE 1 END,
         updated_at = ?
       WHERE id IN (SELECT id FROM tree) RETURNING id`)
-      .all(id, id, JSON.stringify(repo), id, Date.now()) as { id: string }[]
-    if (!rows.length) throw new Error('This thread moved or already opened a repo.')
+      .all(id, opening, id, opening, repo ? JSON.stringify(repo) : null, id, opening, Date.now()) as { id: string }[]
+    if (!rows.length) throw new Error(repo ? 'This thread moved or already opened a repo.' : 'Cannot require approval on this thread here. The message was refused.')
     const opened = this.rowWritten(id)!
     for (const row of rows) if (row.id !== id) this.rowWritten(row.id)
     return opened

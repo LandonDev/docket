@@ -946,6 +946,16 @@ export function projectPressUp(get: (id: string) => (ProvenanceRow & Pick<Sessio
   return complete ? false : null
 }
 
+/** A protected writer passes the rule on every app write. An unverified
+ * Work line already needs a press. Ordinary code on another computer may
+ * also have a missing local starter, but has no job or automatic approval. */
+export function writerNeedsPress(get: (id: string) => SessionMeta | null | undefined, id: string): boolean {
+  const answer = projectPressUp(get, id)
+  if (answer !== null) return answer
+  const writer = get(id)
+  return !writer || fencedSession(writer)
+}
+
 /** `get` reads a thread's row on this host. Null: no routine above it. `ROUTINE_UNKNOWN`: its line could not be followed. */
 export function routineRunUp(get: (sessionId: string) => ProvenanceRow | null | undefined, sessionId: string): string | null {
   let at = get(sessionId)

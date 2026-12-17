@@ -118,6 +118,8 @@ His own servers and plugins stay out. Every held project act waits for his
 press, even with an earned grant or automatic approval on for that job.
 A Work child and its descendants inherit that restriction through
 `projectPress`. This flag grants no tools and survives the starter’s deletion.
+A message or answer carries the [same restriction](work-outbox.md) to its
+recipient before the app delivers it, even across a link or another computer.
 `merge_branch` accepts only the thread’s own branch. Each new diff needs
 review, even with optional review off. The reviewer keeps the fence and
 gets no Work tools, token or LifeOS key.
@@ -129,7 +131,9 @@ At full access the shell can run `git push origin tc/link-x:master`, force
 push, push a tag, run `gh pr create`, `git remote add`, `curl` or `ssh`,
 or read Docket’s and Aliax’s data directories. None of these actions goes
 through `merge_branch`, review or the Outbox. No network or file sandbox
-enforces the rule.
+enforces the rule. A separate worktree keeps changes out of the main
+checkout. Any full-access thread on that computer can still read and
+write those files or move the branch. A changed head needs fresh review.
 
 `work/projectThreads.test.ts` checks two jobs sharing a repo, children,
 provider limits, revocation and held sends. `mergeReview.test.ts` covers
