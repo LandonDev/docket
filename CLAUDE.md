@@ -115,6 +115,7 @@ Read the file a task touches before changing that subject.
   else the bundle's code (src/main/codeChoice.ts; boot.ts shares no module with index.ts). Paths go
   through `appRoot()`, never `app.getAppPath()` or `__dirname`, and every `app.relaunch` names its arguments
   (codePaths.test.ts). Another base needs a full release.
+  A linked Mac asks the box for code when it applies the giver’s `own` manifest.
   [docs/agents/code-only-updates.md](docs/agents/code-only-updates.md)
 - **A new thread's access and model** — his New threads set on every start path, one rule a side:
   `newThreadPermission` (src/shared/defaults.ts), `newThreadAccess` and `withNewThreadModel`

@@ -614,6 +614,21 @@ describe('the Mac', () => {
 })
 
 describe("the code-only updates' sync record", () => {
+  it('asks for code when the manifest makes the box an admin host after link-up', async () => {
+    const h = host()
+    const m = mac(h.request, { hosts: [] })
+    m.updates.linkUp(BOX)
+    await m.updates.idle()
+    expect(h.calls).toEqual([])
+    expect(m.updates.syncRecords()[0]).toMatchObject({ at: null, tried: null })
+
+    m.hosts.push(THE_BOX)
+    m.updates.linkUp(BOX)
+    await m.updates.idle()
+    expect(h.calls).toEqual(['code.latest'])
+    expect(m.updates.syncRecords()[0].at).toBeTruthy()
+  })
+
   it('behind before an ask and while an offer waits for the restart, in step once it runs, behind on a refusal', async () => {
     build('two')
     const h = host()

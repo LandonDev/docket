@@ -199,7 +199,9 @@ socket the Mac already authenticated with its saved key.
   holds a device key, not admin, so its box is an admin host for this choice
   only once the giver's signed manifest says it is `own` (`GivenComputer.isOwn`,
   the box being its pinned one); the box answers `code.latest` and
-  `code.chunk` to it by `OWN_ALLOWED`. A given computer takes no code.
+  `code.chunk` to it by `OWN_ALLOWED`.
+  If the link came up first, the computer asks the box for code as soon as it
+  applies the manifest that makes it `own`. A given computer takes no code.
 - **A proof's stand-in host** (`TEMP_CODE_CODE_HOST=self`) is honored only
   with `TEMP_CODE_USER_DATA` set to a folder that is not the app's own data
   (`isProdData`): the code it stages lands in that isolated userData and

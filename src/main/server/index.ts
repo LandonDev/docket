@@ -2894,6 +2894,8 @@ export async function startServer(
       // One of his own computers takes the giver's Mac-bridge choices for the box, where it holds none of its own.
       const box = given?.state()?.box.envId
       if (kind === 'manifest' && extra?.kind === 'own' && box) {
+        // The link may have come up before the box could offer code.
+        codeUpdates.linkUp(box)
         const taken = takeOwnBridge(store, box, extra.bridge)
         if (taken.length) console.log(`[devices] one of his own computers: took the giver's ${taken.join(', ')} for ${box}`)
       } else if (kind === 'manifest' && typeof extra?.kind === 'string' && box) {
