@@ -104,3 +104,36 @@ of workspaces by its native repo key. Remove project references before removing
 a repo. Membership cannot link, unlink or start anything. Show the impact and
 use the existing owner's explicit link action for a grant change. Follow its
 response and pushes even when a later layout edit fails.
+
+## Owner, reconnect and rollback
+
+The frame loads `catalogSync/entry.ts` through its existing feature switch.
+The client needs exactly one direct headless box with the current contract,
+`workspaceCatalog.v1` and an owner admin session. Both RPCs require admin.
+A model, MCP key, registered peer or relayed lane cannot read or change this
+layout. The model picker still uses `catalog.get`.
+
+`workspaceCatalog.get({watch:true})` returns the layout and subscribes this
+socket to `workspaceCatalog.changed` revision numbers. A newer number, a
+resync or a new connection triggers a fresh read. `get({})` reads once.
+Use `refresh()` after a transient read failure. While offline, show the age
+of the last confirmed layout. Keep the proposed change separate. The client
+keeps both in memory for this connection identity. It drops them on a key
+change, loss of authority or switch-off. It never replays an edit on its own.
+
+`workspaceCatalog.apply({baseRevision, operationId, change})` checks the
+operation receipt before the revision. The box stores the versioned graph in
+`workspace_catalog` and the operation digest and reply in
+`workspace_catalog_ops` in one SQLite transaction. Each native source binds
+once. The box checks local IDs against the registry. Remote references carry
+host IDs or linker stamps. Only the native owner can resolve them to actual
+copies and authorize an action. LifeOS cards and mirrors stay in the active
+account's live projection. A catalog read creates no tables.
+
+Turn off `docket.oneDocket.enabled.v1` to stop the watch and use the native
+lists. No reverse migration runs. Re-enable it to fetch the last committed
+layout. If the version is unknown, leave the data intact and use native
+routes until the client and box agree.
+
+Run the sync and socket checks with
+`NODE_ENV=test bunx vitest run src/main/server/oneDocket/catalog src/renderer/src/oneDocket/features/catalogSync`.
