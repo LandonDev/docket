@@ -30,7 +30,7 @@ export type ThreadDeleteInput = {
   projectKey: string | null;
   /** The strip's neighbour chip, when the deleted thread is on screen. */
   neighbourId: string | null;
-  createReplacement: (seed: Session | undefined) => Session;
+  createReplacement: (seed: Session | undefined) => Session | null;
 };
 
 export type ThreadDeletePlan = {
@@ -87,6 +87,12 @@ export function planThreadDelete(input: ThreadDeleteInput): ThreadDeletePlan {
     // The project's empty screen, which a neighbour then takes as a click
     // on its chip fills a blank pane.
     const replacement = input.createReplacement(sessions.find((session) => session.id === sessionId));
+    if (!replacement) {
+      // The selected computer went away. Leave its workspace empty.
+      nextTabs = nextTabs.filter(entry => entry.id !== tab.id);
+      nextActive = "";
+      continue;
+    }
     nextSessions = [...nextSessions, replacement];
     nextTabs[at] = { ...tab, layout: leaf(replacement.id), focusedId: replacement.id, editorPanes: [], terminalPanes: [] };
     select = neighbourId;

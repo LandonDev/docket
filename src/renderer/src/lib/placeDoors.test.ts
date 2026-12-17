@@ -63,7 +63,7 @@ describe("the doors to a place", () => {
     expect(door).toContain('if (mine !== null && !stillChosen(mine, null, "")) return false;');
     expect(door).toContain('if (owner && !owner()) throw new Error("Thread owner changed");');
     const guard = door.indexOf("if (!current()) return;", door.indexOf("const run = () => {"));
-    const linked = door.indexOf("if (o.owner?.linkId) project.enterWorkspace(");
+    const linked = door.indexOf("if (o.owner) project.enterWorkspace(");
     expect(guard).toBeGreaterThan(-1);
     expect(linked).toBeGreaterThan(guard);
     expect(door.indexOf("show();")).toBeGreaterThan(linked);

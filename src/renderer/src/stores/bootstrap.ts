@@ -1,14 +1,16 @@
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
+import { paneOwner, workspaceDraft } from "../oneDocket/switch/workPane";
 import { registry } from "../lib/connection";
 import { historyStore } from "../lib/historyStore";
 import type { ResumedWorkspace } from "../lib/inFlight";
-import { focusedFileTab, newTab, type WorkspaceTab } from "../lib/layout";
+import { newTab, type WorkspaceTab } from "../lib/layout";
 import type { ProjectTerminalDock } from "../lib/projectTerminal";
 import {
   lastProjectPath,
   loadRecents,
   looksLikeProject,
   rememberProject,
+  sameProjectPath,
   type RecentProject,
 } from "../lib/recents";
 import { newDefaultSession, type Session } from "../lib/session";
@@ -50,20 +52,27 @@ export type BootWorkspace = {
 /** A blank chat in the last project, for a window with nothing to restore. */
 export type BootSeed = { session: Session; tab: WorkspaceTab };
 
-export function newBootSeed(cwd: string = lastProjectPath() ?? "~"): BootSeed {
+export function newBootSeed(cwd: string = lastProjectPath() ?? "~"): BootSeed | null {
   // The window opens on its project's remembered draft (lib/projectDrafts.ts),
   // else a new one on this machine, which becomes that draft.
   const catalog = workspaceStore.getSnapshot();
-  const ctx = contextForCwd({ ...catalog, cwd, preferProjectId: loadSelectedProject(cwd, catalog) });
-  const environmentId = registry.primary().environmentId;
+  const selected = loadSelectedProject(cwd, catalog);
+  const scoped = oneDocketEnabled() && looksLikeProject(cwd);
+  // A path in Recents alone cannot choose between computers. Do not
+  // persist a draft until there is a unique destination.
+  const rows = scoped ? catalog.workspaces.filter(w => sameProjectPath(w.path, cwd)) : [];
+  const place = rows.length === 1 ? workspaceDraft(rows[0]!, selected ?? undefined, catalog) : null;
+  if (scoped && !place) return null;
+  const ctx = place || contextForCwd({ ...catalog, cwd, preferProjectId: selected });
+  const environmentId = place ? place.environmentId : registry.primary().environmentId;
   const key = draftKeyOf({ ...ctx, environmentId }, catalog);
   const record = projectDrafts.get(key);
   // A folder the catalog does not know (yet) is no workspace: the seed is the
   // home's draft, at the home, never a loose chat in the window's last folder.
-  const seedCwd = ctx.projectId || ctx.workspaceId ? cwd : "~";
+  const seedCwd = ctx.projectId || ctx.workspaceId ? ctx.cwd : "~";
   const session =
     record && !sessionStore.metaOf(record.id)
-      ? sessionFromDraft(record, null)
+      ? sessionFromDraft(record, place)
       : newDefaultSession(environmentId, seedCwd, ctx.projectId ? ctx : { workspaceId: ctx.workspaceId });
   if (session.id !== record?.id) projectDrafts.put(key, { ...draftPicks(session), segments: [], attachments: [] });
   return { session, tab: newTab(session.id) };
@@ -76,14 +85,16 @@ export function newBootSeed(cwd: string = lastProjectPath() ?? "~"): BootSeed {
  */
 export function planBoot(
   input: Omit<BootInput, "installedUpdate">,
-  seed: BootSeed | (() => BootSeed),
+  seed: BootSeed | null | (() => BootSeed | null),
   recents: RecentProject[] = loadRecents(),
 ): BootWorkspace & { sessions: Session[] } {
   const { windowTransfer, resumed } = input;
   // A seed can write a draft. Do not ask for one while a saved window
   // already owns the tabs, especially before its computer has answered.
   function initial() {
-    const { session, tab } = typeof seed === "function" ? seed() : seed;
+    const resolved = typeof seed === "function" ? seed() : seed;
+    if (!resolved) return { sessions: [], tabs: [], activeTabId: "", projectCwd: "~" };
+    const { session, tab } = resolved;
     return { sessions: [session], tabs: [tab], activeTabId: tab.id, projectCwd: session.cwd };
   }
   const layout = windowTransfer ?? resumed ?? initial();
@@ -134,22 +145,19 @@ export function bootstrapWorkspace(input: BootInput): BootWorkspace {
   // A saved editor and a project-only thread can restore before the
   // computer's catalog. Never infer their owner from another host's row.
   let selectedWorkspace: ResumedWorkspace["selectedWorkspace"];
-  if (oneDocketEnabled() && input.resumed && !input.windowTransfer && workspace.projectCwd !== "~") {
-    const saved = input.resumed.selectedWorkspace;
+  if (oneDocketEnabled() && looksLikeProject(workspace.projectCwd)) {
+    const saved = input.windowTransfer ? undefined : input.resumed?.selectedWorkspace;
     const tab = workspace.tabs.find(t => t.id === workspace.activeTabId);
     const active = sessions.find(s => s.id === tab?.focusedId);
-    const computer = active?.environmentId ?? (tab && focusedFileTab(tab)?.environmentId);
     const catalog = workspaceStore.getSnapshot();
-    const project = active?.projectId ? catalog.projects.find(p =>
-      p.id === active.projectId && p.environmentId === computer) : undefined;
-    const id = project?.workspaceId ?? active?.workspaceId ?? (saved?.environmentId === computer ? saved?.id : undefined);
-    if (!workspace.activeTabId) selectedWorkspace = saved;
-    else if (computer && (id || active?.projectId || !active)) {
-      selectedWorkspace = { environmentId: computer, ...(id && { id }) };
-      const row = catalog.workspaces.find(w => w.id === id && w.environmentId === computer);
-      // Older layouts could leave a linked folder on its other path.
-      if (row?.linkId && sameFolder(row.path, workspace.projectCwd, catalog)) workspace.projectCwd = row.path;
-    } else if (!computer) selectedWorkspace = saved;
+    selectedWorkspace = paneOwner(workspace.projectCwd, active, tab, catalog, saved);
+    const row = selectedWorkspace && catalog.workspaces.find(w =>
+      w.id === selectedWorkspace?.id && w.environmentId === selectedWorkspace.environmentId);
+    // A project draft may have a worktree cwd. Older layouts could also
+    // leave a linked folder on its other path.
+    if (row && ((!input.resumed && !input.windowTransfer) || (row.linkId && sameFolder(row.path, workspace.projectCwd, catalog)))) {
+      workspace.projectCwd = row.path;
+    }
     if (selectedWorkspace) workspaceStore.restorePathOwner(workspace.projectCwd, selectedWorkspace);
   }
   projectStore.setState({

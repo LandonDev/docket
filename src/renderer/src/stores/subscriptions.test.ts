@@ -486,6 +486,11 @@ describe("installActiveSessionSync", () => {
       expect.soft(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
       expect.soft(request.mock.calls.filter(([method]) => method === "session.markRead")).toEqual([]);
       expect.soft(focusSignal.shown()).toBeNull();
+      setEnabled(true);
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(projectStore.getState().selectedWorkspace).toEqual({ environmentId: "local", id: "job" });
+      expect(markSessionSeen).not.toHaveBeenCalledWith("s-a", 18);
+      expect(request.mock.calls.filter(([method]) => method === "session.markRead")).toEqual([]);
       expect.soft(workspaceTabsStore.getState().activeTabId).toBe("");
       project.setProjectCwd("/repo");
       workspace.setActiveTabId("a");

@@ -50,6 +50,7 @@ describe("command map: chords", () => {
     ["o", "open_project"],
     ["t", "show_hierarchy"],
     ["n", "new_tab"],
+    ["d", "split_right"],
     ["s", "save_all"],
     ["k", "open_search"],
     ["b", "toggle_sidebar"],
@@ -63,6 +64,7 @@ describe("command map: chords", () => {
 
   it("⌘⇧F finds in project, ⌘⇧N opens a window, ⌘⇧R toggles the thread panel, ⌘1 activates a tab", () => {
     expect(resolve(key("f", { meta: true, shift: true }), ctx)).toEqual({ id: "find_in_project" });
+    expect(resolve(key("d", { meta: true, shift: true }), ctx)).toEqual({ id: "split_down" });
     expect(resolve(key("n", { meta: true, shift: true }), ctx)).toEqual({ id: "new_window" });
     expect(resolve(key("r", { meta: true, shift: true }), ctx)).toEqual({ id: "toggle_panel" });
     expect(resolve(key("o", { meta: true, shift: true }), ctx)).toEqual({ id: "go_to_symbol" });

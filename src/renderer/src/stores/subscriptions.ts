@@ -1,5 +1,5 @@
 import { chipPort } from "../lib/contextChips";
-import { foreignWorkPane } from "../oneDocket/switch/workPane";
+import { foreignWorkPane, paneOwner } from "../oneDocket/switch/workPane";
 import { subagentPort } from "../lib/subagentPort";
 import { frameCovered, onCoverChange } from "../oneDocket/switch/cover";
 import { enabled as oneDocketEnabled, subscribe as onFrameSwitch } from "../oneDocket/switch";
@@ -44,7 +44,7 @@ import { collectWorkspaceSnapshot, workspaceSnapshotKey } from "../lib/workspace
 import { environmentStore } from "./environment";
 import { placeVisitsModule } from "./placeSteps";
 import { focus } from "./focus";
-import { currentDockCwd, currentSidebarCwd, project, projectStore } from "./project";
+import { currentActivePane, currentDockCwd, currentSidebarCwd, project, projectStore } from "./project";
 import { installStallRecorder } from "../lib/stallRecorder";
 import { currentDock, terminalsStore } from "./terminals";
 import { activeSessionOf, workspace, workspaceTabsStore } from "./workspace";
@@ -98,7 +98,8 @@ export function currentActiveSession() {
 /** A page in a job with no pane must never mark the previous job's tab read. */
 function readableSessionId() {
   const active = currentActiveSession();
-  if (foreignWorkPane(projectStore.getState().projectCwd, active, workspaceStore.getSnapshot()) && oneDocketEnabled()) return undefined;
+  const { projectCwd, selectedWorkspace } = projectStore.getState();
+  if (oneDocketEnabled() && foreignWorkPane(projectCwd, active, workspaceStore.getSnapshot(), selectedWorkspace)) return undefined;
   return active?.id;
 }
 
@@ -253,7 +254,8 @@ export function installActiveSessionSync(): Teardown {
     const { selectedProjectId } = projectStore.getState();
     if (!catalog.loaded || !selectedProjectId) return;
     const meta = catalog.projects.find((p) => p.id === selectedProjectId);
-    if (!meta || meta.archived) project.selectProject(null);
+    // A delayed or removed computer is not an explicit choice of loose chat.
+    if (!oneDocketEnabled() && (!meta || meta.archived)) project.selectProject(null);
   };
 
   // First boot after the upgrade: remembered folders become workspaces.
@@ -281,7 +283,7 @@ export function installActiveSessionSync(): Teardown {
     // Only a window on this machine opens local folders. On another host the
     // folder is that host's (its catalog may still be loading), and a local
     // workspace at its path would claim the folder for this Mac.
-    if (currentId !== local || (oneDocketEnabled() && selectedWorkspace && !workspaceTabsStore.getState().activeTabId)) return;
+    if (currentId !== local || (oneDocketEnabled() && selectedWorkspace)) return;
     if (looksLikeProject(projectCwd) && !workspaceByPath(catalog.workspaces, projectCwd)) {
       void createWorkspace(local, projectCwd).catch(() => undefined);
     }
@@ -335,10 +337,28 @@ export function installActiveSessionSync(): Teardown {
   };
   sync();
   const scheduled = afterWrites(sync);
+  let parked: ReturnType<typeof projectStore.getState> | undefined;
   return teardownAll([
     onFrameSwitch(() => {
-      if (!oneDocketEnabled() && projectStore.getState().selectedWorkspace) {
-        projectStore.setState({ selectedWorkspace: undefined });
+      const state = projectStore.getState();
+      const { projectCwd, selectedWorkspace } = state;
+      if (!oneDocketEnabled()) {
+        parked = state;
+        if (selectedWorkspace) projectStore.setState({ selectedWorkspace: undefined });
+      } else if (looksLikeProject(projectCwd)) {
+        const saved = parked?.projectCwd === projectCwd ? parked.selectedWorkspace : selectedWorkspace;
+        const { active, activeTab } = currentActivePane();
+        const catalog = workspaceStore.getSnapshot();
+        const view = workViewNow();
+        const job = view && catalog.workspaces.find(w => w.id === view.workspaceId);
+        const owner = job ? saved ?? { environmentId: job.environmentId, id: job.id } :
+          paneOwner(projectCwd, active, activeTab, catalog, saved);
+        if (owner) {
+          const projectId = !view && active?.projectId;
+          projectStore.setState({ selectedWorkspace: owner, ...(projectId && { selectedProjectId: projectId }) });
+          workspaceStore.restorePathOwner(projectCwd, owner);
+        }
+        parked = undefined;
       }
       scheduled();
     }),

@@ -1,6 +1,7 @@
 import { choose, stillChosen, workViewNow, type WorkEntry } from "../../lib/workSwitch";
 import { registry } from "../../lib/connection";
 import { sameProjectPath } from "../../lib/recents";
+import type { WorkspaceOwner } from "../../lib/inFlight";
 import { focusedFileTab, type WorkspaceTab } from "../../lib/layout";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { WORK_CHATS, workspaceByPath, workspaceIdOf, workspaceStore, type WorkspaceCatalog } from "../../lib/tcserver/workspaces";
@@ -31,12 +32,29 @@ export function threadWorkspace(session: Owner, catalog: WorkspaceCatalog) {
   return w;
 }
 
+/** Recover the pane's owner before consulting any other computer's copy
+ * of its path. This is the same on relaunch and on re-enabling the frame. */
+export function paneOwner(cwd: string, active: Owner | undefined, tab: WorkspaceTab | undefined,
+  catalog: WorkspaceCatalog, saved?: WorkspaceOwner): WorkspaceOwner | undefined {
+  const environmentId = active?.environmentId ?? (tab && focusedFileTab(tab)?.environmentId);
+  if (!environmentId) return saved;
+  const project = active?.projectId && catalog.projects.find(p => p.id === active.projectId && p.environmentId === environmentId);
+  const local = catalog.workspaces.filter(w => w.environmentId === environmentId && sameProjectPath(w.path, cwd));
+  const id = (project && project.workspaceId) || active?.workspaceId ||
+    (saved?.environmentId === environmentId && saved.id) || (local.length === 1 && local[0]?.id);
+  return { environmentId, ...(id && { id }) };
+}
+
 /** A Work page can enter a job with no tabs. The previous tab stays mounted,
  * but its composer and its read marks belong to a different workspace. */
-export function foreignWorkPane(cwd: string, active: SessionShell | undefined, catalog: WorkspaceCatalog) {
+export function foreignWorkPane(cwd: string, active: SessionShell | undefined, catalog: WorkspaceCatalog, pin?: WorkspaceOwner) {
   if (!active) return false;
   const workspace = workspaceByPath(catalog.workspaces, cwd);
   if (workspace?.kind !== "work") return false;
+  if (pin && (pin.environmentId !== workspace.environmentId || (pin.id && pin.id !== workspace.id))) {
+    // A replacement row cannot cover a tab that belongs to the saved visit.
+    return active.environmentId !== pin.environmentId || !!(pin.id && active.workspaceId && active.workspaceId !== pin.id);
+  }
   return workspace.environmentId !== active.environmentId || workspaceIdOf(active, catalog.projects, catalog.workspaces) !== workspace.id;
 }
 
@@ -72,19 +90,19 @@ export function currentCopy(selected: WorkspaceMeta, catalog: WorkspaceCatalog) 
 
 /** An explicit null means loose chat. Only a plain folder visit can infer a project. */
 export function draftDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, projectId?: string | null) {
-  const project = catalog.projects.find(p => !p.archived && p.environmentId === w.environmentId && p.workspaceId === w.id &&
+  const matches = catalog.projects.filter(p => !p.archived && p.environmentId === w.environmentId && p.workspaceId === w.id &&
     (projectId === undefined ? sameProjectPath(p.cwd, w.path) : p.id === projectId));
-  if (projectId && !project) return null;
+  if (matches.length > 1 || (projectId && !matches.length)) return null;
+  const project = matches[0];
   return { environmentId: w.environmentId, workspaceId: w.id, projectId: project?.id ?? null, cwd: project?.cwd ?? w.path };
 }
 
 /** The workspace may have changed while its page or thread was visible.
  * Do not ask the legacy ID-only reader where a new draft belongs. */
-export function workspaceDraft(selected: WorkspaceMeta, projectId: string | null) {
-  const catalog = workspaceStore.getSnapshot();
+export function workspaceDraft(selected: WorkspaceMeta, projectId?: string | null, catalog = workspaceStore.getSnapshot()) {
   const w = currentCopy(selected, catalog);
   if (!w) return null;
-  const place = linkedDestination(w, catalog, projectId);
+  const place = projectId === undefined ? draftDestination(w, catalog) : linkedDestination(w, catalog, projectId);
   return place && canOpenDraft(place, catalog) ? place : null;
 }
 
@@ -99,15 +117,15 @@ export function linkedDestination(w: WorkspaceMeta, catalog: WorkspaceCatalog, p
     if (!source) return null;
     const twins = catalog.projects.filter(p => !p.archived && p.workspaceId === w.id && p.environmentId === w.environmentId &&
       source.linkId && p.linkId === source.linkId);
-    if (twins.length > 1) return null;
-    place = draftDestination(w, catalog, twins[0]?.id ?? null);
+    if (twins.length !== 1) return null;
+    place = draftDestination(w, catalog, twins[0]!.id);
   }
   return place;
 }
 
 /** A shared project key can point at a different computer's unsent draft. */
-export function canOpenDraft(place: DraftPlace, catalog: WorkspaceCatalog) {
-  const draft = projectDrafts.get(draftKeyOf(place, catalog));
+export function canOpenDraft(place: DraftPlace, catalog: WorkspaceCatalog, key = draftKeyOf(place, catalog)) {
+  const draft = projectDrafts.get(key);
   if (!draft || sessionStore.metaOf(draft.id)) return true;
   const live = sessionStore.get(draft.id);
   return [draft, live].every(s => !s || (s.environmentId === place.environmentId &&

@@ -138,3 +138,13 @@ describe("deleteNeighbour", () => {
     expect(deleteNeighbour({ live: [chip("a1")], dormant: [], activeId: "a1" }, "a1")).toBeNull();
   });
 });
+
+it("leaves the workspace empty when the replacement draft has lost its computer", () => {
+  const plan = planThreadDelete({
+    tabs: [tab("tb1", "b1"), tab("ta1", "a1")], sessions: [b1, a1], activeTabId: "ta1",
+    sessionId: "a1", projectKey: "pA", neighbourId: null, createReplacement: () => null,
+  });
+  expect(plan.activeTabId).toBe("");
+  expect(plan.sessions).toEqual([b1]);
+  expect(plan.tabs.map(t => t.id)).toEqual(["tb1"]);
+});

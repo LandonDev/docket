@@ -29,7 +29,7 @@ import { choose } from "../lib/workSwitch";
 import type { WorkspaceOwner } from "../lib/inFlight";
 import type { ProjectMeta } from "../lib/tcserver/types";
 import { enabled as oneDocketEnabled } from "../oneDocket/switch";
-import { currentCopy, draftDestination, foreignWorkPane, linkedDestination, localEditor } from "../oneDocket/switch/workPane";
+import { currentCopy, draftDestination, foreignWorkPane, linkedDestination, localEditor, paneOwner } from "../oneDocket/switch/workPane";
 import { activeSessionOf, useWorkspaceTabs, workspace, workspaceTabsStore } from "./workspace";
 
 /**
@@ -222,13 +222,48 @@ export function visitWorkspace(cwd: string, owner: WorkspaceOwner | undefined, c
   return row && row.environmentId === owner.environmentId && (!owner.id || row.id === owner.id) && currentCopy(row, catalog) ? row : null;
 }
 
-function changeWorkspace(cwd: string, remember: boolean) {
-  if (oneDocketEnabled()) parkForeignWorkPane(cwd);
-  const row = oneDocketEnabled() ? workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd) : undefined;
+export type DraftScope = { projectId?: string | null } | { cwd: string } | DraftPlace;
+
+/** Resolve against the visit at the time of the action. Only the two global
+ * chat lists have no workspace (undefined). A missing target refuses the
+ * action (null), including an old project that has no local linked copy. */
+export function draftTarget(scope: DraftScope, catalog: WorkspaceCatalog, state = projectStore.getState()) {
+  if (!oneDocketEnabled()) return "environmentId" in scope ? scope : undefined;
+  const { projectCwd, selectedWorkspace, selectedProjectId } = state;
+  const row = visitWorkspace(projectCwd, selectedWorkspace, catalog);
+  if (!row) {
+    if (row === null || looksLikeProject(projectCwd) || "environmentId" in scope ||
+        ("projectId" in scope && scope.projectId)) return null;
+    return undefined;
+  }
+  const w = currentCopy(row, catalog);
+  if (!w) return null;
+  if ("environmentId" in scope) {
+    if (scope.workspaceId !== w.id || scope.environmentId !== w.environmentId) return null;
+    return draftDestination(w, catalog, scope.projectId);
+  }
+  if ("cwd" in scope && !sameProjectPath(scope.cwd, w.path)) {
+    const projects = catalog.projects.filter(p => p.workspaceId === w.id && p.environmentId === w.environmentId &&
+      !p.archived && sameProjectPath(p.cwd, scope.cwd));
+    return projects.length === 1 ? draftDestination(w, catalog, projects[0]!.id) : null;
+  }
+  const id = "projectId" in scope && scope.projectId !== undefined ? scope.projectId : selectedProjectId;
+  return linkedDestination(w, catalog, id);
+}
+
+function changeWorkspace(cwd: string, remember: boolean, pane?: WorkspaceOwner) {
+  const framed = oneDocketEnabled();
+  if (framed && pane) workspaceStore.restorePathOwner(cwd, pane);
+  else if (framed) parkForeignWorkPane(cwd);
+  const row = framed ? pane ?? workspaceByPath(workspaceStore.getSnapshot().workspaces, cwd) : undefined;
   update(s => {
     const next = moveToWorkspace(s, cwd, selectionFor(s, cwd), remember ? rememberProject(cwd) : s.recents);
     if (row?.id === s.selectedWorkspace?.id && row?.environmentId === s.selectedWorkspace?.environmentId) return next;
-    return { ...next, selectedWorkspace: row && { id: row.id, environmentId: row.environmentId } };
+    // Only an actual move to another copy may release the stale project
+    // on an otherwise identical path.
+    const replaced = row && s.selectedWorkspace && sameProjectPath(cwd, s.projectCwd);
+    return { ...next, ...(replaced && { selectedProjectId: null }),
+      selectedWorkspace: row && { ...(row.id && { id: row.id }), environmentId: row.environmentId } };
   });
 }
 
@@ -240,10 +275,12 @@ export const project = {
   setProjectCwd: (cwd: string) => changeWorkspace(cwd, false),
   /** Follow the exact tab with the frame on. The old rail treats linked
    * copies as a single folder (lib/linkedRail.ts). */
-  followWorkspace: (cwd: string) => {
-    const { projectCwd } = projectStore.getState();
-    const same = oneDocketEnabled() ? sameProjectPath(cwd, projectCwd) : sameFolder(cwd, projectCwd, workspaceStore.getSnapshot());
-    if (!same) project.enterWorkspace(cwd);
+  followWorkspace: (cwd: string, pane?: WorkspaceOwner) => {
+    const { projectCwd, selectedWorkspace } = projectStore.getState();
+    const framed = oneDocketEnabled();
+    const same = framed ? sameProjectPath(cwd, projectCwd) : sameFolder(cwd, projectCwd, workspaceStore.getSnapshot());
+    const changedOwner = framed && pane && (pane.environmentId !== selectedWorkspace?.environmentId || pane.id !== selectedWorkspace?.id);
+    if (!same || changedOwner) changeWorkspace(cwd, true, pane);
   },
   /** A pick of the workspace the window's thread already lives in: nothing
    *  opens, but a header left on another folder follows the thread. True
@@ -253,14 +290,19 @@ export const project = {
    *  box), so the next New chat drafts there and never in the window's last
    *  folder; any other thread to its workspace. Nothing moves until the
    *  catalog has loaded. */
-  followSession: (session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope">) => {
+  followSession: (session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope"> & { environmentId?: string }) => {
     const place = project.placeOfSession(session);
     if (place === null) return;
     if (place === "~" || place === WORK_CHATS) {
       if (projectStore.getState().projectCwd !== place) project.setProjectCwd(place);
       return;
     }
-    if (looksLikeProject(place)) project.followWorkspace(place);
+    if (looksLikeProject(place)) {
+      const owner = oneDocketEnabled() && session.environmentId
+        ? paneOwner(place, { ...session, environmentId: session.environmentId }, undefined, workspaceStore.getSnapshot())
+        : undefined;
+      project.followWorkspace(place, owner);
+    }
   },
   /** The rail's place a thread belongs to, as `followSession` would follow it: a workspace's path, the Chats (`~`)
    *  or the Work Chats; null while the catalog has not loaded. Writes nothing. */

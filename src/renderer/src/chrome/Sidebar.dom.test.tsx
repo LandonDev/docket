@@ -4,11 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMeta, WorkspaceMeta } from "../lib/tcserver/types";
 
 const ws = { id: "w1", name: "alpha", path: "/w/alpha", environmentId: "local", createdAt: 1 } as WorkspaceMeta;
-const where = vi.hoisted(() => ({ cwd: "/w/alpha", workspaceId: "w1" as string | null, columns: [] as (string | null)[], loaded: true }));
+const where = vi.hoisted(() => ({ pinned: false, cwd: "/w/alpha", workspaceId: "w1" as string | null, columns: [] as (string | null)[], loaded: true }));
 
 vi.mock("../stores/project", () => ({
-  useProject: (pick: (s: { projectCwd: string; selectedProjectId: null }) => unknown) =>
-    pick({ projectCwd: where.cwd, selectedProjectId: null }),
+  useProject: (pick: (s: { projectCwd: string; selectedWorkspace: boolean; selectedProjectId: null }) => unknown) =>
+    pick({ projectCwd: where.cwd, selectedWorkspace: where.pinned, selectedProjectId: null }),
   useProjectCwds: () => ({ activeTab: null, active: null, sidebarCwd: where.cwd, gitCwd: where.cwd }),
   useRailRecents: () => [],
   useSelectedWorkspaceId: () => where.workspaceId,
@@ -22,7 +22,7 @@ vi.mock("../lib/tcserver/workspaces", () => ({
   workspaceLabelKey: (_: unknown, __: string, fallback: string) => fallback,
   WORK_CHATS: "~work",
 }));
-vi.mock("./ProjectRail", () => ({ ProjectRail: () => <nav data-testid="rail" />, RailFoot: () => <div data-testid="foot" /> }));
+vi.mock("./ProjectRail", () => ({ ProjectRail: ({ cwd }: { cwd: string }) => <nav data-testid="rail" data-path={cwd} />, RailFoot: () => <div data-testid="foot" /> }));
 vi.mock("./WorkspaceSessions", async () => {
   const { useState } = await import("react");
   return {
@@ -230,4 +230,16 @@ describe("the workspace menu's Archive dormant", () => {
     await waitFor(() => expect(archive).toHaveBeenCalledTimes(3));
     expect(archive.mock.calls.map(([id]) => id)).toEqual(["b-done", "master", "plain"]);
   });
+});
+
+it("does not select a replacement row by path while the chosen computer is gone", () => {
+  where.pinned = true;
+  where.workspaceId = null;
+  try {
+    mount();
+    expect(screen.getByTestId("rail").getAttribute("data-path")).toBe("");
+  } finally {
+    where.pinned = false;
+    where.workspaceId = "w1";
+  }
 });

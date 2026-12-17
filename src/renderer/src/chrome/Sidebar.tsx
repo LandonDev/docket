@@ -150,6 +150,8 @@ function SidebarComponent({
   const workspaceCwd = useProject((s) => s.projectCwd);
   /** Server workspace shown in the Sessions tab (null before the catalog loads). */
   const workspaceId = useSelectedWorkspaceId();
+  // While the selected computer is missing, another row can have its path.
+  const unavailable = useProject(s => !!s.selectedWorkspace) && !workspaceId;
   /** With the workspace linked across hosts, every copy (the leader first). */
   const workspaceIds = useSelectedWorkspaceIds();
   const { busy: busyProjectPaths, needsYou: needsYouProjectPaths } =
@@ -412,7 +414,7 @@ function SidebarComponent({
     >
       {railVisible && onSelectProject && onOpenProject ? (
         <ProjectRail
-          cwd={workspaceCwd}
+          cwd={unavailable ? "" : workspaceCwd}
           recents={recents}
           busyPaths={busyProjectPaths}
           needsYouPaths={needsYouProjectPaths}

@@ -310,8 +310,7 @@ function landWorkspace(
     return null;
   }
 
-  const rememberedProject = last?.projectId && liveProject(last.projectId) ? last.projectId : undefined;
-  const place = draftDestination(w, catalog, explicit !== undefined ? explicit : rememberedProject);
+  const place = draftDestination(w, catalog, explicit !== undefined ? explicit : last?.projectId);
   if (!place) return missing;
   if (!canOpenDraft(place, catalog)) {
     return { reason: "This project already has a draft on another computer. Open that copy to continue." };

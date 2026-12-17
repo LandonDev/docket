@@ -35,18 +35,17 @@ describe("a thread or a draft he opens takes the pane", () => {
     expect(body("onSelectHistorySession").match(/focusOpenSession\(sessionId, o\)/g)).toHaveLength(3);
   });
 
-  it("checks the empty workspace before closing its page and opening the pinned draft", () => {
-    const handler = body("newInWorkspace");
-    expect(handler).toContain("choose();");
-    expect(handler).toContain("workspaceDraft(draftWorkspace, projectId)");
-    expect(handler.indexOf("openWorkView(null)")).toBeGreaterThan(handler.indexOf("if (!place)"));
-    expect(handler.indexOf("openProjectDraft(place,")).toBeGreaterThan(handler.indexOf("openWorkView(null)"));
-  });
-
-  it("New thread and a project's New chat clear the Work view and claim his choice", () => {
-    for (const name of ["onNew", "onNewChat"]) {
-      const handler = body(name);
-      expect(handler, name).toMatch(/choose\(\);\s*openWorkView\(null\);/);
+  it("checks the draft owner before writing a draft or uncovering a pane", () => {
+    const resolver = body("resolveProjectDraft");
+    expect(resolver).toContain("draftTarget(scope, catalog)");
+    expect(resolver.indexOf("if (pinned === null) return null")).toBeGreaterThan(-1);
+    expect(resolver.indexOf("canOpenDraft(pinned, catalog, key)")).toBeGreaterThan(-1);
+    expect(resolver.indexOf("planProjectDraft(")).toBeGreaterThan(resolver.indexOf("canOpenDraft("));
+    const open = body("openProjectDraft");
+    expect(open.indexOf("if (!draft)")).toBeGreaterThan(-1);
+    expect(open.indexOf("openWorkView(null)")).toBeGreaterThan(open.indexOf("if (!draft)"));
+    for (const handler of ["onNew", "onNewChat"]) {
+      expect(body(handler)).toMatch(/choose\(\);[\s\S]*openProjectDraft\(.*takePane: true/);
     }
   });
 });
@@ -71,7 +70,6 @@ describe("a thread link in a Work view or page", () => {
 
 it("uses the current owner guard for active and parked panes, including the header shortcut", () => {
   expect(app).toContain("const draftWorkspace = oneDocket ? visit : undefined;");
-  for (const name of ["onNew", "onNewChat", "onHeaderNew"]) {
-    expect(body(name)).toContain("if (draftWorkspace !== undefined)");
-  }
+  expect(body("onHeaderNew")).toContain("onNew();");
+  expect(body("onSplit")).toContain('openProjectDraft({}, { placement: "beside", dir');
 });

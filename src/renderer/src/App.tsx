@@ -1,4 +1,4 @@
-import { canOpenDraft, currentCopy, draftDestination, workspaceDraft, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, threadOwner } from "./oneDocket/switch/workPane";
+import { canOpenDraft, currentCopy, draftDestination, entryWorkspace, foreignWorkPane, localEditor, openWorkLink, ownsPane, paneOwner, threadOwner } from "./oneDocket/switch/workPane";
 import { changeChats, enterLooseChat, enterSavedView, enterWorkPage } from "./oneDocket/switch/places";
 import { consumeCoveredCommand } from "./oneDocket/switch/cover";
 import { EmptyWorkPane, FrameMount } from "./oneDocket/frame/Mount";
@@ -209,6 +209,8 @@ import {
   project,
   projectStore,
   visitWorkspace,
+  draftTarget,
+  type DraftScope,
   selectedProjectOf,
   sidebarCwdOf,
   useProject,
@@ -674,7 +676,7 @@ export default function App() {
   const awaitingOwner = oneDocket && visit === null && selectedWorkspace &&
     (selectedPane.active?.environmentId === selectedWorkspace.environmentId ||
       (selectedPane.activeTab && focusedFileTab(selectedPane.activeTab)?.environmentId === selectedWorkspace.environmentId));
-  const emptyJob = !activeTabId || (oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog));
+  const emptyJob = !activeTabId || (oneDocket && foreignWorkPane(projectCwd, selectedPane.active, catalog, selectedWorkspace));
   // Opting in can find an already open legacy Work page over a foreign
   // pane. Apply the same rule as an ordinary workspace change.
   useLayoutEffect(() => {
@@ -831,7 +833,10 @@ export default function App() {
         rebaseToWorkspace(sessionStore.getSnapshot(), workspaceStore.getSnapshot()),
       );
       // The frame follows a file tab to its own computer.
-      if (cwd && looksLikeProject(cwd)) project.followWorkspace(normalizeProjectPath(cwd));
+      if (cwd && looksLikeProject(cwd)) {
+        const owner = oneDocketEnabled() ? paneOwner(cwd, undefined, tab, workspaceStore.getSnapshot()) : undefined;
+        project.followWorkspace(normalizeProjectPath(cwd), owner);
+      }
     }
     setComposerFocused(
       !!tab &&
@@ -873,13 +878,14 @@ export default function App() {
    */
   const resolveProjectDraft = useCallback(
     (
-      scope: { projectId?: string | null } | { cwd: string } | DraftPlace,
+      scope: DraftScope,
       opts: { threadType?: ThreadType; threadRules?: ThreadRules | null; source?: DraftSource; exactCopy?: boolean } = {},
-    ): { kind: "focus"; id: string } | { kind: "session"; session: Session } => {
-      const pinned = "environmentId" in scope ? scope : null;
+    ): { kind: "focus"; id: string } | { kind: "session"; session: Session } | null => {
+      const catalog = workspaceStore.getSnapshot();
+      const pinned = draftTarget(scope, catalog);
+      if (pinned === null) return null;
       const base: ResolvedContext = pinned ?? ("cwd" in scope ? cwdContext(scope.cwd) : sessionContext(scope.projectId));
       const ctx = pinned || opts.exactCopy ? base : newThreadContext(base, workspaceStore.projects, currentActivePane().active);
-      const catalog = workspaceStore.getSnapshot();
       const scopeKey = draftKeyOf(
         { projectId: ctx.projectId, environmentId: pinned?.environmentId ?? environmentForContext(ctx), workspaceId: ctx.workspaceId, scope: ctx.scope },
         catalog,
@@ -888,6 +894,7 @@ export default function App() {
       const key = opts.source
         ? draftKeyForSource({ scopeKey, ...opts.source, record: (k) => projectDrafts.get(k), sent: (id) => !!sessionStore.metaOf(id) })
         : scopeKey;
+      if (pinned && !canOpenDraft(pinned, catalog, key)) return null;
       const linkId = ctx.projectId ? catalog.projects.find((p) => p.id === ctx.projectId)?.linkId : null;
       const copies = pinned ? [] : copiesOf(catalog.projects, linkId);
       const plan = planProjectDraft({
@@ -909,7 +916,7 @@ export default function App() {
         plan.kind === "rebuild"
           ? sessionFromDraft(plan.record, pinned ?? plan.place)
           : pinned
-            ? newDefaultSession(pinned.environmentId, pinned.cwd, pinned)
+            ? newDefaultSession(pinned.environmentId, pinned.cwd, { ...pinned, threadType: opts.threadType ?? "chat", threadRules: opts.threadRules ?? null })
             : seededSession(ctx, ctx.cwd, opts.threadType, opts.threadRules ?? null);
       if (plan.kind === "rebuild" && plan.retype) session = retypedDraft(session, plan.retype);
       projectDrafts.put(
@@ -930,9 +937,10 @@ export default function App() {
    */
   const openProjectDraft = useCallback(
     (
-      scope: { projectId?: string | null } | { cwd: string } | DraftPlace,
+      scope: DraftScope,
       opts: {
         placement: "tab" | "beside" | "replace";
+        takePane?: boolean;
         exactCopy?: boolean;
         focus?: boolean;
         dir?: SplitDir;
@@ -942,6 +950,17 @@ export default function App() {
       },
     ): { id: string; placed: boolean } => {
       const draft = resolveProjectDraft(scope, opts);
+      if (!draft) {
+        void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
+          toast.error("This chat couldn’t open on the selected computer."));
+        return { id: "", placed: false };
+      }
+      if (opts.takePane) {
+        openWorkView(null);
+        shell.closeViews();
+        const session = draft.kind === "session" ? draft.session : sessionStore.get(draft.id);
+        if (session) project.selectProject(session.projectId ?? null);
+      }
       if (draft.kind === "focus") {
         const tabId = workspaceActions.focusSession(draft.id);
         if (tabId) activateTab(tabId);
@@ -971,43 +990,18 @@ export default function App() {
   );
 
   const draftWorkspace = oneDocket ? visit : undefined;
-  const newInWorkspace = useCallback((projectId: string | null) => {
-    choose();
-    const place = draftWorkspace && workspaceDraft(draftWorkspace, projectId);
-    if (!place) {
-      void import("./components/ui/toaster").then(({ loadToast }) => loadToast()).then(toast =>
-        toast.error("This chat couldn’t open on the selected computer."));
-      return "";
-    }
-    openWorkView(null);
-    shell.closeViews();
-    project.selectProject(place.projectId);
-    return openProjectDraft(place, { placement: "tab", focus: true }).id;
-  }, [draftWorkspace, openProjectDraft]);
-
   const onNew = useCallback(() => {
-    // A new thread is his latest choice, and its draft takes the pane: no Work view stays over it.
-    if (draftWorkspace !== undefined) return newInWorkspace(projectStore.getState().selectedProjectId);
     choose();
-    openWorkView(null);
-    shell.closeViews();
-    return openProjectDraft({}, { placement: "tab", focus: true, exactCopy: emptyJob }).id;
-  }, [openProjectDraft, emptyJob, draftWorkspace, newInWorkspace]);
+    return openProjectDraft({}, { placement: "tab", focus: true, takePane: true }).id;
+  }, [openProjectDraft]);
 
   /** Sidebar: a chat in the given project (null = loose chat in this workspace). */
   const onNewChat = useCallback(
     (projectId: string | null, exactCopy = false) => {
-      if (draftWorkspace !== undefined) {
-        newInWorkspace(projectId);
-        return;
-      }
       choose();
-      openWorkView(null);
-      shell.closeViews();
-      project.selectProject(projectId);
-      openProjectDraft({ projectId }, { placement: "tab", focus: true, exactCopy });
+      openProjectDraft({ projectId }, { placement: "tab", focus: true, takePane: true, exactCopy });
     },
-    [openProjectDraft, draftWorkspace, newInWorkspace],
+    [openProjectDraft],
   );
 
   const onSelectHistorySessionRef = useRef<
@@ -1016,7 +1010,12 @@ export default function App() {
   /** Card click: select the project and bring its latest open tab forward. */
   const onSelectProjectCard = useCallback(
     (projectId: string | null) => {
-      if (oneDocketEnabled()) choose();
+      const catalog = workspaceStore.getSnapshot();
+      const choice = oneDocketEnabled() ? choose() : undefined;
+      const target = draftTarget({ projectId }, catalog);
+      if (target === null) return;
+      const owner = target && catalog.workspaces.find(w => w.id === target.workspaceId && w.environmentId === target.environmentId);
+      if (target) projectId = target.projectId;
       perfMark("project-select", projectId ?? undefined);
       project.selectProject(projectId);
       if (!projectId) return;
@@ -1027,9 +1026,10 @@ export default function App() {
       if (tabShowsProject(tabs, sessionStore.getSnapshot(), projectId)) return;
       // Coming back from elsewhere: the one landing rule, else the draft.
       const shown = tabs.tabs.find((tab) => tab.id === tabs.activeTabId)?.focusedId;
-      const landing = landingOf({ projectId }, sessionStore.metas(), workspaceStore.getSnapshot(), seenNow(), shown)?.id;
-      if (landing) void onSelectHistorySessionRef.current?.(landing);
-      else openProjectDraft({ projectId }, { placement: "tab" });
+      const candidates = owner ? sessionStore.metas().filter(s => ownsPane(owner, s, catalog)) : sessionStore.metas();
+      const landing = landingOf({ projectId }, candidates, catalog, seenNow(), shown)?.id;
+      if (landing) void onSelectHistorySessionRef.current?.(landing, undefined, owner && { owner, frameChoice: choice });
+      else openProjectDraft(target ?? { projectId }, { placement: "tab" });
     },
     [openProjectDraft],
   );
@@ -1454,6 +1454,7 @@ export default function App() {
             // The project's own draft takes the tab's place; when another
             // pane already shows it, that pane comes forward and this tab goes.
             const draft = openProjectDraft({ cwd: file.cwd || projectCwd }, { placement: "replace" });
+            if (!draft.id) return;
             if (!draft.placed) {
               onCloseTab(tab.id, file.terminal ? { confirmedTerminalIds: [fileId] } : undefined);
               return;
@@ -1845,9 +1846,9 @@ export default function App() {
       const commit = (target: Session, show: () => void) => {
         const run = () => {
           if (!current()) return;
-          // Native followWorkspace groups linked paths. Select the exact copy
+          // A different computer can have the same path. Select the exact copy
           // only once it can take the pane, never while a thread is loading.
-          if (o.owner?.linkId) project.enterWorkspace(normalizeProjectPath(o.owner.path));
+          if (o.owner) project.enterWorkspace(normalizeProjectPath(o.owner.path));
           show();
         };
         if (!owner) return changePlace(kindOfSession(target), run);
@@ -1924,7 +1925,7 @@ export default function App() {
           setActiveTabId(tab.id);
         }
         if (o.frameChoice !== undefined) {
-          if (o.owner?.linkId) project.enterWorkspace(normalizeProjectPath(o.owner.path));
+          if (o.owner) project.enterWorkspace(normalizeProjectPath(o.owner.path));
           takePane();
         }
         openSessionBesideRef.current?.(parentId, session, session.cwd, true);
@@ -2207,6 +2208,7 @@ export default function App() {
             ? contextOfSession(seed, workspaceStore.getSnapshot())
             : cwdContext(summary?.cwd ?? sidebarCwd);
           const draft = resolveProjectDraft({ projectId: context.projectId ?? projectKey });
+          if (!draft) return null;
           return draft.kind === "session" ? draft.session : sessionStore.get(draft.id)!;
         },
       });
@@ -2456,11 +2458,9 @@ export default function App() {
   useEffect(() => {
     workStartPort.set((projectId, cwd, source) => {
       if (oneDocketEnabled()) choose();
-      shell.closeViews();
-      if (cwd) project.enterWorkspace(normalizeProjectPath(cwd));
-      project.selectProject(projectId);
+      if (cwd && !sameProjectPath(cwd, projectStore.getState().projectCwd)) project.enterWorkspace(normalizeProjectPath(cwd));
       // By project, never by folder: a folder's draft would land in a local project whose cwd is the workspace's.
-      return openProjectDraft({ projectId }, { placement: "tab", focus: true, ...(source ? { source } : {}) }).id;
+      return openProjectDraft({ projectId }, { placement: "tab", focus: true, takePane: true, ...(source ? { source } : {}) }).id;
     });
     return () => workStartPort.set(null);
   }, [openProjectDraft]);
@@ -3888,9 +3888,7 @@ export default function App() {
             thread: (id, seq, frameChoice, owner) => onSelectHistorySession(id, seq, { frameChoice, owner }),
             draft: place => {
               choose();
-              openWorkView(null);
-              project.selectProject(place.projectId);
-              openProjectDraft(place, { placement: "tab", focus: true });
+              openProjectDraft(place, { placement: "tab", focus: true, takePane: true });
             },
             chats: onOpenChats,
             workChats: onOpenWorkChats, back: nativeBack, newThread: onNew, activateTab,

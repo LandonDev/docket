@@ -10,7 +10,7 @@ import { workspaceTabsStore } from "./workspace";
 import { shellStore } from "./shell";
 import { projectDrafts } from "../lib/projectDrafts";
 
-const seed = newBootSeed("/seed");
+const seed = newBootSeed("/seed")!;
 
 function transferOf(cwd: string) {
   const session = newDefaultSession("local", cwd);
@@ -167,18 +167,18 @@ describe("bootstrapWorkspace", () => {
 describe("newBootSeed and the project's remembered draft", () => {
   it("opens the remembered draft of the window's folder, else seeds and remembers one", () => {
     projectDrafts.reload();
-    const first = newBootSeed("/seed");
+    const first = newBootSeed("/seed")!;
     const key = projectDrafts.keyOfDraft(first.session.id)!;
     expect(key).toBeTruthy();
     projectDrafts.put(key, { segments: [{ text: "where I was" }] });
-    const again = newBootSeed("/seed");
+    const again = newBootSeed("/seed")!;
     expect(again.session.id).toBe(first.session.id);
     expect(projectDrafts.get(key)!.segments).toEqual([{ text: "where I was" }]);
   });
 
   it("a last folder the catalog does not know seeds the home's draft at the home, never in that folder", () => {
     projectDrafts.reload();
-    const { session } = newBootSeed("/Users/me/IdeaProjects/temp-code");
+    const { session } = newBootSeed("/Users/me/IdeaProjects/temp-code")!;
     expect(session).toMatchObject({ cwd: "~", projectId: null, workspaceId: null });
     expect(projectDrafts.keyOfDraft(session.id)).toBe("loose:");
     expect(projectDrafts.get("loose:")!.cwd).toBe("~");
