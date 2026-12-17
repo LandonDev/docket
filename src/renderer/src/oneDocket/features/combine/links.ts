@@ -11,7 +11,7 @@ export type Change = {
 
 /** One subscription per job home, even when several jobs share it. A push
  * replaces the whole list and wins over an older read or write reply. */
-export function watchHome(link: Link, publish: (read: Read) => void) {
+export function watchHome(link: Link, host: string, publish: (read: Read) => void) {
   let revision = 0;
   let rows: WorkspaceLink[] = [];
   function accept(answer: LinksAnswer) {
@@ -40,7 +40,7 @@ export function watchHome(link: Link, publish: (read: Read) => void) {
   else offline();
 
   return {
-    link, read,
+    link, host, read,
     get rows() { return rows; },
     async set(change: Change) {
       const ticket = revision;

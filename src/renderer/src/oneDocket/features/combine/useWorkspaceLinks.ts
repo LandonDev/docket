@@ -8,6 +8,7 @@ import {
   codeForLink, workspaceGroups, workspaceIdentity, type CodeGroup, type GroupInput,
   type JobGroup, type WorkspaceIdentity,
 } from "../../identity";
+import { offlineLinks, savedReads, saveLinks } from "./rememberedLinks";
 import { watchHome, type Read, type ReadState } from "./links";
 
 type Home = ReturnType<typeof watchHome>;
@@ -42,13 +43,28 @@ export function useWorkspaceLinks(input: GroupInput): WorkspaceLinks {
   const may = useLinksMay();
   const environments = useEnvironments();
   const homes = useRef(new Map<string, Home>());
-  const [reads, setReads] = useState(new Map<string, Read>());
+  const [reads, setReads] = useState(savedReads);
   const jobs = [...workspaceGroups({ ...input, workspaces: input.workspaces.filter((w) => w.kind === "work") }).groups.values()]
     .filter((group) => group.kind === "job");
-  const ids = JSON.stringify([...new Set(jobs.flatMap(({ home }) => home ? [home.environmentId] : []))].sort());
+  const wire = (id: string) => input.hostIds?.get(id) ?? id;
+  const offline = new Map<JobGroup["key"], string>();
+  const wanted = new Map<string, string>();
+  const links = jobs.flatMap((job) => {
+    const saved = offlineLinks(job, input, reads);
+    if (saved) {
+      offline.set(job.key, saved.id);
+      return saved.rows;
+    }
+    const home = job.home;
+    if (!home) return [];
+    const host = wire(home.environmentId);
+    wanted.set(home.environmentId, host);
+    return reads.get(host)?.rows.filter((row) => row.workWorkspaceId === home.id) ?? [];
+  });
+  const ids = JSON.stringify([...wanted].sort(([a], [b]) => a.localeCompare(b)));
 
   useLayoutEffect(() => {
-    syncHomes(homes.current, new Set(JSON.parse(ids)), setReads);
+    syncHomes(homes.current, new Map(JSON.parse(ids)), setReads);
   }, [ids, environments]);
   useLayoutEffect(() => {
     const active = homes.current;
@@ -58,22 +74,18 @@ export function useWorkspaceLinks(input: GroupInput): WorkspaceLinks {
     };
   }, []);
 
-  // A code host's cached copy cannot override the job home's answer,
-  // including an empty answer immediately after Remove.
-  const wire = (id: string) => input.hostIds?.get(id) ?? id;
-  const links = jobs.flatMap(({ home }) => home
-    ? reads.get(home.environmentId)?.rows.filter((row) =>
-        row.workHost === wire(home.environmentId) && row.workWorkspaceId === home.id) ?? []
-    : []);
   const identity = workspaceIdentity({ ...input, links });
   const state: WorkspaceLinks["state"] = (job) => {
     const id = job.home?.environmentId;
-    if (!id || !registry.link(id)?.connected) return "offline";
-    const status = reads.get(id)?.state ?? "loading";
+    if (offline.has(job.key) || !id || !registry.link(id)?.connected) return "offline";
+    const status = reads.get(wire(id))?.state ?? "loading";
     return status === "ready" && !may(id, "work.links.set") ? "readonly" : status;
   };
   function retry(...jobs: JobGroup[]) {
-    const ids = new Set(jobs.flatMap((job) => (job.home ? [job.home] : job.copies).map((copy) => copy.environmentId)));
+    const ids = new Set(jobs.flatMap((job) => {
+      const saved = offline.get(job.key);
+      return saved ? [saved] : (job.home ? [job.home] : job.copies).map((copy) => copy.environmentId);
+    }));
     for (const id of ids) {
       const source = homes.current.get(id);
       if (source?.link.connected) source.read();
@@ -184,22 +196,29 @@ export function showAdded(job: JobGroup, code: CodeGroup, undo: () => Promise<vo
 
 function syncHomes(
   active: Map<string, Home>,
-  wanted: Set<string>,
+  wanted: Map<string, string>,
   setReads: (update: (reads: Map<string, Read>) => Map<string, Read>) => void,
 ) {
   for (const [id, source] of active) {
-    if (wanted.has(id) && source.link === registry.link(id)) continue;
+    if (wanted.get(id) === source.host && source.link === registry.link(id)) continue;
     source.dispose();
     active.delete(id);
-    setReads((previous) => {
-      const next = new Map(previous);
-      next.delete(id);
-      return next;
-    });
+    setReads((previous) => new Map(previous).set(source.host, {
+      state: "offline", rows: previous.get(source.host)?.rows ?? [],
+    }));
   }
-  for (const id of wanted) {
+  for (const [id, host] of wanted) {
     const link = registry.link(id);
     if (!link || active.has(id)) continue;
-    active.set(id, watchHome(link, (read) => setReads((previous) => new Map(previous).set(id, read))));
+    const source = watchHome(link, host, ({ state, rows }) => {
+      // Only an answer from the owner replaces its rows, including an empty
+      // answer. A connecting socket, failed read or close says nothing.
+      const confirmed = state === "ready" ? rows.filter((row) => row.workHost === host) : null;
+      if (confirmed) saveLinks(host, confirmed);
+      setReads((previous) => new Map(previous).set(host, {
+        state, rows: confirmed ?? previous.get(host)?.rows ?? [],
+      }));
+    });
+    active.set(id, source);
   }
 }

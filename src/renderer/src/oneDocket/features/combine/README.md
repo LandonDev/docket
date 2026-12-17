@@ -8,6 +8,8 @@ Mount `useWorkspaceLinks(input)` once in the One Docket layout, above the tabs a
 
 Both entry points use the same link. The hook reads each job home once on connection and accepts whole-list pushes. A successful Add offers Undo for that grant alone. The job’s home holds its links.
 
+The layout keeps the last confirmed links for each home in memory and in local storage by wire ID. When the home is out of reach, those links keep repos in the project. Retry asks for the home again. Add and Remove wait for a fresh answer. An empty answer clears the saved links.
+
 For an isolated preview, run the following from the checkout root.
 
 ```sh

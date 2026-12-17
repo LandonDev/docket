@@ -43,6 +43,7 @@ function Window({ data = input }: { data?: GroupInput }) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  for (const key of Object.keys(localStorage)) if (key.startsWith("docket.oneDocket.links.v1.")) localStorage.removeItem(key);
   vi.clearAllMocks();
   for (const env of registry.environments()) registry.remove(env.id);
 });
@@ -410,4 +411,107 @@ it("keeps the action and the full repo name in the dialog's accessible title", a
   fireEvent.click(await screen.findByRole("menuitem", { name: "Add to a project…" }));
   const dialog = within(await screen.findByRole("dialog", { name: `Add ${name} to a project` }));
   expect(dialog.getByText("to a project")).toBeTruthy();
+});
+
+const boxDown = { ...input, reachable: new Set(["local"]) };
+
+function expectOfflineProject() {
+  expect(tabs()).toBe("job:campus");
+  const section = within(screen.getByRole("region", { name: "Code" }));
+  expect(section.getByText("Site")).toBeTruthy();
+  expect(section.getByText("Campus is out of reach.")).toBeTruthy();
+  expect(section.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(section.queryByRole("button", { name: /Add code|Remove/ })).toBeNull();
+}
+
+it("keeps the repo in memory through a drop and a failed read without switching to the live copy", async () => {
+  const box = connect("box");
+  const local = connect("local");
+  const retry = vi.spyOn(registry, "retry").mockImplementation(() => {});
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+  const view = render(<Window />);
+  await reply(box, [grant]);
+  act(() => box.drop());
+  view.rerender(<Window data={boxDown} />);
+  expectOfflineProject();
+  click("Retry");
+  expect(retry.mock.calls).toEqual([["box"]]);
+  expect(local.requests).toEqual([]);
+
+  const back = new FakeTransport("ws://test", "local");
+  back.answerHello();
+  act(() => registry.link("box")!.setSession(back.asTransport()));
+  view.rerender(<Window />);
+  expect(tabs()).toBe("job:campus");
+  expect(back.pendingMethods()).toEqual(["work.links.list"]);
+  await act(async () => back.requests.shift()!.reject(new Error("timed out")));
+  expect(tabs()).toBe("job:campus");
+  expect(screen.queryByRole("button", { name: /Add code|Remove/ })).toBeNull();
+  click("Retry");
+  await reply(back, [grant]);
+  expect(button("Remove Site")).toBeTruthy();
+  expect(button("Add code…")).toBeTruthy();
+});
+
+it("restores a pushed link on launch before the box registers and clears it after an empty reply", async () => {
+  const box = connect("box");
+  const first = render(<Window />);
+  await reply(box, []);
+  act(() => box.deliver({ push: "work.links", links: [grant] }));
+  first.unmount();
+  registry.remove("box");
+
+  const launch = { ...boxDown, box: null, workOn: new Set(["local"]) };
+  const second = render(<Window data={launch} />);
+  expectOfflineProject();
+  expect(() => click("Retry")).not.toThrow();
+  let back!: FakeTransport;
+  act(() => { back = connect("box"); });
+  second.rerender(<Window />);
+  expect(tabs()).toBe("job:campus");
+  await reply(back, []);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+  expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+  second.unmount();
+  registry.remove("box");
+  render(<Window data={launch} />);
+  expect(tabs()).toBe("code:wl_site,job:campus");
+});
+
+it("keeps a marked stand-in joined when the home copy is absent at launch", async () => {
+  const box = connect("box");
+  const first = render(<Window />);
+  await reply(box, [grant]);
+  first.unmount();
+  registry.remove("box");
+  const workspaces = input.workspaces.filter((w) => w.environmentId === "local")
+    .map((w) => w.kind === "work" ? { ...w, home: "box" } : w);
+  render(<Window data={{ ...boxDown, workspaces }} />);
+  expectOfflineProject();
+  expect(() => click("Retry")).not.toThrow();
+});
+
+it("ignores corrupt storage and never asks an unlinked computer for a link", () => {
+  localStorage.setItem("docket.oneDocket.links.v1.box", "{");
+  const linkOf = vi.spyOn(registry, "linkOf");
+  render(<Window />);
+  click("Retry");
+  expect(linkOf).not.toHaveBeenCalled();
+  expect(tabs()).toBe("code:wl_site,job:campus");
+});
+
+it("does not let another home's cached copy restore a removed link", async () => {
+  const box = connect("box");
+  const local = connect("local");
+  const studio = { ...job, environmentId: "local", id: "studio", name: "Studio", sector: "studio" };
+  const data = { ...input, workspaces: [...input.workspaces, studio] };
+  const first = render(<Window data={data} />);
+  await reply(box, [grant]);
+  await reply(local, [grant]);
+  act(() => box.deliver({ push: "work.links", links: [] }));
+  first.unmount();
+  registry.remove("box");
+  registry.remove("local");
+  render(<Window data={{ ...data, reachable: new Set() }} />);
+  expect(tabs()).toBe("code:wl_site,job:campus,job:studio");
 });
