@@ -54,7 +54,7 @@ it('shares batch priority with the sidebar and keeps global counts independent o
     item('Pending', { isMaster: true, pendingChildren: [{ ref: { host: 'mac', sessionId: 'q' }, title: 'Soon', status: 'queued' }] })
   ]
   const activity: ActivitySnapshot = { version: 1, revision: 1, hosts: [], rows }
-  const local = scope({ kind: 'workspace', version: 1, target }, undefined, activity, undefined, {}, 0)!
+  const local = scope(target, undefined, activity, undefined, {}, 0)!
   const data = dataset(activity, undefined, undefined, {}, 0)
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)
@@ -136,7 +136,9 @@ it('uses the registered frame slots and live result and activity stores for an a
   const tabs = sessions.map((s) => newTab(s.id))
   workspaceTabsStore.setState(initialWorkspaceTabsState(tabs), true)
   const thread = vi.fn(async (id: string) => workspace.setActiveTabId(tabs.find((t) => t.focusedId === id)!.id))
+  vi.spyOn(registry, "holds").mockReturnValue(true)
   const actions = {
+    onSelectProject: vi.fn(),
     thread,
     activateTab: vi.fn(),
     newThread: vi.fn(),
@@ -184,7 +186,7 @@ it('uses the registered frame slots and live result and activity stores for an a
   await waitFor(() => expect(controls.getByRole('status').textContent).toBe('2 of 3'))
   fireEvent.click(controls.getByLabelText('Next result'))
   await waitFor(() => expect(controls.getByRole('status').textContent).toBe('3 of 3'))
-  expect(thread).toHaveBeenLastCalledWith('report', 41, expect.any(Number), expect.objectContaining({ id: 'repo', environmentId: 'box' }))
+  expect(thread).toHaveBeenLastCalledWith('report', 41, expect.any(Number))
   fireEvent.click(controls.getByLabelText('Previous result'))
   await waitFor(() => expect(controls.getByRole('status').textContent).toBe('2 of 3'))
   const last = thread.mock.calls.at(-1)![0]

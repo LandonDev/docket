@@ -1,3 +1,4 @@
+import { workspaceKey, type WorkspaceTab } from "../../identity";
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceByPath, WORK_CHATS } from "../../../lib/tcserver/workspaces";
 import { stripScopeKey } from "../../../lib/threadHeaderModel";
@@ -18,6 +19,7 @@ export type Scope = {
   place: string;
   route: Route;
   copy?: WorkspaceRef;
+  workspaceKey?: WorkspaceTab["key"];
 };
 
 function home(work: boolean): Scope {
@@ -26,7 +28,7 @@ function home(work: boolean): Scope {
     key: stripScopeKey(undefined, work ? WORK_CHATS : null),
     label,
     place: work ? "Work Chats outside workspaces" : "Chats outside workspaces",
-    route: { version: 1, kind: "chats", scope: work ? "work" : "global", target: null },
+    route: { version: 2, kind: "chats", workspaceKey: work ? "workChats" : "chats" },
   };
 }
 
@@ -49,23 +51,24 @@ export function scopeIndex(
     const copy = { host: host(w.environmentId), workspaceId: w.id };
     const scope: Scope = {
       key: localKey(w.environmentId, stripScopeKey(undefined, w.id)),
+      workspaceKey: workspaceKey(w, copy.host),
       label: w.name,
       place: w.name + " workspace chats",
       copy,
-      route: { version: 1, kind: "chats", scope: "workspace", target: { ...copy, projectId: null } },
+      route: { version: 2, kind: "chats", workspaceKey: workspaceKey(w, copy.host) },
     };
     loose.set(localKey(w.environmentId, w.id), scope);
     byCopy.set(refKey(copy), scope);
   }
   for (const p of projects) {
     const workspace = loose.get(localKey(p.environmentId, p.workspaceId));
-    if (!workspace?.copy) continue;
+    if (!workspace?.copy || !workspace.workspaceKey) continue;
     const copy = workspace.copy;
     filed.set(localKey(p.environmentId, p.id), {
       key: p.linkId ? stripScopeKey(p, null) : localKey(p.environmentId, stripScopeKey(p, null)),
       label: p.name,
       place: p.name + " in " + workspace.label,
-      route: { version: 1, kind: "workspace", target: { ...copy, projectId: p.id } },
+      route: { version: 2, kind: "workspace", workspaceKey: workspace.workspaceKey, projectId: p.id },
       copy,
     });
   }

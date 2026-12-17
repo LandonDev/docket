@@ -31,10 +31,10 @@ it("keeps four native targets and draft keys separate even with the repo's cwd",
   expect(new Set(rows.map((row) => scopeOf(row)?.key)).size).toBe(4);
   expect(new Set(rows.map((row) => draftKeyOf(row, catalog))).size).toBe(4);
   expect(rows.map((row) => scopeOf(row)?.route)).toEqual([
-    { version: 1, kind: "chats", scope: "global", target: null },
-    { version: 1, kind: "chats", scope: "work", target: null },
-    { version: 1, kind: "chats", scope: "workspace", target: { ...copy, projectId: null } },
-    { version: 1, kind: "workspace", target: { ...copy, projectId: "a" } },
+    { version: 2, kind: "chats", workspaceKey: "chats" },
+    { version: 2, kind: "chats", workspaceKey: "workChats" },
+    { version: 2, kind: "chats", workspaceKey: "code:box:r" },
+    { version: 2, kind: "workspace", workspaceKey: "code:box:r", projectId: "a" },
   ]);
   for (const workspacePath of ["~", "~work"]) {
     expect(resolveSessionContext({ ...catalog, workspacePath, projectId: null })).toEqual({

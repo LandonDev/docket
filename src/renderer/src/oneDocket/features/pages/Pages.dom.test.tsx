@@ -15,7 +15,8 @@ import { initialWorkspaceTabsState, workspaceTabsStore } from "../../../stores/w
 import { workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { WORK_PLACES } from "../../../work/places/registry";
 import { forgetReturnWindow } from "../../../work/shell/returnRecord";
-import { openNative, type Actions } from "../../navigation/native";
+import { openRoute, type Actions } from "../../navigation/resolve";
+import { workspaceIdentity } from "../../identity";
 import type { CatalogSnapshot, FramePorts, Route } from "../../ports";
 import { focusSignal } from "../../../lib/tcserver/commands";
 import { subagentPort } from "../../../lib/subagentPort";
@@ -30,19 +31,25 @@ const job = { id: "job", name: "Operations", path: "/job", kind: "work", git: fa
 const repo = { id: "repo", name: "Code", path: "/repo", git: true, createdAt: 1 };
 const target = { host: "box", workspaceId: job.id };
 const key = ["workspace", "one"] as const;
-const actions: Actions = {
+const workspaceKey = "job:purdue";
+const actions = {
+  onSelectProject: vi.fn((_path: string, after?: () => void) => after?.()),
   back: vi.fn(),
   chats: vi.fn(),
   workChats: vi.fn(),
   thread: vi.fn(async () => {}),
-  restore: vi.fn(),
   draft: vi.fn(),
   newThread: vi.fn(),
   activateTab: vi.fn(),
-};
-function ports(route: Route = { version: 1, kind: "workspace", target }): FramePorts {
+} satisfies Actions & { draft: ReturnType<typeof vi.fn> };
+function ports(route: Route = { version: 2, kind: "workspace", workspaceKey }): FramePorts {
+  const snapshot = () => workspaceIdentity({
+    workspaces: workspaceStore.getSnapshot().workspaces, links: [], primary: "local", box: "box",
+    workOn: workSwitch.hosts(), reachable: new Set(["box"]), ownOrder: [],
+  });
   return {
     version: 1,
+    identity: snapshot(),
     getRoute: () => route,
     catalog: null,
     activity: null,
@@ -54,13 +61,14 @@ function ports(route: Route = { version: 1, kind: "workspace", target }): FrameP
     back: vi.fn(),
     openThread: vi.fn(),
     navigate: vi.fn((next) => {
-      if (next.kind !== "overview") expect(openNative(next, actions, null, () => undefined)).toBeNull();
+      if (next.kind !== "overview") expect(openRoute(next, actions, null, () => undefined, snapshot)).toBeNull();
     }),
   };
 }
 
 const online = { ...IDLE_STATUS, transport: "open" as const, fresh: true, lastHello: { ...HELLO, environmentId: "box" } };
 beforeEach(() => {
+  vi.spyOn(registry, "holds").mockReturnValue(true);
   vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", online]]));
   vi.spyOn(registry, "statusOf").mockReturnValue(online);
   vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "Box", routes: [], credentialRef: null });
@@ -99,9 +107,9 @@ it.each(workViewRows())("opens the native $label view without a project or a thr
 });
 
 it.each(Object.values(WORK_VIEWS).filter((view) => view.inside))("finds $label inside Agenda", async (child) => {
-  const page = jobPages(target).find((item) => matches(item, child.label))!;
+  const page = jobPages(workspaceKey).find((item) => matches(item, child.label))!;
   expect(page.id).toBe("agenda");
-  expect(selected(page, { version: 1, kind: "page", target, page: { view: child.id } })).toBe(true);
+  expect(selected(page, { version: 2, kind: "page", workspaceKey, page: { view: child.id } })).toBe(true);
   render(<Pages ports={ports()} />);
   const input = await show();
   fireEvent.change(input, { target: { value: child.label } });
@@ -120,7 +128,7 @@ it("lists each registered place and keeps the two project routes distinct", () =
       .sort(),
   ).toEqual(Object.keys(WORK_PLACES).sort());
   expect(groups[0]!.items.find((i) => i.label === "All projects")?.to).toMatchObject({ kind: "utility", utility: "projects" });
-  expect(jobPages(target).find((i) => i.label === "Projects")?.to).toMatchObject({ kind: "page", page: { view: "projects" } });
+  expect(jobPages(workspaceKey).find((i) => i.label === "Projects")?.to).toMatchObject({ kind: "page", page: { view: "projects" } });
   expect(directory(false, true).flatMap((g) => g.items.map((i) => i.id))).toEqual([
     "search",
     "inbox",
@@ -139,7 +147,7 @@ it.each(
     .filter((item) => typeof item.to !== "string"),
 )("routes $label without a workspace", (item) => {
   project.setProjectCwd("~");
-  const api = ports({ version: 1, kind: "chats", scope: "global", target: null });
+  const api = ports({ version: 2, kind: "chats", workspaceKey: "chats" });
   const { result } = renderHook(() => useDirectory(api));
   act(() => result.current.open(item));
   expect(api.navigate).toHaveBeenCalledWith(item.to);
@@ -149,7 +157,7 @@ it.each(
 
 it("offers a specific job from global Chats and opens Files directly", async () => {
   project.setProjectCwd("~");
-  render(<Pages ports={ports({ version: 1, kind: "chats", scope: "global", target: null })} />);
+  render(<Pages ports={ports({ version: 2, kind: "chats", workspaceKey: "chats" })} />);
   await show();
   expect(screen.queryByText("Files")).toBeNull();
   fireEvent.click(button("Operations pages on Box"));
@@ -179,7 +187,7 @@ it("hides job pages and shared edits when unavailable, keeping native shortcuts 
 it("opens Changes on the owning Code thread only while the native panel fits", () => {
   project.setProjectCwd(repo.path);
   const api = ports({
-    version: 1,
+    version: 2,
     kind: "thread",
     target: { host: "box", workspaceId: repo.id },
     thread: { host: "box", sessionId: "code" },
@@ -199,7 +207,7 @@ it("keeps the native draft, Agenda position and Files tabs on return", async () 
   const files = await import("../../../work/files/store");
   const agenda = await import("../../../work/agenda/place");
   const api = ports();
-  const go = (view: string) => api.navigate({ version: 1, kind: "page", target, page: { view } });
+  const go = (view: string) => api.navigate({ version: 2, kind: "page", workspaceKey, page: { view } });
   go("mail");
   mail.showDraft(job.id, { id: "unsent", threadId: "reply" });
   const compose = mail.pageOf(job.id).compose;
@@ -237,7 +245,7 @@ it("shares only the matching single pane and parks it when the page changes", ()
   workspaceTabsStore.setState(initialWorkspaceTabsState([tab], tab.id), true);
   const page = { workspaceId: job.id, view: "files" };
   openWorkView(page);
-  const api = ports({ version: 1, kind: "page", target, page });
+  const api = ports({ version: 2, kind: "page", workspaceKey, page });
   const body = document.createElement("div");
   body.className = "one-window";
   body.innerHTML = "<div data-page-space></div>";
@@ -411,7 +419,7 @@ it("offers the remaining favorites after the four shortcuts", () => {
 });
 
 it("finds an exact page from global Chats without picking a workspace on the user's behalf", async () => {
-  const api = ports({ version: 1, kind: "chats", target: null, scope: "global" });
+  const api = ports({ version: 2, kind: "chats", workspaceKey: "chats" });
   render(<Pages ports={api} />);
   const input = await show();
   fireEvent.change(input, { target: { value: "Files" } });

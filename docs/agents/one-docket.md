@@ -28,8 +28,7 @@ title bar props, panes and overlays to the layout. Only `App.tsx` mounts
 the classic Sidebar. OneLayout supplies its own frame and calls the same
 handlers. Both layouts keep the thread title bar and its controls. During
 Settings, OneLayout mounts the same SettingsNav list in its side column.
-Its activity column has no native sidebar fallback. Workspace
-routes and Chats lists still need the next slices.
+Its activity column has no native sidebar fallback. The side column and Chats lists still need their project view.
 
 Keep shared code independent of `oneDocket/`. Only `main.tsx` and
 `root/choice.ts` may reach that folder or name the preference outside it.
@@ -40,6 +39,35 @@ filters and Work picker. `lib/paneCover.ts` tells read tracking and commands
 when another view covers the pane. `lib/awayRows.ts` holds row filters.
 The classic app shows Away decisions inline and leaves `EnvLink`'s
 `quietAway` option off.
+
+## Workspace routes
+
+The top row uses `oneDocket/identity`. A job holds all the repos he linked
+to it. A repo in two jobs appears in both. Only a repo outside every job
+gets its own tab. More workspaces opens the same tabs as the row. A
+repeated name shows its repo in the tip and menu. Arrow keys, Home and
+End move focus. Enter opens the workspace.
+
+`navigation/workspaces.ts` reads the workspace store and mounts
+`useWorkspaceLinks` once. Tabs and Pages share its `workspaceLinks` port.
+The hook reads each job home’s links and listens for replacement pushes.
+The existing host feed and Work
+switch tell `jobHome` which copies can serve a page. A missing home keeps
+the tab and shows **This job is out of reach.** with **Retry**.
+
+`navigation/routes.ts` defines Route v2. Use `workspaceKey` for a tab or
+page. Code uses `code:<linkId>`, jobs use `job:<sector>`, and a row with
+neither uses its kind, environment and native ID. Loose chats use `chats`
+or `workChats`. A thread keeps its host and session ID. Its optional
+native target checks a saved result. The frame gives slots the same
+`identity` and the native `member` while their lists still use it.
+
+`navigation/resolve.ts` sends the linked rail’s leader path or the job
+home’s path to `rail.onSelectProject`. The rail owns the landing and draft.
+A direct Work page takes precedence over saved places. The One root drops
+`docket.oneDocket.places.v1` on first use. Each window keeps up to 64
+places by key in `docket.oneDocket.places.v2`. A new link stamp moves the
+old key. Native Back and Forward still own the visit trail.
 
 ## Workspace sync and older desktops
 

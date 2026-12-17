@@ -1,6 +1,6 @@
 import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
-import { refKey, threadKey, type Route } from "../../navigation/routes";
+import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
@@ -53,14 +53,13 @@ export function section(item: Item): Section | undefined {
 }
 
 export function scope(
-  route: Route,
+  target: WorkspaceRef | undefined,
   catalog: CatalogSnapshot | undefined,
   activity: ActivitySnapshot,
   results: ResultsSnapshot | undefined,
   seen: Record<string, number>,
   floor: number,
 ) {
-  const target = "target" in route && route.target;
   if (!target) return null;
   const key = refKey(target);
   const group = [...(catalog?.workspaces ?? []), ...(catalog?.repos ?? [])].find((w) =>

@@ -1,131 +1,63 @@
-import { foreignWorkPane, localEditor, ownsPane } from "../switch/paneOwnership";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { useEnvironmentStatuses } from "../../lib/connection";
-import { useSessionShells } from "../../lib/tcserver/store";
-import { useWorkspaceCatalog, workspaceByPath, workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
-import { useWorkHosts, useWorkView } from "../../lib/workSwitch";
+import { useLayoutEffect, useState } from "react";
+import { sessionStore, useSessionShells } from "../../lib/tcserver/store";
+import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
+import { useWorkView } from "../../lib/workSwitch";
 import { useProject, visitWorkspace } from "../../stores/project";
 import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
-import { localHostId } from "../../work/shell/actions";
-import type { CatalogSnapshot } from "../ports";
-import { createPlaces, pageOf, refKey, type Route } from "./routes";
-import { hostOf, provisional, utilityOf } from "./native";
+import { createPlaces, pageOf, type Route } from "./routes";
+import { utilityOf } from "./resolve";
+import { provisional } from "./host";
+import { tabFor, useWorkspaces } from "./workspaces";
 
-export function usePlaces(catalog?: CatalogSnapshot) {
+export function usePlaces() {
   const [places] = useState(() => createPlaces());
-  const [local, setLocal] = useState<string | null>(null);
-  const statuses = useEnvironmentStatuses();
-  const localStatus = statuses.get("local");
-  useEffect(() => {
-    if (localStatus?.transport !== "open" || localStatus.lastHello?.environmentId) return;
-    let current = true;
-    void localHostId().then((id) => {
-      if (current) setLocal(id);
-    });
-    return () => {
-      current = false;
-    };
-  }, [localStatus]);
-  const host = useMemo(() => (env: string) => hostOf(env, statuses.get(env), local), [statuses, local]);
-  const workHosts = useWorkHosts();
-  const native = useWorkspaceCatalog();
+  const model = useWorkspaces();
+  const { native, identity, host, statuses } = model;
   const { workspaces, projects } = native;
-  const cwd = useProject((s) => s.projectCwd);
-  const selected = useProject((s) => s.selectedProjectId);
-  const tabs = useWorkspaceTabs((s) => s.tabs);
-  const activeId = useWorkspaceTabs((s) => s.activeTabId);
-  const sessions = useSessionShells();
-  const active = tabs.find((t) => t.id === activeId);
-  const selectedSession = sessions.find((s) => s.id === active?.focusedId);
+  const cwd = useProject(s => s.projectCwd);
   const pinned = useProject(s => s.selectedWorkspace);
-  const session = foreignWorkPane(cwd, selectedSession, native, pinned) ? undefined : selectedSession;
+  const tabs = useWorkspaceTabs(s => s.tabs);
+  const activeId = useWorkspaceTabs(s => s.activeTabId);
+  const active = tabs.find(t => t.id === activeId);
+  const session = useSessionShells().find(s => s.id === active?.focusedId);
   const view = useWorkView();
   const utility = useShell(utilityOf);
-  const folder = visitWorkspace(cwd, pinned, native) ?? undefined;
-  // A thread opened from Overview or Back can be on a different linked copy
-  // even when the legacy rail keeps its folder. Pages always own their target.
-  const copyId = session && !view && folder?.linkId ? workspaceIdOf(session, projects, workspaces) : null;
-  const current =
-    (copyId &&
-      session &&
-      workspaces.find(
-        (w) =>
-          w.id === copyId &&
-          w.environmentId === session.environmentId &&
-          w.linkId === folder?.linkId &&
-          workspaceByPath(workspaces, w.path) === w,
-      )) ||
-    folder;
-  // Catalog discovery or a refreshed session title is not navigation.
-  const location = JSON.stringify([cwd, activeId, active?.focusedId, view, utility]);
+  const folder = visitWorkspace(cwd, pinned, native);
+  const page = view && view.workspaceId === folder?.id ? pageOf(view) : undefined;
+  const id = session && workspaceIdOf(session, projects, workspaces);
+  const owner = session && id && workspaces.find(w => w.environmentId === session.environmentId && w.id === id);
+  // Never attribute a pane left behind a Work page to its new folder.
+  const current = !page && session && folder?.kind !== "work" ? owner || undefined : folder;
   const target = current && { host: host(current.environmentId), workspaceId: current.id };
-  const page = view && view.workspaceId === current?.id ? pageOf(view) : undefined;
-  const threadTarget = current && session && ownsPane(current, session, native, true) ? target : undefined;
-  const thread = session && { host: host(session.environmentId), sessionId: session.id };
-  const index = useMemo(
-    () => new Map([...(catalog?.repos ?? []), ...(catalog?.workspaces ?? [])].flatMap((w) => w.copies.map((c) => [refKey(c), w] as const))),
-    [catalog],
-  );
-  const workspaceKey = target && index.get(refKey(target))?.key;
-  const projectId = session?.projectId ?? selected;
-  const projectKey = useMemo(() => {
-    if (!projectId || !current) return;
-    return catalog?.projects.find((row) =>
-      row.copies.some(
-        (copy) => copy.projectId === projectId && copy.workspaceId === current.id && copy.host === host(current.environmentId),
-      ),
-    )?.key;
-  }, [catalog, current, projectId, host]);
-  const context = { version: 1 as const, workspaceKey, projectKey };
-  const route: Route = utility
-    ? { ...context, kind: "utility", utility }
-    : page && target
-      ? { ...context, kind: "page", page, target }
-      : thread
-        ? { ...context, kind: "thread", thread, target: threadTarget && session?.projectId !== undefined ? { ...threadTarget, projectId: session.projectId } : threadTarget }
-        : target
-          ? { ...context, kind: "workspace", target }
-          : { version: 1, kind: "chats", scope: cwd === WORK_CHATS ? "work" : "global", target: null };
+  const meta = session && sessionStore.metaOf(session.id);
+  const tab = target && tabFor(identity, target, meta?.linkFrom);
+  const workspaceKey = tab?.key ?? (cwd === WORK_CHATS || meta?.scope === "work" ? "workChats" : "chats");
+  const thread = session && (!current || owner === current) && { host: host(session.environmentId), sessionId: session.id };
+  const location = JSON.stringify([cwd, activeId, active?.focusedId, view, utility]);
+  const route: Route = utility ? { version: 2, kind: "utility", utility }
+    : page && tab ? { version: 2, kind: "page", workspaceKey: tab.key, page }
+    : thread ? {
+        version: 2, kind: "thread", thread, workspaceKey,
+        target: target && session?.projectId !== undefined ? { ...target, projectId: session.projectId } : target,
+      }
+    : tab ? { version: 2, kind: "workspace", workspaceKey: tab.key }
+    : { version: 2, kind: "chats", workspaceKey };
 
   useLayoutEffect(() => {
-    if (!current || utility) return;
-    const w = { host: host(current.environmentId), workspaceId: current.id };
-    const status = statuses.get(current.environmentId);
-    if (status?.transport === "unauthorized") {
-      places.forget(w);
-      return;
+    places.move(identity.moves);
+  }, [identity.moves, places]);
+  useLayoutEffect(() => {
+    if (utility) return;
+    const env = current?.environmentId ?? session?.environmentId;
+    if (!env || statuses.get(env)?.transport !== "open" || provisional(host(env))) return;
+    if (page && tab) {
+      const prior = places.get(tab.key);
+      const consumed = prior?.page?.view === page.view && Object.keys(page).length === 1;
+      places.remember({ ...prior, workspaceKey: tab.key, page: consumed ? prior.page : page });
+    } else if (!view && thread && (!current || tab)) {
+      places.remember({ workspaceKey, thread });
     }
-    if (status?.transport !== "open" || provisional(w.host)) return;
-    const saved = places.get(w);
-    const prior = saved?.sector === undefined || saved.sector === (current.sector ?? null) ? saved : undefined;
-    if (view?.workspaceId === current.id) {
-      const page = pageOf(view);
-      // A page consumes its item on mount. Preserve that caller until a new item or another view wins.
-      const consumed = page && page.view === prior?.page?.view && Object.keys(page).length === 1;
-      places.remember({ ...prior, ...w, sector: current.sector ?? null, page: consumed ? prior.page : page });
-      return;
-    }
-    if (view) return;
-    if (!active) {
-      if ((tabs.length || pinned) && !activeId && current.kind === "work") places.remember({ ...w, empty: true });
-      return;
-    }
-    const here = new Set(
-      sessions
-        .filter((s) => ownsPane(current, s, native))
-        .map((s) => s.id),
-    );
-    const open = tabs.filter((t) => here.has(t.focusedId) || localEditor(t, current, native));
-    if (!open.includes(active)) return;
-    places.remember({
-      ...w,
-      threadId: session?.id,
-      projectId: session?.projectId ?? selected ?? undefined,
-      tabId: active.id,
-      tabs: open.map((t) => t.id),
-      paneId: active.focusedId,
-    });
-  }, [places, current, native, statuses, host, projects, workspaces, selected, tabs, activeId, active, sessions, session, utility, view, pinned]);
-  return { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index };
+  }, [places, workspaceKey, current, tab, page, view, utility, thread, session, statuses, host]);
+  return { ...model, workspaces, projects, current, target, cwd, location, route, places, active: tab?.key };
 }

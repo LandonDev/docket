@@ -16,7 +16,7 @@ afterEach(() => {
 const Sidebar = entry.slots.sidebar;
 const workspace = { host: "box", workspaceId: "w" };
 const remote = { ...workspace, host: "mac" };
-const route: Route = { version: 1, kind: "workspace", target: workspace };
+const route: Route = { version: 2, kind: "workspace", workspaceKey: "code:box:w" };
 function row(id: string, partial: Partial<ActivityRow> = {}) {
   return {
     ref: { host: "box", sessionId: id },
@@ -40,6 +40,7 @@ function setup(rows: ActivityRow[], pins: unknown[] = []) {
   const interest = vi.fn(() => release);
   const openThread = vi.fn();
   const ports = {
+    member: workspace,
     getRoute: () => route,
     openThread,
     interest,
@@ -56,13 +57,13 @@ it("releases the former workspace on switch, including host collisions and missi
   const view = render(<Sidebar ports={ports} />);
   expect(interest).toHaveBeenLastCalledWith([one.ref]);
   expect(screen.queryByText("Second")).toBeNull();
-  view.rerender(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, target: remote }) }} />);
+  view.rerender(<Sidebar ports={{ ...ports, member: remote, getRoute: () => ({ ...route, workspaceKey: "code:mac:w" }) }} />);
   expect(screen.queryByText("First")).toBeNull();
   expect(screen.getByText("Second")).toBeTruthy();
   expect(interest).toHaveBeenLastCalledWith([two.ref]);
   expect(release).toHaveBeenCalledOnce();
   view.rerender(
-    <Sidebar ports={{ ...ports, getRoute: () => ({ kind: "chats", scope: "global", target: null, version: 1 }) }} />,
+    <Sidebar ports={{ ...ports, member: undefined, getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />,
   );
   expect(view.container.childElementCount).toBe(0);
   expect(release).toHaveBeenCalledTimes(2);
@@ -78,11 +79,11 @@ it("includes catalog copies and explicit origins once, without importing unrelat
     projects: [{ label: "Alpha", copies: [{ ...remote, projectId: "p" }] }],
     workspaces: [{ copies: [workspace, remote] }],
   } as unknown as Parameters<typeof scope>[1];
-  expect(scope(route, catalog, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBe("Alpha");
+  expect(scope(workspace, catalog, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBe("Alpha");
   const same = { ...catalog!, workspaces: [{ ...catalog!.workspaces[0], label: "Alpha" }] };
-  expect(scope(route, same, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBeUndefined();
+  expect(scope(workspace, same, snap, undefined, {}, 0)?.groups.get("Running")?.[0].project).toBeUndefined();
   expect(
-    scope(route, catalog, snap, undefined, {}, 0)
+    scope(workspace, catalog, snap, undefined, {}, 0)
       ?.groups.get("Running")
       ?.map((i) => i.row.title),
   ).toEqual(["copy", "origin"]);
@@ -170,10 +171,10 @@ it("uses one section per result and drops read or removed rows", () => {
     changes: [],
     pins: [{ ref: { ...done.ref, seq: 1 }, available: true, ts: 0 }],
   };
-  const groups = scope(route, undefined, snap, results, {}, 0)!.groups;
+  const groups = scope(workspace, undefined, snap, results, {}, 0)!.groups;
   expect([...groups.values()].map((items) => items.length)).toEqual([1, 0, 1, 1, 0]);
-  expect(scope(route, undefined, snap, results, { Done: 200 }, 0)?.groups.get("Review later")).toHaveLength(1);
-  expect(scope(route, undefined, { ...snap, rows: [] }, results, {}, 0)?.groups.get("Review later")).toHaveLength(0);
+  expect(scope(workspace, undefined, snap, results, { Done: 200 }, 0)?.groups.get("Review later")).toHaveLength(1);
+  expect(scope(workspace, undefined, { ...snap, rows: [] }, results, {}, 0)?.groups.get("Review later")).toHaveLength(0);
 });
 it("stops interest while the compact drawer is hidden and offers no native sidebar", () => {
   let resize: (width: number) => void = () => {};
@@ -236,13 +237,13 @@ it("keeps running rows stable, queued pointers waiting and avoids duplicate stat
   });
   const { ports, snap } = setup([b, a, master, row("Decision", { status: "waiting", latestStep: "Needs you" })]);
   const order = () =>
-    scope(route, undefined, snap, undefined, {}, 500)
+    scope(workspace, undefined, snap, undefined, {}, 500)
       ?.groups.get("Running")
       ?.map((i) => i.row.title);
   expect(order()).toEqual(["A", "B"]);
   b.updatedAt = 400;
   expect(order()).toEqual(["A", "B"]);
-  expect(scope(route, undefined, snap, undefined, {}, 500)?.groups.get("Waiting")?.[0].row.title).toBe("Batch");
+  expect(scope(workspace, undefined, snap, undefined, {}, 500)?.groups.get("Waiting")?.[0].row.title).toBe("Batch");
   render(<Sidebar ports={ports} />);
   expect(screen.getAllByText("Needs you")).toHaveLength(2);
   fireEvent.click(screen.getByLabelText("Threads in Batch"));
@@ -299,7 +300,7 @@ it("keeps the selected running thread beyond the first page without mounting int
   const rows = Array.from({ length: 90 }, (_, i) => row(`Run ${10 + i}`));
   const { ports, interest } = setup(rows);
   const target = rows[45];
-  const current: Route = { version: 1, kind: "thread", thread: target.ref, target: workspace };
+  const current: Route = { version: 2, kind: "thread", thread: target.ref, target: workspace };
   render(<Sidebar ports={{ ...ports, getRoute: () => current }} />);
   expect(screen.getByText("90")).toBeTruthy();
   expect(screen.queryByText("Run 54")).toBeNull();

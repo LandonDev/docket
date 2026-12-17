@@ -7,7 +7,7 @@ import { cn } from "../../../lib/cn";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
-import { provisional } from "../../navigation/native";
+import { provisional } from "../../navigation/host";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot } from "../activity/activity";
@@ -31,7 +31,7 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
   const seen = useLastSeen();
   const floor = useSeenFloor();
   const route = ports.getRoute();
-  const view = activity && scope(route, catalog, activity, results, seen, floor);
+  const view = activity && scope(ports.member, catalog, activity, results, seen, floor);
   if (!view || !activity) return null;
   return (
     <List

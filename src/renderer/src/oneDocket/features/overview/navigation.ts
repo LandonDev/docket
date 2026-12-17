@@ -26,5 +26,5 @@ export function commitResult(ports: FramePorts, position: OverviewPosition, inde
 export function openFromOverview(ports: FramePorts, position: OverviewPosition) {
   const { thread, target, anchor } = position.order[position.index]
   positions.set(ports.interest, position)
-  ports.navigate({ version: 1, kind: 'thread', thread, target, anchor })
+  ports.navigate({ version: 2, kind: 'thread', thread, target, anchor })
 }

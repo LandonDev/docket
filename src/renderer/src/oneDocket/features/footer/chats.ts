@@ -8,7 +8,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { useWorkHosts } from "../../../lib/workSwitch";
 import { useWorkspaceTabs } from "../../../stores/workspace";
-import { hostOf } from "../../navigation/native";
+import { hostOf } from "../../navigation/host";
 import { record, threadKey } from "../../navigation/routes";
 import { readSnapshot } from "../../ports/features";
 import type { CatalogSnapshot, FramePorts, ThreadRef } from "../../ports";

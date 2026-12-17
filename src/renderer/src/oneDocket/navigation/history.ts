@@ -22,15 +22,11 @@ export function pendingVisit(next: Route, mode: Mode) {
   if (mode === "push" || next.kind === "overview") return null;
   const prior = placeVisitsStore.getState();
   return (actual: Route) => {
-    if (next.kind === "thread" && (actual.kind !== "thread" || actual.thread.sessionId !== next.thread.sessionId)) return;
+    if (next.kind === "thread" && (actual.kind !== "thread" || actual.thread.host !== next.thread.host || actual.thread.sessionId !== next.thread.sessionId)) return;
     if (next.kind === "page" && (actual.kind !== "page" || actual.page.view !== next.page.view)) return;
     if (next.kind === "utility" && (actual.kind !== "utility" || actual.utility !== next.utility)) return;
-    if (
-      "target" in next &&
-      next.target &&
-      (!("target" in actual) || actual.target?.host !== next.target.host || actual.target?.workspaceId !== next.target.workspaceId)
-    )
-      return;
+    if ("workspaceKey" in next && next.workspaceKey &&
+        (!("workspaceKey" in actual) || actual.workspaceKey !== next.workspaceKey)) return;
     const destination = placeNow();
     if (!destination || placeVisitsStore.getState().restoring) return;
     const history = revisit(prior, destination, mode);

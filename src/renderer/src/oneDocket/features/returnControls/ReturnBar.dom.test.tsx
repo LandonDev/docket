@@ -56,7 +56,7 @@ it('retains source order, computer and event until a new native pane commits', (
     scroll: 2300
   }
   const navigate = vi.fn()
-  const route = (item: typeof first) => ({ version: 1 as const, kind: 'thread' as const, ...item })
+  const route = (item: typeof first) => ({ version: 2 as const, kind: 'thread' as const, ...item })
   const ports = {
     navigate,
     getRoute: () => route(first),

@@ -39,9 +39,9 @@ function setup(request = vi.fn().mockResolvedValue(results)) {
     fn(link, "added");
     return () => {};
   });
-  let route: ReturnType<FramePorts["getRoute"]> = { version: 1, kind: "chats", scope: "global", target: null };
+  let route: ReturnType<FramePorts["getRoute"]> = { version: 2, kind: "chats", workspaceKey: "chats" };
   const openThread = vi.fn((thread: Parameters<FramePorts["openThread"]>[0]) => {
-    route = { version: 1, kind: "thread", thread };
+    route = { version: 2, kind: "thread", thread };
   });
   const Slot = entry.slots.awayHistory;
   render(

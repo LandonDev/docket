@@ -18,7 +18,7 @@ import {
 import { isWebMode } from "../../../lib/native";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
-import { type Route, type Utility, type WorkspaceRef } from "../../navigation/routes";
+import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 type Action = "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes";
 export type Item = {
@@ -32,7 +32,7 @@ export type Item = {
 export type Group = { name: string; items: Item[] };
 
 function utility(key: Utility, label: string, icon: IconComponent): Item {
-  return { id: key, label, icon, to: { version: 1, kind: "utility", utility: key } };
+  return { id: key, label, icon, to: { version: 2, kind: "utility", utility: key } };
 }
 
 function action(id: Action, label: string, icon: IconComponent): Item {
@@ -44,13 +44,13 @@ function chats(scope: "work" | "global"): Item {
     id: scope,
     label: scope === "work" ? "Work Chats" : "Chats",
     icon: MessageMultiple,
-    to: { version: 1, kind: "chats", scope, target: null },
+    to: { version: 2, kind: "chats", workspaceKey: scope === "work" ? "workChats" : "chats" },
   };
 }
 
 // Agenda owns the event choice and scheduling controls. Its children are search
 // terms, never blank meeting pages or independent directory destinations.
-export function jobPages(target: WorkspaceRef): Item[] {
+export function jobPages(workspaceKey: TabKey): Item[] {
   const { daily } = workColumnViews();
   const rows = [...daily, ...workViewRows().filter((view) => !daily.includes(view))];
   return rows.map(({ id, label, icon }) => ({
@@ -61,7 +61,7 @@ export function jobPages(target: WorkspaceRef): Item[] {
     aliases: Object.values(WORK_VIEWS)
       .filter((view) => view.inside === id)
       .map((view) => view.label),
-    to: { version: 1, kind: "page", target, page: { view: id } },
+    to: { version: 2, kind: "page", workspaceKey, page: { view: id } },
   }));
 }
 
@@ -103,12 +103,12 @@ export function directory(work: boolean, web = isWebMode()): Group[] {
 }
 
 export const changes: Item = { ...action("changes", "Changes", GitCompare), favorite: "changes" };
-export function workspaceChats(target: WorkspaceRef): Item {
+export function workspaceChats(workspaceKey: TabKey): Item {
   return {
     id: "loose",
     icon: MessageSquare,
     label: "Workspace chats",
-    to: { version: 1, kind: "chats", scope: "workspace", target: { ...target, projectId: null } },
+    to: { version: 2, kind: "chats", workspaceKey },
   };
 }
 
@@ -120,8 +120,7 @@ export function selected(item: Item, route: Route) {
   if (typeof item.to === "string") return false;
   if (route.kind === "page" && item.to.kind === "page") {
     return (
-      route.target.host === item.to.target.host &&
-      route.target.workspaceId === item.to.target.workspaceId &&
+      route.workspaceKey === item.to.workspaceKey &&
       rowOfView(route.page.view) === item.id
     );
   }

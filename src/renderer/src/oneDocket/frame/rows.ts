@@ -1,38 +1,46 @@
-import { refKey, type WorkspaceRef } from "../navigation/routes";
-import type { CatalogSnapshot } from "../ports";
+import { projectName } from "../../lib/paths";
+import { normalizeProjectPath } from "../../lib/recents";
+import { resolveTabGroupLabel } from "../../lib/tabGroups";
+import type { WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../identity";
 
 export type Row = {
-  target: WorkspaceRef;
+  key: WorkspaceTab["key"];
   label: string;
   glyph: string;
-  hostName: string;
-  environmentId?: string;
+  detail?: string;
   offline: boolean;
   count: number;
-  choices?: Row[];
 };
 
-/** Only the catalog can join checkouts. Keep direct repo entry even for a job's linked repos. */
-export function groupedRows(native: Row[], catalog: CatalogSnapshot | undefined, active: string): Row[] {
-  if (!catalog) return native;
-  const remaining = new Map(native.map((row) => [refKey(row.target), row]));
+/** Identity already folded linked copies and put each repo in its jobs.
+ * Keep a copy's native id only for the rail's existing workspace glyph. */
+export function workspaceRows(
+  identity: WorkspaceIdentity,
+  visible: ReadonlySet<string>,
+  online: ReadonlySet<string>,
+  counts: ReadonlyMap<WorkspaceKey, number>,
+  labels: Record<string, string>,
+): Row[] {
   const rows: Row[] = [];
-  for (const group of [...catalog.workspaces, ...(catalog.repos ?? [])]) {
-    const choices: Row[] = [];
-    for (const copy of group.copies) {
-      const key = refKey(copy);
-      const row = remaining.get(key);
-      if (row && remaining.delete(key)) choices.push(row);
-    }
-    const chosen = choices.find((row) => refKey(row.target) === active) ?? choices[0];
-    if (!chosen || group.archived) continue;
+  const names = new Set<string>();
+  const repeated = new Set<string>();
+  for (const tab of identity.tabs) {
+    const group = tab.job ?? tab.code[0]!;
+    const row = group.kind === "job" ? group.home ?? group.copies[0]! : group.leader;
+    if (!visible.has(normalizeProjectPath(row.path))) continue;
+    const label = tab.job ? tab.label : resolveTabGroupLabel(row.id, labels, tab.label);
+    if (names.has(label)) repeated.add(label);
+    names.add(label);
+    const repos = tab.code.map(code => code.leader.githubRepo || projectName(code.path));
     rows.push({
-      ...chosen,
-      label: group.label,
-      offline: choices.every((c) => c.offline),
-      count: choices.reduce((n, c) => n + c.count, 0),
-      choices: choices.length > 1 ? choices : undefined,
+      key: tab.key,
+      label,
+      glyph: row.id,
+      detail: repos.join(", ") || row.sector || projectName(row.path),
+      offline: group.kind === "job" ? !group.home : !group.copies.some(copy => online.has(copy.environmentId)),
+      count: counts.get(tab.key) ?? 0,
     });
   }
-  return rows.concat([...remaining.values()]);
+  for (const row of rows) if (!repeated.has(row.label)) delete row.detail;
+  return rows;
 }

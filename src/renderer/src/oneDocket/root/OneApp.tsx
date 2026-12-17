@@ -28,11 +28,10 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
     <div className="one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground">
       <Frame
         actions={{
-          restore: (id, cwd, _choice, behind) => behind
-            ? rail.onSelectSession(id, undefined, { behind })
-            : rail.openLanding(id, cwd),
+          onSelectProject: rail.onSelectProject,
+          onSelectProjectCard: rail.onSelectProjectCard,
+          onNewChat: rail.onNewChat,
           thread: (id, seq, choice) => rail.onSelectSession(id, seq, { choice }),
-          draft: rail.openDraft,
           chats: () => {
             shell.closeOverlays();
             openWorkView(null);

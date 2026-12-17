@@ -1,10 +1,8 @@
 import { Component, type ReactNode, type RefObject } from "react";
-import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import type { Actions } from "../navigation/native";
+import type { Actions } from "../navigation/resolve";
 
 export type FrameProps = {
   actions: Actions;
-  railRef?: RefObject<((workspace: WorkspaceMeta, after?: () => void) => void) | null>;
   backRef: RefObject<(() => boolean) | null>;
   park: (on: boolean) => void;
   setActivityOpen: (on: boolean) => void;

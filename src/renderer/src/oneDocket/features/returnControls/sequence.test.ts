@@ -10,7 +10,7 @@ const visit = { order, index: 1 }
 const row = (result: Result) => [threadKey(result.thread), result] as const
 
 it('retains the event on the chosen computer even when session IDs coincide', () => {
-  const current: Route = { version: 1, kind: 'thread', ...second }
+  const current: Route = { version: 2, kind: 'thread', ...second }
   expect(resultIndex({ order, index: 0 }, current)).toBe(1)
   expect(resultIndex(visit, { ...current, target: { ...second.target, workspaceId: 'other' } })).toBe(-1)
   expect(resultIndex(visit, { ...current, target: { ...second.target, projectId: 'other' } })).toBe(-1)

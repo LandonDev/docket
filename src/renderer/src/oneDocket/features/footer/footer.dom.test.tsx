@@ -32,6 +32,7 @@ const search = () => fireEvent.click(strip().getByRole("button", { name: /Search
 
 beforeEach(() => {
   vi.spyOn(registry, "statuses").mockReturnValue(new Map([["box", online]]));
+  vi.spyOn(registry, "holds").mockReturnValue(true);
   vi.spyOn(registry, "statusOf").mockReturnValue(online);
   vi.spyOn(registry, "environment").mockReturnValue({ id: "box", name: "Box", routes: [], credentialRef: null });
   vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([registry.environment("box")!]);
@@ -101,6 +102,7 @@ async function setup(count: number, draft = false, names: string[] = []) {
     if (tab) workspace.setActiveTabId(tab.id);
   });
   const actions = {
+    onSelectProject: vi.fn(),
     thread,
     activateTab: vi.fn(),
     newThread: vi.fn(),

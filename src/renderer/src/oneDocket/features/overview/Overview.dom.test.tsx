@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// Enter the tabGroups cycle from the same side as domSetup’s async Markdown import.
+import '../../../lib/tcserver/workspaces'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -53,7 +55,7 @@ function setup(rows = [run, result], available = true) {
     interest,
     navigate: ({ thread, anchor }: { thread: ThreadRef; anchor?: number }) => openThread(thread, anchor),
     openThread,
-    getRoute: () => (active ? { kind: 'overview', version: 1 } : { kind: 'thread', version: 1, thread: run.ref }),
+    getRoute: () => (active ? { kind: 'overview', version: 2 } : { kind: 'thread', version: 2, thread: run.ref }),
     results: {
       ...store({ version: 1, pins: [{ ...pin, available }], changes: [], hosts: [{ ...host, writable: true, revision: 7 }] }),
       set: save

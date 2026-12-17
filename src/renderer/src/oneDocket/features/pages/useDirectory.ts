@@ -10,7 +10,9 @@ import { threadsToMarkRead } from "../../../lib/markRead";
 import { rightPanel, usePanelRoom, usePanelReach, useShownThread } from "../../../lib/rightPanel";
 import { useProject, visitWorkspace } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
-import { allowedPage, hostOf } from "../../navigation/native";
+import { allowedPage } from "../../navigation/resolve";
+import { hostOf } from "../../navigation/host";
+import { workspaceKey } from "../../identity";
 import { consumeCoveredCommand } from "../../../lib/paneCover";
 import { refKey, record } from "../../navigation/routes";
 import type { FramePorts, Store } from "../../ports";
@@ -30,7 +32,7 @@ export function useDirectory(ports: FramePorts) {
   const cwd = useProject((s) => s.projectCwd);
   const owner = useProject((s) => s.selectedWorkspace);
   const visit = visitWorkspace(cwd, owner, native);
-  const target = "target" in route ? route.target : undefined;
+  const target = route.kind === "thread" ? route.target : undefined;
   const local = catalog?.hosts.find((h) => record(h) && h.environmentId === "local");
   const localId = record(local) && typeof local.host === "string" ? local.host : null;
   const recents = useProject((s) => s.recents);
@@ -48,14 +50,15 @@ export function useDirectory(ports: FramePorts) {
     if (status?.transport === "unauthorized" || (w.kind === "work" && !hosts.has(w.environmentId))) return [];
     const ref = { workspaceId: w.id, host: hostOf(w.environmentId, status, localId) };
     const key = refKey(ref);
+    const address = ports.identity.groupFor(ref)?.key ?? workspaceKey(w, ref.host);
     const row = byCopy.get(key);
     if (row?.archived) return [];
     return [
-      { ref, key, row, w, name: row?.label ?? w.name, computer: registry.environment(w.environmentId)?.name ?? w.environmentId },
+      { ref, key, address, row, w, name: row?.label ?? w.name, computer: registry.environment(w.environmentId)?.name ?? w.environmentId },
     ];
   });
   const current = choices.find((c) =>
-    target ? refKey(target) === c.key : (route.kind === "utility" || route.kind === "overview") && c.w === visit,
+    target ? refKey(target) === c.key : "workspaceKey" in route ? route.workspaceKey === c.address : c.w === visit,
   );
   const jobs = choices.filter((c) => hosts.has(c.w.environmentId) && allowedPage(c.w, "tasks"));
   const job = jobs.find((c) => c === current);
@@ -76,8 +79,8 @@ export function useDirectory(ports: FramePorts) {
   const canChange = session && current && current.w.kind !== "work" && hasCheckout && panel && !child;
   const groups: Group[] = [];
   if (current) {
-    const items = job ? jobPages(job.ref) : canChange ? [changes] : [];
-    groups.push({ name: current.name, items: [...items, workspaceChats(current.ref)] });
+    const items = job ? jobPages(job.address) : canChange ? [changes] : [];
+    groups.push({ name: current.name, items: [...items, workspaceChats(current.address)] });
   }
   groups.push(...directory(hosts.size > 0));
 

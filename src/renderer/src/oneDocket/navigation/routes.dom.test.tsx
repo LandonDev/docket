@@ -1,63 +1,81 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createPlaces, validRoute } from "./routes";
 
-const target = { workspaceId: "job", host: "box" };
 afterEach(() => {
+  vi.restoreAllMocks();
   localStorage.clear();
 });
 
-it("distinguishes chat scopes and refuses incomplete or unversioned targets", () => {
+it("requires v2 workspace keys and keeps a thread’s own address", () => {
   for (const route of [
-    { kind: "page", target, page: { view: "tasks", task: "one" } },
+    { kind: "page", workspaceKey: "job:ops", page: { view: "tasks", task: "one" } },
     { kind: "thread", thread: { host: "box", sessionId: "one" }, anchor: 0 },
-    { kind: "workspace", target },
+    { kind: "workspace", workspaceKey: "code:wl_link" },
+    { kind: "workspace", workspaceKey: "code:local:id", projectId: "p" },
+    { kind: "workspace", workspaceKey: "job:local:id" },
     { kind: "overview" },
     { kind: "utility", utility: "inbox" },
-    { kind: "chats", target: null, scope: "global" },
-    { kind: "chats", target: null, scope: "work" },
-    { kind: "chats", target: { ...target, projectId: null }, scope: "workspace" },
+    ...["chats", "workChats", "job:ops"].map(workspaceKey => ({ kind: "chats", workspaceKey })),
   ]) {
-    expect(validRoute({ version: 1, ...route })).toBe(true);
+    expect(validRoute({ version: 2, ...route })).toBe(true);
+    expect(validRoute({ version: 1, ...route })).toBe(false);
     expect(validRoute(route)).toBe(false);
   }
   for (const route of [
-    { kind: "page", target },
-    { kind: "chats", target, scope: "work" },
-    { kind: "chats", target, scope: "workspace" },
+    ...["job:", "job::id", "code:", "code:box", "code:a:b:c", "chats", "workChats"].map(workspaceKey => ({ kind: "workspace", workspaceKey })),
+    { kind: "page", workspaceKey: "code:wl_link", page: { view: "tasks" } },
+    { kind: "workspace", target: { host: "box", workspaceId: "job" } },
     { kind: "thread", thread: { sessionId: "a" } },
-    { kind: "workspace", target: { ...target, host: "" } },
     { kind: "utility", utility: "madeUp" },
-  ]) {
-    expect(validRoute({ version: 1, ...route })).toBe(false);
-  }
+  ]) expect(validRoute({ version: 2, ...route })).toBe(false);
 });
 
-it("persists only IDs, keeps good fields, bounds history and separates hosts and windows", () => {
+it("drops v1, persists IDs only, caps history and separates windows", () => {
+  const old = "docket.oneDocket.places.v1";
+  const key = "docket.oneDocket.places.v2";
+  localStorage.setItem(old, JSON.stringify({ version: 1, windows: { a: [{ host: "box", workspaceId: "job" }] } }));
   const places = createPlaces("a");
+  expect(localStorage.getItem(old)).toBeNull();
+  expect(localStorage.getItem(key)).toBeNull();
+  const workspaceKey = "job:ops";
   const data = {
-    ...target,
-    page: { view: "tasks", task: "one", draft: "SECRET" },
-    threadId: "s",
-    body: "SECRET",
-    tabs: ["1", "2"],
-    paneId: "p",
-  };
+    workspaceKey, page: { view: "tasks", task: "one", draft: "SECRET" },
+    thread: { host: "box", sessionId: "s", body: "SECRET" }, host: "SECRET",
+  } as const;
   places.remember(data);
-  expect(localStorage.getItem("docket.oneDocket.places.v1")).not.toContain("SECRET");
+  expect(localStorage.getItem(key)).not.toContain("SECRET");
   const second = createPlaces("b");
-  expect(second.get(target)).toMatchObject({ page: { view: "tasks", task: "one" }, threadId: "s", paneId: "p", tabs: ["1", "2"] });
-  second.remember({ ...target, threadId: "other" });
-  expect(createPlaces("a").get(target)?.threadId).toBe("s");
-  expect(second.get({ ...target, host: "mac" })).toBeUndefined();
-  second.remember({ ...target, tabs: [null, "1"], page: {}, threadId: "ok" } as never);
-  expect(second.get(target)).toEqual({ ...target, tabs: ["1"], threadId: "ok" });
-  second.forget(target);
-  expect(createPlaces("b").get(target)).toBeUndefined();
-  for (let i = 0; i < 65; i++) places.remember({ ...target, workspaceId: String(i) });
-  expect(places.get(target)).toBeUndefined();
-  localStorage.setItem("docket.oneDocket.places.v1", "{");
-  expect(createPlaces("a").get(target)).toBeUndefined();
+  expect(second.get(workspaceKey)).toEqual({ workspaceKey, page: { view: "tasks", task: "one" }, thread: { host: "box", sessionId: "s" } });
+  second.remember({ workspaceKey, thread: { host: "mac", sessionId: "other" } });
+  expect(createPlaces("a").get(workspaceKey)?.thread?.sessionId).toBe("s");
+  second.forget(workspaceKey);
+  expect(createPlaces("b").get(workspaceKey)).toBeUndefined();
+  for (let i = 0; i < 65; i++) places.remember({ workspaceKey: `code:box:${i}` });
+  expect(places.get(workspaceKey)).toBeUndefined();
+  localStorage.setItem(key, "{");
+  expect(createPlaces("a").get("code:box:64")).toBeUndefined();
+});
+
+it("moves saved places to a new stamp without replacing the existing linked place", () => {
+  const places = createPlaces("a");
+  const thread = { host: "box", sessionId: "s" };
+  places.remember({ workspaceKey: "code:box:repo", thread });
+  const moves = new Map([["code:box:repo", "code:wl_repo"]] as const);
+  places.move(moves);
+  expect(createPlaces("a").get("code:wl_repo")).toEqual({ workspaceKey: "code:wl_repo", thread });
+  places.remember({ workspaceKey: "code:box:repo" });
+  places.move(moves);
+  expect(places.get("code:box:repo")).toBeUndefined();
+  expect(places.get("code:wl_repo")?.thread).toEqual(thread);
+});
+
+it("keeps places in memory if storage is unavailable", () => {
+  for (const method of ["getItem", "setItem", "removeItem"] as const)
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw Error(); });
+  const places = createPlaces("a");
+  places.remember({ workspaceKey: "workChats" });
+  expect(places.get("workChats")).toBeDefined();
 });
 
 it("replaces one visit and restores an earlier task without losing Forward", async () => {

@@ -1,6 +1,7 @@
 import { coverFrame } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
-import { normalizeProjectPath } from "../../lib/recents";
+import { unreadByTab } from "../identity";
+import { tabFor } from "../navigation/workspaces";
 import { shell } from "../../stores/shell";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Blocks, ChevronLeft, Inbox, Layers, PanelLeft, Plus, Search, Settings } from "../../chrome/icons";
@@ -17,9 +18,8 @@ import { isWebMode } from "../../lib/native";
 import { placeState } from "../../lib/placeScheme";
 import { leaveParked } from "../../lib/parked";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
-import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { useSessionMetas } from "../../lib/tcserver/store";
-import { workspaceByPath, workspaceIdOf, workspaceLabelKey, workspaceNameAt } from "../../lib/tcserver/workspaces";
+import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { housedIds, threadRow } from "../../lib/workspaceSessions";
 import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workPlaceRows } from "../../lib/workPlaces";
@@ -32,20 +32,20 @@ import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
 import { displayedRoute, overviewCaller } from "../navigation/overviewCaller";
 import { pendingVisit } from "../navigation/history";
-import { allowedPage, loadThreadOwner, provisional, openNative, type Failure, type RailEntry } from "../navigation/native";
-import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
+import { allowedPage, loadThreadOwner, openRoute, type Failure } from "../navigation/resolve";
+import { provisional } from "../navigation/host";
+import { threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
 import { usePlaces } from "../navigation/usePlaces";
 import type { FramePorts, SlotName } from "../ports";
-import { joinActivity } from "../ports/features";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
-import { groupedRows, type Row } from "./rows";
+import { workspaceRows, type Row } from "./rows";
 import { WorkspaceRow } from "./WorkspaceRow";
 import "./frame.css";
 
-const overviewRoute = { version: 1, kind: "overview" } as const;
-const utility = (utility: Utility): Route => ({ version: 1, kind: "utility", utility });
-const chats: Route = { version: 1, kind: "chats", scope: "global", target: null };
+const overviewRoute = { version: 2, kind: "overview" } as const;
+const utility = (utility: Utility): Route => ({ version: 2, kind: "utility", utility });
+const chats: Route = { version: 2, kind: "chats", workspaceKey: "chats" };
 
 export function canEscape(event: KeyboardEvent) {
   return (
@@ -68,9 +68,9 @@ export function canEscape(event: KeyboardEvent) {
   );
 }
 
-export default function Frame({ actions, park, railRef, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
-  const { slots, catalogSnapshot: catalog, activitySnapshot: activity, ...providers } = useFeatures();
-  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, index } = usePlaces(catalog);
+export default function Frame({ actions, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
+  const { slots, catalogSnapshot: _catalog, activitySnapshot: activity, ...providers } = useFeatures();
+  const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, places, identity, workspaceLinks, snapshot, active } = usePlaces();
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
   const displayed = displayedRoute(route, child, host);
   const displayedKey = displayed.kind === "thread" ? threadKey(displayed.thread) : null;
@@ -90,7 +90,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     setOpening(false);
   }
   const [retrying, setRetrying] = useState<number | null>(null);
-  const [failure, fail] = useState<(Failure & { route: Route; mode: Mode; rail?: RailEntry }) | null>(null);
+  const [failure, fail] = useState<(Failure & { route: Route; mode: Mode }) | null>(null);
   const caller = useRef<(ReturnType<typeof overviewCaller> & { location: string }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
@@ -135,35 +135,30 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   const seen = useLastSeen();
   const floor = useSeenFloor();
   const labels = useTabGroupLabels();
-  const active = target ? refKey(target) : "";
-  const joined = useMemo(() => {
-    if (!activity) return [];
-    if (catalog) return joinActivity(catalog, activity);
-    return activity.rows.map((row) => ({ row, workspace: undefined, project: undefined }));
-  }, [catalog, activity]);
   const threads = useMemo(() => {
     const housed = housedIds(metas);
-    const byThread = new Map(joined.map((item) => [threadKey(item.row.ref), item]));
+    const byThread = new Map(activity?.rows.map(row => [threadKey(row.ref), row]));
     return metas
       .filter((m) => !m.archived && !m.parentId && !housed.has(m.id))
       .map((m) => {
         const ref = { host: host(m.environmentId), sessionId: m.id };
         const match = byThread.get(threadKey(ref));
         const workspaceId = workspaceIdOf(m, projects, workspaces);
-        const workspace = match?.workspace && match.row.workspace ? match.row.workspace : workspaceId && { host: ref.host, workspaceId };
+        const workspace = match?.workspace ?? (workspaceId && workspaceId !== WORK_CHATS ? { host: ref.host, workspaceId } : null);
+        const tab = workspace && tabFor(identity, workspace, m.linkFrom);
         const native = threadRow(m, seen, floor);
-        const step = match?.row.latestStep ?? match?.row.currentTask;
+        const step = match?.latestStep ?? match?.currentTask;
         return {
           ...native,
           ref,
-          key: workspace ? refKey(workspace) : "",
-          needsYou: native.needsYou || match?.row.needsYou === true,
+          label: tab?.label ?? "Chats",
+          row: { ref, workspace, scope: m.scope === "work" ? "work" as const : "code" as const, housed: false },
+          needsYou: native.needsYou || match?.needsYou === true,
           activity: typeof step === "string" && step ? step : native.activity,
         };
       });
-  }, [metas, joined, projects, workspaces, seen, floor, host]);
+  }, [metas, activity, identity, projects, workspaces, seen, floor, host]);
   const counts = useMemo(() => {
-    const byKey = new Map<string, number>();
     let unread = 0,
       running = 0;
     // A resting master can have a running child. Count the same roots as
@@ -174,39 +169,21 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
         const group = activitySection(item);
         if (item.unread) unread++;
         if (group === "Running") running++;
-        if (!item.unread && group !== "Running" && group !== "Needs you") continue;
-        const key = item.row.workspace ? refKey(item.row.workspace) : "";
-        byKey.set(key, (byKey.get(key) ?? 0) + 1);
       }
-      return { byKey, unread, running };
+      return { byKey: unreadByTab(identity, roots.values()), unread, running };
     }
     for (const t of threads) {
       if (t.unread) unread++;
       if (t.running) running++;
-      if (t.unread || t.running || t.needsYou) byKey.set(t.key, (byKey.get(t.key) ?? 0) + 1);
     }
-    return { byKey, unread, running };
-  }, [threads, slots.overview, overview, fallbackVisit, activity, seen, floor]);
+    return { byKey: unreadByTab(identity, threads), unread, running };
+  }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
   const recents = useRailRecents();
-  const visiblePaths = useMemo(() => new Set(recents.map(row => row.path)), [recents]);
-  const native = workspaces
-    .filter((w) => (w.kind !== "work" || workHosts.has(w.environmentId)) && workspaceByPath(workspaces, w.path) === w)
-    .map((w) => {
-      const target = { host: host(w.environmentId), workspaceId: w.id };
-      const key = refKey(target);
-      return {
-        target,
-        path: normalizeProjectPath(w.path),
-        label: index.get(key)?.label || workspaceNameAt(workspaces, w.path, labels) || w.name,
-        glyph: workspaceLabelKey(workspaces, w.path, w.name),
-        environmentId: w.environmentId,
-        hostName: registry.environment(w.environmentId)?.name ?? w.environmentId,
-        count: counts.byKey.get(key) ?? 0,
-        offline: statuses.get(w.environmentId)?.transport !== "open",
-      };
-    });
-
-  const rows = groupedRows(native.filter(row => visiblePaths.has(row.path)), catalog, active);
+  const rows = useMemo(() => {
+    const visible = new Set(recents.map(row => row.path));
+    const online = new Set([...statuses].filter(([env, s]) => s.transport === "open" && registry.holds(env)).map(([env]) => env));
+    return workspaceRows(identity, visible, online, counts.byKey, labels);
+  }, [identity, recents, statuses, counts.byKey, labels]);
 
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
@@ -312,7 +289,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     };
   }, [backRef]);
 
-  function navigate(next: Route, mode: Mode = "push", rail?: RailEntry) {
+  function navigate(next: Route, mode: Mode = "push") {
     if (!validRoute(next)) return;
     const mine = choose();
     if (overview && document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)) {
@@ -358,14 +335,13 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     // theme change. Observe the native open as well as the location commit.
     const open = {
       ...actions,
-      rail,
-      thread: async (id: string, anchor?: number, _choice?: number, owner?: WorkspaceMeta) => {
+      thread: async (id: string, anchor?: number) => {
         const request = choose();
         lookup.current = request;
         openingId.current = id;
         setOpening(true);
         try {
-          await actions.thread(id, anchor, request, owner);
+          await actions.thread(id, anchor, request);
         } catch {
           if (lookup.current !== request) return;
           cancelLookup();
@@ -390,9 +366,9 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     const report = (issue: Failure) => {
       transition.current = null;
       pending.current = null;
-      fail({ ...issue, route: next, mode, rail });
+      fail({ ...issue, route: next, mode });
     };
-    const issue = openNative(next, open, local, places.get, providers.catalog, report);
+    const issue = openRoute(next, open, local, places.get, snapshot, report);
     transition.current = prior !== placeState.pending ? placeState.pending : null;
     if (issue) return report(issue);
     // A different theme takes its old picture before committing the new pane.
@@ -446,24 +422,18 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     backRef.current = intercept;
   });
 
-  useLayoutEffect(() => {
-    if (!railRef) return;
-    railRef.current = (workspace, after) => {
-      const target = { host: host(workspace.environmentId), workspaceId: workspace.id };
-      navigate({ version: 1, kind: "workspace", target }, "push", { workspace, after });
-    };
-    return () => { railRef.current = null; };
-  });
-
   const ports: FramePorts = {
     ...providers,
+    identity,
+    workspaceLinks,
+    member: target,
     version: 1,
     back,
     navigate,
     preview,
     previewed,
     getRoute: () => (overview ? overviewRoute : route),
-    openThread: (thread, anchor) => navigate({ version: 1, kind: "thread", thread, anchor }),
+    openThread: (thread, anchor) => navigate({ version: 2, kind: "thread", thread, anchor }),
   };
   function slot(name: SlotName, fallback: ReactNode = null) {
     if (name === "returnControls" && (!returnTo || covered || fallbackOverview || failure)) return fallback;
@@ -481,8 +451,8 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   const interestKeys = interests.map(threadKey).join(",");
   useEffect(() => providers.interest(interests), [providers.interest, interestKeys]);
 
-  const select = (row: Row) => navigate({ version: 1, kind: "workspace", target: row.target });
-  const openPage = (view: string) => target && navigate({ version: 1, kind: "page", target, page: { view } });
+  const select = (row: Row) => navigate({ version: 2, kind: "workspace", workspaceKey: row.key });
+  const openPage = (view: string) => active && navigate({ version: 2, kind: "page", workspaceKey: active, page: { view } });
   const pages = () => {
     const items: MenuRow[] = [];
     if (current && allowedPage(current, "tasks")) {
@@ -510,24 +480,24 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   };
   const pick = (id: string) => {
     if (id.startsWith("view:")) openPage(id.slice(5));
-    else if (id === "workChats") navigate({ version: 1, kind: "chats", target: null, scope: "work" });
-    else if (id === "loose" && target) navigate({ version: 1, kind: "chats", scope: "workspace", target: { ...target, projectId: null } });
+    else if (id === "workChats") navigate({ version: 2, kind: "chats", workspaceKey: "workChats" });
+    else if (id === "loose" && active) navigate({ version: 2, kind: "chats", workspaceKey: active });
     else navigate(utility(id as Utility));
   };
   useEffect(() => {
     if (!failure?.environmentId || retrying === null) return;
     if (!stillChosen(retrying, null, "")) return clearFailure();
     const status = statuses.get(failure.environmentId);
-    if (status?.transport === "open") navigate(failure.route, failure.mode, failure.rail);
+    if (status?.transport === "open") navigate(failure.route, failure.mode);
   }, [statuses, failure, retrying]);
 
   function retry() {
     if (!failure) return;
     const env = failure.environmentId;
-    if (env && registry.statusOf(env).transport !== "open") {
+    if (env && registry.holds(env) && registry.statusOf(env).transport !== "open") {
       setRetrying(choose());
       registry.retry(env);
-    } else navigate(failure.route, failure.mode, failure.rail);
+    } else navigate(failure.route, failure.mode);
   }
 
   return (
@@ -540,9 +510,9 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           <TrafficLightSpacer />
           <WorkspaceRow
             rows={rows}
-            active={active}
-            home={cwd === "~"}
-            chatCount={counts.byKey.get("") ?? 0}
+            active={active ?? ""}
+            home={cwd === "~" || cwd === WORK_CHATS}
+            chatCount={(counts.byKey.get("chats") ?? 0) + (counts.byKey.get("workChats") ?? 0)}
             onChats={() => navigate(chats)}
             onSelect={select}
             empty={
@@ -738,7 +708,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
                   <TypeGlyph type={t.threadType} className="size-4" />
                   <span className="min-w-0 flex-1 truncate text-left">{t.title}</span>
                   <span className="max-w-[32%] truncate text-muted-foreground sm:max-w-40">
-                    {native.find((r) => refKey(r.target) === t.key)?.label ?? "Chats"}
+                    {t.label}
                   </span>
                 </Button>
               ))}

@@ -1,3 +1,5 @@
+import type { WorkspaceLinks } from "../features/combine/useWorkspaceLinks";
+import type { WorkspaceIdentity } from "../identity";
 import type { ComponentType } from "react";
 import type { Mode, ProjectRef, Route, ThreadRef, WorkspaceRef } from "../navigation/routes";
 export type { Mode, NativeTarget, Page, ProjectRef, Route, ThreadRef, WorkspaceKey, WorkspaceRef } from "../navigation/routes";
@@ -41,7 +43,7 @@ export type ActivityRow = {
 export type ActivitySnapshot = { version: 1; revision: number; hosts: readonly unknown[]; rows: readonly ActivityRow[] };
 export type ResultRef = ThreadRef & { seq: number };
 export interface Providers {
-  // catalog and catalogSync stay null until “Routes by workspace” switches navigation to oneDocket/identity/ keys.
+  // Inert pilot ports for the feature slots until their separate conversions.
   catalog: (Store<CatalogSnapshot> & { resolveTarget(ref: unknown): unknown; setShared?(snapshot: unknown): void }) | null;
   activity: (Store<ActivitySnapshot> & { setInterest(refs: readonly ThreadRef[]): void }) | null;
   catalogSync: (Store & { apply(change: unknown, baseRevision: number, operationId: string): Promise<unknown> }) | null;
@@ -50,6 +52,10 @@ export interface Providers {
 
 export interface FramePorts extends Providers {
   version: 1;
+  identity: WorkspaceIdentity;
+  workspaceLinks: WorkspaceLinks;
+  /** Native row shown in the pane, for slots that still list a single copy. */
+  member?: WorkspaceRef;
   getRoute(): Route;
   navigate(route: Route, mode?: Mode): void;
   openThread(ref: ThreadRef, anchor?: number): void;

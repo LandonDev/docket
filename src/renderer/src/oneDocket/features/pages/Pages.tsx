@@ -21,7 +21,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
   const list = useRef<HTMLDivElement>(null);
   const other = model.jobs.find((c) => c.key === chosen);
   const across = model.groups.slice(model.current ? 1 : 0);
-  const groups = other ? [{ name: other.name, items: jobPages(other.ref) }, ...across] : model.groups;
+  const groups = other ? [{ name: other.name, items: jobPages(other.address) }, ...across] : model.groups;
   const stars = useFavorites(ports, other ?? model.current, !!(other || model.job));
   const visible = groups.map((group) => ({ ...group, items: group.items.filter((item) => matches(item, filter)) }));
   const first = visible.flatMap((group) => group.items)[0];
@@ -31,14 +31,14 @@ export function Pages({ ports }: { ports: FramePorts }) {
         (job) =>
           job !== model.job &&
           ((job.name + " " + job.computer + " pages").toLowerCase().includes(filter.trim().toLowerCase()) ||
-            (!model.job && jobPages(job.ref).some((item) => matches(item, filter)))),
+            (!model.job && jobPages(job.address).some((item) => matches(item, filter)))),
       );
 
   function browse(key: string | null) {
     setChosen(key);
     if (list.current) list.current.scrollTop = 0;
     const job = model.jobs.find((c) => c.key === key);
-    if (!job || !jobPages(job.ref).some((item) => matches(item, filter))) setFilter("");
+    if (!job || !jobPages(job.address).some((item) => matches(item, filter))) setFilter("");
     field.current?.focus();
   }
   function visit(item: Item) {
