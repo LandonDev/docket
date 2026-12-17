@@ -13,7 +13,7 @@ import {
   rmSync
 } from 'node:fs'
 import { createServer } from 'node:net'
-import { homedir } from 'node:os'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { read, save } from './data.mjs'
@@ -22,12 +22,12 @@ import { windowLists } from './mac-paths.mjs'
 import { checkTunnel, profileStep } from './mac-profile.mjs'
 import { helperPath, revision } from './revision.mjs'
 
-import { ssh, sshArgs, login, remote } from './mac-access.mjs'
+import { ssh, sshArgs, login, remote, guardClean } from './mac-access.mjs'
 export { verifySsh } from './mac-access.mjs'
 
 const socket = '/srv/agents/home/.one-docket-proof/box-copy/in.sock'
 const ps = '/bin/ps'
-const support = join(homedir(), 'Library/Application Support')
+const support = join(userInfo().homedir, 'Library/Application Support')
 const dir = join(support, scratchName)
 const state = join(dir, stateDir)
 const runFile = state + '/run.json'
@@ -240,7 +240,7 @@ async function start(tree, endpoint) {
   const app = realpathSync(tree)
   const electron = app + '/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
   if (
-    app !== join(homedir(), 'od-proof-src') ||
+    app !== join(userInfo().homedir, 'od-proof-src') ||
     app !== realpathSync(join(import.meta.dirname, '../..')) ||
     !lstatSync(app + '/out/main/boot.js').isFile() ||
     !lstatSync(electron).isFile()
@@ -251,6 +251,7 @@ async function start(tree, endpoint) {
   })
   if (plist.includes('CFBundleURLTypes')) throw Error('Electron bundle registers URL handlers')
   const commit = revision()
+  guardClean(userInfo().homedir, app, commit)
   const info = credentials(commit, identity)
   execFileSync(
     process.execPath,
@@ -334,6 +335,17 @@ async function start(tree, endpoint) {
   }
 }
 
+function cleanBuild(run, keep) {
+  if (keep) return
+  const home = userInfo().homedir
+  const tree = join(import.meta.dirname, '../..')
+  const commit = revision()
+  if (run?.commit && run.commit !== commit) throw Error('Proof and build differ')
+  guardClean(home, tree, commit)
+  process.chdir(home)
+  rmSync('od-proof-src', { recursive: true })
+}
+
 async function main([action, tree, endpoint]) {
   if (process.platform !== 'darwin') throw Error('Mac only')
   process.umask(0o077)
@@ -341,7 +353,16 @@ async function main([action, tree, endpoint]) {
   if (action === 'start') return start(tree, endpoint)
   if (!['check', 'restarted', 'stop', 'clean'].includes(action))
     throw Error('Use start TREE SOCKET, check, stop or clean')
-  if (!lstatSync(dir, { throwIfNoEntry: false }) && ['stop', 'clean'].includes(action)) return
+  if (
+    action === 'clean' &&
+    (process.argv.length > 4 || (tree !== undefined && tree !== '--keep-source'))
+  )
+    throw Error('Use clean [--keep-source]')
+  const keep = tree === '--keep-source'
+  if (!lstatSync(dir, { throwIfNoEntry: false }) && ['stop', 'clean'].includes(action)) {
+    if (action === 'clean') cleanBuild(undefined, keep)
+    return
+  }
   const run = readRun()
   if (action === 'check') return check(run)
   if (action === 'restarted') return restarted(run, Number(tree), Number(endpoint))
@@ -353,6 +374,7 @@ async function main([action, tree, endpoint]) {
       throw Error('Unexpected profile')
     process.chdir(support)
     rmSync(scratchName, { recursive: true })
+    cleanBuild(run, keep)
   }
 }
 

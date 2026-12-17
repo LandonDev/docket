@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { lstatSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { appOrigin } from './mac-storage.mjs'
 import { stateDir } from './mac-copy.mjs'
@@ -90,7 +90,7 @@ export function redirectPaths(db, dir) {
   }
 }
 
-export function verifyLists(dir, { workspaces, projects }, home = homedir()) {
+export function verifyLists(dir, { workspaces, projects }, home = userInfo().homedir) {
   for (const [list, key] of [
     [workspaces, 'path'],
     [projects, 'cwd']

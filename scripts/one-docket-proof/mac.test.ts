@@ -1,10 +1,36 @@
+import { gzipSync } from 'node:zlib'
+import { pin, pack, prime, verifyKit } from './mac-kit.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { JSDOM } from 'jsdom'
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { destination, guardBuild, login, sshArgs, transport } from './mac-access.mjs'
-import { compareMirror, compareTabs, expectedTabs, readRow } from './mac-compare.mjs'
+import { tmpdir, userInfo } from 'node:os'
+import {
+  destination,
+  guardBuild,
+  guardClean,
+  markBuild,
+  login,
+  sshArgs,
+  transport
+} from './mac-access.mjs'
+import {
+  compareMirror,
+  compareTabs,
+  summary,
+  tabEvidence,
+  expectedTabs,
+  readRow
+} from './mac-compare.mjs'
 import { setting, target } from './mac-walk.mjs'
 import { startupLog, debugOwner, deadline } from './mac.mjs'
 
@@ -194,6 +220,111 @@ describe('Mac proof after Restart', () => {
       vi.useRealTimers()
       vi.unstubAllGlobals()
       dom.window.close()
+    }
+  })
+})
+
+describe('Mac bootstrap and evidence safeguards', () => {
+  it('uses the account home for the OrbStack key even with HOME overridden', () => {
+    vi.stubEnv('HOME', '/tmp/proof-ignored-home')
+    try {
+      expect(sshArgs('orbstack')).toContain(join(userInfo().homedir, '.orbstack/ssh/id_ed25519'))
+      expect(sshArgs('orbstack').join(' ')).not.toContain(process.env.HOME)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+  it('guards clean by home, directory identity and the exact build', () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'proof-clean-')))
+    const tree = join(home, 'od-proof-src'),
+      commit = 'e'.repeat(40)
+    try {
+      mkdirSync(join(tree, '.git'), { recursive: true })
+      expect(() => guardClean(home, tree, commit)).toThrow()
+      markBuild(home, tree, commit)
+      expect(() => guardClean(home, tree, commit)).not.toThrow()
+      expect(() => guardClean(home, tree, 'b'.repeat(40))).toThrow()
+      expect(() => guardClean(home, home, commit)).toThrow()
+      renameSync(tree, tree + '-old')
+      symlinkSync(tree + '-old', tree)
+      expect(() => guardClean(home, tree, commit)).toThrow()
+      rmSync(tree)
+      mkdirSync(tree)
+      renameSync(join(tree + '-old', '.git'), join(tree, '.git'))
+      expect(() => guardClean(home, tree, commit)).toThrow()
+    } finally {
+      rmSync(home, { recursive: true })
+    }
+  })
+  it('retains only counts and hashes for labels, including both sides of a mismatch', () => {
+    const expected = ['private1', 'private2', 'private2']
+    const result = tabEvidence(expected, {
+      all: ['private1', 'private2', 'private3'],
+      visible: ['private1'],
+      overflow: 2
+    })
+    expect(JSON.stringify([result, summary(expected)])).not.toContain('private')
+    expect(result).toMatchObject({
+      match: false,
+      missing: { count: 1 },
+      extra: { count: 1 },
+      all: { count: 3 },
+      visible: { count: 1 },
+      overflow: 2
+    })
+    expect(summary(expected)).toEqual(summary([...expected].reverse()))
+    expect(summary(expected).sha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(summary(expected).sha256).not.toEqual(summary([...new Set(expected)]).sha256)
+  })
+})
+
+describe('private package transfer', () => {
+  const sha = 'e'.repeat(40),
+    spec = 'git+https://www.github.com/LandonDev/work-kit.git#' + sha
+  const manifest = { devDependencies: { 'work-kit': spec } }
+  const lock = {
+    workspaces: { '': manifest },
+    packages: { 'work-kit': ['work-kit@' + spec, {}, sha] }
+  }
+  it('checks the manifest, lock spec and resolved commit together', () => {
+    expect(pin(manifest, lock)).toBe(sha)
+    expect(() => pin({ devDependencies: { 'work-kit': spec + '0' } }, lock)).toThrow()
+    expect(() =>
+      pin(manifest, { ...lock, packages: { 'work-kit': ['work-kit@' + spec, {}, 'b'.repeat(40)] } })
+    ).toThrow()
+    expect(() => pin(manifest, { ...lock, workspaces: { '': { devDependencies: {} } } })).toThrow()
+  })
+  it('sends published sources to the git cache and rejects an untrusted entry, link or pin', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'od-package-')))
+    const pkg = join(dir, 'node_modules/work-kit'),
+      cache = join(dir, 'cache')
+    vi.stubGlobal('Bun', { JSONC: JSON })
+    try {
+      for (const name of ['src', 'swift', 'node_modules'])
+        mkdirSync(join(pkg, name), { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+      writeFileSync(join(dir, 'bun.lock'), JSON.stringify(lock))
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'work-kit' }))
+      writeFileSync(join(pkg, '.bun-tag'), sha)
+      writeFileSync(join(pkg, 'Package.swift'), 'sample')
+      writeFileSync(join(pkg, 'src/index.ts'), 'sample')
+      writeFileSync(join(pkg, 'src/.env'), 'ignored')
+      const body = pack(dir)
+      expect(() => prime(cache, 'b'.repeat(40), body)).toThrow('pins differ')
+      prime(cache, sha, body)
+      const root = join(cache, '@G@' + sha)
+      expect(readFileSync(join(root, 'src/index.ts'), 'utf8')).toBe('sample')
+      expect(() => readFileSync(join(root, 'src/.env'))).toThrow()
+      expect(() => verifyKit(root, 'b'.repeat(40))).toThrow()
+      const bad = gzipSync(JSON.stringify({ sha, files: [['src/../../outside', '']] })).toString(
+        'base64'
+      )
+      expect(() => prime(join(dir, 'bad'), sha, bad)).toThrow('path')
+      symlinkSync(join(pkg, 'package.json'), join(pkg, 'src/link'))
+      expect(() => pack(dir)).toThrow('entry')
+    } finally {
+      vi.unstubAllGlobals()
+      rmSync(dir, { recursive: true })
     }
   })
 })

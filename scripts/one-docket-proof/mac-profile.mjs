@@ -1,6 +1,6 @@
 // The launch script calls these helpers on the scratch profile only.
 import { createHash } from 'node:crypto'
-import { homedir } from 'node:os'
+import { userInfo } from 'node:os'
 import { lstatSync, realpathSync } from 'node:fs'
 import { read, save, remapLinks, settle, verifyQuiet } from './data.mjs'
 import { mappedObject, redirectPaths, verifyLists } from './mac-paths.mjs'
@@ -95,7 +95,7 @@ export function checkProfile(db, info, installed, hosts = []) {
       .replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
       .replace(/\\+\//g, '/')
     rejectLive(text, info, hosts)
-    if (/\/Users\/|~\//i.test(text) || text.includes(homedir() + '/'))
+    if (/\/Users\/|~\//i.test(text) || text.includes(userInfo().homedir + '/'))
       throw Error('Home path in Mac settings')
   }
   const { environmentId: id, keyId } = info

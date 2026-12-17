@@ -2,8 +2,15 @@
 // Standalone so an agent can bootstrap the reviewed checkout without using
 // the installed profile, a Mac checkout or a Git credential helper.
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, realpathSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  readFileSync,
+  writeFileSync
+} from 'node:fs'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -56,7 +63,7 @@ export function sshArgs(mode, tunnel = false) {
           '-o',
           'IdentityAgent=none',
           '-i',
-          join(homedir(), '.orbstack/ssh/id_ed25519')
+          join(userInfo().homedir, '.orbstack/ssh/id_ed25519')
         ]
       : []
   return [
@@ -74,13 +81,14 @@ export function verifySsh(config) {
     throw Error('Unsafe SSH configuration for box')
 }
 
-export function remote(mode, command, timeout = 30000) {
+export function remote(mode, command, timeout = 30000, input) {
   try {
     return execFileSync(ssh, [...sshArgs(mode), 'box', agents + ' ' + command], {
       timeout,
       encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'pipe']
+      maxBuffer: 32 * 1024 * 1024,
+      input,
+      stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe']
     })
   } catch {
     throw Error('Noninteractive box command failed or timed out')
@@ -176,24 +184,56 @@ export function transfer(mode, marker, files) {
   return target
 }
 
-export function guardBuild(home, tree, commit) {
+function scratch(home, tree, commit) {
   if (
     !/^[0-9a-f]{40}$/.test(commit) ||
     tree !== join(home, 'od-proof-src') ||
-    realpathSync(home) !== home ||
-    lstatSync(tree, { throwIfNoEntry: false })
+    realpathSync(home) !== home
   )
-    throw Error('Need a full reviewed commit and a fresh ~/od-proof-src')
+    throw Error('Expected the reviewed commit and ~/od-proof-src')
+}
+
+export function guardBuild(home, tree, commit) {
+  scratch(home, tree, commit)
+  if (lstatSync(tree, { throwIfNoEntry: false })) throw Error('Need a fresh ~/od-proof-src')
+}
+
+function stamp(home, tree, commit) {
+  scratch(home, tree, commit)
+  const dir = lstatSync(tree, { bigint: true })
+  if (
+    !dir.isDirectory() ||
+    realpathSync(tree) !== tree ||
+    dir.uid !== BigInt(userInfo().uid) ||
+    !lstatSync(join(tree, '.git')).isDirectory()
+  )
+    throw Error('Unsafe proof checkout')
+  return JSON.stringify([tree, commit, String(dir.dev), String(dir.ino)])
+}
+
+export function markBuild(home, tree, commit) {
+  writeFileSync(join(tree, '.git/od-proof-build'), stamp(home, tree, commit), {
+    flag: 'wx',
+    mode: 0o600
+  })
+}
+
+export function guardClean(home, tree, commit) {
+  const expected = stamp(home, tree, commit)
+  const file = join(tree, '.git/od-proof-build')
+  if (!lstatSync(file).isFile() || readFileSync(file, 'utf8') !== expected)
+    throw Error('Wrong scratch build')
 }
 
 function build(commit) {
-  const tree = join(homedir(), 'od-proof-src')
+  const tree = join(userInfo().homedir, 'od-proof-src')
   const mode = login()
-  guardBuild(homedir(), tree, commit)
+  guardBuild(userInfo().homedir, tree, commit)
   mkdirSync(tree, { mode: 0o700 })
   if (realpathSync(tree) !== tree) throw Error('Unexpected scratch path')
   const env = {
     ...process.env,
+    HOME: userInfo().homedir,
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: '/dev/null'
@@ -236,7 +276,20 @@ function build(commit) {
   const access = join(tree, 'scripts/one-docket-proof/mac-access.mjs')
   if (!readFileSync(access).equals(readFileSync(here)))
     throw Error('Bootstrap differs from reviewed commit')
+  markBuild(userInfo().homedir, tree, commit)
+  // The reviewed checkout supplies the same packer and pin checks on both sides.
+  const kit = 'scripts/one-docket-proof/mac-kit.mjs'
+  const payload = remote(mode, 'bun --no-env-file -', 90000, readFileSync(join(tree, kit)))
+  env.BUN_INSTALL_CACHE_DIR = join(tree, '.git/od-cache')
+  env.GIT_ALLOW_PROTOCOL = 'file'
+  delete env.SSH_ASKPASS
+  delete env.SSH_AUTH_SOCK
+  run('bun', ['--no-env-file', kit, 'prime'], {
+    input: payload,
+    stdio: ['pipe', 'inherit', 'inherit']
+  })
   run('bun', ['install', '--frozen-lockfile'])
+  run('bun', ['--no-env-file', kit, 'verify'])
   const electron = 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
   if (!existsSync(join(tree, electron))) run('bun', ['node_modules/electron/install.js'])
   if (!existsSync(join(tree, electron))) throw Error('Electron install is empty')

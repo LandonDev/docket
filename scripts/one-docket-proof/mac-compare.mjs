@@ -1,3 +1,24 @@
+import { createHash } from 'node:crypto'
+
+export function summary(labels) {
+  const sha256 = createHash('sha256')
+    .update(JSON.stringify([...labels].sort()))
+    .digest('hex')
+  return { count: labels.length, sha256 }
+}
+
+export function tabEvidence(expected, row) {
+  const { match, missing, extra } = compareTabs(expected, row.all)
+  return {
+    match,
+    all: summary(row.all),
+    visible: summary(row.visible),
+    overflow: row.overflow,
+    missing: summary(missing),
+    extra: summary(extra)
+  }
+}
+
 // An independent expectation from the private wire/SQLite dump. Do not
 // import the app's grouping code or trust the displayed count as the answer.
 export function expectedTabs(catalog, primary) {

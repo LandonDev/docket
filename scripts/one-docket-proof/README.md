@@ -106,21 +106,38 @@ Never run these commands in `~/IdeaProjects/temp-code`.
 - `sudo -n fs_usage` refused
 - any write outside the scratch profile
 - any process left after stop
+- if the install still fails on a private fetch, stop and report, never restore git config or a credential helper
 
 ### Check login and build on the Mac
 
-The box thread supplies the reviewed standalone `mac-access.mjs` as a
-private attachment and the full commit from `$C/ready.json`. Save that
-file at `~/mac-access.mjs` and set `REV` to that commit. Start in the
-Mac home directory. Run the login check first. It reads `ssh -G`, refuses
-configured forwards or a local command, then actually runs `true` on
-the box. A config listing alone cannot prove login.
+On the **box**, use the reviewed commit that started the copy. Print the
+full commit and SHA-256 from Git. Give both values to the Mac thread
+through the master, separately from the private bootstrap attachment.
 
 ```bash
-set -e
+set -eo pipefail
+REV=$(node -p 'require(process.argv[1]).commit' "$C/ready.json")
+test "$REV" = "$(git rev-parse HEAD)"
+printf 'REV=%s\n' "$REV"
+git show "$REV:scripts/one-docket-proof/mac-access.mjs" | sha256sum
+```
+
+On the **Mac**, save the attachment as `~/mac-access.mjs`. Set `REV`
+and `BOOT_SHA256` from the master's message. Check the file against that
+digest before executing it, even for login. Stop on any mismatch. The
+scripts use the account home from the OS even if the shell sets another
+`HOME`. Login reads `ssh -G`, refuses configured forwards or a local
+command, then actually runs `true` on the box.
+
+```bash
+set -eo pipefail
+HOME=$(node -p 'require("node:os").userInfo().homedir')
+export HOME
 cd "$HOME" || exit 1
 umask 077
 BOOT="$HOME/mac-access.mjs"
+test -f "$BOOT" && test ! -L "$BOOT" || exit 1
+test "$(/usr/bin/shasum -a 256 "$BOOT" | awk '{print $1}')" = "${BOOT_SHA256:?Need the approved SHA-256}" || exit 1
 node "$BOOT" login
 node "$BOOT" build "${REV:?Need the full reviewed commit}" > "$HOME/od-proof-build.log" 2>&1 </dev/null &
 build_pid=$!
@@ -141,6 +158,15 @@ It initializes a fresh Git checkout there, fetches only the reviewed
 commit from `box:/srv/agents/work/temp-code` with `GIT_SSH_COMMAND` and
 `--upload-pack='git -c safe.directory=* upload-pack'`, and checks out
 that commit detached. It checks the bootstrap against the fetched file.
+Before installation, the same SSH login reads the private `work-kit`
+package as `agents`. The box checks `package.json`, both entries in
+`bun.lock` and the installed `.bun-tag`. If the installed package lags
+master, only the exact tagged entry in the box's Bun cache qualifies.
+The Mac checks its own manifests against that pin before priming a
+private Bun cache in the scratch clone. It checks the installed tag
+again after the frozen install. The script disables Git network protocols
+for installation and leaves global and system Git config disabled.
+
 It runs `bun install --frozen-lockfile`, then `bun node_modules/electron/install.js`
 if the Electron binary is missing. It builds with
 `node --max-old-space-size=8192 node_modules/electron-vite/bin/electron-vite.js build`.
@@ -298,8 +324,10 @@ then uses the same steps to switch back. It captures all three stages at
 The walk checks the visible labels and overflow count against that list.
 It compares labels with duplicates against code grouped by link ID and
 jobs by sector, counting joined code under its job. Personal order can
-differ. A mismatch fails the report. Only the scratch evidence contains
-the comparison on the Mac. Keep the logs and screenshots private.
+differ. A mismatch fails the report. Workspace labels stay in memory
+during comparison. Both copies of `report.json` hold counts and SHA-256
+hashes of sorted lists for expected, observed, visible, missing and extra
+tabs. Screenshots can show names. Keep them and the logs private.
 
 ```bash
 wait "$walk_pid"
@@ -341,10 +369,16 @@ script uses SCP with a fixed receiver as `agents` under
 `box:/srv/agents/home/.one-docket-proof/mac-rehearsal/<run-id>/`.
 It checks ownership and file count. No raw catalog, key or trace travels
 with the evidence. After a successful transfer, clean the scratch profile,
-including the local comparison and screenshots.
+including the local comparison and screenshots. By default `clean` also
+removes `~/od-proof-src` and its private package cache. It checks the
+account home, exact path, build marker, directory identity and commit.
+Use `node "$M" clean --keep-source` to retain that verified build for a
+second run at the same commit. Resume at “Before launch” after the build
+exit check in that case.
 
 ```bash
 bun "$W" upload
+cd "$HOME" || exit 1
 node "$M" clean
 ```
 

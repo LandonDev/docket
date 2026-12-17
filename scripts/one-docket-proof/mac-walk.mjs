@@ -2,14 +2,14 @@
 // launcher and complete before this process can ask the renderer to act.
 import { execFileSync } from 'node:child_process'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { base, login, remote, transfer } from './mac-access.mjs'
 import { appOrigin } from './mac-storage.mjs'
-import { compareMirror, compareTabs, expectedTabs, readRow } from './mac-compare.mjs'
+import { compareMirror, summary, tabEvidence, expectedTabs, readRow } from './mac-compare.mjs'
 
-const profile = join(homedir(), 'Library/Application Support/temp-code-od-proof')
+const profile = join(userInfo().homedir, 'Library/Application Support/temp-code-od-proof')
 const state = join(profile, '.od-proof')
 const out = join(state, 'walk')
 const widths = [1440, 864, 390]
@@ -207,7 +207,7 @@ async function walk() {
     commit: run.commit,
     marker: run.marker,
     catalogAt: catalog.takenAt,
-    expected,
+    expected: summary(expected),
     stages: []
   }
   for (const stage of stages) {
@@ -235,7 +235,11 @@ async function walk() {
           ? await cdp.wait('(' + readRow.toString() + ')()', 'workspace row')
           : undefined
         await cdp.shot(stage + '-' + width, width)
-        current.shots.push({ width, native: !one, row })
+        current.shots.push({
+          width,
+          native: !one,
+          row: one ? tabEvidence(expected, row) : undefined
+        })
       }
       report.stages.push(current)
       if (stage !== 'restored') offset = await switchLayout(cdp, one)
@@ -246,16 +250,11 @@ async function walk() {
     if (offset) ({ run, proof } = checked(run, offset))
   }
   safeLog()
-  const comparisons = report.stages[1].shots.map(({ width, row }) => ({
-    width,
-    ...compareTabs(expected, row.all)
-  }))
-  const passed = comparisons.every((c) => c.match)
-  writeFileSync(
-    join(out, 'report.json'),
-    JSON.stringify({ ...report, comparisons, passed }, null, 2),
-    { flag: 'wx', mode: 0o600 }
-  )
+  const passed = report.stages[1].shots.every(({ row }) => row.match)
+  writeFileSync(join(out, 'report.json'), JSON.stringify({ ...report, passed }, null, 2), {
+    flag: 'wx',
+    mode: 0o600
+  })
   console.log(
     'Returned to old layout. Expected tabs:',
     expected.length,
