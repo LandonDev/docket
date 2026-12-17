@@ -367,7 +367,27 @@ it('keeps a conflicting edit private and only lets the owner discard it', async 
   expect((await call('places')).text).not.toContain('Save again')
 })
 
-it('keeps only the latest bytes for each file and thread and evicts oldest first within this job', async () => {
+it('evicts only Undo, preserving every waiting proposal even on a second save to the same file', async () => {
+  const { journal, historyBytes } = await import('./jobHistory')
+  const history = journal(scope, 9)
+  const other = journal({ ...scope, sessionId: 'another-thread' }, 9)
+  const first = (await history.stage(Buffer.from('one'))).publish('edit', 'Draft', 'v1')
+  const undo = (await other.stage(Buffer.from('old'))).publish('undo', 'Notes', 'v1')
+  const second = (await history.stage(Buffer.from('second'))).publish('edit', 'Draft', 'v1')
+  expect(() => other.get(undo)).toThrow()
+  await expect(other.stage(Buffer.from('x'))).rejects.toThrow('waiting for approval')
+  expect((await historyBytes(scope, first, history.get(first))).toString()).toBe('one')
+  expect((await historyBytes(scope, second, history.get(second))).toString()).toBe('second')
+  history.drop(first)
+  const staging = history.stage(Buffer.from('new'))
+  await expect(other.stage(Buffer.from('x'))).rejects.toThrow('still saving')
+  const saved = await staging
+  saved.cancel()
+  const next = (await other.stage(Buffer.from('new'))).publish('undo', 'Notes', 'v2')
+  expect(other.get(next).kind).toBe('undo')
+})
+
+it('keeps only the latest Undo bytes for each file and thread and evicts oldest first within this job', async () => {
   const { journal, historyBytes, JOB_HISTORY_BYTES } = await import('./jobHistory')
   expect(JOB_HISTORY_BYTES).toBe(512 * 1024 * 1024)
   const db = peer.db
@@ -375,7 +395,7 @@ it('keeps only the latest bytes for each file and thread and evicts oldest first
   const other = journal({ ...scope, sessionId: 'another-thread' }, 9)
   const file = (id: string) => join(peer.ctx.dataDir, 'work-job-history', id)
   const put = async (name: string, bytes: string, j = history) =>
-    (await j.stage(Buffer.from(bytes))).publish('edit', name, 'v1')
+    (await j.stage(Buffer.from(bytes))).publish('undo', name, 'v1')
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
   try {
     const first = await put('Draft', 'aaa')

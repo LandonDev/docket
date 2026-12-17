@@ -78,9 +78,10 @@ the file. A retry cannot run that proposal twice.
 
 The home keeps proposed edits and prior bytes for Undo in private files
 under `work-job-history` in its app data directory. SQLite holds the index
-in `work_job_file_changes`. The latest version for each file and thread
-replaces its predecessor. Each job retains at most 512 MiB, removing
-the oldest first. Versions expire after 30 days. A press or Undo for an
+in `work_job_file_changes`. Each file and thread keeps its latest
+Undo and every pending proposal. At 512 MiB per job the home drops the oldest
+Undo first. If pending proposals and saves in progress leave too little space,
+it refuses the new save before writing the file. Versions expire after 30 days. A press or Undo for an
 expired version asks the owner to check the file. Moves and other file
 verbs still use the existing operation log.
 

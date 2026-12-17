@@ -52,10 +52,16 @@ export async function historyBytes(ctx: WorkCtx, id: string, row: Stored): Promi
   return data
 }
 
+// Two saves on the same host can overlap while the first writes to disk.
+// Reserve space before the first await, including before a private file changes.
+const reservations = new WeakMap<ToolCtx['db'], Map<string, number>>()
+
 export function journal(ctx: ToolCtx, cap = JOB_HISTORY_BYTES) {
   const { db, sessionId } = ctx
   const workspace = ctx.scope.workspaceId!
   ensure(ctx)
+  const pending = () => Number(db.prepare(`SELECT coalesce(sum(json_extract(spec,'$.size')),0) AS bytes
+    FROM work_job_file_changes WHERE workspace=? AND kind='edit'`).get(workspace)!.bytes)
   const insert = (id: string, kind: string, spec: unknown) =>
     db.prepare('INSERT INTO work_job_file_changes(id,workspace,thread,kind,spec,created) VALUES (?,?,?,?,?,?)')
       .run(id, workspace, sessionId, kind, JSON.stringify(spec), Date.now())
@@ -76,7 +82,21 @@ export function journal(ctx: ToolCtx, cap = JOB_HISTORY_BYTES) {
       const id = randomUUID()
       mkdirSync(rootOf(ctx), { recursive: true, mode: 0o700 })
       const disk = diskOf(ctx, id)
-      const cancel = () => rmSync(diskOf(ctx, id), { force: true })
+      const reserved = reservations.get(db) ?? new Map<string, number>()
+      reservations.set(db, reserved)
+      const held = reserved.get(workspace) ?? 0
+      if (pending() + held + bytes.length > cap)
+        throw new Error('File changes waiting for approval or still saving need this space. Finish them before saving again.')
+      reserved.set(workspace, held + bytes.length)
+      const release = () => {
+        const remaining = reserved.get(workspace)! - bytes.length
+        if (remaining) reserved.set(workspace, remaining)
+        else reserved.delete(workspace)
+      }
+      const cancel = () => {
+        release()
+        rmSync(diskOf(ctx, id), { force: true })
+      }
       try {
         await writeFile(disk, bytes, { flag: 'wx', mode: 0o600 })
       } catch (error) {
@@ -89,13 +109,14 @@ export function journal(ctx: ToolCtx, cap = JOB_HISTORY_BYTES) {
         publish(kind: 'undo' | 'edit', path: string, version: string) {
           // Use insertion order to break ties between saves in the same millisecond.
           const rows = db.prepare(`SELECT id,thread,json_extract(spec,'$.path') AS path,json_extract(spec,'$.size') AS size
-            FROM work_job_file_changes WHERE workspace=? AND kind IN ('undo','edit') ORDER BY created DESC,rowid DESC`).all(workspace)
-          let total = bytes.length
+            FROM work_job_file_changes WHERE workspace=? AND kind='undo' ORDER BY created DESC,rowid DESC`).all(workspace)
+          let total = pending() + bytes.length
           for (const row of rows) {
             if (row.thread === sessionId && row.path === path) remove(String(row.id))
             else if ((total += Number(row.size)) > cap) remove(String(row.id))
           }
           insert(id, kind, { path, version, sha256, size: bytes.length })
+          release()
           return id
         }
       }
