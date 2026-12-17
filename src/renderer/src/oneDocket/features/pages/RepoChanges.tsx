@@ -25,9 +25,12 @@ export function reachable(repo: CodeGroup, target: Checkout) {
     environmentOfCwd(cwd) === environmentId;
 }
 
-export function checkoutFor(repo: CodeGroup, active?: Checkout) {
+export function checkoutFor(repo: CodeGroup, active?: Checkout, order: readonly { id: string }[] = []) {
   if (active && reachable(repo, active)) return active;
-  for (const w of repo.copies) {
+  const rank = new Map(order.map((env, i) => [env.id, i]));
+  const sorted = [...repo.copies].sort((a, b) =>
+    (rank.get(a.environmentId) ?? order.length) - (rank.get(b.environmentId) ?? order.length));
+  for (const w of sorted) {
     const copy = { environmentId: w.environmentId, workspaceId: w.id, cwd: w.path };
     if (reachable(repo, copy)) return copy;
   }

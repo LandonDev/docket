@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { useEnvironmentStatuses } from "../../../lib/connection";
+import { useInHisOrder } from "../../../lib/hostFacts";
+import { useEnvironments, useEnvironmentStatuses } from "../../../lib/connection";
 import { loadArchivedProjects } from "../../../lib/recents";
 import { useWorkspaceCatalog, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -16,7 +17,7 @@ import type { FramePorts, RailActions } from "../../ports";
 import { directory, projectPages, type Group, type Item } from "./directory";
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
-import { useRepoPage } from "../doors/useRepoPage";
+import { useRepoPage, terminalTarget } from "../doors/useRepoPage";
 import { checkoutFor, type Checkout } from "./RepoChanges";
 
 async function showRelease(rail?: RailActions) {
@@ -29,6 +30,7 @@ export function useDirectory(ports: FramePorts) {
   const { identity } = ports;
   const native = useWorkspaceCatalog();
   const statuses = useEnvironmentStatuses();
+  const order = useInHisOrder(useEnvironments());
   const hosts = useWorkHosts();
   const cwd = useProject((s) => s.projectCwd);
   const owner = useProject((s) => s.selectedWorkspace);
@@ -57,6 +59,14 @@ export function useDirectory(ports: FramePorts) {
   if (current) groups.push({ name: current.name, items: projectPages(current.tab) });
   groups.push(...directory(hosts.size > 0));
 
+  function unavailable(item: Item) {
+    if (item.to !== "terminal") return;
+    const code = item.repo && identity.groups.get(item.repo);
+    if (!code || code.kind !== "code" || !ports.rail?.onOpenTerminal || !terminalTarget(code)) {
+      return "Terminal needs a local copy of this repo.";
+    }
+  }
+
   function open(item: Item) {
     const to = item.to;
     if (typeof to !== "string") return ports.navigate(to);
@@ -74,7 +84,7 @@ export function useDirectory(ports: FramePorts) {
         p.workspaceId === active.id && p.environmentId === active.environmentId);
       const checkout = checkoutFor(code, active && {
         environmentId: active.environmentId, workspaceId: active.id, cwd: project ? project.cwd : active.path,
-      });
+      }, order);
       if (to !== "changes") return repoPage.open(to, code, checkout);
       if (session && active && (active.git || project) && panel && !child && room &&
           rightPanel.focused() === session && rightPanel.reaches(session)) {
@@ -97,5 +107,5 @@ export function useDirectory(ports: FramePorts) {
   function returnTo(environmentId: string, sessionId: string) {
     ports.openThread({ host: identity.wireHost(environmentId), sessionId });
   }
-  return { current, jobs, job, groups, route, open, changes, repoPage: repoPage.dialog, belongs, returnTo };
+  return { current, jobs, job, groups, route, open, unavailable, changes, repoPage: repoPage.dialog, belongs, returnTo };
 }

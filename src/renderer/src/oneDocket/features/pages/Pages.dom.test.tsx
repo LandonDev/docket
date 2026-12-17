@@ -346,7 +346,8 @@ it("mixes job pages and repo changes and only writes stars under the project", a
   render(<><Favorites ports={api} /><Pages ports={api} /></>);
   await show();
   expect(button("Open Files in Code")).toBeTruthy();
-  expect(button("Open Go to file in Code")).toBeTruthy();
+  expect(screen.queryByLabelText("Open Go to file in Code")).toBeNull();
+  expect(screen.getAllByRole("heading", { name: "Code", level: 4 })).toHaveLength(1);
   expect(button("Open Plan in Code")).toBeTruthy();
   const changes = button("Open Changes in Code");
   expect(changes.closest("li")?.contains(button("Remove Code"))).toBe(true);

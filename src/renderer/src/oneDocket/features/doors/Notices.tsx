@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ACCOUNT_PROVIDERS } from "@server/shared/accounts";
 import { Eye } from "../../../chrome/icons";
 import { RailRow } from "../../../chrome/RailRow";
@@ -37,9 +37,13 @@ function useRailEffects() {
 
 function Watched() {
   const watchers = useVideoWatchers();
-  const [stopping, setStopping] = useState(false);
   if (!watchers.length) return null;
-  const line = watchers.some(w => w.driving) ? "Someone is controlling your screen" : "Someone is watching your screen";
+  return <WatchNotice driving={watchers.some(w => w.driving)} stop={stopWatchers} />;
+}
+
+export function WatchNotice({ driving, stop }: { driving: boolean; stop(): Promise<unknown> }) {
+  const [stopping, setStopping] = useState(false);
+  const line = driving ? "Someone is controlling your screen" : "Someone is watching your screen";
   return (
     <RailRow
       icon={Eye}
@@ -50,7 +54,7 @@ function Watched() {
       disabled={stopping}
       onClick={() => {
         setStopping(true);
-        void stopWatchers().catch(() => undefined).finally(() => setStopping(false));
+        void stop().catch(() => undefined).finally(() => setStopping(false));
       }}
       data-watched-line=""
     />
@@ -63,11 +67,19 @@ export function Notices({ ports }: { ports: FramePorts }) {
   const update = useUpdateRowState();
   const stopped = useSessionMetasWhere(limitHeld).length > 0;
   return (
-    <div className="max-h-[30vh] overflow-x-hidden overflow-y-auto overscroll-contain px-1 border-b border-border empty:hidden max-[760px]:[&_button]:min-h-11">
+    <NoticeBar>
       <Watched />
       {signIn && <SignInRow provider={signIn} />}
       {update && update.kind !== "check" && <UpdateRow state={update} onOpenWhatsNew={ports.rail?.onOpenWhatsNew} />}
       {stopped && ACCOUNT_PROVIDERS.map(provider => <LimitStrip key={provider} provider={provider} />)}
+    </NoticeBar>
+  );
+}
+
+export function NoticeBar({ children }: { children: ReactNode }) {
+  return (
+    <div className="max-h-[30vh] overflow-x-hidden overflow-y-auto overscroll-contain px-1 border-b border-border empty:hidden max-[760px]:[&_button]:min-h-11">
+      {children}
     </div>
   );
 }

@@ -32,7 +32,7 @@ it("shows the home once, even inside a linked repo, with Changes for each repo",
   expect(new Set(pages.map(p => p.id)).size).toBe(pages.length);
   expect(pages.filter(p => p.repo === "code:box:d").map(p => p.label)).toContain("Files in API");
   const solo = identity.tabs.find(t => !t.job)!;
-  expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "goToFile", "terminal", "plan", "loose"]);
+  expect(projectPages(solo, false).map(p => p.id)).toEqual(["changes", "files", "terminal", "plan", "loose"]);
   expect(projectPages(solo, true).some(p => p.to === "terminal")).toBe(false);
 });
 it("waits for the link before selecting a repo", () => {

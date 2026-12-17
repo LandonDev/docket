@@ -4,6 +4,7 @@ import { openWorkView } from "../../lib/workSwitch";
 import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
 import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
+import { bindActivityCommand } from "../features/doors/activityCommand";
 import Frame from "../frame/Frame";
 
 const SettingsNav = settingsChunk.surface("SettingsNav");
@@ -28,6 +29,7 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
     <div className="one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground">
       <Frame
         rail={rail}
+        titleActions={titleBar}
         actions={{
           onSelectProject: rail.onSelectProject,
           onSelectProjectCard: rail.onSelectProjectCard,
@@ -68,5 +70,11 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
 }
 
 export default function OneApp() {
-  return <AppShell Layout={OneLayout} />;
+  const [bound, setBound] = useState(false);
+  useLayoutEffect(() => {
+    const unbind = bindActivityCommand();
+    setBound(true);
+    return unbind;
+  }, []);
+  return bound ? <AppShell Layout={OneLayout} /> : null;
 }

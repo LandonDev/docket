@@ -11,6 +11,7 @@ import { tabEnds } from "../../../work/canvas/tabShrink";
 import type { FramePorts } from "../../ports";
 import { useFooterPorts, type FooterPorts, fitTabs, readClosed, saveClosed, useChats, type Chat } from "./chats";
 import { frameCovered } from "../../../lib/paneCover";
+import { ThreadCues } from "../doors/ThreadCues";
 import { ThreadActions } from "../doors/ThreadActions";
 import { doorKey } from "../doors/shortcut";
 import { details } from "./details";
@@ -272,6 +273,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
           })}
         </div>
       </ThreadActions>
+      {ports.rail && <ThreadCues id={active.id} />}
       <Tip side="top" label={label} shortcut={keyHint("mod+shift+J")}>
         <Button
           {...picker.intent}

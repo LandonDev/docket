@@ -31,7 +31,8 @@ export function useRepoPage({ rail, identity }: FramePorts, route: Route) {
   function open(to: RepoAction, repo: CodeGroup, target?: Checkout) {
     if (to === "terminal") {
       const local = terminalTarget(repo, target);
-      if (local && rail?.onOpenTerminal) return rail.onOpenTerminal(local.cwd);
+      if (local) rail?.onOpenTerminal?.(local.cwd);
+      return;
     }
     if (to === "goToFile" && target && reachable(repo, target) && currentGitCwd() === target.cwd && rail?.onGoToFile) {
       return rail.onGoToFile();
@@ -43,14 +44,15 @@ export function useRepoPage({ rail, identity }: FramePorts, route: Route) {
   const ready = rail && target && repo?.kind === "code" && reachable(repo, target);
   const dialog = page && page.owner === owner && repo?.kind === "code" && (
     ready && (page.to === "files" || page.to === "goToFile") ? (
-      <RepoFiles repo={repo} target={target} rail={rail} picker={page.to === "goToFile"} close={close} />
+      <RepoFiles repo={repo} target={target} rail={rail} picker={page.to === "goToFile"} close={close}
+        goToFile={() => { close(); open("goToFile", repo, target); }} />
     ) : (
       <Dialog open onOpenChange={next => { if (!next) close(); }}>
         <ModalPanel title={titles[page.to] + " in " + repo.label} className="max-w-[calc(100%-1rem)] sm:max-w-[420px]">
           <ModalBody>
             {ready && page.to === "plan" ? <RepoPlan target={target} close={close} /> : (
               <p role="status" className="text-[13px] text-muted-foreground">
-                {page.to === "terminal" ? "Terminal needs a local copy of this repo." : "This repo is out of reach."}
+                This repo is out of reach.
               </p>
             )}
           </ModalBody>

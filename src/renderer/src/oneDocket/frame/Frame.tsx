@@ -2,10 +2,11 @@ import { coverFrame } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
 import { unreadByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
-import { shell, shellStore, useShell } from "../../stores/shell";
+import { registerDrawer } from "../features/doors/activityCommand";
+import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Blocks, ChevronLeft, ChevronRight, Inbox, Layers, PanelLeft, Plus, Search, Settings } from "../../chrome/icons";
+import { Blocks, ChevronLeft, ChevronRight, Inbox, Layers, Activity, Plus, Search, Settings } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
 import { WindowControls } from "../../chrome/WindowControls";
@@ -70,7 +71,7 @@ export function canEscape(event: KeyboardEvent) {
   );
 }
 
-export default function Frame({ actions, rail, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
+export default function Frame({ actions, rail, titleActions, park, backRef, nativeOverlay, activityOpen, setActivityOpen }: FrameProps) {
   const { slots, activitySnapshot: activity, ...providers } = useFeatures();
   const { workspaces, projects, current, target, host, local, statuses, workHosts, cwd, location, route, identity, workspaceLinks, snapshot, active, layout } = usePlaces();
   const child = useShownSubagent(route.kind === "thread" ? route.thread.sessionId : null);
@@ -435,14 +436,13 @@ export default function Frame({ actions, rail, park, backRef, nativeOverlay, act
   const columnOpen = useShell(s => s.projectRailOpen);
   const { canGoBack, canGoForward } = useVisitNav();
   const hasList = "workspaceKey" in route && !!route.workspaceKey;
-  // The shell handles both the native menu and the platform shortcut. At
-  // phone width a change toggles the drawer, never the hidden desktop column.
-  useLayoutEffect(() => shellStore.subscribe(s => s.projectRailOpen, () => {
-    if (hasList && window.matchMedia?.("(max-width: 760px)").matches) setActivityOpen(!activityOpen);
+  useLayoutEffect(() => registerDrawer(() => {
+    if (hasList) setActivityOpen(!activityOpen);
   }), [hasList, activityOpen, setActivityOpen]);
   const ports: FramePorts = {
     ...providers,
     rail,
+    titleActions,
     identity,
     workspaceOrder: ordered,
     workspaceLinks,
@@ -529,6 +529,23 @@ export default function Frame({ actions, rail, park, backRef, nativeOverlay, act
           className="one-top flex min-h-10 min-w-0 select-none items-center gap-3 border-b border-border px-2"
         >
           <TrafficLightSpacer />
+          <div className="one-leading flex shrink-0 items-center gap-1 empty:hidden">
+            <div className="one-back">
+              {(overview || failure || opening || previewed || (rail && canGoBack && !returnTo && route.kind !== "utility")) && (
+                <IconButton label="Back" onClick={back}><ChevronLeft /></IconButton>
+              )}
+            </div>
+            {rail?.onGoForward && canGoForward && !covered && (
+              <IconButton label="Forward" onClick={rail.onGoForward}><ChevronRight /></IconButton>
+            )}
+            {rail && hasList && !overview && (
+              <div className="one-wide">
+                <IconButton label={columnOpen ? "Hide activity" : "Show activity"} onClick={shell.toggleProjectRail}>
+                  <Activity />
+                </IconButton>
+              </div>
+            )}
+          </div>
           <WorkspaceRow
             ports={ports}
             layout={layout}
@@ -556,21 +573,6 @@ export default function Frame({ actions, rail, park, backRef, nativeOverlay, act
             </IconButton>
           </div>
           <div className="one-tools flex items-center gap-1">
-            <div className="one-back">
-              {(overview || failure || opening || previewed || (rail && canGoBack && !returnTo && route.kind !== "utility")) && (
-                <IconButton label="Back" onClick={back}><ChevronLeft /></IconButton>
-              )}
-            </div>
-            {rail?.onGoForward && canGoForward && !covered && (
-              <IconButton label="Forward" onClick={rail.onGoForward}><ChevronRight /></IconButton>
-            )}
-            {rail && hasList && !overview && (
-              <div className="one-wide">
-                <IconButton label={columnOpen ? "Hide activity" : "Show activity"} onClick={shell.toggleProjectRail}>
-                  <PanelLeft />
-                </IconButton>
-              </div>
-            )}
             <Button
               size="sm"
               variant="ghost"
@@ -587,7 +589,7 @@ export default function Frame({ actions, rail, park, backRef, nativeOverlay, act
                 setActivityOpen(!activityOpen);
               }}
             >
-              <PanelLeft />
+              <Activity />
               <span>Activity</span>
             </Button>
             {slot(

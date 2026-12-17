@@ -170,6 +170,7 @@
   flex: none;
 }
 @media (max-width: 760px) {
+  .one-leading:not(:has(.one-back button, > button)),
   .one-back:empty {
     display: none;
   }

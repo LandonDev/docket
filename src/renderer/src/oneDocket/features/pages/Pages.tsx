@@ -9,6 +9,7 @@ import type { FramePorts } from "../../ports";
 import { keyHint } from "../../../lib/keys";
 import { usePageMarks } from "../doors/pageMarks";
 import { usePagesKey } from "../doors/shortcut";
+import { EntryButton } from "../doors/EntryButton";
 import { ProjectCode } from "./ProjectCode";
 import type { CodeKey, JobKey } from "../../identity";
 import { addedRoute } from "./project";
@@ -64,6 +65,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
     field.current?.focus();
   }
   function visit(item: Item) {
+    if (model.unavailable(item)) return;
     setOpen(false);
     marks.prepare(item.id);
     model.open(item);
@@ -132,18 +134,10 @@ export function Pages({ ports }: { ports: FramePorts }) {
                       <div className="page-items grid grid-cols-2 gap-x-2 gap-y-0.5">
                         {group.items.map((item) => (
                           <div key={item.id} className="flex min-w-0 items-center rounded-md has-aria-current:bg-foreground/7">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              aria-label={"Open " + item.label}
-                              aria-description={marks.description(item.id)}
-                              aria-current={selected(item, model.route) || undefined}
-                              className="h-7 min-w-0 flex-1 justify-start gap-2 px-1 font-normal"
-                              onClick={() => visit(item)}
-                            >
-                              <item.icon className="text-muted-foreground" />
+                            <EntryButton item={item} visit={visit} unavailable={model.unavailable(item)}
+                              description={marks.description(item.id)} current={selected(item, model.route)}>
                               {marks.label(item.id, item.label)}
-                            </Button>
+                            </EntryButton>
                             {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
                           </div>
                         ))}
@@ -151,7 +145,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                     </section>
                   )}
                   {index === 0 && code && job && ports.workspaceLinks && (
-                    <ProjectCode model={ports.workspaceLinks} job={job} items={repos} stars={stars} visit={visit}
+                    <ProjectCode model={ports.workspaceLinks} job={job} items={repos} unavailable={model.unavailable} stars={stars} visit={visit}
                       showAdd={showAdd} onAdded={(project, repo) => {
                         setOpen(false);
                         setAdded({ project, repo });

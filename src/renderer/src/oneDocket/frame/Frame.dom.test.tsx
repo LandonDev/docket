@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { bindActivityCommand } from "../features/doors/activityCommand";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeTasksClient } from "work-kit/views";
 import { tooltipChunk } from "../../components/ui/tooltip";
@@ -890,6 +891,8 @@ it("keeps the active composer when filing into another job with its own draft", 
 });
 
 it("folds only One Docket’s activity column and sends a phone sidebar command to its drawer", () => {
+  const original = shell.toggleProjectRail;
+  const release = bindActivityCommand();
   let compact = false;
   vi.stubGlobal("matchMedia", () => ({
     matches: compact,
@@ -902,12 +905,16 @@ it("folds only One Docket’s activity column and sends a phone sidebar command 
     expect(document.querySelector(".one-side[data-folded]")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show activity" }));
     expect(document.querySelector(".one-side[data-folded]")).toBeNull();
+    expect(screen.getByLabelText("Hide activity").closest(".one-leading")).toBeTruthy();
     compact = true;
     act(() => shell.toggleProjectRail());
     expect(props.setActivityOpen).toHaveBeenLastCalledWith(true);
+    expect(document.querySelector(".one-side[data-folded]")).toBeNull();
     expect(document.querySelector("[data-native-navigation]")).toBeNull();
     act(() => shell.toggleProjectRail());
   } finally {
+    release();
+    expect(shell.toggleProjectRail).toBe(original);
     vi.unstubAllGlobals();
   }
 });

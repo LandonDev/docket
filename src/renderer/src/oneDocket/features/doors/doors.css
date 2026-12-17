@@ -1,71 +1,11 @@
-/* Keep the title bar's one live menu and panel toggle, including their
-   open dialogs. With no visible foot, keep them in the title bar. */
-@supports (position-anchor: --one-actions) {
-  @media (min-width: 761px) {
-    .one-away {
-      anchor-name: --one-actions;
-    }
-    .one-window:has([data-strip-region] [data-tauri-drag-region="false"] > button[aria-pressed]) .one-away {
-      padding-inline-end: 64px;
-    }
-    .one-window:has(> .one-side:not([data-folded]) .one-away)
-      [data-strip-region] div[data-tauri-drag-region="false"]:has(> button[aria-pressed]) {
-      position: fixed;
-      position-anchor: --one-actions;
-      top: anchor(center);
-      right: anchor(right);
-      transform: translateY(-50%);
-      z-index: 2;
-    }
-  }
+/* Native controls are fallbacks until the matching slot mounts. The shared
+   ThreadMenu pairs two buttons. Panel stays by the pane it opens. */
+.one-thread-menu button[aria-label="Panel"],
+.one-window:has(.one-thread-cues) .app-shell [data-strip-region] :is([data-agents-cue], [data-computer-cue], [data-open-beside-button]) {
+  display: none;
 }
-
-/* The pane owns the live state and picker. Reserve their space next to
-   All chats only while they exist. A phone keeps them in the title row. */
-@supports (position-anchor: --one-browse) {
-  @media (min-width: 1024px) {
-    .one-window {
-      --agent-room: 0px;
-      --computer-room: 0px;
-      --beside-room: 0px;
-    }
-    .one-window:has([data-strip-region] [data-agents-cue]) {
-      --agent-room: 168px;
-    }
-    .one-window:has([data-strip-region] [data-computer-cue]) {
-      --computer-room: 132px;
-    }
-    .one-window:has([data-strip-region] [data-open-beside-button]) {
-      --beside-room: 32px;
-    }
-    .od-chat-browse {
-      anchor-name: --one-browse;
-      margin-inline-start: calc(var(--agent-room) + var(--computer-room) + var(--beside-room));
-    }
-    .one-window:has(.od-chat-browse) [data-strip-region] :is(span:has(> [data-agents-cue]), span:has(> [data-computer-cue]), [data-open-beside-button]) {
-      position: fixed;
-      position-anchor: --one-browse;
-      top: anchor(center);
-      right: anchor(left);
-      transform: translateY(-50%);
-      z-index: 2;
-    }
-    .one-window [data-strip-region] span:has(> [data-computer-cue]) {
-      margin-right: var(--beside-room);
-    }
-    .one-window [data-strip-region] span:has(> [data-agents-cue]) {
-      margin-right: calc(var(--computer-room) + var(--beside-room));
-    }
-  }
-}
-
-/* The shared title menu is portalled to body. Keep cost if the note also
-   carries it. A lone host name and its divider have no place here. */
-body:has(.one-window) [role="menu"] {
-  [data-menu-note] > [data-thread-host],
-  [data-menu-note]:has(> [data-thread-host]:only-child),
-  [data-menu-note]:has(> [data-thread-host]:only-child) + [role="separator"],
-  &:has([data-thread-host]) :is([data-menu-row="open-on"], [data-menu-row^="move:"], [data-menu-row="moving"]) {
+@media (min-width: 761px) {
+  .one-window:has(> .one-side:not([data-folded]) .one-thread-menu) .app-shell [data-strip-region] button[aria-label="Thread menu"] {
     display: none;
   }
 }

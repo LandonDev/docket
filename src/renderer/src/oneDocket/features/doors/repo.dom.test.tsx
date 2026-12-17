@@ -16,9 +16,10 @@ import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { project } from "../../../stores/project";
 import { workspaceIdentity } from "../../identity";
 import type { FramePorts, RailActions } from "../../ports";
+import { checkoutFor } from "../pages/RepoChanges";
 import { Pages } from "../pages/Pages";
 
-const tree = vi.hoisted(() => vi.fn((_props: ComponentProps<typeof FileTree>) => null));
+const tree = vi.hoisted(() => vi.fn((_props: ComponentProps<typeof FileTree>) => <div data-slot="section-top"><button>Collapse all</button></div>));
 vi.mock("../../../chrome/FileTree", () => ({ FileTree: tree }));
 vi.mock("../../../hooks/useGitFileStatuses", () => ({ useGitFileStatuses: () => undefined }));
 vi.mock("../../../lib/native", async original => ({
@@ -94,7 +95,10 @@ it("calls Find in Files through the rail", async () => {
 
 it("uses the focused pane's Go to file", async () => {
   mount();
-  await pick("Go to file");
+  await pick("Files");
+  const button = await screen.findByRole("button", { name: "Go to file" });
+  expect(button.closest("[data-slot=section-top]")?.textContent).toBe("Go to fileFind in FilesCollapse all");
+  fireEvent.click(button);
   expect(rail.onGoToFile).toHaveBeenCalledOnce();
 });
 
@@ -112,7 +116,13 @@ it("opens the project's plan thread", async () => {
 it("never tries to open a local terminal with a remote path", async () => {
   mount();
   await pick("Terminal");
-  expect(await screen.findByText("Terminal needs a local copy of this repo.")).toBeTruthy();
+  const terminal = screen.getByLabelText("Open Terminal");
+  expect(terminal.getAttribute("aria-disabled")).toBe("true");
+  expect(terminal.getAttribute("aria-description")).toBe("Terminal needs a local copy of this repo.");
+  const input = screen.getByLabelText("Find a page");
+  fireEvent.change(input, { target: { value: "Terminal" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByLabelText("Find a page")).toBe(input);
   expect(rail.onOpenTerminal).not.toHaveBeenCalled();
 });
 
@@ -168,4 +178,24 @@ it("keeps a held count quiet and marks a failed send once", async () => {
   expect(row.textContent).not.toContain("3");
   expect(row.querySelectorAll("[data-state=failed]")).toHaveLength(1);
   expect(trigger.querySelector("[data-state=failed]")).toBeTruthy();
+});
+
+it("uses his computer order for copies, except for the current reachable checkout", () => {
+  const first = { ...repo, linkId: "wl_site" };
+  const second = { ...first, id: "b", path: "/other" };
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [first], projects: [] },
+    { environmentId: "other", workspaces: [second], projects: [] },
+  ]);
+  const identity = workspaceIdentity({
+    workspaces: workspaceStore.getSnapshot().workspaces, links: [], primary: "local", box: "box",
+    workOn: new Set(), reachable: new Set(["box", "other"]), ownOrder: ["other", "box"],
+  });
+  const code = identity.tabs[0]!.code[0]!;
+  const order = [{ id: "other" }, { id: "box" }];
+  const active = { environmentId: "box", cwd: first.path, workspaceId: first.id };
+  expect(checkoutFor(code, undefined, order)?.cwd).toBe(second.path);
+  expect(checkoutFor(code, active, order)).toEqual(active);
+  vi.mocked(registry.holds).mockImplementation(id => id === "other");
+  expect(checkoutFor(code, active, order)?.cwd).toBe(second.path);
 });

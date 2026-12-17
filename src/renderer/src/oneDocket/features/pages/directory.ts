@@ -34,6 +34,7 @@ export type Item = {
   to: Route | Action;
   favorite?: string;
   repo?: CodeKey;
+  shortLabel?: string;
   aliases?: string[];
 };
 export type Group = { name: string; items: Item[] };
@@ -141,7 +142,6 @@ export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
   const rows = [
     changes,
     action("files", "Files", Folder),
-    action("goToFile", "Go to file", Search),
     ...(web ? [] : [action("terminal", "Terminal", Terminal)]),
     action("plan", "Plan", Milestone),
   ];
@@ -151,7 +151,8 @@ export function projectPages(tab: WorkspaceTab, web = isWebMode()): Item[] {
       items.push({
         ...row, id, repo: repo.key, favorite: row.favorite && id,
         label: tab.job ? row.label + " in " + repo.label : row.label,
-        aliases: [repo.label],
+        shortLabel: row.label,
+        aliases: row.to === "files" ? [repo.label, "Go to file", "Find in Files"] : [repo.label],
       });
     }
   }

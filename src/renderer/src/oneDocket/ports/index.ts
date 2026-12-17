@@ -50,10 +50,12 @@ export interface Providers {
   results: (Store & { set(ref: ResultRef, saved: boolean, expectedRevision: number, operationId: string): Promise<unknown> }) | null;
 }
 
+export type TitleActions = Pick<import("../../shell/AppShell").ShellParts["titleBar"], "headerEvents" | "onShowTerminal" | "onNewTerminal">;
 export type RailActions = import("../../shell/AppShell").ShellParts["rail"];
 
 export interface FramePorts extends Providers {
   rail?: RailActions;
+  titleActions?: TitleActions;
   version: 1;
   identity: WorkspaceIdentity;
   workspaceOrder: readonly WorkspaceKey[];

@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { emptyAccounts } from "@server/shared/accounts";
+import { headerStore, initialHeaderState } from "../../../stores/header";
+import * as threadMenu from "../../../chrome/useThreadMenu";
+import { FootMenu } from "./FootMenu";
 import * as signIn from "../../../chrome/SignInRow";
 import * as update from "../../../chrome/UpdateRow";
 import * as away from "../../../lib/away";
@@ -35,6 +38,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   sessionStore.reset();
+  headerStore.setState(initialHeaderState());
   resetBootResume();
   localStorage.clear();
 });
@@ -87,12 +91,12 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   render(<SideFoot ports={ports} />);
   fireEvent.click(screen.getByRole("switch"));
   expect(toggle).toHaveBeenCalledWith("code");
-  expect(await screen.findByRole("button", { name: /Claude usage/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Claude usage/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
 });
 
-it("keeps the existing thread actions and drops machine destinations", () => {
+it("reserves computer destinations for the thread menu, away from navigation", () => {
   const actions = navigationRows([
     { kind: "item", id: "rename", label: "Rename" },
     { kind: "sep" },
@@ -135,4 +139,30 @@ it("puts one limit notice in the frame for a stopped thread even after its link 
   const { container } = render(<Notices ports={ports} />);
   await waitFor(() => expect(container.querySelectorAll("[data-limit]")).toHaveLength(1));
   expect(container.textContent).toContain("1 thread stopped");
+});
+
+it("keeps Move and Open on in the foot menu and delegates a pick for the shown thread", async () => {
+  await menuChunk.load();
+  warmMenus();
+  vi.spyOn(registry, "holds").mockReturnValue(true);
+  const id = "menu-thread";
+  headerStore.setState({ model: { live: [{ id, thread: { id, environmentId: "box" } } as never], activeId: id, dormant: [] } });
+  const onPick = vi.fn();
+  const onOpenChange = vi.fn();
+  const rowsFor = vi.fn(() => [
+    { kind: "item", id: "move:remote", label: "Move to other…" },
+    { kind: "sub", id: "open-on", label: "Open on", items: [{ kind: "item", id: "open-on:remote", label: "Other" }] },
+  ]);
+  vi.spyOn(threadMenu, "useThreadMenu").mockReturnValue({ rowsFor, onPick, onOpenChange, dialogs: null } as never);
+  const view = render(<FootMenu actions={{ headerEvents: {} } as never} />);
+  fireEvent.click(screen.getByLabelText("Thread menu"));
+  const move = await screen.findByText("Move to other…");
+  expect(screen.getByText("Open on")).toBeTruthy();
+  expect(onOpenChange).toHaveBeenCalledWith(id, true);
+  fireEvent.click(move);
+  expect(onPick).toHaveBeenCalledWith(id, "move:remote");
+  vi.mocked(registry.holds).mockReturnValue(false);
+  rowsFor.mockClear();
+  view.rerender(<FootMenu actions={{ headerEvents: {} } as never} />);
+  expect(rowsFor).not.toHaveBeenCalled();
 });
