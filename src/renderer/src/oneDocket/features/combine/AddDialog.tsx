@@ -131,7 +131,7 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
           <RadioGroup
             data-combine-list=""
             aria-label={from.kind === "job" ? "Repos" : "Projects"}
-            className="max-h-[min(40dvh,20rem)] min-h-0 overflow-y-auto overscroll-contain"
+            className="max-h-[min(40dvh,20rem)] min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain"
             disabled={pending}
             value={selected ? choice : null}
             onValueChange={(value) => {
