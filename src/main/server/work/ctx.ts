@@ -487,8 +487,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     of(session) {
       if (!settings.enabled()) return null
       // Always read the stored mark. After unlink, never fall back to reads of the repo's other jobs.
+      const row = rowOf(deps.registry, session.id)
+      if (row?.agentType === 'reviewer') return null
       if (session.scope !== 'work') {
-        const row = rowOf(deps.registry, session.id)
         if (!row || !WORK_PROVIDERS.includes(row.provider)) return null
         if (!projectThread(row)) return linkMount(row)
       }

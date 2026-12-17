@@ -18,6 +18,7 @@ import type { AgentEvent } from '@shared/events'
 import { moveRoute, type MoveAsker } from '@shared/moving'
 import {
   MoveExport,
+  checkProjectMove,
   MoveImports,
   chainNext,
   chainStart,
@@ -207,7 +208,7 @@ export class SessionMover {
       let branchLanding: SessionMoveBranchLanding | null = null
       try {
         this.deps.flush?.()
-        const branch = await this.prepare(rootId, moveId)
+        const branch = await this.prepare(rootId, moveId, to)
         exp = await MoveExport.build(host, rootId, moveId, to, branch)
         landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
         if (branch && landed.branchPlan) branchLanding = await this.sendBranch(link, exp, branch, landed.branchPlan.have)
@@ -242,10 +243,14 @@ export class SessionMover {
   }
 
   /** The source's branch step: inspect the root's cwd, push to origin, write the patch. Null when the cwd is not a checkout or the thread is empty. */
-  private async prepare(rootId: string, moveId: string): Promise<PreparedBranch | null> {
+  private async prepare(rootId: string, moveId: string, to: string): Promise<PreparedBranch | null> {
+    // Refuse before prepareBranch can push to origin, then recheck on export.
+    const ids = subtreeIds(this.deps.host.db, rootId)
+    const mark = this.deps.host.db.prepare('SELECT link_from FROM sessions WHERE id = ?')
+    checkProjectMove(this.deps.host, to, ids.map(id => mark.get(id) as { link_from: string | null }))
     const row = this.deps.host.db.prepare(`SELECT cwd FROM sessions WHERE id = ?`).get(rootId) as { cwd: string } | undefined
     // A thread nobody wrote to yet carries nothing: no push, bundle or patch; it lands in the project copy there.
-    if (!row || !hasUserText(this.deps.host.db, subtreeIds(this.deps.host.db, rootId))) return null
+    if (!row || !hasUserText(this.deps.host.db, ids)) return null
     const staging = join(this.deps.host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
     return prepareBranch(row.cwd, staging, { git: this.deps.host.git ?? runGit })
   }
@@ -670,7 +675,7 @@ export class SessionMover {
     const halts = registry.haltCount?.(ids) ?? 0
     try {
       this.deps.flush?.()
-      const branch = await this.prepare(rootId, params.moveId)
+      const branch = await this.prepare(rootId, params.moveId, params.to)
       const exp = await MoveExport.build(host, rootId, params.moveId, params.to, branch)
       this.exports.set(params.moveId, { exp, ids, to: params.to, timer: null, halts })
       this.touchExport(params.moveId)

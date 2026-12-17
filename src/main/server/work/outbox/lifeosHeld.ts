@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { OutboxItem } from '@shared/contract-work-outbox'
-import { errorText, NotBuilt, type HeldRef } from '@shared/work'
+import type { SessionMeta } from '@shared/events'
+import { errorText, NotBuilt, projectThread, type HeldRef } from '@shared/work'
 import type { ActKindDef, WorkCtx } from '../modules'
 import { outgoingHtml } from '../mail/outgoing'
 import { outgoingMessage } from '../guests/fill'
@@ -240,7 +241,7 @@ export interface LifeosHeldDeps {
   ctx: WorkCtx
   outbox: Outbox
   /** the thread a LifeOS origin names, when this host still has it */
-  session(id: string): { id: string } | null
+  session(id: string): Pick<SessionMeta, 'id' | 'linkFrom'> | null
 }
 
 export class LifeosHeldItems implements LifeosHeld {
@@ -570,6 +571,8 @@ export class LifeosHeldItems implements LifeosHeld {
       ref: { at: 'lifeos', table: 'outbox', id: row._id },
       kind: 'mail.send',
       workspaceId: scope?.workspaceId ?? row.origin?.workspaceId ?? null,
+      // A moved or deleted origin no longer proves that a job's automatic approval applies.
+      ...(row.origin?.threadId && (!session || projectThread(session)) ? { pressOnly: true as const } : {}),
       sessionId: session?.id ?? null,
       sector: row.sector ?? scope?.sector ?? null,
       summary: words.summary,
@@ -615,6 +618,7 @@ export class LifeosHeldItems implements LifeosHeld {
       ref: { at: 'lifeos', table: 'calendarOps', id },
       kind: 'calendar.op',
       workspaceId: scope?.workspaceId ?? origin.workspaceId ?? null,
+      ...(origin.threadId && (!session || projectThread(session)) ? { pressOnly: true as const } : {}),
       sessionId: session?.id ?? null,
       sector: text('sector') ?? scope?.sector ?? null,
       summary: calendarWords(payload).summary,

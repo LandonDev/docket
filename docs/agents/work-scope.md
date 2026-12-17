@@ -29,9 +29,25 @@ and never changes. A thread is a Work thread when:
 The third is "scope follows the parent". A thread a Work thread spawns or
 starts is a Work thread of the parent's own workspace (a Work Chat's is a
 Work Chat). A start across a link into a repo makes a marked code thread.
-The owner can request a [project thread](workspace-links.md#project-threads)
-in a linked repo. Its code row keeps the mark and the job’s sector.
-`projectJob` checks the current link for tool calls, mentions and add-ons.
+**What the app enforces for [project threads](workspace-links.md#project-threads).**
+The local window or a remote key with `approve` can request a linked repo
+with `scope: 'work'` and `fromJob`. A remote create that names a project
+parent or starter needs `approve` too. The host refuses a model or a
+thread’s local socket. The code row keeps the mark and one job’s sector.
+`projectJob` checks the current link for tools, mentions and add-ons.
+Children keep the fence. A plan’s build must still match the job and link.
+The provider fence excludes Cursor, user MCP servers and plugins. Reviewers
+get no Work tools, token or LifeOS key. Held acts need his press regardless
+of grants or automatic approval. The app checks each new diff and the
+thread’s own branch at `merge_branch`.
+
+**What the thread must follow.** Keep job mail, files and people out of
+commits, branch names, PRs and commands that leave the computer unless he
+asks for exactly that. At full access the shell can run `git push origin tc/link-x:master`, force
+push, push a tag, run `gh pr create`, `git remote add`, `curl` or `ssh`,
+or read Docket’s and Aliax’s data directories. None of these actions goes
+through `merge_branch`, review or the Outbox. No network or file sandbox
+enforces the rule.
 
 `stampScope` refuses:
 
@@ -40,7 +56,7 @@ in a linked repo. Its code row keeps the mark and the job’s sector.
 | a Work thing while the switch is off | `Work is off on this host` |
 | a Work parent or starter naming a project or workspace outside its own | `a Work thread starts threads only in its own workspace …` |
 | a Work parent or starter asking `scope: 'code'` | `a thread a Work thread starts is a Work thread` |
-| `scope: 'work'` naming a code workspace or project | `… is not a Work workspace` |
+| `scope: 'work'` naming a code workspace or project without `fromJob` | `… is not a Work workspace` |
 | a root Work thread that is not a chat, research, planning or implementation thread | `a Work thread is a chat, a research, a planning or an implementation thread` |
 | a Work thread on a harness that is not offered | `Work threads run on Claude, Codex or Muse Code. … is not offered for Work …` (Antigravity named among them where agy is installed and signed in) |
 

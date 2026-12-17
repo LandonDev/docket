@@ -64,27 +64,42 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 ## Project threads
 
 To start one, pass the repo’s `workspaceId` or `projectId`, `scope: 'work'` and
-`fromJob: {host, workspaceId}` to `session.create`. Only an owner create takes
-this combination. The host checks the job here, its sector and its live link
+`fromJob: {host, workspaceId}` to `session.create`. The local window can ask.
+A remote key needs `approve` even if it names a project parent or starter.
+A model or a thread’s local socket cannot request this create. The request
+cannot name a parent or starter alongside these two fields. The host checks
+the job here, its sector and its live link
 to this checkout or its `linkId`. A custom sector also needs its owner’s grant.
 An older host rejects a Work create in a repo.
 
 The row keeps code scope and `by: 'thread'` with the job’s `projectSector`.
-Even a reader that ignores the extra field sees the mark. Code children
-inherit it and use the parent’s private checkout. A separate start in Work
+Code children inherit it and use the parent’s private checkout. A build
+from a plan must still match the planner’s job, sector and live link at birth.
+`freezeForMove` keeps marked rows here. An older host drops the sector
+and could grant reads of every job linked to the repo. The move protocol
+also checks both ends for `threads.projectSector` in the hello or peer
+offers. An unverified endpoint stops the move. A separate start in Work
 can name only this job. The host checks the link and sector again for each
 Work call. Turning Work off, unlinking or changing sector removes access.
 The fence stays. Linking a repo never changes a thread already in it.
 
 The project thread gets this job’s Work tools, its managed LifeOS key and
 global add-ons marked for Work. A repo key can span jobs, so it stays out.
-The thread keeps the marked code tools and can land only its own branch.
-Each new diff needs review, even when optional review is off. The thread
-and reviewer both hear the same rule about the job’s mail, files and people.
-Keep that material out of commits, branch names, pull requests and commands
-that leave the computer unless the owner asked for exactly that. A shell
-can still copy material into Git. Neither the preamble nor review filters
-the bytes a command sends.
+**What the app enforces.** The thread keeps Work’s provider and MCP fence.
+His own servers and plugins stay out. Every held project act waits for his
+press, even with an earned grant or automatic approval on for that job.
+`merge_branch` accepts only the thread’s own branch. Each new diff needs
+review, even with optional review off. The reviewer keeps the fence and
+gets no Work tools, token or LifeOS key.
+
+**What the thread must follow.** The preamble and review brief tell it to
+keep the job’s mail, files and people out of commits, branch names, PRs and
+commands that leave the computer unless he asks for exactly that.
+At full access the shell can run `git push origin tc/link-x:master`, force
+push, push a tag, run `gh pr create`, `git remote add`, `curl` or `ssh`,
+or read Docket’s and Aliax’s data directories. None of these actions goes
+through `merge_branch`, review or the Outbox. No network or file sandbox
+enforces the rule.
 
 `work/projectThreads.test.ts` checks two jobs sharing a repo, children,
 provider limits, revocation and held sends. `mergeReview.test.ts` covers

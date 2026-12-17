@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClientRequestSchema, type ClientRequest, type ServerPush } from '@shared/contract'
 import type { SessionMoveResult } from '@shared/contract-session-move'
+import { HOST_FEATURES } from '@shared/capabilities'
+import { PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
 import type { ComputerKind } from '@shared/computerKind'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { moveRefusal, moveTermsHere, type MoveAsker } from '@shared/moving'
@@ -30,6 +32,7 @@ interface Host {
   mover: SessionMover
   /** Askers this computer turned on (the giver's switch). */
   opened: Set<string>
+  features: readonly string[]
 }
 
 let T: string
@@ -102,6 +105,7 @@ function makeHost(env: string, name: string, kind: ComputerKind | 'box'): Host {
   const moveHost: MoveHost = {
     db,
     environmentId: env,
+    projectMoves: id => !!hosts.get(id)?.features.includes(PROJECT_THREAD_FEATURE),
     dataDir: dir,
     home: () => home,
     workRoot: () => work,
@@ -110,7 +114,8 @@ function makeHost(env: string, name: string, kind: ComputerKind | 'box'): Host {
     codexDir: () => join(home, '.codex'),
     forget: (ids) => store.forgetSessions(ids)
   }
-  const h = { env, name, kind, home, work, db, store, registry, opened: new Set<string>() } as Host
+  const features: Host['features'] = HOST_FEATURES
+  const h = { env, name, kind, home, work, db, store, registry, features, opened: new Set<string>() } as Host
   const isBox = kind === 'box'
   h.mover = new SessionMover({
     host: moveHost,
@@ -207,6 +212,36 @@ afterEach(async () => {
 })
 
 describe('a move between two computers, through the box', () => {
+  it.each(['source', 'destination'])('checks the stored project mark even when the registry missed it and the %s has no project offer', async end => {
+    seed(mini, true)
+    seed(pc)
+    const mark = { by: 'thread', host: mini.env, workspaceId: 'job', projectSector: 'purdue' }
+    // A registry that saw the thread before its stored mark would otherwise let it through.
+    expect(mini.store.getSession(ROOT)?.linkFrom).toBeUndefined()
+    mini.db.prepare('UPDATE sessions SET link_from = ? WHERE id = ?').run(JSON.stringify(mark), ROOT)
+    const older = end === 'source' ? mini : pc
+    older.features = HOST_FEATURES.filter(feature => feature !== PROJECT_THREAD_FEATURE)
+    const move = () => mini.mover.move({ sessionId: ROOT, to: pc.env })
+    await expect(move()).rejects.toThrow(/Both computers must support project threads/)
+    expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
+    expect(row(pc)).toBeUndefined()
+    expect(relays(box)).toBe(0)
+    older.features = HOST_FEATURES
+    await move()
+    expect(pc.store.getSession(ROOT)?.linkFrom).toEqual(mark)
+  })
+
+  it('keeps the registry ban on moving marked children even when both hosts support project threads', async () => {
+    seed(mini, true)
+    seed(box)
+    const linkFrom = { by: 'thread' as const, host: mini.env, workspaceId: 'job' }
+    mini.store.insertSession(meta({ id: 'child', parentId: ROOT, cwd: shop(mini), linkFrom: { ...linkFrom, projectSector: 'purdue' } }))
+    const move = () => mini.mover.move({ sessionId: ROOT, to: BOX })
+    await expect(move()).rejects.toThrow(/stays on its host/)
+    expect(row(box)).toBeUndefined()
+    expect(row(mini, 'child')).toMatchObject({ moved_to: null, archived: 0 })
+  })
+
   it('Mac to Mac: the Mac mini asks its own server, the box carries the thread to the PC and keeps none of it', async () => {
     seed(mini, true)
     seed(pc)

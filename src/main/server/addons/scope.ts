@@ -60,6 +60,7 @@ export const LINKED_SCOPE = '~linked:'
 
 /** A Work thread's scope key, by Work's rule when it is configured, else the closed scope; a marked code thread's linked scope; null for any other code thread. */
 const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | null => {
+  if (session.agentType === 'reviewer' && (session.scope === 'work' || session.linkFrom?.by === 'thread')) return WORK_UNSCOPED
   if (session.scope === 'work') return work ? (work.scopeOf(session) ?? WORK_UNSCOPED) : WORK_UNSCOPED
   if (projectThread(session)) {
     // Keep only the job's managed LifeOS key and global add-ons marked for Work.

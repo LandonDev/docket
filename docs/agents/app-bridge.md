@@ -74,7 +74,7 @@ A [project thread](workspace-links.md#project-threads) carries both
 `TEMP_CODE_SCOPE=marked` and a Work tool token while its job grants access.
 It keeps `merge_branch`. Its start and spawn tools offer only Work providers.
 The host checks the job again on each call, including calls from a bridge
-that still lists a revoked tool.
+that still lists a revoked tool. A diff reviewer gets no Work token or job key.
 
 `listedTools` lists a thread only the tools it can use, each flag fixed at
 spawn by `bridgeMcpConfig`: the batch's tools (`BATCH_TOOLS`: `batch_rules`,

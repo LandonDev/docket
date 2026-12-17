@@ -31,6 +31,7 @@ import {
   type SessionMovePart,
   type SessionMoveRowState
 } from '@shared/contract-session-move'
+import { projectThread } from '@shared/work/ids'
 import type { WorkHome } from '@shared/contract-crosshost'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
@@ -76,6 +77,8 @@ import { BlobLanding, landBranch, planBranchLanding, runGit, undoBranchLanding, 
  */
 
 export interface MoveHost {
+  /** Direct hello or registered peer offer for the other end, never just the carrier. */
+  projectMoves?(id: string): boolean
   db: DatabaseSync
   environmentId: string
   /** <userData>: html-renders/, checkpoints/ and the staging dir live under it. */
@@ -452,6 +455,7 @@ export class MoveExport {
       for (const c of MOVE_COLUMNS) delete row[c]
       return row
     })
+    checkProjectMove(host, to, sessions)
     const root = sessions[0]
     const folds = ids.flatMap((id) => {
       const f = db.prepare(`SELECT * FROM session_folds WHERE session_id = ?`).get(id) as Row | undefined
@@ -712,6 +716,12 @@ export function matchForm(path: string): string {
 
 export class MoveRefused extends Error {}
 
+/** Older hosts discard projectSector, giving a moved thread reads of every job linked to its repo. */
+export function checkProjectMove(host: MoveHost, peer: string, rows: readonly Row[]): void {
+  if (rows.some(row => typeof row.link_from === 'string' && row.link_from && projectThread({ linkFrom: JSON.parse(row.link_from) })) &&
+      !host.projectMoves?.(peer)) throw new MoveRefused('Both computers must support project threads to move this thread.')
+}
+
 interface BranchState {
   plan: SessionMoveBranchPlan
   /** The checkout the branch lands in or under. */
@@ -793,6 +803,7 @@ export class MoveImports {
   async begin(manifest: SessionMoveManifest): Promise<SessionImportBeginAnswer> {
     const db = this.host.db
     if (manifest.to !== this.host.environmentId) throw new MoveRefused(`this host is ${this.host.environmentId}, not ${manifest.to}`)
+    checkProjectMove(this.host, manifest.from, manifest.sessions)
     const ids = manifest.sessions.map((s) => String(s.id))
     if (String(manifest.sessions[0].id) !== manifest.rootId) throw new MoveRefused('the manifest does not start with its root')
     // Ids name directories here (html-renders/<id>): the alphabet session.create allows, nothing else.

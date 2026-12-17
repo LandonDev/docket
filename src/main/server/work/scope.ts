@@ -473,6 +473,8 @@ export function farWorkHomeOf(facts: ScopeFacts, session: SessionMeta): ReturnTy
 }
 
 export interface StampInput {
+  /** The host can carry a planner's mark into its build, even without a starter. */
+  inherited?: LinkFrom
   /** What the create asked for. */
   asked: {
     scope?: 'code' | 'work'
@@ -518,7 +520,7 @@ function linkedJob(facts: ScopeFacts, from: Pick<LinkFrom, 'host' | 'workspaceId
 
 export function projectJob(facts: ScopeFacts, session: SessionMeta): WorkspaceMeta | null {
   const from = session.linkFrom
-  if (!from || !projectThread(session)) return null
+  if (!from || !projectThread(session) || session.agentType === 'reviewer') return null
   const code = workspaceOfSession(facts, session)
   const job = code && linkedJob(facts, from, code)
   return job && job.sector === from.projectSector ? job : null
@@ -547,11 +549,20 @@ export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeSt
   const namedIsCode = !!named && workspaceKindOf(named) !== 'work'
   // A marked code thread's mark follows its parent and its starter, as scope does; once marked, always marked.
   const markedUp = [row(asked.parentId), row(asked.startedBy)].find((s) => marked(s)) ?? null
+  // A plan can outlive its link. Check the destination and pinned sector before making a build.
+  const inherited = input.inherited
+  if (inherited && projectThread({ linkFrom: inherited })) {
+    const job = named && linkedJob(facts, inherited, named)
+    if (!input.enabled || !job || job.sector !== inherited.projectSector || asked.scope === 'work' ||
+        (markedUp && projectJob(facts, markedUp)?.id !== job.id))
+      throw new WorkRefused('This plan no longer has access to its job and repo.')
+    return { scope: 'code', linkFrom: inherited }
+  }
   // Older hosts refuse Work scope in a repo, so a project create cannot silently become an owner thread.
   if (asked.scope === 'work' && asked.fromJob) {
     if (!input.enabled) throw new WorkRefused(WORK_OFF)
     const from = asked.fromJob
-    if (!namedIsCode || asked.startedBy || asked.parentId)
+    if (!namedIsCode || asked.startedBy != null || asked.parentId != null)
       throw new WorkRefused('A project thread needs the job and its linked repo.')
     const job = linkedJob(facts, from, named)
     if (!job?.sector) throw new WorkRefused('This computer cannot confirm the job and its link to this repo.')
@@ -871,9 +882,16 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
       const retry = existing(deps.registry.listWorkspaces())
       return retry ?? homes.withClaim(sector, account, by, make)
     },
-    admitSession(params) {
-      // The router asks only for a create that names Work or carries a chip; any other passes untouched.
-      if (params.scope !== 'work' && !params.about) return
+    admitSession(params, by) {
+      const inherits = [params.parentId, params.startedBy].some(id => {
+        const parent = id && rowOf(deps.registry, id)
+        return !!parent && projectThread(parent)
+      })
+      if ((params.scope === 'work' && params.fromJob) || inherits) {
+        if (by.fromThread || by.kind === 'model' || (by.kind === 'remote' && !by.caps.includes('approve')))
+          throw new WorkRefused('Starting a project thread requires approval access.')
+      }
+      if (params.scope !== 'work' && !params.about && !inherits) return
       if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       // The scope is stamped, and a create Work cannot honour refused, where the row is made (stampScope).
       // What a thread is about is linked in LifeOS: until that is built, a create with a chip says so.

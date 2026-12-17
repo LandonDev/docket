@@ -2,7 +2,9 @@
 
 - [Project threads](workspace-links.md#project-threads) always need review.
   The reviewer must check the diff and commit messages for job material.
-  A timeout holds the merge. A changed branch needs fresh review.
+  Reviewers get no Work tools or job key. A timeout holds the merge.
+  A pass applies only to the same head, base and target on that branch.
+  Even Merge anyway refuses a new project head.
   If the target moved, rebase and call `merge_branch` again.
 - For other threads, review defaults to off. Settings → Reviews holds the global set; a project's
   settings sheet (its Reviews section) overrides it whole, with "Use global

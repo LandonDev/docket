@@ -85,6 +85,8 @@ export interface OutboxDeps {
   kinds: ActKinds
   /** A thread's grant scope: its Work workspace's id, `"~work"` for a Work Chat; null when it has none (a code thread, a Work thread with no Work home, a deleted thread). */
   scopeKeyOf(sessionId: string): string | null
+  /** A project thread has a job for display and scheduling, but every held act needs the owner's press. */
+  isProject?(sessionId: string): boolean
   /** The routine a run belongs to, or null when no such run is known (the routines pillar keeps them). */
   routineOf(runId: string): string | null
   /** The thread at the top of a thread's tree: the one LifeOS links a task to. */
@@ -271,7 +273,7 @@ export class Outbox {
     const payload = def.payload.parse(act.payload)
     const scope = act.sessionId ? this.deps.ctx.scopeOf(act.sessionId) : null
     const words = def.words(payload)
-    const waits = act.waits || this.store.standIn(scope?.workspaceId)
+    const pressOnly = act.waits || this.store.standIn(scope?.workspaceId) || this.pressOnly(act)
     const row = this.store.insert({
       workspaceId: scope?.workspaceId ?? null,
       sessionId: act.sessionId,
@@ -286,11 +288,11 @@ export class Outbox {
       state: act.state ?? 'held',
       routineRunId: (act.sessionId ? this.deps.routineRunOf(act.sessionId) : null) ?? scope?.routineRunId ?? null,
       // Kept on the row, so a switch turned on later, a request card and the switch's question all read it.
-      ...(waits ? { pressOnly: true } : {})
+      ...(pressOnly ? { pressOnly: true } : {})
     })
     this.noteFirst(row.runKey, row.kind, payload)
     act.onRow?.(row)
-    if (waits) {
+    if (row.pressOnly) {
       this.deps.notify?.(itemOfRow(row))
       return { row, released: null, grant: null }
     }
@@ -358,7 +360,7 @@ export class Outbox {
     const fresh = item.createdAt >= Date.now() - EARN_DAYS * 86_400_000
     if (fresh && typeof editedAt === 'number' && editedAt - item.createdAt <= FIRST_SIGHT_SLACK) this.noteFirst(lifeosRunKey(item.ref.table, item.ref.id), item.kind, item.payload)
     const def = this.deps.kinds.get(item.kind)
-    if (this.store.standIn(item.workspaceId)) return void (opts.quiet ? undefined : this.deps.notify?.({ ...item, pressOnly: true }))
+    if (this.pressOnly(item) || this.store.standIn(item.workspaceId)) return void (opts.quiet ? undefined : this.deps.notify?.({ ...item, pressOnly: true }))
     const grant = def && item.state === 'held' ? this.grantFor({ kind: item.kind, payload: item.payload, sessionId: item.sessionId, routineRunId: item.routineRunId, createdAt: item.createdAt }, def) : null
     // His "Approve everything automatically" for its job sends it as his press would, through LifeOS.
     const auto = !!def && !def.neverAuto && item.state === 'held' && this.store.autoOn(item.workspaceId)
@@ -389,7 +391,7 @@ export class Outbox {
       if (opts.rev === undefined) throw new Error(REV_NEEDED)
       const live = await this.readLifeos(ref)
       // Where LifeOS says it stands now, as well as where the row here says: a request's press admits both or neither.
-      const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId } as HeldRow)
+      const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId, pressOnly: live.pressOnly } as HeldRow)
       if (liveRefused) throw new Error(liveRefused)
       if (live.scheduledFor !== undefined) throw new Error(SCHEDULED_BY_HIM)
       // A reply that carries the mail it answers is read whole on its own page or the card's row (each reads the item
@@ -443,7 +445,7 @@ export class Outbox {
     if (ref.at === 'lifeos' && (!row || PRESSABLE.includes(row.state))) {
       const live = await this.readLifeos(ref)
       // Where LifeOS says it stands now, as well as where the row here says: a request's press admits both or neither.
-      const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId } as HeldRow)
+      const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId, pressOnly: live.pressOnly } as HeldRow)
       if (liveRefused) throw new Error(liveRefused)
       if (live.scheduledFor !== undefined) throw new Error(SCHEDULED_BY_HIM)
       if (opts.rev !== undefined && live.updatedAt !== opts.rev) throw new Error(CHANGED_SINCE)
@@ -578,9 +580,13 @@ export class Outbox {
     return !!kind && this.deps.kinds.get(kind)?.neverAuto === true
   }
 
-  /** Whether a job's switch lets this item go (shared/work/leaves.ts `goesWithAuto`, and the kind's own word here). */
-  autoReleases(item: Pick<OutboxItem, 'state' | 'kind' | 'scheduledFor' | 'pressOnly'>): boolean {
-    return goesWithAuto(item) && !this.neverAuto(item.kind)
+  /** Check the live origin too, for a row held before the project press rule. */
+  private pressOnly(item: { sessionId?: string | null; pressOnly?: boolean }): boolean {
+    return !!item.pressOnly || (!!item.sessionId && !!this.deps.isProject?.(item.sessionId))
+  }
+
+  autoReleases(item: Pick<OutboxItem, 'state' | 'kind' | 'scheduledFor' | 'pressOnly' | 'sessionId'>): boolean {
+    return goesWithAuto(item) && !this.neverAuto(item.kind) && !this.pressOnly(item)
   }
 
   /** What a job's switch lets go as it comes on (`autoReleases`): held and live, not scheduled, never a kind or an item only his press releases; oldest first. */
@@ -611,7 +617,7 @@ export class Outbox {
         waiting.map((i) => ({ ref: i.ref, do: 'send' as const, rev: i.updatedAt })),
         // Each item checks the switch again in its own lock: turned off in between, the rest wait on him.
         // An item marked for his own press since the question was asked stays for it.
-        { by: AUTO, via: 'auto', many: true, card: true, admit: (row) => (!this.store.autoOn(workspaceId) ? AUTO_OFF : row.pressOnly ? AUTO_PRESS_ONLY : null) }
+        { by: AUTO, via: 'auto', many: true, card: true, admit: (row) => (!this.store.autoOn(workspaceId) ? AUTO_OFF : this.pressOnly(row) ? AUTO_PRESS_ONLY : null) }
       ).catch((err) => this.deps.ctx.log(`outbox: the waiting items of a job turned to approve automatically did not all go: ${errorText(err)}`))
     return { on: true, released: waiting.length }
   }
@@ -637,7 +643,7 @@ export class Outbox {
         if (!row || PRESSABLE.includes(row.state)) {
           const live = await this.readLifeos(ref)
           // Where LifeOS says it stands now, as well as where the row here says: a request's press admits both or neither.
-          const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId } as HeldRow)
+          const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId, pressOnly: live.pressOnly } as HeldRow)
           if (liveRefused) throw new Error(liveRefused)
           if (live.scheduledFor !== undefined) throw new Error(SCHEDULED_BY_HIM)
           if (live.updatedAt !== opts.rev) throw new Error(CHANGED_SINCE)
@@ -1139,7 +1145,7 @@ export class Outbox {
    * fits only grants that name no routine.
    */
   grantFor(act: { kind: ActKind; payload: unknown; sessionId: string | null; routineRunId: string | null; createdAt: number }, def: ActKindDef): OutboxGrant | null {
-    if (!def.matcher || !def.matches || !act.sessionId || notGrantable(act.payload)) return null
+    if (!def.matcher || !def.matches || !act.sessionId || this.deps.isProject?.(act.sessionId) || notGrantable(act.payload)) return null
     const scope = this.deps.scopeKeyOf(act.sessionId)
     if (!scope || this.store.standIn(scope)) return null
     const routineId = act.routineRunId ? this.deps.routineOf(act.routineRunId) : null
@@ -1351,6 +1357,7 @@ export class Outbox {
         sector: item.sector,
         kind: item.kind,
         origin: `lifeos:${item.ref.table}/${item.ref.id}`,
+        pressOnly: item.pressOnly,
         why: 'lifeos',
         summary: item.summary,
         verb: item.verb,

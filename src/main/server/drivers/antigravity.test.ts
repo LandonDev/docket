@@ -755,10 +755,12 @@ describe('the antigravity driver over the fake agy', () => {
     expect(prompt[1]).toMatchObject({ mimeType: 'image/png', data: 'iVBORw==' })
   })
 
-  it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }])('isolates config and plugins and loads only the app for %o', async (stamp) => {
+  it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'ws-purdue', by: 'thread' as const, projectSector: 'purdue' } }])('isolates config and plugins and loads only the app for %o', async (stamp) => {
     profileDir('spare')
     const t = ctxFor('1.5.26/open.jsonl', stamp)
+    if ('linkFrom' in stamp) await (await import('../work/projectThreadsRig')).mountProjectDriver('antigravity', t.ctx.session)
     const h = await t.start()
+    expect(tools.started).toEqual([t.ctx.session.id])
     const base = join(dir, 'antigravity-work', t.ctx.session.id)
     const gemini = join(base, 'gemini')
     expect(t.started().args).toEqual(['acp', '--gemini-dir', gemini, '--app-data-dir', 'antigravity-acp'])

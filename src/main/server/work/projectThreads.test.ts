@@ -11,26 +11,18 @@ import { loadClaudeSdk } from '../claudeSdk'
 import { openDb, Store } from '../db'
 import { cancelMirrors } from '../mirror'
 import { SessionRegistry } from '../sessions'
-import { files } from './files'
-import { links, mustBeHim } from './links'
+import { mustBeHim } from './links'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './links/store'
-import { mail } from './mail'
 import { WORK_MODULES } from './modules'
 import { office, setCarrier } from './office'
 import { FakeOffice } from './office/fake'
 import { NOT_A_PERSON, outbox } from './outbox'
-import { cast, makeRig } from './outbox/rig'
+import { here, linkedRig, pair } from './projectThreadsRig'
 import { linkPreambleHead, PROJECT_MATERIAL_RULE } from './preamble'
 import { setLinkSource } from './scope'
 
 vi.mock('../drivers/title', () => ({ generateTitle: async () => null }))
 vi.mock('../drivers', () => ({ BUILT_IN_DRIVERS: {} }))
-
-const here = 'env_box'
-const pair = (job: string, code: string, sector = 'purdue') => ({
-  workHost: here, workWorkspaceId: job, workName: job, workSector: sector,
-  codeHost: here, codeWorkspaceId: code, codeLinkId: null, codeName: 'Site'
-})
 
 it('stamps a private project tree only by request, and keeps children and later turns fenced', async () => {
   const root = mkdtempSync(join(tmpdir(), 'project-birth-'))
@@ -67,6 +59,8 @@ it('stamps a private project tree only by request, and keeps children and later 
     expect(fencedSession(owner)).toBe(false)
     expect(fencedSession(store.getSession(plain.id)!)).toBe(false)
     await expect(registry.create({ ...requested, provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/Cursor/i)
+    await expect(registry.create({ ...requested, startedBy: plain.id })).rejects.toThrow(/needs the job/)
+    await expect(registry.create({ ...requested, parentId: plain.id })).rejects.toThrow(/needs the job/)
     const thread = await registry.create(requested)
     const stored = store.getSession(thread.id)!
     expect(stored.linkFrom).toEqual({ ...fromJob, by: 'thread', projectSector: 'purdue' })
@@ -89,7 +83,12 @@ it('stamps a private project tree only by request, and keeps children and later 
     const rootThread = await registry.create({ workspaceId: code.id, threadType: 'chat', scope: 'work', fromJob })
     const sub = await registry.create({ parentId: rootThread.id })
     expect(sub).toMatchObject({ workspaceId: code.id, cwd: rootThread.cwd, linkFrom: stored.linkFrom })
+    const build = { ...spec, threadType: 'implementation' as const }
+    const inherited = { linkFrom: stored.linkFrom! }
+    await expect(registry.create(build, inherited)).resolves.toMatchObject(inherited)
+    await expect(registry.create(build, { linkFrom: { ...stored.linkFrom!, projectSector: 'cosmic' } })).rejects.toThrow(/plan no longer/)
     dropLink(db, pair(job.id, code.id))
+    await expect(registry.create(build, inherited)).rejects.toThrow(/plan no longer/)
     expect(fencedSession(store.getSession(thread.id)!)).toBe(true)
     await expect(registry.create({ ...spec, parentId: thread.id })).rejects.toThrow(/no longer/)
   } finally {
@@ -102,25 +101,53 @@ it('stamps a private project tree only by request, and keeps children and later 
   }
 })
 
-async function linkedRig(withOffice = false) {
-  const rig = await makeRig({ modules: [outbox, files, mail, links, ...(withOffice ? [office] : [])] })
-  cast(rig)
-  rig.workspace('other', { kind: 'work', sector: 'cosmic' })
-  const db = rig.work.ctx.db
-  addLink(db, pair('ws-purdue', 'ws-code'))
-  addLink(db, pair('other', 'ws-code', 'cosmic'))
-  const registry = {
-    get: (id: string) => rig.sessions.get(id) ?? null,
-    getProject: () => null,
-    listWorkspaces: () => [...rig.workspaces.values()],
-    researchRootOf: () => null
-  } as unknown as SessionRegistry
-  const linkFrom = { host: here, workspaceId: 'ws-purdue', by: 'thread' as const, projectSector: 'purdue' }
-  const thread = (provider: typeof WORK_PROVIDERS[number]) => rig.thread('project-' + provider, { provider, workspaceId: 'ws-code', linkFrom })
-  return { rig, db, registry, thread }
-}
-
 describe('two jobs share a repo', () => {
+  it('requires approval access for a project create, including a named parent or starter', async () => {
+    const { rig, thread } = await linkedRig()
+    try {
+      const t = thread('codex')
+      const fromJob = { host: here, workspaceId: 'ws-purdue' }
+      const project = { fromJob, scope: 'work', workspaceId: 'ws-code' }
+      const remote = { kind: 'remote' as const, caps: ['operate'] }
+      const admit = (params: object, by: Parameters<typeof rig.work.admitSession>[1]) => () =>
+        rig.work.admitSession(params as never, by)
+      expect(admit(project, remote)).toThrow(/approval access/)
+      expect(admit({ parentId: t.id }, remote)).toThrow(/approval access/)
+      expect(admit({ startedBy: t.id }, remote)).toThrow(/approval access/)
+      expect(admit(project, { kind: 'local', caps: [], fromThread: true })).toThrow(/approval access/)
+      expect(admit(project, { kind: 'model', caps: ['approve'] })).toThrow(/approval access/)
+      expect(admit(project, { ...remote, caps: ['operate', 'approve'] })).not.toThrow()
+      expect(admit(project, { kind: 'local', caps: [] })).not.toThrow()
+      expect(admit({ fromJob, workspaceId: 'ws-code' }, remote)).not.toThrow()
+    } finally {
+      await rig.close()
+    }
+  })
+
+  it('keeps the diff reviewer fenced without a Work mount, bridge token or LifeOS key', async () => {
+    const { rig, registry, thread } = await linkedRig()
+    try {
+      const t = thread('codex')
+      const reviewer = rig.thread('reviewer', {
+        workspaceId: t.workspaceId, parentId: t.id, linkFrom: t.linkFrom, agentType: 'reviewer', provider: t.provider
+      })
+      setAppToolsRegistry(registry)
+      setAppWork(rig.work)
+      setAppBridge({ port: 1, scriptPath: '/bridge', command: process.execPath, env: {} })
+      rig.lifeosAddon('ws-purdue')
+      expect(fencedSession(reviewer)).toBe(true)
+      expect(rig.work.tools.of(reviewer)).toBeNull()
+      expect(rig.work.tools.listing(reviewer)).toEqual([])
+      expect(bridgeMcpConfig(reviewer.id)!.env).not.toHaveProperty('TEMP_CODE_WORK_TOKEN')
+      expect(visibleAddons(rig.addons, workspaceIdOf(registry, reviewer))).toEqual([])
+      expect(appLinkedWorkspaces(registry, reviewer)).toEqual([])
+    } finally {
+      setAppWork(null)
+      setAppBridge(null)
+      await rig.close()
+    }
+  })
+
   it.each(WORK_PROVIDERS)('%s mounts Work for the named job and keeps the marked code fence', async provider => {
     const { rig, registry, db, thread } = await linkedRig()
     try {
@@ -146,6 +173,13 @@ describe('two jobs share a repo', () => {
         expect(env.TEMP_CODE_PROVIDERS).not.toContain('cursor')
         expect(env.TEMP_CODE_COMPUTER_TOKEN).toBeUndefined()
       }
+      const legacy = rig.thread('marked-' + provider, {
+        provider, workspaceId: t.workspaceId, linkFrom: { ...t.linkFrom!, projectSector: undefined }
+      })
+      expect(fencedSession(legacy)).toBe(true)
+      expect(projectThread(legacy)).toBe(false)
+      expect(rig.work.tools.listing(legacy).map(tool => tool.name)).not.toContain('mail_offer')
+      expect(rig.work.tools.listing(legacy).map(tool => tool.name)).not.toContain('outbox_request')
       const job = rig.workspaces.get('ws-purdue')!
       rig.workspaces.set(job.id, { ...job, sector: 'cosmic' })
       expect(rig.work.tools.of(t)).toBeNull()
@@ -186,6 +220,65 @@ describe('two jobs share a repo', () => {
       await rig.close()
       WORK_MODULES.splice(WORK_MODULES.lastIndexOf(office), 1)
       setCarrier(() => null)
+    }
+  })
+
+  it.each(['grant', 'automatic approval'])('keeps project acts waiting under %s while the same job releases ordinary Work acts', async mode => {
+    const { rig, thread } = await linkedRig()
+    try {
+      const t = thread('codex')
+      const slack = await rig.addon('slack', null, { forWork: true })
+      const call = (id: string) => rig.bridgeCall(id, 'slack__echo', { text: 'same act' })
+      const draft = (id: string) => rig.lifeos.draft({ threadId: id, workspaceId: 'ws-purdue' })
+      if (mode === 'grant') {
+        await call('t-work')
+        const [first] = await rig.waiting()
+        await rig.rpc('work.outbox.grant', { from: first!.ref, matcher: { addonId: slack.id, tool: 'echo' } })
+        const id = draft('t-work')
+        rig.lifeos.fire()
+        await vi.waitFor(async () => expect(await rig.waiting()).toHaveLength(2))
+        await rig.rpc('work.outbox.grant', { from: { at: 'lifeos', table: 'outbox', id }, matcher: { recipients: ['dana@purdue.edu'] } })
+      } else {
+        // Switching on must leave the backlog waiting as well as new items.
+        await call(t.id)
+        draft(t.id)
+        rig.lifeos.fire()
+        await vi.waitFor(async () => expect(await rig.waiting()).toHaveLength(2))
+        expect(await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, shown: [] })).toEqual({ on: true, released: 0 })
+      }
+      await call(t.id)
+      await call('t-work')
+      draft(t.id)
+      const ordinary = draft('t-work')
+      rig.lifeos.fire()
+      await vi.waitFor(() => expect(rig.lifeos.calls.filter(c => c.fn === 'compose:send').map(c => c.args.id)).toEqual([ordinary]))
+      expect(rig.downstream.map(c => c.tool)).toEqual(['echo'])
+      const held = (await rig.waiting()).filter(item => item.sessionId === t.id)
+      expect(held).toHaveLength(mode === 'grant' ? 2 : 4)
+      expect(held.every(item => item.pressOnly && item.state === 'held')).toBe(true)
+      expect(new Set(held.map(item => item.kind))).toEqual(new Set(['addon.call', 'mail.send']))
+      const post = held.find(item => item.kind === 'addon.call')!
+      await rig.rpc('work.outbox.send', { ref: post.ref, rev: post.updatedAt })
+      expect(rig.downstream.map(c => c.tool)).toEqual(['echo', 'echo'])
+    } finally {
+      await rig.close()
+    }
+  })
+
+  it('keeps calendar replies and mail with a missing origin waiting even under automatic approval', async () => {
+    const { rig, thread } = await linkedRig()
+    try {
+      const t = thread('codex')
+      await rig.rpc('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, shown: [] })
+      rig.lifeos.missing.clear()
+      rig.lifeos.calendarOp({ threadId: t.id, kind: 'accept', eventId: 'ev_1' })
+      rig.lifeos.draft({ threadId: 'moved-away', workspaceId: 'ws-purdue' })
+      rig.lifeos.fire()
+      await vi.waitFor(async () => expect(await rig.waiting()).toHaveLength(2))
+      expect((await rig.waiting()).every(item => item.pressOnly && item.state === 'held')).toBe(true)
+      expect(rig.lifeos.calls.filter(call => call.fn.endsWith(':send'))).toEqual([])
+    } finally {
+      await rig.close()
     }
   })
 

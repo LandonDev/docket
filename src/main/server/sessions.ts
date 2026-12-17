@@ -4900,6 +4900,7 @@ export class SessionRegistry {
     // starts is a Work thread; a create Work cannot honour is refused, never
     // made as a code thread. A code create gets null and goes on as before.
     const stamped = stampScope(this.scopeFacts(), {
+      inherited: internal.linkFrom,
       asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
       project: project ?? null,
       workspace: workspace ?? null,

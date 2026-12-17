@@ -19,7 +19,7 @@ vi.mock('./harness/child', async () => ({
   resolveMuseBinary: async () => ({ path: fakeBin })
 }))
 vi.mock('./binaries', () => ({ harnessEnv: async () => ({ PATH: process.env.PATH, FAKE_MUSE_SANDBOX: process.env.FAKE_MUSE_SANDBOX, FAKE_MUSE_RECORD: process.env.FAKE_MUSE_RECORD, TBH_MANAGED_HOOKS_PATH: process.env.TBH_MANAGED_HOOKS_PATH }) }))
-vi.mock('../apptools', () => ({ bridgeMcpConfig: () => ({ command: '/usr/bin/node', args: ['/app/bridge.mjs'], env: { TEMP_CODE_SESSION: 's1', TEMP_CODE_PORT: '1' } }) }))
+vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => ({ command: '/usr/bin/node', args: ['/app/bridge.mjs'], env: { TEMP_CODE_SESSION: 's1', TEMP_CODE_PORT: '1' } })) }))
 
 const { museDriver, FIRST_OUTPUT_MS, museNarrowRefusal } = await import('./muse')
 const { configureMuseDirs, configureMuseSkills } = await import('../museConfigDirs')
@@ -447,7 +447,7 @@ describe('the muse driver over the fake host', () => {
     }
   })
 
-  it.skipIf(process.platform !== 'linux').each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }])('uses the Work dirs and empty root without inherited hooks for %o', async (stamp) => {
+  it.skipIf(process.platform !== 'linux').each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'ws-purdue', by: 'thread' as const, projectSector: 'purdue' } }])('uses the Work dirs and empty root without inherited hooks for %o', async (stamp) => {
     const base = mkdtempSync(join(tmpdir(), 'muse-work-drv-'))
     const root = join(base, 'muse-accounts')
     const folder = join(base, 'folder')
@@ -462,7 +462,16 @@ describe('the muse driver over the fake host', () => {
     const recorded = () => readFileSync(record, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
     try {
       const work = ctxFor({ id: 'w1', cwd: folder, ...stamp } as Partial<SessionMeta>)
+      const bridge = vi.mocked((await import('../apptools')).bridgeMcpConfig)
+      if ('linkFrom' in stamp) {
+        const config = await (await import('../work/projectThreadsRig')).mountProjectDriver('muse', work.ctx.session)
+        bridge.mockReturnValueOnce(config)
+      }
       const h = await museDriver.start(work.ctx)
+      if ('linkFrom' in stamp) {
+        expect(bridge).toHaveBeenLastCalledWith('w1', { computerImages: 'parts' })
+        expect(bridge.mock.results.at(-1)?.value).toMatchObject({ env: { TEMP_CODE_WORK_TOKEN: expect.any(String) } })
+      }
       handles.push(h)
       const pid = h.pid!()!
       const threadRoot = join(base, 'muse-work', 'roots', 'w1')

@@ -1225,7 +1225,7 @@ is [work-connections.md](work-connections.md).
 ## Tools
 
 One tool set serves Claude, Codex, Muse and Antigravity. `work.tools.of(session)`
-returns no tools while Work is off. Work threads and
+returns no tools for a reviewer or while Work is off. Work threads and
 [project threads](workspace-links.md#project-threads) get each module’s
 `tools(scope)` for the scope `ctx.scopeOf` gives. Other linked code threads
 get only `LINK_READ_TOOLS`. Unlinked code threads get no Work tools.

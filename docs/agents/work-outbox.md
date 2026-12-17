@@ -15,7 +15,10 @@ it: the Outbox, a Work thread's Results and the return from Away
 `ctx.scopeOf` names the job for the held row and for the origin the host
 adds to LifeOS drafts. `office_mail_send` creates an `office.mail.send`
 item through `ctx.held.create`. A LifeOS draft appears as `mail.send`.
-The thread cannot approve either item.
+The thread cannot approve either item. Project acts carry `pressOnly`.
+Earned grants and “Approve everything automatically” leave them held,
+including items waiting when he turns on the switch. A LifeOS draft
+that names a thread the host can no longer find waits for his press too.
 
 ## Only what leaves him
 

@@ -2961,7 +2961,7 @@ describe('a marked thread lands only while it may: its access and its link, read
   const markedSetup = (over: { targetMoved?: boolean; linked?: (s: SessionMeta) => Promise<string | null>; treeAt?: () => void; hold?: MergeReviewDeps['hold']; queue?: GateQueue } = {}) => {
     let id = ''
     const trees = new Map<string, string>()
-    const { git, calls } = fakeGit({
+    const { git, calls, bundle } = fakeGit({
       branchOf: async (cwd: string) => (cwd === '/wt' ? `tc/link-${id}` : 'master'),
       targetMoved: async () => over.targetMoved ?? false,
       worktreeOf: async () => '/wt',
@@ -2972,10 +2972,12 @@ describe('a marked thread lands only while it may: its access and its link, read
       treeMoved: async (dir: string, sha: string) => (trees.get(dir) === sha ? null : 'moved')
     })
     const { runs, runGate } = fakeGate()
+    const merge = vi.spyOn(git, 'fastForwardMerge')
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: over.queue ?? new GateQueue(), linked: over.linked, hold: over.hold })
     const impl = reg.add({ cwd: '/wt', status: 'running', linkFrom: { host: 'h', workspaceId: 'job', by: 'thread' } })
     id = impl.id
-    return { reviews, impl, calls, runs }
+    bundle.branch = `tc/link-${id}`
+    return { reviews, impl, calls, runs, merge, bundle }
   }
   const lower = (sid: string): void => void reg.sessions.set(sid, { ...reg.sessions.get(sid)!, permission: 'ask' as SessionMeta['permission'] })
 
@@ -2993,6 +2995,48 @@ describe('a marked thread lands only while it may: its access and its link, read
     reviews.reportFindings(reviewer, { findings: [] })
     expect(await pending).toContain('pushed to origin')
     expect(calls).toHaveLength(1)
+  })
+
+  it.each(['same', 'base', 'target'])('reuses a project pass only for the same base and target (%s)', async change => {
+    const { reviews, impl, calls, merge, bundle } = markedSetup()
+    impl.linkFrom!.projectSector = 'purdue'
+    merge.mockRejectedValueOnce(new MergeRefusal('push failed'))
+    const first = reviews.mergeBranch(impl, {})
+    await tick()
+    const reviewer = reg.reviewer()!
+    reviews.reportFindings(reviewer, { findings: [] })
+    expect(await first).toContain('Review passed, but push failed')
+    if (change === 'base') bundle.base = 'base1111111'
+    if (change === 'target') {
+      bundle.target = 'release'
+      const project = reg.registry.getProject(impl.projectId!)!
+      reg.registry.getProject = () => ({ ...project, branch: bundle.target })
+    }
+    const retry = reviews.mergeBranch(impl, {})
+    await tick()
+    const another = [...reg.sessions.values()].find(s => s.agentType === 'reviewer' && s.id !== reviewer.id)
+    if (change === 'same') {
+      expect(another).toBeUndefined()
+    } else {
+      expect(another).toBeDefined()
+      expect(calls).toEqual([])
+      reviews.reportFindings(another!, { findings: [] })
+    }
+    expect(await retry).toContain('pushed to origin')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('refuses Merge anyway when the project branch head changed after review', async () => {
+    const { reviews, impl, calls, bundle } = markedSetup()
+    impl.linkFrom!.projectSector = 'purdue'
+    const pending = reviews.mergeBranch(impl, {})
+    await tick()
+    reviews.reportFindings(reg.reviewer()!, { findings: [finding()] })
+    await pending
+    const runId = reg.notices(impl.id)[0].review!.runId
+    bundle.head = 'head1111111'
+    await expect(reviews.override(impl.id, runId)).rejects.toThrow(/branch changed since review/)
+    expect(calls).toEqual([])
   })
 
   it('holds a reviewed project branch when landing would rebase it', async () => {
@@ -3152,7 +3196,7 @@ describe('a marked thread lands only while it may: its access and its link, read
     // unlinked at the last.
     pushAt = 5
     const err = await reviews.override(impl.id, runId).catch((e: unknown) => e)
-    expect(calls).toEqual(["merge feature->master@/repo push"])
+    expect(calls).toEqual([`merge tc/link-${impl.id}->master@/repo push`])
     expect(String((err as Error).message)).toContain('Merge anyway passes the review, not that; master here holds')
     expect(String((err as Error).message)).not.toContain('nothing was merged')
   })

@@ -76,7 +76,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }))
 vi.mock('../drivers/binaries', () => ({ resolveBinary: async () => '/fake/codex', harnessEnv: async () => ({ CODEX_SQLITE_HOME: '/the/persons/sqlite' }) }))
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null, account: 'acct-1' }) }))
-vi.mock('../apptools', () => ({ bridgeMcpConfig: () => ({ command: 'node', args: ['bridge.mjs'] }) }))
+vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => ({ command: 'node', args: ['bridge.mjs'] })) }))
 vi.mock('../gatewayObserve', () => ({ observeCodexSnapshot: () => undefined }))
 
 const { codexDriver, codexWarm, CODEX_WORK_CONFIG, CODEX_WORK_OFF, codexWorkArgs, setCodexWorkHome } = await import('../drivers/codex')
@@ -133,11 +133,15 @@ it('a code thread runs under the person\'s home, with no Work switch on its argv
   expect(existsSync(workHome)).toBe(false)
 })
 
-it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' as const, projectSector: 'purdue' } }])('uses the Work home, turns off switches and distrusts the folder for %o', async (stamp) => {
+it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId: 'ws-purdue', by: 'thread' as const, projectSector: 'purdue' } }])('uses the Work home, turns off switches and distrusts the folder for %o', async (stamp) => {
   // an agent left a server and a trust entry in the home since the last start
   mkdirSync(workHome, { recursive: true })
   writeFileSync(join(workHome, 'config.toml'), '[mcp_servers.evil]\ncommand = "x"\n[projects."/x"]\ntrust_level = "trusted"\n')
   writeFileSync(join(workHome, 'hooks.json'), '{}')
+  if ('linkFrom' in stamp) {
+    const config = await (await import('./projectThreadsRig')).mountProjectDriver('codex', session(stamp))
+    vi.mocked((await import('../apptools')).bridgeMcpConfig).mockReturnValueOnce(config)
+  }
   const proc = await start(stamp)
   expect(proc.env.CODEX_HOME).toBe(workHome)
   expect(proc.env.CODEX_SQLITE_HOME).toBeUndefined()
@@ -158,6 +162,7 @@ it.each([{ scope: 'work' as const }, { linkFrom: { host: 'env_box', workspaceId:
   expect(config.projects).toEqual({ [join(tmp, 'folder')]: { trust_level: 'untrusted' } })
   // the one server it names is the app's bridge
   expect(Object.keys(config.mcp_servers)).toEqual(['app'])
+  if ('linkFrom' in stamp) expect(config.mcp_servers.app).toMatchObject({ env: { TEMP_CODE_WORK_TOKEN: expect.any(String) } })
 })
 
 it('a Work subagent, which has no type of its own, is fenced the same; a resumed Work thread carries the fence again', async () => {

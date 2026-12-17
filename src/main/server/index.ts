@@ -129,6 +129,7 @@ import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { LAYOUT_REFUSED, mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
+import { PROJECT_THREAD_FEATURE } from '@shared/moveFeature'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
 import { createReviewPins } from './reviewPins'
@@ -1696,6 +1697,10 @@ export async function startServer(
       claudeDir: claudeConfigDir,
       codexDir: codexHomeDir,
       forget: (ids) => store.forgetSessions(ids),
+      projectMoves: (id) => {
+        const link = peers.get(id)
+        return link?.connected ? !!link.features?.includes(PROJECT_THREAD_FEATURE) : peerCalls.online(id, PROJECT_THREAD_FEATURE)
+      },
       projectLink: (projectId) => registry.projectLinkFacts(projectId),
       ensureLinked: (args) => ensureLinked(linkedCopies, args)
     },
@@ -1812,7 +1817,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
-    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...addonSignInOffers(addonGrants.canSignIn), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER, MOVE_FEATURE],
+    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...addonSignInOffers(addonGrants.canSignIn), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER, MOVE_FEATURE, PROJECT_THREAD_FEATURE],
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
@@ -6297,8 +6302,9 @@ export async function startServer(
             })
             break
           case 'session.create': {
-            // A create that asks for Work is admitted or refused by work/scope.ts; one that does not never reaches Work's code.
-            if (req.params.scope === 'work' || req.params.about) (work ?? (await workUp)).admitSession(req.params, workCaller(principal))
+            // A caller can also name an existing project thread as a parent or starter.
+            if (req.params.scope === 'work' || req.params.about || req.params.parentId || req.params.startedBy)
+              (work ?? (await workUp)).admitSession(req.params, workCaller(principal))
             // A key that may not approve may not hold full access, asked or by default (capabilities.ts requiredCapability).
             const ceiling = principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined
             // A window's draft may fold its first send's steps into the create (createSteps.ts): run here, each as its own request.

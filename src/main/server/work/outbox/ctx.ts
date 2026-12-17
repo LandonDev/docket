@@ -1,7 +1,7 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { OutboxItem } from '@shared/contract-work-outbox'
-import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
+import { errorText, needsHim, projectThread, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { configureLifeosRow } from '../../addonStore'
 import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
@@ -117,6 +117,10 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     ctx,
     store,
     kinds,
+    isProject(sessionId) {
+      const session = rowOf(deps.registry, sessionId)
+      return !!session && projectThread(session)
+    },
     scopeKeyOf(sessionId) {
       const session = deps.registry.get(sessionId)
       const key = session ? workAddonScope(facts, session) : null
