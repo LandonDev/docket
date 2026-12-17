@@ -251,6 +251,10 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${R}/rules/RuleLine.tsx`]: [
     ["Added to", "read"],
   ],
+  [`${R}/sheets/ExcelDetails.tsx`]: [
+    ["Saved Excel objects are read-only. Macros and data connections stay off.", "read"],
+    ["Saved Excel objects are read-only.", "read"],
+  ],
   [`${R}/sheets/imported.ts`]: [
     ["Edits stay in this tab's Excel copy until you save back", "local"],
     ["`Saved ${name} to ${where}`", "answer"],

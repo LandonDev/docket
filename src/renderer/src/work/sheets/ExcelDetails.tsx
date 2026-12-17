@@ -76,7 +76,7 @@ function Entries({ items, handle, issue, changed, onClose }: Props & { onClose: 
           <Button key={group} size="xs" variant="ghost" aria-pressed={filter === group} className="aria-pressed:bg-muted" onClick={() => { setFilter(group); setPage(0); }}>{group}</Button>
         ))}
       </div>
-      <div key={`${filter}:${start}:${query}`} className="min-h-0 divide-y divide-border overflow-y-auto overscroll-contain border-t border-border" data-excel-results="">
+      <div key={`${filter}:${start}:${query}`} className="min-h-0 divide-y divide-border overflow-x-hidden overflow-y-auto overscroll-contain border-t border-border" data-excel-results="">
         {!list.length && <p className="py-4 text-muted-foreground">No matching details</p>}
         {list.slice(start, start + PAGE).map((item, i) => {
           const sheet = item.sheet && tabs.get(item.sheet);
