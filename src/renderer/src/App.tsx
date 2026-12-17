@@ -45,7 +45,7 @@ import { requestThreadBatch, useBatchPending, type BatchScope } from "./lib/thre
 import { selectionFor } from "./lib/threadBatchSelection";
 
 /** The return from Away: its listener and toast load after the first paint (awayReturnChunk). */
-const AwayReturn = awayReturnChunk.surface("AwayReturn");
+const AwayReturn = awayReturnChunk.surface("AwayReturn", null, awayReturnChunk.quiet);
 /** A Work thread's own question under its shown subagent: its toast rides the banners' chunk, after the first paint. */
 const HiddenQuestionToast = threadBannersChunk.surface("HiddenQuestionToast");
 
@@ -359,7 +359,7 @@ const InboxView = inboxChunk.surface("InboxView", <SurfaceSkeleton kind="page" t
 const NotesView = notesChunk.surface("NotesView", <SurfaceSkeleton kind="page" lines={3} label="Loading notes" />);
 const OutboxView = workOutboxChunk.surface("OutboxView", <SurfaceSkeleton kind="page" label="Loading the Outbox" />);
 const WorkPlacePage = workPlacesChunk.surface("WorkPlacePage", <SurfaceSkeleton kind="column" label="Loading the page" />);
-const SetupHost = setupHostChunk.surface("SetupHost");
+const SetupHost = setupHostChunk.surface("SetupHost", null, setupHostChunk.quiet);
 const ThreadBanners = threadBannersChunk.surface("ThreadBanners");
 const ComputersPlace = computersChunk.surface("ComputersPlace", <SurfaceSkeleton kind="page" label="Loading Computers" />);
 const MastersView = mastersChunk.surface("MastersView", <SurfaceSkeleton kind="page" label="Loading Masters" />);
@@ -367,8 +367,8 @@ const PrototypesView = prototypesChunk.surface("PrototypesView", <SurfaceSkeleto
 const FullWindow = fullWindowChunk.surface("FullWindow");
 const PopOut = popOutChunk.surface("PopOut");
 const WorkViewSurface = workShellChunk.surface("WorkViewSurface", <SurfaceSkeleton kind="page" label="Loading" />);
-const WorkRailHost = workShellChunk.surface("WorkRailHost");
-const WorkClashHost = workClashChunk.surface("ClashHost");
+const WorkRailHost = workShellChunk.surface("WorkRailHost", null, workShellChunk.quiet);
+const WorkClashHost = workClashChunk.surface("ClashHost", null, workClashChunk.quiet);
 import { inboxComposerCard, type InboxItem } from "./lib/githubTasks";
 import { threadPane, titleThread, windowTitle } from "./lib/windowTitle";
 import {

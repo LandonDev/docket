@@ -3,6 +3,7 @@ import {
   lazy,
   Suspense,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type LazyExoticComponent,
   type ReactNode,
@@ -33,12 +34,15 @@ import { tagRendererError } from "./rendererErrors";
  * A surface that throws (its import failed, or it threw while rendering)
  * stays inside its own boundary (`ChunkBoundary`): the fallback stays, still,
  * with "Couldn't load" and Retry over it, and everything beside it (the
- * rail, the other panes) keeps running. A surface with no fallback is a host
- * that draws nothing until it has something to show (a dialog's, the Work
- * rail's): failed, it still draws nothing, and its line in stalls.log names
- * it (`chunk=<chunk>.<surface>`). React.lazy remembers a rejection for
- * good, so a catch drops the surface's lazy and the chunk's promise: Retry,
- * or the next mount, calls the loader again.
+ * rail, the other panes) keeps running. A surface with no fallback says it in
+ * one row where it stands, the house's fail line with the button: a question
+ * or a dialog he must act on never fails in silence, and no row covers a
+ * window. Only a host that draws nothing when healthy (the return from Away,
+ * the Work rail's) passes `quietFailed` (`chunk.quiet`) and, failed, still draws nothing.
+ * Every catch names its surface on the error's line in stalls.log
+ * (`chunk=<chunk>.<surface>`). React.lazy remembers a rejection for good, so
+ * a catch drops the surface's lazy and the chunk's promise: Retry, or the
+ * next mount, calls the loader again.
  *
  * An import cannot always be had again. A module that threw while it was
  * evaluated stays failed for the life of the window, and so does every chunk
@@ -46,7 +50,7 @@ import { tagRendererError } from "./rendererErrors";
  * no address of ours fetches the graph anew (a query on the chunk's own
  * address would run it a second time over the same failed module). Only a
  * reload does. So an import that hands back an error already seen is `spent`,
- * and Retry on a spent import reloads the window. This file reloads nothing
+ * and the button on a spent import reloads the window and says Reload. This file reloads nothing
  * without his press (a chunk file's first failure reloads once on its own:
  * preloadReload.ts).
  */
@@ -56,10 +60,19 @@ const rejected = new WeakSet<object>();
 const spent = new WeakSet<object>();
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
+/** The failed views on screen: an import that settles elsewhere can turn their Retry into Reload. */
+const watchers = new Set<() => void>();
+const onRejection = (wake: () => void): (() => void) => {
+  watchers.add(wake);
+  return () => void watchers.delete(wake);
+};
+const notStuck = (): boolean => false;
+
 function noteRejection(error: unknown): void {
   if (!isObject(error)) return;
   if (rejected.has(error)) spent.add(error);
   else rejected.add(error);
+  for (const wake of watchers) wake();
 }
 
 /** The surfaces that caught `error` in this commit: one error can fail many, and its lines name them all. */
@@ -73,6 +86,14 @@ function tagChunk(error: unknown, surface: string): void {
   caughtBy.set(error, names);
   tagRendererError(error, { chunk: names.join(",") });
 }
+
+/**
+ * The `failed` of a host that draws nothing when healthy: failed, it draws nothing either, only the mark a sweep
+ * reads. Its line in stalls.log still names it. Never for a surface he must see or act on.
+ */
+export const quietFailed = (_retry: () => void, _error: unknown, name: string): ReactNode => (
+  <span hidden data-chunk-failed={name} />
+);
 
 type AnyProps = Record<string, unknown>;
 type ComponentKeys<M> = {
@@ -99,6 +120,8 @@ export interface Chunk<M extends object> {
   readonly intent: IntentProps;
   /** The component `name` of the module behind React.lazy and a Suspense boundary. */
   surface<K extends ComponentKeys<M>>(name: K, fallback?: ReactNode, failed?: BoundaryProps["failed"]): ComponentType<PropsOf<M[K]>>;
+  /** `quietFailed`, at hand where the chunk is: `chunk.surface(name, null, chunk.quiet)`. */
+  readonly quiet: typeof quietFailed;
 }
 
 /** A thenable that is already settled and calls `then` back synchronously. */
@@ -153,6 +176,7 @@ export function defineChunk<M extends object>(
     started: () => promise !== null,
     // A hover or focus is a guess: it waits its turn in the one preload queue. An open calls `load()` at once.
     intent: { onPointerEnter: () => preloadWhenIdle(chunk), onFocus: () => preloadWhenIdle(chunk) },
+    quiet: quietFailed,
     // `failed` is the first caller's, as the fallback is: one surface per name.
     surface(key, fallback = null, failed) {
       const cached = surfaces.get(key);
@@ -180,6 +204,7 @@ export function defineChunk<M extends object>(
             name={label}
             fallback={fallback}
             failed={failed}
+            stuck={stuck}
             onError={(error) => {
               tagChunk(error, label);
               // The next mount, like Retry, asks the loader again.
@@ -222,15 +247,17 @@ interface BoundaryProps {
   onError?: (error: unknown) => void;
   /** Drawn in the fallback's place, overlay and all, when the surface has its own (the master view's board; a canvas
    *  item's state line, which says why). */
-  failed?: (retry: () => void, error: unknown) => ReactNode;
+  failed?: (retry: () => void, error: unknown, name: string) => ReactNode;
+  /** True while Retry can only reload the window: the button then says so. */
+  stuck?: () => boolean;
   children: ReactNode;
 }
 
 /**
  * One surface's error boundary: on a throw, the surface's fallback held
  * still (its bones do not sweep: nothing is loading) with one line and Retry over it, or
- * what `failed` draws; with no fallback and no `failed`, nothing (a marker the eye
- * never meets). Retry asks the owner to replace the lazy, then remounts the children.
+ * what `failed` draws; with no fallback and no `failed`, the fail line alone, a row
+ * where the surface stands. Retry asks the owner to replace the lazy, then remounts the children.
  */
 export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; attempt: number; error: unknown }> {
   state = { failed: false, attempt: 0, error: null as unknown };
@@ -250,23 +277,53 @@ export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; a
 
   render(): ReactNode {
     if (!this.state.failed) return <ChunkAttempt key={this.state.attempt}>{this.props.children}</ChunkAttempt>;
-    if (this.props.failed) return this.props.failed(this.retry, this.state.error);
-    if (this.props.fallback == null) return <span hidden data-chunk-failed={this.props.name} />;
+    if (this.props.failed) return this.props.failed(this.retry, this.state.error, this.props.name);
     return (
-      <div
-        data-chunk-failed={this.props.name}
-        className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col [--skullet-animation:none]"
-      >
-        {this.props.fallback}
-        <div role="alert" className="absolute inset-0 flex items-center justify-center gap-3">
-          <span className="text-[13px] text-muted-foreground">Couldn't load</span>
-          <Button variant="secondary" size="sm" onClick={this.retry}>
-            Retry
-          </Button>
-        </div>
-      </div>
+      <ChunkFailed
+        name={this.props.name}
+        fallback={this.props.fallback}
+        retry={this.retry}
+        stuck={this.props.stuck ?? notStuck}
+      />
     );
   }
+}
+
+/**
+ * The failed view: over a fallback, the line and the button in its middle; with none, the house's fail line, a row
+ * no taller than its button, so it never covers a window. The button says what a press does, and follows `stuck`
+ * as imports settle elsewhere (one failed module fails every chunk that imports it).
+ */
+function ChunkFailed({ name, fallback, retry, stuck }: { name: string; fallback: ReactNode; retry: () => void; stuck: () => boolean }) {
+  const action = useSyncExternalStore(onRejection, stuck) ? "Reload" : "Retry";
+  // surfaces/FailLine.tsx's line and button, drawn here: its tooltip is a chunk, and this file imports none.
+  if (fallback == null)
+    return (
+      <div data-chunk-failed={name} data-slot="fail-line" className="flex items-start gap-3 px-3 py-2">
+        <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">
+          Couldn't load
+        </p>
+        <span className="-my-1.5 flex shrink-0">
+          <Button variant="ghost" size="sm" onClick={retry}>
+            {action}
+          </Button>
+        </span>
+      </div>
+    );
+  return (
+    <div
+      data-chunk-failed={name}
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col [--skullet-animation:none]"
+    >
+      {fallback}
+      <div role="alert" className="absolute inset-0 flex items-center justify-center gap-3">
+        <span className="text-[13px] text-muted-foreground">Couldn't load</span>
+        <Button variant="secondary" size="sm" onClick={retry}>
+          {action}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /** A keyed pass-through: a new attempt is a fresh subtree. */

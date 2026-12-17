@@ -35,7 +35,7 @@ import { isSilence, lifeosHostName, reopenLifeos, sessionWords, useLifeosQuery, 
 import { connectingWords } from "./lifeosWords";
 
 /** The digest's toasts and its list (work/digest), in a chunk of their own: nothing of it loads until Work is on. */
-const DigestHost = workDigestChunk.surface("DigestHost");
+const DigestHost = workDigestChunk.surface("DigestHost", null, workDigestChunk.quiet);
 
 /** A sector's dot as a menu row's glyph, one stable component per sector. */
 const DOT_ICONS = new Map<string, MenuIcon>();

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChunkBoundary, defineChunk, PRESS_QUIET_MS, preloadInTurn, preloadQueue, preloadWhenIdle, resetPreloadQueue } from "./lazyChunk";
+import { ChunkBoundary, defineChunk, PRESS_QUIET_MS, preloadInTurn, preloadQueue, preloadWhenIdle, quietFailed, resetPreloadQueue } from "./lazyChunk";
 import { rendererErrorLine } from "./rendererErrors";
 
 type Mod = { Thing: (props: { label: string }) => React.JSX.Element };
@@ -247,8 +247,8 @@ describe("an import the window keeps failed", () => {
     await tick();
     expect(calls.n).toBe(2);
     expect(reload).toHaveBeenCalledTimes(1);
-    // Known spent, a further press asks nothing of the loader.
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // Known spent, the button says what a press now does, and a further press asks nothing of the loader.
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(calls.n).toBe(2);
     expect(reload).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert")).toBeTruthy();
@@ -282,7 +282,8 @@ describe("an import the window keeps failed", () => {
     await tick();
     expect(calls.n).toBe(2);
     expect(reload).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // The view already on screen hears of it: its button no longer says Retry.
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
     expect(calls.n).toBe(2);
     expect(reload).toHaveBeenCalledTimes(1);
   });
@@ -293,10 +294,14 @@ describe("an import the window keeps failed", () => {
     first.script.next = second.script.next = new Error("threw while evaluated");
     const One = first.chunk.surface("Thing", <div data-fallback />);
     const Two = second.chunk.surface("Thing", <div data-fallback />);
-    render(<One label="x" />);
+    const one = render(<One label="x" />);
     await tick();
+    expect(one.container.querySelector("button")!.textContent).toBe("Retry");
     const two = render(<Two label="x" />);
     await tick();
+    // The second import handed the first one's error back: both buttons say Reload, the first without a press.
+    expect(one.container.querySelector("button")!.textContent).toBe("Reload");
+    expect(two.container.querySelector("button")!.textContent).toBe("Reload");
     fireEvent.click(two.container.querySelector("button")!);
     expect(first.reload).not.toHaveBeenCalled();
     expect(second.calls.n).toBe(1);
@@ -304,16 +309,65 @@ describe("an import the window keeps failed", () => {
   });
 });
 
-describe("a host with no fallback", () => {
+describe("a surface with no fallback", () => {
   beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
-  it("draws nothing when it fails, and its next mount asks the loader again", async () => {
+  it("says it failed in one row with the button, and stays silent only where the host asks to (a question he must answer is never lost)", async () => {
+    const asks = scripted("transcript");
+    const away = scripted("away-return");
+    asks.script.next = new TypeError("Failed to fetch dynamically imported module");
+    away.script.next = new TypeError("Failed to fetch dynamically imported module");
+    const QuestionCard = asks.chunk.surface("Thing");
+    const AwayReturn = away.chunk.surface("Thing", null, away.chunk.quiet);
+    const { container } = render(
+      <>
+        <div data-transcript>
+          <QuestionCard label="Which branch?" />
+        </div>
+        <div data-app>
+          <AwayReturn label="back" />
+        </div>
+      </>,
+    );
+    await tick();
+    const row = container.querySelector("[data-transcript] > [data-chunk-failed]") as HTMLElement;
+    expect(row.getAttribute("data-chunk-failed")).toBe("transcript.Thing");
+    expect(row.hidden).toBe(false);
+    expect(screen.getAllByRole("alert").map((el) => el.textContent)).toEqual(["Couldn't load"]);
+    expect(screen.getAllByRole("button").map((el) => el.textContent)).toEqual(["Retry"]);
+    // A row where the surface stands, never the block that fills its parent.
+    expect(row.className).not.toMatch(/h-full|flex-1|absolute/);
+    expect(row.getAttribute("data-slot")).toBe("fail-line");
+    const host = container.querySelector("[data-app]")!;
+    expect(host.textContent).toBe("");
+    expect([...host.children].map((el) => [el.tagName, (el as HTMLElement).hidden, el.getAttribute("data-chunk-failed")])).toEqual([["SPAN", true, "away-return.Thing"]]);
+    asks.script.next = undefined;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await tick();
+    expect(container.querySelector("[data-transcript]")!.textContent).toBe("Which branch?");
+    expect(asks.reload).not.toHaveBeenCalled();
+  });
+
+  it("the row's button says Reload once the import is spent", async () => {
+    const { chunk, reload, script } = scripted();
+    script.next = new Error("unknown environment: env_far");
+    const Card = chunk.surface("Thing");
+    render(<Card label="x" />);
+    await tick();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await tick();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button").textContent).toBe("Reload");
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load");
+  });
+
+  it("a quiet host draws nothing when it fails, and its next mount asks the loader again", async () => {
     const { chunk, calls, reload, script } = scripted();
     script.next = new TypeError("Failed to fetch dynamically imported module");
-    const Host = chunk.surface("Thing");
+    const Host = chunk.surface("Thing", null, quietFailed);
     const first = render(
       <div data-page>
         <Host label="here" />
@@ -339,7 +393,7 @@ describe("a host with no fallback", () => {
     const second = scripted("work-digest");
     const error = new Error("unknown environment: env_far");
     first.script.next = second.script.next = error;
-    const One = first.chunk.surface("Thing");
+    const One = first.chunk.surface("Thing", null, quietFailed);
     const Two = second.chunk.surface("Thing");
     let line = "";
     render(

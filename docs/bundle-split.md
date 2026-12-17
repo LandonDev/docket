@@ -16,8 +16,10 @@ on intent so the skeleton is rarely seen.
   component behind `React.lazy`, a Suspense boundary and a `ChunkBoundary`
   (a failed import or a render throw holds the skeleton with "Couldn't
   load" and Retry, which calls the loader again and reloads the window
-  when the import hands back the same error; a surface with no fallback
-  stays invisible when it fails; the rail and the other panes stay: see
+  when the import hands back the same error, the button then reading
+  Reload; a surface with no fallback shows the same in one row, and only
+  a host that passes `chunk.quiet` stays invisible when it fails; the rail
+  and the other panes stay: see
   docs/agents/launch-code-caches.md). Once the module
   has landed the lazy initializer gets a settled thenable, so the first
   mount after a preload commits in one pass with no fallback at all.

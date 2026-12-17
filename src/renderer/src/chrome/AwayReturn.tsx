@@ -10,7 +10,7 @@ import { loadToast } from "./toastSync";
 /** The list rides the dialogs chunk, mounted only while open. */
 const AwayReviewDialog = dialogsChunk.surface("AwayReviewDialog");
 /** With Work on, the return is Work's list (work/outbox/AwayList.tsx): held, failed, decided, written. */
-const AwayReturnWork = workOutboxChunk.surface("AwayReturnWork");
+const AwayReturnWork = workOutboxChunk.surface("AwayReturnWork", null, workOutboxChunk.quiet);
 
 type Props = {
   /** Opens a thread the list names. */

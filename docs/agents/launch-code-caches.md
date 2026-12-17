@@ -130,10 +130,14 @@
   point calls `chunk.surface(name, <SurfaceSkeleton kind=… />)`, which
   sits in a `ChunkBoundary` (a failed import or a render throw holds the
   skeleton with "Couldn't load" and Retry; the rail and the other panes
-  stay). A surface with no fallback is a host that draws nothing (the
-  return from Away, the Work rail's hosts, a dialog), and failed it still
-  draws nothing: a hidden `data-chunk-failed` mark alone, where 1.0.524 put
-  the block over the window. Every catch names its surfaces on the error's
+  stay). A surface with no fallback says so in one row where it stands,
+  the fail line with the button, where 1.0.524 put a block that could cover
+  the window: a question card, the queue or a dialog he must act on never
+  fails in silence. Silence is asked for, by the third argument
+  (`chunk.surface(name, null, chunk.quiet)`, which is `quietFailed`), and
+  only by hosts that draw nothing when healthy: `AwayReturn`, `SetupHost`,
+  `WorkRailHost`, `ClashHost`, `DigestHost` and `AwayReturnWork`. Failed,
+  those leave a hidden `data-chunk-failed` mark alone. Every catch names its surfaces on the error's
   stalls.log line (`chunk=<chunk>.<surface>`, comma-joined when one error
   failed several) and drops the lazy and the chunk's promise, so Retry or
   the host's next mount calls the loader again. That mends a file that was
@@ -142,12 +146,15 @@
   import hands back the same error each time; no new address for one file
   mends it, and a new address for the whole graph would run React and the
   registry twice. So `defineChunk` knows a spent import by its error coming
-  back, and Retry on one reloads the window: at the first press's catch, at
-  once on a later press or on a chunk that shares the failed module. The
+  back, and the button on one reloads the window: at the first press's catch, at
+  once on a later press or on a chunk that shares the failed module. Known
+  spent, the button says Reload, on every failed view of that module at
+  once; until then it says Retry. The
   boundary reloads nothing without his press; the one reload a chunk file's
   first failure takes on its own is lib/preloadReload.ts's
-  (lib/lazyChunk.dom.test.tsx "an import the window keeps failed", "a host
-  with no fallback"). A surface whose
+  (lib/lazyChunk.dom.test.tsx "an import the window keeps failed", "a surface
+  with no fallback"). lazyChunk.tsx imports nothing that defines a chunk
+  (the tooltip does), so it draws the fail line itself. A surface whose
   module `defineChunk` holds already mounts in one pass (a settled
   thenable); one it does not hold yet goes through Suspense, and React
   holds its reveal some 300 ms. That hold stays: a surface that drew its
