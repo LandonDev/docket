@@ -480,6 +480,7 @@ export const SessionMetaSchema = z.object({
   masterId: z.string().nullable().optional(),
   after: z.string().nullable().optional(),
   readAt: z.number().int().optional(),
+  unreadVersion: z.number().int().nonnegative().optional(),
   scope: SessionScopeSchema.optional(),
   routineRunId: z.string().nullable().optional(),
   linkFrom: z.object({ host: z.string(), workspaceId: z.string(), by: z.enum(['thread', 'owner']) }).optional(),

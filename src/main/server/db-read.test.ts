@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { SessionMetaSchema } from '@shared/wireSchemas'
 import type { SessionMeta } from '@shared/events'
 
 vi.mock('./drivers', () => ({
@@ -93,6 +94,14 @@ describe('sessions.read_at', () => {
     expect(store.markSessionRead('t')?.readAt).toBe(100)
     expect(store.markSessionRead('gone')).toBeNull()
     db.close()
+  })
+
+  it('keeps the explicit unread version on the wire and accepts hosts from before it', () => {
+    const old = meta('a')
+    const current = { ...old, readAt: 0, unreadVersion: 2 }
+    expect(SessionMetaSchema.parse(old)).toEqual(old)
+    expect(SessionMetaSchema.parse(current)).toEqual(current)
+    expect(SessionMetaSchema.safeParse({ ...old, unreadVersion: -1 }).success).toBe(false)
   })
 
   it('does not let another device replay a read from before Mark unread', async () => {
