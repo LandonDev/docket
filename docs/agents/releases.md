@@ -2,6 +2,8 @@
 
 Two separate steps, on purpose, over one gate.
 
+Move `stable` to master at each cutover and leave it alone between cutovers.
+
 The repo is `LandonDev/docket`, renamed on 2026-11-25 from `LandonDev/temp-code`
 (the same repo id; GitHub sends the old slug, its feed and `git` on to the new).
 A release made since says `repo: docket` in its `app-update.yml`; an installed
@@ -311,6 +313,7 @@ marker and writes no hold: its `app.relaunch` takes the app back within seconds 
 `dev.landon.tempcode.e2e.keeper`, booted out and deleted at the start and end of every run), checks the hold at the
 restart, one copy after the relaunch past the agent's interval, a killed copy reopened by the agent, off unloading
 it, and a plain quit staying quit.
+Its Squirrel state lives in `~/Library/Caches/dev.landon.tempcode.e2e.ShipIt`.
 
 ## Update when idle, and from another computer
 

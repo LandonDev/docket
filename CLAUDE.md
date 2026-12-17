@@ -22,8 +22,7 @@ docs/agents/prompt-overhead.md). A new subject's long account goes in
   Mac app as a code-only update, run after his restart ("Code-only updates"
   below): commit only finished, verified slices.
 - `stable` is a pointer the updater no longer reads; it is moved onto
-  master at each cutover (`git branch -f stable master`) and otherwise
-  left alone.
+  master at each cutover (`git branch -f stable master`).
 
 ## The user lives in the installed app — never touch it
 Do not launch anything against the prod userData (that means never
@@ -73,7 +72,6 @@ env -u ELECTRON_RUN_AS_NODE \
   and a `tempcodeHarness` block in the bundled package.json (electron-builder
   extraMetadata) carries the same three TEMP_CODE_* keys into an app that
   Squirrel's ShipIt relaunches without our environment (src/main/harness.ts).
-  Its Squirrel state lives in `~/Library/Caches/dev.landon.tempcode.e2e.ShipIt`.
   Nothing of this touches the installed app or its caches. `--win` is
   the Windows pass, run on the box against the rig (docs/agents/windows-build.md).
 
@@ -110,12 +108,11 @@ Read the file a task touches before changing that subject.
 - **Code-only updates** — a green commit's `out/` in the owner's Mac app in minutes, no signed
   bundle: release.ts packs it after the tag and the push (scripts/code-pack.ts, the base stamp
   `out/code-base.json`), the box offers it over the peer link (server/codeOffer.ts), the Mac takes it
-  from the host its setting names, over TLS, checks and stages it under `<userData>/code/`
+  from the configured host over TLS, checks and stages it under `<userData>/code/`
   (server/codeUpdates.ts) and warms its compile cache (codeWarm.ts); it runs after his Restart alone, on one trial boot.js judges,
   else the bundle's code (src/main/codeChoice.ts; boot.ts shares no module with index.ts). Paths go
   through `appRoot()`, never `app.getAppPath()` or `__dirname`, and every `app.relaunch` names its arguments
   (codePaths.test.ts). Another base needs a full release.
-  A linked Mac asks the box for code when it applies the giver’s `own` manifest.
   [docs/agents/code-only-updates.md](docs/agents/code-only-updates.md)
 - **A new thread's access and model** — his New threads set on every start path, one rule a side:
   `newThreadPermission` (src/shared/defaults.ts), `newThreadAccess` and `withNewThreadModel`
@@ -218,7 +215,7 @@ Read the file a task touches before changing that subject.
   One status a sync kind: `SyncStatus` in the `sync` host-facts part; the box answers `sync.status`,
   `sync.now` nudges the keepers (src/shared/syncStatus.ts, remote/syncBook.ts). Ready for work: `host.readiness`, rows as data per platform
   (src/shared/readiness.ts); `scripts/mac/first-setup.sh`. A window sees his other computers through the box, each a relayed lane in
-  its registry (lib/farHosts.ts, `mayOpenLane`). The box names `give` in the giver's hello at each connect.
+  its registry (lib/farHosts.ts, `mayOpenLane`).
   Threads see the fleet in their fence; branch claims (fleet/). Another's settings: the manage
   table (shared/manage.ts) with Open on, Copy to (copyThere.ts); Remove's hooks (farewell.ts); `revokeWithMade`. [docs/agents/several-computers.md](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities,
@@ -393,7 +390,7 @@ Read the file a task touches before changing that subject.
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
   [docs/agents/work-kit.md](docs/agents/work-kit.md)
-  [Saved Excel controls](docs/agents/excel-controls.md) covers the read-only checkbox and form readers.
+  [Saved Excel controls](docs/agents/excel-controls.md).
 - **Work** — a job as a workspace (one per sector per host), behind one switch
   per host, on once his desktop pairs (`work.set`); code branches on the row
   (`workspaces.kind`, `sessions.scope`), never on the switch. The frame: `WORK_MODULES`, `WorkCtx`, one tool mount
