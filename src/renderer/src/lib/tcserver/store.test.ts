@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyFold, foldEvent } from "./fold";
+import { pageTowardJump, pendingTranscriptJump, requestTranscriptJump, takeTranscriptJump } from "../transcriptJump";
 import { newSession } from "../session";
 import { COLD_OPEN_TAIL_ROWS, KEEP_RECENT, RECENT_ROW_BUDGET, applyMeta, metaEqual, sessionFromMeta, sessionStore, type Link } from "./store";
 import { ConnectionLostError, TimeoutError } from "../connection";
@@ -793,8 +794,15 @@ describe("tail-first load", () => {
       { sessionId: "s1", afterSeq: 0, tail: COLD_OPEN_TAIL_ROWS },
       { sessionId: "s1", afterSeq: 0, beforeSeq: 511, limit: 4000 },
     ]);
+    requestTranscriptJump("s1", 24);
+    const jump = pendingTranscriptJump("s1")!;
+    expect(pageTowardJump(jump, sessionStore)).toBe(true);
+    await tick();
+    expect(pendingTranscriptJump("s1")).toBe(jump);
     release();
     await sessionStore.ensureComplete("s1");
+    expect(pageTowardJump(jump, sessionStore)).toBe(false);
+    expect(takeTranscriptJump("s1")).toBe(jump);
     const whole = sessionStore.get("s1")!;
     expect(whole.blocks).toHaveLength(400);
     expect(whole.blocks.slice(400 - COLD_OPEN_TAIL_ROWS).map((b) => b.id)).toEqual(tailIds);

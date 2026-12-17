@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight, PanelLeft } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { cn } from "../../../lib/cn";
+import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { provisional } from "../../navigation/native";
@@ -13,6 +14,7 @@ import { scope, type Item, type Section } from "./scope";
 import { ActivityLine, statusWord } from "./ActivityLine";
 import "./sidebar.css";
 
+const PAGE_SIZE = 40;
 const absent = () => undefined;
 const noop = () => absent;
 function useSnapshot<T>(store: Store<T> | null) {
@@ -52,6 +54,14 @@ function List({
 }) {
   const [native, setNative] = useState(false);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const [limits, setLimits] = useState<Partial<Record<Section, number>>>({});
+  const focusNext = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    focusNext.current?.nextElementSibling?.querySelector<HTMLElement>(".local-thread")?.focus();
+    focusNext.current = null;
+  }, [limits]);
   const toggle = (key: string) => setFolds((old) => ({ ...old, [key]: !old[key] }));
   const container = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(typeof ResizeObserver === "undefined");
@@ -95,16 +105,37 @@ function List({
       </div>
     );
   }
-  for (const [name, items] of groups) {
+  const searchable = query || [...groups.values()].some((items) => items.length > PAGE_SIZE);
+  for (const [name, roots] of groups) {
+    const items = term ? roots.filter(({ row }) => row.title.toLowerCase().includes(term)) : roots;
     if (!items.length) continue;
+    const limit = limits[name] ?? PAGE_SIZE;
+    // Keep a deep selection visible without subscribing to every page above it.
+    const current = selected && items.length > limit
+      ? items.find((item, index) => index >= limit && threadKey(item.row.ref) === selected)
+      : undefined;
+    const hasMore = items.length > limit + (current ? 1 : 0);
     sections.push(
       <section key={name}>
         <ItemButton className="local-toggle" aria-expanded={!folds[name]} onClick={() => toggle(name)}>
           <span className="font-semibold">{name}</span>
-          <span className="text-muted-foreground">{items.length}</span>
+          <span className="text-muted-foreground">{term ? `${items.length} of ${roots.length}` : roots.length}</span>
           <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folds[name] && "rotate-90")} />
         </ItemButton>
-        {!folds[name] && items.map((item) => line(item, name))}
+        {!folds[name] && items.slice(0, limit).map((item) => line(item, name))}
+        {!folds[name] && hasMore && (
+          <ItemButton
+            className="local-toggle"
+            aria-label={`Show more threads in ${name}`}
+            onClick={(event) => {
+              focusNext.current = event.currentTarget.previousElementSibling;
+              setLimits((prev) => ({ ...prev, [name]: limit + PAGE_SIZE }));
+            }}
+          >
+            Show more threads
+          </ItemButton>
+        )}
+        {!folds[name] && current && line(current, name)}
       </section>,
     );
   }
@@ -115,7 +146,22 @@ function List({
     <aside ref={container} className="local-activity" data-native={native || undefined} aria-label="Workspace activity">
       {!native && (
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2">
-          {sections.length ? sections : <p className="p-2 text-muted-foreground">No activity in this workspace</p>}
+          {searchable && (
+            <Input
+              className="mb-2"
+              type="search"
+              aria-label="Filter activity by title"
+              placeholder="Filter"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setLimits({});
+              }}
+            />
+          )}
+          {sections.length ? sections : (
+            <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
+          )}
         </div>
       )}
       <ItemButton

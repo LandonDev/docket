@@ -113,7 +113,7 @@
 .local-activity[data-native] {
   width: 40px;
 }
-.one-window:has(.local-activity[data-native]) .app-shell [data-native-navigation]:not(.hidden) {
+.one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell [data-native-navigation]:not(.hidden) {
   display: flex;
 }
 @media (max-width: 760px) {
@@ -124,10 +124,10 @@
   .local-activity .local-toggle {
     min-height: 44px;
   }
-  .one-window:has(.local-activity[data-native]) .one-side {
+  .one-window > .one-side:has(.local-activity[data-native]) {
     width: 40px;
   }
-  .one-window:has(.local-activity[data-native]) .app-shell[data-navigation] [data-native-navigation] {
+  .one-window > .one-side:has(.local-activity[data-native]) ~ .app-shell[data-navigation] [data-native-navigation] {
     left: 40px;
   }
 }

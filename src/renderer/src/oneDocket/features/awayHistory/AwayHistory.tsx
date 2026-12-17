@@ -237,6 +237,9 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
       document.addEventListener("keydown", restore);
       return () => document.removeEventListener("keydown", restore);
     }
+    // Keep the cover explicit. A :has() on the window restyles every hidden
+    // tab when focus moves anywhere in the conversation.
+    root.setAttribute("data-show-away", "");
     const uncover = frameCovered() ? undefined : coverFrame(close);
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
@@ -251,6 +254,7 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
     root.addEventListener("keydown", escape, true);
     root.addEventListener("click", other, true);
     return () => {
+      root.removeAttribute("data-show-away");
       uncover?.();
       root.removeEventListener("keydown", escape, true);
       root.removeEventListener("click", other, true);

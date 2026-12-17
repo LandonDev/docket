@@ -251,3 +251,51 @@ it("uses ordinals for multiple saved results and opens the original sequence", (
   fireEvent.click(screen.getByText("Saved result 2"));
   expect(openThread).toHaveBeenCalledWith(chat.ref, 27);
 });
+
+it("limits mounted rows and subscriptions per section and focuses the first additional thread", () => {
+  const rows = Array.from({ length: 45 }, (_, i) => row(`Run ${10 + i}`));
+  const { ports, interest } = setup(rows);
+  render(<Sidebar ports={ports} />);
+  expect(screen.getByText("45")).toBeTruthy();
+  expect(screen.queryByText("Run 50")).toBeNull();
+  expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 40).map((item) => item.ref));
+  const more = screen.getByRole("button", { name: "Show more threads in Running" });
+  more.focus();
+  expect(document.activeElement).toBe(more);
+  // Native keyboard activation produces a click without a pointer count.
+  fireEvent.click(more, { detail: 0 });
+  expect(document.activeElement).toBe(screen.getByText("Run 50").closest("button"));
+  expect(interest).toHaveBeenLastCalledWith(rows.map((item) => item.ref));
+  expect(screen.queryByText("Show more threads")).toBeNull();
+});
+
+it("finds a hidden title and updates counts and interest when it changes", () => {
+  const rows = Array.from({ length: 50 }, (_, i) => row(`Run ${10 + i}`));
+  const { ports, interest } = setup(rows);
+  const view = render(<Sidebar ports={ports} />);
+  const filter = screen.getByRole("searchbox");
+  fireEvent.change(filter, { target: { value: "RUN 59" } });
+  expect(screen.getByText("1 of 50")).toBeTruthy();
+  expect(interest).toHaveBeenLastCalledWith([rows[49].ref]);
+  view.rerender(<Sidebar ports={{ ...ports, activity: setup(rows.slice(0, 49)).ports.activity }} />);
+  expect(screen.getByText("No matching threads")).toBeTruthy();
+  expect(interest).toHaveBeenLastCalledWith([]);
+  fireEvent.change(filter, { target: { value: "" } });
+  expect(screen.getByText("49")).toBeTruthy();
+});
+
+it("keeps the selected running thread beyond the first page without mounting intervening rows", () => {
+  const rows = Array.from({ length: 90 }, (_, i) => row(`Run ${10 + i}`));
+  const { ports, interest } = setup(rows);
+  const target = rows[45];
+  const current: Route = { version: 1, kind: "thread", thread: target.ref, target: workspace };
+  render(<Sidebar ports={{ ...ports, getRoute: () => current }} />);
+  expect(screen.getByText("90")).toBeTruthy();
+  expect(screen.queryByText("Run 54")).toBeNull();
+  expect(screen.getByText("Run 55").closest("button")?.getAttribute("aria-current")).toBe("true");
+  expect(interest).toHaveBeenLastCalledWith([...rows.slice(0, 40), target].map((item) => item.ref));
+  fireEvent.click(screen.getByLabelText("Show more threads in Running"));
+  expect(screen.getAllByText("Run 55")).toHaveLength(1);
+  expect(document.activeElement).toBe(screen.getByText("Run 50").closest("button"));
+  expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 80).map((item) => item.ref));
+});

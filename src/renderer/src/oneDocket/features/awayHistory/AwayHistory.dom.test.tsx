@@ -62,6 +62,7 @@ afterEach(() => {
 
 it("opens only by request, searches the reason, host and workspace, and routes to the source", async () => {
   const { trigger, request, openThread } = setup();
+  expect(trigger.closest("[data-show-away]")).toBeTruthy();
   const field = screen.getByRole("textbox", { name: "Search Away history" });
   expect(document.activeElement).toBe(field);
   expect(frameCovered()).toBe(true);
@@ -77,11 +78,13 @@ it("opens only by request, searches the reason, host and workspace, and routes t
   expect(document.activeElement?.textContent).toContain("Renewals");
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(document.activeElement).toBe(trigger);
+  expect(trigger.closest("[data-show-away]")).toBeNull();
   expect(frameCovered()).toBe(false);
   expect(screen.getByDisplayValue("Draft")).toBeTruthy();
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByText("Schedule"));
   expect(openThread).toHaveBeenCalledWith({ host: "box", sessionId: "b" });
+  expect(trigger.closest("[data-show-away]")).toBeNull();
   expect(frameCovered()).toBe(false);
   expect(request.mock.calls.every((args) => args[0] === "away.history")).toBe(true);
 });

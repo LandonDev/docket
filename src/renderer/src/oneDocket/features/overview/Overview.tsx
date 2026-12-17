@@ -55,6 +55,31 @@ function layouts(view: View, items: Item[], collapsed: string[]) {
 }
 
 const pageSize = 100
+
+function containsThread(item: Item, key: string): boolean {
+  return item.key === key || item.pending.some((child) => threadKey(child.ref) === key) ||
+    item.children.some((child) => containsThread(child, key))
+}
+function pendingLabel(status: string) {
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}
+
+const tickDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+
+function TimelineTicks({ now, scale }: { now: number; scale: number }) {
+  const start = now - scale * 40000
+  const end = now + scale * 20000
+  const dates = new Date(start).toDateString() !== new Date(end).toDateString()
+  return (
+    <span className="ov-ticks">
+      <span>{clockTime(start)}{dates && <small>{tickDate.format(start)}</small>}</span>
+      <span>{clockTime(now - scale * 20000)}</span>
+      <span>Now</span>
+      <span>{clockTime(end)}{dates && <small>{tickDate.format(end)}</small>}</span>
+    </span>
+  )
+}
+
 export function Overview({ ports }: { ports: FramePorts }) {
   const visible = ports.getRoute().kind === 'overview'
   const activity = useSnapshot(ports.activity) as ActivitySnapshot | undefined
@@ -69,12 +94,14 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const nested = !criteria.query.trim() && criteria.filter !== 'Review later'
   const [scale, resize] = useState(30)
   const [limit, more] = useState(pageSize)
+  const [retained, retain] = useState<{ key: string; index: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const lastPreview = useRef<string | null>(null)
   const previewOffset = useRef<number | null>(null)
   const returning = useRef(false)
   const restored = useRef<{ row: HTMLElement; top: number } | null>(null)
   const pending = useRef(false)
+  const openedPage = useRef<Item[]>([])
   const minute = useMinuteClock(visible)
   const now = useMemo(() => minute || Date.now(), [minute])
   const workspaces = useWorkspaces()
@@ -84,7 +111,15 @@ export function Overview({ ports }: { ports: FramePorts }) {
     [activity, catalog, results, seen, floor]
   )
   const { selected, counts } = useMemo(() => select(data.items, criteria, now), [data, criteria, now])
-  const columns = layouts(view, selected.slice(0, limit), collapsed)
+  // Reading a result can move it below the loaded pages in Activity order.
+  // Keep just its root at the old position while it still matches. Never
+  // subscribe to the intervening pages or bring back a filtered-out row.
+  const page = selected.slice(0, limit)
+  if (retained && selected.length > limit) {
+    const index = selected.findIndex((item) => nested ? containsThread(item, retained.key) : item.key === retained.key)
+    if (index >= limit) page.splice(retained.index, 0, selected[index])
+  }
+  const columns = layouts(view, page, collapsed)
   const roots = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
   const shown = nested ? flatten(roots, expanded) : roots
   const previewKey = ports.previewed && threadKey(ports.previewed)
@@ -145,6 +180,15 @@ export function Overview({ ports }: { ports: FramePorts }) {
     returning.current = false
     const position = overviewPosition(ports)
     if (!position || !list.current) return
+    const result = position.order[position.index]
+    if (result) {
+      const key = threadKey(result.thread)
+      // The captured order also includes children and follows the visual
+      // groups. Use the root position from before grouping for pagination.
+      const index = openedPage.current.findIndex((item) => nested ? containsThread(item, key) : item.key === key)
+      retain(index < 0 ? null : { key, index })
+    }
+    openedPage.current = []
     const { offset, scroll } = position
     const container = list.current
     // Resolve after the frame restores focus. Reading a thread can remove
@@ -188,11 +232,13 @@ export function Overview({ ports }: { ports: FramePorts }) {
   function edit(patch: Partial<Criteria>) {
     if (previewKey) ports.preview(null)
     setCriteria({ ...criteria, ...patch })
+    retain(null)
     more(pageSize)
     fold([])
     if (list.current) list.current.scrollTop = 0
   }
   function choose(next: View) {
+    retain(null)
     setView(next)
     try {
       localStorage.setItem(viewKey, next)
@@ -237,6 +283,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     const order = [...nodes.keys()].map((id) => links.get(id)).filter((link): link is Result => !!link)
     const index = order.findIndex((link) => threadKey(link.thread) === key)
     if (index < 0) return
+    openedPage.current = page
     pending.current = true
     openFromOverview(ports, {
       view,
@@ -296,7 +343,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                       onClick={() => openRow(child.ref)}
                     >
                       <span className="truncate">{child.title}</span>
-                      <span className="ml-auto">{child.status}</span>
+                      <span className="ml-auto">{pendingLabel(child.status)}</span>
                     </ItemButton>
                     <Button size="icon-sm" variant="ghost" aria-label={'Preview ' + child.title} onClick={() => inspect(child.ref)}>
                       <Info />
@@ -356,12 +403,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
               {view === 'Timeline' && (
                 <div className="ov-axis-head" aria-hidden>
                   <span>Thread</span>
-                  <span className="ov-ticks">
-                    <span>{clockTime(now - scale * 40000)}</span>
-                    <span>{clockTime(now - scale * 20000)}</span>
-                    <span>Now</span>
-                    <span>{clockTime(now + scale * 20000)}</span>
-                  </span>
+                  <TimelineTicks now={now} scale={scale} />
                   <span>Finish</span>
                 </div>
               )}
@@ -405,7 +447,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                   </section>
                 ))}
               </div>
-              {limit < selected.length && (
+              {page.length < selected.length && (
                 <Button size="sm" variant="outline" className="mx-auto my-4 flex" onClick={() => more(limit + pageSize)}>
                   Show more threads
                 </Button>
@@ -425,7 +467,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
               </Button>
             </div>
             <h2>{queued.title}</h2>
-            <p>{queued.status}</p>
+            <p>{pendingLabel(queued.status)}</p>
             <Button size="sm" onClick={() => openRow(queued.ref)}>
               Open thread
             </Button>

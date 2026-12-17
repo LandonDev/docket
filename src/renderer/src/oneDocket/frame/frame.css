@@ -10,7 +10,7 @@
   display: none;
 }
 .one-window [data-overview] [data-native-navigation],
-.one-window:has(.one-side:not(:empty)) [data-native-navigation] {
+.one-window > .one-side:not(:empty) ~ .app-shell [data-native-navigation] {
   display: none;
 }
 .one-window .one-compact {
@@ -29,7 +29,7 @@
   .one-window .body-glass header button[aria-label="Sidebar"] {
     display: none;
   }
-  .one-window:has(.one-tools button[aria-label="Back to Overview"]) [data-rail-nav] button[aria-label="Back"] {
+  .one-window > .row-start-1:has(.one-tools button[aria-label="Back to Overview"]) ~ .app-shell [data-rail-nav] button[aria-label="Back"] {
     display: none;
   }
   .one-window .one-top {
@@ -69,7 +69,7 @@
     gap: 4px;
   }
   .one-window .app-shell:not([data-navigation]) [data-native-navigation],
-  .one-window:has(.app-shell:not([data-navigation])) .one-side {
+  .one-window > .one-side:has(~ .app-shell:not([data-navigation])) {
     display: none;
   }
   .one-window .app-shell[data-navigation] [data-native-navigation] {
@@ -84,13 +84,13 @@
     width: 100%;
     flex: 1;
   }
-  .one-window:has([data-native-navigation].hidden):not(:has(.one-side:not(:empty))) .one-compact {
+  .one-window > .row-start-1:has(~ .app-shell [data-native-navigation].hidden):not(:has(~ .one-side:not(:empty))) .one-compact {
     display: none;
   }
-  .one-window .app-shell[data-navigation]:has([data-native-navigation]:not(.hidden)) .body-glass {
+  .one-window .app-shell[data-navigation] > [data-native-navigation]:not(.hidden) ~ .body-glass {
     visibility: hidden;
   }
-  .one-window:has(.one-side:not(:empty)):has(.app-shell[data-navigation]) .one-side {
+  .one-window > .one-side:not(:empty):has(~ .app-shell[data-navigation]) {
     grid-column: 1 / -1;
     z-index: 10;
     background: var(--sidebar);

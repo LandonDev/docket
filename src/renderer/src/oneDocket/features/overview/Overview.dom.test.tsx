@@ -277,6 +277,18 @@ it('uses one device clock for Timeline labels and finished rows', () => {
   expect(row('Report').textContent).toContain(clockTime(now - 60000))
 })
 
+it('dates both ends of a Timeline that crosses midnight', () => {
+  const now = new Date(2026, 11, 31, 23, 55).getTime()
+  vi.spyOn(clock, 'useMinuteClock').mockReturnValue(now)
+  localStorage.setItem('docket.overview.view', 'Timeline')
+  setup([{ ...result, updatedAt: now - 60000 }])
+  const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+  expect(Array.from(document.querySelectorAll('.ov-ticks small'), (el) => el.textContent)).toEqual([
+    day.format(now - 20 * 60000),
+    day.format(now + 10 * 60000)
+  ])
+})
+
 it('restores a pending child by identity even when it starts running during the visit', async () => {
   const root = item('Batch', {
     isMaster: true,
@@ -289,9 +301,10 @@ it('restores a pending child by identity even when it starts running during the 
   fireEvent.click(fold)
   expect(fold.firstElementChild).toBe(arrow)
   expect(arrow.classList.contains('rotate-90')).toBe(true)
+  expect(screen.getByText('Queued')).toBeTruthy()
   fireEvent.keyDown(screen.getByText('Compile'), { key: ' ' })
   const preview = within(screen.getByRole('complementary'))
-  expect(preview.getByText('queued')).toBeTruthy()
+  expect(preview.getByText('Queued')).toBeTruthy()
   expect(preview.getByText('Office Box')).toBeTruthy()
   expect(openThread).not.toHaveBeenCalled()
   expect(marks.markSessionsSeen).not.toHaveBeenCalled()
@@ -384,4 +397,46 @@ it('holds the return offset through late forecasts and read marks until the read
   fireEvent.scroll(list)
   update([next, result])
   expect(list.scrollTop).toBe(90)
+})
+
+it('returns to the focused second-page thread at the same viewport offset', async () => {
+  const items = Array.from({ length: 108 }, (_, i) => item('Thread ' + i))
+  const { ports, update, screen: view } = setup(items)
+  fireEvent.click(screen.getByText('Show more threads'))
+  const rows = view.container.querySelectorAll<HTMLElement>('.ov-row')
+  const list = view.container.querySelector<HTMLElement>('.ov-list')!
+  const target = rows[102]
+  fireEvent.keyDown(rows[101], { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(target)
+  list.scrollTop = 3000
+  let top = 72
+  vi.spyOn(target, 'getBoundingClientRect').mockImplementation(() => ({ top }) as DOMRect)
+  fireEvent.click(target, { detail: 0 })
+  expect(overviewPosition(ports)?.offset).toBe(72)
+  update(items, false)
+  top = 108
+  update(items)
+  await waitFor(() => expect(document.activeElement).toBe(target))
+  expect(list.scrollTop).toBe(3036)
+})
+
+it('keeps a read result that still matches beyond page two without subscribing to every page', async () => {
+  localStorage.setItem('docket.overview.view', 'Timeline')
+  const items = Array.from({ length: 307 }, (_, i) => item('Record ' + i, { updatedAt: 1000 - i }))
+  items[0] = { ...items[0], isMaster: true }
+  items.push(item('Nested child', { master: items[0].ref, housed: true }))
+  const { update, interest } = setup(items)
+  fireEvent.click(screen.getByText('Show more threads'))
+  fireEvent.click(screen.getByLabelText('Threads in Record 0'))
+  fireEvent.click(row('Record 104'))
+  const read = items.map((item, i) => i === 104 ? { ...item, readAt: item.updatedAt } : item)
+  update(read, false)
+  update(read)
+  await waitFor(() => expect(document.activeElement).toBe(row('Record 104')))
+  expect(interest).toHaveBeenLastCalledWith(expect.objectContaining({ length: 202 }))
+  expect(document.querySelectorAll('.ov-row')[105]).toBe(row('Record 104'))
+  expect(screen.queryByText('Record 225')).toBeNull()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Record 225' } })
+  expect(screen.queryByText('Record 104')).toBeNull()
+  expect(row('Record 225')).toBeTruthy()
 })

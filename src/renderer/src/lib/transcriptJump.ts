@@ -40,6 +40,7 @@ export function subscribeTranscriptJump(fn: () => void): () => void {
 
 /** What a jump asks of the store (lib/tcserver/store.ts) to reach a row not loaded yet. */
 export type OlderReach = {
+  awaitingLocalHead(id: string): boolean;
   olderBefore(id: string): number | null;
   gap(id: string): { after: number; before: number } | null;
   loadOlder(id: string, through?: number): Promise<boolean>;
@@ -74,6 +75,9 @@ function reach(jump: TranscriptJump, store: OlderReach): { way: "older" | "later
 export function pageTowardJump(jump: TranscriptJump, store: OlderReach): boolean {
   const first = reach(jump, store);
   if (!first) return false;
+  // A local tail paints before the older rows fold in. Remote paging would
+  // finish immediately and discard the anchor before the next render.
+  if (store.awaitingLocalHead(jump.sessionId)) return true;
   if (paging.has(jump)) return true;
   paging.add(jump);
   const id = jump.sessionId;

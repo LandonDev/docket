@@ -2416,6 +2416,12 @@ class SessionStore {
     return !!this.entries.get(id)?.head;
   }
 
+  /** Local history arrives automatically after the first paint. Only remote entries keep rows for paging. */
+  awaitingLocalHead(id: string): boolean {
+    const entry = this.entries.get(id);
+    return !!entry?.head && !entry.rows;
+  }
+
   /** Remote profile: the oldest seq loaded while older rows remain on the server (a row before it is not in yet). */
   olderBefore(id: string): number | null {
     return this.entries.get(id)?.head?.beforeSeq ?? null;

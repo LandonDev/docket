@@ -319,6 +319,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.ov-ticks small {
+  display: block;
+  font: inherit;
+}
+.ov-ticks span:last-child {
+  text-align: right;
+}
 .ov-ticks span:nth-child(2),
 .ov-ticks span:nth-child(3) {
   position: absolute;

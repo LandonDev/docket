@@ -10,7 +10,26 @@ export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back:
   const previous = sequence && adjacent(sequence, -1)
   const next = sequence && adjacent(sequence, 1)
   useLayoutEffect(() => {
-    button.current?.focus({ preventScroll: true })
+    const back = button.current
+    if (!back) return
+    back.focus({ preventScroll: true })
+    // A cold pane focuses its composer after this bar mounts. Keep the
+    // return control until the reader picks a destination.
+    const guard = new AbortController()
+    const stop = () => guard.abort()
+    const options = { capture: true, signal: guard.signal }
+    window.addEventListener('pointerdown', stop, options)
+    window.addEventListener('keydown', stop, options)
+    window.addEventListener('blur', stop, { signal: guard.signal })
+    window.addEventListener('focusin', (event) => {
+      const field = event.target
+      if (!(field instanceof Element) || !field.closest('[data-composer-input]')) return stop()
+      queueMicrotask(() => {
+        if (!guard.signal.aborted && document.activeElement === field) back.focus({ preventScroll: true })
+        stop()
+      })
+    }, options)
+    return stop
   }, [])
   return (
     <div className="ov-return flex shrink-0 items-center gap-1" role="group" aria-label="Overview results">

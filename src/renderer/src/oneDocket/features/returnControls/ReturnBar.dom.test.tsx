@@ -71,3 +71,13 @@ it('retains source order, computer and event until a new native pane commits', (
   expect(navigate).toHaveBeenLastCalledWith(route(first), 'replace')
   expect(overviewPosition({ ...ports, interest: vi.fn() })).toBeUndefined()
 })
+
+it.each(['late mount', 'pointerdown', 'keydown'])('respects composer focus after %s', async (reason) => {
+  render(<><ReturnBar back={vi.fn()} open={vi.fn()} /><input data-composer-input="" /></>)
+  const field = screen.getByRole('textbox')
+  if (reason === 'pointerdown') fireEvent.pointerDown(field)
+  if (reason === 'keydown') fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
+  field.focus()
+  await Promise.resolve()
+  expect(document.activeElement).toBe(reason === 'late mount' ? screen.getByLabelText('Back to Overview') : field)
+})

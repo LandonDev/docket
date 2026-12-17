@@ -18,6 +18,10 @@ Choose a Work workspace with a sector on a connected computer. Open Tasks direct
 
 The top row keeps the current workspace in view. More workspaces lists the rest. Linked copies offer a computer choice when the native path reader can distinguish them. For identical paths the row offers only the copy that reader resolves. A shared project draft on another computer stays there. Arrow keys, Home and End move focus in the row. At narrow widths Activity shows the native navigation and Pages includes Settings. A native shortcut uncovers its destination. Zoom and full screen keep the current view open. Back, Escape or Cancel stops a pending lookup or thread open and leaves the current page in view. Before a delayed switch takes effect, the frame checks the computer, folder owner, project and draft again. An offline choice keeps the current screen open and offers Retry for the chosen computer. On startup, only the same local or web connection can resolve its temporary address. Back during a theme change cancels that choice and keeps the current page in view.
 
+## Workspace activity
+
+The sidebar shows the first 40 top-level threads in each section and the selected top-level thread if it falls outside that page. Counts include the rest. **Filter activity by title** searches all top-level titles when a section has more than 40 threads. **Show more threads** adds 40 and moves focus to the first new row. Folding a section or switching to the native sidebar releases its forecast requests.
+
 ## Overview
 
 Open **Overview** in the top bar. It starts in Workspaces and remembers the last view on this device in `docket.overview.view`. The other controls stay with the open window. Away history has its own slot in the same bar.
@@ -25,15 +29,15 @@ Open **Overview** in the top bar. It starts in Workspaces and remembers the last
 - **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. The sidebar and Overview count each batch once under its master. Select the thread count to expand nested batches in any view. Each child keeps its own host, model, saved results and estimate. Global Chats and Work Chats stay separate.
 - **Catch-up** lists results first, with ongoing work beside them on wide screens and below them on narrow screens. The time range limits finished results and keeps ongoing work in view.
 - **Inspector** shows details beside the list when there’s room. Use Info to inspect any row.
-- **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list.
+- **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list. When the axis crosses midnight, both ends show the date.
 
 All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. Search and Review later list matching children directly. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
 
 Click a row or press Enter to open the full thread. Info or Space previews it without marking it read. A queued child shows its title, computer and status until its thread starts. In a preview, **Mark read** applies to the observed update. **Review later** saves an exact host event when a connected owner supplies one. A saved thread can have several results. The filter opens its newest available save. Each result in the preview opens its own event. Remove clears only that save. See [Read and unread](read-and-unread.md).
 
-**Previous result** and **Next result** follow the list’s order when you first opened a thread, even if new results arrive. A saved result keeps its exact computer, workspace, thread and event. **Back to Overview** or an unhandled Escape returns to the list at the last thread you viewed. On small screens the button reads **Overview** or **Back**. Editors, menus, dialogs and text composition take Escape first.
+**Previous result** and **Next result** follow the list’s order when you first opened a thread, even if new results arrive. A saved result keeps its exact computer, workspace, thread and event. If the Mac opens only the newest messages first, the jump waits for older messages to load. **Back to Overview** or an unhandled Escape returns to the list at the last thread you viewed. On small screens the button reads **Overview** or **Back**. Editors, menus, dialogs and text composition take Escape first.
 
-The list keeps its view, search, filters, sort, time range, folded workspaces and expanded batches. If reading clears a row from Unread, the next surviving row takes its place. If none follows, focus moves to the preceding row, then to the first new row or the empty list. Back again returns to the original workspace, draft or Work page. If it’s unavailable, retry or dismiss the error.
+The list keeps its view, search, filters, sort, time range, folded workspaces and expanded batches. If a matching thread moves below the loaded pages, Overview keeps that thread in reach without loading the intervening pages. If reading clears a row from Unread, the next surviving row takes its place. If none follows, focus moves to the preceding row, then to the first new row or the empty list. Back again returns to the original workspace, draft or Work page. If it’s unavailable, retry or dismiss the error.
 
 `features/overview/navigation.ts` keeps the ordered references, index and scroll offset for each frame. The `returnControls` slot updates the index when the native pane opens. `navigation/overviewCaller.ts` keeps the calling route and recovers an item that a Work page already consumed. A hidden Overview releases its forecast requests. If Overview opens before its provider or view loads, the frame keeps the native list through that visit and any Back to Overview. The next fresh visit picks up the full view.
 
@@ -86,3 +90,13 @@ Use `ports.getRoute()`, `navigate(route, mode)`, `openThread(ref, anchor?)`, `pr
 Data entries export `{ version: 1, id, connect }`. The store provides `getSnapshot`, `subscribe` and `dispose`. Catalog resolves native targets. Activity receives the union of visible refs. The frame joins [activity](etas.md) by host and native IDs. Optional catalogSync supplies shared snapshots and `apply`. Optional results supplies `set` for one observed event, identified by host, session ID and sequence number. A missing provider is null. Keep shared writes unavailable while it is absent. The loader ignores unknown directories, old versions and foreign or duplicate slots.
 
 Focused tests live under `oneDocket/{frame,navigation,ports}`. The Tasks test uses an isolated task client and the native thread port. The desktop setting and tab sweep have separate tests in `surfaces/settings` and `stores`.
+
+## Mac development check on 7b634f86a
+
+An isolated Electron window on the same Mac used 1,004 synthetic threads and eight workspaces. Three alternating launches per layout gave median process-to-first-paint times of 1,254 ms in the previous layout and 1,221 ms with the shell. The host logged first paint. This small sample uses warm Vite assets and says nothing about packaged startup.
+
+At 1,440 × 900, switching the same two native thread tabs took a median 78 ms in the previous layout and 84 ms with the shell over 12 switches each after two warmups. The probe waited for the target pane to become visible and then one more frame. Before the CSS fix, focus changes repeatedly made Chromium recalculate styles for nearly 9,000 elements. Keep relational selectors off the window root, including at narrow widths.
+
+In a separate check, opening event 24 from Review later reached the right message after the first 60 of 100 events loaded from the end. Back restored the filtered Timeline and row focus. One return took 120 ms to show the row plus one frame. This is a single observation. The earlier browser-only footer figure measures a different action.
+
+The window checks covered 320, 761, 820, 864 and 1,440 px, emulated touch and reduced motion, a long workspace name, keyboard paging, Away history, the native sidebar and Pages → Notes. Focused tests cover offline hosts, nested batches, Work pages and remote history. This run used no live remote account, physical touchscreen or installed app.
