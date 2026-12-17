@@ -1,13 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronDown, ChevronRight } from '../../../chrome/icons'
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
+import { ChevronDown, ChevronRight, MessageMultiple } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { Empty, EmptyTitle, EmptyDescription, EmptyHeader } from '../../../components/ui/empty'
 import { ItemButton } from '../../../components/ui/item'
+import { clockTime } from '../../../lib/duration'
+import { aliasKeys } from '../../../lib/linkedRail'
+import { useWorkspaces } from '../../../lib/tcserver/workspaces'
 import { useLastSeen, useSeenFloor } from '../../../lib/sessionSeen'
 import { useMinuteClock } from '../../../lib/turnClock'
 import { provisional } from '../../navigation/native'
 import { threadKey } from '../../navigation/routes'
-import type { FramePorts, Store } from '../../ports'
+import type { FramePorts, Store, ThreadRef } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 import { Controls } from './Controls'
@@ -65,7 +69,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const lastPreview = useRef<string | null>(null)
   const returning = useRef(false)
   const pending = useRef(false)
-  const now = useMinuteClock(visible && (view === 'Timeline' || criteria.minutes > 0)) || Date.now()
+  const now = useMinuteClock(visible) || Date.now()
+  const workspaces = useWorkspaces()
+  const aliases = useMemo(() => aliasKeys(workspaces), [workspaces])
   const data = useMemo(
     () => (activity ? dataset(activity, catalog, results, seen, floor) : { items: [], spaces: [] }),
     [activity, catalog, results, seen, floor]
@@ -140,14 +146,28 @@ export function Overview({ ports }: { ports: FramePorts }) {
     if (criteria.filter === 'Review later') return item.pins.find((p) => p.available)?.ref.seq
   }
   function open(item: Item, seq = anchor(item)) {
-    const container = list.current
-    const node = rowNodes().get(item.key)
-    if (!container || !node) return
-    const index = shown.indexOf(item)
     if (criteria.filter === 'Review later' && !seq) {
       ports.preview(item.row.ref)
       return
     }
+    openRow(item.row.ref, seq)
+  }
+  function openRow(target: ThreadRef, seq?: number) {
+    const container = list.current
+    const nodes = rowNodes()
+    const key = threadKey(target)
+    const node = nodes.get(key)
+    if (!container || !node) return
+    // Pending children have no activity row yet. Follow keyboard order so
+    // Back can also restore a child that became active while we were away.
+    const links = new Map<string, { thread: ThreadRef; anchor?: number }>()
+    for (const item of shown) {
+      links.set(item.key, { thread: item.row.ref, anchor: item.key === key ? seq : anchor(item) })
+      if (nested && expanded.has(item.key)) {
+        for (const child of item.pending) links.set(threadKey(child.ref), { thread: child.ref })
+      }
+    }
+    const order = [...nodes.keys()].map((id) => links.get(id)!)
     pending.current = true
     openFromOverview(ports, {
       view,
@@ -155,11 +175,17 @@ export function Overview({ ports }: { ports: FramePorts }) {
       collapsed,
       expanded: [...expanded],
       scale,
-      index,
-      order: shown.map((i) => ({ thread: i.row.ref, anchor: i === item ? seq : anchor(i) })),
+      index: [...nodes.keys()].indexOf(key),
+      order,
       offset: node.getBoundingClientRect().top - container.getBoundingClientRect().top,
       scroll: container.scrollTop
     })
+  }
+  function glyph(id: string) {
+    const workspaceId = data.spaces.find((space) => space.key === id)?.target?.workspaceId
+    if (!workspaceId) return <MessageMultiple aria-hidden />
+    const key = aliases.workspaceId(workspaceId)
+    return <WorkspaceGlyph {...workspaceLook(key)} projectKey={key} workspaceId={workspaceId} />
   }
   function thread(item: Item, depth = 0) {
     const total = item.children.length + item.pending.length
@@ -168,7 +194,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
       <div
         key={item.key}
         className={depth ? 'ov-child' : undefined}
-        style={depth ? { paddingInlineStart: depth <= 3 ? 10 : 0 } : undefined}
+        style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 10 + 'px' } as CSSProperties) : undefined}
       >
         <Thread
           {...{ item, now, scale, view }}
@@ -196,7 +222,12 @@ export function Overview({ ports }: { ports: FramePorts }) {
               <>
                 {item.children.map((child) => thread(child, depth + 1))}
                 {item.pending.map((child) => (
-                  <ItemButton key={threadKey(child.ref)} className="ov-batch" onClick={() => ports.openThread(child.ref)}>
+                  <ItemButton
+                    key={threadKey(child.ref)}
+                    data-overview-key={threadKey(child.ref)}
+                    className="ov-batch"
+                    onClick={() => openRow(child.ref)}
+                  >
                     <span className="truncate">{child.title}</span>
                     <span className="ml-auto">{child.status}</span>
                   </ItemButton>
@@ -251,7 +282,12 @@ export function Overview({ ports }: { ports: FramePorts }) {
               {view === 'Timeline' && (
                 <div className="ov-axis-head" aria-hidden>
                   <span>Thread</span>
-                  <span>Now</span>
+                  <span className="ov-ticks">
+                    <span>{clockTime(now - scale * 40000)}</span>
+                    <span>{clockTime(now - scale * 20000)}</span>
+                    <span>Now</span>
+                    <span>{clockTime(now + scale * 20000)}</span>
+                  </span>
                   <span>Finish</span>
                 </div>
               )}
@@ -274,8 +310,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
                         aria-expanded={!collapsed.includes(id)}
                         onClick={() => fold(collapsed.includes(id) ? collapsed.filter((k) => k !== id) : [...collapsed, id])}
                       >
+                        {glyph(id)}
                         <span className="truncate">{label}</span>
-                        <span className="text-muted-foreground">{count}</span>
                         {collapsed.includes(id) ? <ChevronRight /> : <ChevronDown />}
                       </ItemButton>
                     ) : (
@@ -307,7 +343,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
           <Preview
             key={preview.key}
             item={preview}
-            {...{ ports, results }}
+            {...{ ports, results, now }}
             explicit={!!explicit}
             open={(seq) => open(preview, seq)}
             unavailable={criteria.filter === 'Review later' && !anchor(preview)}

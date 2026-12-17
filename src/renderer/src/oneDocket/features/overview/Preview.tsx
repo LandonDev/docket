@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { EventsPage } from '@server/shared/wire'
 import { Button } from '../../../components/ui/button'
+import { clockTime } from '../../../lib/duration'
 import { markSessionsSeen } from '../../../lib/sessionSeen'
 import { sessionStore } from '../../../lib/tcserver/store'
 import type { EventRow } from '../../../lib/tcserver/types'
@@ -109,20 +110,21 @@ function ResultActions({
           Review later
         </Button>
       )}
-      {pins.map(({ ref, available, ts }) => (
+      {pins.map(({ ref, available, ts }, index) => (
         <div className="flex w-full flex-wrap items-center gap-1" key={ref.seq}>
           <time className="w-full text-xs tabular-nums text-muted-foreground" dateTime={new Date(ts).toISOString()}>
-            {new Date(ts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+            {new Date(ts).toLocaleDateString(undefined, { dateStyle: 'medium' })} {clockTime(ts)}
           </time>
           <Button variant="outline" size="sm" disabled={!available} onClick={() => open(ref.seq)}>
-            {available ? 'Saved result' : 'Unavailable result'} {ref.seq}
+            {available ? 'Saved result' : 'Unavailable result'}
+            {pins.length > 1 ? ' ' + (index + 1) : ''}
           </Button>
           {canEdit && (
             <Button
               size="sm"
               variant="ghost"
               disabled={pending}
-              aria-label={'Remove saved result ' + ref.seq}
+              aria-label={'Remove saved result' + (pins.length > 1 ? ' ' + (index + 1) : '')}
               onClick={() => save(ref, false)}
             >
               Remove
@@ -137,12 +139,14 @@ function ResultActions({
 
 export function Preview({
   item,
+  now,
   ports,
   results,
   explicit,
   open,
   unavailable
 }: {
+  now: number
   unavailable: boolean
   item: Item
   ports: FramePorts
@@ -151,6 +155,7 @@ export function Preview({
   open: (seq?: number) => void
 }) {
   const { row } = item
+  const step = detail(item)
   return (
     <aside data-thread-preview="" aria-label="Thread preview" className="ov-preview" data-explicit={explicit}>
       <div className="flex items-center justify-between gap-2">
@@ -164,9 +169,11 @@ export function Preview({
       <h2>
         <Title item={item} />
       </h2>
-      <Timing item={item} />
-      <p>{detail(item)}</p>
-      {row.currentTask && row.latestStep && row.currentTask !== row.latestStep && <p className="text-muted-foreground">{row.latestStep}</p>}
+      <Timing item={item} now={now} />
+      {step !== row.title && step !== item.state && <p>{step}</p>}
+      {row.currentTask && row.latestStep && row.latestStep !== step && row.latestStep !== row.title && row.latestStep !== item.state && (
+        <p className="text-muted-foreground">{row.latestStep}</p>
+      )}
       <dl>
         {item.project && (
           <>

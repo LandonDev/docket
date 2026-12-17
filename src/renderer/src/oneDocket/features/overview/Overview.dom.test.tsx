@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { clockTime } from '../../../lib/duration'
+import * as clock from '../../../lib/turnClock'
 import * as marks from '../../../lib/sessionSeen'
 import { sessionStore } from '../../../lib/tcserver/store'
 import type { FramePorts, ThreadRef } from '../../ports'
@@ -94,7 +96,7 @@ it.each(views)('keeps filters, preview, reads and live forecasts separate in %s'
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'astra office box' } })
   fireEvent.keyDown(row('Report'), { key: ' ' })
   const preview = screen.getByRole('complementary', { name: 'Thread preview' })
-  expect(within(preview).getByText('Saved result 21')).toBeTruthy()
+  expect(within(preview).getByText('Saved result')).toBeTruthy()
   expect(openThread).not.toHaveBeenCalled()
   expect(save).not.toHaveBeenCalled()
   expect(marks.markSessionsSeen).not.toHaveBeenCalled()
@@ -186,7 +188,7 @@ it('doesn’t open the latest thread in place of an unavailable saved event', ()
   fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
   fireEvent.click(row('Report'))
   expect(openThread).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: 'Unavailable result 21' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button', { name: 'Unavailable result' }).hasAttribute('disabled')).toBe(true)
 })
 it('keeps a rejected save visible for retry and shows the saved event time', async () => {
   const { save } = setup()
@@ -196,7 +198,7 @@ it('keeps a rejected save visible for retry and shows the saved event time', asy
   expect(document.querySelector('time')?.dateTime).toBe(new Date(pin.ts).toISOString())
   fireEvent.click(preview.getByText('Remove'))
   expect(await preview.findByText(/Saved results changed/)).toBeTruthy()
-  expect(preview.getByText('Saved result 21')).toBeTruthy()
+  expect(preview.getByText('Saved result')).toBeTruthy()
   await act(async () => fireEvent.click(preview.getByText('Remove')))
   expect(save).toHaveBeenCalledTimes(2)
   expect(save.mock.calls[1][3]).not.toBe(save.mock.calls[0][3])
@@ -223,4 +225,40 @@ it.each(views)('folds nested threads in %s without losing the child forecast, re
   fireEvent.click(screen.getByLabelText('Review later 1'))
   fireEvent.click(row('Report'))
   expect(openThread).toHaveBeenLastCalledWith(result.ref, 21)
+})
+
+it('shows a status only once when the preview has no step', () => {
+  localStorage.setItem('docket.overview.view', 'Inspector')
+  setup([item('Check release', { status: 'waiting' })])
+  const preview = within(screen.getByRole('complementary'))
+  expect(preview.getAllByText('Needs me')).toHaveLength(1)
+})
+
+it('uses one device clock for Timeline labels and finished rows', () => {
+  const now = new Date(2026, 11, 16, 10, 10).getTime()
+  vi.spyOn(clock, 'useMinuteClock').mockReturnValue(now)
+  localStorage.setItem('docket.overview.view', 'Timeline')
+  setup([{ ...result, updatedAt: now - 60000 }])
+  expect(Array.from(document.querySelectorAll('.ov-ticks span'), (el) => el.textContent)).toEqual([
+    clockTime(now - 20 * 60000),
+    clockTime(now - 10 * 60000),
+    'Now',
+    clockTime(now + 10 * 60000)
+  ])
+  expect(row('Report').textContent).toContain(clockTime(now - 60000))
+})
+
+it('restores a pending child by identity even when it starts running during the visit', async () => {
+  const root = item('Batch', {
+    isMaster: true,
+    pendingChildren: [{ title: run.title, ref: run.ref, status: 'queued' }]
+  })
+  const { update, ports, openThread } = setup([root])
+  fireEvent.click(screen.getByLabelText('Threads in Batch'))
+  fireEvent.click(screen.getByText('Compile'))
+  expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
+  expect(overviewPosition(ports)).toMatchObject({ index: 1, order: [{ thread: root.ref }, { thread: run.ref }] })
+  update([root], false)
+  update([root, { ...run, master: root.ref, housed: true }])
+  await waitFor(() => expect(document.activeElement).toBe(row('Compile')))
 })

@@ -144,7 +144,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       running = 0;
     // A resting master can have a running child. Count the same roots as
     // Overview once its provider and slot register, retaining the native fallback.
-    if (slots.overview && activity) {
+    if (slots.overview && !(overview && fallbackVisit) && activity) {
       const roots = activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
       for (const item of roots.values()) {
         const group = activitySection(item);
@@ -162,7 +162,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       if (t.unread || t.running || t.needsYou) byKey.set(t.key, (byKey.get(t.key) ?? 0) + 1);
     }
     return { byKey, unread, running };
-  }, [threads, slots.overview, activity, seen, floor]);
+  }, [threads, slots.overview, overview, fallbackVisit, activity, seen, floor]);
   const recents = useRailRecents();
   const visiblePaths = useMemo(() => new Set(recents.map(row => row.path)), [recents]);
   const native = workspaces

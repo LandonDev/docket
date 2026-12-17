@@ -3,7 +3,7 @@ import { HostGlyph } from '../../../chrome/HostGlyph'
 import { Info, Pin, Star } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
-import { duration } from '../../../lib/duration'
+import { clockTime, duration } from '../../../lib/duration'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
 import { causeWords } from '../../../surfaces/threads/master/boardModel'
@@ -37,8 +37,7 @@ export function detail({ row, state }: Item) {
   return row.currentTask || row.latestStep || state
 }
 const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-export function Timing({ item }: { item: Item }) {
+export function Timing({ item, now }: { item: Item; now: number }) {
   const { row, host, state } = item
   const offline = !host || host.state === 'offline' || host.state === 'stale'
   const eta = liveForecast(item)
@@ -68,11 +67,11 @@ export function Timing({ item }: { item: Item }) {
       {eta && row.estimatedPercent != null && <strong className="text-foreground">{row.estimatedPercent}%</strong>}
       {eta ? (
         <span>
-          <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, Date.now())}
+          <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, now)}
         </span>
       ) : state === 'Finished' ? (
-        <span title={new Date(row.updatedAt).toLocaleString()}>
-          {new Date(row.updatedAt).toDateString() === new Date().toDateString() ? clock.format(row.updatedAt) : day.format(row.updatedAt)}
+        <span title={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}>
+          {new Date(row.updatedAt).toDateString() === new Date(now).toDateString() ? clockTime(row.updatedAt) : day.format(row.updatedAt)}
         </span>
       ) : (
         !status && state === 'Running' && <span>No estimate</span>
@@ -150,7 +149,7 @@ export function Thread({
         {context && <span className="ov-context truncate">{context}</span>}
         <Host item={item} />
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}
-        <Timing item={item} />
+        <Timing item={item} now={now} />
         {grouped && liveForecast(item) && row.estimatedPercent != null && (
           <span className="ov-progress" aria-hidden>
             <span style={{ width: row.estimatedPercent + '%' }} />

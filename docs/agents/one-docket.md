@@ -13,7 +13,7 @@ The top row keeps the current workspace in view. More workspaces lists the rest.
 Open **Overview** in the top bar. It starts in Workspaces and remembers the last view on this device in `docket.overview.view`. The other controls stay with the open window. Away history has its own slot in the same bar.
 
 - **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. The sidebar and Overview count each batch once under its master. Select the thread count to expand nested batches in any view. Each child keeps its own host, model, saved results and estimate. Global Chats and Work Chats stay separate.
-- **Catch-up** puts results beside ongoing work. On a small screen the results come first. The time range limits finished results and keeps ongoing work in view.
+- **Catch-up** lists results first, with ongoing work beside them on wide screens and below them on narrow screens. The time range limits finished results and keeps ongoing work in view.
 - **Inspector** shows details beside the list when there’s room. Use Info to inspect any row.
 - **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list.
 

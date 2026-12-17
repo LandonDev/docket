@@ -157,7 +157,7 @@ it('uses the registered frame slots and live result and activity stores for an a
   expect(overview.getByLabelText('Unread 1')).toBeTruthy()
   expect(await overview.findByText(estimate)).toBeTruthy()
   fireEvent.click(overview.getByLabelText('Preview Final report'))
-  expect(overview.getByText('Saved result 41')).toBeTruthy()
+  expect(overview.getByText('Saved result')).toBeTruthy()
   expect(thread).not.toHaveBeenCalled()
   fireEvent.keyDown(overview.getByText('Close'), { key: 'Escape' })
   expect(overview.getByLabelText('Unread 1')).toBeTruthy()
