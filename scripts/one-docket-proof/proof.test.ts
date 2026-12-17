@@ -1,21 +1,32 @@
+import { request } from 'node:http'
+import { macSocket } from './mac-key.mjs'
+import { checkWindows, inspect } from './audit.mjs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { prepare, checkProfile } from './mac-profile.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { merge } from './dump.mjs'
 import { belongs, skipSetup } from './window.mjs'
-import { settle, space } from './data.mjs'
+import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
 import { steps } from './drive.mjs'
 import { invoke, scriptId } from './scripted.mjs'
 
 describe('box proof', () => {
-  it('fails closed if df fails or reports under ten GiB', () => {
+  it('fails closed if df fails or reports less than the hot file, WAL and ten GiB', () => {
     const minimum = 10 * 1024 ** 3
-    expect(() => space(minimum)).not.toThrow()
-    for (const n of [NaN, 0, minimum - 1]) expect(() => space(n)).toThrow()
+    expect(() => space(minimum + 29, 20, 10)).toThrow()
+    expect(() => space(minimum, 1, 0)).toThrow()
+    expect(() => space(minimum, 0, NaN)).toThrow()
+    expect(() => space(minimum + 30, 20, 10)).not.toThrow()
+    for (const n of [NaN, 0, minimum - 1]) expect(() => space(n, 0, 0)).toThrow()
   })
 
-  it('removes pending work and dials, keeps keys and maps only local links', () => {
+  it('removes pending work, strips copied secrets and maps only local links', () => {
     const db = new DatabaseSync(':memory:')
     const clear = [
       'resume_after_boot',
@@ -24,23 +35,35 @@ describe('box proof', () => {
       'parked_reports',
       'limit_stops',
       'limit_resumes',
+      'device_offers',
+      'device_removals',
+      'device_rekeys',
+      'work_mail_nudge_routines',
       'remote_pairings',
       'remote_sessions',
       'remote_push_activities',
       'remote_push'
     ]
-    for (const t of [...clear, 'remote_keys'])
-      db.exec(`CREATE TABLE ${t}(id); INSERT INTO ${t} VALUES(1);`)
-    db.exec(`CREATE TABLE work_routines(enabled); INSERT INTO work_routines VALUES(1);
+    for (const t of clear) db.exec(`CREATE TABLE ${t}(id); INSERT INTO ${t} VALUES(1);`)
+    db.exec(`CREATE TABLE remote_keys(id,hash,salt,webhook_url,webhook_secret);
+      INSERT INTO remote_keys VALUES(1,'hash','salt','url','secret');
+      CREATE TABLE work_held_acts(state,dismissed_at);
+      INSERT INTO work_held_acts VALUES ('held',NULL),('live',NULL),('failed',NULL),('scheduled',NULL),('sending',NULL),('stale',NULL),('sent',NULL);
+      CREATE TABLE work_outbox_requests(state);
+      INSERT INTO work_outbox_requests VALUES('open'),('answered');
+      CREATE TABLE work_routines(enabled); INSERT INTO work_routines VALUES(1);
       CREATE TABLE sessions(status,busy_since,owes_first);
       INSERT INTO sessions VALUES('running',1,1),('starting',1,0),('watching',1,0),('waiting',1,0),('queued',1,0),('idle',NULL,0);
-      CREATE TABLE settings(key); INSERT INTO settings VALUES('remote.environments.a'),('remote.publicOrigin'),('work.enabled');
+      CREATE TABLE settings(key,value); INSERT INTO settings(key) VALUES('remote.environments.a'),('remote.publicOrigin'),('work.enabled'),('landing:rearm:a'),('landing:promised:b'),('gate:waiting:c'),('review:run:d');
+      INSERT INTO settings VALUES('batch:a','{"armed":true,"phase":{},"ranChildren":[],"blocked":{},"steps":[{"status":"running"},{"status":"passed"}]}');
       CREATE TABLE work_links_rows(work_host,code_host,sector_owner);
       INSERT INTO work_links_rows VALUES('box','other','box'),('other','box',NULL);`)
     settle(db, 'box', 'copy')
     settle(db, 'box', 'copy')
     for (const t of clear) expect(db.prepare('SELECT * FROM ' + t).all()).toHaveLength(0)
-    expect(db.prepare('SELECT * FROM remote_keys').all()).toHaveLength(1)
+    expect(db.prepare('SELECT * FROM remote_keys').all()).toEqual([
+      { id: 1, hash: null, salt: null, webhook_url: null, webhook_secret: null }
+    ])
     expect(
       db
         .prepare(
@@ -50,11 +73,27 @@ describe('box proof', () => {
     ).toHaveLength(5)
     expect(db.prepare("SELECT * FROM sessions WHERE status='idle'").all()).toHaveLength(1)
     expect(db.prepare('SELECT * FROM work_routines').get()).toEqual({ enabled: 0 })
-    expect(db.prepare('SELECT key FROM settings').all()).toEqual([{ key: 'work.enabled' }])
+    expect(db.prepare('SELECT key FROM settings').all()).toEqual([
+      { key: 'work.enabled' },
+      { key: 'batch:a' }
+    ])
+    const row = db.prepare("SELECT value FROM settings WHERE key='batch:a'").get()
+    expect(JSON.parse(String(row?.value))).toEqual({
+      armed: false,
+      steps: [{ status: 'skipped' }, { status: 'passed' }]
+    })
     expect(db.prepare('SELECT * FROM work_links_rows').all()).toEqual([
       { work_host: 'copy', code_host: 'other', sector_owner: 'copy' },
       { work_host: 'other', code_host: 'copy', sector_owner: null }
     ])
+    expect(verifyBoot(db, []).work_held_acts).toBe(0)
+    expect(db.prepare('SELECT state FROM work_held_acts').all()).toEqual([{ state: 'sent' }])
+    expect(db.prepare('SELECT state FROM work_outbox_requests').all()).toEqual([
+      { state: 'answered' }
+    ])
+    expect(() => verifyBoot(db, [{}])).toThrow('routes')
+    db.exec('INSERT INTO device_rekeys VALUES(1)')
+    expect(() => verifyBoot(db, [])).toThrow('device_rekeys')
     db.close()
   })
 
@@ -214,4 +253,130 @@ describe('a second computer in the copy network', () => {
       vi.unstubAllGlobals()
     }
   })
+})
+
+describe('proof credential recovery', () => {
+  it('blocks other ports until a crashed window has recorded revocation', () => {
+    const base = mkdtempSync(join(tmpdir(), 'proof-window-'))
+    try {
+      writeFileSync(join(base, 'window-12345.lock'), '')
+      mkdirSync(join(base, 'window-12345'))
+      expect(() => checkWindows(base)).toThrow('window-12345')
+      writeFileSync(join(base, 'window-12345/revoked.json'), '{}')
+      expect(() => checkWindows(base)).not.toThrow()
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+  it('reports all outstanding proof keys but counts every new live credential', () => {
+    const db = new DatabaseSync(':memory:')
+    db.exec(`CREATE TABLE remote_keys(id,name,created_at,revoked_at);
+    INSERT INTO remote_keys VALUES('old','od-old',5,NULL),('other','regular',20,NULL),('used','od-done',21,22);
+    CREATE TABLE remote_pairings(created_at,consumed_at,expires_at);
+    INSERT INTO remote_pairings VALUES (19,NULL,100),(20,NULL,100),(21,22,100),(22,NULL,50);`)
+    expect(inspect(db, 20, 50)).toMatchObject({
+      count: 1,
+      proofKeys: [{ id: 'old', revoke: expect.stringContaining("revoke 5 'old'") }],
+      liveKeys: 1,
+      livePairings: 1
+    })
+    db.exec(
+      'UPDATE remote_keys SET revoked_at=51; DELETE FROM remote_pairings WHERE created_at=20;'
+    )
+    expect(inspect(db, 20, 51)).toMatchObject({ count: 0, liveKeys: 0, livePairings: 0 })
+    db.close()
+  })
+})
+
+describe('offline Mac profile', () => {
+  const token = 'tc_fresh.test'
+  const info = {
+    liveId: 'old',
+    environmentId: 'copy',
+    keyId: 'fresh',
+    token,
+    digest: createHash('sha256').update(token).digest('hex'),
+    caps: ['read']
+  }
+  function profile() {
+    const db = new DatabaseSync(':memory:')
+    db.exec(`CREATE TABLE settings(key PRIMARY KEY,value);
+      INSERT INTO settings VALUES('remote.environments.old','{}'),('remote.learnedOrigin','https://example.invalid');
+      CREATE TABLE launch_mirror_hosts(environment_id PRIMARY KEY, environment);
+      INSERT INTO launch_mirror_hosts VALUES('old',NULL),('peer','{"id":"peer","via":"old","routes":[{"url":"wss://example.invalid/ws"}]}');
+      CREATE TABLE launch_mirror_sessions(environment_id);
+      INSERT INTO launch_mirror_sessions VALUES('old');`)
+    return db
+  }
+  it('requires a scrub before installing, changes mirror identity and rejects fallback routes', () => {
+    const db = profile()
+    expect(() => prepare(db, info, true)).toThrow('origin')
+    prepare(db, info, false)
+    checkProfile(db, info, false)
+    expect(db.prepare('SELECT environment_id FROM launch_mirror_sessions').get()).toEqual({
+      environment_id: 'copy'
+    })
+    prepare(db, info, true)
+    checkProfile(db, info, true)
+    expect(() => checkProfile(db, { ...info, digest: 'wrong' }, true)).toThrow('freshly issued')
+    db.exec(
+      `UPDATE settings SET value=json_insert(value,'$.routes[#]',json('{"url":"wss://example.invalid/ws"}'))`
+    )
+    expect(() => checkProfile(db, info, true)).toThrow('Route')
+    db.close()
+  })
+  it('refuses the live identity, extra hosts, mirror routes and sealed bindings', () => {
+    const db = profile()
+    expect(() => prepare(db, { ...info, environmentId: 'old' }, false)).toThrow('identity')
+    prepare(db, info, false)
+    db.exec(`INSERT INTO settings VALUES ('remote.environments.other','{}')`)
+    expect(() => prepare(db, info, true)).toThrow('host count')
+    db.exec(
+      `DELETE FROM settings; UPDATE launch_mirror_hosts SET environment=json_set(environment,'$.routes[0].url','wss://example.invalid/ws') WHERE environment IS NOT NULL`
+    )
+    expect(() => checkProfile(db, info, false)).toThrow('Route')
+    db.exec(`INSERT INTO settings VALUES('devices.given','{}')`)
+    expect(() => prepare(db, info, false)).toThrow('binding')
+    db.close()
+  })
+})
+
+it('keeps Mac key issuance on the copy and rotates only its own last key', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'proof-socket-'))
+  let id = 'other'
+  let seq = 0
+  const calls: string[] = []
+  const server = await macSocket(
+    base,
+    'copy',
+    (method: string, params: { id?: string }, dir: string) => {
+      if (dir !== base + '/data') throw Error('wrong profile')
+      if (method === 'remote.status') return { environmentId: id }
+      calls.push(method + (params.id ?? ''))
+      if (method === 'remote.keys.create')
+        return { token: 'test' + ++seq, key: { id: 'k' + seq, caps: ['read'] } }
+    }
+  )
+  const query = (method: string, path: string) =>
+    new Promise<{ status?: number; body: string }>((resolve, reject) => {
+      request({ socketPath: base + '/mac.sock', method, path }, (res) => {
+        let body = ''
+        res.on('data', (chunk) => (body += chunk))
+        res.on('end', () => resolve({ status: res.statusCode, body }))
+      })
+        .on('error', reject)
+        .end()
+    })
+  try {
+    expect((await query('POST', '/key')).status).toBe(400)
+    id = 'copy'
+    expect((await query('POST', '/other')).status).toBe(400)
+    expect(JSON.parse((await query('POST', '/key')).body).token).toBe('test1')
+    expect(JSON.parse((await query('GET', '/info')).body)).not.toHaveProperty('token')
+    expect(JSON.parse((await query('POST', '/key')).body).token).toBe('test2')
+    expect(calls).toEqual(['remote.keys.create', 'remote.keys.revokek1', 'remote.keys.create'])
+  } finally {
+    server.close()
+    rmSync(base, { recursive: true })
+  }
 })

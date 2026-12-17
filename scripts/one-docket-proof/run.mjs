@@ -3,7 +3,8 @@ import { mkdirSync, openSync, writeFileSync, existsSync, unlinkSync } from 'node
 import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { audit, read, root, save, snapshot } from './data.mjs'
+import { checkWindows, checkRun } from './audit.mjs'
+import { read, root, save, snapshot } from './data.mjs'
 import { bridge, get } from './bridge.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
@@ -11,6 +12,7 @@ const port = Number(rawPort)
 const name = mode !== 'window' ? 'box-copy' : 'window-' + port
 if (process.env.OD_RUN !== name) throw Error('Use ./proof')
 const dir = root + '/' + name
+if (mode === 'window') checkWindows(root)
 mkdirSync(dir) // Never reuse a profile or overwrite a running instance.
 const client = 'od-' + randomBytes(10).toString('hex')
 const run = { client, started: Date.now(), port, mode }
@@ -24,7 +26,6 @@ const stop = () => {
 process.on('SIGTERM', stop).on('SIGINT', stop).on('SIGHUP', stop)
 try {
   for (const folder of ['home', 'data', 'aliax']) mkdirSync(dir + '/' + folder)
-  save(dir + '/before.json', audit())
   if (mode !== 'window') snapshot()
   else await bridge(dir + '/live.sock', 7677)
   if (stopped) throw Error('Stopped')
@@ -86,7 +87,7 @@ try {
     await exited
   }
   if (revoke) revoke(dir, run)
-  save(dir + '/after.json', audit())
+  checkRun(dir, run)
   unlinkSync(dir + '/pid')
   process.exit(process.exitCode || (stopped ? 0 : 1))
 }

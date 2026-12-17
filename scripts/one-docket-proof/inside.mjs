@@ -3,10 +3,11 @@ import { mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { networkInterfaces } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
+import { macSocket } from './mac-key.mjs'
 import { install, control } from './drive.mjs'
 import { jobFolder, join, vault } from './pair.mjs'
 import { bridge, verify } from './bridge.mjs'
-import { read, rpc, save } from './data.mjs'
+import { read, rpc, save, verifyBoot } from './data.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
 const port = Number(rawPort)
@@ -115,7 +116,8 @@ if (copy) {
     ('running','starting','watching','waiting','queued')`
     )
     .get()
-  const { resumes } = db.prepare('SELECT count(*) resumes FROM resume_after_boot').get()
+  const pending = verifyBoot(db, rpc('remote.environments.list', {}, data))
+  const resumes = pending.resume_after_boot
   db.close()
   verify({ active, resumes, log, sockets, port })
   console.log(
@@ -133,9 +135,11 @@ if (copy) {
     verify({ active, resumes, log, sockets: pairedSockets, port })
     await control(dir, peer)
   }
+  if (!paired) await macSocket(dir, status.environmentId)
   save(dir + '/isolation.json', {
     peer,
     pairedSockets,
+    pending,
     interfaces: ['lo'],
     sockets,
     active,

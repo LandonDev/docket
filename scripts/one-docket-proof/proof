@@ -13,7 +13,11 @@ case ${1:-} in
     tree=$(realpath "$2")
     [[ -x "$tree/node_modules/electron/dist/electron" && -f "$tree/out/main/boot.js" ]]
     name=box-copy
-    if [[ $1 == window ]]; then name=window-$3; fi
+    if [[ $1 == window ]]; then
+      name=window-$3
+      exec 9>"$base/window.lock"
+      flock -n 9 || { echo "A proof window is already running" >&2; exit 1; }
+    fi
     exec env -i PATH="$PATH" OD_RUN="$name" flock -n -F "$base/$name.lock" node "$bin/run.mjs" "$1" "$tree" "$3"
     ;;
   stop|clean)
@@ -32,7 +36,8 @@ case ${1:-} in
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
   drive) shift; exec node "$bin/drive.mjs" "$@" ;;
-  audit) exec node "$bin/data.mjs" ;;
+  mac-info|mac-key) exec node "$bin/mac-key.mjs" "$1" ;;
+  audit|revoke) exec node "$bin/audit.mjs" "$@" ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|pair|window TREE PORT, stop|clean [box-copy|window-PORT], drive box|far|own SECTOR|- [JSON], dump [computer=file ...], audit, shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair|window TREE PORT, stop|clean [box-copy|window-PORT], drive box|far|own SECTOR|- [JSON], dump [computer=file ...], audit [box-copy|window-PORT], mac-info|mac-key, shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac

@@ -21,8 +21,8 @@ test -s "$TREE/out/main/boot.js"
 The scripts use Node 22, the checkout's Electron and ws, Xvfb, xauth, ip, ss,
 flock, setpriv and unshare. Keep all output under `$R`. Logs, dumps, screenshots and
 profiles contain private data. Never add them to git. The script takes a lock
-per run and refuses to replace a profile. Give each window a distinct port.
-Only one copy can run at a time. Stop and clean your own run before a repeat.
+per run and refuses to replace a profile. Run one window or one copy at a time.
+A window holds the lock across all ports. Stop and clean your own run before a repeat.
 
 ## Refresh the catalog
 
@@ -62,14 +62,20 @@ curl -fsS --unix-socket "$C/in.sock" http://localhost/healthz
 sqlite3 -readonly "$C/data/docket.db" 'SELECT count(*),max(made_at) FROM work_links_rows'
 ```
 
-The script checks df for 10 GiB free, opens only the live hot database for
-reading and runs `VACUUM main INTO`. It clears saved routes, push registrations,
-resume records, queued starts and reports on the copy, stops active rows and
-disables routines. The app can create an empty cold database and archive rows
-there. The copy keeps key hashes and has a fresh environment ID. Local Work
-links point to that ID. The copy has no live peer routes, provider accounts
-or LifeOS connection. The host checkout stays read-only. An archive cleanup
-can report EROFS there.
+This proof covers the **hot database only**. The 23 GB cold history and
+stats stay on the box. Long threads can look short. A new cold database in
+the copy contains only what the app archives during this run.
+
+The script requires free space for `docket.db`, its WAL and 10 GiB. It opens
+the hot file for reading and runs `VACUUM main INTO`. In the copy it clears
+saved routes, push registrations, key hashes, webhooks, queued starts,
+resume records, pending reviews and merges, reports, device changes,
+mail nudges and waiting Outbox items. It stops active sessions, disarms
+batches and disables routines. The copy keeps historical key IDs. Its
+local Work links point to a fresh environment ID. Check `pending` in
+`ready.json` for the post-boot counts, including saved environments.
+Every count must be zero. The host checkout stays read-only. An archive
+cleanup can report EROFS there.
 
 All modes use a private home, profile, Aliax dir, PID namespace, hostname
 and network with only loopback. The launcher builds the child environment from
@@ -79,24 +85,57 @@ workspace reply and health. Only the remote listener reaches `in.sock`.
 The implicit admin socket stays inside. Never run tc-local on the host against
 the copy's server.json. Its port belongs to another network namespace.
 
-Docket forwards host TCP listeners to real computers. Keep TCP inside the
-namespace. For the separate Mac profile proof, run this tunnel on the Mac
-in the background and keep its PID.
+## Connect only the Mac profile copy
+
+Leave the Mac disconnected until the master accepts the hardening.
+Use a stopped scratch profile at
+`~/Library/Application Support/temp-code-od-proof` with its own hot database
+made by `VACUUM INTO`. The Mac builder handles the rest of the profile copy,
+startup cleanup and isolated launch. Never run this against the installed
+app. The helper refuses linked database files, other paths and given devices.
+
+Use the reviewed scripts on the box and Mac. In a Mac shell with Node 22
+and the same revision of `mac-profile.mjs`, run the following before opening
+a tunnel. Set `BP` to the same absolute script path as `P` on the box.
+The example uses the proof worktree. The offline scrub drops all saved
+hosts and rewrites the launch mirror. The preflight refuses any remaining
+saved host, public or learned origin, or mirror route outside the copy.
 
 ```bash
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18643:/srv/agents/home/.one-docket-proof/box-copy/in.sock box &
-tunnel=$!
+set -eo pipefail
+umask 077
+BP=/srv/agents/work/temp-code/.claude/worktrees/build-the-real-data-proof-rig/scripts/one-docket-proof/proof
+M="$PWD/scripts/one-docket-proof/mac-profile.mjs"
+test -f "$M"
+ssh -T box "$BP mac-info" | node "$M" scrub
+ssh -T box "$BP mac-info" | node "$M" preflight
+ssh -T box "$BP mac-key" | node "$M" install
 ```
 
-In the scrubbed Mac profile alone use the copy's `ready.json` environmentId
-for the saved box and its mirror references. Replace every route to the box
-with the tunnel at `http://127.0.0.1:18643`. Use the copied key. End that
-tunnel with `kill "$tunnel"` on the Mac. On the box, stop the copy, compare
-the audit below and keep any evidence you need before cleaning.
+Only `copy` serves the private `mac.sock`. It mints a fresh desktop key on
+the copy, revoking the last one it issued. Never use a live key. Keep the
+pipe intact and tracing off. The token goes straight into the scratch
+profile. Never print it or save the response. Repeat from scrub if interrupted.
+
+Docket forwards host TCP listeners, so the copy exposes only a Unix socket.
+Open the tunnel on the Mac and run the final check before **every** launch.
+
+```bash
+ctl=$(mktemp -d)/proof
+ssh -fNM -S "$ctl" -o ExitOnForwardFailure=yes -L 127.0.0.1:18643:/srv/agents/home/.one-docket-proof/box-copy/in.sock box
+ssh -T box "$BP mac-info" | node "$M" check
+```
+
+The check requires one saved host, the copy key's ID and digest, and only
+`ws://127.0.0.1:18643/ws` for that host and all relayed computers. It checks
+the tunnel's public hello against the copy ID without sending a key. On
+failure keep the app closed. Close only this tunnel with
+`ssh -S "$ctl" -O exit box` after stopping the scratch app or on failure.
+On the box, save any evidence you need before cleaning.
 
 ```bash
 "$P" stop box-copy
-diff -u <(jq 'del(.at)' "$C/before.json") <(jq 'del(.at)' "$C/after.json")
+"$P" audit box-copy
 "$P" clean box-copy
 ```
 
@@ -177,14 +216,15 @@ live box. Start a fresh pair for each test that needs an empty peer.
 
 ```bash
 "$P" stop box-copy
-cp "$C"/{before,after,evidence}.json "$E/"
+"$P" audit box-copy
+cp "$C"/{audit,evidence}.json "$E/"
 "$P" clean box-copy
-diff -u <(jq 'del(.at)' "$E/before.json") <(jq 'del(.at)' "$E/after.json")
 ```
 
 ## Open a read-only window
 
 ```bash
+"$P" audit
 W="$R/window-19643"
 nohup "$P" window "$TREE" 19643 > "$R/window-19643.log" 2>&1 </dev/null &
 ```
@@ -207,7 +247,7 @@ cat "$W/ready.json"
 "$P" shot 19643
 "$P" stop window-19643
 cat "$W/evidence.json" "$W/revoked.json"
-diff -u <(jq 'del(.at)' "$W/before.json") <(jq 'del(.at)' "$W/after.json")
+"$P" audit window-19643
 ```
 
 Shots overwrite `1440.png`, `864.png` and `390.png` in the run directory. Each
@@ -215,24 +255,38 @@ uses a 900 px viewport height. Copy the files you need before cleaning.
 
 ```bash
 E=$(mktemp -d "$R/shots-XXXXXX")
-cp "$W"/*.png "$W"/{before,after,evidence,revoked}.json "$E/"
+cp "$W"/*.png "$W"/{audit,evidence,revoked}.json "$E/"
 "$P" clean window-19643
 ```
 
 ## Check the result
 
-Each run records counts and max `made_at` for links and `updated_at` for sessions,
-plus a hash of read marks. Settings have no timestamp, so compare the count and
-hash of all rows. `"$P" audit` prints a fresh sample. The live service can change
-these during a run. Investigate any diff before claiming an unchanged snapshot.
+After stop, `audit.json` must show zero `liveKeys` and `livePairings`.
+The read-only check counts **all** live credentials created since
+`run.started`, including unrelated ones. A key remains active until revoked.
+A pairing remains active until consumed, cancelled or expired. Docket
+deletes cancelled offers and can keep consumed rows as history. An
+unrelated new credential can fail this check. Never revoke it for a proof.
 
-Pairing and revocation themselves write live auth records. The window stops on
-exit, on request or after one hour. Stop checks the PID marker and retries
-cleanup if the supervisor died. The script matches its read key by creation
-time and the unique client hostname or pairing ID. Check that `revoked` contains
-the same `createdAt` as the evidence and that `remaining` is zero. After a crash
-repeat the stop command even if the window has closed. A failed revocation
-blocks cleaning. Keep that run directory and retry stop when the box responds.
+A window pairs with a live read key. Exit, stop or the one-hour timeout
+revokes it. Check that `revoked.json` lists the evidence's `createdAt` and
+`remaining` is zero. A crash can leave the key active indefinitely.
+Every new window refuses to start while any `window-*` directory lacks
+`revoked.json`. Run the first command even if the old process is gone.
+Use the interrupted window's own port in the next commands.
+
+```bash
+"$P" audit || true
+"$P" stop window-19643
+"$P" audit window-19643
+"$P" clean window-19643
+```
+
+The global audit lists every unrevoked `od-` key and the exact revoke
+command for each. It exits nonzero when it finds one. Prefer stop, which
+also cancels the pairing and records cleanup. If the profile is lost,
+verify the key belongs to the interrupted run and use its printed command.
+Repeat the audit. Keep any remaining directory until cleanup succeeds.
 
 Run the safety tests from the proof checkout with
 `NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/proof.test.ts`.

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 export const root = '/srv/agents/home/.one-docket-proof'
@@ -28,44 +28,66 @@ export function rpc(method, params = {}, data = live) {
   return JSON.parse(result)
 }
 
-const digest = (rows) => createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+// Match the Outbox's waiting rows in work/outbox/store.ts, including retries.
+const pending = {
+  settings:
+    " WHERE key GLOB 'landing:rearm:*' OR key GLOB 'landing:promised:*' OR key GLOB 'gate:waiting:*' OR key GLOB 'review:run:*'",
+  resume_after_boot: '',
+  owed_starts: '',
+  saved_queues: '',
+  parked_reports: '',
+  limit_stops: '',
+  limit_resumes: '',
+  device_offers: '',
+  device_removals: '',
+  device_rekeys: '',
+  work_mail_nudge_routines: '',
+  work_held_acts:
+    " WHERE state IN ('held','live','failed','sending','scheduled') OR (state='stale' AND dismissed_at IS NULL)",
+  work_outbox_requests: " WHERE state='open'"
+}
 
-export function audit() {
-  const db = new DatabaseSync(live + '/docket.db', { readOnly: true })
-  try {
-    db.exec('BEGIN')
-    const settings = db.prepare('SELECT key,value FROM settings ORDER BY key').all()
-    return {
-      at: new Date().toISOString(),
-      work_links_rows: db
-        .prepare('SELECT count(*) n,max(made_at) latest FROM work_links_rows')
-        .get(),
-      settings: { n: settings.length, sha256: digest(settings) },
-      sessions: {
-        ...db.prepare('SELECT count(*) n,max(updated_at) latest FROM sessions').get(),
-        marks: digest(
-          db.prepare('SELECT id,read_at,unread_version FROM sessions ORDER BY id').all()
-        )
-      }
-    }
-  } finally {
-    db.close()
+export function verifyBoot(db, environments) {
+  if (!Array.isArray(environments) || environments.length) throw Error('Copy has saved routes')
+  const counts = { environments: environments.length }
+  for (const [table, filter] of Object.entries(pending)) {
+    const { n } = db.prepare('SELECT count(*) n FROM ' + table + filter).get()
+    if (n !== 0) throw Error('Pending work after boot in ' + table)
+    counts[table] = n
   }
+  return counts
 }
 
 export function settle(db, oldId, id) {
-  db.exec(`BEGIN;
-    DELETE FROM resume_after_boot;
-    DELETE FROM owed_starts;
-    DELETE FROM saved_queues;
-    DELETE FROM parked_reports;
-    DELETE FROM limit_stops;
-    DELETE FROM limit_resumes;
+  db.exec('BEGIN')
+  for (const [table, filter] of Object.entries(pending)) db.exec('DELETE FROM ' + table + filter)
+  // batch.resumeAfterBoot would dispatch the next command as soon as the
+  // copied threads settle. Preserve the board, but remove the restart work.
+  const update = db.prepare('UPDATE settings SET value=? WHERE key=?')
+  for (const { key, value } of db
+    .prepare("SELECT key,value FROM settings WHERE key GLOB 'batch:*'")
+    .all()) {
+    const batch = JSON.parse(value)
+    batch.armed = false
+    for (const field of [
+      'phase',
+      'gateCall',
+      'deployWatch',
+      'landingDebts',
+      'ranChildren',
+      'blocked'
+    ])
+      delete batch[field]
+    for (const step of batch.steps) if (step.status === 'running') step.status = 'skipped'
+    update.run(JSON.stringify(batch), key)
+  }
+  db.exec(`
     UPDATE sessions SET status='stopped',busy_since=NULL,owes_first=0
       WHERE status IN ('running','starting','watching','waiting','queued') OR owes_first=1;
     UPDATE work_routines SET enabled=0;
     DELETE FROM settings WHERE key GLOB 'remote.environments.*' OR key IN
       ('remote.learnedOrigin','remote.publicOrigin','remote.enabled');
+    UPDATE remote_keys SET hash=NULL, salt=NULL, webhook_url=NULL, webhook_secret=NULL;
     DELETE FROM remote_pairings;
     DELETE FROM remote_sessions;
     DELETE FROM remote_push_activities;
@@ -76,8 +98,12 @@ export function settle(db, oldId, id) {
   db.exec('COMMIT')
 }
 
-export function space(bytes) {
-  if (!(bytes >= 10 * 1024 ** 3)) throw Error('Need at least 10 GiB free under ' + root)
+export function space(bytes, hot, wal) {
+  if (
+    ![bytes, hot, wal].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    bytes < hot + wal + 10 * 1024 ** 3
+  )
+    throw Error('Need space for docket.db, its WAL and 10 GiB under ' + root)
 }
 
 export function snapshot() {
@@ -86,7 +112,12 @@ export function snapshot() {
     .trim()
     .split('\n')
     .at(-1)
-  space(Number(free))
+  const hot = live + '/docket.db'
+  space(
+    Number(free),
+    statSync(hot).size,
+    statSync(hot + '-wal', { throwIfNoEntry: false })?.size ?? 0
+  )
   const file = dir + '/docket.db'
   const source = new DatabaseSync(live + '/docket.db', { readOnly: true })
   try {
@@ -103,5 +134,3 @@ export function snapshot() {
   }
   save(dir + '/environment.json', { id, createdAt: Date.now() })
 }
-
-if (process.argv[1] === import.meta.filename) console.log(JSON.stringify(audit()))
