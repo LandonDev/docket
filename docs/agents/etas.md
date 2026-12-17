@@ -1378,7 +1378,7 @@ fresh batches before drawing conclusions about a model or effort.
   Separately, `schedule.ts` `jobBatchShots` passes child readings through
   `batchShots` with the time to acceptance as truth. At five-minute
   intervals with at least two timed jobs, the median miss went from
-  36.5 minutes over 793 readings to 35.0 over 803. On December 17 the
+  36.5 minutes over 793 readings to 34.2 over 803. On December 17 the
   moves to 1:23, 2:09 and 3:03 PM Central carried 5, 8 and 5 additions.
 
 - **Kept current** (`eta/host.ts` `Etas`). A row that moves a track, a meta
