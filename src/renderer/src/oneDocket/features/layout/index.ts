@@ -3,6 +3,7 @@ import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
+import { takeStars } from "../pages/legacy";
 import { reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
 
 export type { LayoutSnapshot } from "./snapshot";
@@ -57,6 +58,8 @@ export function createWorkspaceLayoutStore() {
 
   function start(link: Link = registry.primary()) {
     if (send) return () => {};
+    // The frame starts before the lazy Pages slot. Take its old stars before the first host answer.
+    if ("environmentId" in link && link.environmentId === "local" && !view.confirmed) seed ??= takeStars();
     let closed = false;
     let ready = false;
     let generation = 0;

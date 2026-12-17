@@ -49,6 +49,10 @@ function mockTabs(room = 600) {
 beforeEach(() => {
   mockTabs();
   vi.spyOn(registry, "holds").mockReturnValue(true);
+  // Overview reads the Outbox when Work comes on for this fixture’s box.
+  const linkOf = registry.linkOf.bind(registry);
+  const box = { environmentId: "box", request: async () => ({ items: [], waiting: 0, offers: [] }) };
+  vi.spyOn(registry, "linkOf").mockImplementation(id => id === "box" ? box as never : linkOf(id));
   const statuses = new Map([["box", online]]);
   vi.spyOn(registry, "statuses").mockReturnValue(statuses);
   vi.spyOn(registry, "statusOf").mockReturnValue(online);

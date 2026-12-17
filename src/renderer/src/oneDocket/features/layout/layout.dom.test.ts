@@ -398,3 +398,17 @@ it("does not count a vanished window alias as a second missing copy", () => {
   store.moveKeys(new Map(), undefined, [wire]);
   expect(store.getSnapshot().order).toEqual([wire, job]);
 });
+
+it("imports stars when the frame starts the local store before Pages loads", async () => {
+  vi.resetModules();
+  localStorage.setItem("docket.workspaceLayout.v1", JSON.stringify({
+    follow: false, workspaceLayout: { workspaces: { [job]: { favorites: { mail: { at: 1, value: true } } } } },
+  }));
+  const { workspaceLayout: store } = await import("./index");
+  const peer = host();
+  const stop = store.start(Object.assign(peer.link as object, { environmentId: "local" }) as never);
+  await flush();
+  expect(store.getSnapshot().favorites(job)).toEqual(["mail"]);
+  expect(peer.read().workspaces?.[job].favorites?.mail.value).toBe(true);
+  stop();
+});
