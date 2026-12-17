@@ -36,16 +36,11 @@ describe('Mac proof sandbox', () => {
     const lines = rules.text.split('\n')
     expect(lines[0]).toBe('(version 1)')
     expect(lines[1]).toBe('(allow default)')
-    expect(lines[2]).toBe(
-      '(deny file-write* (subpath "/Users/example") (subpath "/Volumes") (subpath "/Applications"))'
-    )
-    expect(lines[3]).toContain('(allow file-write*')
     expect(rules.allowed).toEqual([
       scratch,
       home + '/od-proof-src',
       scratch + '/.od-proof/aliax',
       scratch + '/.od-proof/work',
-      '/dev',
       temp,
       cache,
       home + '/Library/Saved Application State/com.github.Electron.savedState',
@@ -65,6 +60,38 @@ describe('Mac proof sandbox', () => {
     expect(appArgs(rules, run)).toContain('--no-sandbox')
     expect(appArgs(rules, run)).toContain('--one-docket-proof-run=' + marker)
   })
+  it.each([true, false])(
+    'denies unlisted writes and uses only the named temp directory (copy=%s)',
+    (copyOnly) => {
+      const current = policy(home, temp, cache, bundle, copyOnly)
+      const paths = copyOnly ? rules.allowed.slice(0, 6) : rules.allowed
+      const writes = current.text.split('\n').filter((line) => line.includes('file-write'))
+      expect(writes).toEqual([
+        '(deny file-write*)',
+        '(allow file-write* (literal "/dev/null") ' +
+          paths.map((p) => '(subpath "' + p + '")').join(' ') +
+          ')'
+      ])
+      for (const path of [
+        '/tmp',
+        '/private/tmp',
+        '/Users/Shared',
+        '/usr/local',
+        '/opt/homebrew',
+        '/dev',
+        '/private/var/folders'
+      ])
+        expect(writes[1]).not.toContain('(subpath "' + path + '")')
+      expect(wrap(current, electron, [])).toEqual([
+        '-p',
+        current.text,
+        '/usr/bin/env',
+        'TMPDIR=' + temp + '/',
+        electron
+      ])
+      expect(appArgs(current, run)).toContain('TMPDIR=' + temp + '/')
+    }
+  )
   it('rejects a broad, injected or unexpected grant and never falls back to Linux execution', () => {
     for (const bad of ['/', '/Users/..', '/Users/test"', '/Users/test\n', '/Users/owner/work'])
       expect(() => policy(bad, temp, cache, bundle)).toThrow()
@@ -112,10 +139,11 @@ describe('Mac proof sandbox', () => {
     for (const result of ['', 'not found', 'ok', 'denied with error'])
       expect(() => checkMach(result)).toThrow()
   })
-  it('accepts only a scratch write and four EPERM refusals', () => {
+  it('accepts only a scratch write and five EPERM refusals', () => {
     const success = {
       inside: true,
       home: 'EPERM',
+      sharedTemp: 'EPERM',
       network: 'EPERM',
       loopback: 'EPERM',
       read: 'EPERM'
@@ -124,6 +152,8 @@ describe('Mac proof sandbox', () => {
     for (const change of [
       { inside: false },
       { home: 'EACCES' },
+      { sharedTemp: 'EACCES' },
+      { sharedTemp: undefined },
       { read: 'ENOENT' },
       { read: 'allowed' },
       { loopback: 'ECONNREFUSED' },
@@ -150,6 +180,32 @@ describe('Mac proof sandbox', () => {
     ])
     expect(net.createConnection).not.toHaveBeenCalled()
   })
+  it.each(['allowed', 'EACCES', 'ENOENT'])(
+    'stops before the private read on a shared temp write result of %s',
+    async (code) => {
+      const net = { createConnection: vi.fn() }
+      const fs = {
+        mkdirSync: vi.fn(),
+        rmdirSync: vi.fn(),
+        unlinkSync: vi.fn(),
+        openSync: vi.fn(),
+        writeFileSync: vi.fn((path: string) => {
+          if (path.startsWith(home + '/.od')) throw Object.assign(Error(), { code: 'EPERM' })
+          if (path.startsWith('/private/tmp/') && code !== 'allowed')
+            throw Object.assign(Error(), { code })
+        })
+      }
+      await expect(probe(fs, net, scratch, home, marker, 51001)).rejects.toThrow(
+        'Shared temporary write'
+      )
+      expect(fs.writeFileSync).toHaveBeenLastCalledWith('/private/tmp/.od-canary-' + marker, '', {
+        flag: 'wx',
+        mode: 0o600
+      })
+      expect(fs.openSync).not.toHaveBeenCalled()
+      expect(net.createConnection).not.toHaveBeenCalled()
+    }
+  )
   it('fails before the network check on a private read or missing source', async () => {
     const net = { createConnection: vi.fn() }
     for (const code of ['ENOENT', 'EACCES', 'allowed']) {
@@ -159,7 +215,7 @@ describe('Mac proof sandbox', () => {
         unlinkSync: vi.fn(),
         closeSync: vi.fn(),
         writeFileSync: (path: string) => {
-          if (path.startsWith(home + '/.od')) throw Object.assign(Error(), { code: 'EPERM' })
+          if (!path.startsWith(scratch + '/')) throw Object.assign(Error(), { code: 'EPERM' })
         },
         openSync: () => {
           if (code === 'allowed') return 12
@@ -180,7 +236,7 @@ describe('Mac proof sandbox', () => {
           throw Object.assign(Error(), { code: 'EPERM' })
         },
         writeFileSync: (path: string) => {
-          if (path.startsWith(home + '/.od')) throw Object.assign(Error(), { code: 'EPERM' })
+          if (!path.startsWith(scratch + '/')) throw Object.assign(Error(), { code: 'EPERM' })
         },
         unlinkSync: vi.fn()
       }

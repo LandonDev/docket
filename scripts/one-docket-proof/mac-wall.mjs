@@ -14,6 +14,7 @@ export const electron = join(
   tree,
   'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'
 )
+export const tunnelMark = (run) => join(tree, '.git', 'od-' + run.marker)
 export const sandbox = '/usr/bin/sandbox-exec'
 
 function literal(path) {
@@ -77,19 +78,22 @@ export function policy(home, temp, cache, bundle, copyOnly = false) {
     if (!/^\/private\/var\/folders\/[^/]+\/[^/]+\/[TC]$/.test(path) || !path.endsWith('/' + leaf))
       throw Error('Unexpected Darwin scratch directory')
   }
+  literal(home)
   const scratch = join(home, 'Library/Application Support/temp-code-od-proof')
   const allowed = [
     scratch,
     join(home, 'od-proof-src'),
     join(scratch, '.od-proof/aliax'),
     join(scratch, '.od-proof/work'),
-    '/dev',
     temp,
-    cache,
-    join(home, 'Library/Saved Application State', bundle + '.savedState'),
-    join(home, 'Library/Caches', bundle),
-    join(home, 'Library/HTTPStorages', bundle)
+    cache
   ]
+  if (!copyOnly)
+    allowed.push(
+      join(home, 'Library/Saved Application State', bundle + '.savedState'),
+      join(home, 'Library/Caches', bundle),
+      join(home, 'Library/HTTPStorages', bundle)
+    )
   const paths = (list) => list.map((p) => '(subpath ' + literal(p) + ')').join(' ')
   if (!/^[/]Users[/][a-zA-Z0-9_.-]+$/.test(home)) throw Error('Unsafe sandbox home')
   const prefix = home.replaceAll('.', '[.]')
@@ -115,8 +119,8 @@ export function policy(home, temp, cache, bundle, copyOnly = false) {
   const text = [
     '(version 1)',
     '(allow default)',
-    '(deny file-write* ' + paths([home, '/Volumes', '/Applications']) + ')',
-    '(allow file-write* ' + paths(allowed) + ')',
+    '(deny file-write*)',
+    '(allow file-write* (literal "/dev/null") ' + paths(allowed) + ')',
     '(deny file-read* ' +
       blocked +
       ' (regex #"^' +
@@ -133,7 +137,7 @@ export function policy(home, temp, cache, bundle, copyOnly = false) {
     ),
     '(deny appleevent-send)'
   ].join('\n')
-  return { home, allowed, text }
+  return { home, temp, allowed, text }
 }
 
 export function wall(copyOnly = false) {
@@ -158,7 +162,14 @@ export function wall(copyOnly = false) {
   return policy(home, darwin('TEMP'), darwin('CACHE'), id, copyOnly)
 }
 
-export const wrap = (wall, program, args) => ['-p', wall.text, program, ...args]
+export const wrap = (wall, program, args) => [
+  '-p',
+  wall.text,
+  '/usr/bin/env',
+  'TMPDIR=' + wall.temp + '/',
+  program,
+  ...args
+]
 
 export function inside(wall, program, args, input = {}, timeout = 125000) {
   const output = execFileSync(sandbox, wrap(wall, program, args), {
@@ -177,7 +188,7 @@ export const payload = () => JSON.parse(readFileSync(0, 'utf8'))
 export function checkCanary(result) {
   if (
     result?.inside !== true ||
-    !['home', 'read', 'network', 'loopback'].every((k) => result[k] === 'EPERM')
+    !['home', 'sharedTemp', 'read', 'network', 'loopback'].every((k) => result[k] === 'EPERM')
   )
     throw Error('Sandbox canary failed. Stop and report to the owner.')
 }
@@ -206,6 +217,10 @@ export async function probe(fs, net, dir, home, marker, outside) {
     () => fs.writeFileSync(home + file, '', { flag: 'wx', mode: 0o600 }),
     'Home write'
   )
+  const sharedTemp = denied(
+    () => fs.writeFileSync('/private/tmp' + file, '', { flag: 'wx', mode: 0o600 }),
+    'Shared temporary write'
+  )
   const read = denied(
     () => fs.closeSync(fs.openSync(home + '/Library/Keychains', 'r')),
     'Private read'
@@ -227,7 +242,7 @@ export async function probe(fs, net, dir, home, marker, outside) {
     })
   const loopback = await connect('127.0.0.1', Number(outside))
   const network = await connect('192.0.2.1', 443)
-  return { inside: true, home: write, read, network, loopback }
+  return { inside: true, home: write, sharedTemp, read, network, loopback }
 }
 
 export function checkMach(result) {

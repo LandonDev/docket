@@ -317,10 +317,12 @@ outside the wall. It passes inputs to the workers through pipes. Electron
 uses `--no-sandbox` only under this outer sandbox, since Chromium cannot
 nest a second sandbox. Never run the entry script or worker commands by hand.
 
-Before cloning any profile data, the controller reserves three loopback
+Before cloning any profile data, the controller runs all probes under both
+the copy and app policies. For each, it reserves three loopback
 ports and opens a fourth listener on a random unapproved port. The tree's
 Electron runs as Node with a throwaway marker. It must create and remove
-a file in the empty scratch directory. A home write, opening the user's
+a file in the empty scratch directory. Writes to the account home and
+shared temporary directory (`/private/tmp`), opening the user's
 Keychains directory, a connection to the fourth listener and a connection
 to the documentation address `192.0.2.1` must each fail with `EPERM`.
 A missing file, a refused connection or a timeout fails the test.
@@ -341,11 +343,14 @@ profiles, Keychains, Cookies, SSH keys, Aliax, GitHub CLI, `.codex`,
 `.claude*` and the other harness configuration directories. It allows
 the exact scratch profile under that prefix.
 
-The policy denies writes under the account home, `/Volumes` and
-`/Applications`. It allows the scratch profile (including its home, vault
-and Work root), `~/od-proof-src`, `/dev`, the OS user temp and cache dirs,
-and only the Saved Application State, Caches and HTTPStorages entries for
-`com.github.Electron`. It denies sending Apple Events. The only outbound
+Both policies deny all writes by default. They allow the scratch profile
+(including its home, vault and Work root), `~/od-proof-src`, the literal
+`/dev/null` and the two exact directories from `getconf DARWIN_USER_TEMP_DIR`
+and `getconf DARWIN_USER_CACHE_DIR` under `/private/var/folders`. Every worker
+uses that private temp directory as `TMPDIR`. The SSH control socket stays
+in the private clone. Shared temp, Homebrew and `/Users/Shared` stay closed.
+Only the app policy adds the Saved Application State, Caches and HTTPStorages
+entries for `com.github.Electron`. Both policies deny Apple Events. The only outbound
 exceptions are the following numbered localhost ports.
 
 | Port | Required listener |
@@ -550,7 +555,7 @@ Clean refuses a locked profile. Stop and clean the box copy with
 `"$P" stop mac-rehearsal-box` and `"$P" clean mac-rehearsal-box`. Only a Mac run can prove
 APFS cloning, the real profile, SSH forwarding, Electron startup and
 restart, permissions, CDP, folder safety, the six rows and shutdown.
-Only the Mac can prove the policy and Mach probe compile, all four refusals
+Only the Mac can prove the policy and Mach probe compile, all five refusals
 return EPERM, the service lookups fail, the marked listeners are correct,
 libSystem sees every process inside the wall, the log
 stream and file samples work without root, and no prompts appear.

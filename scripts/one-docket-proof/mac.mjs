@@ -25,7 +25,17 @@ export { verifySsh } from './mac-access.mjs'
 import { originalRoots, sweep } from './mac-sweep.mjs'
 import { listeners, debugPort, localPort } from './mac-ports.mjs'
 import { beforeBatch, checkSelf, checkWatcher, marked, processes } from './mac-check.mjs'
-import { wall, sandbox, wrap, inside, payload, canary, tree, electron } from './mac-wall.mjs'
+import {
+  wall,
+  sandbox,
+  wrap,
+  inside,
+  payload,
+  canary,
+  tree,
+  electron,
+  tunnelMark
+} from './mac-wall.mjs'
 
 const socket = root + '/' + macRun + '/in.sock'
 const ps = '/bin/ps'
@@ -39,7 +49,6 @@ export function macEnv(profile, debug) {
   const base = join(profile, stateDir)
   return {
     HOME: base + '/home',
-    TMPDIR: '/tmp',
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     LANG: 'en_US.UTF-8',
     TEMP_CODE_USER_DATA: profile,
@@ -128,7 +137,6 @@ function detach(command, args, env = process.env) {
   child.unref()
   return child.pid
 }
-const tunnelMark = (run) => '/tmp/od-' + run.marker
 const appMark = (run) => '--one-docket-proof-run=' + run.marker
 
 // Only the controller can select a new Electron PID. Do not adopt a
@@ -351,9 +359,11 @@ async function prepareStart(policy, call, app, endpoint) {
   guardClean(userInfo().homedir, app, commit)
   const identity = login()
   const info = credentials(commit, identity)
+  const copyPolicy = wall(true)
+  await canary(copyPolicy)
   await canary(policy)
   // Grant source reads only for the copy. No socket is allowed to this worker.
-  controller(wall(true))('copy', {}, 300000)
+  controller(copyPolicy)('copy', {}, 300000)
   const run = call('prepare', { commit, identity, info })
   const tunnel = detach(ssh, [
     ...sshArgs(identity, true),

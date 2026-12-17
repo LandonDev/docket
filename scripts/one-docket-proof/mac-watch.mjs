@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { libSystem, marked, processes } from './mac-check.mjs'
 import { listeners, checkConnection } from './mac-ports.mjs'
-import { state, wall } from './mac-wall.mjs'
+import { state, wall, tunnelMark } from './mac-wall.mjs'
 
 export function refusal(row, pids) {
   const message = String(row.eventMessage ?? '')
@@ -122,7 +122,7 @@ async function watch(marker) {
         run.tunnel > 1 &&
         execFileSync('/bin/ps', ['-ww', '-p', String(run.tunnel), '-o', 'command='], {
           encoding: 'utf8'
-        }).includes('/tmp/od-' + marker)
+        }).includes(tunnelMark(run))
       )
         process.kill(run.tunnel, 'SIGTERM')
     } finally {
