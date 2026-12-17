@@ -2,6 +2,16 @@
 
 In Settings → General → Window, turn on **One Docket**. Turn it off there to return to the previous layout. Only the string `true` at `docket.oneDocket.enabled.v1` in this profile opts in. Missing, unreadable or malformed storage leaves the switch off. An import or render failure offers **Use previous layout**. If saving fails, the window can still turn the frame off.
 
+## Workspace access
+
+The shared catalog requires a direct admin connection to the box for both `workspaceCatalog.get` and `workspaceCatalog.apply`. Device keys cannot read or change it, even with `own` or `admin`. The host and the settings client both enforce this rule.
+
+In workspace settings, choose **New sector** while adding a Work workspace or changing a standalone repo’s sector. Create saves the name in LifeOS and selects the new key for review. Only **Create and link** or **Link sector** grants access. Cancel leaves the sector in LifeOS. For a repo linked to jobs, manage access on those jobs. An existing job keeps its sector.
+
+Use **Manage sectors** to rename, move, archive or restore. The name and order come from LifeOS. These edits leave workspace names, drafts and project links alone. Archive blocks new links and filing. It keeps existing access and scheduled work. Restore puts the same key last.
+
+A lost reply offers **Retry edit** for the same request. A conflict keeps the draft for review against the latest list. After a link fails, retry the link. Older hosts still offer the six existing choices. See [directory v1](work-lifeos.md#sector-directory-v1).
+
 ## Try the pilot
 
 Choose a Work workspace with a sector on a connected computer. Open Tasks directly or through Pages. On a task with a thread, use **Open thread**. Tasks uses its existing link and thread opener. Nothing in the frame starts work. Leave a reply unsent, switch workspaces and come back. Repeat with a new chat draft. The same pane and text should survive turning the switch off.

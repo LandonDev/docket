@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { accountOf, LEGACY_SECTORS, type SectorResult, type SectorSnapshot, type SectorChange, type SectorEdit, type SectorReceipt } from '@shared/work/sectors'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,6 +60,7 @@ function boot(): Work {
   const registry = {
     get: () => null,
     listWorkspaces: () => store.listWorkspaces(),
+    createWorkspace: (path: string, name: string, opts: Partial<WorkspaceMeta>) => workspace('job_' + ++nextId, { ...opts, path, name }),
     setWorkspaceSector: (id: string, sector: string | null) => {
       store.setWorkspaceSector(id, sector)
       sectorPushes.push(`${id}:${sector}`)
@@ -136,6 +139,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tc-work-lifeos-'))
   db = openDb(join(dir, 'test.db'))
   store = new Store(db)
+  store.setSetting('workspace.root', dir)
   fake = new FakeLifeos()
   tokens = memoryDeviceToken()
   rows = new Map()
@@ -630,5 +634,201 @@ describe('the pieces', () => {
   it('points at the real LifeOS unless an isolated instance names another', () => {
     expect(lifeosAddress({ TEMP_CODE_LIFEOS_URL: 'https://x.test' })).toEqual({ url: LIFEOS_URL, mcpUrl: LIFEOS_MCP_URL })
     expect(lifeosAddress({ TEMP_CODE_USER_DATA: '/tmp/x', TEMP_CODE_LIFEOS_URL: 'https://x.test', TEMP_CODE_LIFEOS_MCP_URL: 'https://m.test/mcp' })).toEqual({ url: 'https://x.test', mcpUrl: 'https://m.test/mcp' })
+  })
+})
+
+const custom = 's_0123456789abcdef01234567'
+const read = (principal = LOCAL_PRINCIPAL as Principal) =>
+  call<SectorResult<SectorSnapshot>>('work.lifeos.sectors', { version: 1 }, principal)
+const snapshot = async () => {
+  const answer = await read()
+  if (!answer.ok) throw new Error(answer.code)
+  return answer.value
+}
+const apply = (edit: SectorEdit, by = LOCAL_PRINCIPAL as Principal) =>
+  call<SectorResult<SectorReceipt>>('work.lifeos.sectors.apply', edit, by)
+
+function directoryFixture() {
+  const data: Omit<SectorSnapshot, 'issuer' | 'session'> = {
+    version: 1, ownerId: 'landon', revision: 0, canManage: true,
+    rows: LEGACY_SECTORS.map((key, order) => ({ key, label: key, order, taskPrefix: key.toUpperCase(), builtIn: true, archivedAt: null }))
+  }
+  const receipts = new Map<string, { receipt: SectorReceipt; request: string }>()
+  const refuse = (code: string): never => { throw Object.assign(new Error(code), { data: { code } }) }
+  fake.directory = () => structuredClone(data)
+  fake.applySector = args => {
+    expect(Object.keys(args).sort()).toEqual(['baseRevision', 'change', 'operationId', 'token', 'version'])
+    const { baseRevision, operationId, change } = args as Omit<SectorEdit, 'account'>
+    const request = JSON.stringify([baseRevision, change])
+    const old = receipts.get(operationId)
+    if (old) return old.request === request ? old.receipt : refuse('operation-reused')
+    if (baseRevision !== data.revision) return refuse('conflict')
+    const row = data.rows.find(r => r.key === custom)
+    switch (change.kind) {
+      case 'create':
+        if (row) return refuse('duplicate-label')
+        data.rows.push({ key: custom, label: change.label, order: 6, taskPrefix: 'SAAA', builtIn: false, archivedAt: null })
+        break
+      case 'rename': row!.label = change.label; break
+      case 'reorder': data.rows.sort((a, b) => change.keys.indexOf(a.key) - change.keys.indexOf(b.key)); break
+      case 'archive': row!.archivedAt = 123; data.rows = [...data.rows.filter(r => r !== row), row!]; break
+      case 'restore': row!.archivedAt = null; break
+    }
+    data.rows.forEach((r, i) => { r.order = i })
+    const receipt: SectorReceipt = { version: 1, operationId, revision: ++data.revision!, key: change.kind === 'reorder' ? null : custom }
+    receipts.set(operationId, { request, receipt })
+    return receipt
+  }
+  const edit = (s: SectorSnapshot, change: SectorChange): SectorEdit => ({
+    version: 1, account: accountOf(s), operationId: randomUUID(), baseRevision: s.revision!, change
+  })
+  return { data, edit }
+}
+
+describe('the versioned directory on a direct owner screen', () => {
+  it('keeps a lost receipt, links once, refreshes the phone and does not extend Work Chats', async () => {
+    const { edit } = directoryFixture()
+    const code = workspace('code')
+    await signedIn()
+    const start = await snapshot()
+    const timeline: { directory: SectorSnapshot; bindings: number }[] = []
+    const record = async () => {
+      const directory = await snapshot()
+      const bindings = store.listWorkspaces().filter(w => w.sector === custom).length
+      timeline.push({ directory, bindings })
+    }
+    const create = edit(start, { kind: 'create', label: 'Garden' })
+    const [first, replay] = await Promise.all([apply(create), apply(create)])
+    expect(first).toEqual(replay)
+    expect(first).toMatchObject({ ok: true, value: { key: custom, revision: 1 } })
+    expect(await apply({ ...create, change: { kind: 'create', label: 'Other' } })).toEqual({ ok: false, code: 'operation-reused' })
+    expect(await apply(edit(start, { kind: 'create', label: 'Stale' }))).toEqual({ ok: false, code: 'conflict' })
+    expect(store.listWorkspaces()[0].sector ?? null).toBeNull()
+    expect(fake.liveBots().some(b => b.sectors.includes(custom))).toBe(false)
+    await record()
+    const link = { workspaceId: code.id, account: create.account, expectedSector: null, sector: custom }
+    await call('work.lifeos.link', link)
+    await call('work.lifeos.link', link)
+    await record()
+    expect(sectorPushes.filter(p => p === 'code:' + custom)).toHaveLength(1)
+    const held = () => fake.liveBots().filter(b => b.sectors.includes(custom))
+    expect(held()).toHaveLength(1)
+    expect(held()[0]).toMatchObject({ sectors: [custom], draftOnly: true })
+    const changes: SectorChange[] = [
+      { kind: 'rename', key: custom, label: 'Kitchen garden' },
+      { kind: 'reorder', keys: [custom, ...LEGACY_SECTORS] },
+      { kind: 'archive', key: custom }, { kind: 'restore', key: custom }
+    ]
+    for (const change of changes) {
+      const before = await snapshot()
+      expect(await apply(edit(before, change))).toMatchObject({ ok: true })
+      const next = await snapshot()
+      await record()
+      expect(next.revision).toBe(before.revision! + 1)
+      expect(next.rows).toHaveLength(7)
+      if (change.kind === 'archive') {
+        expect(next.rows.at(-1)?.archivedAt).toBe(123)
+        await expect(call('work.lifeos.link', link)).rejects.toThrow(/unavailable/)
+      }
+      if (change.kind === 'reorder') expect(next.rows[0].key).toBe(custom)
+      expect(store.listWorkspaces()[0]).toMatchObject({ name: code.name, sector: custom })
+      expect(held()).toHaveLength(1)
+    }
+    expect(timeline.map(step => step.bindings)).toEqual([0, 1, 1, 1, 1, 1])
+    if (process.env.DOCKET_SECTOR_PROOF === '1') console.info('directory fixture ' + JSON.stringify(timeline))
+    expect(await read(approveKey)).toMatchObject({ ok: true, value: { canManage: false, revision: null } })
+    expect((await snapshot()).rows.at(-1)).toMatchObject({ key: custom, label: 'Kitchen garden', order: 6, archivedAt: null })
+    expect(await apply(create)).toEqual(first)
+    expect(wire.filter(s => s.includes('"push":"work.lifeos"')).join('')).not.toContain('Garden')
+    await call('work.lifeos.link', { ...link, expectedSector: custom, sector: null })
+    expect(held()).toHaveLength(0)
+    assertNoSecret()
+  })
+
+  it('checks a Work job before making its folder and joins only explicit repo links', async () => {
+    const { edit } = directoryFixture()
+    await signedIn()
+    const s = await snapshot()
+    const by = { kind: 'local' as const, caps: ['admin'] }
+    const opts = { name: 'Garden work', sector: custom, sectorAccount: accountOf(s), sectorOperation: randomUUID() }
+    await expect(work.createWorkspace(opts, by)).rejects.toThrow(/unavailable/)
+    await expect(work.createWorkspace({ ...opts, sectorAccount: undefined }, by)).rejects.toThrow(/Review/)
+    expect(store.listWorkspaces()).toHaveLength(0)
+    await apply(edit(s, { kind: 'create', label: 'Garden' }))
+    const job = await work.createWorkspace(opts, by)
+    expect((await work.createWorkspace(opts, by)).id).toBe(job.id)
+    await expect(work.createWorkspace({ ...opts, sectorOperation: randomUUID() }, by)).rejects.toThrow(/already/)
+    const host = lifeosHostOf(work.ctx)!
+    await host.reconcile()
+    const a = workspace('a'), b = workspace('b')
+    for (const repo of [a, b]) {
+      const link = { workWorkspaceId: job.id, code: { host: 'env_box', workspaceId: repo.id }, linked: true }
+      await call('work.links.set', link)
+      await call('work.links.set', link)
+      await expect(call('work.lifeos.link', { workspaceId: repo.id, sector: custom, account: opts.sectorAccount })).rejects.toThrow(/links/)
+    }
+    await host.reconcile()
+    expect(fake.liveBots().filter(b => b.sectors.includes(custom))).toHaveLength(3)
+    expect(store.listWorkspaces().filter(w => w.kind === 'work')).toHaveLength(1)
+    for (const workspaceId of [job.id, a.id, b.id]) {
+      expect(work.ctx.mentionReach('draft', { workspaceId })?.sectors).toEqual([custom])
+    }
+    await call('work.lifeos.signOut')
+    expect(work.ctx.mentionReach('draft', { workspaceId: job.id })?.sectors).toEqual([])
+    assertNoSecret()
+  })
+
+  it('rejects devices, model calls, relays, wrong owners, revoked and stale sessions', async () => {
+    const { data, edit } = directoryFixture()
+    await expect(read()).rejects.toThrow(/off/)
+    const repo = workspace('repo')
+    await signedIn()
+    const s = await snapshot()
+    const change = edit(s, { kind: 'create', label: 'Garden' })
+    for (const by of [readKey, { ...approveKey, via: 'relay' }, { ...approveKey, caps: ['approve', 'device', 'admin'] }, { ...approveKey, audience: 'mcp' }, { kind: 'local', thread: 'model' }] as Principal[]) {
+      await expect(read(by)).rejects.toThrow(/forbidden/)
+      await expect(apply(change, by)).rejects.toThrow(/forbidden/)
+    }
+    await expect(apply(change, approveKey)).rejects.toThrow(/forbidden/)
+    expect(await apply({ ...change, account: { ...change.account, issuer: 'other' } })).toEqual({ ok: false, code: 'forbidden' })
+    data.ownerId = 'other'
+    expect(await read()).toEqual({ ok: false, code: 'forbidden' })
+    data.ownerId = s.ownerId
+    data.canManage = false
+    data.revision = null
+    expect(await apply(change)).toEqual({ ok: false, code: 'forbidden' })
+    expect(fake.calls.filter(c => c.fn === 'sectors:apply')).toHaveLength(0)
+    await expect(call('work.lifeos.link', { workspaceId: repo.id, sector: custom })).rejects.toThrow()
+    fake.reachable = false
+    expect(await read()).toEqual({ ok: false, code: 'unreachable' })
+    fake.reachable = true
+    fake.directory = () => { throw Object.assign(new Error('refused'), { data: { code: 'invalid-token' } }) }
+    expect(await read()).toEqual({ ok: false, code: 'unauthenticated' })
+    let finish!: (data: unknown) => void
+    fake.directory = () => new Promise(resolve => { finish = resolve })
+    const delayed = read()
+    await until(() => !!finish)
+    await call('work.lifeos.signOut')
+    finish(data)
+    expect(await delayed).toEqual({ ok: false, code: 'unauthenticated' })
+    expect(await apply(change)).toEqual({ ok: false, code: 'forbidden' })
+    assertNoSecret()
+  })
+
+  it('uses the old picker for a missing function or version and keeps narrowed JWTs distinct', async () => {
+    await signedIn()
+    expect(await read()).toEqual({ ok: false, code: 'unsupported-version' })
+    fake.missing.add('sectors:directory')
+    expect(await read()).toEqual({ ok: false, code: 'unsupported-version' })
+    fake.missing.clear()
+    directoryFixture()
+    const account = accountOf(await snapshot())
+    const legacy = await call<LifeosJwtAnswer>('work.lifeos.jwt', { sector: 'ref' })
+    const marked = await call<LifeosJwtAnswer>('work.lifeos.jwt', { sector: 'ref', sectorVersion: 1, account })
+    expect(marked.ok && legacy.ok && marked.jwt !== legacy.jwt).toBe(true)
+    expect(fake.calls.filter(c => c.fn === 'auth:token').at(-1)?.args).toMatchObject({ sectorVersion: 1, sectors: ['ref'] })
+    const count = fake.jwts.length
+    await expect(call('work.lifeos.jwt', { sector: custom, sectorVersion: 1, account })).rejects.toThrow()
+    expect(fake.jwts.length).toBe(count)
   })
 })

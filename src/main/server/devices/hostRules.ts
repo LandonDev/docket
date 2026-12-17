@@ -22,6 +22,8 @@ export function relayedRefusal(principal: Principal, method: string): string | n
 /** Never for a remote principal on a given computer. */
 export const GIVEN_HOST_LOCAL: ReadonlySet<string> = new Set([
   'work.lifeos.jwt',
+  'work.lifeos.sectors',
+  'work.lifeos.sectors.apply',
   'work.lifeos.pairStart',
   'work.lifeos.pairCancel',
   'work.lifeos.signOut',

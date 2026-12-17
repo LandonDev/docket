@@ -4,13 +4,17 @@ import type { LifeosStatus } from '@shared/contract-work-lifeos'
 import type { WorkspaceMeta } from '@shared/domain'
 import { shortHostName } from '@shared/hostNames'
 import { WORK_HOME, workspaceKindOf, type HostId, type SectorKey } from '@shared/work'
-import { keySectorsOf } from '../links/rule'
+import { ownerTag, bindingMatches } from './bindings'
+import { requireScreen } from './directory'
+import { builtInSector } from '@shared/work/sectors'
+import { keySectorsOf, linksOfCode } from '../links/rule'
 import { allLinks, onLinksChange } from '../links/store'
 import { vaultGrantSource } from '../../addons/grants'
 import type { CtxPart, WorkPartDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
 import { WORK_OWNER_NAME_SETTING } from '../preamble'
 import { vaultDeviceToken, type DeviceTokenStore } from './deviceToken'
+import { SectorDirectory } from './directory'
 import { SectorKeys, type WantedKey } from './keys'
 import { Links } from './links'
 import { LifeosSession, LifeosUnavailable } from './session'
@@ -60,6 +64,7 @@ export interface LifeosSeams {
 
 export interface LifeosHost {
   session: LifeosSession
+  directory: SectorDirectory
   /** LifeOS's Convex address, which a screen's own client opens with the JWT it was given */
   url: string
   /** An open call, with no identity (`auth:enrollRedeem`: devices/setup/workSignIn.ts) */
@@ -71,6 +76,7 @@ export interface LifeosHost {
   onStatus(fn: () => void): () => void
   reconcile(): Promise<void>
   workspaces(): WorkspaceMeta[]
+  sectorGrant(id: string, key: string): string | undefined
   validSector(sector: string): Promise<boolean>
   setSector(workspaceId: string, sector: string | null): void
   /** the host that holds a workspace's add-ons, or null for this one */
@@ -104,7 +110,15 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     const rows = allLinks(deps.db)
     // A linked code workspace's sectors are its jobs' (links/rule.ts); with no link, its own `work.lifeos.link` sector.
     const out: WantedKey[] = deps.registry.listWorkspaces().flatMap((w) => {
-      const sectors = keySectorsOf({ ...w, work: workspaceKindOf(w) === 'work' }, rows, deps.environmentId)
+      const work = workspaceKindOf(w) === 'work'
+      const linked = work ? [] : linksOfCode(rows, { host: deps.environmentId, workspaceId: w.id, linkId: w.linkId })
+      const sectors = keySectorsOf({ ...w, work }, rows, deps.environmentId).filter(key => {
+        if (builtInSector(key)) return true
+        const account = directory.account()
+        if (!account) return false
+        return linked.length ? linked.some(l => l.workSector === key && l.sectorOwner === ownerTag(account))
+          : bindingMatches(ctx.db, w.id, key, account)
+      })
       return sectors.length ? [{ scope: w.id, sectors, label: w.name }] : []
     })
     out.push({ scope: WORK_HOME, sectors: 'all', label: 'Work Chats' })
@@ -120,6 +134,14 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     localProof: () => session.localProof(),
     mcpUrl: address.mcpUrl,
     wanted,
+    async mintCustom(args) {
+      const account = directory.account()
+      const result = await directory.read()
+      if (!account || !directory.current(account) || !result.ok || !result.value.canManage ||
+        !(args.sectors as string[]).every(key => result.value.rows.some(r => r.key === key && r.archivedAt === null)))
+        throw new Error('LifeOS sector is unavailable')
+      return session.authorized<string>('action', 'bots:mint', args, 1)
+    },
     homeOf: (scope) => deps.storeSync?.homeFor(scope)?.name ?? null,
     addons: {
       get: (id) => deps.addons?.get(id) ?? null,
@@ -147,6 +169,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
   const changed = (): void => {
     for (const fn of [...listeners]) fn()
   }
+  const directory = new SectorDirectory(session, address.url, changed)
   session.onChange(changed)
   keys.onChange(changed)
   session.onChange(({ state }) => {
@@ -206,6 +229,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
 
   const host: LifeosHost = {
     session,
+    directory,
     keys,
     links,
     url: address.url,
@@ -213,7 +237,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     status(withCode) {
       const state = session.state()
       const lifeos = state.state === 'pairing' && !withCode ? { state: 'pairing' as const, expiresAt: state.expiresAt } : state
-      return { lifeos, keys: keys.list() }
+      return { lifeos, keys: keys.list(), ...(directory.generation ? { sectorGeneration: directory.generation } : {}) }
     },
     onStatus(fn) {
       listeners.add(fn)
@@ -221,6 +245,12 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     },
     reconcile,
     workspaces: () => deps.registry.listWorkspaces(),
+    sectorGrant(id, key) {
+      const account = directory.account()
+      if (!account || !wanted().some(w => w.scope === id && w.sectors !== 'all' && w.sectors.includes(key))) return
+      const held = keys.list().find(k => k.workspaceId === id && k.state === 'ready')
+      return held?.sectors.includes(key) ? ownerTag(account) : undefined
+    },
     async validSector(sector) {
       const list = await session.owner().query<{ key: string }[]>('sectors:list', {})
       return (list ?? []).some((s) => s.key === sector)
@@ -237,6 +267,12 @@ export const lifeosPart: CtxPart<'lifeos' | 'links'> = (ctx, deps) => {
   const { session, links } = host
   return {
     lifeos: {
+      async authorizeSector(by, key, account) {
+        requireScreen(by, 'admin')
+        const check = await host.directory.active(account, key)
+        return () => { requireScreen(by, 'admin'); check() }
+      },
+      sectorGrant: host.sectorGrant,
       connected: () => session.connected(),
       state: () => session.state().state,
       owner: () => session.owner(),

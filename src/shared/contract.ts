@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { accountSchema } from './work/sectors'
 import { M3aRequestSchemas } from './contract-m3a'
 import { FsGitRequestSchemas } from './contract-fsgit'
 import { CheckpointRequestSchemas } from './contract-checkpoint'
@@ -395,7 +396,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       /** 'work': a Work workspace (src/shared/work/ids.ts); absent, a code workspace as before. */
       kind: WorkspaceKindSchema.optional(),
       /** The LifeOS sector the workspace links to, if any. */
-      sector: z.string().nullable().optional()
+      sector: z.string().nullable().optional(),
+      sectorAccount: accountSchema.optional(),
+      sectorOperation: z.string().uuid().optional()
     })
   }),
   z.object({ id: z.string(), method: z.literal('workspace.list') }),

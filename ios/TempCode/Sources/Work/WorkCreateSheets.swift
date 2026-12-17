@@ -36,6 +36,32 @@ struct NewWorkWorkspaceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var sector: String?
+    @State private var directory: SectorRead = .offline
+    @State private var selectedFrom: SectorDirectory?
+    @State private var operation = UUID().uuidString
+    private struct Review: Equatable {
+        let host: String
+        let connected: Bool
+        let link: Int
+        let status: LifeosStatus?
+    }
+    private var review: Review {
+        let work = model.registry.client(hostId)?.work
+        return Review(host: hostId, connected: work?.linked == true, link: work?.linkUps ?? 0, status: work?.lifeos)
+    }
+    private var choices: [(key: String, name: String)] {
+        switch directory {
+        case .ready(let value):
+            return value.active.filter { $0.builtIn || value.canManage }.map { ($0.key, $0.label) }
+        case .legacy: return Sectors.all
+        default: return []
+        }
+    }
+    private var validChoice: Bool {
+        guard let sector else { return true }
+        if case .ready(let latest) = directory, let selectedFrom { return latest.accepts(sector, from: selectedFrom) }
+        return directory == .legacy && selectedFrom == nil && SectorDirectory.legacy.contains(sector)
+    }
     @State private var hostId = ""
     @State private var saving = false
     @State private var error: String?
@@ -54,16 +80,24 @@ struct NewWorkWorkspaceSheet: View {
                         .accessibilityIdentifier("new-work-name")
                     Picker("Sector", selection: $sector) {
                         Text("None").tag(String?.none)
-                        ForEach(Sectors.all, id: \.key) { sector in
+                        ForEach(choices, id: \.key) { sector in
                             Label { Text(sector.name) } icon: { SectorDot(sector: sector.key) }
                                 .tag(String?.some(sector.key))
                         }
                     }
                     .tcRow(.ruled)
+                    .onChange(of: sector) {
+                        operation = UUID().uuidString
+                        if case .ready(let value) = directory { selectedFrom = value } else { selectedFrom = nil }
+                    }
                     WorkHostPicker(hosts: hosts, hostId: $hostId)
+                        .onChange(of: hostId) { sector = nil; selectedFrom = nil; directory = .offline }
                 } footer: {
                     // On the column's ground, never the system's footer band (`tcFooter`).
                     Group {
+                        if !validChoice { Text("Review this sector before linking.").textStep(.meta) }
+                        else if directory == .offline { Text("Reconnect to choose a sector.").textStep(.meta) }
+                        else if directory == .denied { Text("LifeOS sectors are unavailable.").textStep(.meta) }
                         if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                     }
                     .tcFooter()
@@ -79,9 +113,17 @@ struct NewWorkWorkspaceSheet: View {
                         ProgressView()
                     } else {
                         Button("Create") { Task { await create() } }
-                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || hosts.isEmpty)
+                            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || hosts.isEmpty || !validChoice)
                     }
                 }
+            }
+            .task(id: review) {
+                let asked = review
+                guard let client = model.registry.client(hostId) else { directory = .offline; return }
+                directory = .offline
+                let value = await client.work.readSectors()
+                guard !Task.isCancelled, review == asked else { return }
+                directory = value
             }
             .onAppear { if hostId.isEmpty { hostId = hosts.first?.environment.id ?? "" } }
         }
@@ -93,7 +135,14 @@ struct NewWorkWorkspaceSheet: View {
         saving = true
         defer { saving = false }
         do {
-            let workspace = try await client.work.createWorkspace(name: name.trimmingCharacters(in: .whitespaces), sector: sector)
+            guard validChoice else { return }
+            let title = name.trimmingCharacters(in: .whitespaces)
+            let workspace: WorkspaceMeta
+            if let sector, let selectedFrom, selectedFrom.canManage {
+                workspace = try await client.work.createJob(name: title, sector: sector, directory: selectedFrom, operation: operation)
+            } else {
+                workspace = try await client.work.createWorkspace(name: title, sector: sector)
+            }
             dismiss()
             navigator.open(.workspace(key: ProjectPairs.key(client.environment.id, workspace)))
         } catch {

@@ -11,6 +11,8 @@ import type { LifeosClient } from './ctx'
  * Convex names them, `module:function`. Tests pass a fake of this interface.
  */
 export interface LifeosTransport {
+  /** Uncached reads for binding checks, and v1 actions isolated from legacy subscriptions. */
+  authorized?<T>(jwt: string, kind: 'query' | 'action', fn: string, args: Record<string, unknown>): Promise<T>
   open<T>(fn: string, args: Record<string, unknown>): Promise<T>
   /** `onAuthLost`: the client is left with no identity (a refresh gave it none), which Convex never retries by itself. */
   connect(fetchToken: (force: boolean) => Promise<string | null>, onAuthLost: () => void): OwnerConnection
@@ -63,6 +65,11 @@ const ref = (kind: 'query' | 'mutation' | 'action', fn: string) => makeFunctionR
 export function convexTransport(url: string, log: (line: string) => void): LifeosTransport {
   const http = new ConvexHttpClient(url, { logger: false, fetch: timedFetch, skipConvexDeploymentUrlCheck: true })
   return {
+    authorized(jwt, kind, fn, args) {
+      const scoped = new ConvexHttpClient(url, { logger: false, fetch: timedFetch, skipConvexDeploymentUrlCheck: true })
+      scoped.setAuth(jwt)
+      return (kind === 'query' ? scoped.query(ref(kind, fn), args as never) : scoped.action(ref(kind, fn), args as never)) as Promise<never>
+    },
     open: (fn, args) => http.action(ref('action', fn), args as never) as Promise<never>,
     connect(fetchToken, onAuthLost) {
       const client = new ConvexClient(url, { logger: loggerOf(log), skipConvexDeploymentUrlCheck: true, unsavedChangesWarning: false })

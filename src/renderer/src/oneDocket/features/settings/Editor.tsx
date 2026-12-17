@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { WorkspaceCatalog, CatalogChange } from "@shared/contract-oneDocket";
-import type { SectorKey } from "@shared/work";
+import { useSectors } from "./useSectors";
 import { keyOf } from "@shared/oneDocket/identity";
 import { CheckRow, Field } from "../../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
@@ -14,7 +14,7 @@ import type { CatalogSnapshot } from "../catalog/types";
 import type { CatalogSync } from "../catalogSync/client";
 import { useChanges } from "./useChanges";
 import { repositories, patch, usable, type Workspace, type Row } from "./model";
-import { SectorPicker } from "./SectorPicker";
+import { SectorPicker, selectable, type Selection } from "./SectorPicker";
 
 export type Edit = { row: Row } | { parent: Workspace } | { create: true };
 export type Context = { sync: CatalogSync; layout: WorkspaceCatalog; snapshot: CatalogSnapshot; writable: boolean };
@@ -26,7 +26,7 @@ export function Editor(props: Props) {
   const title =
     "row" in edit ? ("workspaceKey" in edit.row ? "Edit project" : "Edit workspace") : "parent" in edit ? "New project" : "New workspace";
   return (
-    <Modal title={title} onClose={props.close} busy={actions.busy}>
+    <Modal title={title} className="data-[nested-dialog-open]:invisible" onClose={props.close} busy={actions.busy}>
       <Form {...props} actions={actions} />
     </Modal>
   );
@@ -40,12 +40,16 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
   const [archived, setArchived] = useState(!!row?.archived);
   const [host, setHost] = useState(row?.defaultHost ?? "");
   const [repos, setRepos] = useState(row?.repoKeys ?? []);
-  const [sector, setSector] = useState<SectorKey | null>(null);
+  const [selection, setSector] = useState<Selection>({ key: null });
+  const [operation, setOperation] = useState(() => crypto.randomUUID());
+  const sector = selection.key;
   const [created, setCreated] = useState<Extract<CatalogChange, { type: "workspace.create" }> | null>(null);
   const [attempted, setAttempted] = useState(false);
   const hosts = snapshot.hosts.filter(usable);
   const work = hosts.filter((h) => h.workEnabled && linkMay(h.environmentId, "workspace.create", { kind: "work" }));
   const target = work.find((h) => h.host === host);
+  const directory = useSectors("create" in edit ? target?.environmentId ?? "" : "");
+  const active = selectable(directory, selection);
   const latest = row && [...layout.workspaces, ...layout.projects].find((r) => keyOf(r.key) === keyOf(row.key));
   const changed = !!row && JSON.stringify(latest) !== JSON.stringify(row);
   const newWork = "create" in edit && !!host;
@@ -72,10 +76,14 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
       );
     if (parent) return actions.save({ type: "project.create", label: name, workspaceKey: parent.key }, done);
     if (!newWork) return actions.save({ type: "workspace.create", label: name }, done);
-    if (!target || attempted) return;
+    if (!target || attempted || !active) return;
     return actions.save(async () => {
       setAttempted(true);
-      const native = await createWorkWorkspace(target.environmentId, { name, sector });
+      const binding = sector && selection.account ? { sectorAccount: selection.account, sectorOperation: operation } : {};
+      const native = await createWorkWorkspace(target.environmentId, { name, sector, ...binding }).catch(error => {
+        if (binding.sectorOperation) setAttempted(false);
+        throw error;
+      });
       const add: Extract<CatalogChange, { type: "workspace.create" }> = {
         type: "workspace.create",
         label: name,
@@ -114,7 +122,8 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
                 options={[{ value: "", label: "Shared group" }, ...work.map((h) => ({ value: h.host, label: "Work on " + h.name }))]}
                 onChange={(value) => {
                   setHost(value);
-                  setSector(null);
+                  setSector({ key: null });
+                  setOperation(crypto.randomUUID());
                 }}
               />
             </Field>
@@ -123,7 +132,8 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
                 key={target.host}
                 environmentId={target.environmentId}
                 value={sector}
-                onChange={setSector}
+                directory={directory}
+                onChange={s => { setSector(s); setOperation(crypto.randomUUID()); }}
                 disabled={disabled}
               />
             )}
@@ -196,9 +206,9 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
       <DialogFooter
         onCancel={close}
         pending={actions.busy}
-        confirmLabel={actions.retry ? "Retry" : created && !actions.busy && !actions.closing ? "Add to list" : row ? "Save" : "Create"}
+        confirmLabel={actions.retry ? "Retry" : created && !actions.busy && !actions.closing ? "Add to list" : row ? "Save" : sector && selection.account ? "Create and link" : "Create"}
         disabled={
-          !writable || (!actions.retry && (!name || changed || (!created && newWork && (!target || attempted || name.length > 200))))
+          !writable || (!actions.retry && (!name || changed || (!created && newWork && (!target || attempted || !active || name.length > 200))))
         }
       />
     </form>

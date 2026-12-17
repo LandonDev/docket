@@ -201,6 +201,8 @@ export interface CallAsk {
 
 /** Who asked: a person at this host, a remote key, or a thread's own call through the bridge. */
 export interface Caller {
+  fromThread?: boolean
+  via?: string
   kind: 'local' | 'remote' | 'model'
   caps: readonly string[]
   sessionId?: string
@@ -255,6 +257,8 @@ export interface WorkCtx {
   }
   /** milestone 7 */
   lifeos: {
+    authorizeSector?(by: Caller, key: string, account?: import('@shared/work/sectors').SectorAccount): Promise<() => void>
+    sectorGrant?(id: string, key: string): string | undefined
     connected(): boolean
     /** the session's state by name ("signed-out", "unreachable", …): what a screen words when it is not connected */
     state?(): LifeosStateName

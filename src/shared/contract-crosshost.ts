@@ -162,6 +162,7 @@ const reasoningArg = z.enum(REASONING_LEVELS)
 
 /** The Work workspace a thread belongs to, as another host can match it: by link id, by sector, by its folder. All null: a Work Chat. */
 export const WorkHomeSchema = z.object({
+  sectorOwner: z.string().optional(),
   /** The LifeOS sector the workspace links to. */
   sector: z.string().min(1).max(64).nullable(),
   workspaceLinkId: z.string().max(200).nullable(),

@@ -1,3 +1,4 @@
+import { builtInSector } from '@shared/work/sectors'
 import type { LinkCall } from '@shared/contract-crosshost'
 import type { LinksAnswer, WorkspaceLink } from '@shared/contract-work-links'
 import { handled, NOT_HANDLED, workspaceKindOf, type WorkToolResult } from '@shared/work'
@@ -118,7 +119,19 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
     code = { ...code, linkId: local.linkId ?? null, name: local.name }
   }
   const pair = { workHost: ctx.host, workWorkspaceId: work.id, codeHost: code.host, codeWorkspaceId: code.workspaceId, codeLinkId: code.linkId }
-  if (params.linked) addLink(ctx.db, { ...pair, workName: work.name, workSector: work.sector ?? null, codeName: code.name })
+  let sectorOwner: string | undefined
+  if (params.linked && work.sector && !builtInSector(work.sector)) {
+    const { lifeosHostOf } = await import('../lifeos/ctx')
+    const account = lifeosHostOf(ctx)?.directory.account()
+    if (!account || !ctx.lifeos.authorizeSector) throw new Error('LifeOS sector is unavailable')
+    const check = await ctx.lifeos.authorizeSector(by, work.sector, account)
+    check()
+    sectorOwner = ctx.lifeos.sectorGrant?.(work.id, work.sector)
+    if (!sectorOwner || !host.workspaces().some(w => w.id === work.id && w.sector === work.sector) ||
+      (code.host === ctx.host && !host.workspaces().some(w => w.id === code.workspaceId && (w.linkId ?? null) === code.linkId)))
+      throw new Error('Workspace access changed. Review the link again.')
+  }
+  if (params.linked) addLink(ctx.db, { ...pair, ...(sectorOwner ? { sectorOwner } : {}), workName: work.name, workSector: work.sector ?? null, codeName: code.name })
   else dropLink(ctx.db, pair)
   tellCodeHost(ctx, code.host)
   return { links: allLinks(ctx.db) }

@@ -28,6 +28,8 @@ export function ensureLinksRows(db: DatabaseSync): void {
     code_name TEXT NOT NULL,
     made_at INTEGER NOT NULL
   )`)
+  if (!db.prepare(`PRAGMA table_info(${LINKS_TABLE})`).all().some(c => c.name === 'sector_owner'))
+    db.exec(`ALTER TABLE ${LINKS_TABLE} ADD COLUMN sector_owner TEXT`)
 }
 
 const listeners = new Set<() => void>()
@@ -43,9 +45,9 @@ const changed = (): void => {
 const insert = (db: DatabaseSync, l: WorkspaceLink): void =>
   void db
     .prepare(
-      `INSERT OR REPLACE INTO ${LINKS_TABLE} (id, work_host, work_workspace_id, work_name, work_sector, code_host, code_workspace_id, code_link_id, code_name, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR REPLACE INTO ${LINKS_TABLE} (id, work_host, work_workspace_id, work_name, work_sector, code_host, code_workspace_id, code_link_id, code_name, made_at, sector_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(l.id, l.workHost, l.workWorkspaceId, l.workName, l.workSector, l.codeHost, l.codeWorkspaceId, l.codeLinkId, l.codeName, l.madeAt)
+    .run(l.id, l.workHost, l.workWorkspaceId, l.workName, l.workSector, l.codeHost, l.codeWorkspaceId, l.codeLinkId, l.codeName, l.madeAt, l.sectorOwner ?? null)
 
 /** Links a pair, once: a second press on a pair already joined (by id or across hosts) changes nothing. */
 export function addLink(db: DatabaseSync, link: Omit<WorkspaceLink, 'id' | 'madeAt'>, now = Date.now()): WorkspaceLink {

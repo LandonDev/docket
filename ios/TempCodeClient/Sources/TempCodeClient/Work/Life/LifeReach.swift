@@ -138,7 +138,7 @@ public enum LifeReach {
     public static func pick(_ pick: String?, jobs: [Job], offered: [Job], all: Bool) -> String? {
         if let pick {
             if offered.contains(where: { $0.id == pick }) { return pick }
-            if let sector = jobs.first(where: { $0.id == pick })?.sector, let same = offered.first(where: { $0.sector == sector }) { return same.id }
+            if let sector = jobs.first(where: { $0.id == pick })?.sector, SectorDirectory.legacy.contains(sector), let same = offered.first(where: { $0.sector == sector }) { return same.id }
         }
         return all ? nil : offered.first?.id
     }
@@ -146,7 +146,7 @@ public enum LifeReach {
     /// The sectors an every-job place shows: the picked job's, or for All Jobs every offered job's. A sector no
     /// job links to (his own Life, say) is never in a place of Work.
     public static func sectors(pick: String?, offered: [Job]) -> [String] {
-        if let pick, let job = offered.first(where: { $0.id == pick }) { return [job.sector] }
+        if let pick { return offered.first(where: { $0.id == pick }).map { [$0.sector] } ?? [] }
         return unique(offered.map(\.sector))
     }
 
@@ -165,7 +165,7 @@ public enum LifeReach {
 
     private static func unique(_ jobs: [Job], order: [Job]) -> [Job] {
         var seen = Set<String>()
-        let kept = jobs.filter { seen.insert($0.sector).inserted }
+        let kept = jobs.filter { seen.insert(SectorDirectory.legacy.contains($0.sector) ? $0.sector : $0.id).inserted }
         // In the order the hosts list them, whichever host's copy was kept.
         let rank = Dictionary(order.enumerated().map { ($1.sector, $0) }, uniquingKeysWith: { first, _ in first })
         return kept.sorted { (rank[$0.sector] ?? 0) < (rank[$1.sector] ?? 0) }

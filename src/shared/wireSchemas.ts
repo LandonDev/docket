@@ -1397,7 +1397,7 @@ export const OutboxListSchema = z.object({ items: z.array(OutboxItemSchema), wai
 export const OutboxDecideAnswerSchema = z.object({ results: z.array(DecisionResultSchema).optional(), request: OutboxRequestSchema.optional() })
 /** `work.outbox.undoSend`'s answer: whether it came back, and the item as it stands. */
 export const OutboxUndoSendSchema = z.object({ back: z.boolean(), item: OutboxItemSchema.optional() })
-export const LifeosStatusSchema = z.object({ lifeos: LifeosStateSchema, keys: z.array(LifeosKeyStateSchema) })
+export const LifeosStatusSchema = z.object({ lifeos: LifeosStateSchema, keys: z.array(LifeosKeyStateSchema), sectorGeneration: z.number().optional() })
 export const AwaySnapshotSchema = z.object({ state: AwayStateSchema, decided: AwayDecidedSchema })
 /** Something in the Outbox changed: how many wait, and the item that changed (no picture). To keys that can approve. */
 export const WorkOutboxPushSchema = push('work.outbox', { waiting: z.number().int(), unreviewed: z.number().int(), failed: z.number().int().optional(), item: OutboxItemSchema.optional() })

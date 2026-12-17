@@ -30,35 +30,42 @@ struct LifePlaceScreen: View {
         let all = LifeReach.offersAll(reach)
         let shown = LifeReach.pick(pick, jobs: jobs, offered: offered, all: all)
         Group {
-            switch reach {
-            case .unavailable(let why):
-                EmptyState(view.title, icon: view.icon, detail: why)
+            if let target = pick ?? shown, shown == nil || !jobs.contains(where: { $0.id == target && SectorDirectory.legacy.contains($0.sector) }) {
+                EmptyState(view.title, icon: view.icon, detail: "This job is unavailable. Check its connection and sector.")
                     .tcGround()
                     .navigationTitle(view.title)
                     .tcTitle(view.title)
-            case .whole(let environmentId):
-                if let client = model.registry.client(environmentId) {
-                    let host = WorkLifeHost.every(client)
-                    let narrowing = Narrowing(
-                        sectors: LifeReach.sectors(pick: shown, offered: offered),
-                        jobs: Dictionary(jobs.filter { $0.environmentId == environmentId }.map { ($0.sector, $0.workspaceId) }, uniquingKeysWith: { first, _ in first })
-                    )
-                    LifeViewScreen(host: host, view: view)
-                        // Before the store is made, so the first one already shows the pick.
-                        .onChange(of: narrowing, initial: true) {
-                            host.jobs = narrowing.jobs
-                            host.narrow(to: narrowing.sectors.compactMap(Sector.init(rawValue:)))
-                        }
-                        .onChange(of: host.refusedWhole, initial: true) {
-                            if host.refusedWhole { refused.insert(environmentId) }
-                        }
-                }
-            case .perJob:
-                if let job = offered.first(where: { $0.id == shown }),
-                   let client = model.registry.client(job.environmentId),
-                   let workspace = client.workspaces.first(where: { $0.id == job.workspaceId }) {
-                    LifeViewScreen(host: WorkLifeHost.of(client, workspace: workspace), view: view)
-                        .id(job.id)
+            } else {
+                switch reach {
+                case .unavailable(let why):
+                    EmptyState(view.title, icon: view.icon, detail: why)
+                        .tcGround()
+                        .navigationTitle(view.title)
+                        .tcTitle(view.title)
+                case .whole(let environmentId):
+                    if let client = model.registry.client(environmentId) {
+                        let host = WorkLifeHost.every(client)
+                        let narrowing = Narrowing(
+                            sectors: LifeReach.sectors(pick: shown, offered: offered),
+                            jobs: Dictionary(jobs.filter { $0.environmentId == environmentId }.map { ($0.sector, $0.workspaceId) }, uniquingKeysWith: { first, _ in first })
+                        )
+                        LifeViewScreen(host: host, view: view)
+                            // Before the store is made, so the first one already shows the pick.
+                            .onChange(of: narrowing, initial: true) {
+                                host.jobs = narrowing.jobs
+                                host.narrow(to: narrowing.sectors.compactMap(Sector.init(rawValue:)))
+                            }
+                            .onChange(of: host.refusedWhole, initial: true) {
+                                if host.refusedWhole { refused.insert(environmentId) }
+                            }
+                    }
+                case .perJob:
+                    if let job = offered.first(where: { $0.id == shown }),
+                       let client = model.registry.client(job.environmentId),
+                       let workspace = client.workspaces.first(where: { $0.id == job.workspaceId }) {
+                        LifeViewScreen(host: WorkLifeHost.of(client, workspace: workspace), view: view)
+                            .id(job.id)
+                    }
                 }
             }
         }

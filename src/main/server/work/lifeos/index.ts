@@ -2,6 +2,9 @@ import type { LifeosJwtAnswer, LifeosStatus } from '@shared/contract-work-lifeos
 import { handled, NOT_HANDLED, workspaceKindOf } from '@shared/work'
 import type { WorkModule } from '../modules'
 import { lifeosHostOf } from './ctx'
+import { builtInSector } from '@shared/work/sectors'
+import { bindingMatches, ensureBindings, saveBinding } from './bindings'
+import { requireScreen } from './directory'
 import { lifeosHealth } from './health'
 import { ensureKeysTable } from './keys'
 import { ensureLinksTable } from './links'
@@ -23,6 +26,7 @@ export const lifeos: WorkModule = {
   tools: () => [personPageTool],
   health: lifeosHealth,
   ensure(db) {
+    ensureBindings(db)
     ensureKeysTable(db)
     ensureLinksTable(db)
   },
@@ -46,10 +50,35 @@ export const lifeos: WorkModule = {
       case 'work.lifeos.signOut':
         await host.session.signOut()
         return handled(status())
+      case 'work.lifeos.sectors': {
+        requireScreen(by, 'approve')
+        if (!ctx.enabled()) throw new Error('Work is off')
+        const answer = await host.directory.read(true)
+        requireScreen(by, 'approve')
+        if (answer.ok && !by.caps.includes('admin')) {
+          answer.value.canManage = false
+          answer.value.revision = null
+          answer.value.rows = answer.value.rows.filter(r => r.archivedAt === null)
+        }
+        return handled(answer)
+      }
+      case 'work.lifeos.sectors.apply':
+        requireScreen(by, 'admin')
+        if (!ctx.enabled()) throw new Error('Work is off')
+        return handled(await host.directory.apply(req.params))
       case 'work.lifeos.jwt': {
         const sector = req.params?.sector
         try {
-          const { jwt, expiresAt } = await host.session.jwt(sector ? [sector] : undefined)
+          const version = req.params?.sectorVersion
+          if (version) {
+            requireScreen(by, 'approve')
+            const account = req.params?.account
+            const directory = await host.directory.read()
+            if (!account || !directory.ok || !host.directory.current(account) ||
+              (sector && !directory.value.rows.some(r => r.key === sector && r.archivedAt === null)))
+              throw new Error('LifeOS sector unavailable')
+          }
+          const { jwt, expiresAt } = await host.session.jwt(sector ? [sector] : undefined, version)
           return handled({ ok: true, jwt, expiresAt, url: host.url } satisfies LifeosJwtAnswer)
         } catch (err) {
           if (err instanceof LifeosUnavailable) return handled({ ok: false, state: err.state } satisfies LifeosJwtAnswer)
@@ -57,7 +86,7 @@ export const lifeos: WorkModule = {
         }
       }
       case 'work.lifeos.link': {
-        const { workspaceId, sector } = req.params
+        const { workspaceId, sector, account, expectedSector } = req.params
         const workspace = host.workspaces().find((w) => w.id === workspaceId)
         if (!workspace) throw new Error(`unknown workspace: ${workspaceId}`)
         // A Work workspace's sector is its fence, set when it is made (workspace.create {kind: 'work'}).
@@ -67,9 +96,30 @@ export const lifeos: WorkModule = {
         // Its add-ons, and so its key, live on that host: the link is made there.
         const home = host.homeOf(workspaceId)
         if (home) throw new Error(`refused: this workspace's add-ons live on ${home}; link it there`)
-        if (sector && host.session.connected() && !(await host.validSector(sector))) throw new Error(`LifeOS has no sector ${sector}`)
-        if ((workspace.sector ?? null) !== sector) host.setSector(workspaceId, sector)
+        const before = workspace.sector ?? null
+        const custom = (sector && !builtInSector(sector)) || (before && !builtInSector(before))
+        let check: (() => void) | undefined
+        if (custom || account) {
+          requireScreen(by, 'admin')
+          if (!ctx.enabled() || !account) throw new Error(`LifeOS has no sector ${sector} for this account`)
+          if (before && !builtInSector(before) && !bindingMatches(ctx.db, workspaceId, before, account))
+            throw new Error('This sector belongs to another account.')
+          check = await host.directory.active(account, sector)
+          requireScreen(by, 'admin')
+          check()
+        } else if (sector && host.session.connected() && !(await host.validSector(sector))) throw new Error(`LifeOS has no sector ${sector}`)
+        const now = host.workspaces().find(w => w.id === workspaceId)
+        if (!now || workspaceKindOf(now) === 'work' || host.homeOf(workspaceId) ||
+          linksOfCode(allLinks(ctx.db), { host: ctx.host, workspaceId, linkId: now.linkId ?? null }).length ||
+          (now.sector ?? null) !== before && (now.sector ?? null) !== sector ||
+          expectedSector !== undefined && expectedSector !== before && before !== sector)
+          throw new Error('Workspace access changed. Review the sector again.')
+        if ((now.sector ?? null) !== sector) {
+          host.setSector(workspaceId, sector)
+          saveBinding(ctx.db, workspaceId, sector, account)
+        }
         await host.reconcile()
+        check?.()
         return handled(status())
       }
     }

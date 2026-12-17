@@ -166,7 +166,7 @@ export type CtxPart<K extends keyof WorkCtx> = (ctx: WorkCtx, deps: WorkPartDeps
 /** What the router asks before a create; work/scope.ts answers (milestone 6). */
 export interface WorkAdmission {
   /** `workspace.create {kind: 'work'}`: makes the app's folder and the row, or refuses. */
-  createWorkspace(params: { name?: string; sector?: string | null }, by: Caller): Promise<WorkspaceMeta>
+  createWorkspace(params: { name?: string; sector?: string | null; sectorAccount?: import('@shared/work/sectors').SectorAccount; sectorOperation?: string }, by: Caller): Promise<WorkspaceMeta>
   /** A `session.create` that asks for Work (`scope: 'work'`) or carries `about`: throws to refuse. The router calls it for no other create; the scope itself is stamped where the row is made. */
   admitSession(params: CreateSessionParams, by: Caller): void
 }
@@ -296,7 +296,7 @@ export interface Work extends WorkAdmission {
 }
 
 const callerOf = (principal: SocketPrincipal): Caller =>
-  principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS } : { kind: 'remote', caps: principal.caps, keyId: principal.keyId, audience: principal.audience, ...(principal.client ? { client: principal.client } : {}) }
+  principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, ...(principal.via ? { via: principal.via } : {}), keyId: principal.keyId, audience: principal.audience, ...(principal.client ? { client: principal.client } : {}) }
 
 export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES): Work {
   // The registry is filled by a load, never by importing it: without one the default list would be silently empty.

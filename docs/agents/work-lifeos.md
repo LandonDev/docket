@@ -14,7 +14,7 @@ draft-only key held to one workspace's sector. All of it is in
 |---|---|---|
 | The device token (`lo_…`), one per host | this host's Aliax vault, service `addon`, name `~lifeos-device`, sealed, **with no profile entry** (deviceToken.ts), kept with the LifeOS address that issued it | in a row, a log, a push, an answer, a thread; synced (the account sync walks profiles) or swept (so does the grant sweep); sent to any address but the one that issued it |
 | A sector key (`lob_…`), one per linked scope | the grant of that scope's LifeOS add-on row (`Authorization: Bearer …`), written by `AddonGrants.setFields` straight from `bots:mint` | in the row, the `work_lifeos_keys` table (name and sectors only), a log or a model's context; the add-on host sends it as a header |
-| A JWT (one hour) | memory, per sector set | anywhere but the answer to `work.lifeos.jwt` (approve) |
+| A JWT (one hour) | memory, per session, sector set and directory version | anywhere but the answer to `work.lifeos.jwt` (approve) |
 | A pairing poll secret (`lop_…`) | memory while a pairing waits | anywhere |
 | A one-time sign-in code (`loe_…`) | the giver's answer from `auth:enrollCreate`, the sealed letter, the PC's enroll file until LifeOS reads it | in a log, a reason, an error |
 
@@ -48,7 +48,7 @@ reattaches every subscription after a reconnect. States, as data
 | `refused` | LifeOS refused the token (revoked) | Sign in again |
 
 Every member answers a typed `LifeosUnavailable` (`.state`) while it cannot
-reach LifeOS; no create is refused for it (a chip waits, below). A failed
+reach LifeOS. A thread link can wait. A new custom binding requires a live check. A failed
 trade for one screen's JWT answers `unreachable` and leaves the owner's
 connection alone. Convex never asks for a token again once a refresh gave it
 none, so the client's `onChange(false)` drops and reconnects the session on
@@ -74,6 +74,16 @@ his default mail identity when the setting is empty.
 - **By a setup link** (a computer the Mac sets up): below, "A computer set
   up by link".
 
+## Sector directory v1
+
+A visible picker checks the hello for `lifeos.sectors.v1`. A direct screen needs `approve` for `work.lifeos.sectors({version:1})` and `admin` for `work.lifeos.sectors.apply`. The host checks Work, caller, issuer, owner and session. Device, model, relay, peer and managed connections cannot edit. LifeOS must also return `canManage`. Only the host adds the paired device proof to `sectors:apply`.
+
+The host watches `sectors:directory` once per active session. Status carries a change counter, never the directory or labels. Clients read again on change and reconnect, and drop late answers after sign-out or account changes. A missing method or unsupported version falls back to `sectors:list`. A denied or failed read cannot select a different sector. The phone uses string keys for New Job and blocks an unknown job in six-sector views.
+
+Only after a successful probe can a capable client ask for `sectorVersion:1` on `work.lifeos.jwt`. A failed narrowed trade stays narrow. The picker saves an unconfirmed edit with its account, operation UUID, payload and base revision for exact replay. A conflict needs a fresh read and a new UUID. Sign-out, denial or a different account clears the pending edit.
+
+Creation changes no permissions. A separate `workspace.create` fixes a job’s sector. A standalone repo uses `work.lifeos.link` at its settings home. A linked repo takes its sectors only from jobs through `work.links.set`. The host checks an active key before a new grant. It stores the issuer, owner and key in `work_sector_bindings`. A matching job retry returns the same workspace. Across hosts a custom job must match both the key and a live grant for the same issuer and owner. A name or path cannot supply either.
+
 ## Sector keys (keys.ts)
 
 A scope that should hold a key: every workspace with a `sector` (a Work
@@ -82,7 +92,7 @@ workspace's is set when it is made; a code workspace links with
 linked to jobs, whose key holds every linked job's sector and none of its
 own, `work.lifeos.link` refused while it has a link (`keySectorsOf`,
 [workspace-links.md](workspace-links.md)), and the Work Chats
-(`"~work"`, every sector `sectors:list` names). For each, on the host that
+(`"~work"`, only built-in keys from `sectors:list`). For each, on the host that
 holds the scope's add-ons (`storeSync.homeFor(scope) === null`), a pass:
 mints `bots:mint {name, sectors, client: 'tempcode', draftOnly: true}`
 (LifeOS forces both from a TempCode session anyway), writes the add-on row

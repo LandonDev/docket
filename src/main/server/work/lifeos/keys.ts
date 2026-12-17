@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AddonInput, AddonRow } from '@shared/contract-addons'
 import type { LifeosKeyState } from '@shared/contract-work-lifeos'
+import { builtInSector } from '@shared/work/sectors'
 import { WORK_HOME } from '@shared/work'
 import type { LifeosClient } from './ctx'
 import { faultWords, redact } from './transport'
@@ -65,6 +66,7 @@ export interface KeysDeps {
   mcpUrl: string
   /** the scopes that should hold a key now */
   wanted: () => WantedKey[]
+  mintCustom?: (args: Record<string, unknown>) => Promise<string>
   /** where a scope's add-ons live: null for this host */
   homeOf: (scope: string) => string | null
   addons: {
@@ -214,7 +216,7 @@ export class SectorKeys {
         continue
       }
       try {
-        if (want.sectors === 'all') everySector ??= ((await owner.query<{ key: string }[]>('sectors:list', {})) ?? []).map((s) => s.key)
+        if (want.sectors === 'all') everySector ??= ((await owner.query<{ key: string }[]>('sectors:list', {})) ?? []).map((s) => s.key).filter(builtInSector)
         const sectors = want.sectors === 'all' ? everySector! : want.sectors
         // A row someone pointed elsewhere (another address, another header) would carry the key there: it is minted again into a sound row.
         if (known && row && sameSectors(known.sectors, sectors) && this.sound(row) && this.deps.grants?.has(row.id) && (await live(known.botName))) {
@@ -278,6 +280,16 @@ export class SectorKeys {
     if (named && named.id !== known?.addonId && this.deps.addons.role(named.id) !== 'lifeos') {
       throw new Error(`an add-on named ${LIFEOS_ADDON_NAME} is already in this workspace; remove or rename it`)
     }
+    const session = this.deps.sessionId?.()
+    const custom = sectors.some(s => !builtInSector(s))
+    const verify = () => {
+      if (!custom) return
+      const current = this.deps.wanted().find(w => w.scope === want.scope)
+      if (!session || session !== this.deps.sessionId?.() || !current || current.sectors === 'all' ||
+        !sameSectors(current.sectors, sectors) || this.deps.homeOf(want.scope) !== null)
+        throw new Error('LifeOS binding changed')
+    }
+    verify()
     if (known) await this.retire(known, owner)
     const botName = botNameOf(this.deps.host, this.deps.hostName(), want.scope, want.label)
     // A key of this name left live by a pass that stopped half way is retired before a new one is made.
@@ -285,7 +297,11 @@ export class SectorKeys {
     // The intent is kept before the mint: if LifeOS makes the key and the answer is lost, a later pass still knows its name and retires it.
     this.save({ scope: want.scope, addonId: named?.id ?? known?.addonId ?? '', botName, sectors, mintedAt: 0 })
     try {
-      const key = await owner.action<string>('bots:mint', { name: botName, sectors, client: 'tempcode', draftOnly: true, ...(this.deps.localProof?.() ?? {}) })
+      verify()
+      const args = { name: botName, sectors, client: 'tempcode', draftOnly: true, ...(this.deps.localProof?.() ?? {}) }
+      const key = custom ? await this.deps.mintCustom?.(args) : await owner.action<string>('bots:mint', args)
+      if (!key) throw new Error('LifeOS did not issue a key')
+      verify()
       const row = await this.deps.addons.set({
         ...(named ? { id: named.id } : {}),
         name: LIFEOS_ADDON_NAME,
@@ -294,13 +310,15 @@ export class SectorKeys {
         spec: { transport: 'http', url: this.deps.mcpUrl, headers: ['Authorization'], auth: 'fields' },
         enabled: true
       })
+      verify()
       this.deps.addons.setRole(row.id)
       await grants.set(row.id, `Bearer ${key}`)
+      verify()
       this.save({ scope: want.scope, addonId: row.id, botName, sectors, mintedAt: this.deps.now?.() ?? Date.now() })
       this.log(`${botName}: minted for ${sectors.join(', ')}`)
       return row.id
     } catch (err) {
-      await this.retire({ botName }, owner).catch(() => {})
+      if (this.deps.sessionId?.() === session) await this.retire({ botName }, owner).catch(() => {})
       throw err
     }
   }

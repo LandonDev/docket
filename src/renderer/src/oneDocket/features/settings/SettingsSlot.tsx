@@ -6,7 +6,7 @@ import { dayTime } from "../../../lib/duration";
 import { Boundary } from "../../frame/Mount";
 import { PageEmpty, PageError, PageRow, PageSection } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
-import { sectorName, SECTORS } from "../../../work/shell/actions";
+import { JobSector } from "./SectorPicker";
 import type { FramePorts } from "../../ports";
 import type { CatalogSnapshot } from "../catalog/types";
 import { catalogSyncOf, importCatalog, type CatalogSync } from "../catalogSync/client";
@@ -157,15 +157,6 @@ function List(props: Context) {
             description={
               <>
                 {current.archived && <span className="block">Archived</span>}
-                {job && (
-                  <span className="block">
-                    {job.sector
-                      ? SECTORS.includes(job.sector)
-                        ? sectorName(job.sector) + " sector"
-                        : "Unavailable sector (" + job.sector + ")"
-                      : "No sector"}
-                  </span>
-                )}
                 <span className="block">{describeRepos(snapshot)(current)}</span>
               </>
             }
@@ -194,6 +185,11 @@ function List(props: Context) {
                   </Button>
                 </PageRow>
               ))}
+            </PageSection>
+          )}
+          {job && (
+            <PageSection title="LifeOS">
+              {job.sector ? <JobSector key={job.environmentId} environmentId={job.environmentId} sector={job.sector} /> : <PageRow title="No sector" />}
             </PageSection>
           )}
           <Access key={selected} snapshot={snapshot} workspace={current} />

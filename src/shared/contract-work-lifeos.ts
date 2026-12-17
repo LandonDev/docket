@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { accountSchema, editSchema } from './work/sectors'
 import { SectorKeySchema } from './work/ids'
 import { request, type CapsOf, type RelayOf } from './work/wire'
 
@@ -54,6 +55,7 @@ export type LifeosKeyState = z.infer<typeof LifeosKeyStateSchema>
 export interface LifeosStatus {
   lifeos: LifeosState
   keys: LifeosKeyState[]
+  sectorGeneration?: number
 }
 
 /** What `work.lifeos.jwt` answers: a JWT while connected, with the Convex address it is good for; else the state that stopped it. */
@@ -71,9 +73,11 @@ export const LifeosRequestSchemas = [
   /** → LifeosStatus: ends this host's LifeOS session and drops its token; the sector keys stay */
   request('work.lifeos.signOut', z.object({}).optional()),
   /** → LifeosJwtAnswer: a one-hour JWT for a screen, narrowed to `sector` when given */
-  request('work.lifeos.jwt', z.object({ sector: SectorKeySchema.optional() }).optional()),
+  request('work.lifeos.jwt', z.object({ sector: SectorKeySchema.optional(), sectorVersion: z.literal(1).optional(), account: accountSchema.optional() }).optional()),
+  request('work.lifeos.sectors', z.object({ version: z.literal(1) }).strict()),
+  request('work.lifeos.sectors.apply', editSchema),
   /** → LifeosStatus: links a code workspace to a sector (null unlinks); its key is minted or retired */
-  request('work.lifeos.link', z.object({ workspaceId: z.string(), sector: SectorKeySchema.nullable() }))
+  request('work.lifeos.link', z.object({ workspaceId: z.string(), sector: SectorKeySchema.nullable(), account: accountSchema.optional(), expectedSector: SectorKeySchema.nullable().optional() }))
 ] as const
 
 export type LifeosPush = { push: 'work.lifeos'; status: LifeosStatus }
@@ -87,8 +91,10 @@ export const LIFEOS_CAPS = {
   'work.lifeos.signOut': 'admin',
   // A LifeOS JWT can do what the owner does there, his own send included: the press is approve's.
   'work.lifeos.jwt': 'approve',
+  'work.lifeos.sectors': 'approve',
+  'work.lifeos.sectors.apply': 'admin',
   'work.lifeos.link': 'admin'
 } satisfies CapsOf<typeof LifeosRequestSchemas>
 
 /** A device token is set on the host that keeps it, never carried through another; a JWT crosses to a far host only while its screen is unlocked. */
-export const LIFEOS_RELAY = { 'work.lifeos.jwt': 'screen' } satisfies RelayOf<typeof LifeosRequestSchemas>
+export const LIFEOS_RELAY = { 'work.lifeos.jwt': 'screen', 'work.lifeos.sectors': 'never', 'work.lifeos.sectors.apply': 'never' } satisfies RelayOf<typeof LifeosRequestSchemas>

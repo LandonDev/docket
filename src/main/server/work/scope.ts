@@ -13,6 +13,8 @@ import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
 import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { allLinks } from './links/rows'
+import { builtInSector } from '@shared/work/sectors'
+import { bindingMatches, saveBinding } from './lifeos/bindings'
 
 export { notItsProjectWords, notLinkedWords } from './links/rule'
 
@@ -42,7 +44,7 @@ export interface ScopeFacts {
 }
 
 /** Where `scopeFactsOf` reads the links: set once at boot by `scopePart`; a test sets its own. */
-let linkSource: { host: string; rows(): readonly WorkspaceLink[] } = { host: '', rows: () => [] }
+let linkSource: { grant?(id: string, key: string): string | undefined; host: string; rows(): readonly WorkspaceLink[] } = { host: '', rows: () => [] }
 export const setLinkSource = (source: typeof linkSource): void => void (linkSource = source)
 /** The link rows the rule reads: the facts' own, else the ones `setLinkSource` gave. */
 export const linksOf = (facts: ScopeFacts): readonly WorkspaceLink[] => facts.links?.() ?? linkSource.rows()
@@ -435,7 +437,8 @@ export function mentionReachOf(facts: ScopeFacts, session: SessionMeta | null, d
 }
 
 /** A thread's Work workspace as another host can match it (contract-crosshost.ts `WorkHome`); all null for a Work Chat. */
-export const workHomeOf = (workspace: WorkspaceMeta | null): { sector: string | null; workspaceLinkId: string | null; workspaceName: string | null; workspacePath: string | null } => ({
+export const workHomeOf = (workspace: WorkspaceMeta | null): { sector: string | null; workspaceLinkId: string | null; workspaceName: string | null; workspacePath: string | null; sectorOwner?: string } => ({
+  ...(workspace?.sector && !builtInSector(workspace.sector) ? { sectorOwner: linkSource.grant?.(workspace.id, workspace.sector) } : {}),
   sector: workspace?.sector ?? null,
   workspaceLinkId: workspace?.linkId ?? null,
   workspaceName: workspace?.name ?? null,
@@ -703,7 +706,7 @@ export function joinNewDesktops(
 
 export const scopePart: ScopePart = (ctx, deps) => {
   // The links every scope check across a link reads: this host's own rows and its copies (links/store.ts).
-  setLinkSource({ host: deps.environmentId, rows: () => allLinks(deps.db) })
+  setLinkSource({ grant: (id, key) => ctx.lifeos.sectorGrant?.(id, key), host: deps.environmentId, rows: () => allLinks(deps.db) })
   const facts = scopeFactsOf(deps.registry)
   // A Work scope's `away` is the Work switch alone: the Code switch never speaks for a Work thread.
   const here = { host: deps.environmentId, away: () => deps.away?.on('work') ?? false }
@@ -733,15 +736,34 @@ export const scopePart: ScopePart = (ctx, deps) => {
     scopeOf: (sessionId) => {
       // Rows read undecorated: a Work root's decoration reads the Outbox, which asks this (`rowOf`).
       const scope = workScopeOf(facts, rowOf(deps.registry, sessionId), here)
+      if (scope?.sector && !builtInSector(scope.sector) &&
+        (!scope.workspaceId || !ctx.lifeos.sectorGrant?.(scope.workspaceId, scope.sector))) {
+        return { ...scope, sector: null, routineRun: routineRunUp((id) => rowOf(deps.registry, id), sessionId) }
+      }
       // the run a delegated child acts for, up its line (provenance.ts): the Forms withhold holds for it too
       return scope ? { ...scope, routineRun: routineRunUp((id) => rowOf(deps.registry, id), sessionId) } : null
     },
-    mentionReach: (sessionId, draft) => mentionReachOf(facts, deps.registry.get(sessionId) ?? null, draft),
-    async createWorkspace(params) {
+    mentionReach(sessionId, draft) {
+      const reach = mentionReachOf(facts, deps.registry.get(sessionId) ?? null, draft)
+      const id = reach?.workspaceId
+      if (!id || !reach || reach.sectors === 'all') return reach
+      return { ...reach, sectors: reach.sectors.filter(key => builtInSector(key) || ctx.lifeos.sectorGrant?.(id, key)) }
+    },
+    async createWorkspace(params, by) {
       if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
       const sector = params.sector ? SectorKeySchema.parse(params.sector) : null
+      const { sectorAccount: account, sectorOperation: operation } = params
+      let check: (() => void) | undefined
+      if (sector && (account || !builtInSector(sector))) {
+        if (!account || !operation || !ctx.lifeos.authorizeSector) throw new WorkRefused('Review the LifeOS sector on its host first.')
+        check = await ctx.lifeos.authorizeSector(by, sector, account)
+        check()
+        if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)
+      }
       const all = deps.registry.listWorkspaces()
       const taken = sector ? all.find((w) => workspaceKindOf(w) === 'work' && w.sector === sector) : null
+      if (taken && sector && account && operation && taken.name === ((params.name ?? '').trim() || sector) &&
+        bindingMatches(ctx.db, taken.id, sector, account, operation)) return taken
       if (taken) throw new WorkRefused(`this host already has a Work workspace for ${sector}: ${taken.name}`)
       const name = (params.name ?? '').trim() || sector || 'Work'
       const root = workFoldersRoot(deps.store)
@@ -752,6 +774,10 @@ export const scopePart: ScopePart = (ctx, deps) => {
       for (let n = 2; used.has(path) || existsSync(path); n++) path = join(root, `${base} ${n}`)
       mkdirSync(path, { recursive: true })
       const made = await deps.registry.createWorkspace(path, name, { kind: 'work', sector })
+      if (sector && account) {
+        saveBinding(ctx.db, made.id, sector, account, operation)
+        check?.()
+      }
       // A stored choice, not a default read later: once he turns one off, it stays off.
       ctx.settings.set(made.id, { mayUseDesktop: knownDesktops(deps).map((desktop) => desktop.id), windowsVm: true })
       return made

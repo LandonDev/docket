@@ -1,3 +1,4 @@
+import { AGENT_CHAT_SECTORS } from '@shared/work/messages'
 import type { SearchReach } from '@shared/work/search'
 import type { WorkCtx } from '../modules'
 
@@ -25,8 +26,11 @@ export function windowReach(ctx: Pick<WorkCtx, 'db'>, workspaceId?: string): Sea
 export function threadReach(ctx: Pick<WorkCtx, 'db' | 'mentionReach'>, sessionId: string): SearchReach | null {
   const reach = ctx.mentionReach(sessionId)
   if (!reach || !reach.work) return null
-  if (reach.workspaceId === null) return { workspaces: jobs(ctx), chats: true, sessionId }
-  const own = jobs(ctx).filter((w) => w.id === reach.workspaceId)
+  if (reach.workspaceId === null) {
+    const workspaces = jobs(ctx).filter(w => !w.sector || AGENT_CHAT_SECTORS.includes(w.sector))
+    return { workspaces, chats: true, sessionId }
+  }
+  const own = jobs(ctx).filter((w) => w.id === reach.workspaceId && (!w.sector || reach.sectors.includes(w.sector)))
   return own.length ? { workspaces: own, chats: false, sessionId } : null
 }
 

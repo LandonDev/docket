@@ -573,6 +573,20 @@ private let scan = Data("a made-up receipt".utf8)
         #expect(receipt.outcome == "Filed in Unify")
     }
 
+    @Test func customSectorIsCheckedBeforeSendingTheFirstPart() async throws {
+        let phone = Phone()
+        let receipt = phone.receipt()
+        let sector = "s_0123456789abcdef01234567"
+        let box = StubHost("box", sectors: [sector])
+        try await receipt.add(file: scan, mime: "image/jpeg", pages: [])
+        await receipt.find([box])
+        #expect(receipt.chosen?.sector == sector)
+        box.jobs = []
+        #expect(await receipt.save([box]) == nil)
+        #expect(box.received.isEmpty)
+        #expect(receipt.current?.sector == sector)
+    }
+
     @Test func `once a part may have arrived, a retry goes to that host and never to another`() async throws {
         let phone = Phone()
         let receipt = phone.receipt()

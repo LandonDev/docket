@@ -5116,16 +5116,32 @@ public enum Methods {
         public static let name = "workspace.create"
 
         public struct Params: Codable, Hashable, Sendable {
+            public struct SectorAccount: Codable, Hashable, Sendable {
+                public let issuer: String
+                public let ownerId: String
+                public let session: String
+
+                public init(issuer: String, ownerId: String, session: String) {
+                    self.issuer = issuer
+                    self.ownerId = ownerId
+                    self.session = session
+                }
+            }
+
             public let path: String?
             public let name: String?
             public let kind: WorkspaceKind?
             public let sector: Patch<String>?
+            public let sectorAccount: SectorAccount?
+            public let sectorOperation: String?
 
-            public init(path: String? = nil, name: String? = nil, kind: WorkspaceKind? = nil, sector: Patch<String>? = nil) {
+            public init(path: String? = nil, name: String? = nil, kind: WorkspaceKind? = nil, sector: Patch<String>? = nil, sectorAccount: SectorAccount? = nil, sectorOperation: String? = nil) {
                 self.path = path
                 self.name = name
                 self.kind = kind
                 self.sector = sector
+                self.sectorAccount = sectorAccount
+                self.sectorOperation = sectorOperation
             }
         }
 
@@ -5505,10 +5521,26 @@ public enum Methods {
         public static let name = "work.lifeos.jwt"
 
         public struct Params: Codable, Hashable, Sendable {
-            public let sector: String?
+            public struct Account: Codable, Hashable, Sendable {
+                public let issuer: String
+                public let ownerId: String
+                public let session: String
 
-            public init(sector: String? = nil) {
+                public init(issuer: String, ownerId: String, session: String) {
+                    self.issuer = issuer
+                    self.ownerId = ownerId
+                    self.session = session
+                }
+            }
+
+            public let sector: String?
+            public let sectorVersion: Double?
+            public let account: Account?
+
+            public init(sector: String? = nil, sectorVersion: Double? = nil, account: Account? = nil) {
                 self.sector = sector
+                self.sectorVersion = sectorVersion
+                self.account = account
             }
         }
 

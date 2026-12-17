@@ -1,3 +1,4 @@
+import { builtInSector } from '@shared/work/sectors'
 import type { SectorKey } from '@shared/work'
 import type { PageState, PollDoc, PollInput, Place, Gate, GateQuestion, Target } from '@shared/work/meet'
 import { MEET_HOST } from '@shared/publicHosts'
@@ -61,7 +62,7 @@ export function sectorFor(ctx: Pick<ToolCtx, 'scope'>, asked?: string): SectorKe
   if (own && asked && asked !== own) throw new MeetError(`This thread reads only the ${own} sector.`)
   if (!own && ctx.scope.workspaceId) throw new MeetError('This workspace is linked to no LifeOS sector.')
   const sector = own ?? asked
-  if (!sector) throw new MeetError('Name the sector: a Work Chat reads every one.')
+  if (!sector || (!own && !builtInSector(sector))) throw new MeetError('Name a built-in sector for Work Chats.')
   return sector
 }
 

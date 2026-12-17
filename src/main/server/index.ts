@@ -41,6 +41,7 @@ import {
   CONTRACT_VERSION,
   HOST_FEATURES,
   WORKSPACE_CATALOG_FEATURE,
+  SECTOR_DIRECTORY_FEATURE,
   PERSISTENT_FEATURE,
   LOCAL_PRINCIPAL,
   accessCeiling,
@@ -513,7 +514,7 @@ function requireWorkspacePath(path: string | undefined): string {
 
 /** Who a socket's request is from, as Work's modules read it (work/modules.ts `Caller`). */
 function workCaller(principal: Principal): WorkCaller {
-  return principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS } : { kind: 'remote', caps: principal.caps }
+  return principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, audience: principal.audience, via: principal.via }
 }
 
 /** Which rows are Work's, for the gate that keeps code settings off a Work project (workProjectGate.ts). */
@@ -4658,7 +4659,7 @@ export async function startServer(
       environmentId,
       contract: CONTRACT_VERSION,
       caps: principalCaps(principal),
-      features: build.headless ? [...HOST_FEATURES, WORKSPACE_CATALOG_FEATURE] : [...HOST_FEATURES],
+      features: [...HOST_FEATURES, ...(build.headless ? [WORKSPACE_CATALOG_FEATURE] : []), ...(principal.kind === 'remote' && principal.via ? [] : [SECTOR_DIRECTORY_FEATURE])],
       name: hostLabel(),
       ...(options.machine?.said?.hardware ? { hardware: options.machine.said.hardware } : {}),
       ...(principal.kind === 'remote' ? { key: { id: principal.keyId, name: principal.name } } : {}),
@@ -5483,7 +5484,7 @@ export async function startServer(
               ok: true,
               result:
                 req.params.kind === 'work'
-                  ? await (work ?? (await workUp)).createWorkspace({ name: req.params.name, sector: req.params.sector }, workCaller(principal))
+                  ? await (work ?? (await workUp)).createWorkspace(req.params, workCaller(principal))
                   : await registry.createWorkspace(requireWorkspacePath(req.params.path), req.params.name)
             })
             break

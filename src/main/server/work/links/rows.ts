@@ -15,6 +15,7 @@ type Row = {
   work_workspace_id: string
   work_name: string
   work_sector: string | null
+  sector_owner?: string | null
   code_host: string
   code_workspace_id: string
   code_link_id: string | null
@@ -28,6 +29,7 @@ const fromRow = (r: Row): WorkspaceLink => ({
   workWorkspaceId: r.work_workspace_id,
   workName: r.work_name,
   workSector: r.work_sector,
+  ...(r.sector_owner ? { sectorOwner: r.sector_owner } : {}),
   codeHost: r.code_host,
   codeWorkspaceId: r.code_workspace_id,
   codeLinkId: r.code_link_id,

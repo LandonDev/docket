@@ -432,7 +432,9 @@ public final class Receipt {
         defer { saving = false }
         error = nil
         outcome = nil
-        guard let host = hosts.first(where: { $0.hostId == hostId }), await first([host], { try await $0.moneyState() }) != nil else {
+        guard let host = hosts.first(where: { $0.hostId == hostId }),
+              let (_, state) = await first([host], { try await $0.moneyState() }),
+              state.jobs.contains(where: { $0.workspaceId == workspaceId && $0.sector == sector }) else {
             error = Self.noAnswer(from: job)
             return nil
         }

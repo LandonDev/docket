@@ -43,6 +43,7 @@ export const WorkspaceLinkSchema = z.object({
   workWorkspaceId: id,
   workName: z.string().max(200),
   workSector: SectorKeySchema.nullable(),
+  sectorOwner: z.string().optional(),
   codeHost: id,
   codeWorkspaceId: id,
   codeLinkId: id.nullable(),

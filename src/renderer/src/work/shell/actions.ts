@@ -1,4 +1,5 @@
 import type { ProjectMeta, WorkspaceMeta as WireWorkspaceMeta } from "@shared/domain";
+import type { SectorAccount } from "@shared/work/sectors";
 import type { SectorKey, WorkDesktop, WorkspaceWorkSettings } from "@shared/work";
 import type { LifeosStatus } from "@shared/contract-work-lifeos";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../lib/connection";
@@ -42,9 +43,12 @@ export function setWorkHome(environmentId: string): void {
  * only it knows, as a box knows a Mac only while the Mac is linked to it. A key that may not write a workspace's
  * settings (the host's admin rule, a given computer's) skips that write: the Files view then says who can allow them.
  */
-export async function createWorkWorkspace(environmentId: string, opts: { sector: SectorKey | null; name: string }): Promise<WorkspaceMeta> {
+export async function createWorkWorkspace(environmentId: string, opts: { sector: SectorKey | null; name: string; sectorAccount?: SectorAccount; sectorOperation?: string }): Promise<WorkspaceMeta> {
   const link = registry.linkOf(environmentId);
-  const meta = await link.request<WireWorkspaceMeta>("workspace.create", { kind: "work", name: opts.name, sector: opts.sector });
+  const meta = await link.request<WireWorkspaceMeta>("workspace.create", { kind: "work", ...opts }).catch(async error => {
+    if (opts.sectorAccount) await workspaceStore.refresh(link).catch(() => {});
+    throw error;
+  });
   const workspace = { ...meta, environmentId };
   if (linkMay(environmentId, "work.workspace.set")) await allowComputers(workspace).catch(() => null);
   await workspaceStore.refresh(link);
@@ -52,9 +56,12 @@ export async function createWorkWorkspace(environmentId: string, opts: { sector:
 }
 
 /** Links a code workspace to a sector (null unlinks); its threads then read and draft there. */
-export async function linkSector(workspace: Pick<WorkspaceMeta, "id" | "environmentId">, sector: SectorKey | null): Promise<LifeosStatus> {
+export async function linkSector(workspace: Pick<WorkspaceMeta, "id" | "environmentId">, sector: SectorKey | null, binding?: { account: SectorAccount; expectedSector: string | null }): Promise<LifeosStatus> {
   const link = registry.linkOf(workspace.environmentId);
-  const status = await link.request<LifeosStatus>("work.lifeos.link", { workspaceId: workspace.id, sector });
+  const status = await link.request<LifeosStatus>("work.lifeos.link", { workspaceId: workspace.id, sector, ...binding }).catch(async error => {
+    if (binding) await workspaceStore.refresh(link).catch(() => {});
+    throw error;
+  });
   // The host sends the workspaces push; this reads it at once for the menu that asked.
   await workspaceStore.refresh(link);
   return status;

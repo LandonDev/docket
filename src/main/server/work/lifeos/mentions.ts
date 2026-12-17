@@ -1,3 +1,4 @@
+import { builtInSector } from '@shared/work/sectors'
 import { MENTION_PER_KIND, mentionExcerpt, mentionMatches, type MentionHit, type MentionReach, type SectorKey } from '@shared/work'
 import type { MentionSource, WorkCtx } from '../modules'
 
@@ -19,7 +20,7 @@ type Project = Row & { name: string; description?: string; status?: string }
 type Person = { _id: string; name: string; notes?: string; sectors?: string[] }
 type Doc = Row & { title: string; editedAt?: number; _creationTime?: number }
 
-const reads = (reach: MentionReach, sector: string | undefined): boolean => reach.sectors === 'all' || (!!sector && reach.sectors.includes(sector))
+const reads = (reach: MentionReach, sector: string | undefined): boolean => !!sector && (reach.sectors === 'all' ? builtInSector(sector) : reach.sectors.includes(sector))
 /** The one sector to ask LifeOS for, when the reach is one; otherwise ask for all and keep what is in reach. */
 const asked = (reach: MentionReach): { sector?: SectorKey } => (reach.sectors !== 'all' && reach.sectors.length === 1 ? { sector: reach.sectors[0] } : {})
 const none = (reach: MentionReach): boolean => reach.sectors !== 'all' && reach.sectors.length === 0
@@ -87,7 +88,7 @@ export const lifeosMentions: MentionSource[] = [
     'person',
     (ctx) => q(ctx, 'people:list', { images: false }),
     // A person is in reach when any of their sectors is.
-    (p, reach, text) => (reach.sectors === 'all' || (p.sectors ?? []).some((s) => reach.sectors.includes(s))) && mentionMatches(text, p.name),
+    (p, reach, text) => (reach.sectors === 'all' ? !p.sectors?.length || p.sectors.some(builtInSector) : (p.sectors ?? []).some((s) => reach.sectors.includes(s))) && mentionMatches(text, p.name),
     (p) => ({ chip: { kind: 'person', label: p.name, ref: { at: 'lifeos', table: 'people', id: p._id }, excerpt: mentionExcerpt(p.notes) } })
   ),
   source<Doc>(

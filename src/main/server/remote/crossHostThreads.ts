@@ -106,7 +106,8 @@ import type { CallerCap } from '../scheduler'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
-import { LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
+import { builtInSector } from '@shared/work/sectors'
+import { workHomeOf, LINK_PULL_WAIT_MS, OUTSIDE_LINKS, checkLinked, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, type Reach } from '../work/scope'
 import { briefAllowed, taskChip, notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
@@ -1505,13 +1506,17 @@ export class CrossHostThreads {
   private workHome(home: WorkHome, callerWorkRoot?: string): { chat: true } | { chat: false; workspace: WorkspaceMeta } | null {
     if (!home.sector && !home.workspaceLinkId && !home.workspaceName && !home.workspacePath) return { chat: true }
     const all = (this.deps.registry.listWorkspaces?.() ?? []).filter((w) => workspaceKindOf(w) === 'work')
+    if (home.sector && !builtInSector(home.sector)) {
+      const exact = all.find(w => w.sector === home.sector)
+      return exact && home.sectorOwner && workHomeOf(exact).sectorOwner === home.sectorOwner ? { chat: false, workspace: exact } : null
+    }
     const mapped = home.workspacePath ? this.mapPath(home.workspacePath, callerWorkRoot) : null
     const workspace =
       (home.workspaceLinkId ? all.find((w) => w.linkId === home.workspaceLinkId) : undefined) ??
       (home.sector ? all.find((w) => w.sector === home.sector) : undefined) ??
       (mapped ? all.find((w) => stripSlash(w.path) === stripSlash(mapped)) : undefined)
     // A workspace found another way still has to be the same job: never a thread of one sector in another's workspace.
-    if (!workspace || (home.sector && workspace.sector && workspace.sector !== home.sector)) return null
+    if (!workspace || (workspace.sector && !builtInSector(workspace.sector)) || (home.sector && workspace.sector && workspace.sector !== home.sector)) return null
     return { chat: false, workspace }
   }
 

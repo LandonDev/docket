@@ -167,6 +167,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     // LifeOS, mail, capture, money
     case lifeosStatus = "work.lifeos.status"
     case lifeosJwt = "work.lifeos.jwt"
+    case sectorDirectory = "work.lifeos.sectors"
     case mailSend = "work.mail.send"
     // Mail as a place: a mail he timed moved, sent now (outward) or taken back; Waiting on's settings; the chat beside a mail
     case mailWaiting = "work.mail.waiting"
@@ -386,6 +387,8 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
         // Review's every call asks the person's own approve (review/settle.ts `mustBePerson`): admin does not stand in.
         case .reviewWeek, .reviewList, .reviewSettle, .reviewUndo, .reviewSeen:
             KeyRule(.approve, word: .approve)
+        case .sectorDirectory:
+            KeyRule(.approve, relay: .never, credential: true)
         case .lifeosJwt:
             KeyRule(.approve, relay: .screen, credential: true)
         case .reveal, .searchQuery, .searchOpened, .canvasFetch, .canvasRead, .canvasMentions:

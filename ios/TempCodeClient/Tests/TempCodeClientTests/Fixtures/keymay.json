@@ -670,6 +670,24 @@
       "relayedLocked": false
     },
     {
+      "method": "work.lifeos.sectors",
+      "word": null,
+      "relay": "never",
+      "allowed": {
+        "read": false,
+        "operate": false,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": false,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": false,
+      "relayedLocked": false
+    },
+    {
       "method": "work.mail.send",
       "word": "approve",
       "relay": "link",

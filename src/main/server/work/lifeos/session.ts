@@ -67,6 +67,7 @@ interface Watch {
   fn: string
   args: Record<string, unknown>
   on: (value: unknown) => void
+  failed?: (err: Error) => void
   stop: (() => void) | null
 }
 
@@ -199,8 +200,8 @@ export class LifeosSession {
   }
 
   // ── the token trade ───────────────────────────────────────────────────
-  private async trade(sectors: readonly string[] | undefined, force = false): Promise<{ jwt: string; expiresAt: number }> {
-    const key = sectors?.length ? [...sectors].sort().join(',') : ''
+  private async trade(sectors: readonly string[] | undefined, force = false, sectorVersion?: 1): Promise<{ jwt: string; expiresAt: number }> {
+    const key = JSON.stringify([sectorVersion ?? 0, sectors ? [...sectors].sort() : null])
     const kept = this.held.get(key)
     if (!force && kept && kept.expiresAt - this.now() > JWT_MARGIN_MS) return kept
     const inFlight = !force && this.jwts.get(key)
@@ -209,7 +210,7 @@ export class LifeosSession {
     if (!device) throw new LifeosUnavailable(this.pairing ? 'pairing' : 'signed-out')
     const epoch = this.epoch
     const run = this.deps.transport
-      .open<{ jwt: string; expiresAt: number }>('auth:token', sectors?.length ? { token: device.token, sectors: [...sectors] } : { token: device.token })
+      .open<{ jwt: string; expiresAt: number }>('auth:token', { token: device.token, ...(sectors ? { sectors: [...sectors] } : {}), ...(sectorVersion ? { sectorVersion } : {}) })
       .then((answer) => {
         if (epoch === this.epoch) this.held.set(key, answer)
         return answer
@@ -307,12 +308,12 @@ export class LifeosSession {
   }
 
   /** A JWT of the whole session, or narrowed to `sectors`. */
-  async jwt(sectors?: readonly string[]): Promise<{ jwt: string; expiresAt: number }> {
+  async jwt(sectors?: readonly string[], sectorVersion?: 1): Promise<{ jwt: string; expiresAt: number }> {
     if (this.current.state !== 'connected' && this.current.state !== 'unreachable') throw this.unavailable()
     const epoch = this.epoch
     let answer: { jwt: string; expiresAt: number }
     try {
-      answer = await this.trade(sectors)
+      answer = await this.trade(sectors, false, sectorVersion)
     } catch (err) {
       if (err instanceof LifeosUnavailable) throw err
       const fault = faultOf(err)
@@ -329,9 +330,23 @@ export class LifeosSession {
     return answer
   }
 
+  generation(): number { return this.epoch }
+
+  async authorized<T>(kind: 'query' | 'action', fn: string, args: Record<string, unknown>, version?: 1): Promise<T> {
+    const epoch = this.epoch
+    if (!this.connected()) throw this.unavailable()
+    const { jwt } = await this.jwt(undefined, version)
+    if (!this.connected() || epoch !== this.epoch) throw this.unavailable()
+    const result = await (this.deps.transport.authorized
+      ? this.deps.transport.authorized<T>(jwt, kind, fn, args)
+      : this.owner()[kind]<T>(fn, args))
+    if (!this.connected() || epoch !== this.epoch) throw this.unavailable()
+    return result
+  }
+
   /** A live query as the owner. Listed at once; it runs while connected and comes back after a reconnect. */
-  subscribe<T>(fn: string, args: unknown, on: (value: T) => void): () => void {
-    const w: Watch = { fn, args: (args ?? {}) as Record<string, unknown>, on: on as (v: unknown) => void, stop: null }
+  subscribe<T>(fn: string, args: unknown, on: (value: T) => void, failed?: (err: Error) => void): () => void {
+    const w: Watch = { fn, failed, args: (args ?? {}) as Record<string, unknown>, on: on as (v: unknown) => void, stop: null }
     this.watches.add(w)
     if (this.conn) this.attach(w)
     return () => {
@@ -342,7 +357,7 @@ export class LifeosSession {
 
   private attach(w: Watch): void {
     w.stop?.()
-    w.stop = this.conn?.watch(w.fn, w.args, w.on, (err) => this.log(`${w.fn} failed: ${faultWords(err)}`)) ?? null
+    w.stop = this.conn?.watch(w.fn, w.args, w.on, w.failed ?? ((err) => this.log(`${w.fn} failed: ${faultWords(err)}`))) ?? null
   }
 
   // ── signing in and out ────────────────────────────────────────────────

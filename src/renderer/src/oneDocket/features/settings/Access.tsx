@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SectorKey } from "@shared/work";
+import { useSectors } from "./useSectors";
 import { workspaceAddress } from "@shared/oneDocket/identity";
 import { Button } from "../../../components/ui/button";
 import { PageEmpty, PageRow, PageSection, PageError } from "../../../components/page";
@@ -10,7 +10,7 @@ import { codeOfJob, codeToOffer, jobsOfCode } from "../../../work/links/model";
 import { setWorkspaceLink } from "../../../work/links/useLinks";
 import { SECTORS, linkSector, sectorName } from "../../../work/shell/actions";
 import type { CatalogSnapshot, WorkspaceCopy } from "../catalog/types";
-import { SectorPicker } from "./SectorPicker";
+import { SectorPicker, sectorText, selectable, type Selection } from "./SectorPicker";
 import { owner, same, type Workspace } from "./model";
 
 import { useAction } from "./useChanges";
@@ -138,12 +138,14 @@ function Links({ snapshot, job, workspace }: Props & { job: WorkspaceCopy }) {
 
 function RepoSector({ code, snapshot }: Props & { code: WorkspaceCopy }) {
   const [picking, setPicking] = useState<{ from: string | null } | null>(null);
-  const [value, setValue] = useState<SectorKey | null>(null);
+  const [selection, setValue] = useState<Selection>({ key: null });
+  const value = selection.key;
+  const directory = useSectors(code.environmentId);
   const actions = useAction();
   const jobs = jobsOfCode(snapshot.links, code);
   const host = owner(snapshot, code);
-  const sector = SECTORS.find((s) => s === code.sector);
-  const supported = !code.sector || !!sector;
+  const sector = code.sector;
+  const supported = !sector || SECTORS.includes(sector) || directory.data?.rows.some(r => r.key === sector) === true;
   const canLink =
     !jobs.length && supported && !code.reason && host?.linksState === "online" && linkMay(code.environmentId, "work.lifeos.link");
   const close = () => {
@@ -156,7 +158,7 @@ function RepoSector({ code, snapshot }: Props & { code: WorkspaceCopy }) {
         <PageRow title="Linked jobs" description={jobs.map((j) => j.workName).join(", ") + ". Manage links in each job."} />
       ) : (
         <PageRow
-          title={supported ? (sector ? sectorName(sector) : "No sector") : "Unavailable sector (" + code.sector + ")"}
+          title={sector ? sectorText(directory, sector) : "No sector"}
           description={host?.name}
         >
           <Button
@@ -164,7 +166,7 @@ function RepoSector({ code, snapshot }: Props & { code: WorkspaceCopy }) {
             size="sm"
             disabled={!canLink || actions.busy}
             onClick={() => {
-              setValue(sector ?? null);
+              setValue({ key: sector ?? null, account: directory.account });
               setPicking({ from: sector ?? null });
             }}
           >
@@ -173,7 +175,14 @@ function RepoSector({ code, snapshot }: Props & { code: WorkspaceCopy }) {
         </PageRow>
       )}
       {picking && (
-        <Modal title="Change sector" description={code.name} size="sm" busy={actions.busy} onClose={close}>
+        <Modal
+          title="Change sector"
+          description={code.name}
+          size="sm"
+          className="data-[nested-dialog-open]:invisible"
+          busy={actions.busy}
+          onClose={close}
+        >
           <ModalBody>
             {!actions.busy && !actions.closing && (!canLink || picking.from !== (sector ?? null)) && (
               <PageError>Access changed. Reopen the sector picker to review it.</PageError>
@@ -182,20 +191,26 @@ function RepoSector({ code, snapshot }: Props & { code: WorkspaceCopy }) {
               environmentId={code.environmentId}
               value={value}
               onChange={setValue}
+              directory={directory}
               disabled={!canLink || actions.busy || actions.closing}
             />
-            <p className="text-[13px]">
-              {sector && "This removes the repo’s own access to " + sectorName(sector) + ". "}
-              {value && "Its threads can read and draft in " + sectorName(value) + ". "}Existing threads stay in place.
-            </p>
+            {value !== (sector ?? null) && selectable(directory, selection) && (
+              <p className="break-words text-[13px]">
+                {sector && "This removes the repo’s own access to " + sectorText(directory, sector) + ". "}
+                {value && "Its threads can read and draft in " + sectorText(directory, value) + ". "}Existing threads stay in place.
+              </p>
+            )}
             {actions.error && <PageError>{actions.error}</PageError>}
           </ModalBody>
           <OwnerFooter
             actions={actions}
             close={close}
             label={value ? "Link sector" : "Unlink sector"}
-            disabled={!canLink || value === (sector ?? null) || picking.from !== (sector ?? null)}
-            apply={() => linkSector({ environmentId: code.environmentId, id: code.workspaceId }, value)}
+            disabled={!canLink || !selectable(directory, selection) || value === (sector ?? null) || picking.from !== (sector ?? null)}
+            apply={() => {
+              const target = { environmentId: code.environmentId, id: code.workspaceId };
+              return selection.account ? linkSector(target, value, { account: selection.account, expectedSector: picking.from }) : linkSector(target, value);
+            }}
           />
         </Modal>
       )}

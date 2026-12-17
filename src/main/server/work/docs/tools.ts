@@ -1,3 +1,4 @@
+import { AGENT_CHAT_SECTORS } from '@shared/work/messages'
 import { z } from 'zod'
 import type { DocFormatResult } from 'work-kit/collab-server'
 import { docFormatFields } from './formatToolInput'
@@ -58,7 +59,7 @@ function orphaned(ctx: ToolCtx): boolean {
 }
 
 /** The sectors a thread may reach: its workspace's one; none for a workspace with no sector or a thread with no Work home; every sector for a Work Chat (which reads through its own key). */
-const sectorsOf = (ctx: ToolCtx): string[] | 'all' => (ctx.scope.sector ? [ctx.scope.sector] : ctx.scope.workspaceId || orphaned(ctx) ? [] : 'all')
+const sectorsOf = (ctx: ToolCtx): string[] => (ctx.scope.sector ? [ctx.scope.sector] : ctx.scope.workspaceId || orphaned(ctx) ? [] : [...AGENT_CHAT_SECTORS])
 
 /**
  * `gated`: a write or a format that may land straight in the document. One found private registers in the same turn
@@ -92,7 +93,7 @@ async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false
   const row = await lifeosRow(ctx, t)
   const fence = sectorsOf(ctx)
   // A document of another sector is not this thread's to see, whatever id it was handed.
-  if (row && fence !== 'all' && !fence.includes(row.sector)) throw new Error('LifeOS has no such document')
+  if (row && !fence.includes(row.sector)) throw new Error('LifeOS has no such document')
   // A .tcdoc in a synced library or cloud folder is shared as surely as a guest-linked LifeOS document: an agent's own idea there only suggests.
   const shared = othersOpen(ctx, t, row) || ctx.scope.shared(t.source)
   // What the call did, said once true (work/working.ts): of the item it named, else of the document or file.
@@ -360,7 +361,7 @@ async function find(ctx: ToolCtx, a: z.infer<typeof findInput>): Promise<WorkToo
   if (orphaned(ctx)) return fail('This thread has no Work workspace, so it has no documents to find.')
   const ids = ctx.scope.workspaceId
     ? [ctx.scope.workspaceId]
-    : (ctx.db.prepare("SELECT id FROM workspaces WHERE kind = 'work'").all() as { id: string }[]).map((r) => r.id)
+    : (ctx.db.prepare("SELECT id, sector FROM workspaces WHERE kind = 'work'").all() as { id: string; sector: string | null }[]).filter(w => !w.sector || AGENT_CHAT_SECTORS.includes(w.sector)).map((r) => r.id)
   const by = { kind: 'model' as const, caps: [], sessionId: ctx.sessionId }
   // One workspace that does not answer leaves the others' answers standing.
   const settled = await Promise.allSettled(ids.map((workspaceId) => findDocs(ctx, by, { workspaceId, query: a.query })))

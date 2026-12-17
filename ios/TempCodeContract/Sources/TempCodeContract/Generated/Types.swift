@@ -8695,10 +8695,12 @@ public struct LifeosStatus: Codable, Hashable, Sendable {
 
     public let lifeos: Lifeos
     public let keys: [Key]
+    public let sectorGeneration: Double?
 
-    public init(lifeos: Lifeos, keys: [Key]) {
+    public init(lifeos: Lifeos, keys: [Key], sectorGeneration: Double? = nil) {
         self.lifeos = lifeos
         self.keys = keys
+        self.sectorGeneration = sectorGeneration
     }
 }
 

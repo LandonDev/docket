@@ -201,6 +201,10 @@ final class WorkLifeHost: LifeActions {
         // One at a time: the screen's task and Try Again may both ask.
         // An ended session stays as it is, its words on screen: asking again would only spin (council 15, Opus 1.1).
         guard store == nil, !preparing, !accessEnded, !tokens.isEnded else { return }
+        guard workspaceId == nil || sector != nil else {
+            phase = .unavailable("This job needs a supported LifeOS sector. Update Docket to open custom sectors.")
+            return
+        }
         preparing = true
         defer { preparing = false }
         phase = .loading

@@ -54,6 +54,18 @@ describe("a thread's reach", () => {
     expect(reach.chats).toBe(true)
     expect(reach.sessionId).toBe('c1')
   })
+  it('keeps a new LifeOS sector out of Work Chats and requires the job’s own grant', () => {
+    const { db, ctx, reaches } = makeRig()
+    const sector = 's_0123456789abcdef01234567'
+    db.prepare('UPDATE workspaces SET sector=? WHERE id=?').run(sector, COSMIC)
+    reaches.set('chat', { work: true, workspaceId: null, sectors: 'all', sessionId: 'chat' })
+    expect(threadReach(ctx, 'chat')!.workspaces.map(w => w.id)).toEqual([PURDUE, BARE])
+    reaches.set('job', { work: true, workspaceId: COSMIC, sectors: [], sessionId: 'job' })
+    expect(threadReach(ctx, 'job')).toBeNull()
+    reaches.set('job', { work: true, workspaceId: COSMIC, sectors: [sector], sessionId: 'job' })
+    expect(reachSectors(threadReach(ctx, 'job')!)).toEqual([sector])
+    expect(reachSectors(windowReach(ctx))).toContain(sector)
+  })
   it('keeps a job with no sector in reach, with no sector to read LifeOS by', () => {
     const rig = makeRig()
     rig.reaches.set('b1', { work: true, workspaceId: BARE, sectors: [], sessionId: 'b1' })

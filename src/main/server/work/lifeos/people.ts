@@ -1,3 +1,4 @@
+import { builtInSector } from '@shared/work/sectors'
 import { z } from 'zod'
 import { workText, type SectorKey, type WorkToolResult } from '@shared/work'
 import { dayOf, hisZone, timeIn } from '../clock'
@@ -189,7 +190,7 @@ export const personPageTool: WorkTool = {
     if (own && a.sector && a.sector !== own) return fail(`This thread reads only the ${own} sector.`)
     if (!own && ctx.scope.workspaceId) return fail('This workspace is linked to no LifeOS sector.')
     const sector = (own ?? a.sector) as SectorKey | undefined
-    if (!sector) return fail('Name the sector: a Work Chat reads every one.')
+    if (!sector || (!own && !builtInSector(sector))) return fail('Name a built-in sector for Work Chats.')
     try {
       const owner = ctx.lifeos.owner()
       const rows = (await owner.query<Person[]>('people:directory', { sector })) ?? []

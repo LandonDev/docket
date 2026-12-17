@@ -47,7 +47,7 @@ enum TodayLife {
     static func input(_ clients: [EnvironmentClient]) -> TodayLifeInput? {
         guard onScreen else { return nil }
         let workClients = clients.filter(\.work.isOn)
-        let jobs = workClients.flatMap { LifeReach.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }
+        let jobs = workClients.flatMap { LifeReach.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }.filter { SectorDirectory.legacy.contains($0.sector) }
         let hosts = workClients.map { LifeReach.Host(environmentId: $0.environment.id, name: $0.environment.name, open: $0.work.linked, key: $0.work.key) }
         let refused = Set(workClients.filter { WorkLifeHost.every($0).refusedWhole }.map(\.environment.id))
         // A whole session known down gives way to the next host's (the desktop's `pickHost`). It is made again here when
@@ -115,6 +115,7 @@ enum TodayLife {
     /// supplied it; nil while that session is not up, never another host's. A row with no supplier (a chat, an older
     /// kept row) goes by its sector.
     static func store(for row: TodayRow, _ clients: [EnvironmentClient]) -> LifeStore? {
+        if let sector = row.sector, !SectorDirectory.legacy.contains(sector) { return nil }
         guard let session = TodaySources.sessionOf(row) else { return store(for: row.sector, clients) }
         guard let client = clients.first(where: { $0.environment.id == session.environmentId && $0.work.isOn }) else { return nil }
         if let sector = session.sector {
@@ -128,6 +129,7 @@ enum TodayLife {
     static func store(for sector: String?, _ clients: [EnvironmentClient]) -> LifeStore? {
         let workClients = clients.filter(\.work.isOn)
         if let sector {
+            guard SectorDirectory.legacy.contains(sector) else { return nil }
             for client in workClients {
                 guard let workspace = client.workspaces.first(where: { $0.kind == .work && $0.sector == sector }) else { continue }
                 if let store = WorkLifeHost.of(client, workspace: workspace).store { return store }

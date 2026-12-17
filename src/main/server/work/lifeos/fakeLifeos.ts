@@ -34,6 +34,11 @@ export interface FakeEnrollment {
 }
 
 export class FakeLifeos implements LifeosTransport {
+  directory?: () => unknown
+  applySector?: (args: Record<string, unknown>) => unknown
+  refreshDirectory(): void {
+    for (const w of this.watchers) if (w.fn === 'sectors:directory') w.rerun()
+  }
   reachable = true
   /** this host's own session came from a setup link: LifeOS lets it mint no bot key and prepare no sign-in */
   enrolled = false
@@ -160,6 +165,15 @@ export class FakeLifeos implements LifeosTransport {
           return { ownerId: 'landon', sessionId: me.id, sectors: 'all', client: 'tempcode', draftOnly: false } as T
         case 'settings:get':
           return { timezone: this.timezone } as T
+        case 'sectors:directory':
+          if (args.version !== 1 || !this.directory) throw refusal('unsupported-version')
+          return this.directory() as T
+        case 'sectors:apply': {
+          if (!this.ownProof(args, me.id) || this.enrolled) throw refusal('forbidden')
+          const answer = await this.applySector?.(args)
+          this.refreshDirectory()
+          return answer as T
+        }
         case 'sectors:list':
           return SECTORS.map((key, order) => ({ _id: key, key, label: key, order })) as T
         case 'mail:accounts':
