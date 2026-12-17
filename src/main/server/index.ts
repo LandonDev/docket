@@ -128,6 +128,7 @@ import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
+import { createReviewPins } from './reviewPins'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
@@ -811,6 +812,7 @@ export async function startServer(
     }
   })
   const registry = new SessionRegistry(store)
+  const reviewPins = createReviewPins(db, environmentId, store, registry)
   // An agent app's update on his press, held on Windows while its threads hold the binary (K2).
   const heldUpdates = new HeldUpdates({
     platform: process.platform,
@@ -4665,6 +4667,7 @@ export async function startServer(
     // The boot's resume count: already known to a late socket, announced to an open one.
     if (bootResumer.notice) sendFrame({ push: 'boot-resume', ...bootResumer.notice })
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
+    let offReviewPins: (() => void) | undefined
     let offWorkspaceCatalog: (() => void) | undefined
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
@@ -5593,12 +5596,25 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: plan })
             break
           }
+          case 'reviewPins.list':
+            if (req.params?.watch === false) {
+              offReviewPins?.()
+              offReviewPins = undefined
+              sendFrame({ id: req.id, ok: true, result: null })
+            } else {
+              offReviewPins ??= reviewPins.onChange(() => emitPush({ push: 'review-pins-changed' }))
+              sendFrame({ id: req.id, ok: true, result: reviewPins.list() })
+            }
+            break
+          case 'reviewPins.set':
+            sendFrame({ id: req.id, ok: true, result: reviewPins.set(req.params) })
+            break
           case 'session.markRead':
             registry.markRead(req.params.items)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.markUnread':
-            registry.markUnread(req.params.sessionIds)
+            registry.markUnread(req.params.sessionIds, true)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'project.setBranch':
@@ -7296,6 +7312,7 @@ export async function startServer(
       offAccounts()
       offRemoved()
       offMoved()
+      offReviewPins?.()
       unsubscribeAccounts?.()
       offMacBridge?.()
       if (localSink) localSinks.delete(localSink)
@@ -7749,6 +7766,7 @@ export async function startServer(
       setEtas(null)
       runWatch.dispose()
       heldUpdates.close()
+      reviewPins.dispose()
       await registry.close()
       offCheckpointEdits()
       closeWarmPools()

@@ -27,6 +27,7 @@ import { MacBridgeRulesRequestSchemas } from './contract-macbridge-rules'
 import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
 import { WorkspaceCatalogRequests } from './contract-oneDocket'
+import { ReviewPinsRequestSchemas, type ReviewPinsPush } from './contract-reviewPins'
 import { EtaRequestSchemas } from './contract-eta'
 import { LooksRequestSchemas } from './looks'
 import { DesignSystemRequestSchemas } from './designSystem'
@@ -295,6 +296,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...BatchRequestSchemas,
   // Expected times (contract-eta.ts): a thread's, a batch's, a known kind of wait's, and the two tools over the bridge.
   ...EtaRequestSchemas,
+  ...ReviewPinsRequestSchemas,
   ...WorkspaceCatalogRequests,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
@@ -487,7 +489,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('session.markRead'),
     params: z.object({
-      items: z.array(z.object({ sessionId: z.string(), at: z.number().int().nonnegative().optional() })).max(5000)
+      items: z.array(z.object({
+        sessionId: z.string(),
+        at: z.number().int().nonnegative().optional(),
+        unreadVersion: z.number().int().safe().nonnegative().optional()
+      })).max(5000)
     })
   }),
   z.object({
@@ -1830,6 +1836,7 @@ export type ForwardResult = { kind: 'sent' | 'steered' | 'queued' }
 export type ForwardFilesLeft = { left: string[] }
 
 export type ServerPush =
+  | ReviewPinsPush
   | { push: 'workspaceCatalog.changed'; revision: number }
   // A slow socket dropped background pushes; resume lists and mounted logs.
   | { push: 'resync' }

@@ -266,6 +266,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'session.reroute': 'link',
   'session.setMaster': 'link',
   'session.successorPlan': 'link',
+  'reviewPins.list': 'link',
+  'reviewPins.set': 'link',
   // a Mac thread read on the phone is read on the Mac
   'session.markRead': 'link',
   'session.markUnread': 'link',

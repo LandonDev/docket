@@ -1169,10 +1169,12 @@ public enum Methods {
             public struct Item: Codable, Hashable, Sendable {
                 public let sessionId: String
                 public let at: Int?
+                public let unreadVersion: Int?
 
-                public init(sessionId: String, at: Int? = nil) {
+                public init(sessionId: String, at: Int? = nil, unreadVersion: Int? = nil) {
                     self.sessionId = sessionId
                     self.at = at
+                    self.unreadVersion = unreadVersion
                 }
             }
 

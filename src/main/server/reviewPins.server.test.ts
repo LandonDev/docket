@@ -9,6 +9,7 @@ import {
   remoteSocketUrl,
   type ProbeClient
 } from '../../../scripts/lib/connectProbe'
+import { RELAY_METHODS } from '@shared/contract-relay'
 import type { RunningServer } from './index'
 
 let server: RunningServer
@@ -46,8 +47,13 @@ async function ask(client: ProbeClient, method: string, params: unknown = {}) {
   return frame!.result
 }
 
+it('carries both review methods through a linked computer', () => {
+  expect(RELAY_METHODS['reviewPins.list']).toBe('link')
+  expect(RELAY_METHODS['reviewPins.set']).toBe('link')
+})
+
 it('syncs two devices, refuses a read key’s writes and releases watches without changing reads', async () => {
-  const thread = await server.registry.create({ cwd: root })
+  const thread = await server.registry.create({ cwd: root }, { eager: false })
   const row = server.store.appendEvent(thread.id, {
     type: 'assistant-text',
     delta: false,
@@ -57,6 +63,7 @@ it('syncs two devices, refuses a read key’s writes and releases watches withou
   const first = { ref, saved: true, expectedRevision: 0, operationId: 'first' }
   const clients: ProbeClient[] = []
   const pushes: string[] = []
+  const features: string[][] = []
   async function remote(operate: boolean) {
     const { token } = await server.remoteAuth.createKey({
       name: operate ? 'writer' : 'reader',
@@ -68,6 +75,7 @@ it('syncs two devices, refuses a read key’s writes and releases watches withou
     const c = await openClient(url, 10000, {
       hello: true,
       onPush: (frame) => {
+        if (frame.push === 'hello') features.push((frame as { features?: string[] }).features ?? [])
         if (!operate && frame.push) pushes.push(frame.push)
       }
     })
@@ -79,6 +87,8 @@ it('syncs two devices, refuses a read key’s writes and releases watches withou
     clients.push(desktop)
     const writer = await remote(true)
     const reader = await remote(false)
+    expect(features).toHaveLength(2)
+    for (const offered of features) expect(offered).toContain('reviewPins')
     expect(await ask(reader, 'reviewPins.list')).toEqual({ revision: 0, pins: [] })
     expect((await reader.request('reviewPins.set', first, 5000)).frame?.ok).toBe(false)
     expect(await ask(desktop, 'reviewPins.set', first)).toEqual({ state: 'applied', revision: 1 })
@@ -100,9 +110,15 @@ it('syncs two devices, refuses a read key’s writes and releases watches withou
     expect(server.registry.get(thread.id)).toMatchObject({ readAt: 0, unreadVersion: 1 })
     expect(await ask(writer, 'reviewPins.list')).toMatchObject({ revision: 1, pins: [{ ref }] })
 
+    writer.close()
+    const reconnected = await remote(true)
+    expect(await ask(reconnected, 'reviewPins.list')).toEqual({
+      revision: 1,
+      pins: [{ ref, ts: row.ts, available: true }]
+    })
     await ask(reader, 'reviewPins.list', { watch: false })
     expect(
-      await ask(writer, 'reviewPins.set', {
+      await ask(reconnected, 'reviewPins.set', {
         ...first,
         operationId: 'remove',
         saved: false,
