@@ -46,6 +46,32 @@ exists, each under its heading below:
 
 What is not proven, and why, is the last section ("Unproven").
 
+## The job folder on its home
+
+On a [stand-in](work.md#running-a-job-elsewhere), `files_places` lists
+`job` first. The place `folder` is local scratch space. One Docket opens
+the project’s Files page on the home’s lane with the home’s workspace id.
+A stand-in cannot supply that page.
+
+A fenced Work thread can list, search and open a file in its job folder.
+`jobLink.ts` takes a single request from the registered sender. The box
+checks that the computers are his and that this sector belongs on that
+home. The home checks the job and the LifeOS owner of a custom sector.
+`jobFolder.ts` resolves paths from that row’s folder. It refuses absolute
+paths, parent steps, links and a destination in another place.
+
+Make, copy, move, rename, Trash and save go through `admitChange` at home.
+The thread gets Undo for a private change. A shared change waits for the
+owner’s press in the stand-in’s outbox. The home checks the file again
+on approval. It keeps the proposed edit or the previous bytes for Undo in
+`work_job_file_changes` for up to 30 days, keyed by workspace and thread.
+The existing file operation log handles Undo for moves and other file verbs.
+
+Opening one file makes a working copy for its canvas item. A save goes
+back to the home by version. Closing the item or losing access drops the
+copy. An unreachable home stays in the list with Retry. Each new open
+asks the home again. No folder sync runs.
+
 ## The model
 
 **A file has one home: a place.** A lens shows files from several places and
@@ -1834,10 +1860,9 @@ anything else. Then:
   Plan.docx from Esports Staff, General. Everyone in Esports Staff can open
   it."); his press sends it to the computer's own bin and answers "Deleted:
   Plan.docx."
-- **On another computer of his** every change is a `file.act` (free or held
-  by the same rule): a peer reaches only that computer's libraries, all of
-  which others can open. The grammar's
-  refusals are asked here from its `places` answer.
+- **In another computer’s libraries** every change goes through `file.act`.
+  The bridge serves libraries only. A stand-in can also reach its own
+  [job folder](#the-job-folder-on-its-home) through a separate check.
 
 The wire takes no thread's change: `work.files.make`, `rename`, `move`,
 `copy`, `trash`, `upload`, `write`, `restore` and `purge` answer a `model`

@@ -1,3 +1,5 @@
+import { jobEditor } from './farCopy'
+import { guardJobRefs, jobBound } from './jobFolder'
 import { randomUUID } from 'node:crypto'
 import { stagePiece } from './pieces'
 import { existsSync, realpathSync, rmSync, statSync } from 'node:fs'
@@ -281,8 +283,13 @@ async function list(ctx: WorkCtx, by: Caller, p: { workspaceId: string; at: Fold
   if (at.in === 'folder') {
     const { workspace, root, path } = at
     Object.assign(pushAt, { at: refKey({ at: 'file', host: ctx.host, path }), path })
+    // The stand-in is asking for a fresh decision by name. It has no tab
+    // watching this folder, so a previous listing must not hide a new match.
+    const job = jobBound(ctx)
+    if (job && first) state.lister.forget(path)
     const page = await state.lister.page(path, { sort, cursor: p.cursor, foldersOnly: p.foldersOnly, signal })
-    if (first && !page.stale) {
+    if (job) guardJobRefs(ctx, [{ at: 'file', path, host: ctx.host }])
+    if (!job && first && !page.stale) {
       // While a tab shows the folder, a name added or removed in it is said, only to callers that could name the folder.
       state.lister.watch(path, () => {
         try {
@@ -835,6 +842,7 @@ function markedOf(ctx: WorkCtx, by: Caller, workspaceId: string, ref: FileRef, m
  * is already the answer; what the door admits is not carried out yet.
  */
 export function admitChange(ctx: WorkCtx, by: Caller, verb: FileVerb, p: { workspaceId: string; refs: FileRef[]; to?: FolderRef; name?: string; kind?: string; form?: string; from?: FileRef; asked?: boolean; origin?: Parameters<typeof admitWrite>[1]['origin'] }, method: string): 'run' | 'hold' {
+  guardJobRefs(ctx, [...p.refs, p.to, p.from])
   admitCaller(ctx, by, p.workspaceId)
   const into = p.to ? locate(ctx, by, p.workspaceId, p.to.at === 'place' ? placeRoot(ctx, by, p.workspaceId, p.to.id) : p.to, method) : null
   const to = into ? doorPlace(ctx, by, into).place : null
@@ -1295,6 +1303,8 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled({ entry: await statOne(ctx, by, p.workspaceId, p.ref as CanvasSource, m, signal) })
     }
     case 'work.files.read': {
+      const job = await jobEditor(ctx, by, p as never)
+      if (job) return handled(await readFile({ roots: [dirname(job.path)] }, job.path, p.offset as number, p.length as number, p.version as string | undefined))
       const copy = p.itemId ? await readCopy(ctx, by, p as never) : null
       if (copy) return handled(copy)
       const at = locate(ctx, by, p.workspaceId, p.ref as CanvasSource, m)
@@ -1332,8 +1342,16 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       const { roots, path } = bytesFence(ctx, by, locate(ctx, by, p.workspaceId, p.ref as CanvasSource, m))
       return handled(await archiveListing({ roots }, path))
     }
-    case 'work.files.write':
+    case 'work.files.write': {
+      const job = await jobEditor(ctx, by, p as never)
+      if (job) {
+        if (p.copy) throw new Error('Open the job folder to make a separate copy.')
+        const result = await saveFile({ roots: [dirname(job.path)] }, job.path, job.path, Buffer.from(p.text as string), p.version as string)
+        if (!('conflict' in result)) await job.saved()
+        return handled(result)
+      }
       return handled(await write(ctx, by, p as never, m, signal))
+    }
     case 'work.files.tabs':
       ownRows(ctx, by, p.workspaceId)
       return handled(tabsFor(ctx, by, p.workspaceId))

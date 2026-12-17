@@ -1,3 +1,4 @@
+import { jobFileLink, JOB_FILES, TAKE_JOB_FILES } from './files/jobLink'
 import { METHOD_CAPABILITY, type Capability } from '@shared/capabilities'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, workAskArgs, type CrossHostCaller, type ThreadWork, type WorkCallResult, type WorkProbeResult } from '@shared/contract-crosshost'
@@ -183,7 +184,17 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
   })
 
   // The far side: a Work call another host sends is answered here.
-  deps.crossHostThreads?.serveWork((from, call) => servePeerWork({ ctx, modules: WORK_MODULES, policyOf: (id) => deps.macBridge?.policyOf(id) ?? 'off' }, from, call))
+  const folders = jobFileLink(ctx, deps, async (host, verb, ticket) => {
+    const caller: CrossHostCaller = { environmentId: ctx.host, sessionId: 'work', title: 'Files', permission: 'safe' }
+    const answer = await ask<WorkCallResult>(host, caller, { kind: 'call', module: 'files', verb, args: ticket })
+    if (!answer?.work) throw new Error('This computer needs an update to reach the job folder.')
+    return answer.work.result
+  })
+  deps.crossHostThreads?.serveWork((from, call) => {
+    if (call.module === 'files' && (call.verb === JOB_FILES || call.verb === TAKE_JOB_FILES))
+      return folders.receive(from, call.verb, call.args)
+    return servePeerWork({ ctx, modules: WORK_MODULES, policyOf: (id) => deps.macBridge?.policyOf(id) ?? 'off' }, from, call)
+  })
 
   // A move: the destination says it keeps Work threads, or the thread stays (sessions.ts freezeForMove).
   deps.registry.workMove = {
@@ -210,6 +221,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
           const paneOk = pane !== null && pane === scope.workspaceId && facts.workspaces().some((w) => w.id === pane && workspaceKindOf(w) === 'work')
           const session = paneOk ? null : deps.registry.get(scope.sessionId)
           if (!paneOk && (!session || sessionScopeOf(session) !== 'work')) throw new Error(`thread ${scope.sessionId} is not a Work thread`)
+          if (module === 'files' && verb === JOB_FILES && session) return folders.start(scope, host, args, signal)
           // The workspace's own say: "May use this Mac".
           const allowed = scope.workspaceId ? ctx.settings.workspace(scope.workspaceId).mayUseDesktop : []
           if (!allowed.includes(host))

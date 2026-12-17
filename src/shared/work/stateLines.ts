@@ -297,6 +297,11 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${H}/digest/rule.ts`]: [
     ["Sent mail with no answer", "read"],
   ],
+  [`${H}/files/jobBytes.ts`]: [
+    // The job's home answers after saveFile checks the version and replaces the bytes.
+    ["Restored", "answer"],
+    ["Saved", "answer"],
+  ],
   [`${H}/files/tools.ts`]: [
     ["Moved", "answer"],
     ["Copied", "answer"],

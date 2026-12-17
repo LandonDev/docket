@@ -1,3 +1,4 @@
+import { dropJobCopies } from './farCopy'
 import type { FileDone, FileRef, FilesAcross, FilesPlaces } from '@shared/contract-work-files'
 import type { FolderRef } from '@shared/work/files'
 import { canvasSourcePath, filesPaneOf } from '@shared/work'
@@ -36,6 +37,8 @@ const AWAY = /offline|no live link|not connected|connection closed|timed out/i
  * one left open on screen says it is away, or lists again, without his press. An ask in flight of it joins nothing now.
  */
 export function reachChanged(ctx: Pick<WorkCtx, 'db' | 'push' | 'settings'>, host: string): void {
+  const read = hostReadOf(ctx as WorkCtx)
+  if (read && !read.hosts().includes(host)) dropJobCopies(ctx, host)
   for (const key of [...acrossAsking.keys()]) if (key.split('\u0000')[1] === host) acrossAsking.delete(key)
   const rows = ctx.db.prepare(`SELECT id FROM workspaces WHERE kind = 'work'`).all() as { id: string }[]
   for (const { id } of rows) if (ctx.settings.workspace(id).mayUseDesktop.includes(host)) ctx.push({ push: 'work.files', workspaceId: id, places: true }, { need: 'read' })

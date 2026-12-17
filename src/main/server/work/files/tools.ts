@@ -1,3 +1,5 @@
+import { jobHome, jobPlace, jobTool, pressJobChange } from './jobTools'
+import { guardJobRefs, homePlace, inheritFolder, jobBound, JobAct } from './jobFolder'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, readdirSync, statSync, type Stats } from 'node:fs'
 import { readFile as readWhole } from 'node:fs/promises'
@@ -6,7 +8,7 @@ import { BATCH_MOST } from '../outbox/results'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
-import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces, wireOrigin } from '@shared/contract-work-files'
+import { FILE_MAKE_KINDS, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces, wireOrigin } from '@shared/contract-work-files'
 import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
 import { fileActStays } from '@shared/work/leaves'
 import type { UndoSpec } from '@shared/work'
@@ -45,8 +47,8 @@ import { wakeVmFor } from './search'
  * inside that place in words (`Events/Poster.png`), never by a host path. Every change asks the one door
  * (`admitChange`, handle.ts, over `admitWrite`): in his own place it runs at once, with a Result whose Undo is
  * `files_undo`; in a place others can open it is held as a `file.act` for his press, whatever the thread says
- * he asked. A place on another computer of his is reached through `ctx.peer`, and every change there is held:
- * a peer reaches only that computer's libraries, all of which others can open.
+ * he asked. The ordinary peer bridge serves libraries. A fenced stand-in can also reach the same job's
+ * folder through `ctx.peer`. The job's home checks each path and decides which changes need a press.
  */
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
@@ -117,6 +119,10 @@ const hostsOf = (ctx: ToolCtx): string[] => [...new Set([ctx.host, ...(ctx.scope
  * must not read that look's "not there" from the press's own request memo after (requestMemo.ts).
  */
 async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
+  if (jobBound(ctx)) {
+    if (host !== ctx.host) throw new Error(NOT_A_PATH)
+    guardJobRefs(ctx, [params.at, ...(params.refs as unknown[] ?? [])])
+  }
   if (host !== ctx.host) return (await ctx.peer(host).call('files', verb, params)) as T
   // His window's own press (`carryFromWindow`) looks as his window; a thread as itself.
   const by = (ctx as { caller?: Caller }).caller ?? threadOf(ctx.sessionId)
@@ -127,6 +133,7 @@ async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<s
 
 /** Every place the thread may name, each host answering in turn; a host that does not answer is named in `failed`. */
 async function allPlaces(ctx: ToolCtx, workspaceId: string, only?: string): Promise<{ named: Named[]; failed: { host: string; error: string }[] }> {
+  if (jobBound(ctx)) return { named: [{ host: ctx.host, place: homePlace(ctx) }], failed: [] }
   const named: Named[] = []
   const failed: { host: string; error: string }[] = []
   await Promise.all(
@@ -334,15 +341,18 @@ function trashReceipt(act: WorkCtx, p: FileAct, params: Record<string, unknown>,
  * The press checks the thread's fence and every bound fact again on the file's own host, then runs the same verb
  * his window does there, under the act's operation id, with the act's id and digest as where it began.
  */
-export const fileActKind: ActKindDef<FileAct, never> = {
+export const fileActKind: ActKindDef<z.infer<typeof JobAct>, never> = {
   kind: 'file.act',
   store: 'host',
-  payload: FileActSchema,
-  words: (p) => fileActWords(p),
+  payload: JobAct,
+  words: p => p.jobFolder === 'edit'
+    ? { summary: `Save changes to ${p.things[0]!.key} in the job folder. Others can open it.`, verb: 'Save' }
+    : fileActWords(p),
   // A rename, a move or a copy among his places and a new folder stay with him: in a thread he asked they raise no card.
-  stays: (p) => fileActStays(p),
+  stays: (p) => !p.jobFolder && fileActStays(p),
   together: (acts) => batchOf(acts),
   async execute(p, act) {
+    if (p.jobFolder) return pressJobChange(act, p.op, p.host)
     const item = act.item
     if (!item.sessionId || item.workspaceId !== p.workspaceId) throw new ActStale(STALE.moved)
     // A history import or a thread moved to another workspace leaves this act behind: it is stale, not carried.
@@ -354,6 +364,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     const carried = there !== p.host
     const signal = AbortSignal.timeout(carried ? CARRY_MS : 5 * 60_000)
     const toolCtx = { ...act, scope, sessionId: item.sessionId, signal } as ToolCtx
+    inheritFolder(act, toolCtx)
     // Each press runs under its own operation id (`pressOp`): a later press of a row whose earlier one failed runs again,
     // where the act's one id would have the journals answer the old failure.
     const attempt = act.attempt ?? 1
@@ -910,7 +921,7 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
   const summary = `${PAST[a.verb]} ${names(shown)}${a.into ? ` in ${whereWords(whereOf(a.into.named.place, a.into.words), a.into.named.place.group)}` : ` in ${place.name}`}`
   // What it left, for the thread's head to open in Files (work/threads/record.ts `openOf`).
   const opens = done.entries.flatMap((e) => (e.ref ? [{ ref: e.ref, name: e.name }] : [])).slice(0, 8)
-  ctx.results.add({ sessionId: ctx.sessionId, kind: `file.${a.verb}`, summary, ...(opens.length ? { ref: { at: 'files', workspaceId, files: opens } } : {}), undo: { pillar: 'files', verb: 'files_undo', args: { op }, label: UNDO_LABEL[a.verb] } })
+  if (!jobBound(ctx)) ctx.results.add({ sessionId: ctx.sessionId, kind: `file.${a.verb}`, summary, ...(opens.length ? { ref: { at: 'files', workspaceId, files: opens } } : {}), undo: { pillar: 'files', verb: 'files_undo', args: { op }, label: UNDO_LABEL[a.verb] } })
   return {
     ...workText([`${summary}.`, ...(left.length ? [`Not done: ${left.join('; ')}`] : []), `Undo: files_undo with {"op": "${op}"}. The owner can undo it from Results too.`].join('\n')),
     structuredContent: { done: what, refused: done.refused, undo: { op } }
@@ -920,6 +931,7 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
 /** The verb itself, as this thread, in his own place on this host. */
 async function runHere(ctx: ToolCtx, me: Caller, workspaceId: string, a: Asked, op: string, method: string): Promise<FileDone> {
   const r = a.request
+  guardJobRefs(ctx, [...r.refs, r.to])
   if (isDrive(a.named.place)) {
     if (a.verb === 'make') return driveMake(ctx, me, { workspaceId, op, at: r.refs[0] as FolderRef, kind: r.kind!, ...(r.name ? { name: r.name } : {}) }, method)
     if (a.verb === 'rename') return driveRename(ctx, me, { workspaceId, op, ref: r.refs[0]!, name: r.name! }, method)
@@ -988,6 +1000,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     payload.into = { ...payload.into, name: `${payload.into.name}${on(a.into.named)}` }
   }
   // His Undo's mark rides only a change that stays with him (a move or a rename back); the hold checks it again.
+  if (jobBound(ctx)) return { ...workText(''), structuredContent: { jobHold: payload } }
   const held = ctx.held.create({ kind: 'file.act', sessionId: ctx.sessionId, payload, inline: true, ...(ctx.pressed && fileActStays(payload) ? { pressed: true } : {}), ...(opts.mustPress ? { waits: true } : {}) }) as Ran
   // It stays with him and he asked this thread for the job (or this is his own Undo): it went as it was held, with no card.
   if (held.via === 'asked' || held.via === 'undo') {
@@ -1411,6 +1424,8 @@ const tool = <S extends z.ZodRawShape>(t: { name: string; description: string; i
   readOnly: t.readOnly,
   run: async (args, ctx) => {
     try {
+      const job = await jobTool(ctx, t.name, args)
+      if (job) return job
       return await t.run(args as z.infer<z.ZodObject<S>>, ctx, workspaceOf(ctx))
     } catch (err) {
       return fail(errorText(err))
@@ -1487,19 +1502,21 @@ export async function jobFileBytes(ctx: ToolCtx, workspaceId: string, a: { place
 export const filesTools: WorkTool[] = [
   tool({
     name: 'files_places',
-    description: "Start here: lists the places this workspace's files live in, on this computer and on each computer the workspace may use: its own folder, Teams and OneDrive libraries, and a Google Drive per Google account of the workspace (only the files Docket made or the owner picked). Each has an id the other files_* tools take, says who else can open what is in it, and says what this thread may do there (`may`: list, read, copy out), with why not. Only the owner changes those, in Settings; a thread cannot.",
+    description: "The job place, when listed, is the folder on the home computer. The folder place then holds only local scratch files. Lists the places this workspace's files live in, on this computer and on each computer the workspace may use: its own folder, Teams and OneDrive libraries, and a Google Drive per Google account of the workspace (only the files Docket made or the owner picked). Each has an id the other files_* tools take, says who else can open what is in it, and says what this thread may do there (`may`: list, read, copy out), with why not. Only the owner changes those, in Settings; a thread cannot.",
     input: {},
     readOnly: true,
     run: async (_a, ctx, workspaceId) => {
       const { named, failed } = await allPlaces(ctx, workspaceId)
-      const rows = named.map(({ host, place }) => ({
+      const home = jobHome(ctx, workspaceId)
+      const local = named.map(({ host, place }) => ({
         place: place.id,
-        name: place.group && place.group !== place.name ? `${place.group}, ${place.name}` : place.name,
+        name: home && host === ctx.host && place.id === PLACE.folder ? 'Thread scratch folder' : place.group && place.group !== place.name ? `${place.group}, ${place.name}` : place.name,
         ...(host !== ctx.host ? { host } : {}),
         who: place.kind === 'drive' ? DRIVE_WHO : place.shared ? audienceOf(place, true) : 'Only the owner and his threads.',
         ...(place.state.state !== 'ok' ? { state: place.state.state } : {}),
         may: mayIn(place, host !== ctx.host)
       }))
+      const rows = home ? [await jobPlace(ctx, home), ...local] : local
       return { ...workText(JSON.stringify({ places: rows, ...(failed.length ? { failed } : {}) }, null, 1)), structuredContent: { places: rows } }
     }
   }),
@@ -1529,7 +1546,7 @@ export const filesTools: WorkTool[] = [
       // A folder of a place, or a place on another computer or in the VM: walked, held to its time.
       // A VM place of this host is woken before the walk's deadline starts (Sol S2).
       if (one?.place.vm && one.host === ctx.host) await wakeVmFor({ ctx })
-      const walk = one && (a.path || one.host !== ctx.host || one.place.vm) ? await searchByName(ctx, workspaceId, a.query, [one], a.path ? ((await refOf(ctx, workspaceId, one, a.path)) as FolderRef) : undefined) : null
+      const walk = one && (jobBound(ctx) || a.path || one.host !== ctx.host || one.place.vm) ? await searchByName(ctx, workspaceId, a.query, [one], a.path ? ((await refOf(ctx, workspaceId, one, a.path)) as FolderRef) : undefined) : null
       const missed: string[] = []
       const hits = walk ? walk.hits : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined, missed)
       const found = hits.map((h) => ({ place: h.named.place.id, ...(h.named.host !== ctx.host ? { host: h.named.host } : {}), ...line(h.named.place, h.entry, hisZone(ctx)) }))

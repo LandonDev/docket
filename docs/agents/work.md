@@ -861,6 +861,9 @@ stops a new stand-in. Calls that need the home’s settings or links name
 the unreachable home and grant nothing. Local file and Office tools can
 still use the scratch folder with desktop and Windows VM access off.
 
+The first place in a stand-in’s `files_places` is the [job folder](work-files.md#the-job-folder-on-its-home)
+on the home computer. The stand-in’s own folder holds scratch files.
+If the home goes offline the job folder stays listed with Retry.
 Change the job’s add-ons, rules, routines and approvals on its home.
 A stand-in keeps held acts in its own outbox until the owner presses there.
 No switch, grant or earned offer can release them. Only the local LifeOS

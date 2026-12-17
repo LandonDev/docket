@@ -1,3 +1,4 @@
+import { jobCopySaved } from './farCopy'
 import { createHash, randomUUID } from 'node:crypto'
 import { takePieces, writeBackInPieces, type PieceRef } from './pieces'
 import { constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -338,6 +339,7 @@ export function sendBack(ctx: WorkCtx, id: string): Promise<void> {
 
 /** `saveFile` replaced a file: when it is a copy that saves back, that is one more write of it, and it is sent. */
 export function copySaved(ctx: WorkCtx, path: string): void {
+  if (jobCopySaved(ctx, path)) return
   const r = ctx.db.prepare(`SELECT id FROM work_files_copies WHERE copy = ?`).get(real(path)) as { id: string } | undefined
   if (!r) return
   ctx.db.prepare(`UPDATE work_files_copies SET writes = writes + 1 WHERE id = ?`).run(r.id)

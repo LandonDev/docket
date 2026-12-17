@@ -183,6 +183,13 @@ ordinary code thread.
 | `thread.fleet` (not `thread.start`) | lists, searches or reads its threads for a reader the box names (lane N2): a Work reader gets only Work threads of its own job (sector or link id), never a code thread; a code reader a Work job's thread only across a link that grants its workspace (`fleetSees`, fleet/threads.ts) |
 | `call` | runs a Work module's method for `ctx.peer` (below). Starts nothing |
 
+The `files` module reserves `jobFolder` and `takeJobFolder` for [job files](work-files.md#the-job-folder-on-its-home).
+The receiver takes a single request from the sender over its registered
+connection. The sender checks the calling thread’s Work fence and stand-in
+again. The box checks both computers and the sector’s home. A window key
+cannot make that request. The normal bridge policy below still governs
+all other peer files.
+
 - A far Work start or spawn on a thread’s behalf requires `caller.fenced`
   unless a code thread starts the linked job. For that start the job’s home
   must confirm the link. A sector alone never grants access.
