@@ -1075,7 +1075,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     // further: native resume can't cross harnesses, so the registry starts a
     // fresh native session seeded with a transcript handoff.
     params: z.object({
-      quietAway: z.literal(true).optional(),
+      quietAway: z.boolean().optional(),
       sessionId: z.string(),
       text: z.string(),
       provider: providerEnum.optional(),
@@ -1361,7 +1361,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('queue.add'),
     params: z.object({
-      quietAway: z.literal(true).optional(),
+      quietAway: z.boolean().optional(),
       sessionId: z.string(),
       text: z.string().min(1),
       provider: providerEnum.optional(),

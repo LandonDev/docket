@@ -891,3 +891,16 @@ it('keeps quiet prompts local to the opted-in thread at spawn, on flips and afte
   away.enabled = true
   expect(implementerSpawnPrompt(quiet)).toContain(footer)
 })
+
+it('keeps a thread’s quiet choice across a restart and a send from an older client', async () => {
+  const thread = await registry.create({ projectId: 'p1', quietAway: true }, { eager: false })
+  await registry.close()
+  registry = new SessionRegistry(store)
+  registry.away = away
+  setOrchestrationRegistry(registry)
+  registry.setQuietAway(thread.id, undefined)
+  away.enabled = true
+  expect(implementerSpawnPrompt(thread)).toContain('Away history')
+  registry.setQuietAway(thread.id, false)
+  expect(implementerSpawnPrompt(thread)).toContain(AWAY_ON)
+})

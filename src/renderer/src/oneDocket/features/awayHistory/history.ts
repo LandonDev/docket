@@ -19,33 +19,32 @@ function follow(link: EnvLink, publish: () => void) {
   let rows: RecordRow[] = [];
   let generation = 0;
   let disposed = false;
+  let reading = false;
   let dirty = false;
 
   function clear(next: State) {
     generation++;
-    dirty = false;
+    reading = dirty = false;
     state = next;
     rows = [];
     publish();
   }
 
-  async function load() {
+  async function load(update = false) {
     if (disposed) return;
     const hello = link.transport?.hello;
     if (registry.statusOf(environmentId).transport === "unauthorized") return clear("denied");
     if (!link.connected || !hello) return clear("offline");
     const host = hello.environmentId;
-    if (
-      !host ||
-      host === "local" ||
-      host === "web" ||
-      (environmentId !== WEB_ENVIRONMENT_ID && hostIdOfLink(environmentId, host) !== host)
-    )
+    if (!host || host === "local" || host === "web" || (environmentId !== WEB_ENVIRONMENT_ID && hostIdOfLink(environmentId, host) !== host))
       return clear("denied");
     source = { environmentId, host, name: hello.name || source.name };
     if (!hello.features?.includes(AWAY_HISTORY_FEATURE)) return clear("unsupported");
-    state = "loading";
-    publish();
+    reading = true;
+    if (!update) {
+      state = "loading";
+      publish();
+    }
     const mine = ++generation;
     const found = new Map<string, RecordRow>();
     let before: AwayCursor | undefined;
@@ -60,14 +59,21 @@ function follow(link: EnvLink, publish: () => void) {
           const key = JSON.stringify([host, row.sessionId, row.seq]);
           found.set(key, { ...row, ...source, key });
         }
+        // An Away push appends notices. Stop once the page overlaps the
+        // previous head. Moves, removals and reconnects do a full read.
+        if (update && rows.length && found.has(rows[0].key)) {
+          for (const row of rows) if (!found.has(row.key)) found.set(row.key, row);
+          break;
+        }
         if (page.next && size === found.size) throw Error("History page did not advance");
         before = page.next ?? undefined;
-        if (!size && before) {
+        if (!update && !size && before) {
           rows = [...found.values()];
           publish();
         }
       } while (before);
       rows = [...found.values()];
+      reading = false;
       state = "online";
       publish();
     } catch (error) {
@@ -75,7 +81,7 @@ function follow(link: EnvLink, publish: () => void) {
     }
     if (dirty && mine === generation) {
       dirty = false;
-      void load();
+      void load(true);
     }
   }
 
@@ -90,8 +96,8 @@ function follow(link: EnvLink, publish: () => void) {
         clear("loading");
         void load();
       } else if (push.push === "away") {
-        if (state === "loading") dirty = true;
-        else if (state === "online") void load();
+        if (reading) dirty = true;
+        else if (state === "online") void load(true);
       }
     }),
   ];

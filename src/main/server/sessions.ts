@@ -817,6 +817,7 @@ const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
 type HeldQuestion = { requestId: string; key: string; waiter?: (answers: string[][] | null) => void; answers?: string[][] | null }
 /** How far back the flip to away looks for cards still waiting (Store.unresolvedRequests). */
 const AWAY_SWEEP_ROWS = 400
+const QUIET_AWAY_PREFIX = 'quietAway:'
 /** The cards a thread's wait holds open, by request id (SessionRegistry.keepOpenCards). */
 const OPEN_CARDS_PREFIX = 'openCards:'
 /** The threads `startWith` made whose first message is not on disk yet (`oweBrief`). */
@@ -1261,18 +1262,16 @@ export class SessionRegistry {
   admission: Pick<Admission, 'cap' | 'memoryLow'> | null = null
   /** Away from computer (away.ts). Set by the server; null is never away. */
   away: Pick<AwayService, 'on' | 'count'> | null = null
-  private readonly quietThreads = new Set<string>()
 
   quietAway(id: string): boolean {
-    return this.quietThreads.has(id)
+    return this.store.getSetting(QUIET_AWAY_PREFIX + id) === '1'
   }
 
-  // The sending window opts in for this thread alone. A later legacy send
-  // restores the old instructions, including on a reused harness.
-  setQuietAway(id: string, quiet: boolean): void {
-    if (this.quietAway(id) === quiet || !this.knows(id)) return
-    if (quiet) this.quietThreads.add(id)
-    else this.quietThreads.delete(id)
+  // An older phone or a host-generated message has no opinion. Keep the
+  // thread's explicit choice through those sends and a host restart.
+  setQuietAway(id: string, quiet?: boolean): void {
+    if (quiet === undefined || this.quietAway(id) === quiet || !this.knows(id)) return
+    this.store.setSetting(QUIET_AWAY_PREFIX + id, quiet ? '1' : null)
     if (this.awayToldAs.get(id) && this.awayFor(id)) this.awayToldAs.delete(id)
   }
 
@@ -5011,7 +5010,7 @@ export class SessionRegistry {
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     this.store.insertSession(meta)
     const starter = params.parentId ?? params.startedBy
-    if (params.quietAway || (starter && this.quietAway(starter))) this.quietThreads.add(id)
+    if (params.quietAway || (starter && this.quietAway(starter))) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
     // is stored, even inside the far join below, removes the thread at its next boot (`dropUnbriefed`).
     if (internal.owesBrief) this.oweBrief(meta.id, true)
@@ -7939,7 +7938,8 @@ export class SessionRegistry {
       this.notesStreaks.delete(id)
       this.notedDecisions.delete(id)
       // Per-turn and per-spawn facts that outlive a turn but not the thread (sessions-leak.test.ts).
-      for (const facts of [this.awayToldAs, this.quietThreads, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
+      if (this.quietAway(id)) this.store.setSetting(QUIET_AWAY_PREFIX + id, null)
+      for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
       const meta = all.find((s) => s.id === id)
       if (meta) removeMirror(this, meta) // mirrors die with the thread
       if (meta) sweepThreadAttachments(meta) // and so do its uploaded attachments

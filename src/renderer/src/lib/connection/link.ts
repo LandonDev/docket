@@ -144,8 +144,9 @@ export class EnvLink implements Link {
     const session = this.session;
     if (!session || session.state !== "open") return Promise.reject(new ConnectionLostError("not connected"));
     if ((method === "session.create" || method === "session.send" || method === "queue.add") &&
-      params && typeof params === "object" && session.hello?.features?.includes("away.history") && oneDocketEnabled()) {
-      params = { ...params, quietAway: true };
+      params && typeof params === "object" && session.hello?.features?.includes("away.history")) {
+      const quietAway = oneDocketEnabled();
+      if (quietAway || method !== "session.create") params = { ...params, quietAway };
     }
     return session
       .request<T>(method, params, {

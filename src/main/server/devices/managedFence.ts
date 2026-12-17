@@ -141,6 +141,7 @@ export const MANAGED_LANE_READS: ReadonlySet<string> = new Set([
   'session.list',
   'session.changes',
   'session.events',
+  'away.history',
   'session.rowBody',
   'session.taskLog',
   'session.subscribe',

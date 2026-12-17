@@ -3,18 +3,21 @@ import { createPortal } from "react-dom";
 import { CATALOG, type ProviderId } from "@server/shared/catalog";
 import { ChevronLeft, ChevronRight, Moon } from "../../../chrome/icons";
 import { HostGlyph } from "../../../chrome/HostGlyph";
+import { Region } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { dayTime } from "../../../lib/duration";
 import { choose } from "../../../lib/workSwitch";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
+import { canEscape } from "../../frame/Frame";
+import { threadKey } from "../../navigation/routes";
 import type { FramePorts } from "../../ports";
 import { coverFrame, frameCovered } from "../../switch/cover";
 import { watchHistory, type History, type RecordRow } from "./history";
 import "./history.css";
 
-const labels = { decision: "Decision", question: "Answered", approval: "Denied", allowed: "Allowed" };
+const labels = { decision: "Decision", question: "Answered", approval: "Skipped while away", allowed: "Allowed" };
 const availability = {
   offline: "is offline",
   unsupported: "needs an update to show history",
@@ -27,16 +30,7 @@ export function matching(rows: RecordRow[], query: string) {
   const terms = query.trim().toLowerCase().split(/\s+/);
   if (!terms[0]) return rows;
   return rows.filter((row) => {
-    const text = [
-      row.away.text,
-      labels[row.away.kind],
-      row.title,
-      row.workspace,
-      row.project,
-      row.name,
-      row.model,
-      dayTime(row.ts),
-    ]
+    const text = [row.away.text, labels[row.away.kind], row.title, row.workspace, row.project, row.name, row.model, dayTime(row.ts)]
       .join(" ")
       .toLowerCase();
     return terms.every((word) => text.includes(word));
@@ -45,8 +39,12 @@ export function matching(rows: RecordRow[], query: string) {
 
 function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
   const { title, project, workspace, name, environmentId, model, provider, ts, away } = row;
+  // Keep the entire original string. Only vary the weight when the
+  // decision and the reason have a clear boundary.
+  const split = away.text.search(/ because |(?<=\?) /i);
   return (
     <Button
+      data-away-key={row.key}
       variant="ghost"
       className="away-result grid h-auto w-full items-start gap-x-4 gap-y-2 rounded-none border-t border-border px-2 py-3.5 text-left whitespace-normal"
       onClick={visit}
@@ -59,9 +57,16 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
         {dayTime(ts)}
       </time>
       <span className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
-        <span className="font-semibold">
+        <span className="font-medium">
           {away.kind !== "decision" && <span className="me-2 font-normal text-muted-foreground">{labels[away.kind]}</span>}
-          {away.text}
+          {split < 0 ? (
+            away.text
+          ) : (
+            <>
+              {away.text.slice(0, split)}
+              <span className="font-normal text-muted-foreground">{away.text.slice(split)}</span>
+            </>
+          )}
         </span>
         <span className="flex flex-wrap items-start justify-between gap-1.5 text-xs font-normal text-muted-foreground">
           <span className="flex min-w-0 flex-1 items-start gap-2">
@@ -78,9 +83,7 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
               </span>
             </span>
           </span>
-          {Object.hasOwn(CATALOG, provider) && (
-            <ModelMark className="max-w-[45%]" meta={{ provider: provider as ProviderId, model }} />
-          )}
+          {Object.hasOwn(CATALOG, provider) && <ModelMark className="max-w-[45%]" meta={{ provider: provider as ProviderId, model }} />}
         </span>
       </span>
       <ChevronRight aria-hidden className="self-center text-muted-foreground" />
@@ -88,7 +91,21 @@ function Result({ row, visit }: { row: RecordRow; visit: () => void }) {
   );
 }
 
-export function HistoryView({ close, open }: { close: () => void; open: FramePorts["openThread"] }) {
+function LoadingRows() {
+  return [0, 1, 2].map((i) => (
+    <div key={i} className="away-result grid items-start gap-x-4 gap-y-2 border-t border-border px-2 py-3.5">
+      <time className="text-right text-xs">00:00</time>
+      <div className="flex flex-col gap-2">
+        <span>Decision and reason for the choice</span>
+        <span className="text-xs">Source thread</span>
+        <span className="text-xs">Workspace and computer</span>
+      </div>
+      <ChevronRight className="size-4 self-center" />
+    </div>
+  ));
+}
+
+function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => void; open: FramePorts["openThread"] }) {
   const [history, setHistory] = useState<History>({ rows: [], hosts: [] });
   const [attempt, retry] = useState(0);
   const [query, search] = useState("");
@@ -98,12 +115,27 @@ export function HistoryView({ close, open }: { close: () => void; open: FramePor
   const results = useMemo(() => matching(history.rows, query), [history.rows, query]);
   const pending = history.hosts.some((h) => h.state === "loading");
   const available = history.hosts.some((h) => h.state === "online");
-  const visit = (row: RecordRow) => open({ host: row.host, sessionId: row.sessionId });
+  const bookmark = useRef<{ key: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (hidden || !bookmark.current || !list.current) return;
+    const { key, top } = bookmark.current;
+    bookmark.current = null;
+    list.current.scrollTop = top;
+    const saved = Array.from(list.current.querySelectorAll<HTMLButtonElement>(".away-result")).find(
+      (button) => button.dataset.awayKey === key,
+    );
+    (saved ?? list.current.parentElement?.querySelector("input"))?.focus({ preventScroll: true });
+  }, [hidden]);
+  const visit = (row: RecordRow) => {
+    bookmark.current = { key: row.key, top: list.current?.scrollTop ?? 0 };
+    open({ host: row.host, sessionId: row.sessionId });
+  };
   return (
     <section
       aria-label="Away history"
-      data-away-history=""
-      className="z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
+      data-away-history={hidden ? undefined : ""}
+      hidden={hidden}
+      className="hidden:hidden z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
     >
       <div className="mx-auto flex min-h-0 w-full max-w-[752px] flex-1 flex-col px-3 sm:px-4">
         <div className="flex items-center gap-2 py-3">
@@ -135,7 +167,8 @@ export function HistoryView({ close, open }: { close: () => void; open: FramePor
           <div role="status" className="text-muted-foreground">
             {history.hosts.map(
               (h) =>
-                h.state !== "online" && (
+                h.state !== "online" &&
+                (h.state !== "loading" || history.rows.length > 0) && (
                   <div key={h.environmentId} className="flex items-center justify-between gap-2 py-2">
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       {h.name} {availability[h.state]}
@@ -153,9 +186,11 @@ export function HistoryView({ close, open }: { close: () => void; open: FramePor
               <p className="py-4">{query.trim() ? "No matching decisions." : "No decisions recorded yet."}</p>
             )}
           </div>
-          {results.slice(0, limit).map((row) => (
-            <Result key={row.key} row={row} visit={() => visit(row)} />
-          ))}
+          <Region loading={pending && !history.rows.length} bones={<LoadingRows />} label="Loading Away history" snap>
+            {results.slice(0, limit).map((row) => (
+              <Result key={row.key} row={row} visit={() => visit(row)} />
+            ))}
+          </Region>
           {results.length > limit && (
             <Button variant="ghost" className="my-2" onClick={() => show((n) => n + 50)}>
               Show more
@@ -172,23 +207,46 @@ export function HistoryView({ close, open }: { close: () => void; open: FramePor
 export function AwayHistory({ ports }: { ports: FramePorts }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
+  const [source, setSource] = useState<string | null>(null);
+  const route = ports.getRoute();
+  const atSource = !!source && route.kind === "thread" && source === threadKey(route.thread);
+  const reached = useRef(false);
+  useLayoutEffect(() => {
+    if (atSource) reached.current = true;
+    else if (source && reached.current) {
+      setRoot(null);
+      setSource(null);
+    }
+  }, [atSource, source]);
   function close() {
+    setSource(null);
     setRoot(null);
     trigger.current?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
     if (!root) return;
+    if (source) {
+      // Only handle Escape after the frame has opened this specific thread.
+      // Editors, dialogs and pending lookups keep their own Escape behavior.
+      if (!atSource) return;
+      const restore = (event: KeyboardEvent) => {
+        if (event.repeat || frameCovered() || !canEscape(event)) return;
+        event.preventDefault();
+        setSource(null);
+      };
+      document.addEventListener("keydown", restore);
+      return () => document.removeEventListener("keydown", restore);
+    }
     const uncover = frameCovered() ? undefined : coverFrame(close);
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
       if (!(event.target instanceof Element && event.target.closest("[data-away-history], .away-trigger"))) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
     const other = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest(".one-top") && !event.target.closest(".away-trigger"))
-        setRoot(null);
+      if (event.target instanceof Element && event.target.closest(".one-top") && !event.target.closest(".away-trigger")) setRoot(null);
     };
     root.addEventListener("keydown", escape, true);
     root.addEventListener("click", other, true);
@@ -197,7 +255,8 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
       root.removeEventListener("keydown", escape, true);
       root.removeEventListener("click", other, true);
     };
-  }, [root]);
+  }, [root, source, atSource]);
+  const label = source ? "Back to Away history" : "Away history";
   return (
     <>
       <Button
@@ -205,24 +264,30 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
         variant="ghost"
         size="sm"
         className="away-trigger"
-        title="Away history"
-        aria-label="Away history"
-        aria-expanded={!!root}
+        title={label}
+        aria-label={label}
+        aria-expanded={!!root && !source}
         onClick={(event) => {
+          if (source) {
+            if (!atSource) choose();
+            return setSource(null);
+          }
           if (root) return close();
           choose();
           setRoot(event.currentTarget.closest<HTMLElement>(".one-window"));
         }}
       >
-        <Moon />
+        {source ? <ChevronLeft /> : <Moon />}
         <span>Away history</span>
       </Button>
       {root &&
         createPortal(
           <HistoryView
+            hidden={!!source}
             close={close}
             open={(ref) => {
-              setRoot(null);
+              reached.current = false;
+              setSource(threadKey(ref));
               ports.openThread(ref);
             }}
           />,

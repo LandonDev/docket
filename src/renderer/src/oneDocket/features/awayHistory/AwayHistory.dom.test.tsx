@@ -39,11 +39,14 @@ function setup(request = vi.fn().mockResolvedValue(results)) {
     fn(link, "added");
     return () => {};
   });
-  const openThread = vi.fn();
+  let route: ReturnType<FramePorts["getRoute"]> = { version: 1, kind: "chats", scope: "global", target: null };
+  const openThread = vi.fn((thread: Parameters<FramePorts["openThread"]>[0]) => {
+    route = { version: 1, kind: "thread", thread };
+  });
   const Slot = entry.slots.awayHistory;
   render(
     <div className="one-window">
-      <Slot ports={{ openThread } as unknown as FramePorts} />
+      <Slot ports={{ openThread, getRoute: () => route } as unknown as FramePorts} />
       <textarea defaultValue="Draft" />
     </div>,
   );
@@ -64,9 +67,9 @@ it("opens only by request, searches the reason, host and workspace, and routes t
   expect(frameCovered()).toBe(true);
   await screen.findByText("Renewals");
   expect(screen.getAllByRole("time")).toHaveLength(2);
-  expect(screen.getByText("Denied")).toBeTruthy();
+  expect(screen.getByText("Skipped while away")).toBeTruthy();
   fireEvent.change(field, { target: { value: "STUDIO changed finance renewals" } });
-  expect(screen.queryByText("Denied")).toBeNull();
+  expect(screen.queryByText("Skipped while away")).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(field, { key: "Enter", isComposing: true });
   expect(openThread).not.toHaveBeenCalled();
@@ -104,4 +107,30 @@ it("distinguishes a failed read, no history and no matches, and retries without 
   fireEvent.change(field, { target: { value: "price" } });
   fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() => expect(openThread).toHaveBeenCalledWith({ host: "box", sessionId: "a" }));
+});
+
+it("restores the same search, row, scroll and focus on Back or safe Escape without another read", async () => {
+  const { request } = setup();
+  const field = screen.getByLabelText("Search Away history");
+  await screen.findByText("Renewals");
+  fireEvent.change(field, { target: { value: "price" } });
+  const list = field.nextElementSibling!;
+  const result = screen.getByText("Renewals").closest("button")!;
+  expect(result.textContent).toContain(row.away.text);
+  for (const back of ["button", "escape"]) {
+    list.scrollTop = 202;
+    fireEvent.click(result);
+    expect(frameCovered()).toBe(false);
+    expect(screen.queryByRole("region", { name: "Away history" })).toBeNull();
+    list.scrollTop = 0;
+    fireEvent.keyDown(screen.getByDisplayValue("Draft"), { key: "Escape" });
+    const button = screen.getByLabelText("Back to Away history");
+    if (back === "button") fireEvent.click(button);
+    else fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(frameCovered()).toBe(true);
+    expect(document.activeElement).toBe(result);
+    expect(screen.getByDisplayValue("price")).toBe(field);
+    expect(list.scrollTop).toBe(202);
+    expect(request).toHaveBeenCalledTimes(1);
+  }
 });

@@ -6223,7 +6223,7 @@ export async function startServer(
             break
           }
           case 'session.send':
-            registry.setQuietAway(req.params.sessionId, !!req.params.quietAway)
+            registry.setQuietAway(req.params.sessionId, req.params.quietAway)
             await registry.send(req.params.sessionId, req.params.text, {
               provider: req.params.provider,
               model: req.params.model,
@@ -6671,7 +6671,7 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: registry.queueList(req.params.sessionId) })
             break
           case 'queue.add':
-            registry.setQuietAway(req.params.sessionId, !!req.params.quietAway)
+            registry.setQuietAway(req.params.sessionId, req.params.quietAway)
             sendFrame({
               id: req.id,
               ok: true,

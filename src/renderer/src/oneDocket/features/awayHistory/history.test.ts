@@ -18,6 +18,7 @@ const row = {
 function client(env: string, host: string) {
   const hello = { environmentId: host, features: ["away.history"] };
   const request = vi.fn().mockResolvedValue({ host, rows: [row], next: null });
+  let push: (event: { push: string }) => void = () => {};
   let open = () => {};
   let close = () => {};
   const link = {
@@ -33,9 +34,12 @@ function client(env: string, host: string) {
       close = fn;
       return () => {};
     },
-    onPush: () => () => {},
+    onPush(fn: typeof push) {
+      push = fn;
+      return () => {};
+    },
   } as unknown as EnvLink;
-  return { link, hello, request, open: () => open(), close: () => close() };
+  return { link, hello, request, emit: (type: string) => push({ push: type }), open: () => open(), close: () => close() };
 }
 afterEach(() => vi.restoreAllMocks());
 
@@ -70,5 +74,33 @@ it("joins pages across hosts by event identity and forgets stale sockets", async
   box.hello.environmentId = "wrong";
   box.open();
   expect(snapshot.hosts.find((h) => h.environmentId === "box")?.state).toBe("denied");
+  stop();
+});
+
+it("refreshes only through the previous newest notice and drops removed threads", async () => {
+  const mac = client("local", "mac");
+  const first = { host: "mac", rows: [row], next: { sessionId: "s", seq: 3, ts: 7 } };
+  mac.request
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ host: "mac", rows: [{ ...row, seq: 2 }], next: null })
+    .mockResolvedValueOnce({ ...first, rows: [{ ...row, seq: 4 }, row] })
+    .mockResolvedValueOnce({ host: "mac", rows: [], next: null });
+  vi.spyOn(registry, "onLink").mockImplementation((fn) => {
+    fn(mac.link, "added");
+    return () => {};
+  });
+  let snapshot!: History;
+  const stop = watchHistory((value) => {
+    snapshot = value;
+  });
+  await vi.waitFor(() => expect(snapshot.rows).toHaveLength(2));
+  mac.emit("away");
+  expect(snapshot.hosts[0].state).toBe("online");
+  await vi.waitFor(() => expect(snapshot.rows.map((r) => r.seq)).toEqual([4, 3, 2]));
+  expect(mac.request).toHaveBeenCalledTimes(3);
+  mac.emit("session-removed");
+  expect(snapshot.rows).toEqual([]);
+  await vi.waitFor(() => expect(snapshot.hosts[0].state).toBe("online"));
+  expect(snapshot.rows).toEqual([]);
   stop();
 });

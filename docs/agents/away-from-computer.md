@@ -5,26 +5,31 @@
 Choose **Away history** (the moon on narrow windows) to search decisions,
 reasons, threads, workspaces, projects and computers. Results show the
 original notice text, local time and source thread, newest first. Click a
-row or press Enter to open its thread. Back or Escape closes history and
-keeps the draft. Turning Away off opens nothing. Settings still offers the
+row or press Enter to open its thread. **Back to Away history** or Escape
+outside an editor or dialog restores the query, scroll and focused row.
+Back or Escape from history closes it and keeps the draft. Turning Away
+off opens nothing. Settings still offers the
 last stretch and the Outbox still holds work that needs approval.
 
-The frame loads `oneDocket/features/awayHistory/entry.ts`. Only an open
-history page requests `away.history` from connected hosts that advertise
+The frame loads `oneDocket/features/awayHistory/entry.ts`. An open history
+page, including one kept for return from its source thread, requests `away.history` from connected hosts that advertise
 it. Like `session.events`, the method requires read access and supports a
 linked computer. Each host reads its own hot and cold event logs on a
 worker. `src/main/server/awayHistory.ts` keeps event coordinates in memory
 and scans new ranges on the next open. It checks thread visibility and
 reads the original payload for each page. The client combines pages by
-host, session ID and sequence number. It drops a disconnected host’s rows
+host, session ID and sequence number. On an Away update it reads only
+through the newest known notice. Moves and removals trigger a fresh
+read. It drops a disconnected host’s rows
 and reads them again on reconnect. Reading history never changes a read
 mark, saved result, approval or mute setting.
 
 A window with One Docket on sends `quietAway` on create, send and queue
-requests to a supporting host. The registry keeps that choice in memory
-for the thread. Local children inherit it at creation. A later send from
-the old layout or a host restart restores the default. Quiet instructions
-keep `note_decision` and skip routine recaps on startup, live flips and
+requests to a supporting host. The registry saves that choice under
+`quietAway:<thread id>`. Local children inherit it at creation. A restart
+or a send without the field keeps the choice. A supported window with the
+switch off sends false on its next send or queue request for that thread.
+Quiet instructions keep `note_decision` and skip routine recaps on startup, live flips and
 return, including the master’s batch recap. The display omits routine
 notices, successful decision tool calls and duplicate timeline decisions.
 It keeps denials, failures, open cards, sign-in requests and old messages.

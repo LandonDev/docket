@@ -196,7 +196,7 @@ it("opts only enabled messages on a supporting host into quiet Away prompts", as
       enabled = on;
       for (const method of ["session.create", "session.send", "queue.add", "session.events"]) {
         await link.request(method, { sessionId: "a" });
-        expect(ask.mock.calls.at(-1)?.[1]).toEqual({ sessionId: "a", ...(on && feature && method !== "session.events" && { quietAway: true }) });
+        expect(ask.mock.calls.at(-1)?.[1]).toEqual({ sessionId: "a", ...(feature && (on || method !== "session.create") && method !== "session.events" && { quietAway: on }) });
       }
     }
   } finally {

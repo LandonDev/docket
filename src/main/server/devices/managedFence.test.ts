@@ -60,6 +60,8 @@ describe('managedCallRefusal: what reaches a managed computer from afar', () => 
 describe('managedLaneRefusal: a remote caller on a managed computer (a relayed lane)', () => {
   it('takes the reads of its threads and its name; refuses a thread, a message, a setting and every other read', () => {
     for (const m of MANAGED_LANE_READS) expect(managedLaneRefusal(m, PURDUE), m).toBeNull()
+    expect(managedLaneRefusal('away.history', PURDUE)).toBeNull()
+    expect(managedLaneRefusal('away.set', PURDUE)).not.toBeNull()
     expect(managedLaneRefusal('host.name.set', PURDUE)).toBeNull()
     for (const m of ['session.create', 'session.send', 'workspace.create', 'plans.set', 'hosts.set'])
       expect(managedLaneRefusal(m, PURDUE), m).toMatch(/managed by Purdue, and .* does not reach it from afar/)
