@@ -66,3 +66,41 @@ Work link.
 
 Run the focused checks with
 `NODE_ENV=test bunx vitest run src/renderer/src/oneDocket/features/catalog/{catalog,entry}.test.ts`.
+
+## Shared edits for settings and pages
+
+Use `catalogSyncOf(ports.catalogSync)` from `oneDocket/features/catalogSync/client.ts`.
+It returns the typed store or null. Subscribe to the store and read
+`getStatus()` for `state` (loading, ready, offline, unsupported or denied),
+`asOf` (last confirmed read in ms), `pending` and `error`. Read the last confirmed
+v1 layout with `getSnapshot()`. Null means use native lists. Only ready can write.
+Revision zero means the box has no layout yet. On explicit setup call
+`apply(importCatalog(ports.catalog.getSnapshot()), 0, crypto.randomUUID())`.
+Import the native projection once. Do not import on connect or reconnect.
+
+Use `apply(change, snapshot.revision, crypto.randomUUID())`. Only
+`{ok: true, revision, key?}` confirms a save. On `{ok: false, reason}`, keep the
+edit visible. Retry a lost reply with the **same** change, base revision and
+operation ID. On conflict compare the refreshed layout with the pending edit.
+A new decision uses a fresh operation ID and the latest revision.
+
+See `src/shared/contract-oneDocket.ts` for `CatalogChange` and `WorkspaceCatalog`.
+Use tagged keys throughout. Each change has a `type` field.
+
+- `workspace.create` takes `label` and optional native `source`.
+  `project.create` also takes `workspaceKey` and optional `repoKeys`.
+- `workspace.update` takes `key` and `patch`. Set any of `label`, `archived`,
+  `repoKeys`, `defaultHost`, `defaultPage`, `pinnedPages` and `favorites`.
+  The last two are ordered arrays of page IDs per workspace. Use null to clear
+  a default. Use the Work view ID for a job, `changes` for Code and
+  `place:projects`, `place:today` or `place:review` for Work-wide destinations.
+- `project.update` takes `key` and `patch` with `label`, `archived`, `repoKeys`,
+  `workspaceKey` or `defaultHost`. A bound project stays with its native parent.
+- `workspace.order` or `project.order` takes `keys`, a permutation of the full
+  matching array, including archived rows. The box keeps that order.
+
+A job and a repo keep distinct source aliases. Assign a repo to any number
+of workspaces by its native repo key. Remove project references before removing
+a repo. Membership cannot link, unlink or start anything. Show the impact and
+use the existing owner's explicit link action for a grant change. Follow its
+response and pushes even when a later layout edit fails.
