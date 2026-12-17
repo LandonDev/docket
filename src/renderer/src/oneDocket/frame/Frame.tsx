@@ -27,6 +27,7 @@ import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { activityRoots, section as activitySection } from "../features/sidebar/scope";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
+import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
 import { displayedRoute, overviewCaller } from "../navigation/overviewCaller";
 import { pendingVisit } from "../navigation/history";
@@ -367,6 +368,9 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
         }
         if (lookup.current !== request) return;
         if (!stillChosen(request, null, "")) return stopOpening();
+        // A Work root can still be showing a child from the last visit.
+        // Only uncover the requested root once this open has succeeded.
+        if (overview || returnTo) bringThreadForward(id);
         if (!placeState.pending || (route.kind === "thread" && route.thread.sessionId === id)) {
           cancelLookup();
           showNavigation(false);

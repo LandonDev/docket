@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { HostGlyph } from '../../../chrome/HostGlyph'
 import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
 import { ChevronRight, Info, MessageMultiple } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
@@ -74,7 +75,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const returning = useRef(false)
   const restored = useRef<{ row: HTMLElement; top: number } | null>(null)
   const pending = useRef(false)
-  const now = useMinuteClock(visible) || Date.now()
+  const minute = useMinuteClock(visible)
+  const now = useMemo(() => minute || Date.now(), [minute])
   const workspaces = useWorkspaces()
   const aliases = useMemo(() => aliasKeys(workspaces), [workspaces])
   const data = useMemo(
@@ -94,6 +96,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
           .flatMap((item) => item.pending)
           .find((child) => threadKey(child.ref) === previewKey)
       : undefined
+  const queuedHost = queued && activity?.hosts.find((host) => host.host === queued.ref.host)
   const preview = explicit || (view === 'Inspector' ? shown[0] : undefined)
   const refs = visible ? shown.map((i) => i.row.ref).filter((r) => !provisional(r.host)) : []
   const refKeys = JSON.stringify(refs.map(threadKey).sort())
@@ -221,6 +224,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
       const event = item.key === key ? seq : anchor(item)
       links.set(item.key, {
         thread: item.row.ref,
+        // activityRoots excludes subagents with inherited projects.
+        // Batch children keep their own target even in the master’s group.
         target: item.row.project ?? item.row.workspace ?? undefined,
         anchor: event,
         unavailable: criteria.filter === 'Review later' && event === undefined
@@ -411,7 +416,10 @@ export function Overview({ ports }: { ports: FramePorts }) {
         {visible && queued && (
           <aside data-thread-preview="" aria-label="Thread preview" className="ov-preview" data-explicit="true">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-muted-foreground">{queued.ref.host}</span>
+              <span className="ov-host">
+                {queuedHost && <HostGlyph environmentId={queuedHost.environmentId} bare />}
+                <span className="truncate">{queuedHost?.name || queued.ref.host}</span>
+              </span>
               <Button size="sm" variant="ghost" onClick={() => ports.preview(null)}>
                 Close
               </Button>

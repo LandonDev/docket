@@ -292,6 +292,7 @@ it('restores a pending child by identity even when it starts running during the 
   fireEvent.keyDown(screen.getByText('Compile'), { key: ' ' })
   const preview = within(screen.getByRole('complementary'))
   expect(preview.getByText('queued')).toBeTruthy()
+  expect(preview.getByText('Office Box')).toBeTruthy()
   expect(openThread).not.toHaveBeenCalled()
   expect(marks.markSessionsSeen).not.toHaveBeenCalled()
   fireEvent.click(preview.getByText('Close'))
@@ -302,6 +303,25 @@ it('restores a pending child by identity even when it starts running during the 
   update([root], false)
   update([root, { ...run, master: root.ref, housed: true }])
   await waitFor(() => expect(document.activeElement).toBe(row('Compile')))
+})
+
+it.each([null, 'own'])('only constrains a saved child to its own project (%s)', (projectId) => {
+  const root = item('Master', { isMaster: true, project: { ...workspace, projectId: 'batch' }, projectId: 'batch' })
+  const project = projectId ? { ...workspace, projectId } : null
+  const { ports } = setup([
+    root,
+    { ...result, master: root.ref, housed: true, project, projectId },
+    item('Hidden', { parentId: root.ref.sessionId, project: root.project })
+  ])
+  expect(screen.getByLabelText('All 1')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Review later 1'))
+  fireEvent.click(row('Report'))
+  expect(overviewPosition(ports)?.order[0]).toEqual({
+    thread: result.ref,
+    anchor: 21,
+    target: project ?? workspace,
+    unavailable: false
+  })
 })
 
 it('keeps the chosen event and both levels of expansion while another workspace stays folded', async () => {

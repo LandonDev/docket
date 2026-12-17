@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { registry, IDLE_STATUS } from '../../../lib/connection'
 import { HELLO } from '../../../lib/connection/testing'
 import { newTab } from '../../../lib/layout'
+import { subagentPort } from '../../../lib/subagentPort'
 import { sessionStore } from '../../../lib/tcserver/store'
 import { workspaceStore } from '../../../lib/tcserver/workspaces'
 import { project } from '../../../stores/project'
@@ -15,6 +16,7 @@ import type { ActivitySnapshot, ActivityRow } from '../activity/activity'
 
 afterEach(() => {
   cleanup()
+  subagentPort.closeSubagent('report')
   workspaceTabsStore.setState(initialWorkspaceTabsState(), true)
   sessionStore.reset()
   workspaceStore.reset()
@@ -162,10 +164,14 @@ it('uses the registered frame slots and live result and activity stores for an a
   fireEvent.keyDown(overview.getByText('Close'), { key: 'Escape' })
   expect(overview.getByLabelText('Unread 1')).toBeTruthy()
   expect(request.mock.calls.some(([method]) => method === 'session.markRead' || method === 'reviewPins.set')).toBe(false)
+  // The root's seat can remember a child even when a different tab is active.
+  subagentPort.openSubagent('report', { id: 'child', environmentId: 'box' })
   fireEvent.click(overview.getByLabelText('Review later 1'))
   fireEvent.click(overview.getByText('Final report'))
   await waitFor(() => expect(thread.mock.calls[0]?.slice(0, 2)).toEqual(['report', 41]))
   await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
+  await waitFor(() => expect(subagentPort.shownOf('report')).toBeNull())
+  expect(within(screen.getByRole('group', { name: 'Overview results' })).getByRole('status').textContent).toBe('1 of 1')
   fireEvent.click(screen.getByLabelText('Back to Overview'))
   await waitFor(() => expect(document.activeElement?.textContent).toContain('Final report'))
   expect(overview.getByLabelText('Review later 1').getAttribute('aria-pressed')).toBe('true')

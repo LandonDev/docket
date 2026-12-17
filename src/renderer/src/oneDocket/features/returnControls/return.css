@@ -11,6 +11,8 @@
   .ov-return .ov-back-short {
     display: inline;
   }
+}
+@media (max-width: 760px) {
   .ov-return [role="status"] {
     position: absolute;
     width: 1px;
