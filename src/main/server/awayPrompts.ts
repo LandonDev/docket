@@ -21,6 +21,9 @@ ${quiet ? QUIET_REPORT : 'End your final report with a section "Decisions made w
 </away>`
 
 export const QUIET_REPORT = 'Away history keeps your decisions. Skip any routine recap of them, even if earlier instructions asked for one. Report blockers and anything the person must do.'
+export const QUIET_BATCH = 'Do not gather a second list from your batch.'
+export const BATCH_REPORT = `While the person is away, your batch's final report gathers every child's
+decisions under "Decisions made while you were away".`
 export const AWAY_ON = on(false)
 
 /** What a master's away block adds (sessions.ts awayChanged, mechanicsFor): his goodnight order, so he never types it. */
@@ -64,9 +67,13 @@ The person may switch "Away from computer" on or off. The app tells you in an <a
 
 /** The block for a state: what a flip whispers and a catch-up sends. A master's on block carries the night order. */
 export const awayBlock = (enabled: boolean, master = false, quiet = false): string => {
-  if (!enabled) return quiet ? `<away state="off">The person is back. Ask as your rules allow. ${QUIET_REPORT}</away>` : AWAY_OFF
-  const block = on(quiet)
-  return master ? block.replace('\n</away>', `\n${AWAY_NIGHT}\n</away>`) : block
+  const block = enabled ? on(quiet) : quiet ? `<away state="off">The person is back. Ask as your rules allow. ${QUIET_REPORT}</away>` : AWAY_OFF
+  if (!master) return block
+  // A running master can still have the opposite report rule in its
+  // startup instructions. Restate the current rule on both transitions.
+  const report = quiet ? QUIET_BATCH : BATCH_REPORT
+  const order = enabled ? `${AWAY_NIGHT}\n` : '\n'
+  return block.replace('</away>', `${order}${report}\n</away>`)
 }
 
 /** What a harness reads at spawn: the mechanics, and the block while away is on. */

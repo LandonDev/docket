@@ -3,7 +3,7 @@ import { gaveUpReport } from '@shared/limitResume'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
-import { awayMechanics, QUIET_REPORT } from './awayPrompts'
+import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
 import { etas } from './eta/host'
@@ -1994,10 +1994,7 @@ sign-in code, a publish press) and clears it when done.
 plan_threads names the threads you will start; again when work is added.
 Say "when" from your reports' times, not a guess.`
 
-export const MASTER_MECHANICS = `${masterBase}
-
-While the person is away, your batch's final report gathers every child's
-decisions under "Decisions made while you were away".`
+export const MASTER_MECHANICS = `${masterBase}\n\n${BATCH_REPORT}`
 
 /**
  * What follows the block above for a master whose batch came from a job (a Work master, a marked code master): the
@@ -2020,7 +2017,7 @@ export const isSubMaster = (session: Pick<SessionMeta, 'id' | 'parentId' | 'isMa
 /** The master block a thread reads: the mechanics, the note of a batch that came from a job, and a sub-master's line. */
 export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId' | 'scope' | 'linkFrom'>): string {
   const live = registry?.get(session.id) ?? session
-  const instructions = quietAway(session.id) ? `${masterBase}\n\n${QUIET_REPORT} Do not gather a second list from your batch.` : MASTER_MECHANICS
+  const instructions = quietAway(session.id) ? `${masterBase}\n\n${QUIET_REPORT} ${QUIET_BATCH}` : MASTER_MECHANICS
   return `${instructions}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
 }
 

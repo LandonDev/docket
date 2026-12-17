@@ -145,6 +145,25 @@ describe('the night order', () => {
 })
 
 describe('Away reaches a watching master', () => {
+  it('replaces an existing master’s batch report rule on both live transitions and rollback', async () => {
+    const { master } = await watchingMaster()
+    for (const quiet of [true, false]) {
+      registry.setQuietAway(master, quiet)
+      for (const code of [true, false]) {
+        const before = sends.get(master)!.length
+        away.set({ code })
+        await settle()
+        const messages = sends.get(master)!.slice(before)
+        const block = messages.find((text) => text.includes(`<away state="${code ? 'on' : 'off'}">`))
+        expect(block).toBeDefined()
+        expect(block!.includes('Do not gather a second list from your batch.')).toBe(quiet)
+        expect(block!.includes("your batch's final report gathers every child's")).toBe(!quiet)
+        expect(block!.includes('Decisions made while you were away')).toBe(!quiet)
+        expect(block!.includes(AWAY_NIGHT)).toBe(code)
+      }
+    }
+  })
+
   it('turning Away on wakes a watching master at once with the night order and stamps its timeline', async () => {
     const { master, child } = await watchingMaster()
     const before = sends.get(master)?.length ?? 0
