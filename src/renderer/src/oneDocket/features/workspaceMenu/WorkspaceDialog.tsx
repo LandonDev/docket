@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { CustomizeGroupDialog } from "../../../chrome/CustomizeGroupDialog";
 import { RenameWorkspaceDialog } from "../../../chrome/RenameWorkspaceDialog";
-import { useSessionMetas } from "../../../lib/tcserver/store";
-import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
+import { folderThreadCount } from "./folderCount";
 import type { WorkspaceMeta } from "../../../lib/tcserver/types";
 import { projectMascot } from "../../../lib/projectMascots";
 import { notifyTabGroupLabelsChanged, saveTabGroupLabel } from "../../../lib/tabGroups";
@@ -16,14 +15,25 @@ import { AddDialog } from "../combine/AddDialog";
 import { nativeRow, ownsName, removeWorkspace, type Intent } from "./actions";
 
 function RemoveFolder({ row, close, confirm }: { row: WorkspaceMeta; close(): void; confirm(): Promise<void> }) {
-  const { projects } = useWorkspaceCatalog();
-  const saved = useSessionMetas();
-  const children = new Set(projects.filter(p => p.environmentId === row.environmentId && p.workspaceId === row.id).map(p => p.id));
-  const count = saved.filter(t => !t.parentId && t.environmentId === row.environmentId &&
-    (t.workspaceId === row.id || (t.projectId && children.has(t.projectId)))).length;
-  const threads = count === 1 ? "1 thread" : count + " threads";
-  return <ConfirmDialog title={`Remove “${row.name}”?`}
-    body={`This deletes the workspace, its projects and ${threads}, and keeps the files on disk.`}
+  const [count, setCount] = useState<number | "failed" | null>(null);
+  useEffect(() => {
+    if (count !== null) return;
+    let cancelled = false;
+    void folderThreadCount(row, () => cancelled).then(
+      n => { if (!cancelled && n !== undefined) setCount(n); },
+      () => { if (!cancelled) setCount("failed"); },
+    );
+    return () => { cancelled = true; };
+  }, [row, count]);
+
+  const title = `Remove “${row.name}”?`;
+  if (count === "failed") return (
+    <ConfirmDialog key="retry" title={title} body="Couldn’t count the threads in this workspace."
+      confirmLabel="Retry" onCancel={close} onConfirm={() => {}} onDone={() => setCount(null)} />
+  );
+  const contents = count ? `, its projects and ${count === 1 ? "1 thread" : count + " threads"}` : " and its projects";
+  return <ConfirmDialog title={title} holding={count === null}
+    body={count === null ? "Checking the workspace…" : `Docket deletes the workspace${contents} but keeps the files on disk.`}
     confirmLabel="Remove" danger onCancel={close} onDone={close} onConfirm={confirm} />;
 }
 

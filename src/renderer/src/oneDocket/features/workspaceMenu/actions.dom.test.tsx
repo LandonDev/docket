@@ -121,8 +121,11 @@ it("marks the job and both copies of its repo, leaving the other project's threa
   expect(mark.mock.calls[0][0]).toHaveLength(3);
   expect(mark.mock.calls[0][1]).toBe(stamp);
   runWorkspaceAction(nested("read"), tab, both, vi.fn());
-  expect(mark.mock.calls[1][0]).toEqual(expect.arrayContaining(["code", "other", "twin"]));
-  expect(mark.mock.calls[1][0]).toHaveLength(3);
+  expect(mark.mock.calls[1][0]).toEqual(expect.arrayContaining(["code", "twin"]));
+  expect(mark.mock.calls[1][0]).toHaveLength(2);
+  const sales = both.tabs.find(t => t.key === "job:sales")!;
+  runWorkspaceAction(nested("read"), sales, both, vi.fn());
+  expect(mark.mock.calls[2][0]).toEqual(["other"]);
 });
 
 function dialog(id: string) {
@@ -183,15 +186,49 @@ function hydrateFolder() {
   sessionStore.hydrate(hosts);
 }
 
-it("counts direct and project threads and refuses a folder linked after the menu opened", async () => {
+function openRemoval(request: ReturnType<typeof vi.fn>) {
   hydrateFolder();
+  vi.spyOn(registry, "link").mockImplementation(env => env === folder.environmentId ? { connected: true, request } as never : undefined);
   expect(workspaceMenu(folderTab, model, [], true).at(-1)).toMatchObject({ id: "delete", danger: true });
   runWorkspaceAction("delete", folderTab, identity, intent => render(
     <WorkspaceDialog intent={intent} model={model} rail={rail} onAdded={vi.fn()} close={vi.fn()} />,
   ));
-  expect(await screen.findByText(/projects and 2 threads/)).toBeTruthy();
+}
+
+it("waits for the host, counts active and archived roots over every page, and refuses a newly linked folder", async () => {
+  const request = vi.fn(async (method, params) => {
+    if (method === "project.list") return [{ id: "host-only", workspaceId: folder.id }];
+    if (params.archived) return { sessions: [{ id: "old", projectId: "host-only" }], cursor: null };
+    if (params.cursor === "more") return { sessions: [{ id: "next", workspaceId: folder.id }], cursor: null };
+    return { sessions: [
+      { id: "first", workspaceId: folder.id }, { id: "child", parentId: "first", workspaceId: folder.id },
+      { id: "other", projectId: "p" },
+    ], cursor: "more" };
+  });
+  openRemoval(request);
+  expect(document.querySelector<HTMLButtonElement>("[data-slot=alert-dialog-action]")?.disabled).toBe(true);
+  expect(await screen.findByText(/projects and 3 threads/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(4);
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]);
   await expect(removeWorkspace(standalone, rail)).rejects.toThrow("no longer available");
+  expect(rail.onRemoveProject).not.toHaveBeenCalled();
+});
+
+it.each([0, 1])("uses the host’s unpaged count of %i instead of the two cached threads", async n => {
+  openRemoval(vi.fn(async (method, params) =>
+    method === "session.list" && !params.archived && n ? [{ id: "a", workspaceId: folder.id }] : []));
+  const body = await screen.findByText(/keeps the files on disk/);
+  if (n) expect(body.textContent).toContain("1 thread but");
+  else expect(body.textContent).not.toContain("thread");
+});
+
+it("offers a retry instead of a deletion when the host count fails", async () => {
+  const request = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue([]);
+  openRemoval(request);
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText(/keeps the files on disk/)).toBeTruthy();
   expect(rail.onRemoveProject).not.toHaveBeenCalled();
 });
 

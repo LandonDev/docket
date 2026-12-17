@@ -188,10 +188,10 @@ live in `features/workspaceMenu`, and the sheet in `features/newWorkspace`.
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
-| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks just that repo. The rail sends marks to each thread’s host. |
+| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. |
 | 20 | Pause, Resume, Stop and Archive done | Each uses the same batch scope and confirmation rules as the rail. Job actions cover the job. Each linked repo has its own submenu and scope. |
 | 21 | Archive workspace | Hide tab and Show replace the local archive list so all windows agree. |
-| 22 | Remove | Only a single unlinked code folder can be deleted. Confirm the thread count, then leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
+| 22 | Remove | Only a single unlinked code folder can be deleted. Wait for the host to count active and archived threads. Show the count only when positive. Leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
 | 23 | Held actions | Read keys omit host edits. Unreachable actions wait with a reason. Tab order and visibility still follow layout permissions. |
 | 24, 25 | Link to and LifeOS sector | Add code… and Add to a project… use the project grant. The tab omits the old direct sector link because it bypasses that grant. The new project’s sector belongs to the job. |
 

@@ -158,7 +158,7 @@ function markRead(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: Works
     const workspaceId = workspaceIdOf(root, catalog.projects, catalog.workspaces);
     if (!workspaceId) return false;
     const workspace = { host, workspaceId };
-    if (nested) return identity.groupFor(workspace)?.key === nested.key;
+    if (nested && identity.groupFor(workspace)?.key !== nested.key) return false;
     return threadWorkspace(identity, {
       workspace, scope: root.scope === "work" ? "work" : "code", linkFrom: root.linkFrom,
     }) === tab.key;
