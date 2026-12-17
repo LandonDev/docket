@@ -71,6 +71,13 @@ it("never contacts a missing link for either action", async () => {
   await expect(releaseHome("gone", { ...home, status: "missing" })).rejects.toThrow(/again/);
 });
 
+it.each(["box", "Studio"])("shows the home label %s without a claim or a facts row", name => {
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name }] as never);
+  mount(home, { list: undefined });
+  expect(screen.getByText("Lives on " + name)).toBeTruthy();
+  expect(screen.getAllByText(/^Lives on /)).toHaveLength(1);
+});
+
 it("prefers the host facts name and never prints connection ids or raw sectors", async () => {
   const { hostFactsStore } = await import("../../../lib/hostFacts");
   const wire = "od-30d09a";

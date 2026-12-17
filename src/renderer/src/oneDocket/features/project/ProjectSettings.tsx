@@ -6,6 +6,7 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
+import { useHostState } from "../../../lib/hostState";
 import { hostFactsStore } from "../../../lib/hostFacts";
 import { sectorName } from "../../../work/shell/actions";
 import { projectDraftsStore } from "../../../lib/projectDrafts";
@@ -30,9 +31,13 @@ export function ProjectSettings({ name, sector, job, homes, links, onAdded, clos
   const home = homes.list?.homes.find(h => h.sector === sector);
   const copies = homes.list?.copies.filter(c => c.sector === sector && c.home === home?.home && c.sectorOwner === home?.sectorOwner);
   const wire = home?.home ?? (job?.home && links.identity.wireHost(job.home.environmentId));
+  // The window may know the home by a local alias and have no claim or
+  // presence row. Use the host label's name, without its status sentence.
+  const env = job?.home?.environmentId;
+  const label = useHostState(env && links.identity.wireHost(env) === wire ? env : wire)?.name;
   const fact = useStore(hostFactsStore, s => wire && Object.values(s.rows).find(rows => rows[wire])?.[wire]?.name);
-  const computer = [fact, home?.name].map(n => n?.trim()).find(n =>
-    n && n !== wire && !/^(?:od-|env_|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(n));
+  const computer = [label, fact, home?.name].map(n => n?.trim()).find(n =>
+    n && !/^(?:od-|env_|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(n));
   const display = job?.label && job.label !== name ? job.label : sectorName(sector);
   const showSector = display !== sector && display.toLocaleLowerCase() !== name.toLocaleLowerCase();
   const offline = job && outOfReach(job, links, home);

@@ -239,6 +239,26 @@ it("opens Changes on the owning Code thread only while the native panel fits", (
   expect(result.current.changes?.beside).toBe(false);
 });
 
+it("keeps Files and Changes distinct on a project thread’s private checkout", () => {
+  project.setProjectCwd(repo.path);
+  const api = ports({
+    version: 2, kind: "thread", target: { host: "box", workspaceId: repo.id },
+    thread: { host: "box", sessionId: "code" },
+  });
+  api.rail = { onOpenFile: vi.fn() } as never;
+  vi.spyOn(sessionStore, "metaOf").mockReturnValue({
+    id: "code", environmentId: "box", workspaceId: repo.id, cwd: "/private",
+    linkFrom: { by: "thread", projectSector: "purdue" },
+  } as never);
+  const { result } = renderHook(() => useDirectory(api));
+  const items = result.current.groups[0]!.items;
+  act(() => result.current.open(items.find(i => i.to === "files")!));
+  expect(result.current.changes).toBeUndefined();
+  expect(result.current.repoPage).toMatchObject({ props: { target: { cwd: "/private", thread: "code" } } });
+  act(() => result.current.open(items.find(i => i.to === "changes")!));
+  expect(result.current.changes?.checkout).toMatchObject({ cwd: "/private", thread: "code" });
+});
+
 it("keeps the native draft, Agenda position and Files tabs on return", async () => {
   const mail = await import("../../../work/mail/page");
   const files = await import("../../../work/files/store");
