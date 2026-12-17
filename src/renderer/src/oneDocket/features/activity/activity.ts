@@ -68,6 +68,8 @@ export type ActivityRow = Pick<
   wait: ReturnType<typeof waitOf>
   heldBy: EtaSummary['heldBy'] | null
   forecast: ActivityTime | null
+  /** Where its job stands (review, fixes, landing) and whether its forecast is weak. None from an older host. */
+  job?: EtaSummary['job']
   needsYou: boolean
   stalled: boolean
   activeElapsed: number | null
@@ -246,7 +248,8 @@ export function projectActivity(
         wait: wait?.kind ?? null,
         blocked: blocked?.id === m.id && (!blocked.host || blocked.host === ref.host),
         asks: asks.has(m.id),
-        showing: digest?.looks?.showing
+        showing: digest?.looks?.showing,
+        between: (summary?.job ?? digest?.eta?.job)?.between
       }) === 'needs' ||
       (!!brief && needsOf(brief, now).length > 0)
     const available: ActivityTime | null = summary ? summary.time : brief ? finishOf(brief) : null
@@ -314,6 +317,7 @@ export function projectActivity(
         wait,
         heldBy: summary?.heldBy ?? null,
         forecast,
+        job: summary?.job ?? digest?.eta?.job,
         needsYou,
         stalled: false,
         activeElapsed: null,

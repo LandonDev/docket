@@ -62,12 +62,13 @@ extension MasterBoard {
     /// only waits (the gate queue, a sibling, a slot, a host out of reach),
     /// then what works, then the rest.
     /// `preview`: a root prototype watching no more than the preview it left running has stopped (`LookRules.watchesPreview`).
-    public static func group(status: SessionStatus, agentsOut: Bool = false, wait: BoardWait.Kind?, blocked: Bool, showing: Bool = false, preview: Bool = false) -> Group {
+    /// `open`: at rest between turns with its job still open (`openJob`): it stays under Working, with its time.
+    public static func group(status: SessionStatus, agentsOut: Bool = false, wait: BoardWait.Kind?, blocked: Bool, showing: Bool = false, preview: Bool = false, open: Bool = false) -> Group {
         if status == .waiting { return .needs }
         if wait == .limit { return .waiting }
         if status == .error || status == .stopped || blocked || showing { return .needs }
         if wait != nil || status == .queued { return .waiting }
-        return runs(status, agentsOut: agentsOut) && !preview ? .working : .landed
+        return (runs(status, agentsOut: agentsOut) || open) && !preview ? .working : .landed
     }
 
     /// A row that waits in the queue for nothing but its turn: the fold's tail.
@@ -175,7 +176,7 @@ extension MasterBoard {
             if let b = state.blocked, b.sessionId == row.sessionId || b.sessionId == row.batchKey, b.why != .unreachable {
                 blocked = blockedReason(b.why, host: b.environmentId.flatMap(hostName))
             }
-            let group = group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil, showing: digest?.looks?.showing == true, preview: row.meta.map(LookRules.watchesPreview) ?? false)
+            let group = group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil, showing: digest?.looks?.showing == true, preview: row.meta.map(LookRules.watchesPreview) ?? false, open: openJob(status: row.status, eta: digest?.eta))
             return Placed(row: row, group: group, wait: wait, digest: digest, blocked: blocked, landed: landed.contains(row.batchKey), at: digest?.since ?? row.meta?.updatedAt ?? row.createdAt)
         }
     }
@@ -751,6 +752,8 @@ extension MasterBoard {
     static func rowStatus(_ placed: Placed, time: (Int) -> String) -> (state: RowState, detail: String) {
         let meta = placed.row.meta
         let digest = placed.digest
+        // Between turns with its job open: the thread's own status or nothing, never "Done" (rowBody.ts).
+        if placed.group == .working, openJob(status: placed.row.status, eta: digest?.eta) { return (.watching, StatusDetail.text(digest?.state) ?? "") }
         let state = rowState(placed.row.status, agentsOut: meta?.background?.agents.isEmpty == false)
         let activity = meta?.activity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let implementation = placed.row.threadType == .implementation

@@ -152,6 +152,22 @@ extension MasterBoard {
         return whole(EtaWords.dueClock(at, now: now, zone: zone))
     }
 
+    /// The same from the row's whole forecast: while it is weak (`job.weak`) the range in the one time's place,
+    /// on two lines broken after "to" ("2:10 to" over "2:50 PM"), so the column stays a time wide.
+    public static func due(_ eta: ThreadEta?, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {
+        guard let eta, EtaWords.etaLive(at: eta.at, now: now) else { return "" }
+        let range = EtaWords.weakRange(low: eta.low, high: eta.high, weak: eta.job?.weak, now: now, zone: zone)
+        guard let cut = range.range(of: " to ") else { return due(eta.at, now: now, zone: zone) }
+        return "\(whole(String(range[..<cut.lowerBound])))\u{00a0}to\n\(whole(String(range[cut.upperBound...])))"
+    }
+
+    /// Whether a thread at rest has a job still open: between turns its review, its fixes or its landing go on
+    /// (threadGroups.ts `openJob`). The host says so on the row's own forecast (`job.between`); the phone's
+    /// thread carries no time of its own, so the digest is where it reads it. An older host says none.
+    public static func openJob(status: SessionStatus, eta: ThreadEta?) -> Bool {
+        (status == .idle || status == .done) && eta?.job?.between == true
+    }
+
     /// A time as one unbroken run for a line that may wrap: "2:00 PM" never leaves its "PM" on the next line (a
     /// large text size). The words are `EtaWords`'; only the spaces inside them hold.
     public static func whole(_ time: String) -> String {
@@ -164,11 +180,14 @@ extension MasterBoard {
     /// command's own count or sign of life ("14 of 40"), which belongs to the line of what the thread runs and is
     /// one comma sentence with it. A row may be both late and quiet: each is said. "" for a fact the row has not.
     public struct RowFacts: Hashable, Sendable {
+        /// Where its job stands where that is not the build ("In review", "Fixing", "Landing"), over `late`.
+        public let stage: String
         public let late: String
         public let quiet: String
         public let run: String
 
-        public init(late: String = "", quiet: String = "", run: String = "") {
+        public init(stage: String = "", late: String = "", quiet: String = "", run: String = "") {
+            self.stage = stage
             self.late = late
             self.quiet = quiet
             self.run = run
@@ -180,12 +199,13 @@ extension MasterBoard {
     /// A Working or Waiting row's facts. Late is said only where the row's clock is its finish (`timed`) and that
     /// time still stands; the quieter sign of life only where the row's line is what the thread runs (`busy`): a
     /// thread that posted a status of its own has said where it stands. A row whose host is not heard (`heard`
-    /// false) says no fact of life (`RunWords.lineFact`).
+    /// false) says no fact of life (`RunWords.lineFact`). The stage is said with the finish it belongs to.
     public static func facts(_ placed: Placed, now: Int, busy: Bool, timed: Bool, heard: Bool = true) -> RowFacts {
         let fact = RunWords.lineFact(placed.row.meta?.busyWith, now: now, heard: heard)
         var late = ""
         if timed, let eta = placed.digest?.eta, EtaWords.etaLive(at: eta.at, now: now) { late = EtaWords.lateFact(slip: eta.slip) }
-        return RowFacts(late: late, quiet: fact?.warn == true ? fact?.text ?? "" : "", run: busy && fact?.warn == false ? fact?.text ?? "" : "")
+        let stage = timed ? EtaWords.stageWords(placed.digest?.eta?.job?.now) : ""
+        return RowFacts(stage: stage, late: late, quiet: fact?.warn == true ? fact?.text ?? "" : "", run: busy && fact?.warn == false ? fact?.text ?? "" : "")
     }
 
     /// How far along a Working row is, as a whole percent, and what its bar fills to (rowBody.ts `rowPercent`):

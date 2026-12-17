@@ -58,6 +58,15 @@ describe("grouping by status", () => {
     expect(groupOf({ status: "stopped" })).toBe("done");
   });
 
+  it("keeps a thread at rest under Running while its job is open: in review or waiting to land between turns", () => {
+    expect(groupOf({ status: "idle" }, true)).toBe("running");
+    expect(groupOf({ status: "done" }, true)).toBe("running");
+    // No job from an older host: the status alone decides.
+    expect(groupOf({ status: "idle" }, undefined)).toBe("done");
+    expect(groupOf({ status: "stopped" }, true)).toBe("done");
+    expect(groupOf({ status: "waiting" }, true)).toBe("needsYou");
+  });
+
   it("files a settled thread whose subagents still work with the running ones, as the host's done rule leaves it out", () => {
     const watching = { tasks: [], agents: ["a1"], batch: null, watchingSince: 1 } as unknown as SessionMeta["background"];
     expect(groupOf({ status: "idle", background: watching })).toBe("running");

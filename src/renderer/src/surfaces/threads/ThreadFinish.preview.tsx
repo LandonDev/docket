@@ -64,3 +64,33 @@ export function StripFinish() {
     </div>
   );
 }
+
+// bun run ui:preview src/renderer/src/surfaces/threads/ThreadFinish.preview.tsx#StripStages --shot --fresh
+// Where its job stands, before the finish: in review by its own reviewers, fixing, landing, a weak forecast as a
+// range; then a thread at rest between turns while its master reviews it (no turn's time, on the word column); and
+// what the hover says of each review.
+export function StripStages() {
+  const review = eta({ step: undefined, steps: [], job: { now: "review", by: "own", round: 2, rounds: 3 } });
+  const master = eta({ step: undefined, steps: [], job: { now: "review", by: "master", round: 1, between: true } });
+  return (
+    <div className="@container/working flex flex-col gap-4 bg-background p-4">
+      <Strip time="12m 05s" value={review} />
+      <Strip time="3m 40s" value={eta({ job: { now: "fixes", round: 2 }, progress: { worked: 2_232_000, total: 3_600_000, rate: 1 } })} />
+      <Strip time="1m 10s" value={eta({ at: NOW + 6 * MIN, low: NOW + 4 * MIN, high: NOW + 9 * MIN, step: undefined, steps: [], job: { now: "landing" } })} />
+      <Strip time="4m 12s" value={eta({ job: { now: "build", weak: true } })} />
+      <Strip time="8m 30s" value={eta({ step: undefined, steps: [], job: { now: "review", by: "own", round: 1, weak: true } })} />
+      <div className="flex h-7 w-full max-w-[768px] items-center border-x border-transparent px-1.5 text-xs" data-strip-past>
+        <ThreadFinish eta={master} now={NOW} className="ms-9" />
+      </div>
+      <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
+        <FinishHover eta={review} now={NOW} />
+      </div>
+      <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
+        <FinishHover eta={master} now={NOW} />
+      </div>
+      <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
+        <FinishHover eta={eta({ step: undefined, steps: [], job: { now: "review", by: "own", round: 1, weak: true } })} now={NOW} />
+      </div>
+    </div>
+  );
+}

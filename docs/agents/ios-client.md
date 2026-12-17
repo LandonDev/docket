@@ -756,7 +756,8 @@
   `Rendering/RunWords.swift` (src/shared/runWords.ts: `lead(of:)`,
   `lineFact`, `quietWords`, `lifeWords`, `endedWords`, `olderWatchLine`,
   `lineAge`), `Rendering/BoardTimes.swift` (boardModel.ts `comingRows`,
-  rowBody.ts `rowDue` and `rowFact`: `comingRows`, `due`, `fact`,
+  rowBody.ts `rowDue`, `rowStage` and `rowFact`: `comingRows`, `due` (a range while the digest's `job.weak`),
+  `openJob` (at rest with `job.between`: Working, as lib/threadGroups.ts), `RowFacts.stage`, `fact`,
   `headFinish`, `finish`, `stripEstimate`) and `Rendering/TaskTail.swift`
   (a command's output tail). `MasterBoard.sections` takes the account,
   the batch's `eta`, the settled steps and whether a host is out of reach,

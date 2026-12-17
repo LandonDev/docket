@@ -1,4 +1,4 @@
-import type { BatchEta, Eta, EtaAfter, EtaBasis, EtaMoveWhy, EtaPast, Usual } from './contract-eta'
+import type { BatchEta, Eta, EtaAfter, EtaBasis, EtaMoveWhy, EtaPast, EtaStage, Usual } from './contract-eta'
 
 /**
  * How an expected time is said (docs/agents/etas.md "The words"): a
@@ -214,6 +214,53 @@ export function rangeWords(low: number, high: number, now: number, zone?: string
   return `${lead(a.day)}${sameHalf ? a.time.slice(0, -3) : a.time} to ${b.time}`
 }
 
+/**
+ * A weak forecast's finish as the range it likely falls in, where one instant would stand: "2:10 to 2:50 PM"
+ * (docs/agents/etas.md "A range while the forecast is weak"). "" for a forecast the host stands behind (`weak`
+ * unset, and every time from a host that sends no stage) and for a range whose ends read as one time: the
+ * caller then says the instant, as before.
+ */
+export function weakRange(eta: Pick<Eta, 'low' | 'high'>, weak: boolean | undefined, now: number, zone?: string): string {
+  if (!weak) return ''
+  const range = rangeWords(eta.low, eta.high, now, zone)
+  return range.includes(' to ') ? range : ''
+}
+
+/** A finish for a column under "Done by": the range while the forecast is weak, else the one time (`dueClock`). */
+export function finishClock(eta: Pick<Eta, 'at' | 'low' | 'high'>, weak: boolean | undefined, now: number, zone?: string): string {
+  return weakRange(eta, weak, now, zone) || dueClock(eta.at, now, zone)
+}
+
+/** The same in a line: "Done about 3:40 PM", and while the forecast is weak "Done 2:10 to 2:50 PM" (a range is no "about"). */
+export function doneWords(eta: Pick<Eta, 'at' | 'low' | 'high'>, weak: boolean | undefined, now: number, zone?: string): string {
+  const range = weakRange(eta, weak, now, zone)
+  return range ? `Done ${range}` : `Done ${etaWords(eta.at, now, zone)}`
+}
+
+/**
+ * A job's stage as a row's one fact (`EtaStage.now`, `MetaEta.stage`): "In review", "Fixing", "Landing". "" while
+ * it builds (a row at work says so already), with no stage (an older host), and for a stage this build does not
+ * know.
+ */
+export function stageWords(stage: string | undefined): string {
+  return stage === 'review' ? 'In review' : stage === 'fixes' ? 'Fixing' : stage === 'landing' ? 'Landing' : ''
+}
+
+/**
+ * The stage whole, for the hover: who reviews and which round, "In review by its master, round 2 of about 3",
+ * "Fixing after review round 2", "Landing". "" where `stageWords` says nothing.
+ */
+export function stageHover(job: EtaStage | undefined): string {
+  const word = stageWords(job?.now)
+  if (!job || !word) return ''
+  const round = job.round && job.round > 0 ? job.round : 0
+  if (job.now === 'fixes') return round ? `Fixing after review round ${round}` : word
+  if (job.now !== 'review') return word
+  const by = job.by === 'master' ? ' by its master' : job.by === 'own' ? ' by its own reviewers' : ''
+  const of = round && job.rounds && Math.round(job.rounds) > round ? ` of about ${Math.round(job.rounds)}` : ''
+  return `${word}${by}${round ? `, round ${round}${of}` : ''}`
+}
+
 /** A time for a row's end: "about 3:40 PM", or once it has slipped "about 4:10 PM, 30 min later than planned": the board's own words. */
 export function etaLine(eta: Pick<Eta, 'at' | 'slip'>, now: number, zone?: string): string {
   const later = laterWords(eta)
@@ -270,9 +317,12 @@ export function afterWords(step: Pick<EtaAfter, 'kind' | 'status' | 'rounds'>): 
   return `${step.status === 'in_progress' ? 'In review' : 'Review'}${rounds}`
 }
 
-export function etaHover(eta: Eta, now: number, zone?: string): string {
+export function etaHover(eta: Eta & { job?: EtaStage }, now: number, zone?: string): string {
   const later = laterWords(eta)
-  return `${later ? `${later}. ` : ''}${etaTitle(eta, now, zone)}`
+  const stage = stageHover(eta.job)
+  // A weak forecast's range is what the line itself says: the hover says what it rests on, never the range again.
+  const rest = weakRange(eta, eta.job?.weak, now, zone) ? basisWords(eta.basis, now, zone) : etaTitle(eta, now, zone)
+  return `${stage ? `${stage}. ` : ''}${later ? `${later}. ` : ''}${rest}`
 }
 
 const WHY_WORDS: Record<EtaMoveWhy, (step?: string) => string> = {

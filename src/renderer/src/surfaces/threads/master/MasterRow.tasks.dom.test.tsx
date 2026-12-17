@@ -15,6 +15,7 @@ import { FakeMetaLink, wireMeta } from "../../../test/fakeMetaLink";
 import { boardGroupOf, waitOf } from "./boardModel";
 import { DONE_COLUMN_CLASS, MasterRow, MasterRowView } from "./MasterRow";
 import { resetTaskFolds } from "./taskFold";
+import { rowDue } from "./rowBody";
 import { BoardDigestContext, BoardDigests, type BoardRowRef } from "./useMasterModel";
 
 const seven = (done: number, inProgress = true): TodoItem[] =>
@@ -32,7 +33,7 @@ const noGlyph = () => null;
 /** The row as the board would draw it: in the group its state puts it in, one line where that group is Waiting or Landed,
  *  under a heading that draws times (its clock is its finish), on the board's clock. */
 function view(m: SessionMeta, digest: BoardDigest, extra: { tasksOpen?: boolean; onTasksOpen?: (choice: boolean | undefined) => void; onOpen?: (id: string) => void; landed?: boolean } = {}) {
-  const group = boardGroupOf(m, { wait: waitOf(m, digest.wait)?.kind ?? null, blocked: false });
+  const group = boardGroupOf(m, { wait: waitOf(m, digest.wait)?.kind ?? null, blocked: false, between: digest.eta?.job?.between });
   return render(
     <MasterRowView
       meta={m}
@@ -46,6 +47,7 @@ function view(m: SessionMeta, digest: BoardDigest, extra: { tasksOpen?: boolean;
       group={group}
       dense={group === "waiting" || group === "landed"}
       due
+      clock={rowDue(digest, NOW)}
       now={NOW}
       tasksOpen={extra.tasksOpen}
       onTasksOpen={extra.onTasksOpen}
@@ -531,4 +533,33 @@ it("shows Finishing beside the forecast, and Estimating with no percent on an un
   const waiting = view(meta({ provider: "codex", model: "gpt-6.3-astra", reasoning: "persistent" }), { todos: seven(1) });
   expect(waiting.container.querySelector("[data-forecast-state]")?.textContent).toBe("Estimating");
   expect(waiting.container.querySelector("[data-percent]")).toBeNull();
+});
+
+it("says the job's stage under the finish where it is not the build, once, and a weak forecast as a range on two lines", () => {
+  const review = view(meta(), { todos: seven(5), eta: { ...hosted(70), job: { now: "review", by: "own", round: 1 } } });
+  expect(review.container.querySelector("[data-forecast-state]")?.textContent).toBe("In review");
+  expect(review.container.textContent!.match(/In review/g)).toHaveLength(1);
+  review.unmount();
+  // Finishing wins the slot; the build and an older host's row say nothing there.
+  const finishing = view(meta(), { todos: seven(7), eta: { ...hosted(97), finishing: true, job: { now: "landing" } } });
+  expect(finishing.container.querySelector("[data-forecast-state]")?.textContent).toBe("Finishing");
+  finishing.unmount();
+  const build = view(meta(), { todos: seven(2), eta: { ...hosted(30), job: { now: "build" } } });
+  expect(build.container.querySelector("[data-forecast-state]")).toBeNull();
+  build.unmount();
+  expect(view(meta(), { todos: seven(2), eta: hosted(30) }).container.querySelector("[data-forecast-state]")).toBeNull();
+  cleanup();
+  const at = hosted(30).at;
+  const weak = view(meta(), { todos: seven(2), eta: { ...hosted(30), low: at - 20 * 60_000, high: at + 30 * 60_000, job: { now: "build", weak: true } } });
+  const clock = weak.container.querySelector("[data-clock][data-due]")!;
+  expect(clock.querySelector("br")).not.toBeNull();
+  expect(clock.textContent).toMatch(/^Done by \d+:\d\d(?: [AP]M)? to\d+:\d\d [AP]M$/);
+});
+
+it("keeps a thread between turns under Working with its stage and its live time", () => {
+  const { container } = view(meta({ status: "idle", activity: null }), { state: "Sent to the master for review", todos: seven(5), eta: { ...hosted(80), job: { now: "review", by: "master", between: true } } });
+  expect(row(container).getAttribute("data-group")).toBe("working");
+  expect(container.querySelector("[data-forecast-state]")?.textContent).toBe("In review");
+  expect(container.querySelector("[data-clock][data-due]")!.textContent).toMatch(/\d+:\d\d [AP]M$/);
+  expect(container.textContent).toContain("Sent to the master for review");
 });

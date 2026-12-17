@@ -2688,7 +2688,13 @@ host that has not yet said its platform is of no known kind.
   landed" or a research thread's summary); on the trailing edge its
   clock (a finish under "Done by" in the row's size, semibold; a
   landing's time today, its day before, in the stamp step) with how late
-  the finish is under it. A thing that has not started
+  the finish is under it. Past its build a Working row's job says its
+  stage there first, in the same step: "In review", "Fixing", "Landing"
+  (`RowFacts.stage`), and while its forecast is weak the finish is a range
+  on two lines, broken after "to" ("2:10 to" over "2:50 PM",
+  `MasterBoard.due(_:now:)`). A thread at rest between the turns of an open
+  job (`job.between`) stays under Working with the watching ring and its
+  own status line (`MasterBoard.openJob`). A thing that has not started
   (`BoardComingRow`) reads the same way. The words sit at the top of the
   row's 44 pt, so a heading is as far from a one-line row as from a
   two-line one. A landing since his last look reads in `foreground`

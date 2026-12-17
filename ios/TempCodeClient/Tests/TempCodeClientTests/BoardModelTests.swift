@@ -911,7 +911,7 @@ private let evening = 1_796_614_260_000
         #expect(due == MasterBoard.whole(EtaWords.dueClock(now + 40 * 60_000, now: now, zone: chicago)))
         #expect(!due.contains(" "))
         #expect(MasterBoard.due(now - 3 * 60_000, now: now, zone: chicago) == "")
-        #expect(MasterBoard.due(nil, now: now, zone: chicago) == "")
+        #expect(MasterBoard.due(nil as Int?, now: now, zone: chicago) == "")
         // The head: the time, then the slip; with no finish on a host that says why, what holds it; else nothing.
         let late = Eta(at: now + 40 * 60_000, low: now, high: now + 80 * 60_000, asOf: now, slip: 45 * 60_000, basis: basis)
         #expect(MasterBoard.headFinish(BatchEta(finish: late, coming: []), now: now, zone: chicago) == .due(time: due, later: "45 min later than planned"))
@@ -925,6 +925,41 @@ private let evening = 1_796_614_260_000
         #expect(MasterBoard.headFinish(nil, now: now) == nil)
         #expect(MasterBoard.finishLine(at: now + 40 * 60_000, slip: nil, now: now, zone: chicago) == "Done about \(due)")
         #expect(MasterBoard.finishLine(at: nil, slip: nil, now: now, zone: chicago) == "")
+    }
+
+    @Test("a job's stage, a weak forecast's range, and a thread at rest between turns kept under Working") func jobStage() {
+        let chicago = TimeZone(identifier: "America/Chicago")!
+        func eta(_ job: ThreadEta.Job?) -> ThreadEta {
+            ThreadEta(at: now + 20 * 60_000, low: now + 10 * 60_000, high: now + 50 * 60_000, asOf: now, basis: basis, job: job)
+        }
+        func row(_ job: ThreadEta.Job?, status: SessionStatus = .running) -> MasterBoard.Placed {
+            placed([thread("work", status: status)], digests: ["work": BoardDigest(eta: eta(job))])[0]
+        }
+        // The stage is the row's one fact where it is not the build, said with the finish it belongs to.
+        #expect(MasterBoard.facts(row(.init(now: "review", by: "own")), now: now, busy: false, timed: true).stage == "In review")
+        #expect(MasterBoard.facts(row(.init(now: "fixes")), now: now, busy: false, timed: true).stage == "Fixing")
+        #expect(MasterBoard.facts(row(.init(now: "landing")), now: now, busy: false, timed: true).stage == "Landing")
+        #expect(MasterBoard.facts(row(.init(now: "build")), now: now, busy: false, timed: true) == .none)
+        #expect(MasterBoard.facts(row(.init(now: "review")), now: now, busy: false, timed: false) == .none)
+        // An older host sends no job: the row is as it was.
+        #expect(MasterBoard.facts(row(nil), now: now, busy: false, timed: true) == .none)
+        #expect(MasterBoard.due(eta(nil), now: now, zone: chicago) == MasterBoard.due(now + 20 * 60_000, now: now, zone: chicago))
+        // Weak: the range in the one time's place, broken after "to".
+        let range = EtaWords.weakRange(low: now + 10 * 60_000, high: now + 50 * 60_000, weak: true, now: now, zone: chicago)
+        #expect(range.contains(" to "))
+        let due = MasterBoard.due(eta(.init(now: "review", weak: true)), now: now, zone: chicago)
+        #expect(due.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\u{00a0}", with: " ") == range)
+        #expect(due.contains("to\n"))
+        #expect(EtaWords.weakRange(low: now, high: now, weak: true, now: now, zone: chicago) == "")
+        #expect(EtaWords.weakRange(low: now, high: now + 50 * 60_000, weak: nil, now: now, zone: chicago) == "")
+        // Between turns, its job open: under Working with its time, its line its own status or nothing.
+        let between = row(.init(now: "review", by: "master", between: true), status: .idle)
+        #expect(between.group == .working)
+        #expect(MasterBoard.rowStatus(between) { _ in "" }.state == .watching)
+        #expect(MasterBoard.rowStatus(between) { _ in "" }.detail == "")
+        #expect(row(.init(now: "review"), status: .idle).group == .landed)
+        #expect(row(nil, status: .done).group == .landed)
+        #expect(EtaWords.stageWords("later") == "")
     }
 
     @Test("a row's facts, each in its own place: how late, gone quiet, and the command's sign of life where the line is what it runs") func rowFacts() {

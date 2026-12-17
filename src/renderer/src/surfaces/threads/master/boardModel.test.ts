@@ -63,6 +63,10 @@ describe("where a thread sits", () => {
     expect(boardGroupOf({ status: "paused" }, facts())).toBe("working");
     expect(boardGroupOf({ status: "idle" }, facts())).toBe("landed");
     expect(boardGroupOf({ status: "done" }, facts())).toBe("landed");
+    // Between turns with its job open (in review by its master, waiting to land): still Working, not Landed.
+    expect(boardGroupOf({ status: "idle" }, facts({ between: true }))).toBe("working");
+    expect(boardGroupOf({ status: "idle" }, facts({ between: true, blocked: true }))).toBe("needs");
+    expect(boardGroupOf({ status: "stopped" }, facts({ between: true }))).toBe("needs");
   });
 
   it("a failed or stopped thread, and the one that blocks the batch's end, need him", () => {

@@ -1053,7 +1053,7 @@ export function boardLayout(
     const wait = waitOf(row.meta, digest?.wait, down.has(row.meta.id));
     // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
     const blocks = !!blocked && blocked.why !== "unreachable" && names(blocked.sessionId, row.meta, facts.hostIdOf);
-    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id) });
+    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id), between: digest?.eta?.job?.between });
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,

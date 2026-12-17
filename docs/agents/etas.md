@@ -1806,6 +1806,35 @@ fresh batches before drawing conclusions about a model or effort.
   drawn, and a time whose moment has passed with no new one is no time
   (`etaLive`, in the head, a row, a task, a thing not started, the strip,
   the Masters page and the menu).
+  A job's stage (2026-12-17; a thread's time carries `job`, contract-eta.ts
+  `EtaStage`): where the job is past its build the row says so once, in the
+  stamp step under its finish on the Done by edge, where "Finishing" and
+  "Estimating" stand: "In review", "Fixing", "Landing" (`stageWords`,
+  rowBody.ts `rowStage`; nothing while it builds or for a stage this build
+  does not know; Finishing wins). The strip says it before the finish ("In
+  review · Done about 3:40 PM", ThreadFinish.tsx), the sidebar and the
+  overview on the thread's status line. The hover leads with the whole of
+  it: "In review by its master, round 2 of about 3", "Fixing after review
+  round 2" (`stageHover`, first in `etaHover`). A thread at rest between the
+  turns of a job still open (`job.between`: its master reviews it, or it
+  waits to land) is not done: it stays under Working (`openJob`,
+  lib/threadGroups.ts; `boardGroupOf` takes `between` from the digest's
+  time), its glyph the watching ring, its line its own status or nothing,
+  never "Done", and its finish goes on counting. Its strip says the stage and
+  the live finish where the turn's time stood (`StripPast`). While the
+  forecast is weak (`job.weak`) the range stands in the instant's place
+  with no "about": "Done 2:10 to 2:50 PM" (`weakRange`, `finishClock`,
+  `FinishWords`' `range`), on the row (two lines, broken after "to", in the
+  clock column), the strip, the sidebar and the overview; the hover then
+  leaves out "Likely <range>", and ends that read as one time fall back to
+  the instant. The batch's own finish (the head, the Masters page, the menu)
+  has no weak flag on the wire and stays one instant. A row from a host that
+  sends no `job` draws as before, to the pixel (board.preview.tsx
+  `BoardOlderHost`). The phone says the same from the digest:
+  `EtaWords.stageWords`, `EtaWords.weakRange`, `MasterBoard.due(_:now:)`,
+  `MasterBoard.openJob` and `RowFacts.stage` (BoardTimes.swift,
+  BoardModel.swift `group(…open:)`), the stage on the live Working row
+  alone. Previews: `BoardStages`, `StripStages`.
   The board's head: "Done about 9:40 AM" first on its second line, the time
   in medium weight, then ", 45 min later than planned" once it has slipped
   (`HeadFinish`, `FinishLine`, master/boardTimes.tsx; `FinishWords` and

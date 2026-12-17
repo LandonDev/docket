@@ -27,14 +27,22 @@ export type GroupedMeta = Pick<SessionMeta, "status"> & { background?: SessionMe
  *  waits for a sibling. A settled one whose subagents still work is
  *  watching them (its row says Watching, settledWithAgents) and sits with
  *  the running ones too: the host's done rule and Archive done leave it
- *  out until they settle (batch.ts). A prototype watching the preview it
- *  left running has stopped (shared/looks.ts `watchesPreview`). */
-export function groupOf(meta: GroupedMeta): MasterGroupId {
+ *  out until they settle (batch.ts). So does one at rest between turns
+ *  of a job still open, in review or waiting to land (`openJob`). A
+ *  prototype watching the preview it left running has stopped
+ *  (shared/looks.ts `watchesPreview`). */
+export function groupOf(meta: GroupedMeta, between = false): MasterGroupId {
   const { status } = meta;
   if (status === "waiting" || status === "error") return "needsYou";
   if (watchesPreview(meta)) return "done";
   if (threadStateOf(status) === "working" || status === "watching" || status === "paused") return "running";
   if (status === "queued") return "queued";
-  if ((status === "idle" || status === "done") && meta.background?.agents.length) return "running";
+  if ((status === "idle" || status === "done") && (meta.background?.agents.length || openJob(meta, between))) return "running";
   return "done";
+}
+
+/** A thread at rest whose job is still open: its turn ended, and its review, fixes or landing are to come
+ *  (`between`: its time's `job.between`, contract-eta.ts). An older host sends no job, so its row never reads so. */
+export function openJob(meta: Pick<GroupedMeta, "status">, between: boolean | undefined): boolean {
+  return (meta.status === "idle" || meta.status === "done") && !!between;
 }

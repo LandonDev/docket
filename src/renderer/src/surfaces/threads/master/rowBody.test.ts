@@ -5,7 +5,7 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
 import { PERCENT_CASES, percentOf } from "@shared/etaPercent";
 import { ETA_GRACE_MS, etaLive } from "@shared/etaWords";
-import { agentTime, barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally, withHost } from "./rowBody";
+import { agentTime, barShape, boardLine, doneBand, passLine, rowClock, rowDue, rowFact, rowFacts, rowPercent, rowStage, rowStatus, statusWhen, summaryLine, tallyWords, taskDues, taskInHand, taskProgress, taskTally, withHost } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -169,6 +169,13 @@ describe("a bar row's shape, the one rule the row draws by and the list sizes it
 });
 
 describe("rowStatus", () => {
+  it("at rest with its job open: waiting on the review, its line its own status or nothing, never Done", () => {
+    const eta = { at: at + 60_000, low: at, high: at + 120_000, asOf: at, job: { now: "review", by: "master" as const, between: true } };
+    expect(rowStatus(m({ status: "idle" }), { state: "Sent to the master for review.", eta }, false)).toEqual({ state: "watching", detail: "Sent to the master for review" });
+    expect(rowStatus(m({ status: "done" }), { todos, eta }, false)).toEqual({ state: "watching", detail: "" });
+    expect(rowStatus(m({ status: "idle" }), { eta: { ...eta, job: { now: "review" } } }, false).state).toBe("done");
+  });
+
   it("working: the thread's own status line first (its notes' State, which a review's round and score ride)", () => {
     const line = "Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes";
     expect(rowStatus(m({ status: "running", activity: "Running ios:test" }), { todos, state: line }, false)).toEqual({ state: "working", detail: line });
@@ -494,6 +501,23 @@ describe("a row's finish", () => {
     expect(rowDue({ eta: eta(43) }, now, CT)).toBe("3:45 PM");
     expect(rowDue({ eta: eta(42 * 60) }, now, CT)).toBe("Wed 9 AM");
     expect(rowDue({}, now, CT)).toBe("");
+  });
+
+  it("is a range in the instant's place while the job's forecast is weak, and the instant when the ends read as one time", () => {
+    const weak = eta(40, { low: now + 10 * 60_000, high: now + 50 * 60_000, job: { now: "build", weak: true } });
+    expect(rowDue({ eta: weak }, now, CT)).toBe("3:10 to 3:50 PM");
+    expect(rowDue({ eta: { ...weak, job: { now: "build" } } }, now, CT)).toBe("3:40 PM");
+    expect(rowDue({ eta: { ...weak, low: weak.at, high: weak.at } }, now, CT)).toBe("3:40 PM");
+  });
+
+  it("names the job's stage where it is not the build, and nothing for an older host's row or a time that has passed", () => {
+    expect(rowStage({ eta: eta(40, { job: { now: "review", by: "master", between: true } }) }, now)).toBe("In review");
+    expect(rowStage({ eta: eta(40, { job: { now: "fixes" } }) }, now)).toBe("Fixing");
+    expect(rowStage({ eta: eta(40, { job: { now: "landing", by: "merge" } }) }, now)).toBe("Landing");
+    expect(rowStage({ eta: eta(40, { job: { now: "build" } }) }, now)).toBe("");
+    expect(rowStage({ eta: eta(40) }, now)).toBe("");
+    expect(rowStage({}, now)).toBe("");
+    expect(rowStage({ eta: eta(-30, { job: { now: "review" } }) }, now)).toBe("");
   });
 
   it("names the task in hand without the minutes its name ends with", () => {

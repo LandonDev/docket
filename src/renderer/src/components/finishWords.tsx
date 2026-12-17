@@ -6,9 +6,18 @@ import { cn } from "../lib/cn";
  * "Done about 9:40 AM", the time in medium weight: when a batch or a thread
  * is expected done, wherever a line says it among its own facts (the
  * board's head, a master's row on the Masters page, a thread's own strip).
- * The host's instant on this device's 12-hour clock (etaWords.ts).
+ * The host's instant on this device's 12-hour clock (etaWords.ts). While
+ * a thread's forecast is weak the line says its range, with no "about":
+ * "Done 2:10 to 2:50 PM".
  */
-export function FinishWords({ at, now }: { at: number; now: number }) {
+export function FinishWords({ at, now, range }: { at: number; now: number; /** a weak forecast's range, said in the instant's place (`weakRange`) */ range?: string }) {
+  if (range) {
+    return (
+      <>
+        Done <span className="font-medium">{range}</span>
+      </>
+    );
+  }
   const [about, ...time] = etaWords(at, now).split(" ");
   return (
     <>

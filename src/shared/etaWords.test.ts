@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { EtaPast } from './contract-eta'
 import { PAST_NOT_KEPT, offWords, pastFinish, pastLines, pastSentence } from './etaWords'
-import { afterWords, basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
+import { afterWords, basisWords, clockWords, doneWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, finishClock, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, stageHover, stageWords, statusTimeClash, usualLeft, usualWords, weakRange } from './etaWords'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -166,6 +166,48 @@ describe('etaWords', () => {
     const eta = { at: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured' as const, samples: 12 } }
     expect(etaHover(eta, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
     expect(etaHover({ ...eta, slip: 20 * MIN }, NOW, CT)).toBe('20 min later than planned. Likely 3:20 to 4:15 PM. From its last 12 runs.')
+  })
+
+  it('says a job stage as one fact, and nothing while it builds or for a stage it does not know', () => {
+    expect(stageWords('review')).toBe('In review')
+    expect(stageWords('fixes')).toBe('Fixing')
+    expect(stageWords('landing')).toBe('Landing')
+    expect(stageWords('build')).toBe('')
+    expect(stageWords(undefined)).toBe('')
+    expect(stageWords('audit')).toBe('')
+  })
+
+  it('says who reviews and which round in the hover', () => {
+    expect(stageHover({ now: 'review', by: 'master', round: 2, rounds: 3, between: true })).toBe('In review by its master, round 2 of about 3')
+    expect(stageHover({ now: 'review', by: 'own', round: 1, rounds: 1 })).toBe('In review by its own reviewers, round 1')
+    expect(stageHover({ now: 'review' })).toBe('In review')
+    expect(stageHover({ now: 'fixes', round: 2 })).toBe('Fixing after review round 2')
+    expect(stageHover({ now: 'fixes' })).toBe('Fixing')
+    expect(stageHover({ now: 'landing', by: 'merge' })).toBe('Landing')
+    expect(stageHover({ now: 'build', weak: true })).toBe('')
+    expect(stageHover(undefined)).toBe('')
+  })
+
+  it('says a weak forecast as its range and any other as one time', () => {
+    const eta = { at: NOW + 30 * MIN, low: NOW + 10 * MIN, high: NOW + 50 * MIN }
+    expect(weakRange(eta, true, NOW, CT)).toBe('3:10 to 3:50 PM')
+    expect(weakRange(eta, false, NOW, CT)).toBe('')
+    expect(weakRange(eta, undefined, NOW, CT)).toBe('')
+    expect(finishClock(eta, true, NOW, CT)).toBe('3:10 to 3:50 PM')
+    expect(finishClock(eta, undefined, NOW, CT)).toBe('3:30 PM')
+    expect(doneWords(eta, true, NOW, CT)).toBe('Done 3:10 to 3:50 PM')
+    expect(doneWords(eta, undefined, NOW, CT)).toBe('Done about 3:30 PM')
+    // Two ends that read as one time are that time, said as any time is.
+    const tight = { at: NOW + 30 * MIN, low: NOW + 30 * MIN, high: NOW + 30 * MIN + 20_000 }
+    expect(weakRange(tight, true, NOW, CT)).toBe('')
+    expect(doneWords(tight, true, NOW, CT)).toBe('Done about 3:30 PM')
+  })
+
+  it('leads a hover with the stage and leaves a weak range to the line that says it', () => {
+    const eta = { at: NOW + 30 * MIN, low: NOW + 20 * MIN, high: NOW + 75 * MIN, asOf: NOW, basis: { from: 'measured' as const, samples: 12 } }
+    expect(etaHover({ ...eta, job: { now: 'review', by: 'master', round: 1, between: true } }, NOW, CT)).toBe('In review by its master, round 1. Likely 3:20 to 4:15 PM. From its last 12 runs.')
+    expect(etaHover({ ...eta, slip: 20 * MIN, job: { now: 'fixes', round: 1, weak: true } }, NOW, CT)).toBe('Fixing after review round 1. 20 min later than planned. From its last 12 runs.')
+    expect(etaHover({ ...eta, job: { now: 'build' } }, NOW, CT)).toBe('Likely 3:20 to 4:15 PM. From its last 12 runs.')
   })
 
   it('rounds to five minutes when more than half an hour off, to the minute when nearer', () => {

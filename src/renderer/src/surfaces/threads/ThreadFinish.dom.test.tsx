@@ -62,6 +62,28 @@ describe("the finish's words", () => {
     expect(finish()!.hasAttribute("data-late")).toBe(false);
   });
 
+  it("says the job's stage before the finish where it is not the build, and a weak forecast as a range with no about", () => {
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    const draw = (job: ThreadEta["job"]) =>
+      render(
+        <TooltipProvider>
+          <ThreadFinish eta={eta(now, 40, { job })} now={now} />
+        </TooltipProvider>,
+      );
+    draw({ now: "review", by: "master", round: 2, rounds: 3, between: true });
+    expect(finish()!.textContent).toBe("In review · Done about 3:40 PM");
+    expect(finish()!.getAttribute("aria-description")).toMatch(/^In review by its master, round 2 of about 3\./);
+    cleanup();
+    draw({ now: "build" });
+    expect(finish()!.textContent).toBe("Done about 3:40 PM");
+    cleanup();
+    draw({ now: "fixes", weak: true });
+    expect(finish()!.textContent).toBe("Fixing · Done 3:30 to 4:10 PM");
+    expect(finish()!.querySelector(".font-medium")?.textContent).toBe("3:30 to 4:10 PM");
+    // The range is said once: the hover keeps what the time is from.
+    expect(finish()!.getAttribute("aria-description")).not.toContain("Likely");
+  });
+
   it("is the same ink when late, marked for whoever asks", () => {
     const now = new Date(2026, 11, 7, 15, 0).getTime();
     render(
@@ -184,6 +206,19 @@ describe("the strip above the composer", () => {
     expect(finish()!.className).not.toContain("shrink-0");
     expect(timer.compareDocumentPosition(finish()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(finish()!.compareDocumentPosition(document.querySelector("button")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("between turns with its job open, says the stage and the live finish where the turn's time stood; at rest with no job, no finish", async () => {
+    const now = Date.now();
+    const h = host({ eta: eta(now, 40, { job: { now: "review", by: "master", between: true } }) });
+    const view = render(<WorkingStrip session={session({ id: "t1", status: "idle", masterId: "m" })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(finish()!.textContent).toBe(`In review · Done ${etaWords(now + 40 * MIN, Date.now())}`);
+    view.unmount();
+    h.held.answer = { eta: eta(now, 40) };
+    render(<WorkingStrip session={session({ id: "t2", status: "idle", masterId: "m" })} onStop={() => {}} onResume={() => {}} />);
+    await settle();
+    expect(finish()).toBeNull();
   });
 
   it("says nothing for a time whose moment has passed with no new one: an estimate from before a sleep is no time", async () => {

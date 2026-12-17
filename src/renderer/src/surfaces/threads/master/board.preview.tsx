@@ -20,7 +20,7 @@ import { Toggle } from "../../../components/ui/toggle";
 import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
 import { foldRows } from "./useMasterModel";
-import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, PLANNER_BOARD, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
+import { AGENT_TIMES_ROWS, AGE_BOARD, BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, NIGHT_BOARD, NIGHT_LATE_BOARD, NIGHT_LONG_BOARD, NIGHT_NO_FINISH_BOARD, NIGHT_OWED_BOARD, NIGHT_SEEN_BOARD, NIGHT_SUMMED, NIGHT_SUMMED_BOARD, NIGHT_SUMMING, NIGHT_UNTIMED_BOARD, OLDER_HOST_BOARD, PLANNER_BOARD, SMALL_BOARD, STAGE_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, WEEKEND_BOARD, WEEKEND_READ_BOARD, fixtureItems, type FixtureBoard, type FixtureRow, type FixtureView } from "./boardFixture";
 import { AccountNow, AccountRow, type AccountPresses } from "./AccountRows";
 import { clockOf, needsHim, needsLine, type BoardGroupId, type WorkingSort } from "./boardModel";
 import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
@@ -424,6 +424,27 @@ export function BoardTimes({ state = "late", narrow = false, from }: { state?: k
   return (
     <div data-board-shot className="flex h-[1180px] w-full max-w-[400px] flex-col border-r border-border bg-background">
       {column}
+    </div>
+  );
+}
+
+/** Each stage of a job on its row, said once under the finish on the Done by edge: nothing while it builds, "In
+ *  review" (by its own reviewers at work, and at rest between turns while its master reviews: still under Working,
+ *  with its live time), "Fixing", "Landing"; a weak forecast as a range in the instant's place; and a row with no job.
+ *  `ui:preview …board.preview.tsx#BoardStages --props '{"width":400}'` for the narrow pane. */
+export function BoardStages({ width = 800 }: { width?: number }) {
+  return (
+    <div data-board-shot className="flex h-[820px] max-w-full flex-col bg-background" style={{ width }}>
+      <BoardPreview board={STAGE_BOARD} from="working" />
+    </div>
+  );
+}
+
+/** An older host's rows, which carry no job: drawn exactly as before the stages (the shot diff's page). */
+export function BoardOlderHost({ width = 800 }: { width?: number }) {
+  return (
+    <div data-board-shot className="flex h-[640px] max-w-full flex-col bg-background" style={{ width }}>
+      <BoardPreview board={OLDER_HOST_BOARD} from="working" />
     </div>
   );
 }

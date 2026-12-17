@@ -45,6 +45,8 @@ export type RowFacts = {
   showing?: boolean;
   /** A live subagent of it waits on him (a question, an approval): the thread runs, yet he is needed (R1-O6). */
   asks?: boolean;
+  /** Its turn ended and its job is still open, in review or waiting to land (its time's `job.between`). */
+  between?: boolean;
 };
 
 /**
@@ -81,7 +83,7 @@ export function boardGroupOf(meta: GroupedMeta, facts: RowFacts): BoardGroupId {
   if (facts.wait === "limit") return "waiting";
   if (status === "error" || status === "stopped" || facts.blocked || facts.showing) return "needs";
   if (facts.wait || status === "queued") return "waiting";
-  return groupOf(meta) === "running" ? "working" : "landed";
+  return groupOf(meta, facts.between) === "running" ? "working" : "landed";
 }
 
 /** A row that waits in the queue for nothing but its turn: the fold's tail. */

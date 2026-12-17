@@ -1,6 +1,6 @@
 import type { EtaPast, ThreadEta } from "@server/shared/contract-eta";
 import { percentWords } from "@shared/etaPercent";
-import { PERSISTENT_ALLOWANCE, afterWords, dueClock, etaHover, etaLive, pastFinish, pastSentence } from "@shared/etaWords";
+import { PERSISTENT_ALLOWANCE, afterWords, dueClock, etaHover, etaLive, pastFinish, pastSentence, stageWords, weakRange } from "@shared/etaWords";
 import { FinishWords } from "../../components/finishWords";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
@@ -91,11 +91,20 @@ export function DetailFinish({ eta }: { eta: ThreadEta }) {
 
 export function ThreadFinish({ eta, now, className }: { eta: ThreadEta; now: number; /** where it follows a word on its own gap, not the strip's time */ className?: string }) {
   const hover = etaHover(eta, now);
+  // Where its job stands, before the finish: "In review · Done about 3:40 PM". Nothing while it builds.
+  const stage = stageWords(eta.job?.now);
   return (
     <Tooltip>
       {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
       <TooltipTrigger render={<span className={cn("ms-2 min-w-0 truncate text-xs text-foreground tabular-nums", className)} aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
-        {eta.finishing ? <>Finishing · {dueClock(eta.at, now)}</> : <FinishWords at={eta.at} now={now} />}
+        {eta.finishing ? (
+          <>Finishing · {dueClock(eta.at, now)}</>
+        ) : (
+          <>
+            {stage ? `${stage} · ` : null}
+            <FinishWords at={eta.at} now={now} range={weakRange(eta, eta.job?.weak, now)} />
+          </>
+        )}
         {eta.progress ? (
           <span className="text-muted-foreground" data-finish-percent>
             , {percentWords(eta.progress, eta.asOf, now)}
@@ -143,8 +152,16 @@ export function ThreadPast({ past, now, defaultOpen }: { past: EtaPast; now: num
   );
 }
 
-/** The strip's part: asks the thread's host once while `on`, and draws nothing until it answers. */
+/** The strip's part: asks the thread's host once while `on`, and draws nothing until it answers. Between the
+ *  turns of a job still open (in review, waiting to land) its live finish stands here with its stage, asked each
+ *  minute as a working thread's is. */
 export function StripPast({ sessionId, environmentId, on }: { sessionId: string; environmentId: string | undefined; on: boolean }) {
+  const eta = useThreadEta(sessionId, environmentId, on, "");
   const past = useThreadPast(sessionId, environmentId, on);
-  return past ? <ThreadPast past={past} now={Date.now()} /> : null;
+  const now = Date.now();
+  if (eta?.job?.between && etaLive(eta, now)) return <ThreadFinish eta={eta} now={now} className={BETWEEN_CLASS} />;
+  return past ? <ThreadPast past={past} now={now} /> : null;
 }
+
+/** On the strip's word column (WorkingStrip.tsx `HELD_WORD`), where the turn's time stood. */
+const BETWEEN_CLASS = "ms-9";

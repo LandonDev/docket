@@ -229,6 +229,21 @@ it("renders both models on one host and separates a closed checklist from a fini
   expect(screen.getAllByText("Offline")).toHaveLength(2);
   expect(screen.getByText("4 of 4 tasks")).toBeTruthy();
 });
+it("says a job's stage on its line and a weak forecast as a range", () => {
+  const at = new Date(2026, 11, 7, 15, 40).getTime();
+  vi.spyOn(Date, "now").mockReturnValue(at - 40 * 60000);
+  const time = (low: number, high: number) => ({ at, low: at + low * 60000, high: at + high * 60000, asOf: at }) as ActivityRow["forecast"];
+  const { ports } = setup([
+    row("Review", { forecast: time(-5, 5), job: { now: "review", by: "master", between: true }, status: "idle" }),
+    row("Weak", { forecast: time(-10, 30), job: { now: "build", weak: true } }),
+    row("Old", { forecast: time(-5, 5) }),
+  ]);
+  render(<Sidebar ports={{ ...ports, results: null }} />);
+  expect(screen.getAllByText("In review")).toHaveLength(1);
+  expect(screen.getByText("3:30 to 4:10 PM")).toBeTruthy();
+  expect(screen.getAllByText("~3:40 PM")).toHaveLength(2);
+  vi.restoreAllMocks();
+});
 it("puts each read thread in Recent once and drops removed rows", () => {
   const done = row("Done", { status: "done", readAt: 100 });
   const { snap } = setup([

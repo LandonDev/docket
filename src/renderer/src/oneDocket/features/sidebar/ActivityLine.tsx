@@ -1,4 +1,4 @@
-import { dueClock, noFinishWords } from "@shared/etaWords";
+import { dueClock, noFinishWords, stageWords, weakRange } from "@shared/etaWords";
 import { useState } from "react";
 import { InlineRename } from "../../../chrome/WorkspaceSessions";
 import { HostGlyph } from "../../../chrome/HostGlyph";
@@ -67,7 +67,7 @@ export function ActivityLine({
   const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
   const status = row.heldBy
     ? noFinishWords(row.heldBy)
-    : wait || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : null);
+    : wait || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : (eta && stageWords(row.job?.now)) || null);
   const detail = [row.latestStep, row.currentTask].find(
     (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
   );
@@ -132,7 +132,8 @@ export function ActivityLine({
                       </strong>
                     )}
                     <span>
-                      <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, Date.now())}
+                      <span className="sr-only">Estimated finish </span>
+                      {weakRange(eta, row.job?.weak, Date.now()) || `~${dueClock(eta.at, Date.now())}`}
                     </span>
                   </span>
                 )}

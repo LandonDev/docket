@@ -4,12 +4,13 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { leadStripped } from "../../../lib/threads/agents";
 import { settledWithAgents } from "../../../lib/threadStripModel";
+import { openJob } from "../../../lib/threadGroups";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import type { DigestLooks } from "@shared/looks";
 import { lineFact, olderWatchLine, type LineFact } from "@shared/runWords";
 import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
-import { dueClock, etaLive, lateFact } from "@shared/etaWords";
+import { dueClock, etaLive, finishClock, lateFact, stageWords } from "@shared/etaWords";
 import { percentOf } from "@shared/etaPercent";
 import { minutesIn, stripEstimate } from "@shared/estimate";
 import { ageWords, causeWords, clockOf, landedWhen, STAMP_AGO_MS, type BoardGroupId } from "./boardModel";
@@ -81,11 +82,14 @@ export function taskProgress(meta: Pick<SessionMeta, "threadType">, digest: Pick
  *  stop (docs/DESIGN.md "Status vocabulary"). */
 export function rowStatus(
   meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure" | "updatedAt" | "threadType" | "background"> & Partial<Pick<SessionMeta, "busyWith">>,
-  digest: Pick<BoardDigest, "todos" | "state" | "last" | "question" | "failure">,
+  digest: Pick<BoardDigest, "todos" | "state" | "last" | "question" | "failure"> & Partial<Pick<BoardDigest, "eta">>,
   landed: boolean,
   blocked: string | null = null,
 ): RowStatus {
   const own = threadStateOf(meta.status, { settled: meta.status === "idle" });
+  // At rest between the turns of a job still open (in review, waiting to land), it is not done: its own status
+  // says where it stands, and its stage stands under its finish (`rowStage`).
+  if (openJob(meta, digest.eta?.job?.between)) return { state: "watching", detail: detailText(digest.state) ?? "" };
   const state = settledWithAgents(own, meta.background) ? "watching" : own;
   const activity = meta.activity?.trim() ?? "";
   const said = (detail: string | null | undefined): RowStatus => ({ state, detail: detailText(detail) ?? "" });
@@ -352,9 +356,16 @@ export function barShape(
 /** A Working or Waiting row's finish as its clock says it, in this device's zone: "8:20 AM", another day
  *  "Tue 12:20 AM", the head's own words for the same instant (etaWords.ts `dueClock`). "" with no time from the
  *  host, and for one whose moment has passed with no new one (`etaLive`): under a heading that says "Done by" a
- *  row says its finish or nothing. */
+ *  row says its finish or nothing. While the job's forecast is weak it says the range in the instant's place
+ *  ("2:10 to 2:50 PM", `finishClock`). */
 export function rowDue(digest: Pick<BoardDigest, "eta">, now: number, zone?: string): string {
-  return etaLive(digest.eta, now) ? dueClock(digest.eta!.at, now, zone) : "";
+  return etaLive(digest.eta, now) ? finishClock(digest.eta!, digest.eta!.job?.weak, now, zone) : "";
+}
+
+/** Where a row's job stands, under its finish on the Done by edge: "In review", "Fixing", "Landing". "" while it
+ *  builds, with no live time, and from a host that sends no job. */
+export function rowStage(digest: Pick<BoardDigest, "eta">, now: number): string {
+  return etaLive(digest.eta, now) ? stageWords(digest.eta!.job?.now) : "";
 }
 
 /**

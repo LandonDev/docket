@@ -1,4 +1,4 @@
-import { dueClock, noFinishWords } from '@shared/etaWords'
+import { dueClock, noFinishWords, stageWords, weakRange } from '@shared/etaWords'
 import { Info, Pin, Star } from '../../../chrome/icons'
 import { Tip, TruncateTip } from '../../../components/tip'
 import { StatusMark, threadStateOf, STATUS_WORD } from '../../../components/ui/status'
@@ -56,7 +56,7 @@ export function Timing({ item, now, grouped = false }: { item: Item; now: number
       ? 'Stalled'
       : row.phase === 'finishing' || row.forecast?.finishing
         ? 'Finishing'
-        : null
+        : (eta && stageWords(row.job?.now)) || null
   const noEstimate = !eta && !status && !mark && state === 'Running'
   const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
@@ -77,7 +77,8 @@ export function Timing({ item, now, grouped = false }: { item: Item; now: number
       {eta && row.estimatedPercent != null && <strong className="text-foreground">{row.estimatedPercent}%</strong>}
       {eta ? (
         <span>
-          <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, now)}
+          <span className="sr-only">Estimated finish </span>
+          {weakRange(eta, row.job?.weak, now) || `~${dueClock(eta.at, now)}`}
         </span>
       ) : state === 'Finished' ? (
         <Tip label={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}>

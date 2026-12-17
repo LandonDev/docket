@@ -31,7 +31,7 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { agentTime, barShape, boardLine, doneBand, withHost, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
+import { agentTime, barShape, boardLine, doneBand, withHost, ownStatusLine, rowClock, rowDue, rowFacts, rowPercent, rowStage, statusWhen, tallyWords, taskDues, taskList } from "./rowBody";
 import { useTaskFold } from "./taskFold";
 import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import { useLiveFade } from "./boardMotion";
@@ -365,6 +365,8 @@ export function MasterRowView({
   // how far its finish has slipped. A Waiting row whose clock is its finish says the same two after its cause (a
   // thread waiting to merge may be late, or stuck); the command's count is a Working row's alone.
   const finish = due && !host?.offline ? digest.eta : null;
+  // Where its job stands, said once: under the finish, where "Finishing" stands.
+  const stage = finish ? rowStage(digest, now || Date.now()) : "";
   // The line is the thread's own status, by where its words came from (a question, a failure and a cause are not).
   const ownStatus = !dense && !!detail && ownStatusLine(meta, digest, line, group);
   const facts =
@@ -377,7 +379,7 @@ export function MasterRowView({
   // hour, its clock time after (`statusWhen`), on the board's half-minute clock. The line of what a thread runs has its
   // own age instead, which is why a status never takes the command's count or last output as its fact.
   const when = ownStatus && digest.stateAt !== undefined && now > 0 ? statusWhen(digest.stateAt, now) : "";
-  const statusLabel = [lineSaid, when, facts.run, facts.late, facts.quiet].filter(Boolean).join(", ");
+  const statusLabel = [lineSaid, when, facts.run, stage, facts.late, facts.quiet].filter(Boolean).join(", ");
   // Said once to a reader: the row's label holds the time and the facts, so the words on screen are the eye's alone.
   // When the status was said has one place on every row: the lead column, on the sentence's own line, the column the
   // Updates list keeps its times in. In a pane under 28rem that column is the glyph's alone and the age goes under
@@ -475,20 +477,32 @@ export function MasterRowView({
   const unsure = due && !!facts.quiet;
   const estimating = due && !host?.offline && group === "working" && !finish && meta.provider === "codex" && meta.reasoning === "persistent";
   const finishing = finish?.finishing || (estimating && tasks.length > 0 && tasks.every((t) => t.status === "completed"));
+  const range = Math.max(clock.indexOf(" to "), 0);
   const clockMark = (
     <span className={cn(CLOCK_COLUMN_CLASS, dense && YIELDS, due && (unsure ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={unsure || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
       {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
       {/* The fade of a finish that moved is the words' own: the column's opacity is what yields it to the hover actions. */}
-      <span ref={finishClock}>{clock}</span>
+      <span ref={finishClock}>
+        {/* A weak forecast's range is wider than the column: its two ends stand one over the other on the edge. */}
+        {due && range ? (
+          <>
+            {clock.slice(0, range + 3)}
+            <br />
+            {clock.slice(range + 4)}
+          </>
+        ) : (
+          clock
+        )}
+      </span>
     </span>
   );
   // The finish, and under it on the same right edge how late it is, then the amber quiet fact.
   const dueCell = (
     <span className="flex min-w-0 flex-col items-end" data-due-cell>
       {estimating ? null : clockMark}
-      {finishing || estimating ? (
+      {finishing || estimating || stage ? (
         <span className="text-xs leading-4 text-muted-foreground" data-forecast-state aria-description={estimating ? PERSISTENT_ALLOWANCE : undefined}>
-          {finishing ? "Finishing" : "Estimating"}
+          {finishing ? "Finishing" : estimating ? "Estimating" : stage}
         </span>
       ) : null}
       {lateMark}

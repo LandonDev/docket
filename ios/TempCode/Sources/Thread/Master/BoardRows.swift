@@ -72,7 +72,7 @@ struct BoardThreadRow: View, Equatable {
         // A wait on the link says the host's one state where this phone finds it cannot take work ("Mac mini is asleep").
         let hostSaid = client.map(\.hostState).flatMap { $0.link.takesWork ? nil : $0.words().sentence } ?? ""
         let line = MasterBoard.line(placed, hostName: hostName, named: named, hostSaid: hostSaid) { MasterBoard.clockTime($0) }
-        let due = times ? MasterBoard.due(placed.digest?.eta?.at, now: now) : nil
+        let due = times ? MasterBoard.due(placed.digest?.eta, now: now) : nil
         let clock = due ?? MasterBoard.clock(placed, now: now)
         // The quieter facts belong to the line of what it runs; a thread that posted a status has said where it stands.
         let busy = placed.group == .working && !line.own && line.detail == StatusDetail.text(row.meta?.busyWith?.line)
@@ -556,6 +556,11 @@ private struct LiveRowLabel: View {
                 clockText(alignment: alignment)
                 if alignment == .leading, !modelNamed { model }
             }
+            if !facts.stage.isEmpty {
+                Text(facts.stage)
+                    .textStep(.stamp)
+                    .lineLimit(1)
+            }
             if !facts.late.isEmpty {
                 Text(facts.late)
                     .textStep(.stamp, weight: .medium, tint: facts.quiet.isEmpty ? Ink.foreground : Ink.muted)
@@ -614,7 +619,9 @@ private struct LiveRowLabel: View {
                     }
                 }
                 .monospacedDigit()
-                .lineLimit(1)
+                // A weak forecast's range stands on two lines, broken where `MasterBoard.due` says.
+                .lineLimit(timed ? 2 : 1)
+                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
                 .accessibilityLabel(timed ? "\(MasterBoard.doneBy) \(clock)" : clock)
             }
             // A finish that moved fades in place, by the host's time for it; a tick that only rounds it again,

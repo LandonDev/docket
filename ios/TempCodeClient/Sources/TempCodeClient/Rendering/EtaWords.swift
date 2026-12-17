@@ -270,6 +270,25 @@ public enum EtaWords {
         return "\(lead(a.day))\(sameHalf ? String(a.time.dropLast(3)) : a.time) to \(b.time)"
     }
 
+    /// A weak forecast as its range, "2:10 to 2:50 PM" (etaWords.ts `weakRange`); "" while the forecast is firm,
+    /// and where both ends read as one time: then the one time is said as ever.
+    public static func weakRange(low: Int, high: Int, weak: Bool?, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {
+        guard weak == true else { return "" }
+        let range = rangeWords(low, high, now: now, zone: zone)
+        return range.contains(" to ") ? range : ""
+    }
+
+    /// A job's stage as a row's one fact (etaWords.ts `stageWords`): "In review", "Fixing", "Landing". "" while it
+    /// builds, with no stage (an older host), and for a stage this build does not know.
+    public static func stageWords(_ stage: String?) -> String {
+        switch stage {
+        case "review": "In review"
+        case "fixes": "Fixing"
+        case "landing": "Landing"
+        default: ""
+        }
+    }
+
     /// A time for a row's end: "about 3:40 PM", or once it has slipped "about 4:10 PM, 30 min later than planned":
     /// the board's own words.
     public static func etaLine(at: Int, slip: Int?, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {
