@@ -2492,3 +2492,22 @@ it("remembers an empty job even when the last editor left no tabs", async () => 
   workspaceTabsStore.setState(initialWorkspaceTabsState(), true);
   expect(renderHook(() => usePlaces()).result.current.places.get(target)).toEqual({ ...target, empty: true });
 });
+
+it.each(["", "Later"])("refused first send returns to an unfocused split before %s without moving focus", async later => {
+  const { restoreRefusedDraft } = await import("../switch/refusedDraft");
+  const { container } = render(<>
+    <section data-session-drop="first"><div data-composer-input="">{later}</div></section>
+    <section data-session-drop="second"><div data-composer-input="" tabIndex={0}>Other</div></section>
+  </>);
+  const [first, second] = container.querySelectorAll<HTMLElement>("[data-composer-input]");
+  second!.focus();
+  const save = vi.fn();
+  first!.addEventListener("input", save);
+  const draft = { segments: [{ text: "First" }], attachments: [] };
+  restoreRefusedDraft("closed", draft);
+  restoreRefusedDraft("first", draft);
+  expect(first!.textContent).toBe(later ? "First\n\nLater" : "First");
+  expect(save).toHaveBeenCalledOnce();
+  expect(second!.textContent).toBe("Other");
+  expect(document.activeElement).toBe(second);
+});

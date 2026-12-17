@@ -9,9 +9,7 @@ import { markKeyNav } from "./lib/navByKey";
 import { registry } from "./lib/connection";
 import { notSentWords } from "./lib/dialogErrorWords";
 import { environmentOfCwd } from "./lib/tcserver/projects";
-import { requestAddToChat } from "./lib/quoteDraft";
-import { giveComposerFiles } from "./lib/composerDrafts";
-import { segmentsText } from "./lib/composerText";
+import { restoreRefusedDraft } from "./oneDocket/switch/refusedDraft";
 import { chipPort } from "./lib/contextChips";
 import { DRAFT_OWNER_CHANGED, draftRefusal } from "./lib/tcserver/draftHost";
 import { copiesOf, newThreadContext, preferredHost } from "./lib/projectHostChoice";
@@ -2984,11 +2982,7 @@ export default function App() {
         const created = !!sessionStore.metaOf(sessionId);
         const refused = projectDrafts.settleSend(sessionId, created);
         chipPort.get()?.settleSend?.(sessionId, created);
-        if (refused && currentActiveTab()?.focusedId === sessionId) {
-          // Use the native insertion paths. Never restore into a different pane.
-          requestAddToChat(segmentsText(refused.segments), "plain");
-          if (refused.attachments.length) giveComposerFiles(sessionId, refused.attachments);
-        }
+        if (refused) restoreRefusedDraft(sessionId, refused);
       };
       // The turn can keep streaming long after the host has accepted the draft.
       if (first) stopWaiting = sessionStore.onMetaChange(() => {
