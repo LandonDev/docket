@@ -103,6 +103,19 @@ export class EveryThread {
     return this.judge(reader)
   }
 
+  /**
+   * His page's read (`work.links.everyThread`): whether it is on for `side`, and the box his press goes to. A computer
+   * asks the box, unbounded by the read's wait, and an ask that fails fails the read: the page says so, never "off".
+   * A computer with no box has no list to read: off, and no box to press on.
+   */
+  async read(side: EveryThreadSide): Promise<{ on: boolean; box: string | null }> {
+    if (this.deps.isBox()) return { on: this.get(side), box: this.deps.environmentId }
+    const box = this.deps.box()
+    if (!box) return { on: false, box: null }
+    const on = await this.deps.ask(box, { host: side.host, workspace: { id: side.workspaceId, linkId: side.linkId } })
+    return { on: on === true, box }
+  }
+
   /** Whether `reader` reads every Work thread now: the box judges; a computer asks it. No answer: no. */
   granted(reader: EveryThreadReader): Promise<boolean> {
     if (!reader.workspace) return Promise.resolve(false)

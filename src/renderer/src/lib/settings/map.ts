@@ -338,6 +338,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("ws.makes", "workspace", "Build", "What it makes", "workspace", "host", ["A workspace › Build › Outputs"]),
   e("ws.agents", "workspace", "Subagents", "Rules for its agents", "workspace", "box", ["A workspace › Conduct", "A workspace › Subagent models", "A workspace › Routing"], "open"),
   e("ws.job", "workspace", "Jobs", "Job", "workspace", "ws", ["A workspace › LifeOS › Sector", "A workspace › Its job"]),
+  // His press alone, kept on the box (docs/agents/workspace-links.md "Read every Work thread").
+  e("ws.everyThread", "workspace", "Jobs", "Read every Work thread", "workspace", "box"),
   e("ws.projects", "workspace", "Projects", "Projects", "workspace", "ws", ["A workspace › Projects"], "list"),
 
   // ── Archive ──────────────────────────────────────────────────────────

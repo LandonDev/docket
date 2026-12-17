@@ -473,6 +473,45 @@ caller finds the job's scope, and its own cross-host calls go as the job's Files
 and no other.
 `mustBePerson` refuses any caller kind it does not know.
 
+## Read every Work thread
+
+His switch on a code workspace (2026-12-17): its threads read every thread in the app, Work's included, read only.
+Off for every workspace until he turns it on, in the workspace's settings, Jobs section (`ws.everyThread`,
+work/links/LinkSections.tsx `EveryThreadRow`; it asks once before it turns on, and off acts at once).
+
+- **Kept on the box alone.** One list, `reach.everyThread` (fleet/everyThread.ts `EveryThread`), a workspace by its
+  `linkId` across his computers, else by host and id. No other computer keeps a copy: each asks the box at a read
+  (`thread.fleet` op `everyThread`), waits at most `EVERY_THREAD_ASK_MS` (2 s), shares one answer that long, and
+  grants nothing without an answer. His turning it off holds at the next ask; a box out of reach grants nothing.
+- **His press alone.** `work.links.setEveryThread` takes `mustBeHim` (no thread, peer host, MCP key or read key) and
+  is refused on a computer that is not the box (`KEPT_ON_THE_BOX`). The window reads `work.links.everyThread` from
+  the workspace's own computer, which names the box; the press goes to the box's link. No box: no row.
+- **Who it grants.** A reader on the box, the giver or an own computer, by the box's bindings; the box answers only
+  his own computers' asks. Never a fenced reader: a Work thread, a code thread a job started (marked), or their
+  subagents and starts (`everyThreadGrant`, work/scope.ts).
+- **What it reaches.** `reachConfirmed` asks it after the links say no, so it adds reads alone: `app_list_threads`,
+  `app_read_thread`, search, here and across his computers (`fleetSees`). A thread's notes, plan and report come
+  with it. Each read opens with the line naming its job (`materialLineOf`). The sync `reach` and `withinFence` are
+  unchanged, so writes, starts, holds and automatic input stay where they were. No job's files, mail, LifeOS
+  sectors or add-ons: those keep the link.
+- **Purdue.** A reader a routine may sit above reads a Purdue thread (`EVERY_THREAD_UNATTENDED_WITHHELD`, the
+  msforms list), or a thread whose job it cannot name, as state alone. A far reader counts as a routine's unless its
+  host stamps `routine: false`; an older host that stamps nothing counts as one.
+- **The refusal** with the switch off names both ways in (`OUTSIDE_READ`): link the job, or turn this on.
+
+| Attack | Check | Test |
+| --- | --- | --- |
+| A thread turns it on | `mustBeHim` on `work.links.setEveryThread` | fleet/everyThread.test.ts "a thread, a peer host…" |
+| A peer host claims it | the box judges the reader's kind from its bindings, answers only his computers | everyThread.test.ts "the grant", fleet/threads.test.ts "given or managed" |
+| A marked code thread inherits it | `fencedSession` refuses the grant | everyThreadReach.test.ts "a code thread a job started" |
+| A subagent carries it elsewhere | a subagent of a fenced thread is fenced; another workspace's thread is not on the list | everyThreadReach.test.ts "…nor its subagents", "another workspace does not" |
+| A Work thread reads out through it | a fenced reader never has it, even of a listed workspace | everyThreadReach.test.ts "a Work thread reads out" , threads.test.ts "carries nothing" |
+| A stale copy after he turns it off | no copy; a 2 s answer, then the box again | everyThread.test.ts "never a copy", everyThreadReach.test.ts "turning it off" |
+| Writes, starts, holds | `withinFence`, `reach`, `batchMayHold` unchanged | everyThreadReach.test.ts "reads only" |
+| Sectors, add-ons, mail, files | only the thread reads ask the grant | everyThreadReach.test.ts "reaches no sector" |
+| Automatic input | the sync `reach` gives state, as before | everyThreadReach.test.ts "reads only" |
+| A routine's reader and Purdue | state alone, here and far | everyThreadReach.test.ts "routine-started", threads.test.ts "withholds Purdue" |
+
 ## Add code
 
 In [One Docket](one-docket.md#workspace-routes), open a job and choose

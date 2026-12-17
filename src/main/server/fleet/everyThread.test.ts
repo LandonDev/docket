@@ -154,13 +154,30 @@ describe('Read every Work thread: his press', () => {
         { kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'mcp' },
         { kind: 'remote', caps: ['read'], audience: 'client' }
       ] as Caller[])
-        await expect(links.handle(request('work.links.setEveryThread', { ...docket, on: true }), ctx, by)).rejects.toThrow(ONLY_HE_LINKS)
+        await expect(links.handle!(request('work.links.setEveryThread', { ...docket, on: true }), ctx, by)).rejects.toThrow(ONLY_HE_LINKS)
       expect(store.kept.size).toBe(0)
-      expect(await links.handle(request('work.links.setEveryThread', { ...docket, on: true }), ctx, him)).toEqual({ handled: true, result: { on: true } })
+      expect(await links.handle!(request('work.links.setEveryThread', { ...docket, on: true }), ctx, him)).toEqual({ handled: true, result: { on: true, box: 'box' } })
       // Reading whether it is on is a plain read; off is his press too.
-      expect(await links.handle(request('work.links.everyThread', docket), ctx, { kind: 'model', caps: [], sessionId: 's1' } as Caller)).toEqual({ handled: true, result: { on: true } })
-      await expect(links.handle(request('work.links.setEveryThread', { ...docket, on: false }), ctx, { kind: 'model', caps: [], sessionId: 's1' } as Caller)).rejects.toThrow(ONLY_HE_LINKS)
-      expect(await links.handle(request('work.links.setEveryThread', { ...docket, on: false }), ctx, him)).toEqual({ handled: true, result: { on: false } })
+      expect(await links.handle!(request('work.links.everyThread', docket), ctx, { kind: 'model', caps: [], sessionId: 's1' } as Caller)).toEqual({ handled: true, result: { on: true, box: 'box' } })
+      await expect(links.handle!(request('work.links.setEveryThread', { ...docket, on: false }), ctx, { kind: 'model', caps: [], sessionId: 's1' } as Caller)).rejects.toThrow(ONLY_HE_LINKS)
+      expect(await links.handle!(request('work.links.setEveryThread', { ...docket, on: false }), ctx, him)).toEqual({ handled: true, result: { on: false, box: 'box' } })
+    } finally {
+      setEveryThread(null)
+    }
+  })
+
+  it("a computer's page reads it from the box and learns where his press goes; a box out of reach fails the read", async () => {
+    const { every: box } = onBox()
+    box.set(docket, true)
+    const ask = vi.fn(async (_b: string, reader: Parameters<EveryThread['granted']>[0]) => box.answer('mac', reader))
+    setEveryThread(onMac(ask).every)
+    try {
+      expect(await links.handle!(request('work.links.everyThread', { host: 'mac', workspaceId: 'mac-docket', linkId: 'L-docket' }), ctx, him)).toEqual({ handled: true, result: { on: true, box: 'box' } })
+      setEveryThread(onMac(async () => { throw new Error('offline') }).every)
+      await expect(links.handle!(request('work.links.everyThread', docket), ctx, him)).rejects.toThrow('offline')
+      // A computer with no box has no list: off, and nowhere to press.
+      setEveryThread(onMac(async () => true, { box: () => null }).every)
+      expect(await links.handle!(request('work.links.everyThread', docket), ctx, him)).toEqual({ handled: true, result: { on: false, box: null } })
     } finally {
       setEveryThread(null)
     }
@@ -168,11 +185,11 @@ describe('Read every Work thread: his press', () => {
 
   it('a computer that is not the box refuses the press: the list has one home', async () => {
     setEveryThread(null)
-    await expect(links.handle(request('work.links.setEveryThread', { ...docket, on: true }), ctx, him)).rejects.toThrow(KEPT_ON_THE_BOX)
+    await expect(links.handle!(request('work.links.setEveryThread', { ...docket, on: true }), ctx, him)).rejects.toThrow(KEPT_ON_THE_BOX)
     const { every } = onMac(async () => true)
     setEveryThread(every)
     try {
-      await expect(links.handle(request('work.links.setEveryThread', { ...docket, on: true }), ctx, him)).rejects.toThrow(KEPT_ON_THE_BOX)
+      await expect(links.handle!(request('work.links.setEveryThread', { ...docket, on: true }), ctx, him)).rejects.toThrow(KEPT_ON_THE_BOX)
     } finally {
       setEveryThread(null)
     }

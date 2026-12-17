@@ -1,19 +1,24 @@
-import { useMemo, useState, type ReactNode } from "react";
-import type { WorkspaceLink } from "@shared/contract-work-links";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { EveryThreadAnswer, WorkspaceLink } from "@shared/contract-work-links";
+import { confirmAction } from "../../chrome/confirmQueue";
 import { HostGlyph } from "../../chrome/HostGlyph";
 import { SectorDot, WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
-import { PageEmpty, PageError, PageRow } from "../../components/page";
+import { PageEmpty, PageError, PageRow, PageRowsSkeleton } from "../../components/page";
+import { SettingSwitch } from "../../components/setting-switch";
 import { BusyLabel, Button } from "../../components/ui/button";
+import { registry } from "../../lib/connection";
 import { aliasKeys } from "../../lib/linkedRail";
 import { useLinkMay } from "../../lib/linkMay";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { useWorkspaceCatalog, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { SectionRead } from "../../surfaces/settings/computers/read";
-import { SettingSection } from "../../surfaces/settings/parts/SettingRow";
+import { SettingRow, SettingSection } from "../../surfaces/settings/parts/SettingRow";
+import { useSaved } from "../../surfaces/settings/parts/useSaved";
+import { settingTitle } from "../../lib/settings/map";
 import { useCodeWorkspaces } from "../tasks/CodeThreadDialog";
 import { hostIdOfLink, linkIdOfHost } from "../shell/actions";
 import { LinkDialog, refusedWords, type LinkChoice } from "./LinkDialog";
-import { codeOfJob, codeToOffer, jobsOfCode, jobsToOffer } from "./model";
+import { codeOfJob, codeToOffer, jobsOfCode, jobsToOffer, type LinkPlace } from "./model";
 import { setWorkspaceLink, useLinkPlace, useLinks, useLocalHost } from "./useLinks";
 
 /**
@@ -213,6 +218,7 @@ export function CodeJobsSection({ workspace, children }: { workspace: WorkspaceM
             />
           ))
         : children}
+      {place ? <EveryThreadRow environmentId={env} place={place} /> : null}
       {picking && code ? (
         <LinkDialog
           title="Link to a job"
@@ -224,6 +230,60 @@ export function CodeJobsSection({ workspace, children }: { workspace: WorkspaceM
         />
       ) : null}
     </SettingSection>
+  );
+}
+
+/** One request over this window's link to a computer; one it has no link to refuses. */
+const ask = <T,>(environmentId: string, method: string, params: unknown): Promise<T> => Promise.resolve().then(() => registry.linkOf(environmentId).request<T>(method, params));
+
+/** The confirm before his press turns it on: what it grants, once. */
+export const everyThreadAsk = (name: string) => ({
+  title: "Read every Work thread?",
+  body: `Threads in ${name} can then read every job's threads. They can change none of them.`,
+  action: "Turn on",
+});
+
+/**
+ * Read every Work thread (docs/agents/workspace-links.md "Read every Work thread"): his switch, last in the section.
+ * The workspace's computer reads it from the box and names the box, and his press goes to the box over the window's
+ * own link: a computer with no box shows no row, and a key that may not press on the box reads On or Off. Turning it
+ * on asks first; off acts at once.
+ */
+function EveryThreadRow({ environmentId, place }: { environmentId: string; place: LinkPlace }) {
+  const local = useLocalHost();
+  const saved = useSaved();
+  const [read, setRead] = useState<EveryThreadAnswer | "failed" | null>(null);
+  const [asked, setAsked] = useState(0);
+  const { host, workspaceId, linkId = null } = place;
+  useEffect(() => {
+    let live = true;
+    setRead(null);
+    ask<EveryThreadAnswer>(environmentId, "work.links.everyThread", { host, workspaceId, linkId }).then(
+      (answer) => live && setRead(answer),
+      () => live && setRead("failed"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [environmentId, host, workspaceId, linkId, asked]);
+  const box = read && read !== "failed" && read.box ? linkIdOfHost(read.box, local ?? null) : null;
+  const may = useLinkMay(box ?? environmentId, "work.links.setEveryThread") && !!box;
+  if (read === null) return <PageRowsSkeleton rows={1} control="switch" />;
+  if (read === "failed")
+    return (
+      <PageError data-every-thread="" action={<RetryLinks retry={async () => setAsked((n) => n + 1)} />}>
+        The box did not answer.
+      </PageError>
+    );
+  if (!read.box) return null;
+  const press = async (on: boolean): Promise<boolean> => {
+    if (on && !(await confirmAction(everyThreadAsk(place.name)))) return false;
+    return saved.run(async () => setRead(await ask<EveryThreadAnswer>(box!, "work.links.setEveryThread", { host, workspaceId, linkId, on })));
+  };
+  return (
+    <SettingRow id="ws.everyThread" saved={may ? saved : undefined} description={may ? undefined : read.on ? "On" : "Off"}>
+      {may ? <SettingSwitch label={settingTitle("ws.everyThread")} on={read.on} onChange={press} /> : null}
+    </SettingRow>
   );
 }
 

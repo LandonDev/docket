@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostKind } from '@shared/computerKind'
 import type { AgentEvent } from '@shared/events'
@@ -218,5 +218,21 @@ describe('Read every Work thread: reads only', () => {
     const started = await appStartThread(registry, me, { threadType: 'chat', provider: 'claude', firstMessage: 'over to you', workspaceId: purdue.id } as never)
     expect(String(started)).toMatch(/^refused/)
     expect(registry.list()).toHaveLength(before)
+  })
+
+  it("reaches no sector, add-on, mail or file: only the thread reads ask the grant", () => {
+    const root = join(__dirname, '../../../../..')
+    const asks: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const at = join(dir, e.name)
+        if (e.isDirectory()) walk(at)
+        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && /\beveryThread(Grant|Sees|Of)\b/.test(readFileSync(at, 'utf8'))) asks.push(relative(root, at))
+      }
+    }
+    walk(join(root, 'src/main'))
+    // The rule (scope.ts), the local list and search (apptools.ts), the far reads (fleet/threads.ts), his press and its
+    // read (links/index.ts), and the re-export orchestration.ts makes for apptools: no pillar's tools, no add-on scope.
+    expect(asks.sort()).toEqual(['src/main/server/apptools.ts', 'src/main/server/fleet/everyThread.ts', 'src/main/server/fleet/threads.ts', 'src/main/server/orchestration.ts', 'src/main/server/work/links/index.ts', 'src/main/server/work/scope.ts'])
   })
 })

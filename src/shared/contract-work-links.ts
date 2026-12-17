@@ -86,7 +86,7 @@ export const LinksRequestSchemas = [
   ),
   /**
    * → EveryThreadAnswer: whether he turned on Read every Work thread for a code workspace (fleet/everyThread.ts). The
-   * box keeps the one list; another computer refuses.
+   * box keeps the one list; another computer asks it, and names it for his press.
    */
   request('work.links.everyThread', EveryThreadSideSchema),
   /** → EveryThreadAnswer: his press turns it on or off, on the box alone. */
@@ -95,6 +95,8 @@ export const LinksRequestSchemas = [
 
 export interface EveryThreadAnswer {
   on: boolean
+  /** The box, by its host id: the one computer his press goes to. Null with no box: there is no list, and no switch. */
+  box: string | null
 }
 
 export interface LinksAnswer {

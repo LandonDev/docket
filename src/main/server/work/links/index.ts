@@ -188,12 +188,12 @@ export const links: WorkModule = {
       case 'work.links.call':
         return handled(await linkCall(ctx, req.params, by, signal ?? new AbortController().signal))
       case 'work.links.everyThread':
-        return handled({ on: everyThread().get(req.params) } satisfies EveryThreadAnswer)
+        return handled((await everyThread().read(req.params)) satisfies EveryThreadAnswer)
       case 'work.links.setEveryThread': {
         mustBeHim(by)
         const { on, ...side } = req.params
         everyThread().set(side, on)
-        return handled({ on: everyThread().get(side) } satisfies EveryThreadAnswer)
+        return handled((await everyThread().read(side)) satisfies EveryThreadAnswer)
       }
     }
     return NOT_HANDLED

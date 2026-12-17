@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FLEET_LIST_MAX, type CrossHostCaller, type FleetAnswer, type FleetArgs, type FleetReader } from '@shared/contract-crosshost'
+import { FLEET_LIST_MAX, type CrossHostCaller, type FleetAnswer, type FleetArgs, type FleetReadArgs, type FleetReader } from '@shared/contract-crosshost'
 import type { WorkspaceMeta, ProjectMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import type { ScopeFacts } from '../work/scope'
@@ -34,8 +34,8 @@ const codeReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'code', f
 const purdueReader: FleetReader = { host: 'env_mac', kind: 'own', scope: 'work', fenced: true, sector: 'purdue' }
 const caller = (fenced = false): CrossHostCaller => ({ environmentId: 'env_mac', sessionId: 'asker', title: 'asker', permission: 'auto', fenced })
 
-function fleet(over: Partial<FleetDeps> = {}): { fleet: FleetThreads; calls: [string, FleetArgs][]; searched: string[][] } {
-  const calls: [string, FleetArgs][] = []
+function fleet(over: Partial<FleetDeps> = {}): { fleet: FleetThreads; calls: [string, FleetReadArgs][]; searched: string[][] } {
+  const calls: [string, FleetReadArgs][] = []
   const searched: string[][] = []
   const deps: FleetDeps = {
     environmentId: 'env_box',
@@ -52,7 +52,7 @@ function fleet(over: Partial<FleetDeps> = {}): { fleet: FleetThreads; calls: [st
     digest: (meta) => ({ digest: `digest of ${meta.id}` }),
     selfTarget: () => 'box',
     call: async <T,>(envId: string, _c: CrossHostCaller, args: FleetArgs) => {
-      calls.push([envId, args])
+      calls.push([envId, args as FleetReadArgs])
       if (args.op === 'list') return { op: 'list', rows: [{ threadId: `${envId}:t`, host: envId, hostName: envId, title: 'far', threadType: 'chat', status: 'idle', model: 'm', updated: '2026-12-10T00:00:00.000Z' }], missed: [] } as T
       if (args.op === 'search') return { op: 'search', hits: [], missed: [] } as T
       return { op: 'read', title: 'far', digest: 'far digest' } as T

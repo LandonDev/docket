@@ -6,6 +6,7 @@ import { getFunctionName } from "convex/server";
 import { registry } from "../../lib/connection";
 import { setWorkOn, workSwitch } from "../../lib/workSwitch";
 import { resetLifeos, setLifeosSession, setLifeosStatus } from "./lifeos";
+import { cancelConfirms, dropConfirm, headConfirm } from "../../chrome/confirmQueue";
 
 // A link's transport by hand where a test sets one; else the real hook.
 const transport = vi.hoisted(() => ({ now: null as string | null }));
@@ -185,7 +186,7 @@ describe("a code workspace with no sector, LifeOS signed out", () => {
 describe("a code workspace with no sector, LifeOS not signed out (Sol round 2 P1)", () => {
   const status = (answer: () => Promise<unknown>) => {
     // The link first: turning Work on wakes every store that watches it (the outbox's among them), and each asks the host.
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn((method: string) => (method.startsWith("work.outbox.") ? signedOut(method) : answer())), onPush: () => () => {}, onOpen: () => () => {} } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn((method: string) => (method.startsWith("work.outbox.") || method.startsWith("work.links.") ? signedOut(method) : answer())), onPush: () => () => {}, onOpen: () => () => {} } as never);
     setWorkOn("env_box", true);
   };
 
@@ -235,5 +236,99 @@ describe("a code workspace with no sector, LifeOS not signed out (Sol round 2 P1
     expect(screen.queryByText(/^Not signed in to LifeOS/)).toBeNull();
     expect(screen.getByRole("alert").textContent).toMatch(/^LifeOS did not answer/);
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+});
+
+/** Read every Work thread (docs/agents/workspace-links.md "Read every Work thread"): his switch, kept on the box. */
+describe("a code workspace's Read every Work thread", () => {
+  afterEach(() => cancelConfirms());
+  const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  /** The workspace's computer is the box; it answers the read, and the press, as the box would. */
+  const box = (read: () => Promise<unknown>) => {
+    const request = vi.fn(async (method: string, params: { on?: boolean }) =>
+      method === "work.links.everyThread" ? read() : method === "work.links.setEveryThread" ? { on: params.on, box: "env_box" } : signedOut(method),
+    );
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request, onPush: () => () => {}, onOpen: () => () => {} } as never);
+    vi.spyOn(registry, "has").mockImplementation((id) => id === "env_box");
+    setWorkOn("env_box", true);
+    return request;
+  };
+  const presses = (request: ReturnType<typeof box>) => request.mock.calls.filter((c) => c[0] === "work.links.setEveryThread").map((c) => c[1]);
+  const theSwitch = () => screen.getByRole("switch", { name: "Read every Work thread" });
+  /** Answers the waiting confirm as the dialog would, and takes it out of the queue as its exit does. */
+  const answer = (yes: boolean) =>
+    act(async () => {
+      const head = headConfirm()!;
+      head.resolve(yes);
+      dropConfirm(head);
+    });
+
+  it("asks once before turning it on: Cancel sends nothing, Turn on sends his press to the box", async () => {
+    const request = box(async () => ({ on: false, box: "env_box" }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    expect(request).toHaveBeenCalledWith("work.links.everyThread", { host: "env_box", workspaceId: "code", linkId: null });
+    expect(theSwitch().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(theSwitch());
+    await tick();
+    expect(headConfirm()).toMatchObject({ title: "Read every Work thread?", body: "Threads in temp-code can then read every job's threads. They can change none of them.", action: "Turn on" });
+    await answer(false);
+    await tick();
+    expect(presses(request)).toEqual([]);
+    expect(theSwitch().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(theSwitch());
+    await tick();
+    await answer(true);
+    await tick();
+    expect(presses(request)).toEqual([{ host: "env_box", workspaceId: "code", linkId: null, on: true }]);
+    expect(theSwitch().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("turns it off at once, with no confirm", async () => {
+    const request = box(async () => ({ on: true, box: "env_box" }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    fireEvent.click(theSwitch());
+    await tick();
+    expect(headConfirm()).toBeUndefined();
+    expect(presses(request)).toEqual([{ host: "env_box", workspaceId: "code", linkId: null, on: false }]);
+  });
+
+  it("a key that may not press on the box reads it as words", async () => {
+    testKey.current = GIVEN_KEY;
+    box(async () => ({ on: true, box: "env_box" }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    expect(screen.queryByRole("switch", { name: "Read every Work thread" })).toBeNull();
+    expect(screen.getByText("Read every Work thread").closest("[data-slot=page-row]")?.textContent).toContain("On");
+  });
+
+  it("shows no row where there is no box, or none this window is linked to", async () => {
+    box(async () => ({ on: false, box: null }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    expect(screen.queryByText("Read every Work thread")).toBeNull();
+    cleanup();
+    box(async () => ({ on: false, box: "env_elsewhere" }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    expect(screen.queryByRole("switch", { name: "Read every Work thread" })).toBeNull();
+    expect(screen.getByText("Read every Work thread").closest("[data-slot=page-row]")?.textContent).toContain("Off");
+  });
+
+  it("a read that failed says the box did not answer, never Off, and Retry reads again", async () => {
+    let fail = true;
+    const request = box(async () => (fail ? Promise.reject(new Error("offline")) : { on: true, box: "env_box" }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    expect(screen.getByText("The box did not answer.")).toBeTruthy();
+    expect(screen.queryByText("Read every Work thread")).toBeNull();
+    fail = false;
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(request.mock.calls.filter((c) => c[0] === "work.links.everyThread")).toHaveLength(2);
+    expect(theSwitch().getAttribute("aria-checked")).toBe("true");
   });
 });
