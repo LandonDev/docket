@@ -86,7 +86,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
           <SaveStatus stars={stars} />
           <div
             ref={list}
-            className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-1"
+            className="-mx-1 flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-1"
           >
             {other && (
               <Button className="self-start" variant="ghost" size="sm" onClick={() => browse(null)}>

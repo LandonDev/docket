@@ -146,6 +146,8 @@ describe('METHOD_CAPABILITY', () => {
         'defaults.set',
         // What each host runs crosses only between the hosts' main processes.
         'catalog.exchange',
+        'workspaceCatalog.get',
+        'workspaceCatalog.apply',
         // What happens when a plan completes (plans.ts): a settings write.
         'plans.set',
         'turnpass.set',
@@ -308,6 +310,14 @@ describe('push registration (thread L6)', () => {
 })
 
 describe('requiredCapability', () => {
+  it.each(['workspaceCatalog.get', 'workspaceCatalog.apply'] as const)('%s requires admin for the shared catalog', (method) => {
+    const request = { method }
+    expect(requiredCapability(request)).toBe('admin')
+    expect(capabilityRefusal(['read', 'operate', 'approve'], request)).toMatch(/needs admin/)
+    expect(capabilityRefusal(['device', 'admin'], request)).toMatch(/needs admin/)
+    expect(capabilityRefusal(['admin'], request)).toBeNull()
+  })
+
   it('session.create needs approve only for an auto thread', () => {
     expect(requiredCapability({ method: 'session.create', params: { permission: 'auto' } } as never)).toBe('approve')
     expect(requiredCapability({ method: 'session.create', params: { permission: 'edits' } } as never)).toBe('operate')

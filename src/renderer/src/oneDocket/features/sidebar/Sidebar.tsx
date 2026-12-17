@@ -112,7 +112,7 @@ function List({
   return (
     <aside ref={container} className="local-activity" data-native={native || undefined} aria-label="Workspace activity">
       {!native && (
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2">
           {sections.length ? sections : <p className="p-2 text-muted-foreground">No activity in this workspace</p>}
         </div>
       )}

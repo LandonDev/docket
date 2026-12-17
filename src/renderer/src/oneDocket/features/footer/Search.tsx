@@ -138,7 +138,7 @@ export default function Search({
         <div className="sr-only" role="status">
           {current ? current.title + ", " + (cursor + 1) + " of " + rows.length : "No matching threads"}
         </div>
-        <div className="min-h-0 overflow-y-auto px-2 pb-2">
+        <div className="min-h-0 overflow-x-hidden overflow-y-auto px-2 pb-2">
           {rows.slice(0, limit).map((chat) => (
             <div key={chat.key} className="flex items-center">
               <ItemButton
