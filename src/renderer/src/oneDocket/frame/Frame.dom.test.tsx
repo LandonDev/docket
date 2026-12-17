@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeTasksClient } from "work-kit/views";
 import { tooltipChunk } from "../../components/ui/tooltip";
 import { IDLE_STATUS, registry } from "../../lib/connection";
@@ -270,6 +270,44 @@ it("reserves space for whole tabs and puts only the selected workspace in the Ta
   expect(selected.querySelector("[data-tab-name]")).toBeTruthy();
   expect(document.querySelector(".one-back")).toBeTruthy();
   expect(screen.getByRole("button", { name: /Repository on/ }).querySelector("[data-tab-name]")).toBeTruthy();
+});
+
+describe("computer hints for same-name workspaces with the same glyph", () => {
+  const copy = (host: string, hostName: string, count: number) => ({
+    label: "Docket",
+    target: { host, workspaceId: String(count) },
+    hostName,
+    glyph: "Docket",
+    count,
+    offline: false,
+  });
+  const build = [copy("box", "Build server", 22), copy("box", "Build server", 11)];
+
+  it("adds no hint for multiple rows on one computer", () => {
+    expect(build.map(row => hostHint(row, build))).toEqual(["", ""]);
+  });
+
+  it("uses one initial per computer even when its workspace repeats", () => {
+    const peers = [...build, copy("mac", "Laptop", 3)];
+    expect(peers.map(row => hostHint(row, peers))).toEqual(["B", "B", "L"]);
+  });
+
+  it("keeps fallback letters distinct from initials, counts and each other after reordering", () => {
+    const peers = [...build, copy("b", "Backup", 4), copy("a", "Archive", 5), copy("n", "123", 6)];
+    const hints = peers.map(row => hostHint(row, peers));
+    expect(hints[0]).toBe(hints[1]);
+    expect(hints[3]).toBe("A");
+    expect(new Set(hints).size).toBe(4);
+    for (const hint of hints) expect(hint).toMatch(/^[A-Z]$/);
+    expect(peers.map(row => hostHint(row, [...peers].reverse()))).toEqual(hints);
+  });
+
+  it("keeps assigning letters when more than 26 computers have identical names", () => {
+    const peers = Array.from({ length: 28 }, (_, i) => copy(String(i), "Office", i));
+    const hints = peers.map(row => hostHint(row, peers));
+    expect(new Set(hints).size).toBe(peers.length);
+    for (const hint of hints) expect(hint).toMatch(/^[A-Z]+$/);
+  });
 });
 
 it("keeps the active copy visible in a narrow window and groups only catalog copies", () => {

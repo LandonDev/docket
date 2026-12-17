@@ -24,17 +24,35 @@ function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...workspaceLook(row.glyph)} projectKey={row.glyph} workspaceId={row.target.workspaceId} className={size} />;
 }
 
-// The same platform glyph may name two computers. Only in that case
-// add the host initial, or its ordinal when those initials coincide.
+// Hints name computers, not rows. Reserve unique initials before assigning
+// letters to the remaining hosts so a hint never looks like an unread count.
 export function hostHint(row: Row, peers: Row[]) {
   const kind = (item: Row) => hostKind(item.environmentId ? platformOf(item.environmentId) : undefined);
-  const group = peers.filter((item) => kind(item) === kind(row));
-  if (group.length < 2) return "";
-  const initial = (item: Row) => Array.from(item.hostName.trim())[0]?.toUpperCase();
-  const letter = initial(row);
-  if (letter && group.filter((item) => initial(item) === letter).length === 1) return letter;
-  const hosts = [...new Set(group.map((item) => item.target.host))].sort();
-  return String(hosts.indexOf(row.target.host) + 1);
+  const glyph = kind(row);
+  const initials = new Map<string, string>();
+  for (const peer of peers) {
+    if (kind(peer) === glyph) initials.set(peer.target.host, peer.hostName.trim().toUpperCase().match(/^\p{L}/u)?.[0] ?? "");
+  }
+  if (initials.size < 2) return "";
+
+  const letters = [...initials.values()];
+  const reserved = new Set(letters.filter((letter, i) => letter && letters.indexOf(letter) === i && letters.lastIndexOf(letter) === i));
+  const initial = initials.get(row.target.host);
+  if (initial && reserved.has(initial)) return initial;
+
+  // Assign A through Z, then AA, AB and so on, independent of tab order.
+  function lettersAt(index: number): string {
+    const prefix = index < 26 ? "" : lettersAt(Math.floor(index / 26) - 1);
+    return prefix + String.fromCharCode(65 + (index % 26));
+  }
+  let next = 0;
+  for (const host of [...initials.keys()].sort()) {
+    if (reserved.has(initials.get(host)!)) continue;
+    while (reserved.has(lettersAt(next))) next++;
+    if (host === row.target.host) return lettersAt(next);
+    next++;
+  }
+  return "";
 }
 
 function menuRow(row: Row, hosts: boolean): MenuRow {

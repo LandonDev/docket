@@ -6596,8 +6596,11 @@ cut. Give up Overview counts, the Away history label, favorite labels
 and the Pages label in that order, only as far as needed to fit another
 whole workspace. Put remaining tabs under More workspaces,
 keeping the current one in view. A repeated name gets the computer glyph
-and the tip and menu name its computer. If the glyph also repeats, add
-the computer initial or a number for matching initials.
+and the tip and menu name its computer. When the same glyph stands
+for multiple computers, give each computer a distinct letter. Use its
+initial when unique, then unused letters for matching or nonletter
+initials. Repeat the same hint for every copy on that computer. Omit it
+when the glyph names just one computer. Only the unread count uses digits.
 At 760px and below use two rows. Activity
 covers the pane until dismissed, even with the native sidebar open.
 
