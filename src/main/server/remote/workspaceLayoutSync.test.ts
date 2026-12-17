@@ -1,12 +1,12 @@
 import { expect, it, vi } from 'vitest'
 import type { SyncPolicyValue } from '@shared/syncPolicy'
 import type { WorkspaceLayout } from '@shared/workspaceLayout'
-import { WorkspaceLayoutBook, WorkspaceLayoutSync } from './workspaceLayoutSync'
+import { mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './workspaceLayoutSync'
 
 const order = { at: 7, value: ['job:abc', 'chats'] }
 const star = { workspaces: { 'job:abc': { favorites: { mail: { at: 8, value: true } } } } }
 function setup(policy: SyncPolicyValue = 'edit') {
-  const store = { raw: '{bad', getSetting() { return this.raw }, setSetting(_: string, value: string) { this.raw = value } }
+  const store = { raw: '{bad' as string | null, getSetting() { return this.raw }, setSetting(_: string, value: string | null) { this.raw = value } }
   const book = new WorkspaceLayoutBook(store, () => policy === 'follow')
   const request = vi.fn(async (method: string, params: { workspaceLayout?: WorkspaceLayout }) =>
     ({ workspaceLayout: method === 'workspaceLayout.get' ? star : params.workspaceLayout }))
@@ -60,4 +60,37 @@ it('off ignores link-up and pushes and keeps a local choice here', async () => {
   sync.onPeerPush('box', { push: 'workspaceLayout', workspaceLayout: star, follow: false })
   expect(book.get()).toEqual({ order })
   expect(request).not.toHaveBeenCalled()
+})
+
+it('allows only the local window, live giver and proved own device on reads and pushes', () => {
+  const client = { kind: 'remote', keyId: 'key', name: 'host', audience: 'client' } as const
+  expect(mayReadLayout({ kind: 'local' }, false, false)).toBe(true)
+  expect(mayReadLayout({ kind: 'local', thread: 't' }, false, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['admin'] }, true, false)).toBe(true)
+  expect(mayReadLayout({ ...client, caps: ['admin'] }, false, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['device', 'own'] }, false, true)).toBe(true)
+  expect(mayReadLayout({ ...client, caps: ['device', 'own'] }, false, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['device'] }, false, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['read'] }, true, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['admin'], client: 'phone' }, true, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['admin'], audience: 'mcp' }, true, false)).toBe(false)
+  expect(mayReadLayout({ ...client, caps: ['admin'], via: 'box' }, true, false)).toBe(false)
+})
+
+it('purges a demoted host, rejects requests and drops late data until access returns', () => {
+  const { book, store, request } = setup()
+  const reset = vi.fn()
+  book.onReset(reset)
+  book.write(null, star)
+  request.mockClear()
+  book.setAllowed(false)
+  book.take(star)
+  book.announce()
+  expect(store.raw).toBeNull()
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(() => book.read()).toThrow(/forbidden/)
+  expect(() => book.write(null, star)).toThrow(/forbidden/)
+  expect(request).not.toHaveBeenCalled()
+  book.setAllowed(true)
+  expect(book.get()).toEqual({})
 })

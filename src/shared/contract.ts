@@ -1985,6 +1985,7 @@ export type ServerPush =
   // Themes and the composer's models (contract-appearance.ts): to every client socket when a field moved.
   | import('./contract-appearance').AppearancePush
   | import('./contract-workspaceLayout').WorkspaceLayoutPush
+  | { push: 'workspaceLayout.clear' }
   // Computers set up from the giver (contract-devices.ts): a letter waiting, a computer's news.
   | import('./contract-devices').DevicesPush
   // The add-on registry and the skills store (contract-addons.ts, contract-skills.ts): every row

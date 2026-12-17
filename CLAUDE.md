@@ -138,10 +138,10 @@ Read the file a task touches before changing that subject.
   src/renderer/src/components/ui, mapped in components/README.md; guards in
   src/renderer/src/lib; a time he reads is `clockTime`/`clockWords`, 12-hour from an instant (lib/clockGuard.test.ts). Typecheck, run touched tests; `ui:preview` for parts (sweep:
   `script:preview-smoke`), `script:docket-walk` for windows. No prettier on the renderer. [docs/agents/ui-standard.md](docs/agents/ui-standard.md)
-- **Appearance** — Code and Work themes (`lib/appearance.ts`, `lib/placeScheme.ts`), first paint
-  (`appearance:scheme`, windowFrame.ts, boot.js). Themes, composer models and workspace layout
-  (`shared/workspaceLayout.ts`, `oneDocket/features/layout`) sync via `remote/preferenceSync.ts`.
-  Newest wins per field. Given and managed computers follow.
+- **Appearance** — Code and Work themes (`lib/appearance.ts`, `placeKind`, `changeScheme`,
+  `lib/placeScheme.ts`), first paint (`appearance:scheme`, windowFrame.ts, boot.js). Themes,
+  models and layout sync via `remote/preferenceSync.ts`, newest per field, never waiting for the box.
+  Only his own computers get layout (`shared/workspaceLayout.ts`, `oneDocket/features/layout`).
   `lib/tokenContrast.test.ts` holds token pairs to the contrast contract;
   `lib/colourGuard.test.ts` refuses `dark:`, `.theme-light`, black or white
   by name, text as an opacity. **Dark is held** (`lib/darkHeld.test.ts`,
@@ -384,7 +384,7 @@ Read the file a task touches before changing that subject.
 - **Speed** — budgets D, H, G, L, P and Work’s B, `bun run perf`, soak, stamps, caches, sync hashes,
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
-- [One Docket](docs/agents/one-docket.md) uses a restart switch, off in packages. Both roots share `shell/AppShell.tsx`. [524 pilot](docs/agents/one-docket-pilot.md).
+- [One Docket](docs/agents/one-docket.md) uses a restart switch, off in packages. Both roots share `shell/AppShell.tsx`. [original pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

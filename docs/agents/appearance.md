@@ -55,21 +55,28 @@ lib/appearanceSync.dom.test.ts.
 
 ## Workspace layout
 
-Tab order, page stars and hidden tabs share one record per host. The classic
-rail keeps its own order. The new window store exists independently of the
-tab row and Pages. Wiring those controls comes in the next pass.
+Tab order, page stars and hidden tabs share one record across the box,
+the giver and his own computers. The classic rail keeps its own order.
+The tab row and Pages still need to connect to the new store.
 
 - `src/shared/workspaceLayout.ts` stamps the full order, each page star
-  within a workspace and each tab's visibility. False values keep a late
-  update from restoring a removed star or hiding a tab again. Newest wins.
-  Equal times sort by the JSON text of the value so both ends agree.
+  within a workspace and each tab's visibility. Newest wins per field.
+  At the same millisecond, a star beats an unstar and hide beats show.
+  For order, the greater JSON string wins. Both ends drop unstars and
+  show choices more than 90 days behind the record's newest stamp.
+  The order and workspace map each hold up to 512 keys, each workspace
+  up to 128 page choices. If a merge exceeds a limit, the newest entries
+  stay, with lower IDs first for ties.
 - `src/main/server/remote/workspaceLayoutSync.ts` keeps the record in
   `workspaceLayout`. Hosts use the same peer exchange as themes
   (`remote/preferenceSync.ts`). The local window and a linked host use
   `workspaceLayout.get`, `workspaceLayout.set` and the `workspaceLayout`
-  push. The Looks option applies. Off keeps edits here. Follow takes the
-  box's record and accepts no edits. Only the giver and own computers
-  write across the link. A given or managed computer follows by default.
+  push. The box checks the live giver key or proved own binding on each
+  request and push. Phone, read and MCP keys get nothing. Given and
+  managed computers get nothing even when they follow themes. On loss
+  of access the host drops the record and clears its windows. On his own
+  computers the Looks option applies. Off keeps edits here. Follow takes
+  the box's record and accepts no edits.
 - In `src/renderer/src/oneDocket/features/layout/index.ts`, call
   `workspaceLayout.start()` once on mount and call its return value on
   unmount. Pass `workspaceLayout.subscribe` and `workspaceLayout.getSnapshot`
@@ -77,17 +84,21 @@ tab row and Pages. Wiring those controls comes in the next pass.
   `favorites(key, defaults)` and `follow`. Pages supplies the default IDs.
   Pass the full order, including hidden keys, to `setOrder(keys)`. Use
   `star(key, page)`, `unstar(key, page)`, `hide(key)` and `show(key)`.
-  The window keeps a copy in `docket.workspaceLayout.v1` for startup and
-  exchanges changes with its own host at each connection.
-- Pass `identity.moves` to `moveKeys` when identity changes. A saved move
-  stays in the record so a late choice under the old key still counts.
+  The host saves changes. The window holds them in memory and exchanges
+  them with its own host at each connection.
+- Call `moveKeys(identity.moves, identity.wireHost)` when identity changes.
+  Temporary
+  `local` and `web` keys stay in the window until hello supplies a wire key.
+  The store uses the current link on each read. Unlinking restores choices
+  under the one-computer key. Relinking shows them under the new link.
   `moveSavedOrder` keeps the first position and `moveSavedState` merges
-  the choices under the new key without changing their times.
+  choices without changing their times.
 
 Run `bun scripts/e2e-workspace-layout.ts` with an optional path to a
 catalog dump. Two scratch desktops edit while the scratch box is down.
-The proof checks all three records at reconnect and changes the PC from
-given to own to managed.
+The proof checks clock skew, link changes and all three records at
+reconnect. It also checks that the box denies a given and a managed PC
+both reads and writes, sends no push and leaves no layout on the PC.
 
 ## Place to theme
 

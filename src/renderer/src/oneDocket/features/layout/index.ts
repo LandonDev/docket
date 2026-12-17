@@ -3,83 +3,39 @@ import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
-import { savedMoves, snapshot, type KeyMoves } from "./snapshot";
+import { resolveWindowKeys, snapshot, type KeyMoves } from "./snapshot";
 
 export type { LayoutSnapshot } from "./snapshot";
 type Answer = Omit<WorkspaceLayoutPush, "push">;
 type Link = Pick<EnvLink, "connected" | "request" | "onPush" | "onOpen">;
-const KEY = "docket.workspaceLayout.v1";
-
-function read(raw: string | null): Answer {
-  try {
-    const value = JSON.parse(raw ?? "{}");
-    return { workspaceLayout: parseWorkspaceLayout(value.workspaceLayout), follow: value.follow === true };
-  } catch {
-    return { workspaceLayout: {}, follow: false };
-  }
-}
-
-function cached(): Answer {
-  try {
-    return read(localStorage.getItem(KEY));
-  } catch {
-    return read(null);
-  }
-}
-
+// The host persists choices. A window cache would outlive a revoked grant.
 export function createWorkspaceLayoutStore() {
-  let { workspaceLayout: record, follow } = cached();
-  let moves = savedMoves(record);
+  try {
+    localStorage.removeItem("docket.workspaceLayout.v1");
+  } catch {
+    // Storage can be disabled.
+  }
+  let record: WorkspaceLayout = {};
+  let follow = false;
+  let moves: KeyMoves = new Map();
   let { view, entries } = snapshot(record, moves, follow);
-  let identity: KeyMoves = new Map();
   const listeners = new Set<() => void>();
   let send: (() => void) | undefined;
 
-  // Save only moves that affect a choice. A later incoming record might be
-  // the first to mention a key the linker already moved on this computer.
-  function moved(base: WorkspaceLayout): WorkspaceLayout {
-    if (!identity.size) return base;
-    const keys = new Set(base.order?.value);
-    for (const [key, row] of Object.entries(base.workspaces ?? {})) {
-      keys.add(key);
-      if (row.movedTo) keys.add(row.movedTo.value);
-    }
-    const workspaces: NonNullable<WorkspaceLayout["workspaces"]> = {};
-    for (const [from, to] of identity) {
-      if (from === to || !keys.has(from)) continue;
-      const old = base.workspaces?.[from]?.movedTo;
-      // Advance from a wire host to a link only. Two windows with
-      // different snapshots must never keep rewriting each other's move.
-      if (old && (old.value.split(":").length === 2 || to.split(":").length > 2)) continue;
-      workspaces[from] = { movedTo: { value: to, at: stamp(old) } };
-    }
-    return mergeWorkspaceLayout(base, { workspaces });
-  }
-
-  function update(base: WorkspaceLayout, following = follow, local = false) {
-    const changedPolicy = following !== follow;
+  function update(next: WorkspaceLayout, following = follow, remap = false) {
+    if (next === record && follow === following && !remap) return;
+    record = next;
     follow = following;
-    const next = moved(base);
-    if (!changedPolicy && next === record && !follow) return;
-    // A follower can resolve a new link here but never publishes that move.
-    const resolved = savedMoves(next);
-    if (follow && !changedPolicy && resolved.size === moves.size &&
-        [...resolved].every(([from, to]) => moves.get(from) === to) &&
-        (base === record || JSON.stringify(base) === JSON.stringify(record))) return;
-    record = follow ? base : next;
-    moves = resolved;
     ({ view, entries } = snapshot(record, moves, follow));
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ workspaceLayout: record, follow }));
-    } catch {
-      // The host still keeps the choice if storage is unavailable.
-    }
     for (const listener of listeners) listener();
-    if (!follow && (local || next !== base)) send?.();
   }
 
   function edit(change: WorkspaceLayout) {
-    if (!follow) update(mergeWorkspaceLayout(record, parseWorkspaceLayout(change)), false, true);
+    if (follow) return;
+    const next = mergeWorkspaceLayout(record, parseWorkspaceLayout(change, true));
+    if (next === record) return;
+    update(next);
+    send?.();
   }
   function stamp(previous?: { at: number }) {
     return Math.max(Date.now(), (previous?.at ?? 0) + 1);
@@ -101,6 +57,12 @@ export function createWorkspaceLayoutStore() {
     if (send) return () => {};
     let closed = false;
     let ready = false;
+    let generation = 0;
+    function clear() {
+      generation++;
+      ready = false;
+      update({}, true);
+    }
     function take(answer: Answer) {
       if (closed) return;
       const incoming = parseWorkspaceLayout(answer.workspaceLayout);
@@ -108,35 +70,44 @@ export function createWorkspaceLayoutStore() {
     }
     send = () => {
       if (!ready || follow || !link.connected) return;
-      void link.request<Answer>("workspaceLayout.set", { workspaceLayout: record }).then(take).catch(() => {});
+      const sent = generation;
+      // Withhold the entire order until every temporary key has a wire ID.
+      const workspaceLayout = parseWorkspaceLayout(record);
+      if (!workspaceLayout.order && !workspaceLayout.workspaces) return;
+      void link.request<Answer>("workspaceLayout.set", { workspaceLayout }).then(answer => {
+        if (sent === generation) take(answer);
+      }).catch(error => {
+        if (!closed && sent === generation && /forbidden/.test(String(error))) clear();
+      });
     };
     async function exchange() {
+      const opened = ++generation;
       ready = false;
       try {
         const answer = await link.request<Answer>("workspaceLayout.get", {});
-        if (closed) return;
+        if (closed || opened !== generation) return;
         take(answer);
         ready = true;
         if (mergeWorkspaceLayout(answer.workspaceLayout, record) !== answer.workspaceLayout) send?.();
-      } catch {
+      } catch (error) {
+        if (!closed && opened === generation && /forbidden/.test(String(error))) clear();
         // Offline or older host. Exchange again at the next open.
       }
     }
     const offPush = link.onPush(push => {
-      if (push.push === "workspaceLayout") take(push);
+      if (push.push === "workspaceLayout.clear") clear();
+      if (push.push === "workspaceLayout") {
+        take(push);
+        ready = true;
+      }
     });
     const offOpen = link.onOpen(() => void exchange());
-    function storage(event: StorageEvent) {
-      if (event.key === KEY && event.newValue && !follow) update(mergeWorkspaceLayout(record, read(event.newValue).workspaceLayout));
-    }
-    window.addEventListener("storage", storage);
     if (link.connected) void exchange();
     return () => {
       closed = true;
       send = undefined;
       offOpen();
       offPush();
-      window.removeEventListener("storage", storage);
     };
   }
 
@@ -147,9 +118,13 @@ export function createWorkspaceLayoutStore() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    moveKeys(current: KeyMoves) {
-      identity = current;
-      update(record);
+    moveKeys(current: KeyMoves, wireHost?: (host: string) => string) {
+      if (current.size === moves.size && [...current].every(([from, to]) => moves.get(from) === to)) return;
+      moves = new Map(current);
+      const next = resolveWindowKeys(record, moves, wireHost);
+      const changed = next !== record;
+      update(next, follow, true);
+      if (changed) send?.();
     },
     setOrder(keys: readonly WorkspaceKey[]) {
       const value = [...new Set(keys.map(key => moves.get(key) ?? key))];

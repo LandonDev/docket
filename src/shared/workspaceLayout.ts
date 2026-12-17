@@ -1,38 +1,87 @@
 import { z } from 'zod'
 
+export const MAX_LAYOUT_KEYS = 512
+const MAX_PAGES = 128
+const RETENTION = 90 * 24 * 60 * 60 * 1000
+
 // Each star and each tab has its own clock. Keep false values: a computer
 // returning with an old star must not bring it back. Order is one choice.
-const key = z.string().max(512).regex(/^(?:(?:code|job):.+|chats|workChats)$/)
+export const isWindowKey = (id: string): boolean => /^(code|job):(local|web):/.test(id)
+const localKey = z.string().max(512).regex(/^(?:(?:code|job):.+|chats|workChats)$/)
+const key = localKey.refine(id => !isWindowKey(id))
 const page = z.string().min(1).max(256).refine(id => !Object.hasOwn(Object.prototype, id))
 const stamped = <T extends z.ZodType>(value: T) => z.object({ value, at: z.number().int().positive() })
 const flag = stamped(z.boolean())
 const entry = z.object({
   hidden: flag.optional(),
-  favorites: z.record(page, flag).optional(),
-  // Retain the old key as a forwarding address for late offline edits.
-  movedTo: stamped(key).optional()
+  favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
-export const WorkspaceLayoutSchema = z.object({
-  order: stamped(z.array(key).refine(ids => new Set(ids).size === ids.length)).optional(),
-  workspaces: z.record(key, entry).optional()
+const schema = (key: z.ZodString) => z.object({
+  order: stamped(z.array(key).max(MAX_LAYOUT_KEYS).refine(ids => new Set(ids).size === ids.length)).optional(),
+  workspaces: z.record(key, entry).refine(rows => Object.keys(rows).length <= MAX_LAYOUT_KEYS).optional()
 })
+export const WorkspaceLayoutSchema = schema(key)
+const WindowLayoutSchema = schema(localKey)
 export type WorkspaceLayout = z.infer<typeof WorkspaceLayoutSchema>
 export type LayoutEntry = z.infer<typeof entry>
 
-export function parseWorkspaceLayout(raw: unknown): WorkspaceLayout {
+export function parseWorkspaceLayout(raw: unknown, windowOnly = false): WorkspaceLayout {
   if (!raw || typeof raw !== 'object') return {}
   const { order, workspaces } = raw as Record<string, unknown>
   const result: WorkspaceLayout = {}
-  const parsed = WorkspaceLayoutSchema.shape.order.safeParse(order)
+  const parsed = (windowOnly ? WindowLayoutSchema : WorkspaceLayoutSchema).shape.order.safeParse(order)
   if (parsed.success && parsed.data) result.order = parsed.data
   if (workspaces && typeof workspaces === 'object') {
     for (const [id, value] of Object.entries(workspaces)) {
-      if (!key.safeParse(id).success) continue
+      if (!(windowOnly ? localKey : key).safeParse(id).success) continue
       const row = entry.safeParse(value)
       if (row.success) (result.workspaces ??= {})[id] = row.data
     }
   }
-  return result
+  return compactLayout(result)
+}
+
+function latest(row: LayoutEntry): number {
+  let at = row.hidden?.at ?? 0
+  for (const choice of Object.values(row.favorites ?? {})) at = Math.max(at, choice.at)
+  return at
+}
+
+// A union of two valid records must itself fit on the wire.
+function limit<T>(rows: Record<string, T>, cap: number, time: (item: T) => number): Record<string, T> {
+  const list = Object.entries(rows)
+  if (list.length <= cap) return rows
+  list.sort(([a, x], [b, y]) => time(y) - time(x) || (a < b ? -1 : 1))
+  return Object.fromEntries(list.slice(0, cap))
+}
+
+// Never use the receiver's clock. Resolve each field before expiring a
+// removal, so even skewed clocks agree on both the winner and the cutoff.
+function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
+  const rows = layout.workspaces
+  if (!rows) return layout
+  let at = layout.order?.at ?? 0
+  for (const row of Object.values(rows)) at = Math.max(at, latest(row))
+  const expired = (flag: { value: boolean; at: number }) => !flag.value && flag.at < at - RETENTION
+  let kept = rows
+  for (const [key, row] of Object.entries(rows)) {
+    const hidden = row.hidden && !expired(row.hidden) ? row.hidden : undefined
+    let favorites = row.favorites
+    if (favorites) {
+      const flags = Object.entries(favorites)
+      const active = flags.filter(([, flag]) => !expired(flag))
+      if (!active.length) favorites = undefined
+      else if (active.length !== flags.length || flags.length > MAX_PAGES)
+        favorites = limit(Object.fromEntries(active), MAX_PAGES, choice => choice.at)
+    }
+    if ((hidden || favorites) && hidden === row.hidden && favorites === row.favorites) continue
+    if (kept === rows) kept = { ...rows }
+    if (hidden || favorites) kept[key] = { hidden, favorites }
+    else delete kept[key]
+  }
+  kept = limit(kept, MAX_LAYOUT_KEYS, latest)
+  if (kept === rows && Object.keys(kept).length) return layout
+  return { order: layout.order, workspaces: Object.keys(kept).length ? kept : undefined }
 }
 
 // Agree even when two computers choose in the same millisecond.
@@ -44,15 +93,14 @@ function newest<T extends { at: number; value: unknown }>(a: T | undefined, b: T
 
 export function mergeLayoutEntry(current: LayoutEntry, incoming: LayoutEntry): LayoutEntry {
   const hidden = newest(current.hidden, incoming.hidden)
-  const movedTo = newest(current.movedTo, incoming.movedTo)
   let favorites = current.favorites
   for (const [id, choice] of Object.entries(incoming.favorites ?? {})) {
     if (newest(favorites?.[id], choice) === favorites?.[id]) continue
     if (favorites === current.favorites) favorites = { ...favorites }
     favorites![id] = choice
   }
-  if (hidden === current.hidden && favorites === current.favorites && movedTo === current.movedTo) return current
-  return { hidden, favorites, movedTo }
+  if (hidden === current.hidden && favorites === current.favorites) return current
+  return { hidden, favorites }
 }
 
 /** Returns the same object on a replay, so neither sockets nor windows echo it. */
@@ -66,5 +114,8 @@ export function mergeWorkspaceLayout(current: WorkspaceLayout, incoming: Workspa
     if (workspaces === current.workspaces) workspaces = { ...workspaces }
     workspaces![id] = next
   }
-  return order === current.order && workspaces === current.workspaces ? current : { order, workspaces }
+  const merged = order === current.order && workspaces === current.workspaces ? current : { order, workspaces }
+  const compact = compactLayout(merged)
+  if (compact !== merged && JSON.stringify(compact) === JSON.stringify(current)) return current
+  return compact
 }

@@ -44,7 +44,8 @@ export const MANAGED_FOLLOWER_READS: ReadonlySet<string> = new Set([
   'defaults.get',
   'plans.get',
   'review.get',
-  'project.settings.get'
+  'project.settings.get',
+  'workspaceLayout.get'
 ])
 
 /**

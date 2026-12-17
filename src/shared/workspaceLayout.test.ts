@@ -19,14 +19,14 @@ it('keeps the latest order, visibility and each individual star, including remov
   expect(a.workspaces[job].favorites.mail).toBe(yes)
 })
 
-it('breaks equal-time ties the same way at both ends and keeps independent moves', () => {
+it('breaks equal-time ties the same way at both ends', () => {
   const a = { order: { at: 8, value: [job] }, workspaces: { chats: { hidden: yes } } }
   const b = { order: { at: 8, value: ['chats'] }, workspaces: { chats: { hidden: { ...yes, value: false } } } }
   expect(merge(a, b)).toEqual(merge(b, a))
-  const move = { movedTo: { at: 5, value: 'code:wl_1' } }
-  const from = 'code:pc:1'
-  expect(merge({ workspaces: { [from]: move } }, { workspaces: { [from]: { hidden: no } } }).workspaces?.[from])
-    .toEqual({ ...move, hidden: no })
+  for (const id of ['code:local:w', 'job:web:w']) {
+    expect(WorkspaceLayoutSchema.safeParse({ order: { at: 5, value: [id] } }).success).toBe(false)
+    expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [id]: { hidden: yes } } }).success).toBe(false)
+  }
 })
 
 it('rejects malformed writes and recovers intact rows from storage', () => {
@@ -37,4 +37,40 @@ it('rejects malformed writes and recovers intact rows from storage', () => {
   expect(parseWorkspaceLayout(bad)).toEqual({ workspaces: { [job]: { favorites: { mail: yes } } } })
   expect(parseWorkspaceLayout(null)).toEqual({})
   expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [job]: { favorites: { constructor: yes } } } }).success).toBe(false)
+})
+
+it('uses the newest stamp for the 90-day boundary and keeps active fields regardless of age', () => {
+  const age = 90 * 86_400_000
+  const old = { workspaces: { [job]: { hidden: no, favorites: { mail: yes, files: no } }, chats: { hidden: no } } }
+  const exactly = { order: { at: no.at + age, value: [job] } }
+  expect(merge(old, exactly).workspaces).toEqual(old.workspaces)
+  const later = { order: { at: no.at + age + 1, value: [job] } }
+  const clean = merge(old, later)
+  expect(clean).toEqual({ ...later, workspaces: { [job]: { favorites: { mail: yes } } } })
+  expect(merge(later, old)).toEqual(clean)
+  expect(merge(clean, old)).toBe(clean)
+  expect(parseWorkspaceLayout({ ...later, ...old })).toEqual(clean)
+  const recent = { workspaces: { workChats: { favorites: { mail: { at: later.order.at, value: true } } } } }
+  expect(merge(old, recent).workspaces?.chats).toBeUndefined()
+})
+
+it('keeps a star for an equal-time choice', () => {
+  const star = { workspaces: { [job]: { favorites: { mail: yes } } } }
+  const removed = { workspaces: { [job]: { favorites: { mail: { ...yes, value: false } } } } }
+  expect(merge(star, removed)).toEqual(star)
+  expect(merge(removed, star)).toEqual(star)
+})
+
+it('bounds received records and retains the same most recent rows after a union in either direction', () => {
+  const keys = Array.from({ length: 513 }, (_, i) => 'job:' + i)
+  const rows = (ids: string[]) => Object.fromEntries(ids.map(id => [id, { hidden: yes }]))
+  expect(WorkspaceLayoutSchema.safeParse({ order: { value: keys, at: 1 } }).success).toBe(false)
+  expect(WorkspaceLayoutSchema.safeParse({ workspaces: rows(keys) }).success).toBe(false)
+  const a = { workspaces: rows(keys.slice(0, 512)) }
+  const b = { workspaces: { 'job:z': { hidden: no } } }
+  const merged = merge(a, b)
+  expect(merged).toEqual(merge(b, a))
+  expect(merged.workspaces?.['job:z']).toEqual({ hidden: no })
+  expect(Object.keys(merged.workspaces!)).toHaveLength(512)
+  expect(WorkspaceLayoutSchema.safeParse(merged).success).toBe(true)
 })

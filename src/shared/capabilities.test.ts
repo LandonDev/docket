@@ -195,6 +195,7 @@ describe('METHOD_CAPABILITY', () => {
         'away.apply',
         // Themes and models reach every computer (contract-appearance.ts).
         'appearance.set',
+        'workspaceLayout.get',
         'workspaceLayout.set',
         // A stored agent page, read by another host's main process over the peer link.
         'page.read',

@@ -1,19 +1,45 @@
+import type { Principal } from '@shared/capabilities'
 import type { Caller } from '@shared/computerKind'
 import { mergeWorkspaceLayout, parseWorkspaceLayout, type WorkspaceLayout } from '@shared/workspaceLayout'
 import { PreferenceSync, type PreferenceSyncDeps } from './preferenceSync'
 
+// Check the live binding on every delivery. A socket may outlive its role.
+export function mayReadLayout(principal: Principal, giver: boolean, provedOwn: boolean): boolean {
+  if (principal.kind === 'local') return principal.thread === undefined
+  if (principal.audience !== 'client' || principal.client === 'phone' || principal.via || principal.sessionId) return false
+  if (principal.caps.includes('device')) return provedOwn && principal.caps.includes('own')
+  return giver && principal.caps.includes('admin')
+}
+
+export const LAYOUT_REFUSED = 'forbidden: workspace layout is private to the owner’s computers'
 const KEY = 'workspaceLayout'
 type Listener = (layout: WorkspaceLayout) => void
 
 export class WorkspaceLayoutBook {
   private readonly listeners = new Set<Listener>()
+  private readonly resets = new Set<() => void>()
+  private allowed = true
 
   constructor(
-    private readonly store: { getSetting(key: string): string | null; setSetting(key: string, value: string): void },
+    private readonly store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void },
     readonly follows: () => boolean
   ) {}
 
+  setAllowed(allowed: boolean): void {
+    if (!allowed && this.store.getSetting(KEY) !== null) this.store.setSetting(KEY, null)
+    if (this.allowed === allowed) return
+    this.allowed = allowed
+    if (allowed) this.announce()
+    else for (const reset of this.resets) reset()
+  }
+
+  onReset(reset: () => void): () => void {
+    this.resets.add(reset)
+    return () => this.resets.delete(reset)
+  }
+
   get(): WorkspaceLayout {
+    if (!this.allowed) return {}
     try {
       return parseWorkspaceLayout(JSON.parse(this.store.getSetting(KEY) ?? '{}'))
     } catch {
@@ -22,18 +48,21 @@ export class WorkspaceLayoutBook {
   }
 
   read() {
+    if (!this.allowed) throw new Error(LAYOUT_REFUSED)
     return { workspaceLayout: this.get(), follow: this.follows() }
   }
 
   // Local sockets have no caller. A device can also have a second socket
   // beside its peer link, so check the caller by key as well as registration.
   write(caller: Caller | null, incoming: WorkspaceLayout): void {
+    if (!this.allowed) throw new Error(LAYOUT_REFUSED)
     if (this.follows() || (caller !== null && caller !== 'giver' && caller !== 'own'))
       throw new Error('forbidden: this computer follows the workspace layout')
     this.take(incoming)
   }
 
   take(incoming: WorkspaceLayout): void {
+    if (!this.allowed) return
     const current = this.get()
     const received = parseWorkspaceLayout(incoming)
     // A follower may have been an editor before. Its old choices cannot mask
@@ -45,6 +74,7 @@ export class WorkspaceLayoutBook {
   }
 
   announce(layout = this.get()): void {
+    if (!this.allowed) return
     for (const listener of this.listeners) listener(layout)
   }
 

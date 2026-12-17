@@ -126,7 +126,7 @@ import type { SpawnAddonHost } from './addons/addonWire'
 import { approverOf, assertMayAnswer, type Writer } from '@shared/addons'
 import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
-import { WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
+import { LAYOUT_REFUSED, mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
@@ -1122,7 +1122,10 @@ export async function startServer(
         accounts.nudge()
       },
       onRefused: (id) => given?.onRefused(id),
-      onHello: (_from, hello) => managedHere.heard(hello.hosts),
+      onHello: (from, hello) => {
+        managedHere.heard(hello.hosts)
+        layoutPresence(from, hello.hosts)
+      },
       onPush: (from, push) => {
         // The menu bar's masters (mastersWatch.ts) fold what the link already carries; nothing is consumed.
         mastersWatchRef?.onPeerPush(from, push)
@@ -1142,6 +1145,7 @@ export async function startServer(
         // The host it registers with saw another machine take this computer's id (remote/peerIdentity.ts).
         if (push.push === PEER_IDENTITY_PUSH) return identityNotice.told(from, push.shared)
         managedHere.onPeerPush(push)
+        if (push.push === 'presence') layoutPresence(from, push.hosts)
         // A managed computer answers what its fence refuses before any handler runs it.
         if (push.push === 'peer.call') {
           const refused = managedHere.callRefusal(push.method, push.params)
@@ -1616,7 +1620,24 @@ export async function startServer(
   const appearanceSync = new AppearanceSync({ book: appearanceBook, peers, policy: policyOf('looks') })
   appearanceSync.start()
   const layoutBook = new WorkspaceLayoutBook(store, () => syncPolicyHere.value('looks') === 'follow')
-  const layoutSync = new WorkspaceLayoutSync({ book: layoutBook, peers, policy: policyOf('looks') })
+  // The box may demote an own PC before its giver's next signed manifest.
+  // Either restriction suffices. Neither a Looks default nor a stale grant
+  // permits this record on a given or managed computer.
+  let layoutDenied = false
+  const layoutAllowed = () => !layoutDenied && !actsAsGiven() && !fenced()
+  function layoutPresence(from: string, hosts?: readonly { environmentId: string; kind?: string }[]) {
+    if (given?.isBox(from)) {
+      const kind = hosts?.find(h => h.environmentId === environmentId)?.kind
+      if (kind) layoutDenied = kind !== 'own'
+    }
+    layoutBook.setAllowed(layoutAllowed())
+  }
+  const layoutSync = new WorkspaceLayoutSync({
+    book: layoutBook,
+    peers,
+    policy: () => layoutAllowed() ? syncPolicyHere.value('looks') : 'off',
+    accepts: id => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless
+  })
   layoutSync.start()
   // Moving one thread between this host and a peer (remote/sessionMover.ts); its stop on a usage limit goes with it (limitMove.ts).
   registerMoveModule(db, limitMoveModule())
@@ -2864,7 +2885,10 @@ export async function startServer(
       await accounts.routeNow()
       await runningGateway()?.flushAccountsChanged()
     },
-    changed: () => accounts.nudge(),
+    changed: () => {
+      layoutBook.setAllowed(layoutAllowed())
+      accounts.nudge()
+    },
     pull: (id) => accountSync.syncWith(id),
     // Muse's serve holds the credential in memory: its handles end now, before the drop is acked (F13).
     // A Claude or Codex handle reaches the account through the gateway, whose cache is cleared next.
@@ -2900,6 +2924,7 @@ export async function startServer(
       if (kind === 'manifest' && extra?.kind === 'own' && box) {
         // The link may have come up before the box could offer code.
         codeUpdates.linkUp(box)
+        void layoutSync.linkUp(box)
         const taken = takeOwnBridge(store, box, extra.bridge)
         if (taken.length) console.log(`[devices] one of his own computers: took the giver's ${taken.join(', ')} for ${box}`)
       } else if (kind === 'manifest' && typeof extra?.kind === 'string' && box) {
@@ -3004,6 +3029,7 @@ export async function startServer(
     }
   void import('./work/files/across').then(({ setLiveBinding }) => setLiveBinding((envId) => deviceBindings.mayRoute(envId)))
   given.start()
+  layoutBook.setAllowed(layoutAllowed())
   setupThisPc.resume()
   // A full key's computer taking a device key in its place (devices/rekeyHere.ts); a swap a restart cut short goes on.
   const rekeyHere = new RekeyHere({
@@ -4699,7 +4725,17 @@ export async function startServer(
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
-    const offLayout = layoutBook.onChange(workspaceLayout => sendFrame({ push: 'workspaceLayout', workspaceLayout, follow: layoutBook.follows() }))
+    const layoutReader = () => layoutAllowed() && mayReadLayout(
+      principal,
+      principal.kind === 'remote' && givers.isGiver(principal.keyId),
+      principal.kind === 'remote' && !!deviceBindings.provedEnv(connection) && deviceBindings.ownKey(principal.keyId)
+    )
+    const offLayout = layoutBook.onChange(workspaceLayout => {
+      if (layoutReader()) sendFrame({ push: 'workspaceLayout', workspaceLayout, follow: layoutBook.follows() })
+    })
+    const offLayoutReset = layoutBook.onReset(() => {
+      if (principal.kind === 'local' && principal.thread === undefined) sendFrame({ push: 'workspaceLayout.clear' })
+    })
     // His rename of this computer, from any window: every client shows the new name at once.
     const offHostName = onHostLabel((name) => sendFrame({ push: 'host-name', name }))
     const onComputers = (): void => sendFrame({ push: 'device-acked', envId: '' })
@@ -6608,9 +6644,11 @@ export async function startServer(
             break
           }
           case 'workspaceLayout.get':
+            if (!layoutReader()) throw new Error(LAYOUT_REFUSED)
             sendFrame({ id: req.id, ok: true, result: layoutBook.read() })
             break
           case 'workspaceLayout.set':
+            if (!layoutReader()) throw new Error(LAYOUT_REFUSED)
             layoutBook.write(callerSeen(principal, connection, true).caller, req.params.workspaceLayout)
             sendFrame({ id: req.id, ok: true, result: layoutBook.read() })
             break
@@ -7308,6 +7346,7 @@ export async function startServer(
       offAway()
       offAppearance()
       offLayout()
+      offLayoutReset()
       offHostName()
       computersListeners.delete(onComputers)
       setupListeners.delete(onSetup)

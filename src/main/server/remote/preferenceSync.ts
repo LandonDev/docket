@@ -12,6 +12,7 @@ export interface PreferenceSyncDeps<T> {
   peers: Pick<Peers, 'get' | 'all'>
   /** This computer's sync option (remote/syncPolicy.ts): off takes and sends none, follow sends none. */
   policy?: () => SyncPolicyValue
+  accepts?: (id: string) => boolean
   log?: (line: string) => void
 }
 
@@ -28,7 +29,8 @@ export class PreferenceSync<T> {
     private readonly readPush: (push: ServerPush) => T | undefined
   ) {}
 
-  private policy(): SyncPolicyValue {
+  private policy(id: string): SyncPolicyValue {
+    if (this.deps.accepts && !this.deps.accepts(id)) return 'off'
     return this.deps.policy?.() ?? 'edit'
   }
 
@@ -54,11 +56,11 @@ export class PreferenceSync<T> {
   /** A link came up: take its newer fields, then give it ours. */
   async linkUp(id: string): Promise<void> {
     const link = this.deps.peers.get(id)
-    if (!link?.connected || this.policy() === 'off') return
+    if (!link?.connected || this.policy(id) === 'off') return
     this.followOnly.delete(id)
     try {
       const theirs = (await link.request<Record<string, T>>(`${this.name}.get`, {}))[this.name]
-      if (this.policy() !== 'off') this.takeFrom(id, theirs)
+      if (this.policy(id) !== 'off') this.takeFrom(id, theirs)
     } catch (err) {
       // An older host has no record: nothing to follow or to give.
       this.log(`${link.env.name}: ${message(err)}`)
@@ -70,7 +72,7 @@ export class PreferenceSync<T> {
   onPeerPush(from: string, push: ServerPush): boolean {
     const record = this.readPush(push)
     if (!record) return false
-    if (this.policy() !== 'off') this.takeFrom(from, record)
+    if (this.policy(from) !== 'off') this.takeFrom(from, record)
     return true
   }
 
@@ -92,7 +94,7 @@ export class PreferenceSync<T> {
 
   private async write(id: string, record: T): Promise<void> {
     const link = this.deps.peers.get(id)
-    if (!link?.connected || this.followOnly.has(id) || this.policy() !== 'edit') return
+    if (!link?.connected || this.followOnly.has(id) || this.policy(id) !== 'edit') return
     try {
       await link.request(`${this.name}.set`, { [this.name]: record })
     } catch (err) {

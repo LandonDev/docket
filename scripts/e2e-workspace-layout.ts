@@ -1,6 +1,7 @@
 // bun scripts/e2e-workspace-layout.ts [path/to/catalog.json]
 // Two desktops and a box using the real server, peer links and scratch databases.
 // No builds, provider credentials, production data directories or external ports.
+import { Database } from 'bun:sqlite'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -128,7 +129,54 @@ async function pair() {
     giver: { signPublic: owner.identity.signPublic, name: 'giver', envId: owner.envId },
     box: { envId: box.environmentId, origin }, boxKey: pc.token, generation: 1, name: 'box'
   } })
-  return envId
+  return { envId, boxId: box.environmentId }
+}
+
+// Open a real window socket through the PC's proved peer link. Keep it open
+// across a write, then use another response on that socket as a barrier.
+async function excluded(boxId: string, role: string, change: WorkspaceLayout) {
+  await until(role + ' manifest', async () =>
+    (await rpc<{ state?: { kind?: string } }>('pc', 'devices.proof', { op: 'state' })).state?.kind === role)
+  const { ticket } = await rpc<{ ticket: string }>('pc', 'remote.environments.ticket', { id: boxId, url: origin })
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?ticket=${encodeURIComponent(ticket)}`)
+  let pushes = 0
+  socket.addEventListener('message', event => {
+    if (JSON.parse(String(event.data)).push === 'workspaceLayout') pushes++
+  })
+  async function refused(method: string, params: unknown = {}) {
+    const id = crypto.randomUUID()
+    const reply = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no answer to ' + method)), 5000)
+      socket.onmessage = event => {
+        const frame = JSON.parse(String(event.data))
+        if (frame.id !== id) return
+        clearTimeout(timer)
+        if (frame.ok || frame.result || !/forbidden|refused/.test(frame.error)) reject(new Error(role + ' expected refusal of ' + method))
+        else resolve()
+      }
+    })
+    socket.send(JSON.stringify({ id, method, params }))
+    await reply
+  }
+  try {
+    await until(role + ' window connected', async () => socket.readyState === WebSocket.OPEN)
+    await refused('workspaceLayout.get')
+    await refused('workspaceLayout.set', { workspaceLayout: { order: { at: 999, value: [] } } })
+    await assert.rejects(get('pc'), /forbidden/)
+    await assert.rejects(put('pc', change), /forbidden/)
+    await put('box', change)
+    await refused('workspaceLayout.get')
+    assert.equal(pushes, 0)
+    const db = new Database(join(root, 'pc', 'scratch.db'), { readonly: true })
+    try {
+      assert.equal(db.query('SELECT value FROM settings WHERE key = ?').get('workspaceLayout'), null)
+    } finally {
+      db.close()
+    }
+    console.log('PASS', role, 'PC refused on box and locally, no push and no stored copy')
+  } finally {
+    socket.close()
+  }
 }
 
 try {
@@ -143,18 +191,29 @@ try {
   const code = keys.find(k => k.startsWith('code:'))!
   assert(job && code)
   await Promise.all(hosts.map(launch))
-  const envId = await pair()
+  const { envId, boxId } = await pair()
   const setKind = (kind: object) => rpc('giver', 'devices.setKind', { envId, kind })
   const first = { order: { at: 10, value: keys }, workspaces: { [job]: { favorites: { mail: { at: 11, value: true } } } } }
+  await excluded(boxId, 'given', { order: { at: 5, value: [job] } })
+  await setKind({ kind: 'own' })
+  await until('own PC may edit', async () => get('pc').then(answer => !answer.follow, () => false))
   await put('giver', first)
   await agree(first)
-  assert((await get('pc')).follow)
-  await assert.rejects(put('pc', { order: { at: 100, value: [] } }), /forbidden/)
-  console.log('PASS order and star reach the second desktop, a given PC follows')
-  await setKind({ kind: 'own' })
-  await until('own PC may edit', async () => !(await get('pc')).follow)
+  console.log('PASS order and star reach the second desktop')
+  const wire = 'code:env_proof:workspace'
+  const linked = 'code:wl_proof'
+  await put('pc', { order: { at: 12, value: [wire, job] }, workspaces: { [wire]: { hidden: { at: 13, value: true } } } })
+  await until('wire choice on giver', async () => !!(await get('giver')).workspaceLayout.workspaces?.[wire])
+  const { snapshot } = await import('../src/renderer/src/oneDocket/features/layout/snapshot')
+  const record = (await get('giver')).workspaceLayout
+  for (const current of [linked, wire, 'code:wl_again'] as const) {
+    const { view } = snapshot(record, current === wire ? new Map() : new Map([[wire, current]]), false)
+    assert.equal(view.order[0], current)
+    assert(view.hidden.has(current))
+  }
+  console.log('PASS wire key follows live link, unlink and relink')
   await stop('box')
-  const reversed = { at: 21, value: [...keys].reverse() }
+  const reversed = { at: 3_600_021, value: [...keys].reverse() }
   const hidden = { at: 22, value: true }
   const mail = { at: 23, value: false }
   const files = { at: 24, value: true }
@@ -164,16 +223,14 @@ try {
   assert.deepEqual((await get('pc')).workspaceLayout.workspaces?.[code].hidden, hidden)
   console.log('PASS both desktops retain independent changes with the box stopped')
   await launch('box')
-  const expected = { order: reversed, workspaces: { [job]: { favorites: { mail, files } }, [code]: { hidden } } }
+  const expected = { order: reversed, workspaces: { [job]: { favorites: { mail, files } }, [code]: { hidden }, [wire]: { hidden: { at: 13, value: true } } } }
   await agree(expected)
-  console.log('PASS reconnect keeps newer order, unstar, independent star and hidden tab')
+  console.log('PASS reconnect keeps the order an hour ahead, unstar, independent star and hidden tab')
   await setKind({ kind: 'managed', by: 'Example', sector: 'example' })
-  await until('managed PC follows', async () => (await get('pc')).follow)
-  await assert.rejects(put('pc', { order: { at: 100, value: [] } }), /forbidden/)
   const shown = { hidden: { at: 25, value: false } }
-  await put('giver', { workspaces: { [code]: shown } })
-  await agree({ ...expected, workspaces: { ...expected.workspaces, [code]: shown } })
-  console.log('PASS managed PC refuses a local write and follows show')
+  await excluded(boxId, 'managed', { workspaces: { [code]: shown } })
+  await until('owner still sees the change', async () =>
+    isDeepStrictEqual((await get('giver')).workspaceLayout, { ...expected, workspaces: { ...expected.workspaces, [code]: shown } }))
 } catch (error) {
   for (const host of hosts) {
     const err = join(root, host + '.err')

@@ -1,4 +1,4 @@
-import { mergeLayoutEntry, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
+import { isWindowKey, mergeLayoutEntry, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
 import { moveSavedOrder, moveSavedState, type WorkspaceKey } from "../../identity";
 
 export type KeyMoves = ReadonlyMap<WorkspaceKey, WorkspaceKey>;
@@ -10,24 +10,27 @@ export interface LayoutSnapshot {
   favorites(key: WorkspaceKey, defaults?: readonly string[]): readonly string[];
 }
 
-// A hello can replace "local" before the linker supplies the final key.
-// Resolve both steps before calling the identity helpers. Ignore cycles.
-export function savedMoves(record: WorkspaceLayout): KeyMoves {
-  const moves = new Map<WorkspaceKey, WorkspaceKey>();
-  for (const from of Object.keys(record.workspaces ?? {}) as WorkspaceKey[]) {
-    let to = from;
-    const seen = new Set<WorkspaceKey>();
-    while (!seen.has(to)) {
-      seen.add(to);
-      const next = record.workspaces?.[to]?.movedTo?.value as WorkspaceKey | undefined;
-      if (!next) {
-        if (to !== from) moves.set(from, to);
-        break;
-      }
-      to = next;
-    }
+// Only window aliases change the stored keys. The linker may undo or
+// replace a link, so resolve wire keys through the current identity on read.
+export function resolveWindowKeys(record: WorkspaceLayout, moves: KeyMoves, wireHost?: (host: string) => string): WorkspaceLayout {
+  const aliases = new Map<WorkspaceKey, WorkspaceKey>();
+  for (const [from, to] of moves) {
+    if (!isWindowKey(from) || isWindowKey(to)) continue;
+    // Hello and the link may arrive together. Keep the native wire key
+    // underneath the live link so a subsequent unlink can undo the fold.
+    const wire = wireHost && from.replace(/:(local|web):/, (_, host) => `:${wireHost(host)}:`) as WorkspaceKey;
+    aliases.set(from, wire && moves.get(wire) === to ? wire : to);
   }
-  return moves;
+  if (!aliases.size) return record;
+  const rows = new Map(Object.entries(record.workspaces ?? {}) as [WorkspaceKey, LayoutEntry][]);
+  const entries = moveSavedState(rows, aliases, mergeLayoutEntry);
+  const order = record.order;
+  const renamed = order?.value.some(id => aliases.has(id as WorkspaceKey));
+  if (!renamed && rows === entries) return record;
+  return {
+    order: renamed && order ? { ...order, value: moveSavedOrder(order.value as WorkspaceKey[], aliases) } : order,
+    workspaces: entries.size ? Object.fromEntries(entries) : undefined,
+  };
 }
 
 export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boolean) {

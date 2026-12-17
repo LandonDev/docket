@@ -27,6 +27,7 @@ function host(initial: WorkspaceLayout = {}, follow = false) {
     disconnect() { link.connected = false; },
     reconnect() { link.connected = true; open(); },
     read: () => record,
+    clear: () => push({ push: "workspaceLayout.clear" }),
     publish(next: WorkspaceLayout) {
       record = next;
       push({ push: "workspaceLayout", workspaceLayout: next, follow });
@@ -36,27 +37,35 @@ function host(initial: WorkspaceLayout = {}, follow = false) {
 
 beforeEach(() => { localStorage.clear(); });
 
-it("keeps order, default removals, per-job stars and hidden tabs over a restart without waiting", () => {
+it("keeps stars and order on the host across window restarts without leaving a local copy", async () => {
   const store = createWorkspaceLayoutStore();
+  const peer = host();
+  const stop = store.start(peer.link);
+  await flush();
   const heard = vi.fn();
   const off = store.subscribe(heard);
-  store.setOrder([job, solo, job]);
+  store.setOrder([job, wire, job]);
   store.unstar(job, "mail");
   store.star(job, "files");
-  store.hide(solo);
-  store.hide(solo);
+  store.hide(wire);
+  store.hide(wire);
   store.star(job, "files");
   expect(heard).toHaveBeenCalledTimes(4);
   off();
+  stop();
   const saved = createWorkspaceLayoutStore();
-  expect(saved.getSnapshot().order).toEqual([job, solo]);
+  const close = saved.start(peer.link);
+  await flush();
+  expect(saved.getSnapshot().order).toEqual([job, wire]);
   expect(saved.getSnapshot().favorites(job, ["mail", "tasks"])).toEqual(["tasks", "files"]);
-  expect(saved.getSnapshot().favorites(solo, ["changes"])).toEqual(["changes"]);
-  expect(saved.getSnapshot().hidden.has(solo)).toBe(true);
-  saved.show(solo);
+  expect(saved.getSnapshot().favorites(wire, ["changes"])).toEqual(["changes"]);
+  expect(saved.getSnapshot().hidden.has(wire)).toBe(true);
+  saved.show(wire);
   saved.unstar(job, "files");
-  expect(createWorkspaceLayoutStore().getSnapshot().hidden.size).toBe(0);
+  expect(saved.getSnapshot().hidden.size).toBe(0);
   expect(saved.getSnapshot().favorites(job, ["mail"])).toEqual([]);
+  expect(localStorage.getItem("docket.workspaceLayout.v1")).toBeNull();
+  close();
 });
 
 it("exchanges at open, merges offline changes and does not echo host pushes", async () => {
@@ -72,51 +81,76 @@ it("exchanges at open, merges offline changes and does not echo host pushes", as
   await flush();
   expect(peer.read().workspaces?.[job].favorites?.files.value).toBe(true);
   peer.request.mockClear();
-  peer.publish({ order: { at: 2, value: [solo] } });
-  expect(store.getSnapshot().order).toEqual([solo]);
+  peer.publish({ order: { at: 2, value: [wire] } });
+  expect(store.getSnapshot().order).toEqual([wire]);
   expect(peer.request).not.toHaveBeenCalled();
   store.hide(job);
   expect(peer.read().workspaces?.[job].hidden?.value).toBe(true);
   stop();
 });
 
-it("moves through hello and linking, folds duplicates, and honors edits from a computer with the old key", async () => {
+it("holds window keys until hello, then resolves link, unlink and relink from live identity", async () => {
   const store = createWorkspaceLayoutStore();
-  store.setOrder([solo, job, linked]);
-  store.star(solo, "files");
-  store.star(linked, "changes");
-  store.hide(solo);
-  store.moveKeys(new Map([[solo, wire]]));
-  store.moveKeys(new Map([[wire, linked]]));
   const peer = host();
   const stop = store.start(peer.link);
   await flush();
-  const saved = createWorkspaceLayoutStore().getSnapshot();
-  expect(saved.order).toEqual([linked, job]);
-  expect(saved.hidden.has(linked)).toBe(true);
-  expect(saved.hidden.has(solo)).toBe(false);
-  expect([...saved.favorites(linked)].sort()).toEqual(["changes", "files"]);
-  const at = Date.now() + 1_000;
-  peer.publish({ workspaces: { [solo]: { hidden: { at, value: false }, favorites: { files: { at, value: false } } } } });
-  expect(store.getSnapshot().favorites(linked)).toEqual(["changes"]);
-  expect(store.getSnapshot().hidden.size).toBe(0);
-  store.hide(linked);
-  store.star(linked, "files");
-  expect(store.getSnapshot().hidden.has(linked)).toBe(true);
-  expect(store.getSnapshot().favorites(linked)).toContain("files");
+  store.setOrder([solo, job]);
+  store.star(solo, "files");
+  store.hide(solo);
+  store.star("job:web:x", "mail");
+  expect(peer.request).toHaveBeenCalledTimes(1);
+  store.moveKeys(new Map([[solo, wire], ["job:web:x", "job:env:x"]]));
+  expect(peer.read().order?.value).toEqual([wire, job]);
+  expect(peer.read().workspaces?.[wire].favorites?.files.value).toBe(true);
+  expect(JSON.stringify(peer.request.mock.calls)).not.toMatch(/:local:|:web:/);
+  const at = peer.read().order?.at;
+  for (const target of [linked, wire, "code:wl_2"] as const) {
+    store.moveKeys(target === wire ? new Map() : new Map([[wire, target]]));
+    const view = store.getSnapshot();
+    expect(view.order).toEqual([target, job]);
+    expect([...view.hidden]).toEqual([target]);
+    expect(view.favorites(target)).toEqual(["files"]);
+    if (target !== linked) expect(view.favorites(linked)).toEqual([]);
+    expect(peer.read().order?.at).toBe(at);
+  }
   stop();
 });
 
-it("moves a key first seen in a host reply and sends the move once", async () => {
+it("folds duplicates, ignores stale redirects and keeps new choices ahead of a skewed stamp", async () => {
+  const at = Date.now() + 10_000;
+  const peer = host({
+    order: { value: [wire, job, linked], at },
+    workspaces: {
+      [wire]: { hidden: { at, value: true }, favorites: { files: { at, value: true } }, movedTo: { at, value: "code:wl_dead" } },
+      [linked]: { favorites: { changes: { at: at - 1, value: true } } },
+    },
+  } as WorkspaceLayout);
   const store = createWorkspaceLayoutStore();
   store.moveKeys(new Map([[wire, linked]]));
-  const peer = host({ order: { value: [wire], at: 50 } });
   const stop = store.start(peer.link);
   await flush();
-  expect(store.getSnapshot().order).toEqual([linked]);
-  expect(peer.read().workspaces?.[wire].movedTo?.value).toBe(linked);
-  expect(peer.read().order?.at).toBe(50);
-  expect(peer.request).toHaveBeenCalledTimes(2);
+  expect(store.getSnapshot().order).toEqual([linked, job]);
+  expect(store.getSnapshot().favorites(linked)).toEqual(["changes", "files"]);
+  store.show(linked);
+  store.unstar(linked, "files");
+  expect(peer.read().workspaces?.[linked].hidden).toEqual({ at: at + 1, value: false });
+  expect(store.getSnapshot().favorites(linked)).toEqual(["changes"]);
+  stop();
+});
+
+it("clears the window on loss of access even with an earlier write still in flight", async () => {
+  localStorage.setItem("docket.workspaceLayout.v1", "old");
+  const store = createWorkspaceLayoutStore();
+  const peer = host({ order: { at: 1, value: [job] } });
+  const stop = store.start(peer.link);
+  await flush();
+  store.hide(job);
+  peer.clear();
+  await flush();
+  expect(store.getSnapshot().order).toEqual([]);
+  expect(store.getSnapshot().hidden.size).toBe(0);
+  expect(store.getSnapshot().follow).toBe(true);
+  expect(localStorage.getItem("docket.workspaceLayout.v1")).toBeNull();
   stop();
 });
 
@@ -149,37 +183,20 @@ it("a follower resolves a link for display without sending or caching a new move
   expect(saved.order).toEqual([linked]);
   store.moveKeys(new Map([[wire, linked]]));
   expect(store.getSnapshot()).toBe(saved);
-  expect(createWorkspaceLayoutStore().getSnapshot().order).toEqual([wire]);
+  expect(peer.read().order?.value).toEqual([wire]);
   expect(peer.request).toHaveBeenCalledTimes(1);
   stop();
 });
 
-it("does not restamp a move in response to stale identity snapshots", () => {
+it("keeps the wire key when hello and the first link arrive together", () => {
   const store = createWorkspaceLayoutStore();
-  store.setOrder([solo]);
-  store.moveKeys(new Map([[solo, linked]]));
-  const saved = store.getSnapshot();
-  store.moveKeys(new Map([[solo, wire]]));
-  store.moveKeys(new Map([[solo, "code:wl_other"]]));
-  expect(store.getSnapshot()).toBe(saved);
-  expect(saved.order).toEqual([linked]);
-});
-
-it("takes another window's saved choices while offline and detaches on stop", () => {
-  const peer = host();
-  peer.disconnect();
-  const store = createWorkspaceLayoutStore();
-  const stop = store.start(peer.link);
-  const other = createWorkspaceLayoutStore();
-  function announce() {
-    const key = "docket.workspaceLayout.v1";
-    window.dispatchEvent(new StorageEvent("storage", { key, newValue: localStorage.getItem(key) }));
-  }
-  other.star(job, "tasks");
-  announce();
-  expect(store.getSnapshot().favorites(job)).toEqual(["tasks"]);
-  stop();
-  other.hide(job);
-  announce();
-  expect(store.getSnapshot().hidden.size).toBe(0);
+  store.setOrder([solo, job]);
+  store.star(solo, "changes");
+  store.hide(solo);
+  store.moveKeys(new Map([[solo, linked], [wire, linked]]), () => "pc");
+  expect(store.getSnapshot().order).toEqual([linked, job]);
+  store.moveKeys(new Map([[solo, wire]]), () => "pc");
+  expect(store.getSnapshot().order).toEqual([wire, job]);
+  expect(store.getSnapshot().favorites(wire)).toEqual(["changes"]);
+  expect([...store.getSnapshot().hidden]).toEqual([wire]);
 });
