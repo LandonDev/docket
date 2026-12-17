@@ -400,7 +400,7 @@ Read the file a task touches before changing that subject.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
 - [One Docket](docs/agents/one-docket.md) — restart selects a layout for `AppShell`.
   Packages keep classic. One tab per job with its repos, one per standalone repo.
-  Order, hidden tabs and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
+  Tab actions and New… share the workspace menu. Order, hidden tabs and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

@@ -169,6 +169,37 @@ when they reconnect. The classic rail keeps its own order. See
 [workspace layout](appearance.md#workspace-layout) for offline reads,
 clock limits and cleanup.
 
+## Workspace actions
+
+**New…** follows the last tab or ends **More workspaces**. The sheet
+offers a Work project or a code folder. A project uses the linked box
+when Work is on there, otherwise this computer with Work on. A read-only
+link cannot create a project. The folder button opens the rail’s existing
+local picker. The shell handles known folders and the setup of new ones.
+
+The table follows the old door numbers. `OneLayout` passes its existing
+rail callbacks through `FramePorts.rail`. The menu and dialogs
+live in `features/workspaceMenu`, and the sheet in `features/newWorkspace`.
+
+| Doors | Classic action | Tab or sheet |
+| --- | --- | --- |
+| 1 | Add workspace | New… → Code folder → Choose folder… uses `onOpenProject`. |
+| 2 | Work + | New… → Project uses `SectorPicker`, allows no sector, and opens the result of `createWorkWorkspace` through `onSelectProject`. |
+| 14, 15 | Rename and Customize | The same dialogs change the native name and save the look by workspace key. |
+| 16, 17 | Pin, Unpin and manual order | Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
+| 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
+| 19 | Mark all read | The job or repo and all its copies use the rail’s seen stamps. |
+| 20 | Pause, Resume, Stop and Archive done | Each uses the same batch scope and confirmation rules as the rail. Job actions cover the job. Each linked repo has its own submenu and scope. |
+| 21 | Archive workspace | Hide tab and Show replace the local archive list so all windows agree. |
+| 22 | Remove | The same confirmation and shell callback remove a workspace. Leave an active code folder for Chats first so the shell cannot register it again. A linked repo offers only Remove from the project, which keeps files and threads. |
+| 23 | Held actions | Read keys omit host edits. Unreachable actions wait with a reason. Tab order and visibility still follow layout permissions. |
+| 24, 25 | Link to and LifeOS sector | Add code… and Add to a project… use the project grant. The tab omits the old direct sector link because it bypasses that grant. The new project’s sector belongs to the job. |
+
+**Add to a project…** opens the existing grant dialog on a standalone
+repo. Once the home confirms the link, the frame opens that repo through
+the rail under its project. A workspace route with `repoKey` requires a
+job key and a current membership.
+
 ## Where the controls went
 
 The numbers match the desktop control inventory. Use **Pages** on a

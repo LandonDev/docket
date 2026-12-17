@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, PanelLeft, PanelRight } from "../../chrome/icons";
+import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, PanelLeft, PanelRight, Plus } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
@@ -11,6 +11,9 @@ import { workspaceLayout, type LayoutSnapshot } from "../features/layout";
 import type { FramePorts } from "../ports";
 import { useSortable } from "../../hooks/useSortable";
 import { moveItem } from "../../lib/reorder";
+import { NewWorkspace } from "../features/newWorkspace/NewWorkspace";
+import { hasWorkspaceActions, runWorkspaceAction, workspaceMenu, type Intent } from "../features/workspaceMenu/actions";
+import { WorkspaceDialog } from "../features/workspaceMenu/WorkspaceDialog";
 import { AddToJobItem } from "../features/combine";
 import type { CodeKey, JobKey } from "../identity";
 import { reorderSlots, type Row } from "./rows";
@@ -201,7 +204,7 @@ export function WorkspaceRow({
   empty,
 }: {
   rows: Row[];
-  ports: Pick<FramePorts, "navigate" | "workspaceOrder" | "workspaceLinks">;
+  ports: Pick<FramePorts, "rail" | "navigate" | "workspaceOrder" | "workspaceLinks">;
   layout: LayoutSnapshot;
   active: string;
   home: boolean;
@@ -210,10 +213,13 @@ export function WorkspaceRow({
   onSelect(row: Row): void;
   empty: ReactNode;
 }) {
+  const railActions = ports.rail;
+  const [creating, setCreating] = useState(false);
+  const [intent, setIntent] = useState<Intent | null>(null);
   const readOnly = !layout.confirmed || layout.follow;
   const rows = all.filter(row => !layout.hidden.has(row.key));
   const hidden = all.filter(row => layout.hidden.has(row.key));
-  const reserve = hidden.length > 0;
+  const reserve = hidden.length > 0 || !!railActions?.onOpenProject;
   const {
     rail,
     measure,
@@ -263,7 +269,11 @@ export function WorkspaceRow({
   const count = more.length + hidden.length;
   const canAdd = ports.workspaceLinks.identity.tabs.some(tab =>
     tab.job && ports.workspaceLinks.state(tab.job) !== "readonly");
-  const canManage = (row: Row) => !readOnly || (canAdd && row.key.startsWith("code:"));
+  const canManage = (row: Row) => {
+    if (!readOnly || (canAdd && row.key.startsWith("code:"))) return true;
+    const tab = railActions && ports.workspaceLinks.identity.tabs.find(t => t.key === row.key);
+    return !!tab && hasWorkspaceActions(tab, ports.workspaceLinks);
+  };
   function options(row: Row, origin: HTMLElement, fromMore = false) {
     const { left, bottom } = origin.getBoundingClientRect();
     optionOrigin.current = origin;
@@ -285,7 +295,8 @@ export function WorkspaceRow({
   }
   function menuFor(tab: TabMenu) {
     const { row, open, left, top } = tab;
-    const actions: MenuRow[] = tab.fromMore ? [{ kind: "label", label: row.label }] : [];
+    const target = railActions && ports.workspaceLinks.identity.tabs.find(t => t.key === row.key);
+    const actions: MenuRow[] = [];
     if (!readOnly && ids.length > 1) {
       actions.push(
         { kind: "item", id: "first", label: "Move to start", icon: PanelLeft, disabled: index === 0 },
@@ -297,13 +308,22 @@ export function WorkspaceRow({
     }
     if (!readOnly) actions.push({ kind: "item", id: "hide", label: "Hide tab", icon: Minus });
     const props: RowsMenuProps = {
-      label: row.label + " tab options", rows: actions, align: "start", open: open && index >= 0,
+      label: row.label + " tab options", align: "start", open: open && index >= 0,
+      rows: () => {
+        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject) : actions;
+        return tab.fromMore ? [{ kind: "label", label: row.label }, ...items] : items;
+      },
       finalFocus: optionOrigin,
       onOpenChange: next => setMenu({ ...tab, open: next }),
       // A separate anchor leaves the tab's own press and arrow keys intact.
       trigger: <Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left, top }} />,
       onPick(id) {
-        if (index < 0 || readOnly) return;
+        if (index < 0) return;
+        if (!["first", "left", "right", "last", "hide"].includes(id)) {
+          if (target) runWorkspaceAction(id, target, setIntent);
+          return;
+        }
+        if (readOnly) return;
         if (id === "hide") return workspaceLayout.hide(row.key);
         const to = id === "first" ? 0 : id === "last" ? ids.length - 1 : index + (id === "left" ? -1 : 1);
         reorder(ids, moveItem(ids, index, to));
@@ -315,6 +335,7 @@ export function WorkspaceRow({
       : <RowsMenu {...props} />;
   }
   function pick(key: string) {
+    if (key === "new-workspace") return setCreating(true);
     const show = hidden.find(row => key === "show:" + row.key);
     if (show && !readOnly) return workspaceLayout.show(show.key);
     const row = all.find((row) => row.key === key);
@@ -387,6 +408,7 @@ export function WorkspaceRow({
                     });
                   }
                 }
+                if (railActions?.onOpenProject) items.push({ kind: "sep" }, { kind: "item", id: "new-workspace", label: "New…", icon: Plus });
                 return items;
               }}
               onPick={pick}
@@ -403,10 +425,20 @@ export function WorkspaceRow({
               }
             />
           )}
-          {!all.length && empty}
+          {count === 0 && railActions?.onOpenProject && (
+            <Button size="sm" variant="ghost" className="one-more text-muted-foreground" onClick={() => setCreating(true)}>New…</Button>
+          )}
+          {!all.length && !railActions?.onOpenProject && empty}
         </div>
       </nav>
       {menu && canManage(menu.row) && menuFor(menu)}
+      {creating && railActions && (
+        <NewWorkspace rail={railActions} identity={ports.workspaceLinks.identity} close={() => setCreating(false)} />
+      )}
+      {intent && railActions && (
+        <WorkspaceDialog intent={intent} rail={railActions} model={ports.workspaceLinks} close={() => setIntent(null)}
+          onAdded={(workspaceKey, repoKey) => setAdded({ workspaceKey, repoKey })} />
+      )}
     </>
   );
 }

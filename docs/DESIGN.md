@@ -6619,8 +6619,11 @@ Use the same gestures on overflow rows. Only show the name above actions
 opened from More workspaces. List hidden entries under Hidden. Omit More
 when all tabs fit and none are hidden. A thread update keeps the order.
 Tab order, visibility and page stars share the workspace layout record.
-Offer edits only after the host confirms the window may write. Keep
-computer names and glyphs out of tabs and More workspaces. Only unread counts
+Offer edits only after the host confirms the window may write.
+Put New… at the end of More, or after the last tab when More is absent.
+The sheet offers Project and Code folder. A project tab lists each linked
+repo by name with its own actions. Removing a link keeps the repo.
+Keep computer names and glyphs out of tabs and More workspaces. Only unread counts
 add digits. If a job is out of reach, keep its tab and offer Retry.
 At 760px and below use two rows. Activity opens a drawer over the pane.
 Closing it or widening the window preserves the desktop fold.
