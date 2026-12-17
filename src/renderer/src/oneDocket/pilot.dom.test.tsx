@@ -49,6 +49,14 @@ it("keeps the box master and Mac project in native activity without the pilot la
   ];
   workspaceStore.hydrate(hosts);
   sessionStore.hydrate(hosts);
+  // The Work stores read waiting items and open requests as the slots
+  // load. A second reader can refresh requests after the first reply.
+  const request = box.request.bind(box);
+  const reads = vi.spyOn(box, "request").mockImplementation((method, params) => {
+    if (method === "work.outbox.list") return Promise.resolve({ items: [], waiting: 0 });
+    if (method === "work.outbox.requests") return Promise.resolve({ requests: [] });
+    return request(method, params);
+  });
   setWorkOn("box", true);
   const { result, unmount } = renderHook(useFeatures);
   // Exercise the shipped glob. The loader silently ignores a rejected slot.
@@ -56,8 +64,8 @@ it("keeps the box master and Mac project in native activity without the pilot la
     expect(result.current.activity).toBeTruthy();
     expect(result.current.results).toBeTruthy();
     expect(Object.keys(result.current.slots).sort()).toEqual([
-      "awayHistory", "chatPicker", "favorites", "footer", "overview",
-      "pages", "returnControls", "search", "sidebar",
+      "awayHistory", "chatPicker", "favorites", "footer", "notices", "overview",
+      "pages", "returnControls", "search", "sideFoot", "sidebar",
     ]);
   }, { timeout: 10000 });
   expect(result.current.catalog).toBeNull();
@@ -75,6 +83,10 @@ it("keeps the box master and Mac project in native activity without the pilot la
   act(() => setWorkOn("box", false));
   expect(workspaceStore.getSnapshot().projects).toContainEqual(expect.objectContaining({ id: project.id, environmentId: "local" }));
   unmount();
+  for (const [method, params] of reads.mock.calls) {
+    if (method === "work.outbox.list") expect(params).toEqual({ show: "waiting" });
+    if (method === "work.outbox.requests") expect(params).toEqual({});
+  }
   expect(box.pendingMethods()).toEqual([]);
   expect(mac.pendingMethods()).toEqual([]);
 });
