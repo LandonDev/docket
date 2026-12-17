@@ -420,6 +420,12 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${S}/files.ts`]: [
     ["`Deleted from ${drive ?? place.name} at once; ${names.length === 1 ? 'it' : 'they'} cannot be put back.`", "read"],
   ],
+  // What a saved workbook says of itself, read from the file: no claim about a write of ours.
+  [`${S}/excelView/analysisPivots.ts`]: [["Saved results only. Change filters or refresh in Excel.", "read"]],
+  [`${S}/excelView/controls.ts`]: [
+    ["`Saved value ${form.value}.`", "read"],
+    ["Saved states conflict.", "read"],
+  ],
   [`${S}/msforms.ts`]: [
     ["`Added a ${questionWords(q)}`", "read"],
     ["Moved questions", "read"],
