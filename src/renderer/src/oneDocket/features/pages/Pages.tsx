@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Blocks, ChevronRight, Folder } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../../../components/ui/dialog";
+import { ModalBody, ModalPanel } from "../../../chrome/Modal";
+import { Dialog, DialogTrigger } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import type { FramePorts } from "../../ports";
 import { jobPages, matches, selected, type Item } from "./directory";
@@ -59,34 +60,36 @@ export function Pages({ ports }: { ports: FramePorts }) {
         <DialogTrigger render={<Button size="sm" variant="ghost" />}>
           <Blocks /> Pages
         </DialogTrigger>
-        <DialogContent
+        <ModalPanel
+          title="Pages"
           instant
           initialFocus={field}
-          className="page-directory flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-3 p-4 sm:max-w-[480px]"
+          className="page-directory max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] sm:max-w-[480px]"
         >
-          <DialogTitle>Pages</DialogTitle>
-          <Input
-            ref={field}
-            aria-label="Find a page"
-            placeholder="Find a page"
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value);
-              if (list.current) list.current.scrollTop = 0;
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
-                // Search opens destinations. Marking all threads read needs its own button press.
-                if (!filter.trim() || first?.to === "read") return;
-                if (first) visit(first);
-                else if (jobs.length === 1) browse(jobs[0]!.key);
-              }
-            }}
-          />
-          <SaveStatus stars={stars} />
+          <ModalBody className="shrink-0 gap-3 pb-3">
+            <Input
+              ref={field}
+              aria-label="Find a page"
+              placeholder="Find a page"
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.target.value);
+                if (list.current) list.current.scrollTop = 0;
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
+                  // Search opens destinations. Marking all threads read needs its own button press.
+                  if (!filter.trim() || first?.to === "read") return;
+                  if (first) visit(first);
+                  else if (jobs.length === 1) browse(jobs[0]!.key);
+                }
+              }}
+            />
+            <SaveStatus stars={stars} />
+          </ModalBody>
           <div
             ref={list}
-            className="-mx-1 flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-1"
+            className="flex min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pb-4"
           >
             {other && (
               <Button className="self-start" variant="ghost" size="sm" onClick={() => browse(null)}>
@@ -142,12 +145,12 @@ export function Pages({ ports }: { ports: FramePorts }) {
               </section>
             )}
             {!first && !jobs.length && (
-              <p role="status" className="py-2 text-[13px] text-muted-foreground">
+              <p role="status" className="px-1 py-2 text-[13px] text-muted-foreground">
                 No matching pages
               </p>
             )}
           </div>
-        </DialogContent>
+        </ModalPanel>
       </Dialog>
     </>
   );

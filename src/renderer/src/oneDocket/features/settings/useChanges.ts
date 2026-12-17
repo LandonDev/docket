@@ -15,6 +15,16 @@ const reasons = {
   reused: "The box rejected this request. Check the list before trying again.",
 };
 
+async function runAction(action: () => Promise<void>, setError: (message: string) => void, release: () => void) {
+  try {
+    await action();
+  } catch (e) {
+    setError(dialogErrorWords(e) || "Check the connection and try again.");
+  } finally {
+    release();
+  }
+}
+
 // Native actions depend on the native owner. Only box changes need catalog sync.
 export function useAction() {
   const [busy, setBusy] = useState(false);
@@ -26,14 +36,10 @@ export function useAction() {
     lock.current = true;
     setBusy(true);
     setError("");
-    try {
-      await action();
-    } catch (e) {
-      setError(dialogErrorWords(e) || "Check the connection and try again.");
-    } finally {
+    return runAction(action, setError, () => {
       setBusy(false);
       lock.current = false;
-    }
+    });
   }
   return {
     busy,

@@ -1,6 +1,8 @@
 import { dueClock, noFinishWords } from "@shared/etaWords";
 import { HostGlyph } from "../../../chrome/HostGlyph";
-import { Star, ChevronDown, ChevronRight } from "../../../chrome/icons";
+import { Star, ChevronRight } from "../../../chrome/icons";
+import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
+import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
 import { duration } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
@@ -140,7 +142,7 @@ export function ActivityLine({
         {batch && (
           <ItemButton className="local-batch" aria-label={`Threads in ${title}`} aria-expanded={expanded} onClick={toggle}>
             <Counts item={item} />
-            {expanded ? <ChevronDown /> : <ChevronRight />}
+            <ChevronRight className={cn(DISCLOSURE_CHEVRON, expanded && "rotate-90")} />
           </ItemButton>
         )}
       </div>

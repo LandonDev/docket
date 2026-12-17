@@ -23,6 +23,20 @@ describe("Modal", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
   });
 
+  it("opens keyboard pickers immediately and names their close action", async () => {
+    const close = vi.fn();
+    render(
+      <Modal title="Chats" instant closeLabel="Close search" onClose={close}>
+        <ModalBody>Results</ModalBody>
+      </Modal>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Chats" });
+    expect(dialog.classList.contains("starting:opacity-100")).toBe(true);
+    expect(dialog.classList.contains("starting:scale-100")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close search" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  });
+
   it("keeps a subtitle on one line: the merge drops the base's text-pretty, which would set wrapping back over truncate (END-SWEEP E2)", () => {
     render(
       <Modal title="Design system" description="What prototype threads in a workspace with a long name build from" onClose={vi.fn()}>

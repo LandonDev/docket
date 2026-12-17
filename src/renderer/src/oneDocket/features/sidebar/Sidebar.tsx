@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronRight, PanelLeft } from "../../../chrome/icons";
+import { ChevronRight, PanelLeft } from "../../../chrome/icons";
+import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
+import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { provisional } from "../../navigation/native";
@@ -100,7 +102,7 @@ function List({
         <ItemButton className="local-toggle" aria-expanded={!folds[name]} onClick={() => toggle(name)}>
           <span className="font-semibold">{name}</span>
           <span className="text-muted-foreground">{items.length}</span>
-          {folds[name] ? <ChevronRight /> : <ChevronDown />}
+          <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folds[name] && "rotate-90")} />
         </ItemButton>
         {!folds[name] && items.map((item) => line(item, name))}
       </section>,

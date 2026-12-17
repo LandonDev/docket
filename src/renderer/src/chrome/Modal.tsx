@@ -15,6 +15,9 @@ type Props = {
   /** Work in flight: Escape, the backdrop, and the close button all wait. */
   busy?: boolean;
   title: string;
+  /** Keyboard pickers appear immediately and keep the standard exit. */
+  instant?: boolean;
+  closeLabel?: string;
   description?: ReactNode;
   size?: ModalSize;
   /** Extra classes on the panel (fixed height, etc). */
@@ -95,6 +98,8 @@ export function openFocusOf(popup: HTMLElement | null): HTMLElement | true {
 export function ModalPanel({
   busy = false,
   title,
+  instant,
+  closeLabel = "Close",
   description,
   size = "md",
   className,
@@ -111,6 +116,7 @@ export function ModalPanel({
   return (
     <DialogContent
       ref={popup}
+      instant={instant}
       initialFocus={initialFocus ?? focusOnOpen}
       finalFocus={finalFocus}
       onKeyDown={onKeyDown}
@@ -135,7 +141,7 @@ export function ModalPanel({
           ) : null}
         </div>
         <DialogClose
-          aria-label="Close"
+          aria-label={closeLabel}
           disabled={busy}
           render={<Button variant="ghost" size="icon-sm" className="-me-1 -mt-0.5 text-muted-foreground" />}
         >

@@ -2,7 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { HostGlyph } from "../../../chrome/HostGlyph";
 import { X } from "../../../chrome/icons";
 import { Button } from "../../../components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "../../../components/ui/dialog";
+import { ModalBody, ModalPanel } from "../../../chrome/Modal";
+import { Dialog } from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
 import { bareKey } from "../../../lib/keys";
@@ -80,20 +81,16 @@ export default function Search({
         if (!on) dismiss();
       }}
     >
-      <DialogContent
+      <ModalPanel
+        title={active.scope.place}
+        size="sm"
         instant
+        closeLabel="Close search"
         initialFocus={input}
         finalFocus={trigger}
-        showCloseButton={false}
-        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0"
+        className="max-h-[85dvh] [&_[data-slot=dialog-title]]:line-clamp-2 [&_[data-slot=dialog-title]]:[overflow-wrap:anywhere]"
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
-          <DialogTitle className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere] line-clamp-2">{active.scope.place}</DialogTitle>
-          <Button variant="ghost" size="icon-sm" aria-label="Close search" onClick={dismiss}>
-            <X />
-          </Button>
-        </div>
-        <div className="flex shrink-0 flex-col gap-2 p-4 pb-2">
+        <ModalBody className="shrink-0 gap-2 pb-2">
           <Input
             ref={input}
             aria-label="Find a chat"
@@ -134,11 +131,11 @@ export default function Search({
               </Button>
             ))}
           </div>
-        </div>
+        </ModalBody>
         <div className="sr-only" role="status">
           {current ? current.title + ", " + (cursor + 1) + " of " + rows.length : "No matching threads"}
         </div>
-        <div className="min-h-0 overflow-x-hidden overflow-y-auto px-2 pb-2">
+        <div className="min-h-0 overflow-x-hidden overflow-y-auto px-3 pb-2">
           {rows.slice(0, limit).map((chat) => (
             <div key={chat.key} className="flex items-center">
               <ItemButton
@@ -188,7 +185,7 @@ export default function Search({
             </Button>
           )}
         </div>
-      </DialogContent>
+      </ModalPanel>
     </Dialog>
   );
 }

@@ -85,6 +85,23 @@ it("includes catalog copies and explicit origins once, without importing unrelat
       ?.map((i) => i.row.title),
   ).toEqual(["copy", "origin"]);
 });
+it("turns each section and batch chevron in place with its expanded state", () => {
+  const parent = row("Master", { isMaster: true });
+  const child = row("Child", { master: parent.ref, housed: true });
+  render(<Sidebar ports={setup([parent, child]).ports} />);
+  const section = screen.getByRole("button", { name: /Running/ });
+  const batch = screen.getByLabelText("Threads in Master");
+  for (const [button, expanded] of [[batch, false], [section, true]] as const) {
+    const glyph = button.querySelector("svg")!;
+    expect(button.getAttribute("aria-expanded")).toBe(String(expanded));
+    expect(glyph.classList.contains("rotate-90")).toBe(expanded);
+    fireEvent.click(button);
+    expect(button.querySelector("svg")).toBe(glyph);
+    expect(button.getAttribute("aria-expanded")).toBe(String(!expanded));
+    expect(glyph.classList.contains("rotate-90")).toBe(!expanded);
+  }
+});
+
 it("folds a remote child, replaces its pointer and keeps its saved anchors distinct", () => {
   const child = row("Child", {
     workspace: remote,
