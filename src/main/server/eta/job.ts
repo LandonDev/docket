@@ -395,16 +395,20 @@ export function forecastJob(
           { median: leftOf(job.median, job.sd, elapsed), sd: job.sd }
         ).median
       : predicted
-  // In a self-review the turn and the job both run through the same
-  // landing. Treat a plan's turn time as another reading of that sum.
-  // Never add it to the build, or use it to price a master's return.
-  const left =
-    reviewer === 'own' && f.steps.length && !between && input.turnLeft !== undefined && !passed
-      ? weigh(
-          { median: stageLeft, sd: m.read(key)?.sd ?? 1 },
-          { median: Math.max(MIN, input.turnLeft), sd: 1 }
-        ).median
-      : stageLeft
+  const openTasks = f.steps.some((s) => s.status !== 'completed')
+  const turn = input.turnLeft === undefined ? undefined : Math.max(MIN, input.turnLeft)
+  let left = stageLeft
+  if (turn !== undefined && reviewer === 'master' && stage === 'fixes' && openTasks) {
+    // The master has returned findings. Price the active fix list through
+    // landing. Keep a possible later read in the range until it starts.
+    left = turn
+    wait = 0
+    expected = rounds.length
+  } else if (turn !== undefined && reviewer === 'own' && f.steps.length && (!passed || openTasks)) {
+    // A pass ends review. It can still leave tasks before the merge, so
+    // keep the plan as a second reading of the same finish.
+    left = weigh({ median: stageLeft, sd: m.read(key)?.sd ?? 1 }, { median: turn, sd: 1 }).median
+  }
   const factor = left / raw
   const spread = m.read(key)?.sd ?? 1
   const high = Math.max((base?.high ?? 0) + far + land.ms, left * Math.exp(1.28 * spread))

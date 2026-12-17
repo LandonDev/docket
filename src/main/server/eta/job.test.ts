@@ -185,3 +185,39 @@ it('learns job work without the time the master spent reading', () => {
   expect(m.read('job/implementation/opus')?.median).toBeCloseTo(10 * min)
   expect(firstChance(m, w, { ...i, asks: false }, false)).toBeCloseTo(1)
 })
+
+it('uses the active fix list after a master returns, then times a new wait only when it begins', () => {
+  const m = model()
+  const plan: WorkFacts = {
+    ...f,
+    steps: [{ name: 'Fix findings', kind: 'build', status: 'in_progress' }]
+  }
+  const returned: JobInput = { ...i, rounds: [{ ...r, by: 'master' }], turnLeft: 8 * min }
+  const fixes = forecastJob(plan, m, returned)!
+  expect(fixes.stage).toMatchObject({ now: 'fixes', by: 'master', round: 1, rounds: 1 })
+  expect(fixes.left).toBe(8 * min)
+  expect(fixes.workLeft).toBeCloseTo(fixes.left)
+  expect(fixes.wait).toBe(0)
+  expect(fixes.high).toBeGreaterThan(fixes.left)
+  const next = forecastJob(plan, m, { ...returned, betweenSince: 9 * min })!
+  expect(next.stage).toMatchObject({ now: 'review', between: true, round: 2 })
+  expect(next.wait).toBeGreaterThan(0)
+  expect(forecastJob(plan, m, { ...returned, turnLeft: undefined })!.wait).toBeGreaterThan(0)
+})
+
+it('keeps remaining tasks after a self-review pass without adding another read', () => {
+  const m = model()
+  const pass = { ...i, rounds: [{ ...r, passed: 1, gap: 0, low: 9 }] }
+  const plan: WorkFacts = {
+    ...f,
+    steps: [{ name: 'Finish the release notes', kind: 'build', status: 'in_progress' }]
+  }
+  const bare = forecastJob(plan, m, pass)!
+  const active = forecastJob(plan, m, { ...pass, turnLeft: 30 * min })!
+  expect(active.stage.now).toBe('landing')
+  expect(active.review).toBe(0)
+  expect(active.left).toBeGreaterThan(bare.left)
+  expect(active.left).toBeLessThan(30 * min)
+  const done: WorkFacts = { ...plan, steps: [{ ...plan.steps[0], status: 'completed' }] }
+  expect(forecastJob(done, m, { ...pass, turnLeft: 30 * min })!.left).toBe(bare.left)
+})

@@ -5,6 +5,7 @@ import type { EtaJobScore } from '@shared/contract-eta'
 import { jobAccuracy } from './accuracy'
 import baseline from './baseline.json'
 import jobSeed from './jobSeed.json'
+import { replayJob, type JobResult } from './jobReplay'
 import { trialResults, type Trial } from './jobTrial'
 
 const fixture: Trial = JSON.parse(
@@ -13,7 +14,15 @@ const fixture: Trial = JSON.parse(
 const date = new Date(fixture.at).toISOString().slice(0, 10)
 const scopeOnly = (s: EtaJobScore) =>
   s.family === undefined && s.turns === undefined && s.by === undefined
-const cells = ['first', 'quarter', 'half', 'threeQuarter', 'percent'] as const
+const cells = ['first', 'quarter', 'half', 'threeQuarter', 'last', 'percent'] as const
+
+const reviewedScope = 'lands-reviewed'
+
+function reviewedBuilds(results: JobResult[]): EtaJobScore {
+  const [builds] = jobAccuracy(results.filter((r) => r.job.scope === 'lands' && r.reviews?.length))
+  if (!builds) throw new Error('No reviewed builds in the job replay')
+  return { ...builds, scope: reviewedScope }
+}
 
 function regressions(before: EtaJobScore[], after: EtaJobScore[]) {
   const failures: string[] = []
@@ -39,7 +48,14 @@ it(`guards job misses over ${fixture.days} days ending ${date}`, () => {
   expect(fixture.days).toBe(30)
   expect(fixture.at).toBe(baseline.at)
   const results = trialResults(fixture, 'all', jobSeed, process.env.ETA_REMOVE_ROUNDS === '1')
-  const jobs = jobAccuracy(results)
+  expect(baseline.jobs.some((row) => row.scope === reviewedScope)).toBe(true)
+  const reviewed = reviewedBuilds(results)
+  const jobs = [...jobAccuracy(results), reviewed]
+  // Never lose the recorded board's late accuracy even over several baseline updates.
+  const board = reviewedBuilds(fixture.traces.map((t) => replayJob(t)))
+  for (const key of ['threeQuarter', 'last'] as const) {
+    expect(reviewed[key]!.miss, key).toBeLessThanOrEqual(board[key]!.miss)
+  }
   expect(regressions(baseline.jobs, jobs)).toEqual([])
   if (process.env.UPDATE_JOB_BASELINE === '1') {
     writeFileSync(
@@ -59,4 +75,15 @@ it('allows half a point or minute and rejects a larger miss or lost measurement'
   expect(regressions([score(1)], [score(1.5)])).toEqual([])
   expect(regressions([score(1)], [score(1.51)])).toHaveLength(2)
   expect(regressions([score(1)], [{ scope: 'lands', jobs: 10 }])).toHaveLength(2)
+})
+
+it('catches a late loss on reviewed builds even when the total holds', () => {
+  const total = { scope: 'lands', jobs: 10 }
+  const score = (miss: number) => ({ miss, withinTen: 1, onTime: 1 })
+  const reviewed = { scope: reviewedScope, jobs: 6, threeQuarter: score(10), last: score(9) }
+  const worse = { ...reviewed, threeQuarter: score(12), last: score(10) }
+  expect(regressions([total, reviewed], [total, worse])).toEqual([
+    'lands-reviewed threeQuarter: 10.00 → 12.00',
+    'lands-reviewed last: 9.00 → 10.00'
+  ])
 })

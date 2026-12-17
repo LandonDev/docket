@@ -77,11 +77,11 @@ midpoint miss in percentage points.
 | Builds | Model | First | 25% | Half | 75% | Last | Ratio | Progress |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | All 286 | Recorded | 30.07 | 18.51 | 12.28 | 6.74 | 6.26 | 0.94 | 33.38 |
-| | All rounds | 26.51 | 18.43 | 12.28 | 7.21 | 6.11 | 0.96 | 15.00 |
-| | Split | 25.78 | 18.17 | 12.28 | 7.05 | 6.11 | 0.98 | 15.00 |
+| | All rounds | 26.51 | 18.17 | 11.96 | 6.77 | 6.26 | 0.96 | 15.00 |
+| | Split | 25.78 | 17.91 | 11.96 | 6.69 | 6.26 | 0.98 | 15.00 |
 | Reviewed 85 | Recorded | 49.80 | 28.04 | 20.31 | 12.07 | 13.20 | 0.57 | 20.34 |
-| | All rounds | 32.17 | 27.97 | 21.02 | 18.38 | 10.03 | 0.68 | 15.50 |
-| | Split | 34.28 | 27.97 | 20.91 | 16.41 | 10.03 | 0.68 | 15.37 |
+| | All rounds | 32.17 | 25.11 | 19.96 | 10.14 | 11.04 | 0.68 | 14.00 |
+| | Split | 34.28 | 25.11 | 19.96 | 10.14 | 11.07 | 0.68 | 13.50 |
 | No round 201 | Recorded | 25.37 | 16.27 | 10.27 | 5.72 | 4.86 | 1.16 | 39.00 |
 | | All rounds | 23.12 | 16.46 | 10.03 | 5.57 | 4.54 | 1.06 | 15.00 |
 | | Split | 23.83 | 16.52 | 10.03 | 5.57 | 4.54 | 1.06 | 15.00 |
@@ -94,10 +94,10 @@ midpoint miss in percentage points.
 
 Count every read. On reviewed jobs that cut opening error by 2.11 minutes
 against the split count and by 3.94 in the last week. Split did better
-across all 286 openings and late in reviewed jobs. For self-review with
-a list, the host weighs the turn time against the stage sum as a second
-estimate of the same finish. It never adds the two. A scored pass leaves
-only landing in the central estimate. The range allows closing checks.
+across all 286 openings. For self-review with a list, the host weighs the
+turn time against the stage sum as a second estimate of the same finish.
+It never adds the two. A scored pass ends review. Open tasks still help
+time the work through landing. The range allows closing checks.
 The host omits the council cap from the displayed count when the expected
 number of reads exceeds it.
 
@@ -113,17 +113,33 @@ reads and no observed repeat after their first scored read.
 The reviewed opening miss exceeded the 24.90 target by 7.27 minutes.
 The ratio fell short of 0.80, especially in the last week (0.62).
 An early forecast often has no list or evidence of who will read the
-work. A common rule covers both short checks and long reviews. Later
-the host cannot know which read will close a job. The reviewed miss at
-75% rose by 6.31 minutes. Across all builds it rose by 0.47, within
-the guard's 0.50 allowance. Progress still missed the 11-point goal by
-four points. Other batch threads stayed at 48.31 points and agents at
-20.00. Solo threads and masters had no midpoint score. The separate
-300-trace turn replay gave identical time and progress cells.
+work. A common rule covers both short checks and long reviews. Progress
+missed the 11-point goal by four points. Other batch threads stayed at
+48.31 points and agents at 20.00. Solo threads and masters had no midpoint
+score. The separate 300-trace turn replay gave identical time and progress
+cells.
 
-With round time removed, the new guard fails at the opening (28.96),
-quarter mark (19.29) and midpoint progress (20.31). The guard compares
-scope totals. The reviewed subset above needs a separate look.
+### Late forecasts for reviewed builds
+
+At 75%, 39 jobs showed landing, 14 review, 11 fixes, four a wait between
+turns and three build. Ten used the turn estimate and four showed no time.
+The 65% follow-up rate after a pass affected only the range. The first
+model dropped the plan after a pass. Across 16 such readings the median
+forecast ran 21.41 minutes short. For six jobs fixing a master's findings it
+counted possible future reads too soon and ran long by a median 34.25
+minutes. The host now uses the active fix list through landing and keeps
+possible master reads in the range until a new wait starts.
+
+| Reviewed jobs | Board 75% | Before | Now | Board last | Before | Now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fit 41 | 19.09 | 19.09 | 13.84 | 34.11 | 16.58 | 16.92 |
+| Held out 44 | 6.47 | 15.73 | 8.30 | 4.69 | 7.90 | 8.42 |
+| All 85 | 12.07 | 18.38 | 10.14 | 13.20 | 10.03 | 11.04 |
+
+Both late readings still trail the board in the held-out week. Opening
+errors and all no-round cells stayed the same. The guard now checks
+`lands-reviewed` on its own and rejects any loss against the recorded
+board at 75% or last across the 85 jobs, even after baseline updates.
 
 ### Nine returned builds
 

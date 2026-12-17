@@ -30,7 +30,7 @@ Run the guard from the repo root.
 NODE_ENV=test .temp-code/bin/heavy bunx vitest run src/main/server/eta/jobGuard.test.ts
 ```
 
-The test replays 30 days of traces without message text. It prints the cutoff in its name and warns after 45 days. For each scope it checks the median absolute miss at the first forecast and at 25%, 50% and 75% of elapsed time. It also checks the progress error halfway through the work. A rise over half a minute or half a point fails. Missing scores and changes to the job count fail too.
+The test replays 30 days of traces without message text. It prints the cutoff in its name and warns after 45 days. For each scope, including reviewed builds, it checks the median absolute miss at the first and last forecasts and at 25%, 50% and 75% of elapsed time. Reviewed builds must also match or beat the recorded board at 75% and last. It also checks the progress error halfway through the work. A rise over half a minute or half a point fails. Missing scores and changes to the job count fail too.
 
 The guard runs the host's `forecastJob` on timed evidence for batch builds through landing. It keeps recorded answers for other scopes. Set `ETA_REMOVE_ROUNDS=1` to check that removing the review stage fails the test. On an improvement, run the test with `UPDATE_JOB_BASELINE=1`, inspect the diff in `baseline.json` and commit both changes together. The test checks for losses before it writes.
 
