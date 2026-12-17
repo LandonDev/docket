@@ -135,14 +135,14 @@ function HistoryView({ hidden, close, open }: { hidden: boolean; close: () => vo
       aria-label="Away history"
       data-away-history={hidden ? undefined : ""}
       hidden={hidden}
-      className="hidden:hidden z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
+      className="z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
     >
       <div className="mx-auto flex min-h-0 w-full max-w-[752px] flex-1 flex-col px-3 sm:px-4">
         <div className="flex items-center gap-2 py-3">
           <Button size="icon" variant="ghost" aria-label="Back from Away history" onClick={close}>
             <ChevronLeft />
           </Button>
-          <h2 className="font-semibold">Away history</h2>
+          <h2 className="text-base font-semibold leading-6 tracking-[-0.01em]">Away history</h2>
         </div>
         <Input
           autoFocus

@@ -904,3 +904,25 @@ it('keeps a thread’s quiet choice across a restart and a send from an older cl
   registry.setQuietAway(thread.id, false)
   expect(implementerSpawnPrompt(thread)).toContain(AWAY_ON)
 })
+
+it('applies the starter’s rollback to existing descendants on their next turn unless explicitly overridden', async () => {
+  const options = { eager: false }
+  const master = await registry.create({ projectId: 'p1', quietAway: true }, options)
+  const child = await registry.create({ projectId: 'p1', startedBy: master.id }, options)
+  const sub = await registry.create({ projectId: 'p1', parentId: child.id, provider: 'claude', threadType: 'implementation' }, options)
+  away.enabled = true
+  await registry.send(sub.id, 'first turn')
+  await flush()
+  expect(implementerSpawnPrompt(sub)).toContain('Away history')
+  settle(sub.id)
+  registry.setQuietAway(master.id, false)
+  expect(implementerSpawnPrompt(child)).toContain(AWAY_ON)
+  expect(implementerSpawnPrompt(sub)).toContain(AWAY_ON)
+  await registry.send(sub.id, 'continue')
+  await flush()
+  expect(sent(sub.id).at(-1)).toContain(AWAY_ON)
+  registry.setQuietAway(child.id, true)
+  expect(implementerSpawnPrompt(sub)).toContain('Away history')
+  registry.setQuietAway(sub.id, false)
+  expect(implementerSpawnPrompt(sub)).toContain(AWAY_ON)
+})

@@ -818,6 +818,7 @@ type HeldQuestion = { requestId: string; key: string; waiter?: (answers: string[
 /** How far back the flip to away looks for cards still waiting (Store.unresolvedRequests). */
 const AWAY_SWEEP_ROWS = 400
 const QUIET_AWAY_PREFIX = 'quietAway:'
+type AwayDelivery = false | 'quiet' | 'normal'
 /** The cards a thread's wait holds open, by request id (SessionRegistry.keepOpenCards). */
 const OPEN_CARDS_PREFIX = 'openCards:'
 /** The threads `startWith` made whose first message is not on disk yet (`oweBrief`). */
@@ -1264,21 +1265,36 @@ export class SessionRegistry {
   away: Pick<AwayService, 'on' | 'count'> | null = null
 
   quietAway(id: string): boolean {
-    return this.store.getSetting(QUIET_AWAY_PREFIX + id) === '1'
+    // Follow local starters at delivery time. A batch already in flight
+    // follows its master back to the original layout on the next turn.
+    const seen = new Set<string>()
+    let current: string | null | undefined = id
+    while (current && !seen.has(current)) {
+      const saved = this.store.getSetting(QUIET_AWAY_PREFIX + current)
+      if (saved !== null) return saved === '1'
+      seen.add(current)
+      const meta: SessionMeta | null = this.store.getSession(current)
+      current = meta?.parentId ?? meta?.startedBy
+    }
+    return false
   }
 
   // An older phone or a host-generated message has no opinion. Keep the
   // thread's explicit choice through those sends and a host restart.
   setQuietAway(id: string, quiet?: boolean): void {
-    if (quiet === undefined || this.quietAway(id) === quiet || !this.knows(id)) return
-    this.store.setSetting(QUIET_AWAY_PREFIX + id, quiet ? '1' : null)
-    if (this.awayToldAs.get(id) && this.awayFor(id)) this.awayToldAs.delete(id)
+    if (quiet === undefined || !this.knows(id)) return
+    const key = QUIET_AWAY_PREFIX + id
+    const saved = this.store.getSetting(key)
+    if (saved === (quiet ? '1' : '0')) return
+    const meta = this.store.getSession(id)
+    const value = quiet ? '1' : meta?.parentId || meta?.startedBy ? '0' : null
+    if (saved !== value) this.store.setSetting(key, value)
   }
 
   /** What each live harness was last told about away (awayPrompts.ts): its
    *  spawn's mechanics, a whisper, or a catch-up ahead of its next turn. A
    *  harness with no entry was told nothing, which reads as off. */
-  private readonly awayToldAs = new Map<string, boolean>()
+  private readonly awayToldAs = new Map<string, AwayDelivery>()
   /** Requests the host answers for an away person, per thread: their rows,
    *  their `waiting` and their resolved rows are never written. */
   private readonly deciding = new Map<string, Set<string>>()
@@ -5009,8 +5025,7 @@ export class SessionRegistry {
     if (meta.masterId && !meta.parentId && !(internal.farWork && stamp && !this.store.getSession(meta.masterId))) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     this.store.insertSession(meta)
-    const starter = params.parentId ?? params.startedBy
-    if (params.quietAway || (starter && this.quietAway(starter))) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
+    if (params.quietAway) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
     // is stored, even inside the far join below, removes the thread at its next boot (`dropUnbriefed`).
     if (internal.owesBrief) this.oweBrief(meta.id, true)
@@ -5634,7 +5649,7 @@ export class SessionRegistry {
       }
       const preamble = parts.filter(Boolean).join('\n\n')
       // The preamble carried the away mechanics (and the block, while away is on).
-      if (preamble.includes(AWAY_MECHANICS)) this.awayToldAs.set(sessionId, this.awayFor(sessionId))
+      if (preamble.includes(AWAY_MECHANICS)) this.awayToldAs.set(sessionId, this.awayDelivery(sessionId))
       if (preamble) {
         const note = retyped
           ? `The user CHANGED this thread's type mid-conversation. The instructions below REPLACE the ones this thread opened with — earlier turns may follow the old shape; from this message on, follow these.\n\n`
@@ -7938,7 +7953,7 @@ export class SessionRegistry {
       this.notesStreaks.delete(id)
       this.notedDecisions.delete(id)
       // Per-turn and per-spawn facts that outlive a turn but not the thread (sessions-leak.test.ts).
-      if (this.quietAway(id)) this.store.setSetting(QUIET_AWAY_PREFIX + id, null)
+      if (this.store.getSetting(QUIET_AWAY_PREFIX + id) !== null) this.store.setSetting(QUIET_AWAY_PREFIX + id, null)
       for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
       const meta = all.find((s) => s.id === id)
       if (meta) removeMirror(this, meta) // mirrors die with the thread
@@ -8805,7 +8820,7 @@ export class SessionRegistry {
         // (systemPromptMechanics); every other harness reads it in its first
         // message, or not at all on a resume, so its next turn catches up.
         if (meta.provider === 'claude' || (meta.provider === 'antigravity' && systemPromptMechanics(meta)?.includes(AWAY_MECHANICS)))
-          this.awayToldAs.set(sessionId, this.awayFor(sessionId))
+          this.awayToldAs.set(sessionId, this.awayDelivery(sessionId))
         else this.awayToldAs.delete(sessionId)
         return driver.start({
           // Drivers seed goal state from here (resume dedup, watcher init).
@@ -10996,11 +11011,16 @@ export class SessionRegistry {
     return meta ? away.on(awayKindOfSession(meta)) : away.on('code') && away.on('work')
   }
 
+  private awayDelivery(sessionId: string): AwayDelivery {
+    if (!this.awayFor(sessionId)) return false
+    return this.quietAway(sessionId) ? 'quiet' : 'normal'
+  }
+
   private awayCatchUp(sessionId: string): string {
-    const now = this.awayFor(sessionId)
+    const now = this.awayDelivery(sessionId)
     if ((this.awayToldAs.get(sessionId) ?? false) === now) return ''
     this.awayToldAs.set(sessionId, now)
-    return awayBlock(now, this.isMaster(sessionId), this.quietAway(sessionId))
+    return awayBlock(!!now, this.isMaster(sessionId), now ? now === 'quiet' : this.quietAway(sessionId))
   }
 
   /** Away flipped for these kinds (away.ts): every running turn of a kind
@@ -11017,11 +11037,12 @@ export class SessionRegistry {
       if (!changed.includes(this.awayKind(sessionId))) continue
       const status = this.store.getSession(sessionId)?.status
       if (status !== 'running' && status !== 'starting' && status !== 'waiting') continue
-      const enabled = this.awayFor(sessionId)
-      if ((this.awayToldAs.get(sessionId) ?? false) === enabled) continue
-      this.awayToldAs.set(sessionId, enabled)
+      const delivery = this.awayDelivery(sessionId)
+      if ((this.awayToldAs.get(sessionId) ?? false) === delivery) continue
+      const enabled = !!delivery
+      this.awayToldAs.set(sessionId, delivery)
       this.lastActivity.set(sessionId, Date.now())
-      const block = awayBlock(enabled, this.isMaster(sessionId), this.quietAway(sessionId))
+      const block = awayBlock(enabled, this.isMaster(sessionId), delivery ? delivery === 'quiet' : this.quietAway(sessionId))
       // Codex, Muse and agy take a line into the running turn only as a steer (their whisper); a bare send there is
       // refused or starts a turn of its own. Not taken: the next turn catches up, and a master's settle wakes it.
       // agy takes no send into an open prompt, and a steer while its ask waits on him is untried: its next turn hears it.
@@ -11036,7 +11057,7 @@ export class SessionRegistry {
       const gen = (this.awayGen.get(sessionId) ?? 0) + 1
       this.awayGen.set(sessionId, gen)
       const untold = (): void => {
-        if (this.awayGen.get(sessionId) !== gen || this.awayToldAs.get(sessionId) !== enabled) return
+        if (this.awayGen.get(sessionId) !== gen || this.awayToldAs.get(sessionId) !== delivery) return
         this.awayToldAs.delete(sessionId)
         // The turn settled before the refusal came: a master already watching is woken with the order now.
         if (enabled && this.awayFor(sessionId) && this.row(sessionId)?.status === 'watching' && !this.draining.has(sessionId)) this.drainReports(sessionId, { wake: true })
