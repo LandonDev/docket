@@ -180,9 +180,12 @@ export const DocsRequestSchemas = [
   /**
    * → { ok: true; stored?: number }: frames for the relayed socket, in order. `stored`: answered once the service has
    * applied every frame the socket sent and stored the document (a tab's close awaits it before anything judges the
-   * file), with `stored` the time the service read that store back (epoch ms): what a document's save line says.
+   * file), with `stored` the time the service read that store back (epoch ms): what a document's save line says, and
+   * `merged` when a store took in a change made where the file is kept (docs/agents/work-files.md).
    */
   request('work.docs.send', z.object({ socket: socketId, frames, stored: z.literal(true).optional() })),
+  /** → { ok: true; stored: number }: his Replace on a file document's save that stopped at a change made there: his document is stored over it */
+  request('work.docs.overrule', z.object({ socket: socketId })),
   /** → { frames, closed? }: what the socket received since the last ask; waits up to 20 s for something */
   request('work.docs.recv', z.object({ socket: socketId })),
   /** → { ok: true } */
@@ -230,6 +233,7 @@ export const DOCS_CAPS = {
   'work.docs.token': 'read',
   'work.docs.connect': 'read',
   'work.docs.send': 'read',
+  'work.docs.overrule': 'operate',
   'work.docs.recv': 'read',
   'work.docs.close': 'read',
   'work.docs.threads': 'read',

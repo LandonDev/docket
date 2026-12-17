@@ -16,7 +16,7 @@ const said = vi.fn();
 vi.mock("../../components/ui/toaster", () => ({ loadToast: async () => ({ message: said }) }));
 
 const { changeId, decided, reviewOf } = await import("./review");
-const { NOT_SENT, NOT_TAKEN, docHost, forgetStores, frameHead, relaySocket, relayTiming, savesOf, servedBy, storedAll, storesKept } = await import("./host");
+const { MERGED_WORDS, NOT_SENT, NOT_TAKEN, docHost, forgetStores, frameHead, relaySocket, relayTiming, savesOf, servedBy, storedAll, storesKept } = await import("./host");
 const { itemsGone } = await import("../canvas/gone");
 const { docThreads } = await import("./threads");
 const { docSavedLine, offlineWords, statusLineOf, presenceOf, undoWritten, writtenLine, CHANGED_SINCE, UNDO_ELSEWHERE } = await import("./DocumentCanvas");
@@ -550,12 +550,62 @@ describe("the relayed socket", () => {
       h.down(applied());
       await vi.waitFor(() => expect(saves.now().failed).toBe(refuse));
       const line = docSavedLine(saves.now(), saves.retry);
-      expect(line).toMatchObject({ state: "conflict", detail: "Not saved. The document was not stored: the disk is full." });
+      expect(line).toMatchObject({ state: "conflict", detail: "Not saved. The disk is full." });
       expect(line!.actions!.map((a) => a.label)).toEqual(["Retry"]);
       refuse = null;
       relayTiming.storePauseMs = 600_000;
       line!.actions![0]!.run();
       await vi.waitFor(() => expect(saves.now()).toMatchObject({ failed: null, edited: null, storedAt }));
+      ws.close();
+    } finally {
+      relayTiming.storePauseMs = 600_000;
+    }
+  });
+
+  it("a store stopped at a change made elsewhere offers Replace, which stores over it once; a merged store is said once", async () => {
+    const h = fakeHost();
+    const base = link.request.getMockImplementation()!;
+    let answer: () => unknown = () => {
+      throw new Error("the document was not stored: not found: this file changed elsewhere");
+    };
+    const asked: string[] = [];
+    link.request.mockImplementation(async (method, params, opts) => {
+      if (method === "work.docs.overrule" || (method === "work.docs.send" && params.stored)) {
+        asked.push(method === "work.docs.overrule" ? `overrule ${String(params.socket)}` : "stored");
+        if (method === "work.docs.overrule") return { ok: true, stored: 1_700_000_000_000 };
+        return answer();
+      }
+      return base(method, params, opts);
+    });
+    relayTiming.storePauseMs = 30;
+    try {
+      const Socket = relaySocket("env_box", { at: "lifeos", table: "docs", id: "d1" });
+      const saves = savesOf(Socket);
+      const ws = await opened(Socket);
+      ws.send(state());
+      h.down(applied());
+      ws.send(update(1));
+      h.down(applied());
+      await vi.waitFor(() => expect(saves.now().failed).not.toBeNull());
+      const line = docSavedLine(saves.now(), saves.retry, false, saves.replace);
+      expect(line).toMatchObject({ state: "conflict", detail: "Not saved. This file changed elsewhere." });
+      expect(line!.actions!.map((a) => [a.label, a.hint])).toEqual([
+        ["Retry", undefined],
+        ["Replace", "Your version goes over theirs"],
+      ]);
+      // Any other refusal keeps Retry alone.
+      expect(docSavedLine({ ...saves.now(), failed: "the document was not stored: the disk is full" }, saves.retry, false, saves.replace)!.actions!.map((a) => a.label)).toEqual(["Retry"]);
+      relayTiming.storePauseMs = 600_000;
+      line!.actions![1]!.run();
+      await vi.waitFor(() => expect(saves.now()).toMatchObject({ failed: null, edited: null, storedAt: 1_700_000_000_000 }));
+      expect(asked.filter((a) => a.startsWith("overrule"))).toHaveLength(1);
+      // A later store that took in their change is said in one line.
+      said.mockClear();
+      answer = () => ({ ok: true, stored: 1_700_000_005_000, merged: true });
+      relayTiming.storePauseMs = 30;
+      ws.send(update(2));
+      h.down(applied());
+      await vi.waitFor(() => expect(said).toHaveBeenCalledWith(MERGED_WORDS));
       ws.close();
     } finally {
       relayTiming.storePauseMs = 600_000;

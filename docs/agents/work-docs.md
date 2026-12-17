@@ -152,6 +152,11 @@ update he sends marks the document edited, and a pause in his edits
 service to store it the way a close does. `work.docs.send {stored}` answers
 `stored`, the time `/internal/docs/stored` read the store back (a host a
 release behind names none, and the window takes the answer's own arrival).
+It also answers `merged` when that store first took in a change made to the
+file where it is kept (fileBound.ts below), and the window says "Merged
+changes made to this file elsewhere" once. `work.docs.overrule` is his
+Replace on a store stopped at such a change: the next store goes over the
+file once (`over: true` on `/internal/docs/stored`).
 The line says "Saved <time>" with that time, and only once a confirmed store
 holds every update sent before it (`covered` against `edits`: an update sent
 while a store is out keeps the line waiting until the next); "Saving…"
@@ -866,6 +871,11 @@ else reads.
   (guests/fileIdent.ts), and the store is refused as "not found", so a room
   still open at the old name never makes the old file again or writes over
   a file put there since; work-kit keeps those edits in its journal.
+  A change made to the same document there (a co-author's save, or his on
+  another computer, synced in) is merged when the file holds all this host
+  last wrote, or all it read there and more; anything else stops with "this
+  file changed elsewhere", kept in `doc-stops` through a reopen or restart,
+  until his Replace (work-files.md "A Docket file that changed there").
 - **Exports leave every agent suggestion out**, on any document, shared or
   not: Word, OpenDocument, Rich Text, Markdown and Preview's render. The
   answer counts them (`heldSuggestions`) and Preview says "3 suggestions

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -85,5 +85,25 @@ describe('a .tcsheet reached through a link', () => {
     TcsheetBackend.create(join(base, 'incoming.tcsheet'), 'Payroll')
     renameSync(join(base, 'incoming.tcsheet'), path)
     expect((await new TcsheetBackend(path, side).suggestions()).map((x) => x.state)).toEqual(['orphaned'])
+  })
+
+  it("an agent's proposals stay with a workbook taken in from another computer, through a restart", async () => {
+    const base = mkdtempSync(join(tmpdir(), 'tc-tcsheet-'))
+    dirs.push(base)
+    const side = join(base, 'side')
+    const path = join(base, 'Budget.tcsheet')
+    TcsheetBackend.create(path, 'Budget')
+    copyFileSync(path, join(base, 'other.tcsheet'))
+    const cell = { sheet: 'Sheet1', row: 1, col: 1, base: null, proposed: { v: 42 } }
+    const here = new TcsheetBackend(path, side)
+    const { rev } = await here.load()
+    await here.addSuggestions('cs1', 'agent:box:t1', undefined, [cell])
+    // His other computer adds an op to the same workbook; OneDrive brings it in, and the host catches up on it.
+    const other = new TcsheetBackend(join(base, 'other.tcsheet'))
+    await other.load()
+    await other.append(rev, [{ by: 'owner@other', mutations: [] }])
+    renameSync(join(base, 'other.tcsheet'), path)
+    expect(await here.opsAfter(rev)).toHaveLength(1)
+    expect((await new TcsheetBackend(path, side).suggestions()).map((x) => x.state)).toEqual(['pending'])
   })
 })

@@ -200,7 +200,8 @@ export const docsRoutes: InternalRoute[] = [
     /**
      * A tab's close (work.docs.send with `stored`): every frame a window's socket sent this document is applied, then
      * the document is stored, so the file says what he left before anything judges it; a store that fails is said.
-     * Answers `at`, when the store was read back: the time a document's save line names (work.docs.send `stored`).
+     * Answers `at`, when the store was read back: the time a document's save line names (work.docs.send `stored`), and
+     * `merged` when a store took in a change made where the file is kept (docs/fileBound.ts). `over`: his Replace.
      */
     async run(body, ctx) {
       const fence = fenceOf(body)
@@ -212,22 +213,33 @@ export const docsRoutes: InternalRoute[] = [
       // Not in memory: an unload stores first, so nothing it held waits to be stored. `at` is the answer's own time:
       // every frame sent before the ask is on disk by then, and a save line says no later time than this.
       if (!document) return { ok: true, at: Date.now() }
+      // His Replace (work.docs.overrule): this store goes over a change made where the file is kept (docs/fileBound.ts).
+      if (body.over === true) ctx.overrule?.(name)
+      // A store since the last ask, or one of these, that took in a change made there: the answer says so.
+      let merged = false
       await Promise.all(document.getConnections().map((c) => c.waitForPendingMessages()))
       // This document alone, in its own save turn, its store's answer read back (docs/storeBook.ts): ok only once its
       // state is on disk. A store that merged another writer's first is stored again.
       const payload = { clientsCount: document.getConnectionsCount(), document, documentName: name, instance: ctx.collab.hocuspocus, lastContext: {}, lastTransactionOrigin: { source: 'local', context: {} } }
-      for (let tries = 0; tries < 3; tries++) {
-        ctx.stores?.take(name)
-        try {
-          await document.saveMutex.runExclusive(() => ctx.collab.hocuspocus.hooks('onStoreDocument', payload as never))
-        } catch (err) {
-          throw new RouteError(503, `the document was not stored: ${err instanceof Error ? err.message : String(err)}`)
+      try {
+        for (let tries = 0; tries < 3; tries++) {
+          const since = ctx.stores?.take(name)
+          if (since && 'merged' in since) merged = true
+          try {
+            await document.saveMutex.runExclusive(() => ctx.collab.hocuspocus.hooks('onStoreDocument', payload as never))
+          } catch (err) {
+            throw new RouteError(503, `the document was not stored: ${err instanceof Error ? err.message : String(err)}`)
+          }
+          const got = ctx.stores?.take(name)
+          if (!got || 'ok' in got) return { ok: true, at: Date.now(), ...(merged ? { merged: true } : {}) }
+          if ('failed' in got) throw new RouteError(503, `the document was not stored: ${got.failed}`)
+          merged = true
         }
-        const got = ctx.stores?.take(name)
-        if (!got || 'ok' in got) return { ok: true, at: Date.now() }
-        if ('failed' in got) throw new RouteError(503, `the document was not stored: ${got.failed}`)
+        throw new RouteError(503, 'the document was not stored: another writer kept storing first')
+      } finally {
+        // His press is for this store alone: one that never came of it (nothing waited to store) is not left standing.
+        if (body.over === true) ctx.overrule?.(name, false)
       }
-      throw new RouteError(503, 'the document was not stored: another writer kept storing first')
     }
   },
   {

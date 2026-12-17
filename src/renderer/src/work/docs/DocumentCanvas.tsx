@@ -27,7 +27,7 @@ import { Bone } from "../../components/bones";
 import type { Draft } from "@shared/work/drafts";
 import { loadToast } from "../../components/ui/toaster";
 import { itemJournal, type DraftJournal } from "../canvas/drafts";
-import { notSavedWords, whenWords } from "../files/fileText";
+import { changedElsewhere, notSavedWords, whenWords } from "../files/fileText";
 import { useColorScheme } from "../../hooks/useColorScheme";
 import { DocTextBones, FormatRowBones, ItemBones, ItemSkeleton, useTextBones } from "../canvas/ItemBones";
 import { OpenFailed } from "../canvas/FetchState";
@@ -36,7 +36,7 @@ import { QuietLine } from "../canvas/QuietLine";
 import { PAUSE_MS } from "../canvas/calm";
 import { useSaving } from "../canvas/useCalm";
 import { hostName } from "../../lib/threadResources";
-import type { CanvasBodyProps, CanvasShell, MoreEntry, Presence, SavedLine, WrittenLine } from "../canvas/kind";
+import type { CanvasBodyProps, CanvasShell, MoreEntry, Presence, SavedAction, SavedLine, WrittenLine } from "../canvas/kind";
 import { mailSafeCopy } from "work-kit/formats/clipboard";
 import { dayTime } from "../../lib/duration";
 import { copyText } from "../../lib/clipboard";
@@ -1023,10 +1023,15 @@ export function useDocDrafts(host: DocHost, journal: DraftJournal | null, shell:
 /**
  * A document's save line (docs/agents/work-docs.md "The save line"): Saved with the service's own time for its last
  * store that held every edit sent before it; saving while his edits wait for one; a store the service refused, in its
- * words, with Retry. Before he edits it says nothing, and the frame names where the file is kept.
+ * words, with Retry, and Replace where the file changed elsewhere. Before he edits it says nothing, and the frame names where the file is kept.
  */
-export function docSavedLine(saves: DocSaves, retry: () => void, saving = saves.edited !== null || saves.asked !== null): SavedLine | null {
-  if (saves.failed) return { state: "conflict", detail: notSavedWords(saves.failed), actions: [{ id: "retry", label: "Retry", run: retry }] };
+export function docSavedLine(saves: DocSaves, retry: () => void, saving = saves.edited !== null || saves.asked !== null, replace?: () => void): SavedLine | null {
+  if (saves.failed) {
+    const actions: SavedAction[] = [{ id: "retry", label: "Retry", run: retry }];
+    // The file changed where it is kept in a way a store cannot take in: only his Replace writes over it (docs/fileBound.ts).
+    if (replace && changedElsewhere(saves.failed)) actions.push({ id: "replace", label: "Replace", hint: "Your version goes over theirs", run: replace });
+    return { state: "conflict", detail: notSavedWords(saves.failed), actions };
+  }
   if (saving) return { state: "saving" };
   return saves.storedAt !== null ? { state: "saved", at: saves.storedAt } : null;
 }
@@ -1054,7 +1059,7 @@ export function useDocSaved(host: Pick<DocHost, "socket">, shell: CanvasShell, o
   // The line by value: the same facts told again say nothing new.
   const line = useMemo((): SavedLine | null => {
     if (!on || !present) return null;
-    const said = docSavedLine({ edited: null, asked: null, storedAt, failed }, saves.retry, saving);
+    const said = docSavedLine({ edited: null, asked: null, storedAt, failed }, saves.retry, saving, saves.replace);
     return said && said.state !== "conflict" && edited !== null ? { ...said, edited } : said;
   }, [on, present, storedAt, failed, saving, edited, saves]);
   useEffect(() => {

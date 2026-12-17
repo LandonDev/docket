@@ -290,6 +290,14 @@ function markOf(t: Tcsheet): (rev: number) => string | null {
   }
 }
 
+/** `there` is `held` with more ops after it: the same file's id, the same lineage at held's revision (`markOf`), no fewer ops. */
+function grewFrom(there: Tcsheet, held: Tcsheet): boolean {
+  const rev = held.meta.rev
+  if (there.meta.id !== held.meta.id || there.meta.rev < rev) return false
+  const mark = markOf(held)(rev)
+  return mark !== null && markOf(there)(rev) === mark
+}
+
 export function readTcsheet(path: string): Tcsheet {
   const z = readZip(new Uint8Array(readFileSync(path)))
   const json = <T>(name: string): T => JSON.parse(readText(z, name)) as T
@@ -358,6 +366,31 @@ export class TcsheetBackend implements SheetBackend {
     // The same path with other bytes (OneDrive or a co-author put a newer workbook there): the one held here is older.
     if (this.bound !== null && this.stamp !== null && stampOf(this.bound) !== this.stamp) throw new Error(`${this.path} changed on disk since this sheet was opened: open it again.`)
     return this.bound ?? this.path
+  }
+  /**
+   * The workbook as it lies, when another writer added to the one held here (OneDrive synced in a co-author's edits, or
+   * his own from another computer): the same file (its id) with the same ops up to ours and more after. It is taken as
+   * the one held, so the host replays the new ops (`opsAfter`) and an append at the old revision is stale. Any other
+   * change (an older copy put back, another workbook, ops that part from ours) is left: the next write refuses it
+   * (`same`), and nothing is written over it.
+   */
+  private caughtUp(): Tcsheet {
+    const t = this.read()
+    try {
+      if (this.bound === null || realpathSync(this.path) !== this.bound) return t
+      const stamp = stampOf(this.bound)
+      if (stamp === this.stamp) return t
+      const there = readTcsheet(this.bound)
+      if (!grewFrom(there, t)) return t
+      // The suggestions waiting over the held file, read under its stamp, then named over the one taken (`waiting`).
+      this.waiting()
+      this.held = there
+      this.stamp = stamp
+      if (this.proposed?.length) this.keep(this.proposed)
+      return there
+    } catch {
+      return t
+    }
   }
   /**
    * The mark of the archive this backend holds at `rev` (`archiveMarkOf`): a proposal made over the book the service
@@ -445,10 +478,10 @@ export class TcsheetBackend implements SheetBackend {
     return false
   }
   async opsAfter(rev: number): Promise<Op[]> {
-    return this.read().ops.filter((o) => o.rev > rev)
+    return this.caughtUp().ops.filter((o) => o.rev > rev)
   }
   async append(baseRev: number, ops: { by: string; mutations: SheetMutationJson[] }[]): Promise<{ rev: number } | { stale: number }> {
-    const t = this.read()
+    const t = this.caughtUp()
     if (t.meta.rev !== baseRev) return { stale: t.meta.rev }
     const at = Date.now()
     for (const op of ops) t.ops.push({ rev: ++t.meta.rev, by: op.by, at, mutations: op.mutations })

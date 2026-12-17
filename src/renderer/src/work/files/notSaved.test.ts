@@ -3,7 +3,7 @@
  * that says the same again (docs/DESIGN.md "nothing is said twice").
  */
 import { describe, expect, it } from "vitest";
-import { notSavedWords } from "./fileText";
+import { changedElsewhere, notSavedWords } from "./fileText";
 
 describe("a save that did not land", () => {
   /** Round 2 R1-O8: "Not saved. The document was not stored: the disk is full." */
@@ -12,5 +12,12 @@ describe("a save that did not land", () => {
     expect(notSavedWords("The document was not stored: another writer kept storing first")).toBe("Not saved. Another writer kept storing first.");
     expect(notSavedWords("Nothing can be changed in General from here.")).toBe("Not saved. Nothing can be changed in General from here.");
     expect(notSavedWords(null)).toBe("Not saved.");
+  });
+
+  it("drops the store's own not found lead, and knows a file that changed elsewhere", () => {
+    const stopped = "the document was not stored: not found: this file changed elsewhere";
+    expect(notSavedWords(stopped)).toBe("Not saved. This file changed elsewhere.");
+    expect(changedElsewhere(stopped)).toBe(true);
+    expect(changedElsewhere("the document was not stored: the disk is full")).toBe(false);
   });
 });

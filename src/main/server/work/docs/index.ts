@@ -153,10 +153,15 @@ export const docs: WorkModule = {
         // A tab's close waits for this: the file holds what the window sent before anything judges it.
         // Its answer names when the service stored it: the save line's Saved time is that receipt, never the window's guess.
         if (req.params.stored) {
-          const got = (await ctx.service.internal('/internal/docs/stored', { name: await s.relay.sent(req.params.socket), fence: { sectors: 'all' } })) as { at?: number } | undefined
-          return handled({ ok: true as const, stored: typeof got?.at === 'number' ? got.at : Date.now() })
+          const got = (await ctx.service.internal('/internal/docs/stored', { name: await s.relay.sent(req.params.socket), fence: { sectors: 'all' } })) as { at?: number; merged?: boolean } | undefined
+          return handled({ ok: true as const, stored: typeof got?.at === 'number' ? got.at : Date.now(), ...(got?.merged ? { merged: true as const } : {}) })
         }
         return handled({ ok: true as const })
+      }
+      case 'work.docs.overrule': {
+        // His Replace on a save that stopped at a change made where the file is kept: his document goes over it.
+        const got = (await ctx.service.internal('/internal/docs/stored', { name: await s.relay.sent(req.params.socket), over: true, fence: { sectors: 'all' } })) as { at?: number } | undefined
+        return handled({ ok: true as const, stored: typeof got?.at === 'number' ? got.at : Date.now() })
       }
       case 'work.docs.recv':
         return handled(await s.relay.recv(req.params.socket, signal))

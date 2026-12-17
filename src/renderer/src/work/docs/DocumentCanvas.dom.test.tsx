@@ -13,7 +13,7 @@ import type { CanvasShell, StatusLine } from "../canvas/kind";
 const opening = vi.hoisted(() => ({ fail: (_: Error) => {}, made: 0, named: [] as unknown[][], note: (): Promise<unknown> => Promise.resolve(null) }));
 vi.mock("./host", () => ({
   // No save facts: the save line's own test is docs.test.ts.
-  savesOf: () => ({ now: () => null, listen: () => () => undefined, retry: () => undefined }),
+  savesOf: () => ({ now: () => null, listen: () => () => undefined, retry: () => undefined, replace: () => undefined }),
   docHost: (env: string, ...named: unknown[]) => (opening.made++, opening.named.push(named), { env, open: () => new Promise((_, reject) => (opening.fail = reject)), note: () => opening.note() }),
   servedBy: () => null,
 }));

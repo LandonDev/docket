@@ -125,9 +125,13 @@ export function notSavedWords(why?: string | null): string {
   const said = why
     ?.trim()
     .replace(/^the (document|file|sheet|deck) was not (stored|saved):\s*/i, "")
+    .replace(/^not found:\s*/i, "")
     .replace(/\.$/, "");
   return said ? `Not saved. ${said[0]!.toUpperCase()}${said.slice(1)}.` : "Not saved.";
 }
+
+/** A store stopped because the file changed elsewhere in a way it cannot take in (docs/fileBound.ts): his Replace may go over it. */
+export const changedElsewhere = (why: string): boolean => /this file changed elsewhere/i.test(why);
 
 /** The line reads as trouble: drawn in the foreground, not muted, so it is not missed. Only a conflict and waiting changes are. */
 export const savedNeedsHim = (line: SavedLine): boolean => line.state === "conflict" || (line.state === "offline" && (line.pending ?? 0) > 0);

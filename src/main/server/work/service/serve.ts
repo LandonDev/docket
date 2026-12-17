@@ -180,8 +180,10 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   }
   // The live documents' stores, each outcome written down: a tab's close is told the document is on disk only when it is.
   const stores = storeBook()
-  // A moved or renamed .tcdoc's document, still open at its old name, never makes the old file again (docs/fileBound.ts).
-  const liveFiles = stores.wrap(boundToFile(fileStore))
+  // A moved or renamed .tcdoc's document, still open at its old name, never makes the old file again, and a store
+  // never writes over a change made there: it merges more edits in, else stops until his press (docs/fileBound.ts).
+  const boundFiles = boundToFile(fileStore, join(config.dataDir, 'doc-stops'))
+  const liveFiles = stores.wrap(boundFiles)
   const liveLifeos = stores.wrap(lifeosStore)
   const verifier = createCollabVerifier(() => trusted)
   const collab = createCollabServer({
@@ -250,7 +252,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   compacting.unref()
   // Yjs updates are small; an import's bulk comes through the internal routes, never a socket.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 })
-  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, log: io.log }
+  const ctx: RouteCtx = { config: () => config, collab, history, fileBranches: fileVersions, convex, links: () => links, projects: () => projects, claimLive, wss, mark, settled: () => settled, origins: () => origins, docLeft: (doc) => compaction.left(doc), ...(io.guestAsk ? { guestAsk: io.guestAsk } : {}), stores, overrule: (name, on) => boundFiles.overrule(name, on), log: io.log }
 
   // Every op that lands on a sheet, whoever wrote it, is told to main: his open desktop grid on that sheet asks for it.
   if (io.sheetCommit) {

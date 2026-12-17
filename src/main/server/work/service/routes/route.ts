@@ -39,6 +39,8 @@ export interface RouteCtx {
   guestAsk?(ask: GuestAsk): Promise<unknown>
   /** what each live document's last store came to (docs/storeBook.ts); absent in a test's context */
   stores?: StoreBook
+  /** his Replace on a file document's store that stopped at a change there: its next store goes over (docs/fileBound.ts); absent in a test's context */
+  overrule?(name: string, on?: boolean): void
   log(line: string): void
 }
 

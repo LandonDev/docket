@@ -1,6 +1,7 @@
 import type { DocMode, DocNote, DocOpen, DocReady, DocsPush, DocThreadOp, DocThreadRow, DocToken } from "@shared/contract-work-docs";
 import type { CanvasSource } from "@shared/work";
 import * as Y from "yjs";
+import { loadToast } from "../../components/ui/toaster";
 import { registry } from "../../lib/connection";
 import { PAUSE_MS } from "../canvas/calm";
 import { onItemsGone } from "../canvas/gone";
@@ -283,9 +284,15 @@ export interface DocSaves {
 }
 export const NO_SAVES: DocSaves = { edited: null, asked: null, storedAt: null, failed: null };
 
+/** What a socket's settle asks of the service: nothing more, a store, or his Replace (a store over a change made there). */
+type StoreAsk = boolean | "over";
+
+/** Said once when a store took in a change made to the file elsewhere (docs/agents/work-files.md). */
+export const MERGED_WORDS = "Merged changes made to this file elsewhere";
+
 
 type Relayed = {
-  open: Set<{ settled(store: boolean): Promise<number | null>; ready(): boolean; served(): ReadonlyMap<number, number> | null; inject(frames: string[]): void }>;
+  open: Set<{ settled(store: StoreAsk): Promise<number | null>; ready(): boolean; served(): ReadonlyMap<number, number> | null; inject(frames: string[]): void }>;
   /** where the updates not yet applied there are kept on this computer, and those updates (`asUpdate` frames, base64) */
   journal?: { keep(frames: string[]): void; clear(): void } | null;
   pending: string[];
@@ -305,6 +312,8 @@ type Relayed = {
   storeTimer: ReturnType<typeof setTimeout> | null;
   /** Retry on a refused store: asks again now */
   retry?: () => void;
+  /** Replace on a store that stopped at a change made where the file is kept: his document goes over it */
+  replace?: () => void;
   /** the document's key in `lastStored`: its host and source */
   doc: string;
 };
@@ -367,11 +376,12 @@ function said(relayed: Relayed, patch: Partial<DocSaves>): void {
 }
 
 /** The class's save facts, and every change of them; a class this module did not make has none. */
-export function savesOf(socket: new (url: string) => WebSocket): { now(): DocSaves; listen(tell: (saves: DocSaves) => void): () => void; retry(): void } {
+export function savesOf(socket: new (url: string) => WebSocket): { now(): DocSaves; listen(tell: (saves: DocSaves) => void): () => void; retry(): void; replace(): void } {
   const relayed = relayedOf.get(socket);
   return {
     now: () => relayed?.saves ?? NO_SAVES,
     retry: () => relayed?.retry?.(),
+    replace: () => relayed?.replace?.(),
     listen: (tell) => {
       relayed?.told.add(tell);
       return () => void relayed?.told.delete(tell);
@@ -380,7 +390,7 @@ export function savesOf(socket: new (url: string) => WebSocket): { now(): DocSav
 }
 
 /** Answers the newest time the service stored the document at for these sockets; null when none was asked to store. */
-async function settleAll(socket: new (url: string) => WebSocket, store: boolean): Promise<number | null> {
+async function settleAll(socket: new (url: string) => WebSocket, store: StoreAsk): Promise<number | null> {
   const relayed = relayedOf.get(socket);
   if (!relayed) return null;
   const lost = relayed.lost;
@@ -397,7 +407,8 @@ async function settleAll(socket: new (url: string) => WebSocket, store: boolean)
     });
     if (!relayed.open.size) throw lost ?? new Error(NOT_SENT);
   }
-  const stored = await Promise.all([...relayed.open].map((s) => s.settled(store)));
+  // His Replace goes over the change once, by the first socket: the rest store as any ask does.
+  const stored = await Promise.all([...relayed.open].map((s, i) => s.settled(store === "over" && i > 0 ? true : store)));
   if (lost && relayed.lost === lost) relayed.lost = null;
   relayed.dropped = false;
   const times = stored.filter((at): at is number => at !== null);
@@ -434,26 +445,33 @@ export function relaySocket(env: string, source: CanvasSource, itemId?: string):
       // Nothing of his since the last store it confirmed: there is nothing to ask for.
       if (relayed.covered >= relayed.edits) return;
       if (![...open].some((s) => s.ready())) return storeLater();
-      said(relayed, { asked: Date.now() });
-      settleAll(RelaySocket as unknown as new (url: string) => WebSocket, true).then(
-        (at) => {
-          // Edits sent after the store was asked are not in it: they keep the line waiting, and go in the next.
-          const all = relayed.covered >= relayed.edits;
-          said(relayed, { asked: null, failed: null, ...(at !== null ? { storedAt: at } : {}), ...(all ? { edited: null } : {}) });
-          if (!all) storeLater();
-        },
-        (err: unknown) => {
-          // Not connected: the editor's own line says offline; the store is asked again once a socket is back.
-          if (err instanceof Error && err.message === NOT_SENT) {
-            said(relayed, { asked: null });
-            return storeLater();
-          }
-          said(relayed, { asked: null, failed: err instanceof Error ? err.message : String(err) });
-        },
-      );
+      ask(true);
     }, wait);
   };
+  const ask = (store: StoreAsk): void => {
+    said(relayed, { asked: Date.now() });
+    settleAll(RelaySocket as unknown as new (url: string) => WebSocket, store).then(
+      (at) => {
+        // Edits sent after the store was asked are not in it: they keep the line waiting, and go in the next.
+        const all = relayed.covered >= relayed.edits;
+        said(relayed, { asked: null, failed: null, ...(at !== null ? { storedAt: at } : {}), ...(all ? { edited: null } : {}) });
+        if (!all) storeLater();
+      },
+      (err: unknown) => {
+        // Not connected: the editor's own line says offline; the store is asked again once a socket is back.
+        if (err instanceof Error && err.message === NOT_SENT) {
+          said(relayed, { asked: null });
+          return storeLater();
+        }
+        said(relayed, { asked: null, failed: err instanceof Error ? err.message : String(err) });
+      },
+    );
+  };
   relayed.retry = () => storeLater(0);
+  // His press, once: asked now on a ready socket; with none, the line keeps its stop and he presses again.
+  relayed.replace = () => {
+    if (relayed.saves.asked === null && [...open].some((s) => s.ready())) ask("over");
+  };
   class RelaySocket extends EventTarget {
     static readonly CONNECTING = READY.CONNECTING;
     static readonly OPEN = READY.OPEN;
@@ -644,7 +662,7 @@ export function relaySocket(env: string, source: CanvasSource, itemId?: string):
      * connecting, or one that has not yet sent its own state, is waited for; one that does not get there in time, or
      * closes, fails the flush: what the window holds has then not reached the host.
      */
-    async settled(store: boolean): Promise<number | null> {
+    async settled(store: StoreAsk): Promise<number | null> {
       const deadline = Date.now() + relayTiming.syncWaitMs;
       for (;;) {
         await this.flush();
@@ -654,7 +672,12 @@ export function relaySocket(env: string, source: CanvasSource, itemId?: string):
           if (!store) return null;
           const at = this.sentCount;
           const counted = relayed.edits;
-          const got = await link().request<{ stored?: number }>("work.docs.send", { socket: this.id, frames: [], stored: true });
+          const got =
+            store === "over"
+              ? await link().request<{ stored?: number }>("work.docs.overrule", { socket: this.id })
+              : await link().request<{ stored?: number; merged?: true }>("work.docs.send", { socket: this.id, frames: [], stored: true });
+          // A store took in a change made to the file elsewhere: it is in the document now, and said once.
+          if (got && "merged" in got && got.merged) void loadToast().then((toast) => toast.message(MERGED_WORDS));
           // An update sent while the host stored may not be in what it stored: it is applied and stored in its turn.
           // A host a release behind names no time: its answer is the receipt, so the line says the time it came.
           if (this.sentCount === at) {

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs'
 import { request } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { strFromU8, unzipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createCollaborationClient, type CollaborationClient } from 'work-kit/collab'
-import { createCollabSigner, fileDocName, generateCollabKeys, TEMPCODE_COLLAB_AUDIENCE, type CollabSigner } from 'work-kit/collab-server'
+import { createCollabSigner, FileDocStore, fileDocName, generateCollabKeys, TCDOC_STATE, TEMPCODE_COLLAB_AUDIENCE, type CollabSigner } from 'work-kit/collab-server'
 import * as Y from 'yjs'
 import type { ClientRequest } from '@shared/contract'
 import type { DocOpen } from '@shared/contract-work-docs'
@@ -461,6 +461,46 @@ describe("a document's file before its tab closes", () => {
     // Once it can, the same ask stores it and says so.
     await r.call('/internal/docs/stored', { name: fileDocName(path), fence: { sectors: 'all' } })
     expect(Object.values(zipText(path)).some((body) => body.includes('Bring the keys'))).toBe(true)
+  })
+})
+
+describe('a document whose file changed elsewhere while it is open', () => {
+  const words = (path: string): string => Object.values(zipText(path)).join('\n')
+  const firstText = (doc: Y.Doc): Y.XmlText => ([...doc.getXmlFragment('document-store').createTreeWalker((n) => n instanceof Y.XmlText)] as Y.XmlText[])[0]!
+  /** A save of the same document on another computer, OneDrive bringing it in: a copy edited and renamed over the path. */
+  const savedElsewhere = async (path: string, said: string): Promise<void> => {
+    const doc = new Y.Doc()
+    Y.applyUpdate(doc, new Uint8Array(unzipSync(new Uint8Array(readFileSync(path)))[TCDOC_STATE]!))
+    firstText(doc).insert(0, said)
+    const copy = `${path}.elsewhere`
+    copyFileSync(path, copy)
+    await new FileDocStore().store('elsewhere', Y.encodeStateAsUpdate(doc), { markdown: said, html: '' } as never, { path: copy })
+    renameSync(copy, path)
+  }
+
+  it('takes in more edits to the same document and says so; stops at an older copy put back until his Replace', async () => {
+    const r = await rig()
+    const { path } = await r.make(join(r.work, 'Plan.tcdoc'))
+    const other = await r.second(path)
+    firstText(other.document).insert(0, 'Bring the keys ')
+    await r.call('/internal/docs/stored', { name: fileDocName(path), fence: { sectors: 'all' } })
+    const older = readFileSync(path)
+    // A co-author's save synced in, then his next edit here: the store merges theirs, and both stand.
+    await savedElsewhere(path, 'Coats at the door ')
+    firstText(other.document).insert(0, 'Chairs out ')
+    const got = (await r.call('/internal/docs/stored', { name: fileDocName(path), fence: { sectors: 'all' } })) as { ok: true; merged?: true }
+    expect(got.merged).toBe(true)
+    for (const said of ['Bring the keys', 'Coats at the door', 'Chairs out']) expect(words(path)).toContain(said)
+    await until('the window has their words', () => firstText(other.document).toString().includes('Coats at the door'))
+    // An older copy put back: nothing is written over it, and the line's words say why.
+    writeFileSync(`${path}.older`, older)
+    renameSync(`${path}.older`, path)
+    firstText(other.document).insert(0, 'Lights off ')
+    await expect(r.call('/internal/docs/stored', { name: fileDocName(path), fence: { sectors: 'all' } })).rejects.toThrow(/this file changed elsewhere/)
+    expect(readFileSync(path).equals(older)).toBe(true)
+    // His Replace goes over it with all he has.
+    await r.call('/internal/docs/stored', { name: fileDocName(path), over: true, fence: { sectors: 'all' } })
+    for (const said of ['Bring the keys', 'Coats at the door', 'Chairs out', 'Lights off']) expect(words(path)).toContain(said)
   })
 })
 

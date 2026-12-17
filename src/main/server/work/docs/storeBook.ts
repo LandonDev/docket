@@ -24,7 +24,9 @@ export function storeBook(): StoreBook {
       async store(name, state, text, file) {
         try {
           const result = await store.store(name, state, text, file)
-          last.set(name, result && 'merge' in result ? { merged: true } : { ok: true })
+          // A merge stays written until it is taken, past the store that follows it: the next ask is told of it.
+          const was = last.get(name)
+          last.set(name, result && 'merge' in result ? { merged: true } : was && 'merged' in was ? was : { ok: true })
           return result
         } catch (err) {
           last.set(name, { failed: err instanceof Error ? err.message : String(err) })

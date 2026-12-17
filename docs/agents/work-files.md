@@ -892,8 +892,8 @@ saves there, refuses to write over another file OneDrive synced to its path,
 and follows a rename and a move (libraryOwn.test.ts). Others open it, so an
 agent's edit waits as a suggestion and a make there is held as any other
 change to a shared place. A guest link refuses it as a file others open
-(`sharedOf`): share it from Teams. One limit stays: a co-author's change to the
-same document, synced in while it is open, is written over by the next save.
+(`sharedOf`): share it from Teams. A co-author's change synced in while it is
+open is never written over ("A Docket file that changed there" below).
 
 New offers only what opens ready to edit there (`offersIn`): the
 workspace's folder every kind; a library a folder and a text file always, a
@@ -3565,6 +3565,46 @@ nor take it in. The line now holds every way on (`wordActions`, FileTabView.tsx;
 
 Not yet: the same for a sheet or a deck of a library, and a merge inside one paragraph both changed (theirs lands
 after his, whole).
+
+## A Docket file that changed there
+
+A library's `.tcdoc` or `.tcsheet` is one file two people may have open: a co-author, or his own other computer, saves
+it and OneDrive brings the file in while it is open here. A save never writes over that. It reads the file as it lies
+first, as a Word file's save does (`saveRow`), and judges it against what this host last wrote and all it read there.
+
+- **A `.tcdoc`** (`boundToFile`, docs/fileBound.ts) compares the file's Yjs state (`state.yjs`), never its bytes: the
+  same document with more edits (it holds all this host last wrote) is merged into the live one, and the store that
+  follows writes both people's words. So is one that lacks some of our saves but holds all this host read there and
+  adds to it (`judge`): two saves at once, where OneDrive kept the other computer's file and put ours beside it as a
+  conflict copy, "Run of show-MacBook.tcdoc", whose words are still live here; or a sync running behind several of our
+  saves. The window says it once: "Merged changes made to this file elsewhere" (`MERGED_WORDS`, work/docs/host.ts;
+  `merged` on `/internal/docs/stored`). Anything else stops the store and writes nothing: an older version put back, a
+  document made again under the same id. The line reads "Not saved. This file changed elsewhere." with Retry and
+  **Replace** ("Your version goes over theirs"): his press (`work.docs.overrule`, operate) lets one store go over the
+  file as it is, and only while it is the same document. What it goes over is lost (their restore, and any edits they
+  made on it); only a file that grew from ours since the stop is still merged instead. A stop is kept on disk
+  (`doc-stops` in the service's folder), so closing the tab or a restart, which replays work-kit's journal, stops the
+  same way until his press (a file gone or another at its path drops it). A file it cannot read for now (partway
+  through a sync) is tried again in 5 s. Another document's id at the path, or no file, stays refused with no Replace
+  ("New, rename, move and copy" above).
+- **A `.tcsheet`** (`TcsheetBackend.caughtUp`, sheets/host/backends.ts) takes a file with the same id and the same ops
+  up to ours and more after (`grewFrom`, by `markOf`): the host replays the new ops, and an append at the old revision
+  is stale, so the window catches up and sends again. A file whose ops parted from ours, or another workbook, stops the
+  append ("changed on disk since this sheet was opened: open it again"), and nothing is written over it.
+- **When it is taken in.** At the next store, not when the file lands: nothing watches the folder. A document he does
+  not touch again keeps the change on disk and shows it when it next opens, or with his next edit.
+- **Conflict copies.** OneDrive's copy ("name-Computer.tcdoc") is left as it is, listed as any file: Files has no
+  notion of a conflict copy, and the merge already holds its words.
+- **Left for later.** A `.tcdoc`'s stop offers Retry and Replace, not yet Word's See Changes, Use Theirs and Keep Both;
+  a `.tcsheet`'s stop offers no press: the sheet opens again on theirs; a crash with edits in the journal and no stop yet is
+  judged on restart against the file as it is then, not as it was; a file that stays unreadable is tried again every
+  5 s with no stop.
+- Proof: docs/fileBound.test.ts (merge, a raced save, a sync behind two saves, a deletion, an older version,
+  another document, Replace on a file that grew, a stop through a reopen and a restart, a file mid-sync, `judge`),
+  docs/private.test.ts "a document whose file changed elsewhere" (the service end to end, `merged` and `over`),
+  files/libraryOwn.test.ts (two of his computers on one document and on one sheet), sheets/host/backends.test.ts
+  (proposals kept with a sheet taken in), work/docs/docs.test.ts (Replace
+  and the merged line).
 
 ## Saved is not uploaded
 
