@@ -1,13 +1,14 @@
 import type { EtaPast, ThreadEta } from "@server/shared/contract-eta";
 import { percentWords } from "@shared/etaPercent";
 import { PERSISTENT_ALLOWANCE, afterWords, dueClock, etaHover, etaLive, pastFinish, pastSentence, stageWords, weakRange } from "@shared/etaWords";
-import { FinishWords } from "../../components/finishWords";
+import { useLayoutEffect, useRef, useState } from "react";
+import { finishParts } from "../../components/finishWords";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/cn";
 import { useNow } from "../../lib/duration";
-import { useThreadEta, useThreadPast } from "../../lib/threadEta";
+import { useThreadEta, useThreadTimes } from "../../lib/threadEta";
 import { PastList, pastShown } from "./master/pastTimes";
 
 /** How many steps the hover lists before it counts the rest. */
@@ -20,8 +21,8 @@ const STEPS_SHOWN = 6;
  * (", 62%": `percentOf`, counted on at each tick of the strip's clock). The hover says the range it
  * likely falls in, what it rests on, and each step left with when that one
  * should end, in the list's order. Late is the same ink: the hover says by
- * how much. In a strip too narrow for it the finish is what cuts, at its
- * end: the turn's time and Stop stay whole.
+ * how much. In a strip too narrow for it the finish is what gives, and
+ * never its time (`useGiven`): the turn's time and Stop stay whole.
  */
 /** The hover's words: the range and what the time rests on, then each step left with when it should end. */
 export function FinishHover({ eta, now }: { eta: ThreadEta; now: number }) {
@@ -90,32 +91,79 @@ export function DetailFinish({ eta }: { eta: ThreadEta }) {
 }
 
 export function ThreadFinish({ eta, now, className }: { eta: ThreadEta; now: number; /** where it follows a word on its own gap, not the strip's time */ className?: string }) {
-  const hover = etaHover(eta, now);
   // Where its job stands, before the finish: "In review · Done about 3:40 PM". Nothing while it builds.
-  const stage = stageWords(eta.job?.now);
+  const stage = eta.finishing ? "Finishing" : stageWords(eta.job?.now);
+  const range = eta.finishing ? undefined : weakRange(eta, eta.job?.weak, now);
+  const { lead, time } = eta.finishing ? { lead: "", time: dueClock(eta.at, now) } : finishParts(eta.at, now, range);
+  const percent = eta.progress ? percentWords(eta.progress, eta.asOf, now) : "";
+  const { ref, given } = useGiven(`${stage} ${lead} ${time} ${percent}`);
+  // A range the line had no room for is the hover's to say, as for any forecast: "Likely 3:30 to 4:10 PM".
+  const said = range && given >= GIVEN.range && eta.job ? { ...eta, job: { ...eta.job, weak: false } } : eta;
+  const hover = etaHover(said, now);
   return (
     <Tooltip>
       {/* The range and what the time rests on are a screen reader's too: a hover is the pointer's alone. */}
-      <TooltipTrigger render={<span className={cn("ms-2 min-w-0 truncate text-xs text-foreground tabular-nums", className)} aria-description={hover} data-thread-finish data-late={eta.slip ? true : undefined} />}>
-        {eta.finishing ? (
-          <>Finishing · {dueClock(eta.at, now)}</>
-        ) : (
-          <>
-            {stage ? `${stage} · ` : null}
-            <FinishWords at={eta.at} now={now} range={weakRange(eta, eta.job?.weak, now)} />
-          </>
-        )}
-        {eta.progress ? (
-          <span className="text-muted-foreground" data-finish-percent>
-            , {percentWords(eta.progress, eta.asOf, now)}
+      <TooltipTrigger
+        render={<span ref={ref} className={cn("ms-2 flex min-w-0 overflow-hidden text-xs whitespace-pre text-foreground tabular-nums", className)} aria-description={hover} data-thread-finish data-given={given || undefined} data-late={eta.slip ? true : undefined} />}
+      >
+        {stage && given < GIVEN.stage ? <span className="shrink-0">{stage} · </span> : null}
+        {lead && given < GIVEN.lead ? <span className="shrink-0">{lead} </span> : null}
+        <span className={cn("shrink-0", eta.finishing ? undefined : "font-medium")} data-finish-time>
+          {range && given >= GIVEN.range ? finishParts(eta.at, now).time : time}
+        </span>
+        {percent ? (
+          // Whole while a word before the time can still go; after that it is what cuts.
+          <span className={cn("text-muted-foreground", given < GIVEN.stage ? "shrink-0" : "min-w-0 truncate")} data-finish-percent>
+            , {percent}
           </span>
         ) : null}
       </TooltipTrigger>
       <TooltipContent side="top" align="start" className="max-w-80">
-        <FinishHover eta={eta} now={now} />
+        <FinishHover eta={said} now={now} />
       </TooltipContent>
     </Tooltip>
   );
+}
+
+/**
+ * What the finish has given up at each step, in order, so the time never pays for a word: "Done about" first,
+ * then the stage (the hover still says it), and last a weak forecast's range, the widest time, for the one time.
+ */
+const GIVEN = { lead: 1, stage: 2, range: 3 } as const;
+
+/**
+ * How many of those steps a line short of room has taken: one more each time its words overflow it, none again
+ * once its row is wider than when it last gave one up, or its words change. `ref` goes on the line. Read before
+ * paint, so no cut line is ever drawn on the way.
+ */
+export function useGiven(text: string): { ref: (el: HTMLElement | null) => void; given: number } {
+  const [el, ref] = useState<HTMLElement | null>(null);
+  const [given, setGiven] = useState(0);
+  const tight = useRef({ text, width: 0 });
+  useLayoutEffect(() => {
+    const row = el?.parentElement;
+    if (!el || !row) return;
+    const measure = () => {
+      if (el.scrollWidth > el.clientWidth) {
+        tight.current.width = row.clientWidth;
+        setGiven((n) => Math.min(GIVEN.range, n + 1));
+      } else if (row.clientWidth > tight.current.width) {
+        tight.current.width = row.clientWidth;
+        setGiven(0);
+      }
+    };
+    if (tight.current.text !== text) {
+      tight.current = { text, width: 0 };
+      setGiven(0);
+    }
+    measure();
+    // With no observer to tell it (or the tests' stand-in, which tells nothing: test/domSetup.ts), it has read once.
+    if (typeof ResizeObserver === "undefined" || "inert" in ResizeObserver) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [el, text, given]);
+  return { ref, given };
 }
 
 /**
@@ -152,12 +200,11 @@ export function ThreadPast({ past, now, defaultOpen }: { past: EtaPast; now: num
   );
 }
 
-/** The strip's part: asks the thread's host once while `on`, and draws nothing until it answers. Between the
+/** The strip's part: asks the thread's host while `on` (one ask for its past and its time), and draws nothing until it answers. Between the
  *  turns of a job still open (in review, waiting to land) its live finish stands here with its stage, asked each
  *  minute as a working thread's is. */
 export function StripPast({ sessionId, environmentId, on }: { sessionId: string; environmentId: string | undefined; on: boolean }) {
-  const eta = useThreadEta(sessionId, environmentId, on, "");
-  const past = useThreadPast(sessionId, environmentId, on);
+  const { eta, past } = useThreadTimes(sessionId, environmentId, on, "");
   const now = Date.now();
   if (eta?.job?.between && etaLive(eta, now)) return <ThreadFinish eta={eta} now={now} className={BETWEEN_CLASS} />;
   return past ? <ThreadPast past={past} now={now} /> : null;

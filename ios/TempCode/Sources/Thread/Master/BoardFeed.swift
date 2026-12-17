@@ -561,7 +561,7 @@ final class BoardFeed {
     /// A moved time as a thread line says it, on this phone's clock.
     static func moveWords(_ e: TimelineEntry, _ now: Int) -> String {
         let text = e.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return EtaWords.etaMoveWords(eta: e.eta ?? e.at, was: e.was, why: e.why, text: text.isEmpty ? nil : text, now: now)
+        return EtaWords.etaMoveWords(eta: e.eta ?? e.at, was: e.was, why: e.why, text: text.isEmpty ? nil : text, cause: e.cause, now: now)
     }
 }
 

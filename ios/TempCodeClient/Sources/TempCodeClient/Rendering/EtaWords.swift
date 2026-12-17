@@ -363,12 +363,64 @@ public enum EtaWords {
         }
     }
 
+    /// The cause a newer host names, in words (etaWords.ts `causeWords`): "" leaves the older reason in place.
+    public static func causeWords(_ cause: TimelineEntry.Cause?) -> String {
+        guard let cause else { return "" }
+        let round = cause.round.flatMap { $0 > 0 ? "review round \($0)" : nil } ?? "the review"
+        let score = cause.score.map { " (\(scoreWords($0))/10)" } ?? ""
+        switch cause.kind {
+        case "threads-added":
+            guard let count = cause.count, count > 0 else { return "threads were added" }
+            return count == 1 ? "1 thread was added" : "\(count) threads were added"
+        case "round-failed": return "\(round) needs fixes\(score)"
+        case "round-passed": return "\(round) passed\(score)"
+        case "restated":
+            switch cause.why {
+            case "scope": return "the scope grew"
+            case "harder": return "a step took more work than expected"
+            case "findings": return "the review called for fixes"
+            case "blocked": return "the thread was blocked"
+            default: return "it gave a new estimate"
+            }
+        case "wait":
+            switch cause.why {
+            case "restart": return "the host is restarting"
+            case "review": return "the thread is waiting for review"
+            case "resume", "slot": return "the thread is waiting for a slot"
+            case "gate-queue": return "the merge queue grew"
+            case "limit": return "the thread reached a usage limit"
+            default: return ""
+            }
+        default: return ""
+        }
+    }
+
+    /// A known cause with the threads it names, where the host sent their titles: `"Search offline" was added`,
+    /// `3 threads were added ("Search offline", "Outbox" and 1 more)`. "" for a cause this reader does not know.
+    static func causeSaid(_ cause: TimelineEntry.Cause?) -> String {
+        let said = causeWords(cause)
+        guard let cause, !said.isEmpty, cause.kind == "threads-added" else { return said }
+        let titles = (cause.titles ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard let first = titles.first else { return said }
+        let count = Swift.max(cause.count ?? 0, titles.count)
+        if count == 1 { return "\"\(first)\" was added" }
+        let more = count - titles.count
+        return "\(said) (\(titles.map { "\"\($0)\"" }.joined(separator: ", "))\(more > 0 ? " and \(more) more" : ""))"
+    }
+
+    /// A score as JavaScript prints a number: 7, 7.5.
+    private static func scoreWords(_ score: Double) -> String {
+        score == score.rounded() ? String(Int(score)) : String(score)
+    }
+
     /**
      A moved time as the timeline says it, in the reader's zone: "Now about 4:10 PM: a check failed before merge". `text` is the cause the host wrote (`moveCause`); with no known cause the old time is
      said in its place, "Now about 4:10 PM (was 3:20 PM)".
      */
-    public static func etaMoveWords(eta: Int, was: Int? = nil, why: TimelineEntry.Why? = nil, text: String? = nil, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {
+    public static func etaMoveWords(eta: Int, was: Int? = nil, why: TimelineEntry.Why? = nil, text: String? = nil, cause: TimelineEntry.Cause? = nil, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String {
         let head = "Now \(about(eta, now: Swift.min(now, eta), zone: zone))"
+        let said = causeSaid(cause)
+        if !said.isEmpty { return "\(head): \(said)" }
         let why = why ?? .other
         if why != .other { return "\(head): \((text?.isEmpty ?? true) ? moveCause(why) : text!)" }
         guard let was else { return head }

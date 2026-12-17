@@ -55,7 +55,11 @@ extension View {
 /// without a mark here show a generic chip.
 struct ProviderGlyph: View {
     let provider: ProviderId
-    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 12
+    /// The text whose first line the mark sits on, in an `HStack(alignment: .firstTextBaseline)`: beside a time
+    /// on two lines it stays on the first, the title's line. Nil centres it as any view.
+    var beside: GlyphSize?
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = Self.side
+    private static let side: CGFloat = 12
 
     var body: some View {
         Group {
@@ -75,6 +79,11 @@ struct ProviderGlyph: View {
             }
         }
         .frame(width: size, height: size)
+        // With no text named it keeps a plain view's baseline, its foot.
+        .alignmentGuide(.firstTextBaseline) { box in
+            guard let beside else { return box[.bottom] }
+            return size / 2 + size / Self.side * beside.points * GlyphMetrics.capShare(beside) / 2
+        }
         .accessibilityLabel(label)
     }
 

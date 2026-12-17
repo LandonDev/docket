@@ -399,6 +399,27 @@ private func held(_ title: String, _ more: Int, _ why: BatchEta.HeldBy.Why) -> B
         #expect(EtaWords.etaMoveWords(eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: .other, text: EtaWords.moveCause(.other), now: NOW, zone: CT) == "Now about 4:10 PM (was 3:20 PM)")
     }
 
+    @Test("says a cause the host named before the older reason: added threads, a round, a restated estimate, a wait") func movedByCause() {
+        func said(_ cause: TimelineEntry.Cause) -> String {
+            EtaWords.etaMoveWords(eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: .moreWork, text: EtaWords.moveCause(.moreWork), cause: cause, now: NOW, zone: CT)
+        }
+        #expect(said(.init(kind: "threads-added", count: 3)) == "Now about 4:10 PM: 3 threads were added")
+        #expect(said(.init(kind: "threads-added", count: 1)) == "Now about 4:10 PM: 1 thread was added")
+        #expect(said(.init(kind: "threads-added")) == "Now about 4:10 PM: threads were added")
+        #expect(said(.init(kind: "round-failed", round: 2, score: 6.5)) == "Now about 4:10 PM: review round 2 needs fixes (6.5/10)")
+        #expect(said(.init(kind: "round-passed", score: 8)) == "Now about 4:10 PM: the review passed (8/10)")
+        #expect(said(.init(kind: "restated", why: "scope")) == "Now about 4:10 PM: the scope grew")
+        #expect(said(.init(kind: "restated")) == "Now about 4:10 PM: it gave a new estimate")
+        #expect(said(.init(kind: "wait", why: "restart")) == "Now about 4:10 PM: the host is restarting")
+        #expect(said(.init(kind: "wait", why: "gate-queue")) == "Now about 4:10 PM: the merge queue grew")
+        // The threads it names, where the host sent their titles; one thread is said by its title alone.
+        #expect(said(.init(kind: "threads-added", count: 1, titles: ["Search offline"])) == "Now about 4:10 PM: \"Search offline\" was added")
+        #expect(said(.init(kind: "threads-added", count: 4, titles: ["Search offline", "Outbox", "Sync"])) == "Now about 4:10 PM: 4 threads were added (\"Search offline\", \"Outbox\", \"Sync\" and 1 more)")
+        // A cause this reader does not know leaves the older reason in place.
+        #expect(said(.init(kind: "wait", why: "weather")) == "Now about 4:10 PM: work was added")
+        #expect(said(.init(kind: "eclipse")) == "Now about 4:10 PM: work was added")
+    }
+
     @Test("says how long a kind of thing usually takes, and never a time in the past once it has run over") func usual() {
         let usual = Usual(median: 8 * MIN, low: 4 * MIN, high: 16 * MIN, samples: 12)
         #expect(EtaWords.usualWords(usual) == "usually 8 min")

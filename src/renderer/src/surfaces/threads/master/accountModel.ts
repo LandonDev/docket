@@ -117,7 +117,7 @@ export function saidOf(e: TimelineEntry, now: number = Date.now()): Omit<Extract
     case "eta": {
       if (e.eta === undefined) return null;
       // Said as it stood when it moved: a line a day old never reads "tomorrow" for a time that has passed.
-      const words = etaMoveWords({ eta: e.eta, was: e.was, why: e.why, text: e.text?.trim() || undefined }, Math.min(now, e.at));
+      const words = etaMoveWords({ eta: e.eta, was: e.was, why: e.why, text: e.text?.trim() || undefined, cause: e.cause }, Math.min(now, e.at));
       return e.sessionId ? { who: title, text: words, mark: null, sessionId: e.sessionId } : { who: "", text: words.replace(/^Now /, "The batch is now due "), mark: null };
     }
     default:

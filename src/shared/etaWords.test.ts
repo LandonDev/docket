@@ -398,6 +398,20 @@ describe('etaWords', () => {
     expect(etaMoveWords({ eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: 'other', text: moveCause('other') }, NOW, CT)).toBe('Now about 4:10 PM (was 3:20 PM)')
   })
 
+  it('says a cause the host named before the older reason: added threads, a round, a restated estimate, a wait', () => {
+    const move = { eta: NOW + 70 * MIN, was: NOW + 20 * MIN, why: 'more-work' as const, text: moveCause('more-work') }
+    expect(etaMoveWords({ ...move, cause: { kind: 'threads-added', count: 3 } }, NOW, CT)).toBe('Now about 4:10 PM: 3 threads were added')
+    expect(etaMoveWords({ ...move, cause: { kind: 'round-failed', round: 2, score: 6.5 } }, NOW, CT)).toBe('Now about 4:10 PM: review round 2 needs fixes (6.5/10)')
+    expect(etaMoveWords({ ...move, cause: { kind: 'restated', why: 'scope' } }, NOW, CT)).toBe('Now about 4:10 PM: the scope grew')
+    expect(etaMoveWords({ ...move, cause: { kind: 'wait', why: 'restart' } }, NOW, CT)).toBe('Now about 4:10 PM: the host is restarting')
+    // The threads it names, where the host sent their titles; one thread is said by its title alone.
+    expect(etaMoveWords({ ...move, cause: { kind: 'threads-added', count: 1, titles: ['Search offline'] } }, NOW, CT)).toBe('Now about 4:10 PM: "Search offline" was added')
+    expect(etaMoveWords({ ...move, cause: { kind: 'threads-added', count: 4, titles: ['Search offline', 'Outbox', 'Sync'] } }, NOW, CT)).toBe('Now about 4:10 PM: 4 threads were added ("Search offline", "Outbox", "Sync" and 1 more)')
+    // A cause this reader does not know leaves the older reason in place.
+    expect(etaMoveWords({ ...move, cause: { kind: 'wait', why: 'weather' } }, NOW, CT)).toBe('Now about 4:10 PM: work was added')
+    expect(etaMoveWords({ ...move, cause: { kind: 'eclipse' } }, NOW, CT)).toBe('Now about 4:10 PM: work was added')
+  })
+
   it('says how long a kind of thing usually takes, and never a time in the past once it has run over', () => {
     const usual = { median: 8 * MIN, low: 4 * MIN, high: 16 * MIN, samples: 12 }
     expect(usualWords(usual)).toBe('usually 8 min')
@@ -487,6 +501,24 @@ describe("a finished thread's times, said afterwards", () => {
       { when: '3:20 AM', text: 'Moved to about 3:40 AM' },
       { when: '3:34 AM', text: 'Finished 1 hr 25 min later than first said, 6 min sooner than last said', end: true }
     ])
+  })
+
+  it('says a move by the cause the host named, in the past, and by the older reason for a cause it does not know', () => {
+    const caused: EtaPast = {
+      ...moved,
+      moves: [
+        { ...moved.moves[0], why: 'more-work', cause: { kind: 'threads-added', count: 3, titles: ['Search offline'] } },
+        { ...moved.moves[1], cause: { kind: 'round-failed', round: 1, score: 6 } },
+        { ...moved.moves[2], why: 'queue', cause: { kind: 'wait', why: 'restart' } }
+      ]
+    }
+    expect(pastLines(caused, at(9, 0), CT).slice(1, 4).map((l) => l.text)).toEqual([
+      'Moved to about 3:00 AM: 3 threads were added ("Search offline" and 2 more)',
+      'Moved to about 3:30 AM: review round 1 needed fixes (6/10)',
+      'Moved to about 3:40 AM: the host was restarting'
+    ])
+    const unknown: EtaPast = { ...moved, moves: [{ ...moved.moves[0], cause: { kind: 'eclipse' } }] }
+    expect(pastLines(unknown, at(9, 0), CT)[1].text).toBe('Moved to about 3:00 AM: a check failed before merge')
   })
 
   it('says the percent done each time was said with, where the host kept one', () => {

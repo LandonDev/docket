@@ -21,7 +21,12 @@ const ASK_EVERY_MS = 60_000;
  * that a later stretch has replaced is not taken.
  */
 export function useThreadEta(sessionId: string, environmentId: string | undefined, on: boolean, tally: string): ThreadEta | null {
-  const [held, setHeld] = useState<{ of: string; eta: ThreadEta | null }>({ of: "", eta: null });
+  return useThreadTimes(sessionId, environmentId, on, tally).eta;
+}
+
+/** The same asking, with what the one answer says of a thread at rest beside its time (`past`): one ask for both. */
+export function useThreadTimes(sessionId: string, environmentId: string | undefined, on: boolean, tally: string): { eta: ThreadEta | null; past: EtaPast | null } {
+  const [held, setHeld] = useState<{ of: string; eta: ThreadEta | null; past: EtaPast | null }>({ of: "", eta: null, past: null });
   const again = useRef<(() => void) | null>(null);
   const of = `${environmentId ?? ""}\u0000${sessionId}`;
   useEffect(() => {
@@ -33,15 +38,15 @@ export function useThreadEta(sessionId: string, environmentId: string | undefine
     let newest = 0;
     const ask = () => {
       const mine = ++newest;
-      const take = (eta: ThreadEta | null) => {
-        if (alive && mine === newest) setHeld((was) => (was.of === of && JSON.stringify(was.eta) === JSON.stringify(eta) ? was : { of, eta }));
+      const take = (eta: ThreadEta | null, past: EtaPast | null) => {
+        if (alive && mine === newest) setHeld((was) => (was.of === of && JSON.stringify([was.eta, was.past]) === JSON.stringify([eta, past]) ? was : { of, eta, past }));
       };
-      void link.request<{ eta: ThreadEta | null }>("eta.get", { sessionId }).then(
-        (answer) => take(answer?.eta ?? null),
-        () => take(null),
+      void link.request<{ eta: ThreadEta | null; past?: EtaPast }>("eta.get", { sessionId }).then(
+        (answer) => take(answer?.eta ?? null, answer?.past ?? null),
+        () => take(null, null),
       );
     };
-    const drop = () => setHeld((was) => (was.eta === null && was.of === of ? was : { of, eta: null }));
+    const drop = () => setHeld((was) => (was.eta === null && was.past === null && was.of === of ? was : { of, eta: null, past: null }));
     again.current = ask;
     ask();
     const timer = setInterval(ask, ASK_EVERY_MS);
@@ -75,40 +80,7 @@ export function useThreadEta(sessionId: string, environmentId: string | undefine
     return () => clearTimeout(timer);
   }, [finishing, of]);
   // Read by the thread and host it was asked for: a strip handed another thread never draws the last one's time.
-  return on && held.of === of ? held.eta : null;
+  return on && held.of === of ? held : NO_TIMES;
 }
 
-/**
- * How a batch thread's times went, for its strip once it is at rest (docs/agents/etas.md "The history of a
- * thread's times"): asked of its host once while `on` (the same `eta.get`, whose answer carries `past` for a
- * thread at rest), and again when the link opens a new session. Null before the answer, from a host that does
- * not say, and for a thread of no batch. Read by the thread and host it was asked for.
- */
-export function useThreadPast(sessionId: string, environmentId: string | undefined, on: boolean): EtaPast | null {
-  const [held, setHeld] = useState<{ of: string; past: EtaPast | null }>({ of: "", past: null });
-  const of = `${environmentId ?? ""}\u0000${sessionId}`;
-  useEffect(() => {
-    if (!on) return;
-    const link = registry.link(environmentId ?? "");
-    if (!link) return;
-    // Each ask replaces the one before: only the newest one's answer is taken.
-    const asks = { alive: true, newest: 0 };
-    const ask = () => {
-      const mine = (asks.newest += 1);
-      const take = (past: EtaPast | null) => {
-        if (asks.alive && mine === asks.newest) setHeld({ of, past });
-      };
-      void link.request<{ past?: EtaPast }>("eta.get", { sessionId }).then(
-        (answer) => take(answer?.past ?? null),
-        () => take(null),
-      );
-    };
-    ask();
-    const offOpen = link.onOpen(ask);
-    return () => {
-      asks.alive = false;
-      offOpen();
-    };
-  }, [sessionId, environmentId, on, of]);
-  return on && held.of === of ? held.past : null;
-}
+const NO_TIMES = { eta: null, past: null };

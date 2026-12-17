@@ -750,7 +750,7 @@
   `SeenDwell`, which rows are
   readable and since when), `Rendering/EtaWords.swift`
   (src/shared/etaWords.ts: `dueClock`, `about`, `etaLive`, `laterWords`,
-  `lateFact`, `noFinishParts`, `rangeWords`, `basisWords`, `etaMoveWords`;
+  `lateFact`, `noFinishParts`, `rangeWords`, `basisWords`, `etaMoveWords` (with `causeWords` and `causeSaid`, the cause the host named);
   times are formatted by hand from calendar components in the phone's
   zone, so no locale or ICU version changes a word),
   `Rendering/RunWords.swift` (src/shared/runWords.ts: `lead(of:)`,

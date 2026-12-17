@@ -1919,11 +1919,22 @@ fresh batches before drawing conclusions about a model or effort.
   matches says nothing), and task names show without their minutes
   (`stripEstimate`, src/shared/estimate.ts). A moved time is a thread line
   in Updates, shown with the thread lines: "Now about 4:10 PM: a check failed before merge", said as it stood when it moved; the
-  batch's own as "The batch is now due about …" (`saidOf`). Nothing is
+  batch's own as "The batch is now due about …" (`saidOf`). Where the host named the cause
+  (`EtaCause` on the entry and on a past move) that is the reason said, before the older `why`:
+  "Now about 4:10 PM: 3 threads were added", "review round 2 needs fixes (6.5/10)", "the scope grew",
+  "the host is restarting" (`causeWords`); added threads are named where their titles came
+  (`causeSaid`: `"Search offline" was added`, `4 threads were added ("Search offline", "Outbox", "Sync"
+  and 1 more)`). The past list says it as over ("Moved to about 3:00 AM: the host was restarting",
+  "review round 1 needed fixes (6/10)", `causePast`). A cause this build does not know leaves the older
+  reason in place. The phone says the same (`EtaWords.causeSaid`). Nothing is
   drawn at the end of an old update: a finish printed beside a past update
   would age into a wrong time. A thread's own strip above its composer:
   "Done about 3:40 PM" after the turn's time (a column of its own,
-  `STRIP_TIME` in WorkingStrip.tsx, so the finish starts on one edge), asked with `eta.get` while it
+  `STRIP_TIME` in WorkingStrip.tsx, so the finish starts on one edge), with its stage before it past the build ("In review · Done about 3:40 PM"). **The time never pays for a
+  word**: a line with no room gives up "Done about" first, then the stage (the hover still says it), then a
+  weak forecast's range for the one time (the hover then says "Likely 3:30 to 4:10 PM"); it is measured
+  before paint and tried whole again when the row widens or the words change (`useGiven`, ThreadFinish.tsx;
+  shot at 400 and 320). It is asked with `eta.get` while it
   works, each minute and when its tally moves (`useThreadEta`,
   `ThreadFinish`); its hover lists each step left with its time. Never for
   a master, whose batch's finish is its board's head. **A subagent** says

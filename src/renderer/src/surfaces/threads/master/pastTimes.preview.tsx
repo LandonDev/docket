@@ -29,7 +29,8 @@ const CASES: Case[] = [
       kept: true,
       first: { at: at(1, 10), eta: at(2, 10) },
       moves: [
-        { at: at(2, 5), was: at(2, 10), eta: at(3, 0), why: "gate-failed" },
+        { at: at(1, 40), was: at(2, 10), eta: at(2, 40), why: "more-work", cause: { kind: "threads-added", count: 3 } },
+        { at: at(2, 5), was: at(2, 40), eta: at(3, 0), why: "gate-failed" },
         { at: at(2, 50), was: at(3, 0), eta: at(3, 30), why: "step-late", step: "Large files" },
         { at: at(3, 20), was: at(3, 30), eta: at(3, 40), why: "review-round" },
       ],

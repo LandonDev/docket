@@ -380,10 +380,13 @@ export const moveCause = (why: EtaMoveWhy, step?: string): string => WHY_WORDS[w
  * A moved time as the timeline says it, in the reader's zone: "Now about
  * 4:10 PM: a check failed before merge". `text` is the
  * cause the host wrote (`moveCause`); with no known cause the old time is
- * said in its place.
+ * said in its place. A `cause` this reader knows (`causeWords`) is said before either:
+ * "Now about 3:00 PM: 3 threads were added", with the threads' titles where the host sent them (`causeSaid`).
  */
-export function etaMoveWords(move: { eta: number; was?: number; why?: EtaMoveWhy; text?: string }, now: number, zone?: string): string {
+export function etaMoveWords(move: { eta: number; was?: number; why?: EtaMoveWhy; text?: string; cause?: EtaCause }, now: number, zone?: string): string {
   const head = `Now ${etaWords(move.eta, Math.min(now, move.eta), zone)}`
+  const said = causeSaid(move.cause)
+  if (said) return `${head}: ${said}`
   const why = move.why ?? 'other'
   if (why !== 'other') return `${head}: ${move.text || moveCause(why)}`
   if (move.was === undefined) return head
@@ -454,11 +457,32 @@ export function pastLines(past: EtaPast, now: number, zone?: string): PastLine[]
   const lines: PastLine[] = [{ when: clockWords(first.at, finish, zone), text: `First said ${`about ${saidClock(first.eta, first.at, finish, zone)}`}${through(first)}` }]
   if (past.more) lines.push({ when: '', text: `${past.more} more ${past.more === 1 ? 'move' : 'moves'}` })
   for (const move of past.moves) {
-    const cause = WHY_PAST[move.why]?.(move.step) ?? ''
+    const cause = causePast(move.cause) || (WHY_PAST[move.why]?.(move.step) ?? '')
     lines.push({ when: clockWords(move.at, finish, zone), text: `Moved to about ${saidClock(move.eta, move.at, finish, zone)}${through(move)}${cause ? `: ${cause}` : ''}` })
   }
   lines.push({ when: clockWords(finish, now, zone), text: finishedWords(past, zone), end: true })
   return lines
+}
+
+/**
+ * A known cause with the threads it names, where the host sent their titles: `"Search offline" was added`,
+ * `3 threads were added ("Search offline", "Outbox" and 1 more)`. "" for a cause this reader does not know.
+ */
+function causeSaid(cause?: EtaCause): string {
+  const said = causeWords(cause)
+  const titles = (cause?.kind === 'threads-added' && cause.titles?.map((t) => t.trim()).filter(Boolean)) || []
+  if (!said || !titles.length) return said
+  const count = Math.max(cause?.count ?? 0, titles.length)
+  if (count === 1) return `"${titles[0]}" was added`
+  const more = count - titles.length
+  return `${said} (${titles.map((t) => `"${t}"`).join(', ')}${more > 0 ? ` and ${more} more` : ''})`
+}
+
+/** A known cause as the past list says it: what was still going on then is said as over. */
+function causePast(cause?: EtaCause): string {
+  const said = causeSaid(cause)
+  if (cause?.kind === 'wait') return said.replace(' is restarting', ' was restarting').replace(' is waiting', ' was waiting')
+  return cause?.kind === 'round-failed' ? said.replace(' needs fixes', ' needed fixes') : said
 }
 
 /** "Finished 32 min later than first said, 7 min later than last said"; "Finished on time". */

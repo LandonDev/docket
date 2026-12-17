@@ -84,6 +84,42 @@ describe("the finish's words", () => {
     expect(finish()!.getAttribute("aria-description")).not.toContain("Likely");
   });
 
+  it("gives up words before the time in a line too narrow: Done about, then the stage, then a range for the one time", () => {
+    const now = new Date(2026, 11, 7, 15, 0).getTime();
+    // A line six wide a letter, in the room the test names: jsdom lays nothing out.
+    let room = 0;
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return (this.textContent ?? "").length * 6;
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => room);
+    const draw = (width: number, more: Partial<ThreadEta>) => {
+      cleanup();
+      room = width;
+      render(
+        <TooltipProvider>
+          <ThreadFinish eta={eta(now, 40, more)} now={now} />
+        </TooltipProvider>,
+      );
+      return finish()!;
+    };
+    const review = { job: { now: "review" as const }, progress: undefined };
+    expect(draw(180, review).textContent).toBe("In review · Done about 3:40 PM");
+    expect(draw(179, review).textContent).toBe("In review · 3:40 PM");
+    expect(draw(113, review).textContent).toBe("3:40 PM");
+    // The hover still says the stage the line dropped.
+    expect(finish()!.getAttribute("aria-description")).toMatch(/^In review\./);
+    // A weak forecast keeps its range while it fits, and is the one time when even that does not: the hover says the range then.
+    const weak = { job: { now: "fixes" as const, weak: true } };
+    expect(draw(144, weak).textContent).toBe("Fixing · 3:30 to 4:10 PM");
+    expect(draw(90, weak).textContent).toBe("3:30 to 4:10 PM");
+    expect(finish()!.getAttribute("aria-description")).not.toContain("Likely");
+    expect(draw(89, weak).textContent).toBe("3:40 PM");
+    expect(finish()!.querySelector("[data-finish-time]")!.className).toContain("shrink-0");
+    expect(finish()!.getAttribute("aria-description")).toContain("Likely 3:30 to 4:10 PM");
+    // In no room at all the time is still whole: nothing is left to give.
+    expect(draw(10, review).textContent).toBe("3:40 PM");
+  });
+
   it("is the same ink when late, marked for whoever asks", () => {
     const now = new Date(2026, 11, 7, 15, 0).getTime();
     render(
@@ -200,9 +236,9 @@ describe("the strip above the composer", () => {
     // The time is a column of its own, in tabular figures: the finish starts on one edge whatever the time reads.
     expect(timer.className).toMatch(/\bmin-w-\[6\.75rem\]/);
     expect(timer.className).toContain("tabular-nums");
-    // In a strip too narrow for all three the finish is what cuts: the time and Stop keep their width.
+    // In a strip too narrow for all three the finish is what gives (its words before its time): the time and Stop keep their width.
     expect(timer.className).toContain("shrink-0");
-    expect(finish()!.className).toMatch(/\bmin-w-0\b.*\btruncate\b/);
+    expect(finish()!.className).toMatch(/\bmin-w-0\b.*\boverflow-hidden\b/);
     expect(finish()!.className).not.toContain("shrink-0");
     expect(timer.compareDocumentPosition(finish()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(finish()!.compareDocumentPosition(document.querySelector("button")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

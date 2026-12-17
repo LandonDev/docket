@@ -517,7 +517,7 @@ const NIGHT_TIMELINE: TimelineEntry[] = [
   { kind: "eta", at: night(6, 50), sessionId: "files", title: "Attachments offline", eta: night(8, 5), was: night(7, 40), why: "step-late", text: '"Large files" is taking longer than expected' },
   says(night(6, 44), "bar", "Sync status bar", "In review: fixing two things the reviewer found."),
   { kind: "landed", at: night(6, 10), sessionId: "retry", title: "Retry failed sends" },
-  { kind: "eta", at: night(5, 21), eta: night(9, 45), was: night(8, 30), why: "thread-started", text: '"Two-device edits" started' },
+  { kind: "eta", at: night(5, 21), eta: night(9, 45), was: night(8, 30), why: "thread-started", text: '"Two-device edits" started', cause: { kind: "threads-added", count: 1, titles: ["Two-device edits"] } },
   { kind: "status", at: night(5, 15), text: "Sync broke when one note was edited on two devices. A new thread is fixing it." },
   says(night(4, 58), "search", "Search offline", "Results come back in under a second for 5,000 notes."),
   says(night(4, 41), "files", "Attachments offline", "Photos open with no connection; files over 50 MB are next."),

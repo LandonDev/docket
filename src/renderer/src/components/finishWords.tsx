@@ -11,19 +11,19 @@ import { cn } from "../lib/cn";
  * "Done 2:10 to 2:50 PM".
  */
 export function FinishWords({ at, now, range }: { at: number; now: number; /** a weak forecast's range, said in the instant's place (`weakRange`) */ range?: string }) {
-  if (range) {
-    return (
-      <>
-        Done <span className="font-medium">{range}</span>
-      </>
-    );
-  }
-  const [about, ...time] = etaWords(at, now).split(" ");
+  const { lead, time } = finishParts(at, now, range);
   return (
     <>
-      Done {about} <span className="font-medium">{time.join(" ")}</span>
+      {lead} <span className="font-medium">{time}</span>
     </>
   );
+}
+
+/** The line's two parts: the words before the time ("Done about", "Done" before a range) and the time itself, which a line short of room keeps whole. */
+export function finishParts(at: number, now: number, range?: string): { lead: string; time: string } {
+  if (range) return { lead: "Done", time: range };
+  const [about, ...time] = etaWords(at, now).split(" ");
+  return { lead: `Done ${about}`, time: time.join(" ") };
 }
 
 /**

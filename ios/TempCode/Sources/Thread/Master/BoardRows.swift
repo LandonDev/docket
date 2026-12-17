@@ -551,7 +551,8 @@ private struct LiveRowLabel: View {
     /// to the row, which gives it all it asks beside a sentence that takes the rest.
     private func finish(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: MasterLayout.lineGap) {
-            HStack(alignment: .center, spacing: Layout.tagGap) {
+            // The mark on the time's first line, the title's: a range on two lines never drops it between them.
+            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                 if alignment == .trailing, !modelNamed { model }
                 clockText(alignment: alignment)
                 if alignment == .leading, !modelNamed { model }
@@ -597,7 +598,7 @@ private struct LiveRowLabel: View {
             ModelMark(provider: row.provider, model: row.model)
         } else {
             // The mark alone to the eye; a reader hears the provider and the model, as beside the name.
-            ProviderGlyph(provider: row.provider)
+            ProviderGlyph(provider: row.provider, beside: timed ? .row : .card)
                 .foregroundStyle(Ink.muted)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(ModelName.short(row.model))
