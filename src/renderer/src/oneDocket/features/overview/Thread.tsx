@@ -118,6 +118,7 @@ export function Thread({
   const grouped = view === 'Workspaces'
   const title = row.title || 'Untitled thread'
   const context = item.master || item.project
+  const step = detail(item)
   return (
     <div className="ov-line" data-active={active || undefined}>
       <ItemButton
@@ -141,9 +142,11 @@ export function Thread({
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>
-        <span className="ov-detail" title={detail(item)}>
-          {detail(item)}
-        </span>
+        {step !== title && step !== item.state && (
+          <span className="ov-detail" title={step}>
+            {step}
+          </span>
+        )}
         {context && <span className="ov-context truncate">{context}</span>}
         <Host item={item} />
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}

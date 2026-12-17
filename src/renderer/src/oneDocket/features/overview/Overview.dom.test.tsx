@@ -201,3 +201,26 @@ it('keeps a rejected save visible for retry and shows the saved event time', asy
   expect(save).toHaveBeenCalledTimes(2)
   expect(save.mock.calls[1][3]).not.toBe(save.mock.calls[0][3])
 })
+
+it.each(views)('folds nested threads in %s without losing the child forecast, result anchor or return order', (view) => {
+  localStorage.setItem('docket.overview.view', view)
+  const root = item('Master', { isMaster: true, readAt: 1234 })
+  const sub = item('Nested', { isMaster: true, master: root.ref, housed: true })
+  const child = { ...run, master: sub.ref, housed: true }
+  const saved = { ...result, master: sub.ref, housed: true }
+  const { interest, openThread, ports } = setup([saved, child, sub, root])
+  expect(interest).toHaveBeenLastCalledWith([root.ref])
+  expect(screen.getByLabelText('Running 1')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Threads in Master'))
+  fireEvent.click(screen.getByLabelText('Threads in Nested'))
+  expect(interest).toHaveBeenLastCalledWith([root.ref, sub.ref, saved.ref, child.ref])
+  expect(row('Compile').textContent).toContain('62%')
+  fireEvent.click(row('Compile'))
+  expect(overviewPosition(ports)?.order.map((o) => o.thread)).toEqual([root.ref, sub.ref, saved.ref, child.ref])
+  expect(overviewPosition(ports)?.expanded).toHaveLength(2)
+  fireEvent.click(screen.getByLabelText('Threads in Master'))
+  expect(interest).toHaveBeenLastCalledWith([root.ref])
+  fireEvent.click(screen.getByLabelText('Review later 1'))
+  fireEvent.click(row('Report'))
+  expect(openThread).toHaveBeenLastCalledWith(result.ref, 21)
+})

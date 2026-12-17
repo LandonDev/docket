@@ -5,6 +5,7 @@ export type OverviewPosition = {
   view: View
   criteria: Criteria
   collapsed: string[]
+  expanded: string[]
   scale: number
   order: { thread: ThreadRef; anchor?: number }[]
   index: number

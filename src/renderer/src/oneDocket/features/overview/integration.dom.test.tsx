@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { registry, IDLE_STATUS } from '../../../lib/connection'
+import { HELLO } from '../../../lib/connection/testing'
+import { newTab } from '../../../lib/layout'
+import { sessionStore } from '../../../lib/tcserver/store'
+import { workspaceStore } from '../../../lib/tcserver/workspaces'
+import { project } from '../../../stores/project'
+import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from '../../../stores/workspace'
+import Frame from '../../frame/Frame'
+import { dataset, initial, select } from './model'
+import { scope } from '../sidebar/scope'
+import type { ActivitySnapshot, ActivityRow } from '../activity/activity'
+
+afterEach(() => {
+  cleanup()
+  workspaceTabsStore.setState(initialWorkspaceTabsState(), true)
+  sessionStore.reset()
+  workspaceStore.reset()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+it('shares batch priority with the sidebar and keeps global counts independent of the selected workspace', () => {
+  const target = { host: 'box', workspaceId: 'a' }
+  const elsewhere = { host: 'mac', workspaceId: 'b' }
+  function item(id: string, extra: Partial<ActivityRow> = {}) {
+    return {
+      title: id,
+      ref: { host: 'box', sessionId: id },
+      status: 'idle',
+      pendingChildren: [],
+      workspace: target,
+      updatedAt: 10,
+      readAt: 10,
+      ...extra
+    } as ActivityRow
+  }
+  const batch = item('Batch', { isMaster: true })
+  const sub = item('Nested', { isMaster: true, master: batch.ref, housed: true })
+  const child = item('Leaf', { master: sub.ref, workspace: elsewhere, housed: true, status: 'running', model: 'model-only-on-child' })
+  const rows = [
+    child,
+    sub,
+    batch,
+    item('Linked', { workspace: elsewhere, linkFrom: { ...target, by: 'thread' }, status: 'queued' }),
+    item('Unread', { readAt: 0 }),
+    item('Remote', { workspace: elsewhere, status: 'running' }),
+    item('Help', { status: 'waiting' }),
+    item('Pending', { isMaster: true, pendingChildren: [{ ref: { host: 'mac', sessionId: 'q' }, title: 'Soon', status: 'queued' }] })
+  ]
+  const activity: ActivitySnapshot = { version: 1, revision: 1, hosts: [], rows }
+  const local = scope({ kind: 'workspace', version: 1, target }, undefined, activity, undefined, {}, 0)!
+  const data = dataset(activity, undefined, undefined, {}, 0)
+  const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
+  const { counts } = select(data.items, criteria, 20)
+  expect(counts).toMatchObject({ All: 5, Running: 1, Waiting: 2, 'Needs me': 1, Unread: 1 })
+  for (const [name, items] of local.groups) expect(counts[name === 'Needs you' ? 'Needs me' : name]).toBe(items.length)
+  expect(select(data.items, initial, 20).counts.Running).toBe(2)
+  expect(select(data.items, { ...criteria, query: 'model-only-on-child' }, 20).selected.map((i) => i.row)).toEqual([child])
+})
+
+it('uses the registered frame slots and live result and activity stores for an anchored round trip', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.cb([{ target, contentRect: new DOMRect(0, 0, 900, 740) } as ResizeObserverEntry], this as never)
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  )
+  const now = Date.now()
+  const hello = { ...HELLO, environmentId: 'box', name: 'Box', features: ['reviewPins', 'eta.summaries'], caps: ['read', 'operate'] }
+  const online = { ...IDLE_STATUS, transport: 'open' as const, fresh: true, lastHello: hello }
+  vi.spyOn(registry, 'statusOf').mockReturnValue(online as never)
+  vi.spyOn(registry, 'statuses').mockReturnValue(new Map([['box', online]]) as never)
+  const env = { id: 'box', name: 'Box', routes: [], credentialRef: null }
+  vi.spyOn(registry, 'environment').mockReturnValue(env)
+  vi.spyOn(registry, 'environmentsSnapshot').mockReturnValue([env])
+  const pin = { ref: { host: 'box', sessionId: 'report', seq: 41 }, ts: now, available: true }
+  const request = vi.fn(async (method: string, { sessionIds = [] }: { sessionIds?: string[] } = {}) => {
+    if (method === 'reviewPins.list') return { revision: 3, pins: [pin] }
+    if (method === 'eta.summaries')
+      return {
+        asOf: now,
+        rows: sessionIds
+          .filter((id) => id === 'build')
+          .map((sessionId) => ({
+            sessionId,
+            run: now - 4000,
+            phase: 'thread',
+            time: { at: now + 45000, low: now, high: now + 60000, asOf: now, progress: { worked: 50000, total: 100000, rate: 0 } }
+          }))
+      }
+    return {}
+  })
+  const off = () => () => {}
+  const link = { environmentId: 'box', connected: true, transport: { hello }, request, onOpen: off, onPush: off, onClose: off }
+  vi.spyOn(registry, 'onLink').mockImplementation((listener) => {
+    listener(link as never, 'added')
+    return () => {}
+  })
+  const repo = { id: 'repo', name: 'Source', path: '/src', git: true, createdAt: 1 }
+  project.setProjectCwd(repo.path)
+  const sessions = ['build', 'report', 'master', 'child'].map((id) => ({
+    id,
+    title: id === 'build' ? 'Build tools' : id === 'report' ? 'Final report' : id,
+    isMaster: id === 'master',
+    masterId: id === 'child' ? 'master' : null,
+    threadType: 'chat',
+    model: 'gpt-6.3-astra',
+    provider: 'codex',
+    status: id === 'build' || id === 'child' ? 'running' : 'idle',
+    busySince: id === 'build' ? now - 4000 : null,
+    createdAt: 1,
+    updatedAt: now,
+    readAt: id === 'report' ? 0 : now,
+    cwd: repo.path,
+    workspaceId: 'repo',
+    projectId: null,
+    archived: false,
+    parentId: null
+  }))
+  const hosts = [{ environmentId: 'box', workspaces: [repo], projects: [], sessions, cursor: null, writtenAt: 1 }]
+  workspaceStore.hydrate(hosts)
+  sessionStore.hydrate(hosts as never)
+  sessionStore.mutate(sessions.map((s) => sessionStore.get(s.id)!))
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900)
+  const tabs = sessions.map((s) => newTab(s.id))
+  workspaceTabsStore.setState(initialWorkspaceTabsState(tabs), true)
+  const thread = vi.fn(async (id: string) => workspace.setActiveTabId(tabs.find((t) => t.focusedId === id)!.id))
+  const actions = {
+    thread,
+    activateTab: vi.fn(),
+    newThread: vi.fn(),
+    back: vi.fn(),
+    restore: vi.fn(),
+    chats: vi.fn(),
+    workChats: vi.fn(),
+    draft: vi.fn()
+  }
+  render(<Frame actions={actions} backRef={{ current: null }} park={vi.fn()} navigationOpen={false} showNavigation={vi.fn()} />)
+  const sidebar = await screen.findByLabelText('Workspace activity', {}, { timeout: 5000 })
+  await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
+  await within(sidebar).findByText('Saved result')
+  const percent = await within(sidebar).findByText(/\d+%/)
+  const estimate = percent.textContent!.match(/\d+%/)![0]
+  expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running1 unread/)
+  fireEvent.click(screen.getByRole('button', { name: /Overview/ }))
+  const overview = within(screen.getByRole('region', { name: 'Overview' }))
+  await overview.findByLabelText('Running 2')
+  expect(overview.getByLabelText('Unread 1')).toBeTruthy()
+  expect(await overview.findByText(estimate)).toBeTruthy()
+  fireEvent.click(overview.getByLabelText('Preview Final report'))
+  expect(overview.getByText('Saved result 41')).toBeTruthy()
+  expect(thread).not.toHaveBeenCalled()
+  fireEvent.keyDown(overview.getByText('Close'), { key: 'Escape' })
+  expect(overview.getByLabelText('Unread 1')).toBeTruthy()
+  expect(request.mock.calls.some(([method]) => method === 'session.markRead' || method === 'reviewPins.set')).toBe(false)
+  fireEvent.click(overview.getByLabelText('Review later 1'))
+  fireEvent.click(overview.getByText('Final report'))
+  await waitFor(() => expect(thread.mock.calls[0]?.slice(0, 2)).toEqual(['report', 41]))
+  await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
+  fireEvent.click(screen.getByLabelText('Back to Overview'))
+  await waitFor(() => expect(document.activeElement?.textContent).toContain('Final report'))
+  expect(overview.getByLabelText('Review later 1').getAttribute('aria-pressed')).toBe('true')
+}, 12000)

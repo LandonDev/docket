@@ -30,7 +30,7 @@ export function finished(item: Item): boolean {
   );
 }
 
-function section(item: Item): Section | undefined {
+export function section(item: Item): Section | undefined {
   const family = [item];
   for (const member of family) for (const child of member.children) family.push(child);
   if (
@@ -67,6 +67,35 @@ export function scope(
     w.copies.some((c) => refKey(c) === key),
   );
   const copies = new Set(group && !group.archived ? group.copies.map(refKey) : [key]);
+  const roots = activityRoots(catalog, activity, results, seen, floor, (row) =>
+    !!((row.workspace && copies.has(refKey(row.workspace))) || (row.linkFrom && copies.has(refKey(row.linkFrom)))),
+  );
+  const groups = new Map<Section, Item[]>(sections.map((name) => [name, []]));
+  for (const root of roots.values()) {
+    const name = section(root);
+    if (name) groups.get(name)!.push(root);
+  }
+  for (const [name, items] of groups) {
+    const recent = name === "Unread" || name === "Review later";
+    items.sort(
+      (a, b) =>
+        (recent ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0)) ||
+        threadKey(a.row.ref).localeCompare(threadKey(b.row.ref)),
+    );
+  }
+  return { key, groups };
+}
+
+// Overview and the workspace sidebar share the same ownership, unread and
+// pending-child rules. Only the workspace sidebar restricts roots up front.
+export function activityRoots(
+  catalog: CatalogSnapshot | undefined,
+  activity: ActivitySnapshot,
+  results: ResultsSnapshot | undefined,
+  seen: Record<string, number>,
+  floor: number,
+  include: (row: ActivityRow) => boolean = () => true,
+) {
   const labels = new Map<string, string>();
   for (const project of catalog?.projects ?? []) {
     if (!("label" in project) || typeof project.label !== "string") continue;
@@ -100,7 +129,7 @@ export function scope(
       members.set(id, item(row));
       continue;
     }
-    if ((row.workspace && copies.has(refKey(row.workspace))) || (row.linkFrom && copies.has(refKey(row.linkFrom)))) {
+    if (include(row)) {
       roots.set(id, item(row));
     }
   }
@@ -110,18 +139,5 @@ export function scope(
     const owner = roots.get(id) ?? members.get(id);
     if (owner) owner.children.push(child);
   }
-  const groups = new Map<Section, Item[]>(sections.map((name) => [name, []]));
-  for (const root of roots.values()) {
-    const name = section(root);
-    if (name) groups.get(name)!.push(root);
-  }
-  for (const [name, items] of groups) {
-    const recent = name === "Unread" || name === "Review later";
-    items.sort(
-      (a, b) =>
-        (recent ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0)) ||
-        threadKey(a.row.ref).localeCompare(threadKey(b.row.ref)),
-    );
-  }
-  return { key, groups };
+  return roots;
 }

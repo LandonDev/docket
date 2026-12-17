@@ -479,3 +479,30 @@
     min-height: 36px;
   }
 }
+
+.ov .ov-batch {
+  padding: 5px 8px;
+  flex-wrap: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  gap: 8px;
+}
+.ov-batch svg {
+  width: 14px;
+  height: 14px;
+}
+.ov-child {
+  border-inline-start: 1px solid var(--border);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov .ov-batch:hover {
+    background: var(--hover-fill);
+  }
+}
+@media (pointer: coarse) {
+  .ov .ov-batch {
+    min-height: 40px;
+  }
+}

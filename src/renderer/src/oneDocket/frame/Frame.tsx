@@ -24,6 +24,8 @@ import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workPlaceRows } from "../../lib/workPlaces";
 import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
 import { workViewRows } from "../../work/views/registry";
+import type { ActivitySnapshot } from "../features/activity/activity";
+import { activityRoots, section as activitySection } from "../features/sidebar/scope";
 import { pendingVisit } from "../navigation/history";
 import { allowedPage, loadThreadOwner, provisional, openNative, type Failure, type RailEntry } from "../navigation/native";
 import { refKey, threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
@@ -74,6 +76,10 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
   const [failure, fail] = useState<(Failure & { route: Route; mode: Mode; rail?: RailEntry }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
+  // A late slot must not replace a focused fallback row during a retry
+  // or a thread round trip. Upgrade on the next fresh Overview visit.
+  const [fallbackVisit, keepFallback] = useState(false);
+  const fallbackOverview = fallbackVisit || !slots.overview;
   const [returnTo, remember] = useState<string | null>(null);
   const transition = useRef<typeof placeState.pending>(null);
   const cancelled = useRef<typeof placeState.pending>(null);
@@ -136,13 +142,27 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     const byKey = new Map<string, number>();
     let unread = 0,
       running = 0;
+    // A resting master can have a running child. Count the same roots as
+    // Overview once its provider and slot register, retaining the native fallback.
+    if (slots.overview && activity) {
+      const roots = activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
+      for (const item of roots.values()) {
+        const group = activitySection(item);
+        if (item.unread) unread++;
+        if (group === "Running") running++;
+        if (!item.unread && group !== "Running" && group !== "Needs you") continue;
+        const key = item.row.workspace ? refKey(item.row.workspace) : "";
+        byKey.set(key, (byKey.get(key) ?? 0) + 1);
+      }
+      return { byKey, unread, running };
+    }
     for (const t of threads) {
       if (t.unread) unread++;
       if (t.running) running++;
       if (t.unread || t.running || t.needsYou) byKey.set(t.key, (byKey.get(t.key) ?? 0) + 1);
     }
     return { byKey, unread, running };
-  }, [threads]);
+  }, [threads, slots.overview, activity, seen, floor]);
   const recents = useRailRecents();
   const visiblePaths = useMemo(() => new Set(recents.map(row => row.path)), [recents]);
   const native = workspaces
@@ -319,6 +339,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     if (next.kind === "overview") {
       showNavigation(false);
       if (!overview) focus.current = null;
+      if (!overview) keepFallback(!slots.overview || !activity);
       visit(true);
       showOverview(true);
       remember(null);
@@ -392,7 +413,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
     openThread: (thread, anchor) => navigate({ version: 1, kind: "thread", thread, anchor }),
   };
   function slot(name: SlotName, fallback: ReactNode = null) {
-    const Component = slots[name];
+    const Component = name === "overview" && fallbackOverview ? undefined : slots[name];
     return Component ? (
       <Boundary key={name} fallback={fallback}>
         <Component ports={ports} />
@@ -401,7 +422,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
       fallback
     );
   }
-  const visible = overview && !slots.overview ? threads.slice(0, 50).map((t) => t.ref) : route.kind === "thread" ? [route.thread] : [];
+  const visible = overview && fallbackOverview ? threads.slice(0, 50).map((t) => t.ref) : route.kind === "thread" ? [route.thread] : [];
   const interests = visible.filter((t) => !provisional(t.host));
   const interestKeys = interests.map(threadKey).join(",");
   useEffect(() => providers.interest(interests), [providers.interest, interestKeys]);
@@ -622,7 +643,7 @@ export default function Frame({ actions, park, railRef, backRef, nativeOverlay, 
           aria-label="Overview"
           role="region"
         >
-          {previewed && !slots.overview && (
+          {previewed && fallbackOverview && (
             <div data-thread-preview="" className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-sidebar px-4 py-2 text-[13px]">
               <div className="min-w-0 flex-1 truncate">
                 {threads.find((t) => threadKey(t.ref) === threadKey(previewed))?.activity ||

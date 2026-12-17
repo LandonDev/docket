@@ -11,7 +11,7 @@ import type { FramePorts, Store } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 import { Controls } from './Controls'
-import { dataset, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
+import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
 import { openFromOverview, overviewPosition } from './navigation'
 import { Preview } from './Preview'
 import { Thread } from './Thread'
@@ -57,6 +57,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const [view, setView] = useState(preferred)
   const [criteria, setCriteria] = useState(initial)
   const [collapsed, fold] = useState<string[]>([])
+  const [expanded, expand] = useState(new Set<string>())
+  const nested = !criteria.query.trim() && criteria.filter !== 'Review later'
   const [scale, resize] = useState(30)
   const [limit, more] = useState(pageSize)
   const list = useRef<HTMLDivElement>(null)
@@ -70,7 +72,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
   )
   const { selected, counts } = useMemo(() => select(data.items, criteria, now), [data, criteria, Math.floor(now / 60000)])
   const columns = layouts(view, selected.slice(0, limit), collapsed)
-  const shown = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
+  const roots = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
+  const shown = nested ? flatten(roots, expanded) : roots
   const previewKey = ports.previewed && threadKey(ports.previewed)
   const explicit = previewKey && shown.find((i) => i.key === previewKey)
   const preview = explicit || (view === 'Inspector' ? shown[0] : undefined)
@@ -150,12 +153,60 @@ export function Overview({ ports }: { ports: FramePorts }) {
       view,
       criteria,
       collapsed,
+      expanded: [...expanded],
       scale,
       index,
       order: shown.map((i) => ({ thread: i.row.ref, anchor: i === item ? seq : anchor(i) })),
       offset: node.getBoundingClientRect().top - container.getBoundingClientRect().top,
       scroll: container.scrollTop
     })
+  }
+  function thread(item: Item, depth = 0) {
+    const total = item.children.length + item.pending.length
+    const isOpen = expanded.has(item.key)
+    return (
+      <div
+        key={item.key}
+        className={depth ? 'ov-child' : undefined}
+        style={depth ? { paddingInlineStart: depth <= 3 ? 10 : 0 } : undefined}
+      >
+        <Thread
+          {...{ item, now, scale, view }}
+          active={preview === item}
+          open={() => open(item)}
+          preview={() => ports.preview(item.row.ref)}
+        />
+        {nested && total > 0 && (
+          <>
+            <ItemButton
+              className="ov-batch"
+              aria-expanded={isOpen}
+              aria-label={'Threads in ' + item.row.title}
+              onClick={() => {
+                const next = new Set(expanded)
+                if (isOpen) next.delete(item.key)
+                else next.add(item.key)
+                expand(next)
+              }}
+            >
+              {isOpen ? <ChevronDown /> : <ChevronRight />}
+              {item.complete} of {total} {total === 1 ? 'thread' : 'threads'}
+            </ItemButton>
+            {isOpen && (
+              <>
+                {item.children.map((child) => thread(child, depth + 1))}
+                {item.pending.map((child) => (
+                  <ItemButton key={threadKey(child.ref)} className="ov-batch" onClick={() => ports.openThread(child.ref)}>
+                    <span className="truncate">{child.title}</span>
+                    <span className="ml-auto">{child.status}</span>
+                  </ItemButton>
+                ))}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    )
   }
   return (
     <div className="ov" data-view={view}>
@@ -238,15 +289,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                             <span>{items.length}</span>
                           </h4>
                         )}
-                        {items.map((item) => (
-                          <Thread
-                            key={item.key}
-                            {...{ item, now, scale, view }}
-                            active={preview === item}
-                            open={() => open(item)}
-                            preview={() => ports.preview(item.row.ref)}
-                          />
-                        ))}
+                        {items.map((item) => thread(item))}
                       </div>
                     ))}
                   </section>

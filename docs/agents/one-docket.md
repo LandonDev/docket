@@ -12,16 +12,16 @@ The top row keeps the current workspace in view. More workspaces lists the rest.
 
 Open **Overview** in the top bar. It starts in Workspaces and remembers the last view on this device in `docket.overview.view`. The other controls stay with the open window. Away history has its own slot in the same bar.
 
-- **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. Global Chats and Work Chats stay separate.
+- **Workspaces** groups threads by workspace. Select a heading to fold or expand the group. The sidebar and Overview count each batch once under its master. Select the thread count to expand nested batches in any view. Each child keeps its own host, model, saved results and estimate. Global Chats and Work Chats stay separate.
 - **Catch-up** puts results beside ongoing work. On a small screen the results come first. The time range limits finished results and keeps ongoing work in view.
 - **Inspector** shows details beside the list when there’s room. Use Info to inspect any row.
 - **Timeline** shows elapsed time as a solid bar and the forecast as stripes. A dot marks a finished thread. Scale changes the axis without filtering the list.
 
-All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
+All four use the same workspace, time range, search, sort and filter. Search matches words across titles, steps, workspace, project, model name or ID and computer. Counts cover all matches. Search and Review later list matching children directly. **Show more threads** adds another 100. Running, Unread, Waiting, Needs me, Finished and Review later can overlap. An unread result can also be finished and saved.
 
 Click a row or press Enter to open the full thread. Info or Space previews it without marking it read. In a preview, **Mark read** applies to the observed update. **Review later** saves an exact host event when a connected owner supplies one. A saved thread can have several results. The filter opens its newest available save. Each result in the preview opens its own event. Remove clears only that save. See [Read and unread](read-and-unread.md).
 
-`features/overview/entry.ts` registers the slot. `navigation.ts` exposes `overviewPosition(ports)` for the frame’s return controls. It keeps the list order, native thread and event refs, selected index, controls, folded groups and scroll offset from the full open. Back restores focus to the row, the next surviving result, the preceding one or the list. A hidden Overview releases its forecast requests.
+`features/overview/entry.ts` registers the slot. `navigation.ts` exposes `overviewPosition(ports)` for the frame’s return controls. It keeps the list order, native thread and event refs, selected index, controls, folded groups, expanded batches and scroll offset from the full open. Back restores focus to the row, the next surviving result, the preceding one or the list. A hidden Overview releases its forecast requests. If Overview opens before its provider or view loads, the frame keeps the native list through that visit and any Back to Overview. The next fresh visit picks up the full view.
 
 ## Pages and favorites
 

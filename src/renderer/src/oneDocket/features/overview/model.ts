@@ -1,5 +1,4 @@
-import { rowUnread } from '../../../lib/sidebarRows'
-import { unreadCanShow } from '../../../lib/threadStripModel'
+import { activityRoots, section as sidebarSection, finished, type Item as ActivityItem } from '../sidebar/scope'
 import { modelLabel } from '../../../lib/threads/agents'
 import { refKey, threadKey } from '../../navigation/routes'
 import type { CatalogSnapshot, WorkspaceRef } from '../../ports'
@@ -24,6 +23,10 @@ export type Item = {
   project?: string
   master?: string
   pins: Pin[]
+  children: Item[]
+  pending: ActivityRow['pendingChildren']
+  complete: number
+  group: ReturnType<typeof sidebarSection>
   state: 'Needs me' | 'Running' | 'Waiting' | 'Finished'
   unread: boolean
 }
@@ -37,17 +40,13 @@ export function dataset(
 ) {
   const spaces = new Map<string, Space>()
   for (const group of [...(catalog?.repos ?? []), ...(catalog?.workspaces ?? [])]) {
+    if (group.archived) continue
     for (const target of group.copies) {
       spaces.set(refKey(target), { key: JSON.stringify(group.key), name: group.label, target })
     }
   }
   function spaceOf(target: WorkspaceRef): Space {
     return spaces.get(refKey(target)) ?? { key: JSON.stringify(['native', refKey(target)]), name: target.workspaceId, target }
-  }
-  const projects = new Map<string, string>()
-  for (const project of catalog?.projects ?? []) {
-    if ('label' in project && typeof project.label === 'string')
-      for (const copy of project.copies) projects.set(JSON.stringify([refKey(copy), copy.projectId]), project.label)
   }
   const pins = new Map<string, Map<number, Pin>>()
   for (const pin of results?.pins ?? []) {
@@ -56,43 +55,53 @@ export function dataset(
     pins.get(key)!.set(pin.ref.seq, pin)
   }
   const hosts = new Map(activity.hosts.map((h) => [h.host, h]))
-  const rows = new Map(activity.rows.map((row) => [threadKey(row.ref), row]))
-  const items: Item[] = []
+  const roots = activityRoots(catalog, activity, results, seen, floor)
   const options = new Map<string, Space>()
-  for (const [key, row] of rows) {
-    if (row.parentId) continue
-    const space = row.workspace
-      ? spaceOf(row.workspace)
-      : row.scope === 'work'
-        ? { key: 'work', name: 'Work Chats' }
-        : { key: 'global', name: 'Chats' }
-    const linked = row.linkFrom ? spaceOf(row.linkFrom) : undefined
+  function build(source: ActivityItem, master?: Item): Item {
+    const { row, unread, pending, project } = source
+    const key = threadKey(row.ref)
+    const space =
+      master?.space ??
+      (row.workspace
+        ? spaceOf(row.workspace)
+        : row.scope === 'work'
+          ? { key: 'work', name: 'Work Chats' }
+          : { key: 'global', name: 'Chats' })
+    const linked = master ? master.linked : row.linkFrom ? spaceOf(row.linkFrom) : undefined
     options.set(space.key, space)
     if (linked) options.set(linked.key, linked)
-    const host = hosts.get(row.ref.host)
-    const unread = unreadCanShow(row) && row.updatedAt > (seen[row.ref.sessionId] ?? row.readAt ?? floor)
-    const state =
-      row.needsYou || row.status === 'waiting'
-        ? 'Needs me'
-        : row.wait || ['queued', 'paused', 'stopped', 'error'].includes(row.status)
-          ? 'Waiting'
-          : ['running', 'starting', 'watching'].includes(row.status) || row.forecast || row.pendingChildren.length
-            ? 'Running'
-            : 'Finished'
-    items.push({
+    const group = sidebarSection(source)
+    const item: Item = {
       key,
       row,
-      host,
+      group,
+      project,
+      unread,
+      pending,
       space,
       linked,
-      state,
-      unread: rowUnread({ ...row, unread }),
-      master: row.master ? rows.get(threadKey(row.master))?.title : undefined,
-      project: row.project ? projects.get(JSON.stringify([refKey(row.project), row.project.projectId])) : undefined,
-      pins: [...(pins.get(key)?.values() ?? [])].sort((a, b) => b.ts - a.ts)
-    })
+      host: hosts.get(row.ref.host),
+      master: master?.row.title,
+      state: group === 'Needs you' ? 'Needs me' : group === 'Running' || group === 'Waiting' ? group : 'Finished',
+      pins: [...(pins.get(key)?.values() ?? [])].sort((a, b) => b.ts - a.ts),
+      children: [],
+      complete: source.children.filter(finished).length
+    }
+    item.children = source.children.map((child) => build(child, item))
+    return item
   }
+  const items = [...roots.values()].map((root) => build(root))
   return { items, spaces: [...options.values()] }
+}
+
+export function flatten(items: Item[], expanded?: Set<string>): Item[] {
+  const rows: Item[] = []
+  function add(item: Item) {
+    rows.push(item)
+    if (!expanded || expanded.has(item.key)) item.children.forEach(add)
+  }
+  items.forEach(add)
+  return rows
 }
 
 function matches(item: Item, terms: string[]) {
@@ -118,33 +127,36 @@ function matches(item: Item, terms: string[]) {
   return terms.every((term) => text.includes(term))
 }
 export function section(item: Item) {
-  return item.state === 'Finished' && item.unread ? 'Unread' : item.state
+  return item.group === 'Needs you' ? 'Needs me' : (item.group ?? 'Finished')
 }
-const order = ['Needs me', 'Running', 'Unread', 'Waiting', 'Finished']
+const order = ['Needs me', 'Running', 'Unread', 'Waiting', 'Review later', 'Finished']
 export function select(items: Item[], criteria: Criteria, now: number) {
   const { scope, filter, minutes, sort } = criteria
   const terms = criteria.query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const counts = Object.fromEntries(filters.map((f) => [f, 0])) as Record<Filter, number>
   const selected: Item[] = []
-  for (const item of items) {
+  // Unfiltered lists count a batch once. Search and saved links must reach
+  // the actual child directly, including a child on a different computer.
+  const candidates = terms.length ? flatten(items) : items
+  for (const item of candidates) {
     if (scope && item.space.key !== scope && item.linked?.key !== scope) continue
     if (terms.length && !matches(item, terms)) continue
+    const saved = terms.length ? [item] : flatten([item])
+    for (const owner of saved) {
+      if (!owner.pins.length || (minutes && owner.pins[0].ts < now - minutes * 60000)) continue
+      counts['Review later']++
+      if (filter === 'Review later') selected.push(owner)
+    }
     if (minutes && item.state === 'Finished' && item.row.updatedAt < now - minutes * 60000) continue
     counts.All++
     counts[item.state]++
     if (item.unread) counts.Unread++
-    if (item.pins.length) counts['Review later']++
-    if (
-      filter === 'All' ||
-      filter === item.state ||
-      (filter === 'Unread' && item.unread) ||
-      (filter === 'Review later' && item.pins.length)
-    )
-      selected.push(item)
+    if (filter === 'All' || filter === item.state || (filter === 'Unread' && item.unread)) selected.push(item)
   }
   selected.sort((a, b) => {
     const rank = sort === 'Activity' ? order.indexOf(section(a)) - order.indexOf(section(b)) : 0
-    return rank || (sort === 'Oldest' ? 1 : -1) * (a.row.updatedAt - b.row.updatedAt) || a.key.localeCompare(b.key)
+    const stamp = (i: Item) => (filter === 'Review later' ? i.pins[0].ts : i.row.updatedAt)
+    return rank || (sort === 'Oldest' ? 1 : -1) * (stamp(a) - stamp(b)) || a.key.localeCompare(b.key)
   })
   return { selected, counts }
 }
