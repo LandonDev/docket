@@ -17,10 +17,39 @@ const read = (path: string) => readFileSync(resolve(WORK, path), 'utf8')
 function kitSheet(source: string): string {
   const start = source.indexOf('LifeSheetView(presented.sheet)')
   expect(start, 'the kit sheet').toBeGreaterThan(-1)
-  return source.slice(start, source.indexOf('}', start))
+  const sheet = source.slice(start)
+  // Ignore braces in comments and strings. Only a brace outside every modifier closes the sheet.
+  let depth = 0
+  for (const token of sheet.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|[{}]/g)) {
+    if (token[0] === '{') depth++
+    if (token[0] === '}') {
+      if (depth === 0) return sheet.slice(0, token.index)
+      depth--
+    }
+  }
+  throw new Error('Missing closing brace for the kit sheet')
 }
 
 describe("Work's LifeOS screens", () => {
+  it('reads past nested callbacks but excludes the next view’s modifiers', () => {
+    const sheet = kitSheet(`
+      if ready {
+        LifeSheetView(presented.sheet)
+          .onAppear { if active { log("}") } } // }
+          .onDisappear { clear() }
+          .lifeHostLook()
+      }
+      OtherView().rootLook()
+    `)
+    expect(sheet).toContain('.lifeHostLook()')
+    expect(sheet).not.toContain('.rootLook()')
+  })
+
+  it('rejects a sheet with only the callback closed', () => {
+    expect(() => kitSheet('if ready { LifeSheetView(presented.sheet).onAppear { load() }'))
+      .toThrow('Missing closing brace for the kit sheet')
+  })
+
   it.each(['Life/LifeViewScreen.swift', 'People/PersonScreen.swift'])('%s sets the root look on its kit sheet', (path) => {
     const sheet = kitSheet(read(path))
     expect(sheet).toContain('.lifeChrome(store: store, scene: scene)')
