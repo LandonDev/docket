@@ -4,6 +4,9 @@ import { merge } from './dump.mjs'
 import { belongs, skipSetup } from './window.mjs'
 import { settle, space } from './data.mjs'
 import { verify } from './bridge.mjs'
+import { jobFolder, verifyPeer } from './pair.mjs'
+import { steps } from './drive.mjs'
+import { invoke, scriptId } from './scripted.mjs'
 
 describe('box proof', () => {
   it('fails closed if df fails or reports under ten GiB', () => {
@@ -138,4 +141,77 @@ it('dismisses only the first-run setup prompt', () => {
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+describe('a second computer in the copy network', () => {
+  it('requires one active own link to the copy and Work on with no jobs', () => {
+    const binding = { computerKind: 'own', state: 'active' }
+    const peer = { binding, id: 'copy', saved: [{ id: 'copy' }], jobs: 0, work: true }
+    expect(() => verifyPeer(peer)).not.toThrow()
+    for (const change of [
+      { binding: undefined },
+      { binding: { ...binding, computerKind: 'give' } },
+      { binding: { ...binding, state: 'pending' } },
+      { saved: [{ id: 'other' }] },
+      { saved: [...peer.saved, { id: 'other' }] },
+      { jobs: 1 },
+      { work: false }
+    ])
+      expect(() => verifyPeer({ ...peer, ...change })).toThrow()
+  })
+
+  it('creates scratch job folders only for direct children of the Work mount', () => {
+    const base = '/srv/agents/work/Work/'
+    expect(jobFolder(base + 'some job')).toBe('some job')
+    for (const path of [base, base + '.', base + '..', base + 'a/b', base + '../a', '/tmp/a'])
+      expect(() => jobFolder(path)).toThrow()
+  })
+
+  it('accepts only a turn nonce and a bounded script of proof tools', () => {
+    const nonce = 'ac'.repeat(16)
+    expect(scriptId([{ type: 'text', text: 'proof-turn-' + nonce }])).toBe(nonce)
+    for (const text of ['proof-turn-../other', 'proof-turn-' + nonce + '1', 'unrelated'])
+      expect(() => scriptId([{ type: 'text', text }])).toThrow()
+    const list = [{ tool: 'files_list', args: { place: 'folder' } }]
+    expect(steps(list)).toEqual(list)
+    for (const input of [
+      null,
+      {},
+      [{ tool: 'app_start_thread' }],
+      [{ tool: ['files_list'] }],
+      Array(21).fill(list[0])
+    ])
+      expect(() => steps(input)).toThrow()
+  })
+
+  it('calls only offered tools on the app bridge and stops on the first tool error', async () => {
+    const entry = { url: 'http://127.0.0.1:12345/mcp' }
+    const list = { tools: [{ name: 'files_list' }] }
+    const failed = { isError: true }
+    const calls: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, options: RequestInit) => {
+        expect(url).toBe(entry.url)
+        expect(options.redirect).toBe('error')
+        const { method, params } = JSON.parse(String(options.body))
+        calls.push([method, params])
+        return Response.json({ result: method === 'tools/list' ? list : failed })
+      })
+    )
+    try {
+      await expect(invoke({ url: 'http://192.0.2.1:12345/mcp' }, [])).rejects.toThrow('local')
+      await expect(invoke(entry, [{ tool: 'files_other' }])).rejects.toThrow('not offered')
+      const step = { tool: 'files_list', args: { place: 'folder' } }
+      const report = await invoke(entry, [step, step])
+      expect(report.results).toEqual([{ tool: step.tool, result: failed }])
+      expect(calls).toEqual([
+        ['tools/list', {}],
+        ['tools/list', {}],
+        ['tools/call', { name: step.tool, arguments: step.args }]
+      ])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

@@ -8,7 +8,7 @@ import { bridge, get } from './bridge.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
 const port = Number(rawPort)
-const name = mode === 'copy' ? 'box-copy' : 'window-' + port
+const name = mode !== 'window' ? 'box-copy' : 'window-' + port
 if (process.env.OD_RUN !== name) throw Error('Use ./proof')
 const dir = root + '/' + name
 mkdirSync(dir) // Never reuse a profile or overwrite a running instance.
@@ -25,7 +25,7 @@ process.on('SIGTERM', stop).on('SIGINT', stop).on('SIGHUP', stop)
 try {
   for (const folder of ['home', 'data', 'aliax']) mkdirSync(dir + '/' + folder)
   save(dir + '/before.json', audit())
-  if (mode === 'copy') snapshot()
+  if (mode !== 'window') snapshot()
   else await bridge(dir + '/live.sock', 7677)
   if (stopped) throw Error('Stopped')
   const log = openSync(dir + '/app.log', 'wx')
@@ -53,13 +53,13 @@ try {
     if (!stopped) process.exitCode = 1
     stop()
   })
-  const until = Date.now() + 120000
+  const until = Date.now() + (mode === 'pair' ? 240000 : 120000)
   while (!existsSync(dir + '/in.sock')) {
     if (stopped || Date.now() > until) throw Error('Launch failed. Check ' + dir + '/app.log')
     await sleep(200)
   }
   let evidence
-  if (mode === 'copy') {
+  if (mode !== 'window') {
     const health = await get(dir, '/healthz')
     if (health !== 'ok') throw Error('Copy failed health check')
     evidence = read(dir + '/isolation.json')
@@ -72,7 +72,7 @@ try {
   save(dir + '/evidence.json', { ...evidence, port })
   save(dir + '/ready.json', { ...evidence, port })
   console.log('Ready', dir, port, evidence.workspaces, 'workspaces')
-  while (!stopped && (mode === 'copy' || Date.now() - run.started < 60 * 60 * 1000))
+  while (!stopped && (mode !== 'window' || Date.now() - run.started < 60 * 60 * 1000))
     await sleep(300)
   stop()
 } catch (error) {

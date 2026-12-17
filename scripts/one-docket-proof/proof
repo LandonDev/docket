@@ -8,7 +8,7 @@ mkdir -p "$base"
 chmod 700 "$base"
 export PATH=/usr/sbin:/usr/bin:/bin
 case ${1:-} in
-  copy|window)
+  copy|pair|window)
     [[ $# == 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
     tree=$(realpath "$2")
     [[ -x "$tree/node_modules/electron/dist/electron" && -f "$tree/out/main/boot.js" ]]
@@ -31,7 +31,8 @@ case ${1:-} in
     exec flock -w 45 -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
+  drive) shift; exec node "$bin/drive.mjs" "$@" ;;
   audit) exec node "$bin/data.mjs" ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|window TREE PORT, stop|clean [box-copy|window-PORT], dump [computer=file ...], audit, shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair|window TREE PORT, stop|clean [box-copy|window-PORT], drive box|far|own SECTOR|- [JSON], dump [computer=file ...], audit, shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac

@@ -16,6 +16,11 @@ mount -t tmpfs -o mode=700,nosuid,nodev tmpfs /srv/agents/home
 mkdir -p "$1"
 mount --move /tmp/od-run "$1"
 cd "$1" || exit 1
+if [[ $4 == pair ]]; then
+  mkdir -p "$1/work/Work"
+  mount --bind "$1/work/Work" /srv/agents/work/Work
+  mount -t tmpfs -o mode=755 tmpfs /usr/local/bin
+fi
 ip link set lo up
 hostname "$2"
 exec node "$3" "$4" "$5" "$6"

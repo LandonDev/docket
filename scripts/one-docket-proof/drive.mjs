@@ -1,0 +1,139 @@
+import { createServer, request } from 'node:http'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { once } from 'node:events'
+import { client, until } from './pair.mjs'
+import { root, save, read } from './data.mjs'
+
+export function steps(input) {
+  if (!Array.isArray(input) || input.length > 20) throw Error('Expected an array of up to 20 steps')
+  for (const step of input) {
+    if (
+      typeof step?.tool !== 'string' ||
+      !/^(files_[a-z_]+|repo_open|app_linked_workspaces|list_hosts)$/.test(step?.tool)
+    )
+      throw Error('Unsupported proof tool')
+  }
+  return input
+}
+
+function turn(dir, script) {
+  const id = randomBytes(16).toString('hex')
+  const path = dir + '/turns/' + id
+  save(path + '.json', script)
+  return {
+    text: 'proof-turn-' + id,
+    result: () =>
+      until('Scripted turn', () => {
+        if (existsSync(path + '.error')) throw Error(read(path + '.error').error)
+        return existsSync(path + '.result') && read(path + '.result')
+      })
+  }
+}
+
+export function install(dir) {
+  mkdirSync(dir + '/turns')
+  // The namespace has its own empty /usr/local/bin and HOME.
+  const script = import.meta.dirname + '/scripted.mjs'
+  writeFileSync(
+    '/usr/local/bin/codex',
+    '#!/bin/bash\nexec /usr/bin/node ' +
+      JSON.stringify(script) +
+      ' ' +
+      JSON.stringify(dir + '/turns') +
+      ' "$@"\n',
+    { mode: 0o700, flag: 'wx' }
+  )
+}
+
+async function drive(dir, peer, { target, sector, script }) {
+  if (!['box', 'own', 'far'].includes(target)) throw Error('Use box, own or far')
+  const remote = target === 'far'
+  const source = target === 'own' ? dir + '/own' : dir
+  const host = client(source)
+  const jobs = (await host('workspace.list')).filter(
+    (w) => w.kind === 'work' && w.sector === sector
+  )
+  const chat = sector === '-'
+  if (!chat && jobs.length !== 1) throw Error('Expected one job on the source host')
+  const child = turn(dir, steps(script))
+  const model = {
+    provider: 'codex',
+    threadType: 'chat',
+    model: 'gpt-6.3-astra',
+    title: 'Scripted proof'
+  }
+  const parent = remote
+    ? turn(dir, [
+        {
+          tool: 'app_start_thread',
+          args: { ...model, environmentId: peer.envId, firstMessage: child.text }
+        }
+      ])
+    : child
+  const session = await host('session.create', {
+    ...model,
+    permission: 'auto',
+    ...(chat ? { scope: 'work', workspaceId: null } : { workspaceId: jobs[0].id })
+  })
+  if (session.scope !== 'work') throw Error('Work scope missing')
+  await host('session.send', { sessionId: session.id, text: parent.text })
+  const report = await parent.result()
+  if (report.sessionId !== session.id) throw Error('Wrong source thread')
+  if (!remote) return { ...report, scope: session.scope, peer: target === 'own' }
+  const reply = report.results[0].result
+  const words = reply.content?.map((c) => c.text).join(' ') ?? ''
+  let started
+  try {
+    started = JSON.parse(words)
+  } catch {
+    /* The host returns a refusal in words. */
+  }
+  if (reply.isError || started?.host !== peer.envId)
+    throw Error('Far start: ' + words.slice(0, 500))
+  const result = await child.result()
+  if (started.threadId !== peer.envId + ':' + result.sessionId) throw Error('Wrong peer thread')
+  const db = new DatabaseSync(dir + '/own/data/docket.db', { readOnly: true })
+  try {
+    const row = db
+      .prepare(
+        'SELECT s.scope,w.sector FROM sessions s LEFT JOIN workspaces w ON w.id=s.workspace_id WHERE s.id=?'
+      )
+      .get(result.sessionId)
+    if (row?.scope !== 'work' || row.sector !== (chat ? null : sector))
+      throw Error('Wrong peer scope or sector')
+    return { ...result, peer: true, scope: row.scope, sector: row.sector }
+  } finally {
+    db.close()
+  }
+}
+
+// Only these proof operations cross the socket. The two admin ports stay private.
+export async function control(dir, peer) {
+  const server = createServer(async (req, res) => {
+    try {
+      let body = ''
+      for await (const block of req) body += block
+      const output = await drive(dir, peer, JSON.parse(body))
+      if (output.results.some((r) => r.result.isError)) res.writeHead(422)
+      res.end(JSON.stringify(output) + '\n')
+    } catch (e) {
+      res.writeHead(400)
+      res.end(JSON.stringify({ error: e.message }))
+    }
+  })
+  server.listen(dir + '/drive.sock')
+  await once(server, 'listening')
+}
+
+if (process.argv[1] === import.meta.filename) {
+  const [target, sector, raw = '[{"tool":"files_places"}]'] = process.argv.slice(2)
+  const dir = root + '/box-copy'
+  if (!read(dir + '/ready.json').peer) throw Error('Start proof pair first')
+  const req = request({ socketPath: dir + '/drive.sock', method: 'POST' }, (res) => {
+    res.pipe(process.stdout)
+    if (res.statusCode !== 200) process.exitCode = 1
+  })
+  req.end(JSON.stringify({ target, sector, script: steps(JSON.parse(raw)) }))
+}
