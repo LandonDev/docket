@@ -1,15 +1,16 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactElement } from "react";
 
-// The frame owns the dialog. General also opens from Pages on narrow screens,
-// where the frame hides the gear. Keep the feature chunk out of native Settings.
-let open: (() => void) | null = null;
+// The frame registers a lazy panel. General can also show it on narrow
+// screens, where Pages replaces the gear. No frame means no search result.
+let panel: ReactElement | null = null;
 const listeners = new Set<() => void>();
+export const workspaceResult = { title: "Manage workspaces", page: "general", path: "General, Window" } as const;
 
-export function registerManager(show: () => void) {
-  open = show;
+export function registerManager(next: ReactElement) {
+  panel = next;
   listeners.forEach((notify) => notify());
   return () => {
-    if (open === show) open = null;
+    if (panel === next) panel = null;
     listeners.forEach((notify) => notify());
   };
 }
@@ -22,5 +23,5 @@ function subscribe(notify: () => void) {
 }
 
 export function useWorkspaceManager() {
-  return useSyncExternalStore(subscribe, () => open);
+  return useSyncExternalStore(subscribe, () => panel);
 }

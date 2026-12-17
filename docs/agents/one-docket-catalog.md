@@ -15,15 +15,15 @@ The host checks access when the caller acts. See [workspace links](workspace-lin
 With One Docket on, open **Settings → General → Manage workspaces**. On a
 narrow screen open Settings through Pages. The frame’s `settings` slot in
 `src/renderer/src/oneDocket/features/settings/` keeps the original gear and
-registers the General action only while the slot is mounted.
+registers the inline panel and its Settings search result while the slot is mounted.
 
 1. Choose **Set up** once to copy the current names, order and repo
    assignments to the box. Opening the manager never imports anything.
 2. **New workspace** offers a shared group or Work on an available computer.
    A group holds projects and zero or more repos. It has no folder or chat
    target of its own. Work creates a native folder with the usual Work
-   permissions and a fixed optional sector. Choose **Add to list** to bind
-   that job by host and ID. If the box misses the second step, add the existing
+   permissions and a fixed optional sector. The same action adds the job by host and ID.
+   If only the box step fails, choose **Add to list** or find the existing
    job under **On your computers**. The same list picks up new native repos.
 3. Open a workspace to add projects or manage existing ones. A new shared
    project creates no checkout. To add a native project, use its parent’s
@@ -48,7 +48,8 @@ in `SectorPicker.tsx` uses the six existing keys and LifeOS labels. Keep
 future directory creation separate from the explicit owner action. An
 unknown key stays intact.
 
-The manager needs a ready box and matching revisions to edit. On conflict it
+Shared edits need a ready box and matching revisions. After setup, an online
+job owner can still revoke a link while the box is offline. On conflict the manager
 keeps the proposal visible. Reopen a changed row to edit the latest version.
 Retry checks a lost box reply with the same operation ID. Switching off One
 Docket removes the manager and leaves the shared layout untouched.

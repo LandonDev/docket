@@ -140,7 +140,7 @@ async function setup({
     dispose: () => {},
     resolveTarget: () => null,
   };
-  render(<Manager sync={client} catalog={catalog} close={() => {}} />);
+  render(<Manager sync={client} catalog={catalog} />);
   expect(requests).toHaveLength(0);
   if (importNow) {
     click("Set up");
@@ -167,12 +167,11 @@ it("sets up only on request and adds Purdue without Git, then retries only the c
   field("Purdue");
   await pick("Workspace type", "Work on Box");
   await pick("LifeOS sector", "Campus");
+  t.control.conflict = true;
   click("Create");
   await screen.findByText("Add to list");
   expect(createWorkWorkspace).toHaveBeenCalledWith(box, { name: "Purdue", sector: "purdue" });
-  expect(t.requests).toHaveLength(1);
-  t.control.conflict = true;
-  click("Add to list");
+  expect(t.requests).toHaveLength(2);
   await screen.findByText(/Someone changed/);
   t.control.conflict = false;
   click("Add to list");
@@ -312,7 +311,15 @@ it("stays read only on unsupported hosts and offline, even with cached links", a
   act(() => t.client.select({ identity: box, state: "offline" }));
   expect(button("New workspace…").hasAttribute("disabled")).toBe(true);
   click("Open Unify");
-  expect(button("Unlink API on Box").hasAttribute("disabled")).toBe(true);
+  expect(button("Unlink API on Box").hasAttribute("disabled")).toBe(false);
+  click("Unlink API on Box");
+  click("Unlink");
+  await waitFor(() => expect(setWorkspaceLink).toHaveBeenCalledTimes(1));
+  act(() => {
+    Object.assign(t.hosts[0], { linksState: "offline" });
+    t.update();
+  });
+  expect((await screen.findByRole("button", { name: "Unlink API on Box" })).hasAttribute("disabled")).toBe(true);
   expect(screen.getByText(/Last updated/)).toBeTruthy();
   act(() => t.client.select({ state: "unsupported" }));
   expect(screen.queryByText("Edit workspace…")).toBeNull();
@@ -392,8 +399,8 @@ it("preserves the settings slot’s original route and releases the General acti
   const view = render(<Slot ports={{ navigate, catalog: null, catalogSync: null } as unknown as import("../../ports").FramePorts} />);
   click("Settings");
   expect(navigate).toHaveBeenCalledWith({ version: 1, kind: "utility", utility: "settings" });
-  act(() => result.current?.());
-  expect(screen.getByText("Read only")).toBeTruthy();
+  render(result.current!);
+  expect(screen.getByText("Shared list is read only")).toBeTruthy();
   view.unmount();
   expect(result.current).toBeNull();
 });
@@ -427,4 +434,50 @@ it("stops a pending sector change after the owner changes the source sector", as
   });
   expect(button("Unlink sector").hasAttribute("disabled")).toBe(true);
   expect(linkSector).not.toHaveBeenCalled();
+});
+
+it("indexes the workspace manager in General while the settings slot is available", async () => {
+  const { workspaceResult } = await import("./launcher");
+  const { searchSettings } = await import("../../../lib/settings/search");
+  expect(searchSettings("manage workspaces", [], {}, [workspaceResult])).toMatchObject([{ page: "general", title: "Manage workspaces" }]);
+});
+
+it("keeps keyboard focus on a usable arrow when reordering to an edge", async () => {
+  const t = await setup();
+  const move = button("Move Other up");
+  move.focus();
+  fireEvent.click(move);
+  await waitFor(() => expect(t.layout().workspaces[0].label).toBe("Other"));
+  await waitFor(() => expect(document.activeElement).toBe(button("Move Other down")));
+});
+
+it("adds a Work job in one action and never reports a conflict for a successful save", async () => {
+  const t = await setup();
+  vi.mocked(createWorkWorkspace).mockImplementationOnce(async (_, opts) => {
+    const native = make("job", opts.name, "work", opts.sector);
+    t.workspaces.push(native);
+    t.update();
+    return native;
+  });
+  click("New workspace…");
+  field("Campus");
+  await pick("Workspace type", "Work on Box");
+  click("Create");
+  await saved();
+  expect(t.layout().workspaces.at(-1)?.label).toBe("Campus");
+  const alerts: string[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records)
+      for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof HTMLElement && node.matches("[role=alert]")) alerts.push(node.textContent || "");
+      }
+  });
+  observer.observe(document.body, { subtree: true, childList: true });
+  click("Edit workspace…");
+  field("School");
+  click("Save");
+  await saved();
+  observer.disconnect();
+  expect(alerts).toEqual([]);
+  expect(t.layout().workspaces.at(-1)?.label).toBe("School");
 });

@@ -36,7 +36,7 @@ import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 import { SwitchListDialog } from "./parts/SwitchListDialog";
 import { setEnabled, useOneDocket } from "../../oneDocket/switch";
-import { useWorkspaceManager } from "../../oneDocket/features/settings/launcher";
+import { useWorkspaceManager, workspaceResult } from "../../oneDocket/features/settings/launcher";
 import { PickerRow } from "./PickerSettings";
 
 const MOD_ENTER = keyCaps("mod+return");
@@ -60,7 +60,8 @@ function useStoredFlag(load: () => boolean, save: (on: boolean) => void): [boole
  */
 export function GeneralPage() {
   const oneDocket = useOneDocket();
-  const manageWorkspaces = useWorkspaceManager();
+  const manager = useWorkspaceManager();
+  const [expanded, setExpanded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [transcriptAnchor, setTranscriptAnchor] = useState(loadTranscriptAnchor);
   const [midTurn, setMidTurn] = useState<MidTurnDefault>(loadMidTurnDefault);
@@ -77,9 +78,9 @@ export function GeneralPage() {
     <>
       <SettingSection
         of="general.oneDocket"
-        action={oneDocket && manageWorkspaces ? (
-          <Button size="sm" variant="ghost" onClick={manageWorkspaces}>
-            Manage workspaces…
+        action={oneDocket && manager ? (
+          <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "Hide workspaces" : workspaceResult.title}
           </Button>
         ) : null}
       >
@@ -87,6 +88,7 @@ export function GeneralPage() {
           <SettingSwitch label="One Docket" on={oneDocket} onChange={(next) => setFailed(!setEnabled(next))} />
         </SettingRow>
       </SettingSection>
+      {oneDocket && expanded && manager}
       <SettingSection of="general.promptTop">
         <SettingRow id="general.promptTop">
           <SettingSwitch

@@ -54,11 +54,13 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
   const choices = row ? repositories(layout, snapshot, row) : [];
   const selected = new Set(repos.map(keyOf));
   const removed = choices.filter((c) => !selected.has(c.id) && row?.repoKeys?.some((r) => keyOf(r) === c.id));
-  const done = (answer: { key?: Row["key"] }) =>
+  const done = (answer: { key?: Row["key"] }) => {
+    actions.finish();
     exit(() => {
       if (answer.key?.[0] === "workspace") select(keyOf(answer.key));
       close();
     });
+  };
   const submit = () => {
     if (actions.retry) return actions.retry();
     if (!name || changed || actions.blocked || (newWork && name.length > 200)) return;
@@ -71,11 +73,17 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
     if (parent) return actions.save({ type: "project.create", label: name, workspaceKey: parent.key }, done);
     if (!newWork) return actions.save({ type: "workspace.create", label: name }, done);
     if (!target || attempted) return;
-    return actions.run(async () => {
+    return actions.save(async () => {
       setAttempted(true);
       const native = await createWorkWorkspace(target.environmentId, { name, sector });
-      setCreated({ type: "workspace.create", label: name, source: ["job", target.host, native.id] });
-    });
+      const add: Extract<CatalogChange, { type: "workspace.create" }> = {
+        type: "workspace.create",
+        label: name,
+        source: ["job", target.host, native.id],
+      };
+      setCreated(add);
+      return add;
+    }, done);
   };
   return (
     <form
@@ -119,7 +127,7 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
                 disabled={disabled}
               />
             )}
-            {created && (
+            {created && !actions.busy && !actions.closing && (
               <p role="status" className="text-[13px]">
                 The Work workspace exists. Add it to the shared list to manage it here.
               </p>
@@ -131,7 +139,7 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
         )}
         {row && (
           <>
-            <Field label="Default computer" hint="This preference leaves checkouts and access unchanged.">
+            <Field label="Default computer">
               <ChoiceSelect
                 label="Default computer"
                 className="w-full"
@@ -145,7 +153,7 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
                 onChange={setHost}
               />
             </Field>
-            <PageSection title="Repositories" description="Membership only. Manage access separately.">
+            <PageSection title="Repositories" description="Adding a repo grants no access.">
               {!choices.length && (
                 <p className="text-xs text-muted-foreground">
                   {"workspaceKey" in row ? "Add a repo to the workspace first." : "No repositories available."}
@@ -173,22 +181,22 @@ function Form({ edit, layout, snapshot, actions, close, select, writable }: Prop
               )}
             </PageSection>
             <CheckRow checked={archived} disabled={disabled} onCheckedChange={setArchived} label="Archive in One Docket" />
-            {archived && <p className="text-xs text-muted-foreground">Archive keeps the original folders, threads and access links.</p>}
+            {archived && <p className="text-xs text-muted-foreground">Folders, threads and access links stay in place.</p>}
           </>
         )}
-        {changed && !actions.retry && (
+        {changed && !actions.retry && !actions.busy && !actions.closing && (
           <PageError>
             The saved version changed to {latest?.label ?? "an unavailable item"}. Your edits are still here. Reopen to edit the latest
             version.
           </PageError>
         )}
-        {!writable && !actions.busy && <PageError>Editing is paused. Wait for the box to reconnect.</PageError>}
+        {!writable && !actions.busy && !actions.closing && <PageError>Editing is paused. Wait for the box to reconnect.</PageError>}
         {actions.error && <PageError>{actions.error}</PageError>}
       </ModalBody>
       <DialogFooter
         onCancel={close}
         pending={actions.busy}
-        confirmLabel={actions.retry ? "Retry" : created ? "Add to list" : row ? "Save" : "Create"}
+        confirmLabel={actions.retry ? "Retry" : created && !actions.busy && !actions.closing ? "Add to list" : row ? "Save" : "Create"}
         disabled={
           !writable || (!actions.retry && (!name || changed || (!created && newWork && (!target || attempted || name.length > 200))))
         }

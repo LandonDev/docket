@@ -2,7 +2,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { keyOf } from "@shared/oneDocket/identity";
 import { IconButton } from "../../../chrome/TitleBar";
 import { Settings, ChevronDown, ChevronUp, ChevronRight, ChevronLeft } from "../../../chrome/icons";
-import { Modal, ModalBody } from "../../../chrome/Modal";
+import { dayTime } from "../../../lib/duration";
+import { Boundary } from "../../frame/Mount";
 import { PageEmpty, PageError, PageRow, PageSection } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
 import { sectorName, SECTORS } from "../../../work/shell/actions";
@@ -13,28 +14,42 @@ import { registerManager } from "./launcher";
 import { reorder, same, newProjects, unbound, type Row } from "./model";
 import { Editor, type Edit, type Context } from "./Editor";
 import { Access } from "./Access";
-import { useChanges, type Changes } from "./useChanges";
+import { useChanges } from "./useChanges";
 
 export function SettingsSlot({ ports }: { ports: FramePorts }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => registerManager(() => setOpen(true)), []);
+  const catalog = ports.catalog;
   const sync = catalogSyncOf(ports.catalogSync);
+  useEffect(
+    () =>
+      registerManager(
+        <Boundary fallback={<PageError>Use the original workspace settings.</PageError>}>
+          <Manager sync={sync} catalog={catalog} />
+        </Boundary>,
+      ),
+    [sync, catalog],
+  );
   return (
-    <>
-      <IconButton label="Settings" onClick={() => ports.navigate({ version: 1, kind: "utility", utility: "settings" })}>
-        <Settings />
-      </IconButton>
-      {open && <Manager sync={sync} catalog={ports.catalog} close={() => setOpen(false)} />}
-    </>
+    <IconButton label="Settings" onClick={() => ports.navigate({ version: 1, kind: "utility", utility: "settings" })}>
+      <Settings />
+    </IconButton>
   );
 }
 
 const idle = () => () => {};
-export function Manager({ sync, catalog, close }: { sync: CatalogSync | null; catalog: FramePorts["catalog"]; close: () => void }) {
+export function Manager({ sync, catalog }: { sync: CatalogSync | null; catalog: FramePorts["catalog"] }) {
   const snapshot = useSyncExternalStore(catalog?.subscribe ?? idle, () => catalog?.getSnapshot()) as CatalogSnapshot | undefined;
   const layout = useSyncExternalStore(sync?.subscribe ?? idle, () => sync?.getSnapshot());
   const status = useSyncExternalStore(sync?.subscribe ?? idle, () => sync?.getStatus());
-  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const mismatch = !!layout && (layout.revision || null) !== snapshot?.revision;
+  useEffect(() => {
+    if (!mismatch) {
+      setWaiting(false);
+      return;
+    }
+    const timer = setTimeout(() => setWaiting(true), 500);
+    return () => clearTimeout(timer);
+  }, [mismatch]);
   const writable = !!(
     status?.state === "ready" &&
     layout &&
@@ -44,48 +59,42 @@ export function Manager({ sync, catalog, close }: { sync: CatalogSync | null; ca
   );
   const message =
     status?.state === "offline"
-      ? "The box is offline." + (status.asOf ? " Last updated " + new Date(status.asOf).toLocaleString() + "." : "")
+      ? "The box is offline." + (status.asOf ? " Last updated " + dayTime(status.asOf) + "." : "")
       : status?.state === "loading"
         ? "Waiting for the box…"
         : status?.state === "denied"
           ? "Only the box owner can edit this list."
           : !layout || !snapshot?.repos
             ? "Shared settings are unavailable. Use the original workspace settings."
-            : (layout.revision || null) !== snapshot.revision
+            : mismatch && waiting
               ? "Waiting for the workspace list to match the box."
               : "";
   return (
-    <Modal title="Manage workspaces" className="data-[nested-dialog-open]:invisible" busy={busy} onClose={close}>
-      <ModalBody className="gap-5 text-[13px] [overflow-wrap:anywhere]">
-        {message && (
-          <PageRow title="Read only" description={message}>
-            {status?.state === "offline" && (
-              <Button size="sm" variant="ghost" onClick={() => void sync?.refresh()}>
-                Retry
-              </Button>
-            )}
-          </PageRow>
-        )}
-        {snapshot?.repos && layout && sync ? (
-          <List {...{ sync, layout, snapshot, writable, setBusy }} />
-        ) : (
-          snapshot?.workspaces.map((w) => <PageRow key={keyOf(w.key)} title={w.label} />)
-        )}
-      </ModalBody>
-    </Modal>
+    <div className="flex min-w-0 flex-col gap-6 text-[13px] [overflow-wrap:anywhere]">
+      {message && (
+        <PageRow title="Shared list is read only" description={message}>
+          {status?.state === "offline" && (
+            <Button size="sm" variant="ghost" onClick={() => void sync?.refresh()}>
+              Retry
+            </Button>
+          )}
+        </PageRow>
+      )}
+      {snapshot?.repos && layout && sync ? (
+        <List {...{ sync, layout, snapshot, writable }} />
+      ) : (
+        snapshot?.workspaces.map((w) => <PageRow key={keyOf(w.key)} title={w.label} />)
+      )}
+    </div>
   );
 }
 
-function List(props: Context & { setBusy: (busy: boolean) => void }) {
-  const { sync, layout, snapshot, writable, setBusy } = props;
+function List(props: Context) {
+  const { sync, layout, snapshot, writable } = props;
   const actions = useChanges(sync, layout, writable);
   const [selected, select] = useState("");
   const [edit, setEdit] = useState<Edit | null>(null);
   const current = layout.workspaces.find((w) => keyOf(w.key) === selected);
-  useEffect(() => {
-    setBusy(actions.busy);
-    return () => setBusy(false);
-  }, [actions.busy, setBusy]);
   const change = (id: string) => {
     select(id);
     actions.clear();
@@ -112,10 +121,7 @@ function List(props: Context & { setBusy: (busy: boolean) => void }) {
       )}
       {!layout.revision ? (
         <>
-          <PageRow
-            title="Set up shared workspaces"
-            description="Copy names, order and repo assignments to the box. Folders, access and original settings stay as they are."
-          >
+          <PageRow title="Set up shared workspaces" description="Copy names, order and repo assignments to the box. Access stays the same.">
             <Button
               size="sm"
               disabled={blocked}
@@ -126,11 +132,17 @@ function List(props: Context & { setBusy: (busy: boolean) => void }) {
               Set up
             </Button>
           </PageRow>
-          <PageSection title="On your computers">
-            {extras.map((w) => (
-              <PageRow key={keyOf(w.key)} title={w.label} />
-            ))}
-          </PageSection>
+          {!!extras.length && (
+            <PageSection title="Included in setup">
+              {extras.map((w) => (
+                <PageRow
+                  key={keyOf(w.key)}
+                  title={w.label}
+                  description={w.copies.map((c) => snapshot.hosts.find((h) => h.host === c.host)?.name ?? c.host).join(", ")}
+                />
+              ))}
+            </PageSection>
+          )}
         </>
       ) : current && projects ? (
         <>
@@ -141,7 +153,7 @@ function List(props: Context & { setBusy: (busy: boolean) => void }) {
             </Button>
           </div>
           <PageRow
-            title={current.label}
+            title={<span className="font-semibold">{current.label}</span>}
             description={[
               current.archived && "Archived",
               job &&
@@ -181,7 +193,7 @@ function List(props: Context & { setBusy: (busy: boolean) => void }) {
               ))}
             </PageSection>
           )}
-          <Access key={selected} {...props} workspace={current} writable={!blocked} />
+          <Access key={selected} snapshot={snapshot} workspace={current} />
         </>
       ) : (
         <>
@@ -202,7 +214,7 @@ function List(props: Context & { setBusy: (busy: boolean) => void }) {
                 <PageRow
                   key={keyOf(w.key)}
                   title={w.label}
-                  description={w.copies.map((c) => snapshot.hosts.find((h) => h.host === c.host)?.name).join(", ")}
+                  description={w.copies.map((c) => snapshot.hosts.find((h) => h.host === c.host)?.name ?? c.host).join(", ")}
                 >
                   <Button
                     size="sm"
@@ -248,11 +260,20 @@ function describeRepos(snapshot: CatalogSnapshot) {
   };
 }
 
-function Rows({ layout, snapshot, rows, actions, open }: { rows: Row[]; actions: Changes; open: (row: Row) => void } & Context) {
+function Rows({ layout, snapshot, rows, actions, open }: { rows: Row[]; actions: ReturnType<typeof useChanges>; open: (row: Row) => void } & Context) {
   const describe = describeRepos(snapshot);
   return rows.map((row, i) => {
     const project = "workspaceKey" in row;
-    const move = (j: number) => void actions.save(reorder(layout, row, rows[j]));
+    const move = (j: number, button: HTMLButtonElement) => {
+      if (actions.blocked || !rows[j]) return;
+      void actions.save(reorder(layout, row, rows[j]), () => {
+        requestAnimationFrame(() => {
+          if (document.activeElement !== document.body && document.activeElement !== button) return;
+          const target = j === 0 ? button.nextElementSibling : j === rows.length - 1 ? button.previousElementSibling : button;
+          if (target instanceof HTMLButtonElement) target.focus();
+        });
+      });
+    };
     const host = row.defaultHost && (snapshot.hosts.find((h) => h.host === row.defaultHost)?.name ?? "Unavailable computer");
     return (
       <PageRow
@@ -269,7 +290,7 @@ function Rows({ layout, snapshot, rows, actions, open }: { rows: Row[]; actions:
           size="icon-sm"
           disabled={actions.blocked || i === 0}
           aria-label={"Move " + row.label + " up"}
-          onClick={() => move(i - 1)}
+          onClick={(e) => move(i - 1, e.currentTarget)}
         >
           <ChevronUp />
         </Button>
@@ -278,7 +299,7 @@ function Rows({ layout, snapshot, rows, actions, open }: { rows: Row[]; actions:
           size="icon-sm"
           disabled={actions.blocked || i === rows.length - 1}
           aria-label={"Move " + row.label + " down"}
-          onClick={() => move(i + 1)}
+          onClick={(e) => move(i + 1, e.currentTarget)}
         >
           <ChevronDown />
         </Button>

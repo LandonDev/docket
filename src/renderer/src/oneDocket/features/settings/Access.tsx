@@ -12,10 +12,10 @@ import { SECTORS, linkSector, sectorName } from "../../../work/shell/actions";
 import type { CatalogSnapshot, WorkspaceCopy } from "../catalog/types";
 import { SectorPicker } from "./SectorPicker";
 import { owner, same, type Workspace } from "./model";
-import type { Context } from "./Editor";
-import { useChanges, type Changes } from "./useChanges";
 
-type Props = Context & { workspace: Workspace };
+import { useAction } from "./useChanges";
+
+type Props = { snapshot: CatalogSnapshot; workspace: Workspace };
 type Grant = { id: string; code: Parameters<typeof setWorkspaceLink>[1]; linked: boolean; location: string; impact: string };
 
 function grants(snapshot: CatalogSnapshot, job: WorkspaceCopy): Grant[] {
@@ -73,10 +73,10 @@ export function Access(props: Props) {
   return null;
 }
 
-function Links({ snapshot, job, workspace, writable, sync, layout }: Props & { job: WorkspaceCopy }) {
+function Links({ snapshot, job, workspace }: Props & { job: WorkspaceCopy }) {
   const [review, setReview] = useState<Grant | null>(null);
   const host = owner(snapshot, job);
-  const actions = useChanges(sync, layout, writable);
+  const actions = useAction();
   const ready = host?.linksState === "online" && linkMay(job.environmentId, "work.links.set");
   const rows = grants(snapshot, job);
   const current = rows.find(
@@ -107,7 +107,7 @@ function Links({ snapshot, job, workspace, writable, sync, layout }: Props & { j
           <Button
             size="sm"
             variant="ghost"
-            disabled={!ready || !writable}
+            disabled={!ready || actions.busy}
             aria-label={(r.linked ? "Unlink " : "Link ") + r.code.name + " on " + r.location}
             onClick={() => setReview(r)}
           >
@@ -125,7 +125,7 @@ function Links({ snapshot, job, workspace, writable, sync, layout }: Props & { j
               {review.code.linkId && " (all linked copies)"}
             </p>
             <p>{current?.impact ?? review.impact}</p>
-            {!current && <PageError>The link changed. Check the latest list.</PageError>}
+            {!actions.busy && !actions.closing && (!current || !ready) && <PageError>The link changed. Check the latest list.</PageError>}
             {actions.error && <PageError>{actions.error}</PageError>}
           </ModalBody>
           <OwnerFooter
@@ -141,10 +141,10 @@ function Links({ snapshot, job, workspace, writable, sync, layout }: Props & { j
   );
 }
 
-function RepoSector({ code, snapshot, sync, layout, writable }: Props & { code: WorkspaceCopy }) {
+function RepoSector({ code, snapshot }: Props & { code: WorkspaceCopy }) {
   const [picking, setPicking] = useState<{ from: string | null } | null>(null);
   const [value, setValue] = useState<SectorKey | null>(null);
-  const actions = useChanges(sync, layout, writable);
+  const actions = useAction();
   const jobs = jobsOfCode(snapshot.links, code);
   const host = owner(snapshot, code);
   const sector = SECTORS.find((s) => s === code.sector);
@@ -167,7 +167,7 @@ function RepoSector({ code, snapshot, sync, layout, writable }: Props & { code: 
           <Button
             variant="ghost"
             size="sm"
-            disabled={!writable || !canLink}
+            disabled={!canLink || actions.busy}
             onClick={() => {
               setValue(sector ?? null);
               setPicking({ from: sector ?? null });
@@ -180,10 +180,15 @@ function RepoSector({ code, snapshot, sync, layout, writable }: Props & { code: 
       {picking && (
         <Modal title="Change sector" description={code.name} size="sm" busy={actions.busy} onClose={close}>
           <ModalBody>
-            {(!canLink || picking.from !== (sector ?? null)) && (
+            {!actions.busy && !actions.closing && (!canLink || picking.from !== (sector ?? null)) && (
               <PageError>Access changed. Reopen the sector picker to review it.</PageError>
             )}
-            <SectorPicker environmentId={code.environmentId} value={value} onChange={setValue} disabled={!canLink || actions.blocked} />
+            <SectorPicker
+              environmentId={code.environmentId}
+              value={value}
+              onChange={setValue}
+              disabled={!canLink || actions.busy || actions.closing}
+            />
             <p className="text-[13px]">
               {sector && "This removes the repo’s own access to " + sectorName(sector) + ". "}
               {value && "Its threads can read and draft in " + sectorName(value) + ". "}Existing threads stay in place.
@@ -210,7 +215,7 @@ function OwnerFooter({
   apply,
   disabled,
 }: {
-  actions: Changes;
+  actions: ReturnType<typeof useAction>;
   close: () => void;
   label: string;
   apply: () => Promise<unknown>;
@@ -222,10 +227,11 @@ function OwnerFooter({
       pending={actions.busy}
       onCancel={close}
       confirmLabel={label}
-      disabled={disabled || actions.blocked}
+      disabled={disabled || actions.busy || actions.closing}
       onConfirm={() =>
         void actions.run(async () => {
           await apply();
+          actions.finish();
           exit(close);
         })
       }

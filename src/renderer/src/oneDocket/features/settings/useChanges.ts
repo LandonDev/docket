@@ -15,16 +15,14 @@ const reasons = {
   reused: "The box rejected this request. Check the list before trying again.",
 };
 
-// Only the box operation has a replay receipt. Never repeat a native creation
-// while recovering the second half of adding a Work workspace.
-export function useChanges(sync: CatalogSync, layout: WorkspaceCatalog, writable: boolean) {
+// Native actions depend on the native owner. Only box changes need catalog sync.
+export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState<(CatalogOperation & Pick<Operation, "done">) | null>(null);
+  const [closing, setClosing] = useState(false);
   const lock = useRef(false);
-  const current = () => writable && sync.getStatus().state === "ready" && sync.getSnapshot() === layout;
   async function run(action: () => Promise<void>) {
-    if (lock.current || !current()) return;
+    if (lock.current || closing) return;
     lock.current = true;
     setBusy(true);
     setError("");
@@ -37,6 +35,25 @@ export function useChanges(sync: CatalogSync, layout: WorkspaceCatalog, writable
       lock.current = false;
     }
   }
+  return {
+    busy,
+    closing,
+    error,
+    run,
+    setError,
+    finish: () => setClosing(true),
+    clear: () => {
+      setError("");
+      setClosing(false);
+    },
+  };
+}
+
+export function useChanges(sync: CatalogSync, layout: WorkspaceCatalog, writable: boolean) {
+  const action = useAction();
+  const { busy, setError, run } = action;
+  const [retry, setRetry] = useState<(CatalogOperation & Pick<Operation, "done">) | null>(null);
+  const current = () => writable && sync.getStatus().state === "ready" && sync.getSnapshot() === layout;
   async function send(op: CatalogOperation & Pick<Operation, "done">) {
     const result = await sync.apply(op.change, op.baseRevision, op.operationId);
     if (result.ok) {
@@ -47,27 +64,23 @@ export function useChanges(sync: CatalogSync, layout: WorkspaceCatalog, writable
     setError(reasons[result.reason]);
     setRetry(result.reason === "offline" ? op : null);
   }
-  function save(change: CatalogChange | (() => CatalogChange), done?: Operation["done"]) {
-    return run(() =>
-      send({
-        change: typeof change === "function" ? change() : change,
-        baseRevision: layout.revision,
-        operationId: crypto.randomUUID(),
-        done,
-      }),
-    );
+  // Only the box operation has a replay receipt. Never repeat native creation.
+  function save(change: CatalogChange | (() => CatalogChange | Promise<CatalogChange>), done?: Operation["done"]) {
+    return run(async () => {
+      if (!current()) throw Error("The list changed. Check the latest version and try again.");
+      const request = typeof change === "function" ? await change() : change;
+      if (!current()) throw Error("The list changed. Check the latest version and try again.");
+      await send({ change: request, baseRevision: layout.revision, operationId: crypto.randomUUID(), done });
+    });
   }
   return {
-    busy,
-    error,
-    run,
+    ...action,
     save,
-    blocked: busy || !writable || !!retry,
+    blocked: busy || action.closing || !writable || !!retry,
     retry: retry ? () => run(() => send(retry)) : null,
     clear: () => {
-      setError("");
+      action.clear();
       setRetry(null);
     },
   };
 }
-export type Changes = ReturnType<typeof useChanges>;
