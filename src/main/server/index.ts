@@ -6766,8 +6766,7 @@ export async function startServer(
           }
           case 'session.archive':
             // Old clients can still send removeResources. Only Resources removes anything.
-            await registry.setArchived(req.params.sessionId, req.params.archived, req.params)
-            sendFrame({ id: req.id, ok: true, result: null })
+            sendFrame({ id: req.id, ok: true, result: await registry.archiveRequest(req.params) })
             break
           case 'resources.list':
             sendFrame({ id: req.id, ok: true, result: { resources: resources.list(resources.ownerOf(req.params.sessionId), req.params.includeRemoved ?? false) } })

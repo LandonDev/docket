@@ -367,8 +367,8 @@ Read the file a task touches before changing that subject.
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
   [docs/agents/menu-bar.md](docs/agents/menu-bar.md)
 - **Masters in the Mac's menu bar** — src/main/tray.ts, mastersWatch.ts. [docs/agents/menu-bar-masters.md](docs/agents/menu-bar-masters.md)
-- **The fleet switches** — Pause, Resume, Stop and Archive done over a scope
-  (`session.batch`, lib/threadBatch.ts). Pick dormant types. A master takes its batch and restores only those it took (masterArchive.ts). [docs/agents/fleet-switches.md](docs/agents/fleet-switches.md)
+- **Fleet switches** — Pause, Resume, Stop, Archive done (`session.batch`, lib/threadBatch.ts).
+  Archive by type or batch. [Fleet actions](docs/agents/fleet-switches.md)
 - **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [docs/agents/plans-auto-start.md](docs/agents/plans-auto-start.md)
 - **One build per plan, the project plan** — the `project-plan` thread type
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)

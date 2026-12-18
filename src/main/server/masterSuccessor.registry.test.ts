@@ -99,6 +99,13 @@ describe('a successor master', () => {
     expect(row.preamble!.text).toContain(`.temp-code/threads/${old}-update-39-master.md`)
     expect(sends.get('m40')![0]).toContain('was archived as you started')
     await vi.waitFor(() => expect(registry.get(old)!.archived).toBe(true))
+    expect(store.getSetting('archive:handover:' + old)).toBe('1')
+    registry.resetStaleStatuses()
+    expect(registry.get(kept.id)?.archived).toBe(false)
+    // A database from before the marker has only the successor's first stamp.
+    store.setSetting('archive:handover:' + old, null)
+    store.setSetting('archive:repaired-batches:1', null)
+    registry.resetStaleStatuses()
     expect(registry.get(kept.id)?.archived).toBe(false)
   })
 

@@ -671,17 +671,26 @@ final class ActingRig {
         let fake = try await rig.open()
         let removing = Task { try await rig.client.archive("s1") }
         let first = try #require(await rig.request(fake, "session.archive"))
-        #expect(first.params == .object(["sessionId": .string("s1"), "archived": .bool(true)]))
-        fake.answer(id: first.id, result: "null")
-        try await removing.value
-        let check = try #require(ArchiveCheck("Stop and archive this batch? 2 working, 1 waiting. [archive:0123456789abcdef01234567]"))
-        #expect(check.counts == "2 working, 1 waiting.")
-        #expect(ArchiveCheck("Network error") == nil)
-        let keeping = Task { try await rig.client.archive("s1", confirmBatch: check.stamp) }
+        #expect(first.params == .object(["sessionId": .string("s1"), "archived": .bool(true), "report": .bool(true)]))
+        fake.answer(id: first.id, result: #"{"kind":"archive-check","message":"2 working, 1 waiting.","stamp":"0123456789abcdef01234567"}"#)
+        let stamp = "0123456789abcdef01234567"
+        do {
+            try await removing.value
+            Issue.record("Expected a confirmation")
+        } catch let check as ArchiveCheck {
+            #expect(check.counts == "2 working, 1 waiting.")
+            #expect(check.stamp == stamp)
+        }
+        let keeping = Task { try await rig.client.archive("s1", confirmBatch: stamp) }
         let second = try #require(await rig.request(fake, "session.archive", count: 2))
-        #expect(second.params == .object(["sessionId": .string("s1"), "archived": .bool(true), "confirmBatch": .string(check.stamp)]))
+        #expect(second.params == .object(["sessionId": .string("s1"), "archived": .bool(true), "report": .bool(true), "confirmBatch": .string(stamp)]))
         fake.answer(id: second.id, result: "null")
         try await keeping.value
+        let restoring = Task { try await rig.client.setArchived("s1", false) }
+        let third = try #require(await rig.request(fake, "session.archive", count: 3))
+        fake.answer(id: third.id, result: #"{"kind":"restore-pending","message":"One thread will return when its computer reconnects."}"#)
+        let note = try await restoring.value
+        #expect(note == "One thread will return when its computer reconnects.")
         await rig.client.stop()
     }
 

@@ -100,7 +100,7 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
     /// Ask before stopping a batch.
     private func archive() async throws {
         if meta.archived {
-            try await client.setArchived(meta.id, false)
+            if let note = try await client.setArchived(meta.id, false) { FleetToastCenter.shared.post(note: note) }
         } else {
             let host = host
             try await ArchivePrompt.archive(client, meta) { host?.archiving = $0 }

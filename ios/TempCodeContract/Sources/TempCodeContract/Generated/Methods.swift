@@ -991,19 +991,55 @@ public enum Methods {
             public let sessionId: String
             public let archived: Bool
             public let removeResources: Bool?
+            public let report: Bool?
             public let confirmBatch: String?
             public let dormantExclude: [String]?
 
-            public init(sessionId: String, archived: Bool, removeResources: Bool? = nil, confirmBatch: String? = nil, dormantExclude: [String]? = nil) {
+            public init(sessionId: String, archived: Bool, removeResources: Bool? = nil, report: Bool? = nil, confirmBatch: String? = nil, dormantExclude: [String]? = nil) {
                 self.sessionId = sessionId
                 self.archived = archived
                 self.removeResources = removeResources
+                self.report = report
                 self.confirmBatch = confirmBatch
                 self.dormantExclude = dormantExclude
             }
         }
 
-        public typealias Output = NoOutput
+        public struct Value: Codable, Hashable, Sendable {
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case archiveCheck
+                case restorePending
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "archive-check": self = .archiveCheck
+                    case "restore-pending": self = .restorePending
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .archiveCheck: "archive-check"
+                    case .restorePending: "restore-pending"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let kind: Kind
+            public let message: String
+            public let stamp: String?
+
+            public init(kind: Kind, message: String, stamp: String? = nil) {
+                self.kind = kind
+                self.message = message
+                self.stamp = stamp
+            }
+        }
+        public typealias Output = Value?
     }
 
     public enum SessionPin: ContractMethod {

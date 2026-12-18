@@ -12,7 +12,7 @@ import { actionFailed } from "../../../lib/threadActionToast";
 import { requestThreadBatch, type BatchScope } from "../../../lib/threadBatch";
 import { batchActionOfMenuId, batchCounts, batchMenuId, batchMenuRows } from "../../../lib/threadBatchMenu";
 import { selectionFor } from "../../../lib/threadBatchSelection";
-import { batchHome, dormantByType, dormantThreads, focusedTree, railMasters } from "../../../lib/threadStripModel";
+import { batchHome, dormantByType, dormantThreads, dormantExclusions, railMasters } from "../../../lib/threadStripModel";
 import { dialogsChunk } from "../../../surfaces/chunks";
 import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
 import type { RailActions } from "../../ports";
@@ -29,7 +29,7 @@ function dormant(scope: BatchScope & { kind: "projects" }, active?: string) {
   const metas = sessionStore.metas();
   const masters = railMasters(metas);
   const roots = metas.filter(t => !t.parentId && !t.archived && !batchHome(t, masters) && t.projectId && scope.ids.includes(t.projectId) && linkMay(t.environmentId, "session.archive"));
-  return dormantThreads(roots, loadLastSeen(), seenFloor(), focusedTree(metas, active));
+  return dormantThreads(roots, loadLastSeen(), seenFloor(), dormantExclusions(metas, active));
 }
 
 // As in the draft list, collapse linked checkouts and linked projects separately.

@@ -212,6 +212,16 @@ export function successorArchiveDue(deps: SuccessorDeps, oldId: string): boolean
 
 type Fate = 'runs' | 'handover' | 'archived'
 
+/** Before the durable marker, only the successor's first stamp recorded
+ * a handover. A predecessor left running kept its batch. */
+export function archivedPredecessor(preamble: string): string | undefined {
+  const block = preamble.split(SUCCESSOR_HEADING + '\n\nYou follow "').at(-1)
+  if (!block || block === preamble || !/(?:handed this work to you; it is archived when its turn ends|was archived as you started; its batch had closed)\.$/m.test(block)) return
+  return /" \(([^()\n]+)\), the person's previous master for this work\./.exec(block)?.[1]
+}
+
+export const HANDED_OVER = 'archive:handover:'
+
 /** What the new master reads first: who it follows, where that one's transcript and last report are, the rules it carried, and what became of it. */
 export function successorBlock(
   from: SessionMeta,

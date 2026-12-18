@@ -26,7 +26,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { CONTRACT_VERSION, METHOD_CAPABILITY } from '../src/shared/capabilities'
-import { ClientRequestSchema, SuccessorPlanSchema } from '../src/shared/contract'
+import { ArchiveResultSchema, ClientRequestSchema, SuccessorPlanSchema } from '../src/shared/contract'
 import {
   BatchEtaSchema,
   ComingSchema,
@@ -403,7 +403,7 @@ export const SUBSET: SubsetEntry[] = [
   method('session.tune', z.null()),
   method('session.create', W.SessionMetaSchema),
   method('session.rename', z.null()),
-  method('session.archive', z.null()),
+  method('session.archive', ArchiveResultSchema.nullable()),
   method('session.pin', z.null()),
   method('session.pause', z.null()),
   method('session.resume', z.null()),

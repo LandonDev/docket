@@ -210,8 +210,9 @@ import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
 import { askFarRule, batchMembershipOf, chatPinsItself, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
+import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
-import { ARCHIVE_PREFIX, HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorArchiveDue, successorAtFirst, successorCreate, successorStored, type SuccessorDeps } from './masterSuccessor'
+import { ARCHIVE_PREFIX, HANDED_OVER, HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorArchiveDue, successorAtFirst, successorCreate, successorStored, type SuccessorDeps } from './masterSuccessor'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
 import { recordSendSpan, timed, whenLoopIdle, yieldUntilIdle } from './stalls'
@@ -6123,7 +6124,8 @@ export class SessionRegistry {
   }
 
   private archiveOld(id: string): void {
-    // Handover archives only the predecessor. The batch belongs to the successor.
+    // Keep the reason even after spending the pending archive on success.
+    this.store.setSetting(HANDED_OVER + id, '1')
     void this.flipArchive(id, true).then(
       () => this.store.setSetting(ARCHIVE_PREFIX + id, null),
       (err: unknown) => console.error(`[successor] archive of ${id} failed:`, err)
@@ -7832,6 +7834,16 @@ export class SessionRegistry {
   }
 
   readonly masterArchive: MasterArchive
+
+  /** Only clients that understand a confirmation reply opt in. Older callers
+   * receive a plain refusal and cannot mistake a check for a successful archive. */
+  async archiveRequest(params: { sessionId: string; archived: boolean; report?: boolean } & ArchiveOptions): Promise<ArchiveResult | null> {
+    let result: ArchiveResult | null = null
+    await this.setArchived(params.sessionId, params.archived, {
+      ...params, reportResult: params.report ? value => { result = value } : undefined
+    })
+    return result
+  }
 
   archivingMaster(id: string): boolean {
     return this.archiving.has(id)

@@ -661,8 +661,10 @@ Until the list answers the sheet shows the spinner; then
 `EmptyState` "No Resources", or "Couldn't Load Resources" with
 Retry when the ask failed. Archive leaves all resources in place. A swipe,
 context menu or thread menu archives a master with its batch. If work
-remains, the host sends the counts for the confirmation sheet. Only
-Archive on that sheet stops the work.
+remains, the host sends an `archive-check` with the counts and a stamp
+for the confirmation sheet. Only Archive on that sheet stops the work.
+Restore brings back local threads first. A `restore-pending` result shows
+one line in the fleet toast while another computer is offline.
 
 The detail paints its header from the row (picture, author, `repo #n` muted,
 the title in the title recipe, the state word in its color or Open in

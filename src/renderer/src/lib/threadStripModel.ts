@@ -30,6 +30,9 @@ export type StripThread = Pick<
       | "treeHasLiveWork"
       | "treeHasPaused"
       | "treeCanContinue"
+      | "pinned"
+      | "planPath"
+      | "threadType"
       | "masterId"
       | "isMaster"
       | "workspaceId"
@@ -206,7 +209,7 @@ const NONE: ReadonlySet<string> = new Set();
  *  which "Archive dormant threads" spares: the thread on screen is in use
  *  however settled it looks. Empty when nothing is focused. */
 export function focusedTree(
-  metas: readonly Pick<SessionMeta, "id" | "parentId">[],
+  metas: readonly (Pick<SessionMeta, "id" | "parentId"> & { masterId?: string | null })[],
   focusedId: string | null | undefined,
 ): Set<string> {
   const tree = new Set<string>();
@@ -223,7 +226,33 @@ export function focusedTree(
         grew = true;
       }
   }
+  // A focused batch root (or its subagent) keeps its enclosing masters
+  // off the dormant list too, including nested batches.
+  let master = root?.masterId;
+  while (master && !tree.has(master)) {
+    tree.add(master);
+    master = byId.get(master)?.masterId;
+  }
   return tree;
+}
+
+/** Keep the counts honest for known batch members. The host has the final
+ * say on branch landings, unseen peers and changes since the menu opened. */
+export function dormantExclusions(metas: readonly StripThread[], active: string | null | undefined): Set<string> {
+  const exclude = focusedTree(metas, active);
+  const masters = new Map(metas.filter(m => m.isMaster && !m.archived).map(m => [m.id, m]));
+  if (!masters.size) return exclude;
+  for (const m of metas) {
+    if (!m.masterId || m.parentId || m.archived) continue;
+    // Batch rows need no read receipt. Their master carries it.
+    if (!m.pinned && !(m.threadType === "planning" && m.planPath) && !isLiveThread(m, {}, {}, Infinity)) continue;
+    let id: string | null | undefined = m.masterId;
+    while (id && masters.has(id) && !exclude.has(id)) {
+      exclude.add(id);
+      id = masters.get(id)?.masterId;
+    }
+  }
+  return exclude;
 }
 
 /** One "Archive N dormant …" row per thread type present. */

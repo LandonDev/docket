@@ -221,7 +221,6 @@ describe("the workspace menu's Archive dormant", () => {
     const metas = [
       meta("master", { isMaster: true }),
       meta("b-done", { threadType: "implementation", masterId: "master", status: "done" }),
-      meta("b-busy", { threadType: "implementation", masterId: "master", status: "running" }),
       meta("plain"),
     ];
     for (const m of metas) sessionStore.injectPush({ push: "session", session: m }, "local");
@@ -232,6 +231,7 @@ describe("the workspace menu's Archive dormant", () => {
     render(<ArchiveDormantDialog {...useDormantPick.getState().pick!} />);
     const chats = await screen.findByRole("checkbox", { name: /Chats.*1/ });
     const masters = screen.getByRole("checkbox", { name: /Masters.*1/ });
+    expect(screen.queryByText(/Each master counts/)).toBeNull();
     expect(screen.getByRole("button", { name: "Archive 2" })).toBeTruthy();
     fireEvent.click(chats);
     fireEvent.click(masters);

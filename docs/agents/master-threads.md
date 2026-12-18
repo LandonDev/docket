@@ -4,20 +4,29 @@ docs/master-threads.md is the long account (why, the wire, the proofs);
 this is the short one.
 - **Archive and restore.** The host handles a direct archive in
   `sessions.ts` and `masterArchive.ts`. It checks each batch root, including
-  sub-masters and members on other computers. Working and waiting threads
-  and held branches need one confirmation. The host checks the same set
-  again on the reply. A far member checks its own state through
-  `thread.archive`. Its master keeps the link. Reconnect an unavailable
-  computer before trying again. Archive never removes resources.
-  Each child records its owner in `archive:owner:<id>`. Restore brings back
-  those children alone. A separate restore clears the claim, even on send.
-  A successor archives only its predecessor. A board or end archive takes
-  children on its own and earns no claim for the master.
+  sub-masters and members on other computers. The desktop and phone ask for
+  a typed reply (`report`). The `archive-check` reply counts working, waiting,
+  stopped and pinned members, unreachable members and unlanded branches
+  (including builds that can land but have no recorded landing). The host
+  checks the stamp again on confirmation. Older clients get a plain refusal.
+  Archive never removes resources.
+  A remote member checks its own state through `thread.archive`. Its master
+  keeps the link. An approved archive records an offline member under
+  `archive:away:` and checks it again on reconnect. It takes that member only
+  at rest. A restore cancels the pending archive. If a take fails, the host
+  undoes the claims from that attempt.
+  Each child records its owner in `archive:owner:<id>`. A separate restore
+  clears the claim, even on send. Restore brings the master and local rows
+  back first. A failed remote restore keeps its `archive:far:` claim and
+  returns a `restore-pending` notice. The link hook and the minute timer
+  retry outstanding claims. A board or end archive earns no master claim.
   Before status recovery, the first boot checks old local batches whose
   master already sits in the archive. It takes settled branches and leaves
   a branch intact if a descendant needs work or a check on another computer.
-  `archive:repaired-batches:1` keeps the count and prevents a second pass.
-  See `sessions-master.test.ts` and `masterSuccessor.registry.test.ts`.
+  It skips predecessors marked `archive:handover:` or named in a successor's
+  original handover block. `archive:repaired-batches:1` keeps the count and
+  prevents a second pass. See `sessions-master.test.ts` and
+  `masterSuccessor.registry.test.ts`.
 - **The master is a role, pinned on the thread.** Any root thread is
   pinned as a master on its own row (`sessions.is_master`,
   `SessionMeta.isMaster`; "Make master thread" / "Remove as master" on the

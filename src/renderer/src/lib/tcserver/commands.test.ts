@@ -1010,15 +1010,29 @@ describe("FocusSignal", () => {
 it("only a confirmed master archive retries and never asks to remove resources", async () => {
   link.push({ push: "session", session: wireMeta({ id: "master", isMaster: true }) });
   const token = "0123456789abcdef01234567";
-  const check = new Error(`Stop and archive this batch? 1 working, 2 waiting. [archive:${token}]`);
-  const request = vi.spyOn(link, "request").mockRejectedValueOnce(check).mockRejectedValueOnce(check).mockResolvedValueOnce(null);
+  const check = { kind: "archive-check", message: "1 working, 2 waiting.", stamp: token };
+  const request = vi.spyOn(link, "request").mockResolvedValueOnce(check).mockResolvedValueOnce(check).mockResolvedValueOnce(null);
   const ask = vi.spyOn(confirms, "confirmAction").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   expect(await archive("master", true)).toBe(false);
   expect(request).toHaveBeenCalledTimes(1);
   expect(ask).toHaveBeenCalledWith({ title: "Stop and archive this batch?", body: "1 working, 2 waiting.", action: "Archive" });
   expect(await archive("master", true)).toBe(true);
   expect(request.mock.calls.map(c => c[1])).toEqual([
-    { sessionId: "master", archived: true }, { sessionId: "master", archived: true },
-    { sessionId: "master", archived: true, confirmBatch: token },
+    { sessionId: "master", archived: true, report: true }, { sessionId: "master", archived: true, report: true },
+    { sessionId: "master", archived: true, report: true, confirmBatch: token },
   ]);
+});
+
+it("reports a deferred remote restore once as a successful local restore", async () => {
+  link.push({ push: "session", session: wireMeta({ id: "master", isMaster: true, archived: true }) });
+  const message = "One thread will return when its computer reconnects.";
+  const toast = vi.fn();
+  vi.doMock("../../components/ui/toaster", () => ({ loadToast: async () => toast }));
+  try {
+    vi.spyOn(link, "request").mockResolvedValueOnce({ kind: "restore-pending", message });
+    expect(await archive("master", false)).toBe(true);
+    expect(toast).toHaveBeenCalledWith(message);
+  } finally {
+    vi.doUnmock("../../components/ui/toaster");
+  }
 });

@@ -422,7 +422,7 @@ export interface BatchesDeps {
   hardware?: string
   /** this host's environment id, stamped on the local children of `batch.get` */
   environmentId?: string
-  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf' | 'archivingMaster'>> & {
+  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf' | 'archivingMaster' | 'masterArchive'>> & {
     /** has the person written into the thread: an idle child with a user turn but no completed one blocks as `no-turn` */
     hasUserText?: (id: string) => boolean
     /** has the thread finished a turn: an idle child counts as done only then (a fresh thread between its first row and its first turn is idle too) */
@@ -956,7 +956,15 @@ export class Batches {
 
   archiveHeld(masterId: string, id: string): boolean {
     const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(ROW_PREFIX + masterId))
-    return !!row?.held.includes(id) && !row.landed.includes(id)
+    if (row?.landed.includes(id)) return false
+    if (row?.held.includes(id)) return true
+    // The master host owns the landing record, including for far members.
+    // A child host without that record cannot infer a missing landing.
+    if (!this.deps.registry.get(masterId)) return false
+    const local = this.deps.registry.get(id)
+    if (local) return canLand(local)
+    const far = this.deps.remote?.children(masterId).find(r => encodeAgentId(r.environmentId, r.sessionId) === id)
+    return !!far && canLand({ threadType: far.threadType as SessionMeta['threadType'], scope: far.work ? 'work' : undefined })
   }
 
   archiveLanding(id: string): boolean {
@@ -2319,6 +2327,7 @@ export class Batches {
    *  the host watch takes no batch on a last read that said its thread works. Every armed batch, and every one whose
    *  last word is owed, with a thread on that host is reviewed once, with its hosts read afresh. Answers them. */
   linkUp(environmentId: string): string[] {
+    void this.deps.registry.masterArchive?.retryMembers(environmentId)
     // A batch with a start in placement there is read too: the read sends an unanswered one again, and hears a refusal
     // (crossHostAgents.ts).
     const ids = [...this.rows.values()]
@@ -4675,6 +4684,7 @@ export class Batches {
       this.checkStalls()
       this.checkHosts()
       void this.deps.remote?.retry?.()
+      void this.deps.registry.masterArchive?.retryMembers()
       this.checkStartAgain()
     }, everyMs)
     this.stallTimer.unref?.()

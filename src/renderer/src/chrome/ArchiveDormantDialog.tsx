@@ -27,9 +27,6 @@ export function ArchiveDormantDialog({ roots, active }: DormantPick) {
             />
           ))}
         </div>
-        {groups.some(g => g.type === "master") && (
-          <p className="text-sm text-muted-foreground">Each master counts once and takes its settled threads with it.</p>
-        )}
       </ModalBody>
       <DialogFooter onCancel={closeDormantPick} closeOnConfirm disabled={!selected.length}
         confirmLabel={`Archive ${selected.length}`}

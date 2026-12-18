@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
+import { PeerOfflineError } from './remote/peerCalls'
 import { SessionRegistry } from './sessions'
 import { FIRST_OUTPUT_SILENCE } from './drivers/silence'
 import { Batches, masterEditRefusal, setBatches, SUB_MASTER_BATCH_RULES, type StoredBatch } from './batch'
@@ -2498,9 +2499,10 @@ describe('sub-masters (docs/master-threads.md)', () => {
     expect(batches.get(master).steps.find((s) => s.kind === 'gate')?.status).toBe('pending')
     // The row above keeps the landing itself, so the notes outlast an archived sub-master and an early gate counts it.
     expect(rowOf(master).below).toEqual({ [leaf]: ['Leaf work'] })
-    const check = await registry.batch('archive', [sub])
-    expect(check.failed[0].error).toContain('1 working')
-    await registry.setArchived(sub, true, { confirmBatch: check.failed[0].error.match(/archive:(\w+)/)![1] })
+    const request = { sessionId: sub, archived: true, report: true }
+    const check = await registry.archiveRequest(request)
+    expect(check).toMatchObject({ kind: 'archive-check', message: '1 working.' })
+    expect(await registry.archiveRequest({ ...request, confirmBatch: check!.stamp })).toBeNull()
     expect(registry.get(leaf)?.archived).toBe(true)
     const notes = batches.notes(registry.get(master)!, rowOf(master))
     expect(notes).toContain('Own work')
@@ -2900,15 +2902,19 @@ describe('master archive safeguards', () => {
     hold(master, held)
     const result = await registry.batch('archive', [master])
     expect(result.failed[0].error).toContain('1 working, 1 waiting, 1 unlanded branch')
-    const confirmBatch = result.failed[0].error.match(/archive:(\w+)/)![1]
+    expect(result.failed[0].error).not.toContain('[archive:')
+    const request = { sessionId: master, archived: true, report: true }
+    const check = await registry.archiveRequest(request)
+    expect(check).toMatchObject({ kind: 'archive-check', message: '1 working, 1 waiting, 1 unlanded branch.' })
+    const confirmBatch = check!.stamp
     expect(interrupts).not.toContain(running)
     expect([master, running, waiting, held].map(archived)).toEqual([false, false, false, false])
     const later = await create('Later')
     store.updateSession(later, { status: 'queued' })
     await expect(registry.setArchived(master, true, { confirmBatch })).rejects.toThrow('2 waiting')
     expect(interrupts).not.toContain(running)
-    const again = await registry.batch('archive', [master])
-    await registry.setArchived(master, true, { confirmBatch: again.failed[0].error.match(/archive:(\w+)/)![1] })
+    const again = await registry.archiveRequest(request)
+    expect(await registry.archiveRequest({ ...request, confirmBatch: again!.stamp })).toBeNull()
     expect(interrupts).toContain(running)
     expect([master, running, waiting, held, later].map(archived)).toEqual([true, true, true, true, true])
     expect(batches.archiveHeld(master, held)).toBe(true)
@@ -2916,7 +2922,7 @@ describe('master archive safeguards', () => {
     expect([master, running, waiting, held, later].map(archived)).toEqual([false, false, false, false, false])
   })
 
-  it('a dormant pick spares the focused, pinned, held and working children, and restores the settled one', async () => {
+  it('a dormant pick leaves the whole batch if any child needs to stay', async () => {
     const { master, create } = await batch()
     const focus = await create('Focus')
     const pinned = await create('Pinned')
@@ -2927,9 +2933,45 @@ describe('master archive safeguards', () => {
     store.updateSession(live, { status: 'running' })
     hold(master, held)
     await registry.setArchived(master, true, { dormantExclude: [focus] })
-    expect([master, settled, focus, pinned, held, live].map(archived)).toEqual([true, true, false, false, false, false])
+    expect([master, settled, focus, pinned, held, live].map(archived)).toEqual([false, false, false, false, false, false])
+  })
+
+  it('a dormant pick never releases a queued child by archiving its after sibling', async () => {
+    const { master, create } = await batch()
+    const after = await create('Not started')
+    const queued = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'Next', after })
+    await registry.send(queued.id, 'wait for after')
+    expect(status(queued.id)).toBe('queued')
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    await registry.scheduler.tick()
+    await settle()
+    expect([master, after, queued.id].map(archived)).toEqual([false, false, false])
+    expect(status(queued.id)).toBe('queued')
+    expect(sends.has(queued.id)).toBe(false)
+  })
+
+  it('a focused grandchild protects every master above it, then a settled batch goes together', async () => {
+    const { master, create } = await batch()
+    const sub = await create('Sub')
+    store.updateSession(sub, { isMaster: true })
+    const leaf = await registry.create({ cwd: root, provider: 'claude', masterId: sub, title: 'Leaf' })
+    const ids = [master, sub, leaf.id]
+    await registry.setArchived(master, true, { dormantExclude: [leaf.id] })
+    expect(ids.map(archived)).toEqual([false, false, false])
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    expect(ids.map(archived)).toEqual([true, true, true])
     await registry.setArchived(master, false)
-    expect(archived(settled)).toBe(false)
+    expect(ids.map(archived)).toEqual([false, false, false])
+  })
+
+  it('a skipped member on another host protects the local batch', async () => {
+    const { master, create } = await batch()
+    const local = await create('Local')
+    vi.spyOn(batches, 'archiveFarIds').mockReturnValue(['far:kid'])
+    const far = vi.spyOn(batches, 'archiveMember').mockResolvedValue({ working: 0, waiting: 0, stopped: 0, pinned: 0, offline: 0, held: 0, stamp: 's', skip: true })
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    expect([master, local].map(archived)).toEqual([false, false])
+    expect(far).toHaveBeenCalledTimes(1)
   })
 
   it('repairs old local rows once before status recovery and leaves a prior hand archive alone', async () => {
@@ -2975,6 +3017,105 @@ describe('master archive safeguards', () => {
     await registry.setArchived(one, true)
     await registry.setArchived(master, false)
     expect([one, prior].map(archived)).toEqual([true, true])
+  })
+
+  it('restores locally first, keeps the far claim through a failure and retries only on the right link', async () => {
+    const { master, create } = await batch()
+    const local = await create('Local')
+    const far = 'pc:kid'
+    const ok = { working: 0, waiting: 0, stopped: 0, pinned: 0, offline: 0, held: 0, stamp: 's', skip: false }
+    vi.spyOn(batches, 'archiveFarIds').mockReturnValue([far])
+    const send = vi.spyOn(batches, 'archiveMember').mockResolvedValue(ok)
+    await registry.setArchived(master, true)
+    send.mockClear()
+    await registry.masterArchive.retryMembers()
+    expect(send).not.toHaveBeenCalled()
+    const seen: boolean[][] = []
+    send.mockImplementationOnce(async () => {
+      seen.push([!!archived(master), !!archived(local)])
+      throw new Error('PC offline')
+    })
+    const reply = await registry.archiveRequest({ sessionId: master, archived: false, report: true })
+    expect(reply).toEqual({ kind: 'restore-pending', message: 'One thread will return when its computer reconnects.' })
+    expect(seen).toEqual([[false, false]])
+    expect(store.getSetting('archive:far:' + far)).toBe(master)
+    batches.linkUp('mac')
+    expect(send).toHaveBeenCalledTimes(1)
+    batches.linkUp('pc')
+    await vi.waitFor(() => expect(store.getSetting('archive:far:' + far)).toBeFalsy())
+    expect(send).toHaveBeenLastCalledWith(far, { action: 'restore', masterId: master })
+    await registry.masterArchive.retryMembers()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('counts pins, stopped rows and unlanded builds even when the batch never held them', async () => {
+    const { master, create } = await batch()
+    const pin = await create('Pinned')
+    store.updateSession(pin, { pinned: true })
+    const stopped = await create('Stopped')
+    store.updateSession(stopped, { status: 'stopped' })
+    const build = await registry.create({ cwd: root, provider: 'claude', masterId: master, threadType: 'implementation' })
+    const request = { sessionId: master, archived: true, report: true }
+    expect((await registry.archiveRequest(request))?.message).toBe('1 stopped, 1 pinned, 1 unlanded branch.')
+    expect(archived(build.id)).toBe(false)
+    const row = (batches as unknown as { row(id: string): StoredBatch }).row(master)
+    row.landed.push(build.id)
+    const check = await registry.archiveRequest(request)
+    expect(check?.message).toBe('1 stopped, 1 pinned.')
+    await registry.archiveRequest({ ...request, confirmBatch: check!.stamp })
+    expect([master, pin, stopped, build.id].map(archived)).toEqual([true, true, true, true])
+  })
+
+  const settledPeer = { working: 0, waiting: 0, stopped: 0, pinned: 0, offline: 0, held: 0, stamp: 's', skip: false }
+
+  it.each(['settled', 'busy', 'restored'])('checks an offline member on reconnect only after confirmation (%s)', async state => {
+    const { master, create } = await batch()
+    const local = await create('Local')
+    const id = 'pc:kid'
+    vi.spyOn(batches, 'archiveFarIds').mockReturnValue([id])
+    const send = vi.spyOn(batches, 'archiveMember').mockRejectedValue(new PeerOfflineError('pc'))
+    const request = { sessionId: master, archived: true, report: true }
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    const check = await registry.archiveRequest(request)
+    expect(check?.message).toBe('1 on a computer out of reach.')
+    expect([master, local].map(archived)).toEqual([false, false])
+    expect(store.getSetting('archive:away:' + id)).toBeFalsy()
+    await registry.archiveRequest({ ...request, confirmBatch: check!.stamp })
+    expect([master, local].map(archived)).toEqual([true, true])
+    expect(store.getSetting('archive:away:' + id)).toBe(master)
+    if (state === 'restored') await registry.setArchived(master, false)
+    send.mockClear().mockResolvedValue(state === 'busy' ? { ...settledPeer, working: 1, skip: true } : settledPeer)
+    await registry.masterArchive.retryMembers('pc')
+    expect(send.mock.calls.map(([, req]) => req.action)).toEqual(
+      state === 'restored' ? [] : state === 'busy' ? ['check'] : ['check', 'take'])
+    expect(send.mock.calls.every(([, req]) => req.dormantExclude?.length === 0)).toBe(true)
+    expect(store.getSetting('archive:away:' + id)).toBeFalsy()
+    if (state === 'settled') {
+      await registry.setArchived(master, false)
+      expect(send).toHaveBeenLastCalledWith(id, { masterId: master, action: 'restore' })
+    }
+  })
+
+  it('undoes just this attempt if a new member arrives after the check', async () => {
+    const { master, create } = await batch()
+    const old = await create('Old hand archive')
+    await registry.setArchived(old, true)
+    const local = await create('Local')
+    vi.spyOn(batches, 'archiveFarIds').mockReturnValue(['pc:kid'])
+    const before: boolean[] = []
+    const send = vi.spyOn(batches, 'archiveMember').mockImplementation(async (_, req) => {
+      if (req.action === 'take') {
+        before.push(!!archived(local))
+        await create('Late arrival')
+      }
+      return settledPeer
+    })
+    await expect(registry.setArchived(master, true, { dormantExclude: [] })).rejects.toThrow('changed')
+    expect(before).toEqual([false])
+    expect(send.mock.calls.map(([, req]) => req.action)).toEqual(['check', 'take', 'restore'])
+    expect([master, local, old].map(archived)).toEqual([false, false, true])
+    expect(store.getSetting('archive:owner:' + local)).toBeFalsy()
+    expect(store.getSetting('archive:far:pc:kid')).toBeFalsy()
   })
 
   it('a far member checks the stamp and the restore claim on the owning host', async () => {

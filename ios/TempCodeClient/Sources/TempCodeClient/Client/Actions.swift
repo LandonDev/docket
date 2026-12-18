@@ -646,8 +646,15 @@ extension EnvironmentClient {
         try await act(.operate) { try await self.request(Methods.SessionRename.self, .init(sessionId: sessionId, title: trimmed)) }
     }
 
-    public func setArchived(_ sessionId: String, _ archived: Bool) async throws {
-        try await act(.operate) { try await self.request(Methods.SessionArchive.self, .init(sessionId: sessionId, archived: archived)) }
+    @discardableResult
+    public func setArchived(_ sessionId: String, _ archived: Bool) async throws -> String? {
+        if let block = operateBlock { throw ActionError.blocked(block) }
+        do {
+            let reply = try await request(Methods.SessionArchive.self, .init(sessionId: sessionId, archived: archived, report: archived ? nil : true))
+            return reply?.message
+        } catch {
+            throw ActionError.wrap(error)
+        }
     }
 
     public func setPinned(_ sessionId: String, _ pinned: Bool) async throws {

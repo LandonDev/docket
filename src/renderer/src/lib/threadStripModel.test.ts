@@ -8,6 +8,7 @@ import {
   marksAtRest,
   threadStatus,
   dormantByType,
+  dormantExclusions,
   dormantThreads,
   focusedTree,
   isLiveThread,
@@ -412,6 +413,14 @@ describe("dormantByType", () => {
 });
 
 describe("focusedTree", () => {
+  it("spares enclosing masters when a pinned, queued or working member is in a nested batch", () => {
+    for (const extra of [{ pinned: true }, { status: "queued" as const }, { status: "running" as const }]) {
+      const all = [thread("m", { isMaster: true }), thread("sub", { isMaster: true, masterId: "m" }),
+        thread("member", { masterId: "sub", ...extra })];
+      expect([...dormantExclusions(all, null)].sort()).toEqual(["m", "sub"]);
+    }
+  });
+
   const metas = [
     thread("root"),
     thread("kid", { parentId: "root" }),
@@ -423,6 +432,13 @@ describe("focusedTree", () => {
   it("is the focused session's root and every descendant", () => {
     expect([...focusedTree(metas, "kid")].sort()).toEqual(["grandkid", "kid", "root"]);
     expect([...focusedTree(metas, "root")].sort()).toEqual(["grandkid", "kid", "root"]);
+  });
+
+  it("spares each enclosing master when a batch member or its subagent has focus", () => {
+    const members = [thread("m", { isMaster: true }), thread("sub", { isMaster: true, masterId: "m" }),
+      thread("member", { masterId: "sub" }), thread("agent", { parentId: "member" })];
+    for (const id of ["member", "agent"])
+      expect([...focusedTree(members, id)].sort()).toEqual(["agent", "m", "member", "sub"]);
   });
 
   it("is empty with no focus and just the id for an unknown session", () => {

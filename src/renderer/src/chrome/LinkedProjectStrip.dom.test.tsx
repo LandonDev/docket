@@ -3,9 +3,9 @@
 // project linked across a Mac and a box: the card's roots are the strip's
 // chips, before and after the card's Archive dormant, wherever the master's
 // batch lives and whatever became of its master.
+import { dormantExclusions } from "../lib/threadStripModel";
 import { ArchiveDormantDialog } from "./ArchiveDormantDialog";
 import { useDormantPick } from "../lib/archiveDormantThreads";
-import { settledBatchOf } from "../lib/archiveDormant";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sessionStore } from "../lib/tcserver/store";
@@ -113,7 +113,7 @@ function mount(metas: SessionMeta[], lastSeen: Record<string, number>) {
           menu: { rowsFor: () => [], onPick: () => {}, onOpenChange: () => {} },
           renamingId: null,
           onStartRename: () => {},
-          focusedTree: new Set<string>(),
+          focusedTree: dormantExclusions(metas, null),
         }}
         requested={20}
         onMore={() => {}}
@@ -176,7 +176,7 @@ async function archiveDormant(label: string) {
 const archivedBy = (metas: SessionMeta[]) => {
   const gone = new Set(archive.mock.calls.map(([id]) => id));
   // Simulate the host's quiet cascade, whose unit tests use the real registry.
-  for (const child of settledBatchOf(metas, [...gone].map(id => ({ id })), new Set())) gone.add(child.id);
+  for (const child of metas) if (child.masterId && gone.has(child.masterId)) gone.add(child.id);
   return metas.map((m) => (gone.has(m.id) ? { ...m, archived: true } : m));
 };
 
@@ -233,17 +233,16 @@ describe("a project on two hosts: the card and the strip", () => {
     expect(ids(group.threads)).toEqual(["Box working", "Muse Code"]);
   });
 
-  it("leave a batch thread that still works as a root on both when its master is archived", async () => {
-    const metas = [...batch(), meta("Builder", { threadType: "implementation", masterId: "Master", status: "running", busySince: 1 })];
-    const lastSeen = { Master: 100 };
+  it("keeps the master and its whole batch together when any member works", async () => {
+    const metas = [...batch(), box("Other"), meta("Builder", { threadType: "implementation", masterId: "Master", status: "running", busySince: 1 })];
+    const lastSeen = { Master: 100, Other: 100 };
     const before = expectAgreement(metas, lastSeen);
     await archiveDormant("Archive 1 dormant thread");
-    expect(archive.mock.calls.map(([id]) => id).sort()).toEqual(["Master"]);
+    expect(archive.mock.calls.map(([id]) => id)).toEqual(["Other"]);
     before.view.unmount();
 
-    const { group, model } = expectAgreement(archivedBy(metas), lastSeen);
-    expect(ids(group.threads)).toEqual(["Builder"]);
-    expect(model.live.map((c) => c.id)).toEqual(["Builder"]);
-    expect(lineTitles()).toEqual(["Builder"]);
+    const { group } = expectAgreement(archivedBy(metas), lastSeen);
+    expect(ids(group.threads)).toEqual(["Master"]);
+    expect(group.threads[0].batch?.map(m => m.id).sort()).toEqual(["Builder", "Muse Code", "Muse Wonder"]);
   });
 });

@@ -10,7 +10,7 @@ import { isWebMode } from "../../../lib/nativeWeb";
 import { IS_MAC } from "../../../lib/platform";
 import { sameProjectPath } from "../../../lib/recents";
 import { archiveDormantThreads } from "../../../lib/archiveDormantThreads";
-import { dormantThreads, focusedTree } from "../../../lib/threadStripModel";
+import { dormantThreads, dormantExclusions } from "../../../lib/threadStripModel";
 import { loadLastSeen, seenFloor, markSessionsSeen } from "../../../lib/sessionSeen";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../../lib/tcserver/workspaces";
@@ -173,7 +173,7 @@ function workspaceThreads(identity: WorkspaceIdentity, tab: WorkspaceTab, nested
 function dormantRoots(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup, active?: string) {
   const { members, metas } = workspaceThreads(identity, tab, nested);
   const roots = members.filter(m => !m.archived && !m.parentId && linkMay(m.environmentId, "session.archive"));
-  return dormantThreads(roots, loadLastSeen(), seenFloor(), focusedTree(metas, active));
+  return dormantThreads(roots, loadLastSeen(), seenFloor(), dormantExclusions(metas, active));
 }
 
 export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: WorkspaceIdentity, open: (intent: Intent) => void, active?: string) {

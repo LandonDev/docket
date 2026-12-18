@@ -1,28 +1,36 @@
 import { createHash } from 'node:crypto'
+import type { ArchiveResult } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
 import type { Store } from './db'
+import { PeerOfflineError } from './remote/peerCalls'
 import { batches } from './batch'
+import { archivedPredecessor, HANDED_OVER } from './masterSuccessor'
 
-export type ArchiveOptions = { confirmBatch?: string; dormantExclude?: string[] }
-type Risk = { working: number; waiting: number; held: number }
+export type ArchiveOptions = { confirmBatch?: string; dormantExclude?: string[]; reportResult?: (result: ArchiveResult) => void }
+const empty = () => ({ working: 0, waiting: 0, stopped: 0, pinned: 0, held: 0, offline: 0 })
+type Risk = ReturnType<typeof empty>
+const counts = Object.keys(empty()) as (keyof Risk)[]
 export type ArchiveCheck = Risk & { stamp: string; skip: boolean }
 type Plan = ArchiveCheck & { id: string; own: Risk; children: Plan[]; far: boolean; queued: boolean }
 export type MemberRequest = { masterId: string; action: 'check' | 'take' | 'restore'; stamp?: string; dormantExclude?: string[] }
 const REPAIRED = 'archive:repaired-batches:1'
 const OWNER = 'archive:owner:'
 const FAR = 'archive:far:'
+const AWAY = 'archive:away:'
 const changed = () => new Error('The batch changed. Please archive it again.')
 const stamp = (parts: unknown) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)
-const risk = (r: Risk) => r.working + r.waiting + r.held > 0
-const empty = () => ({ working: 0, waiting: 0, held: 0 })
+const risk = (r: Risk) => counts.some(key => r[key] > 0)
 
 function warning(plan: Plan): string {
   const parts = [
     plan.working && `${plan.working} working`,
     plan.waiting && `${plan.waiting} waiting`,
+    plan.stopped && `${plan.stopped} stopped`,
+    plan.pinned && `${plan.pinned} pinned`,
+    plan.offline && `${plan.offline} on a computer out of reach`,
     plan.held && `${plan.held} unlanded branch${plan.held === 1 ? '' : 'es'}`
   ].filter(Boolean)
-  return `Stop and archive this batch? ${parts.join(', ')}. [archive:${plan.stamp}]`
+  return parts.join(', ') + '.'
 }
 
 export interface ArchiveHost {
@@ -42,9 +50,13 @@ export class MasterArchive {
   private state(s: SessionMeta, parent: string | null): Risk {
     const engine = batches()
     const held = parent && engine?.archiveHeld(parent, s.id) ? 1 : 0
-    const waiting = ['waiting', 'paused', 'queued', 'stopped', 'error'].includes(s.status) || s.treeHasPaused || s.treeCanContinue || this.host.owed(s.id)
-    const working = ['running', 'starting', 'watching'].includes(s.status) || engine?.archiveLanding(s.id) || (!waiting && s.treeHasLiveWork)
-    return { working: working ? 1 : 0, waiting: !working && waiting ? 1 : 0, held }
+    const stopped = ['stopped', 'error'].includes(s.status)
+    const waiting = ['waiting', 'paused', 'queued'].includes(s.status) || s.treeHasPaused || s.treeCanContinue || this.host.owed(s.id)
+    const working = ['running', 'starting', 'watching'].includes(s.status) || engine?.archiveLanding(s.id) || (!waiting && !stopped && s.treeHasLiveWork)
+    return {
+      working: working ? 1 : 0, waiting: !working && !stopped && waiting ? 1 : 0,
+      stopped: !working && stopped ? 1 : 0, pinned: s.pinned ? 1 : 0, held, offline: 0
+    }
   }
 
   private spare(s: SessionMeta, exclude: readonly string[]): boolean {
@@ -57,6 +69,12 @@ export class MasterArchive {
     if (this.store.getSetting(REPAIRED)) return 0
     const rows = this.store.listSessions()
     const gone = new Set(rows.filter(s => s.isMaster && s.archived && !s.parentId).map(s => s.id))
+    for (const s of rows) {
+      if (!s.isMaster || s.parentId) continue
+      if (this.store.getSetting(HANDED_OVER + s.id)) gone.delete(s.id)
+      const previous = archivedPredecessor(this.store.firstUserPreamble(s.id)?.text ?? '')
+      if (previous) gone.delete(previous)
+    }
     const resuming = new Set(this.store.listResumeAfterBoot().map(r => r.sessionId))
     // A settled sub-master can itself house a batch. Keep that whole
     // branch visible if any descendant still needs a person or another host.
@@ -93,32 +111,52 @@ export class MasterArchive {
     const s = this.host.get(id)
     if (!s || (parent && s.masterId !== parent)) throw changed()
     const own = parent ? this.state(s, parent) : empty()
-    const skip = s.archived || !!(exclude && (this.spare(s, exclude) || risk(parent ? own : this.state(s, null))))
+    let skip = s.archived || !!(exclude && (this.spare(s, exclude) || risk(parent ? own : this.state(s, null))))
     const children: Plan[] = []
     if (!skip && s.isMaster) {
       for (const child of this.host.children(id)) children.push(await this.plan(child.id, id, exclude, [...path, id]))
       const engine = batches()
       for (const key of engine?.archiveFarIds(id) ?? []) {
-        const check = await engine!.archiveMember(key, { masterId: id, action: 'check', dormantExclude: exclude })
+        let check: ArchiveCheck
+        try {
+          check = await engine!.archiveMember(key, { masterId: id, action: 'check', dormantExclude: exclude })
+        } catch (err) {
+          // An explicit offline answer is different from a refusal, a lost
+          // reply or a peer that cannot check ownership.
+          if (!(err instanceof PeerOfflineError)) throw err
+          check = { ...empty(), offline: 1, skip: !!exclude, stamp: '' }
+        }
         const held = engine!.archiveHeld(id, key)
         children.push({ ...check, own: check, held: check.held + Number(held), skip: check.skip || (!!exclude && held), id: key, far: true, queued: !!check.waiting, children: [] })
       }
     }
+    // Skipping one member would leave it loose. Propagate the decision
+    // through every sub-master before archiving any sibling.
+    if (exclude && children.some(child => child.skip)) skip = true
     const total = { ...own }
     for (const child of children) if (!child.skip) {
-      total.working += child.working
-      total.waiting += child.waiting
-      total.held += child.held
+      for (const key of counts) total[key] += child[key]
     }
     const hash = stamp([id, own, skip, children.map(c => [c.id, c.stamp, c.held, c.skip])])
     return { ...total, own, stamp: hash, id, skip, children, far: false, queued: s.status === 'queued' }
   }
 
   async set(id: string, archived: boolean, opts: ArchiveOptions = {}): Promise<void> {
-    if (!archived) return this.restore(id)
+    if (!archived) {
+      const pending = await this.restore(id)
+      if (pending) opts.reportResult?.({
+        kind: 'restore-pending',
+        message: pending === 1 ? 'One thread will return when its computer reconnects.' : `${pending} threads will return when their computers reconnect.`
+      })
+      return
+    }
     const plan = await this.plan(id, null, opts.dormantExclude)
     if (plan.skip) return
-    if (risk(plan) && opts.confirmBatch !== plan.stamp) throw new Error(warning(plan))
+    if (risk(plan) && opts.confirmBatch !== plan.stamp) {
+      if (!opts.reportResult) throw new Error(`Confirm the batch archive first. ${warning(plan)}`)
+      opts.reportResult({ kind: 'archive-check', message: warning(plan), stamp: plan.stamp })
+      return
+    }
     await this.take(plan, null, opts.dormantExclude)
   }
 
@@ -136,8 +174,8 @@ export class MasterArchive {
       if (plan.skip || req.stamp !== plan.stamp) throw changed()
       await this.take(plan, masterId, dormantExclude)
     }
-    const { working, waiting, held, skip, stamp } = plan
-    return { working, waiting, held, skip, stamp }
+    const { working, waiting, held, stopped, pinned, offline, skip, stamp } = plan
+    return { working, waiting, held, stopped, pinned, offline, skip, stamp }
   }
 
   private async take(plan: Plan, parent: string | null, exclude?: string[]): Promise<void> {
@@ -145,34 +183,61 @@ export class MasterArchive {
     if (this.busy.has(id)) throw changed()
     this.busy.add(id)
     this.host.guard(id, true)
+    const taken: Plan[] = []
     try {
       const now = this.host.get(id)
       if (!now || now.archived || (parent && now.masterId !== parent)) throw changed()
-      if (exclude && (this.spare(now, exclude) || risk(this.state(now, parent)))) return
+      if (exclude && (this.spare(now, exclude) || risk(this.state(now, parent)))) throw changed()
       const checkRisk = () => {
         if (!parent) return
         const current = this.state(this.host.get(id) ?? now, parent)
-        if (current.working > plan.own.working || current.waiting > plan.own.waiting || current.held > plan.own.held) throw changed()
+        if (counts.some(key => current[key] > plan.own[key])) throw changed()
       }
       checkRisk()
-      // A sibling settling can release a queued start. Remove queued rows first.
-      for (const child of plan.children.filter(c => !c.skip).sort((a, b) => Number(b.queued) - Number(a.queued))) {
-        if (!child.far) await this.take(child, id, exclude)
-        else {
-          const engine = batches()
-          if (!engine || (child.held === child.own.held && engine.archiveHeld(id, child.id))) throw changed()
-          // Record before the call. A lost reply is safe since the member
-          // host also checks its own claim on restore.
-          this.store.setSetting(FAR + child.id, id)
-          await engine.archiveMember(child.id, { action: 'take', masterId: id, stamp: child.stamp, dormantExclude: exclude })
+      // Contact peers first. Within a host, archiving the dependency of
+      // a queued sibling could release it, so take the queued rows first.
+      const children = plan.children.filter(c => !c.skip).sort((a, b) =>
+        Number(b.far) - Number(a.far) || Number(b.queued) - Number(a.queued))
+      for (const child of children) {
+        if (!child.far) {
+          await this.take(child, id, exclude)
+          taken.push(child)
+          continue
         }
+        const engine = batches()
+        if (!engine || (child.held === child.own.held && engine.archiveHeld(id, child.id))) throw changed()
+        if (!child.stamp && child.offline) {
+          // Only an approved direct archive can reach here. A prior
+          // restore debt, if any, remains valid until the peer answers.
+          this.store.setSetting(AWAY + child.id, id)
+          taken.push(child)
+          continue
+        }
+        // A lost reply may hide a successful take. Restore checks the
+        // peer's independent owner claim, so it is safe to attempt undo.
+        this.store.setSetting(FAR + child.id, id)
+        taken.push(child)
+        await engine.archiveMember(child.id, { action: 'take', masterId: id, stamp: child.stamp, dormantExclude: exclude })
       }
-      if (now.isMaster && !exclude) {
+      if (now.isMaster) {
         if (this.host.children(id).length || batches()?.archiveFarIds(id).some(k => !plan.children.some(c => c.id === k))) throw changed()
       }
       checkRisk()
+      if (exclude) {
+        const fresh = this.host.get(id)
+        if (!fresh || this.spare(fresh, exclude) || risk(this.state(fresh, parent))) throw changed()
+      }
       if (parent) this.store.setSetting(OWNER + id, parent)
       await this.host.flip(id, true, !!exclude)
+    } catch (error) {
+      // Undo just this call. An earlier hand archive has no claim here.
+      for (const child of taken.reverse()) {
+        if (!child.far) {
+          if (this.store.getSetting(OWNER + child.id) === id) await this.restore(child.id)
+        } else if (!child.stamp && child.offline) this.store.setSetting(AWAY + child.id, null)
+        else await this.restoreFar(FAR + child.id, id)
+      }
+      throw error
     } finally {
       if (parent && !this.host.get(id)?.archived) this.store.setSetting(OWNER + id, null)
       this.host.guard(id, false)
@@ -180,27 +245,96 @@ export class MasterArchive {
     }
   }
 
-  private async restore(id: string): Promise<void> {
+  // Bring back the complete local tree before waiting for any peer.
+  private async restoreLocal(id: string, restored: Set<string>): Promise<void> {
     if (this.busy.has(id)) throw changed()
     this.busy.add(id)
+    restored.add(id)
+    await this.host.flip(id, false)
+    for (const [key, owner] of this.store.settingsWithPrefix(OWNER)) if (owner === id) {
+      const child = this.host.get(key.slice(OWNER.length))
+      if (child?.archived && child.masterId === id) {
+        if (child.isMaster) await this.restoreLocal(child.id, restored)
+        else await this.host.flip(child.id, false)
+      }
+      this.store.setSetting(key, null)
+    }
+  }
+
+  private async restore(id: string): Promise<number> {
+    const restored = new Set<string>()
     try {
-      for (const [key, owner] of this.store.settingsWithPrefix(FAR)) if (owner === id) {
-        const engine = batches()
-        if (!engine) throw changed()
-        await engine.archiveMember(key.slice(FAR.length), { action: 'restore', masterId: id })
-        this.store.setSetting(key, null)
+      await this.restoreLocal(id, restored)
+      for (const [key, owner] of this.store.settingsWithPrefix(AWAY)) {
+        if (restored.has(owner)) this.store.setSetting(key, null)
       }
-      for (const [key, owner] of this.store.settingsWithPrefix(OWNER)) if (owner === id) {
-        const child = this.host.get(key.slice(OWNER.length))
-        if (child?.archived && child.masterId === id) {
-          if (child.isMaster) await this.restore(child.id)
-          else await this.host.flip(child.id, false)
-        }
-        this.store.setSetting(key, null)
+      let pending = 0
+      for (const [key, owner] of this.store.settingsWithPrefix(FAR)) {
+        if (restored.has(owner) && !await this.restoreFar(key, owner)) pending++
       }
-      await this.host.flip(id, false)
+      return pending
     } finally {
-      this.busy.delete(id)
+      for (const owner of restored) this.busy.delete(owner)
+    }
+  }
+
+  private async restoreFar(key: string, owner: string): Promise<boolean> {
+    const engine = batches()
+    if (!engine) return false
+    try {
+      await engine.archiveMember(key.slice(FAR.length), { action: 'restore', masterId: owner })
+      this.store.setSetting(key, null)
+      return true
+    } catch {
+      // The durable claim is the retry record. The peer checks ownership
+      // again, including after a lost reply or an independent restore.
+      return false
+    }
+  }
+
+  // A restore before reconnect cancels the deferred archive. Even after
+  // confirmation an offline thread may only be taken if still at rest.
+  private async takeAfterReconnect(key: string, owner: string): Promise<void> {
+    const engine = batches()
+    const id = key.slice(AWAY.length)
+    if (!engine) return
+    try {
+      const req = { masterId: owner, dormantExclude: [] }
+      const check = await engine.archiveMember(id, { ...req, action: 'check' })
+      if (!check.skip && !risk(check) && !engine.archiveHeld(owner, id) && this.host.get(owner)?.archived) {
+        this.store.setSetting(FAR + id, owner)
+        await engine.archiveMember(id, { ...req, action: 'take', stamp: check.stamp })
+      }
+      this.store.setSetting(key, null)
+    } catch {
+      // Keep the debt after a lost link. A new check must precede every take.
+    }
+  }
+
+  async retryMembers(environmentId?: string): Promise<void> {
+    for (const [key, owner] of this.store.settingsWithPrefix(AWAY)) {
+      if (environmentId && !key.startsWith(AWAY + environmentId + ':')) continue
+      if (this.busy.has(owner) || this.store.getSetting(key) !== owner) continue
+      if (!this.host.get(owner)?.archived) {
+        this.store.setSetting(key, null)
+        continue
+      }
+      this.busy.add(owner)
+      try {
+        await this.takeAfterReconnect(key, owner)
+      } finally {
+        this.busy.delete(owner)
+      }
+    }
+    for (const [key, owner] of this.store.settingsWithPrefix(FAR)) {
+      if (environmentId && !key.startsWith(FAR + environmentId + ':')) continue
+      if (this.busy.has(owner) || this.host.get(owner)?.archived !== false || this.store.getSetting(key) !== owner) continue
+      this.busy.add(owner)
+      try {
+        await this.restoreFar(key, owner)
+      } finally {
+        this.busy.delete(owner)
+      }
     }
   }
 }

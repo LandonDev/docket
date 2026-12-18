@@ -86,12 +86,17 @@ extension EnvironmentClient {
     /// No archive removes resources. Only the host can say which work needs confirmation.
     public func archive(_ sessionId: String, confirmBatch: String? = nil) async throws {
         if let block = operateBlock { throw ActionError.blocked(block) }
+        let reply: Methods.SessionArchive.Output
         do {
-            try await request(Methods.SessionArchive.self, .init(sessionId: sessionId, archived: true, confirmBatch: confirmBatch))
+            reply = try await request(Methods.SessionArchive.self, .init(sessionId: sessionId, archived: true, report: true, confirmBatch: confirmBatch))
         } catch {
-            let refusal = ActionError.wrap(error)
-            if let check = ArchiveCheck(refusal.message) { throw check }
-            throw refusal
+            throw ActionError.wrap(error)
+        }
+        if let reply {
+            guard reply.kind == .archiveCheck, let stamp = reply.stamp, stamp != confirmBatch else {
+                throw ActionError.refused(message: reply.message, forbidden: false)
+            }
+            throw ArchiveCheck(counts: reply.message, stamp: stamp)
         }
     }
 }
@@ -99,16 +104,6 @@ extension EnvironmentClient {
 public struct ArchiveCheck: Error, Sendable {
     public let counts: String
     public let stamp: String
-
-    public init?(_ message: String) {
-        let prefix = "Stop and archive this batch? "
-        guard message.hasPrefix(prefix), message.hasSuffix("]"),
-              let marker = message.range(of: " [archive:", options: .backwards) else { return nil }
-        let key = message[marker.upperBound...].dropLast()
-        guard key.count == 24, key.allSatisfy({ $0.isHexDigit }) else { return nil }
-        stamp = String(key)
-        counts = String(message[..<marker.lowerBound].dropFirst(prefix.count))
-    }
 }
 
 /// The words of the Resources sheet and the archive prompt (threadResources.ts).

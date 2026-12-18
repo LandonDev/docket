@@ -6,7 +6,7 @@ vi.mock("./tcserver/commands", () => ({ archive }));
 const { metas } = vi.hoisted(() => ({ metas: [] as SessionMeta[] }));
 vi.mock("./tcserver/store", () => ({ sessionStore: { metas: () => metas } }));
 
-import { archiveDormant, settledBatchOf } from "./archiveDormant";
+import { archiveDormant } from "./archiveDormant";
 
 const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, status: "idle", archived: false, pinned: false, updatedAt: 100, ...extra }) as SessionMeta;
@@ -29,26 +29,19 @@ afterEach(() => {
   metas.length = 0;
 });
 
-describe("settledBatchOf", () => {
-  it("takes a picked master's settled batch, read or not, and nothing that works, waits, is pinned, holds a plan or is on screen", () => {
-    expect(settledBatchOf(batch, [{ id: "master" }], new Set(["on-screen"])).map((m) => m.id)).toEqual(["done", "idle"]);
-  });
-
-  it("takes nothing for roots that are no master, or a master that is archived", () => {
-    expect(settledBatchOf(batch, [{ id: "other" }], new Set())).toEqual([]);
-    const gone = batch.map((m) => (m.id === "master" ? { ...m, archived: true } : m));
-    expect(settledBatchOf(gone, [{ id: "master" }], new Set())).toEqual([]);
-  });
-});
-
 describe("archiveDormant", () => {
-  it("sends just the roots and the focused tree to their hosts", async () => {
+  it("sends the master once and leaves member checks to the host", () => {
+    metas.push(...batch.slice(0, 3));
+    archiveDormant([{ id: "master" }], null);
+    expect(archive.mock.calls).toEqual([["master", true, []]]);
+  });
+
+  it("never sends the enclosing master of a focused thread", async () => {
     metas.push(...batch, meta("plain"), meta("on-screen-agent", { parentId: "on-screen" }));
     archiveDormant([{ id: "master" }, { id: "plain" }], "on-screen-agent");
     await Promise.resolve();
     expect(archive.mock.calls).toEqual([
-      ["master", true, ["on-screen", "on-screen-agent"]],
-      ["plain", true, ["on-screen", "on-screen-agent"]],
+      ["plain", true, ["on-screen", "on-screen-agent", "master"]],
     ]);
   });
 });

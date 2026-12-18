@@ -80,7 +80,7 @@ import { requestThreadBatch, type BatchScope } from "../lib/threadBatch";
 import { selectionFor } from "../lib/threadBatchSelection";
 import { sessionStore } from "../lib/tcserver/store";
 import { archiveDormantThreads } from "../lib/archiveDormantThreads";
-import { dormantByType, dormantThreads, focusedTree, marksAtRest, threadStatus } from "../lib/threadStripModel";
+import { dormantByType, dormantThreads, dormantExclusions, marksAtRest, threadStatus } from "../lib/threadStripModel";
 import { sameSet, useKept } from "../lib/keptValue";
 import { archiveLinked, projectHomeNow, renameLinked } from "../lib/projectHome";
 import { sessionPrefetch } from "../lib/sessionPrefetch";
@@ -303,7 +303,7 @@ export type RowActions = {
   /** The open thread, for rows outside the column's `ActiveRowContext` (the
    *  Work column's, a test's); the column's rows ask `useActive`. */
   activeSessionId?: string;
-  /** The focused session's root and children: "Archive dormant" spares them. */
+  /** Roots spared by focus or an unsettled batch member. */
   focusedTree: ReadonlySet<string>;
   onOpen: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -1844,7 +1844,7 @@ export default function WorkspaceSessions({
   const moreWorkThreads = useCallback(() => morePages("work-threads"), [morePages]);
 
   // The same set while the tree's members stay: every card reads it, and a new one per push re-rendered them all.
-  const focused = useKept(useMemo(() => focusedTree(metas, activeSessionId), [activeSessionId, metas]), sameSet);
+  const focused = useKept(useMemo(() => dormantExclusions(metas, activeSessionId), [activeSessionId, metas]), sameSet);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const threadMenu = useThreadMenu({
     onRename: setRenamingId,

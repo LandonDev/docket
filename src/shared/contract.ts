@@ -263,6 +263,13 @@ const SpawnAgentSpecSchema = z.object({
   preamble: z.boolean().optional()
 })
 
+export const ArchiveResultSchema = z.object({
+  kind: z.enum(['archive-check', 'restore-pending']),
+  message: z.string(),
+  stamp: z.string().optional()
+})
+export type ArchiveResult = z.infer<typeof ArchiveResultSchema>
+
 /** Cap on a thread's notes text: a brief, never a transcript. */
 export const NOTES_MAX_CHARS = 64_000
 
@@ -1315,7 +1322,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     // removeResources is ignored. Only an explicit resources.remove may remove anything.
     params: z.object({
       sessionId: z.string(), archived: z.boolean(), removeResources: z.boolean().optional(),
-      confirmBatch: z.string().max(64).optional(), dormantExclude: z.array(z.string()).optional()
+      report: z.boolean().optional(), confirmBatch: z.string().max(64).optional(), dormantExclude: z.array(z.string()).optional()
     })
   }),
   z.object({

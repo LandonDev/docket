@@ -249,7 +249,7 @@ struct ThreadMenu: View {
         Button(role: session.archived ? nil : .destructive) {
             act {
                 if session.archived {
-                    try await client.setArchived(session.id, false)
+                    if let note = try await client.setArchived(session.id, false) { FleetToastCenter.shared.post(note: note) }
                 } else {
                     try await ArchivePrompt.archive(client, session) { archiving = $0 }
                 }

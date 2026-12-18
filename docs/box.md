@@ -6879,11 +6879,10 @@ card's roots and they sat inside the master. Unread (nobody opens a batch
 thread), they came back as lines on the card, while the strip still hid
 every root with a `masterId`. The host was not the cause: a box master's
 batch would have done the same. Now the strip reads the card's rule, and
-Archive dormant, on a card or the workspace, takes each master it archives
-with its settled batch (src/main/server/masterArchive.ts, after the
-type pick in chrome/ArchiveDormantDialog.tsx), as a root takes its subagents; a batch thread
-that still works stays, a root of both. The menus count the roots alone,
-as they never counted a root's subagents.
+Archive dormant on a card or the workspace takes the master and its whole
+batch only when every member qualifies. One working or protected thread
+keeps the whole batch in place. The menus count roots. See
+src/main/server/masterArchive.ts and chrome/ArchiveDormantDialog.tsx.
 
 Proof: chrome/LinkedProjectStrip.dom.test.tsx (a project on two hosts, the
 batch on the Mac: the card's roots and lines against the strip's chips

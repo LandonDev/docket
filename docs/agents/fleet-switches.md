@@ -5,8 +5,10 @@ workspace or project in both shells. It shows each type present, all
 checked. The verb counts selected roots. A master counts once, separate
 from chats. The per-type shortcuts still take one press when several types
 qualify. `lib/threadStripModel.ts` picks dormant roots and spares the
-focused tree. The host checks again with `session.archive` and
-`dormantExclude`. A master takes only settled members in this mode.
+focused tree and its enclosing masters. The host checks again with
+`session.archive` and `dormantExclude`. A dormant archive takes a whole
+settled batch or leaves it alone. A single protected member, even one
+under a sub-master or on an offline computer, keeps the whole batch.
 Direct archive and restore follow [Master threads](master-threads.md).
 Every thread archive keeps all resources, even from an older client.
 

@@ -24,7 +24,7 @@ import {
 import { sessionStore } from "../lib/tcserver/store";
 import { loadLastSeen, seenFloor } from "../lib/sessionSeen";
 import { archiveDormantThreads } from "../lib/archiveDormantThreads";
-import { batchHome, dormantByType, dormantThreads, focusedTree, railMasters } from "../lib/threadStripModel";
+import { batchHome, dormantByType, dormantThreads, dormantExclusions, railMasters } from "../lib/threadStripModel";
 import { scopeTest } from "../lib/workspaceSessions";
 import { openWorkspaceSettings } from "../lib/settings";
 import { useVisitNav } from "../hooks/useVisitNav";
@@ -250,7 +250,7 @@ function SidebarComponent({
     const roots = metas.filter(
       (m) => !m.parentId && !m.archived && !batchHome(m, masters) && inScope(workspaceIdOf(m, projects, workspaces)),
     );
-    return dormantThreads(roots, loadLastSeen(), seenFloor(), focusedTree(metas, activeSessionId));
+    return dormantThreads(roots, loadLastSeen(), seenFloor(), dormantExclusions(metas, activeSessionId));
   };
   const workspaceSessions =
     sessionsScope !== undefined && onSelectProjectCard && onNewChat ? (

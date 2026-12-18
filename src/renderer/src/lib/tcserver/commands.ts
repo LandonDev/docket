@@ -13,7 +13,7 @@ import { sessionStore } from "./store";
 import { workspaceStore } from "./workspaces";
 import { draftHost } from "./draftHost";
 import { chipPort } from "../contextChips";
-import type { ClientRequest, CreateSessionReply, ForwardResult } from "@shared/contract";
+import type { ArchiveResult, ClientRequest, CreateSessionReply, ForwardResult } from "@shared/contract";
 import type {
   AgentType,
   CreateSessionInput,
@@ -996,19 +996,21 @@ export async function archive(sessionId: string, archived: boolean, dormantExclu
   if (sessionStore.isDraft(sessionId)) return false;
   let confirmBatch: string | undefined;
   for (;;) {
-    try {
-      await link.request("session.archive", {
-        sessionId, archived,
-        ...(dormantExclude ? { dormantExclude } : {}),
-        ...(confirmBatch ? { confirmBatch } : {}),
-      }, UI);
+    const reply = await link.request<ArchiveResult | null>("session.archive", {
+      sessionId, archived,
+      ...(sessionStore.metaOf(sessionId)?.isMaster ? { report: true } : {}),
+      ...(dormantExclude ? { dormantExclude } : {}),
+      ...(confirmBatch ? { confirmBatch } : {}),
+    }, UI);
+    if (!reply) return true;
+    if (reply.kind === "restore-pending") {
+      const { loadToast } = await import("../../components/ui/toaster");
+      void loadToast().then(toast => toast(reply.message));
       return true;
-    } catch (err) {
-      const check = (err instanceof Error ? err.message : String(err)).match(/Stop and archive this batch\? (.+) \[archive:([a-f0-9]{24})\]$/);
-      if (!archived || dormantExclude || !check || check[2] === confirmBatch) throw err;
-      if (!await confirmAction({ title: "Stop and archive this batch?", body: check[1], action: "Archive" })) return false;
-      confirmBatch = check[2];
     }
+    if (!archived || dormantExclude || !reply.stamp || reply.stamp === confirmBatch) throw new Error(reply.message);
+    if (!await confirmAction({ title: "Stop and archive this batch?", body: reply.message, action: "Archive" })) return false;
+    confirmBatch = reply.stamp;
   }
 }
 
