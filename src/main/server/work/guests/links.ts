@@ -19,7 +19,7 @@ import { BOX_PUBLIC_ORIGIN, GUEST_ORIGIN_SETTING, isIsolatedInstance, servesPubl
 import { canonicalPath, serviceOf, ServedElsewhere } from '../service/ctx'
 import type { ServiceSupervisor } from '../service/supervisor'
 import type { LinkSeen } from '../service/routes/seen'
-import type { GuestAsk, GuestWhoOpened, ServiceProject } from '../service/wire'
+import type { GuestAsk, GuestFace, GuestWhoOpened, ServiceProject } from '../service/wire'
 import { askCode, checkCode, codeState, pruneCodes, type CodeDeps, type CodeMailer, type NoCodeWhy } from './codes'
 import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
@@ -709,6 +709,28 @@ export class GuestRuntime {
     return { state: 'ok', person: person.id, name: person.name, token: t.token, exp: t.exp }
   }
 
+  /**
+   * The picture a person's own sign-in gave (a mailed code gives none), kept on their row under a new tag and told
+   * to the service, so their presence names its new address; null takes it away. False when they are not this link's.
+   */
+  async setPicture(linkId: string, personId: string, picture: { bytes: Uint8Array; type: string } | null): Promise<boolean> {
+    if (!this.store.person(linkId, personId)) return false
+    this.store.setPicture(linkId, personId, picture)
+    await this.sync()
+    return true
+  }
+
+  /**
+   * A person's own picture, for the service's face route (`GuestAsk` `face`): only while the link stands with its
+   * rule, the person stands under it and the tag is their picture's. Every other ask is gone, with no word of which.
+   */
+  private async face(ask: Extract<GuestAsk, { what: 'face' }>): Promise<GuestFace> {
+    const link = this.store.get(ask.linkId)
+    const picture = link && isLive(link) && link.access ? this.store.picture(link.id, ask.person, ask.tag) : null
+    if (!picture) throw new Error('gone')
+    return { type: picture.type, data: Buffer.from(picture.bytes).toString('base64') }
+  }
+
   /** The people under an item's live links, by principal: who a comment or a caret is. For his own window alone: it holds emails. */
   who(source: GuestLinkSource): GuestWho {
     const out: GuestWho = {}
@@ -1144,6 +1166,7 @@ export class GuestRuntime {
     if (ask.what === 'who-code') return askCode(this.codeDeps(), ask)
     if (ask.what === 'who-code-check') return checkCode(this.codeDeps(), ask)
     if (ask.what === 'who-code-state') return codeState(this.codeDeps(), ask)
+    if (ask.what === 'face') return this.face(ask)
     if (ask.what === 'download') return answerDownload(this.ctx, this.store, this.ownerName(), ask)
     return answerGuestAsk(this.ctx, this.store, this.ownerName(), ask)
   }

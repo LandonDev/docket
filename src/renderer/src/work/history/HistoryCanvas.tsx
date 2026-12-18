@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { HistoryBranch, HistoryVersion, HistoryVersions } from "@shared/contract-work-history";
 import { RowsMenu } from "../../chrome/menuRows";
 import { ChevronDown, ChevronLeft, ChevronRight, FileText, PanelRight } from "../../chrome/icons";
@@ -18,7 +18,8 @@ import { OpenFailed } from "../canvas/FetchState";
 import { sayError } from "../canvas/frame";
 import type { CanvasBodyProps, CanvasShell, MoreEntry } from "../canvas/kind";
 import { History } from "../icons";
-import { Face } from "../mail/face";
+import { useGuestFaces, type GuestFaces } from "../guests/faces";
+import { Face, HostFacesScope } from "../mail/face";
 import { PAGE_CHANGE_ID } from "../docs/review";
 import { CompareDoc, SAMPLE_COMPARE_TITLE, SAMPLE_DIFF, type Layout } from "./Compare";
 import { historyActions, useBranches, useCompare, useVersions } from "./store";
@@ -91,15 +92,20 @@ export function versionWords(v: HistoryVersion, all: readonly HistoryVersion[]):
   return CAUSE_WORDS[v.cause];
 }
 
-/** 24px: a person's face (`Face`), or the thread's glyph for an agent. */
+/** Who each guest author is, in his own window (work/guests/faces.ts); null in a sample row. */
+const GuestAuthors = createContext<GuestFaces | null>(null);
+
+/** 24px: a person's face (`Face`), or the thread's glyph for an agent. A guest whose address this window knows wears the face Mail finds for it. */
 function Author({ principal, name }: { principal: string | undefined; name: string }) {
+  const guests = useContext(GuestAuthors);
   if (principal?.startsWith("agent:"))
     return (
       <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-muted outline-1 -outline-offset-1 outline-(--image-outline)">
         <TypeGlyph type="chat" className="size-3.5" />
       </span>
     );
-  return <Face name={name} size="row" />;
+  const who = principal ? guests?.dress([{ id: principal, name }])[0] : undefined;
+  return <Face name={name} picture={who?.picture} address={who?.address} size="row" />;
 }
 
 /** The width the body has, for the layout chosen by width. */
@@ -216,9 +222,13 @@ function SampleVersions() {
 /** A group's name, as every group heading in the app: 12px medium muted, no count (the rows under it are the count). */
 const Heading = ({ children }: { children: ReactNode }) => <div data-history-heading className="px-2 pt-4 pb-1 text-xs leading-4 font-medium text-muted-foreground first:pt-2">{children}</div>;
 
-function List({ env, source, state, setState, shell }: CanvasBodyProps<HistoryState>) {
+function List({ item, env, source, state, setState, shell }: CanvasBodyProps<HistoryState>) {
   const versions = useVersions(env, source);
   const branches = useBranches(env, source);
+  // The guests among the authors, by the address his window alone is told.
+  const authors = useMemo(() => [...(versions.value?.versions ?? []).flatMap((ver) => ver.by.slice(0, 1)), ...(branches.value?.branches ?? []).flatMap((b) => b.authors.slice(0, 1))], [versions.value, branches.value]);
+  const shown = useMemo(() => ({ sessionId: item.sessionId, source }), [item.sessionId, source]);
+  const guests = useGuestFaces(env, shown, authors);
   const actions = useMemo(() => historyActions(env, source), [env, source]);
   const picked = state?.picked ?? [];
   const set = (patch: Partial<HistoryState>) => setState({ ...state, ...patch });
@@ -247,7 +257,13 @@ function List({ env, source, state, setState, shell }: CanvasBodyProps<HistorySt
   if (v && v.versions.length === 0 && pending.length === 0) return <EmptyState title="No versions yet" />;
   return (
     <Region loading={!v} label="Loading versions" bones={() => <SampleVersions />}>
-      {v ? <Versions v={v} pending={pending} names={{ ...v.names, ...branches.value?.names }} picked={picked} set={set} restore={(target) => restoreTo(target, actions, shell, set)} /> : null}
+      {v ? (
+        <GuestAuthors value={guests}>
+          <HostFacesScope value={guests.hostFaces}>
+            <Versions v={v} pending={pending} names={{ ...v.names, ...branches.value?.names }} picked={picked} set={set} restore={(target) => restoreTo(target, actions, shell, set)} />
+          </HostFacesScope>
+        </GuestAuthors>
+      ) : null}
     </Region>
   );
 }

@@ -13,7 +13,7 @@ import type { Caller, WorkCtx } from '../modules'
 import { startFakeConvex, type FakeConvex } from '../service/fakeConvex'
 import { PUBLIC_ROUTES } from '../service/routes'
 import { BUDGET, GATED } from '../service/routes/budget'
-import { DOC_BYTES, guestThreads, LIMITS, LINK_BYTES, WAITING } from '../service/routes/guests'
+import { DOC_BYTES, FACES, guestThreads, LIMITS, LINK_BYTES, WAITING } from '../service/routes/guests'
 import { seen } from '../service/routes/seen'
 import { clearSheetBudget } from '../service/routes/sheet'
 import { servicePaths } from '../service/config'
@@ -46,6 +46,7 @@ const open: { dirs: string[]; services: RunningService[]; clients: Collaboration
 const BUDGET_AS_SHIPPED = { ...BUDGET }
 const GATED_AS_SHIPPED = { ...GATED }
 beforeEach(() => {
+  FACES.clear()
   WAITING.clear()
   Object.assign(GATED, GATED_AS_SHIPPED)
   LIMITS.requests.clear()
@@ -1019,5 +1020,131 @@ describe('who is under a link', () => {
     const theirs = await opened(r, a.id, a.secret, ana.pass)
     expect(theirs.text).not.toContain(KEN)
     expect(await (await threads(r, a.id, theirs.body.token!)).text()).not.toContain(KEN)
+  })
+})
+
+describe('a person’s picture', () => {
+  // A 1×1 PNG: what a sign-in's picture would be.
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const faceOf = (r: Rig, id: string, person: string) => r.sent.at(-1)!.find((l) => l.linkId === id)!.guest!.people![person]!.face
+  const get = (r: Rig, path: string) => fetch(`${r.base}${path}`)
+
+  it('a wrong tag is 404, and so are another person, a removed person, an ended link and a person with no picture', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    // A mailed code gives no picture: no tag crosses, and no address of a face opens.
+    expect(faceOf(r, a.id, ken.person)).toBeUndefined()
+    expect((await get(r, `/g/${a.id}/face/${ken.person}.${'x'.repeat(24)}`)).status).toBe(404)
+    expect(await r.rt.setPicture(a.id, ken.person, { bytes: PNG, type: 'image/png' })).toBe(true)
+    const tag = faceOf(r, a.id, ken.person)!
+    expect(tag).toMatch(/^[A-Za-z0-9_-]{24}$/)
+    const path = `/g/${a.id}/face/${ken.person}.${tag}`
+    const got = await get(r, path)
+    expect(got.status).toBe(200)
+    expect(got.headers.get('content-type')).toBe('image/png')
+    expect(got.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(got.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox")
+    expect(Buffer.from(await got.arrayBuffer()).equals(PNG)).toBe(true)
+    // Main is asked once: the bytes are kept in the service's memory.
+    expect((await get(r, path)).status).toBe(200)
+    expect(r.asks.filter((what) => what === 'face')).toHaveLength(1)
+    // A wrong tag, the right tag under another person, a person with none, an unknown link: all the same 404, and main is not asked.
+    const wrong = `${tag.slice(0, -1)}${tag.endsWith('A') ? 'B' : 'A'}`
+    for (const miss of [`/g/${a.id}/face/${ken.person}.${wrong}`, `/g/${a.id}/face/${ana.person}.${tag}`, `/g/${a.id}/face/nobody.${tag}`, `/g/nolink/face/${ken.person}.${tag}`]) {
+      const res = await get(r, miss)
+      expect(res.status, miss).toBe(404)
+      expect(await res.text(), miss).toBe('not found')
+    }
+    expect(r.asks.filter((what) => what === 'face')).toHaveLength(1)
+    expect((await fetch(`${r.base}${path}`, { method: 'POST' })).status).toBe(405)
+    // Main refuses the same asks itself, whatever the service believed.
+    for (const ask of [{ person: ken.person, tag: wrong }, { person: ana.person, tag }, { person: 'nobody', tag }]) await expect(r.rt.answerAsk({ what: 'face', linkId: a.id, ...ask })).rejects.toThrow('gone')
+    // A new picture has a new address; the old one opens nothing.
+    await r.rt.setPicture(a.id, ken.person, { bytes: PNG, type: 'image/png' })
+    expect(faceOf(r, a.id, ken.person)).not.toBe(tag)
+    expect((await get(r, path)).status).toBe(404)
+    const next = `/g/${a.id}/face/${ken.person}.${faceOf(r, a.id, ken.person)}`
+    expect((await get(r, next)).status).toBe(200)
+    // A removed person's picture is gone, though the service still holds its bytes.
+    expect(await r.rt.removePerson(a.id, ken.person)).toBe(true)
+    expect((await get(r, next)).status).toBe(404)
+    await expect(r.rt.answerAsk({ what: 'face', linkId: a.id, person: ken.person, tag: next.split('.').pop()! })).rejects.toThrow('gone')
+    // An ended link's too.
+    await r.rt.setPicture(a.id, ana.person, { bytes: PNG, type: 'image/png' })
+    const anas = `/g/${a.id}/face/${ana.person}.${faceOf(r, a.id, ana.person)}`
+    expect((await get(r, anas)).status).toBe(200)
+    await r.rt.revoke(a.id)
+    expect((await get(r, anas)).status).toBe(404)
+    await expect(r.rt.answerAsk({ what: 'face', linkId: a.id, person: ana.person, tag: anas.split('.').pop()! })).rejects.toThrow('gone')
+  })
+
+  it('a picture that is no image a page may draw is kept as none', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    for (const picture of [{ bytes: Buffer.from('<svg onload="alert(1)"/>'), type: 'image/svg+xml' }, { bytes: Buffer.from('<p>hi</p>'), type: 'text/html' }, { bytes: Buffer.alloc(0), type: 'image/png' }, { bytes: Buffer.alloc(2 * 1024 * 1024 + 1), type: 'image/png' }]) {
+      await r.rt.setPicture(a.id, ken.person, picture)
+      expect(r.rt.store.person(a.id, ken.person)!.pictureTag, picture.type).toBeNull()
+      expect(faceOf(r, a.id, ken.person), picture.type).toBeUndefined()
+    }
+    expect(await r.rt.setPicture(a.id, 'nobody', { bytes: PNG, type: 'image/png' })).toBe(false)
+  })
+
+  it('a guest’s presence carries their own picture’s address and never an email, whatever the page sends', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    await r.rt.setPicture(a.id, ken.person, { bytes: PNG, type: 'image/png' })
+    const tag = faceOf(r, a.id, ken.person)!
+    const kens = guestSocket(r, a.id, DOC, (await opened(r, a.id, a.secret, ken.pass)).body.token!)
+    const anas = guestSocket(r, a.id, DOC, (await opened(r, a.id, a.secret, ana.pass)).body.token!)
+    const owner = await ownerSocket(r, DOC)
+    await until('all synced', () => synced(kens.client) && synced(anas.client) && synced(owner))
+    // Each page claims a picture of its own choosing and an address: neither goes on.
+    for (const [c, email] of [[kens.client, KEN], [anas.client, ANA]] as const) {
+      c.provider.awareness!.setLocalState({ member: { id: 'owner' }, user: { id: 'owner', name: 'Landon Hale', color: '#000000', hue: 2, avatarUrl: 'https://evil.example/me.png', image: 'https://evil.example/me.png', email } })
+    }
+    type State = { user?: Record<string, unknown> }
+    const seenBy = (c: CollaborationClient, of: CollaborationClient) => c.provider.awareness!.getStates().get(of.provider.awareness!.clientID) as State | undefined
+    await until('everyone sees both', () => [owner, anas.client].every((c) => seenBy(c, kens.client)?.user) && [owner, kens.client].every((c) => seenBy(c, anas.client)?.user))
+    // Ken signed in with a picture: its address on the guest origin, tag and all. Ana proved by code: none.
+    for (const c of [owner, anas.client]) expect(seenBy(c, kens.client)!.user).toMatchObject({ id: ken.me, name: 'Ken Ito', avatarUrl: `/g/${a.id}/face/${ken.person}.${tag}` })
+    for (const c of [owner, kens.client]) expect(seenBy(c, anas.client)!.user).toMatchObject({ id: ana.me, name: 'Ana Ruiz', avatarUrl: null })
+    // On the wire: no state anyone holds names an address, the person's own or the other's.
+    for (const c of [owner, kens.client, anas.client]) {
+      const wire = JSON.stringify([...c.provider.awareness!.getStates().entries()].filter(([id]) => id !== c.provider.awareness!.clientID))
+      expect(wire).not.toContain('@')
+      expect(wire).not.toContain('evil.example')
+    }
+    // Nor does anything main told the service.
+    const crossed = JSON.stringify(r.sent)
+    for (const email of [KEN, ANA]) expect(crossed).not.toContain(email)
+  })
+
+  it('on a sheet a person’s picture is the service’s, and main alone is told whose presence it is', async () => {
+    const r = await rig()
+    r.convex.sheets.set('sheet1', { title: 'Budget', sector: 'life', ops: [] })
+    const a = await make(r, 'view', named(KEN, ANA), { at: 'lifeos', table: 'sheets', id: 'sheet1' })
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    await r.rt.setPicture(a.id, ken.person, { bytes: PNG, type: 'image/png' })
+    const tag = faceOf(r, a.id, ken.person)!
+    const kens = sheetHello(r, `/g/ws/${a.id}`, (await opened(r, a.id, a.secret, ken.pass)).body.token!)
+    const anas = sheetHello(r, `/g/ws/${a.id}`, (await opened(r, a.id, a.secret, ana.pass)).body.token!)
+    await until('both hold the sheet', () => kens.messages.some((m) => m.t === 'state') && anas.messages.some((m) => m.t === 'state'))
+    const range = { startRow: 1, endRow: 1, startColumn: 0, endColumn: 0 }
+    kens.ws.send(JSON.stringify({ t: 'presence', sheet: 'sheet1', range, image: 'https://evil.example/me.png', principal: 'owner', email: KEN }))
+    await until('Ana hears Ken', () => anas.messages.some((m) => m.t === 'presence'))
+    const heard = anas.messages.find((m) => m.t === 'presence') as Record<string, unknown>
+    expect(heard).toMatchObject({ t: 'presence', name: 'Ken Ito', image: `/g/${a.id}/face/${ken.person}.${tag}` })
+    // A socket is told a name, a hue, a picture and cells: no principal, no address.
+    expect(Object.keys(heard).sort()).toEqual(['hue', 'id', 'image', 'name', 'range', 'sheet', 't'])
+    expect(JSON.stringify(anas.messages)).not.toContain('@')
+    // Main is told whose it is, for his own window's lookup.
+    const { presentOn } = await import('../service/routes/sheetRooms')
+    expect(presentOn('lifeos:sheet1')).toMatchObject([{ principal: ken.me, name: 'Ken Ito' }])
   })
 })

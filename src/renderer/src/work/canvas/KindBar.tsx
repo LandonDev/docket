@@ -6,7 +6,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../components/ui/tooltip";
 import { loadToast } from "../../components/ui/toaster";
 import { Download, History } from "../icons";
-import { Face } from "../mail/face";
+import { Face, HostFacesScope, type HostFaces } from "../mail/face";
 import { Avatar } from "../../components/ui/avatar";
 import { useHostLinkDown } from "../shell/hostLinkDown";
 import { sayError, type Feeds } from "./frame";
@@ -151,8 +151,11 @@ export function KindBar({
   shut = false,
   environmentId,
   agents = NO_AGENTS,
+  faces = null,
 }: {
   feeds: Feeds;
+  /** the host's faces for a guest whose address this window knows (work/guests/faces.ts): Mail's lookup, under its own rules */
+  faces?: HostFaces | null;
   /** the subagents at work on the item now, beside the people (work/watch/touches.ts) */
   agents?: readonly BarAgent[];
   /** the item's host: while its link is down the review's verdicts rest (`useLinkHeld`) */
@@ -194,7 +197,9 @@ export function KindBar({
               {lead}
             </div>
           ) : null}
-          <People people={feeds.presence} agents={agents} />
+          <HostFacesScope value={faces}>
+            <People people={feeds.presence} agents={agents} />
+          </HostFacesScope>
           {feeds.mode ? <Mode mode={feeds.mode} /> : null}
           {/* The kind's tools take the free room, and are clipped to it: a tool given `ms-auto` sits at the end, before History and the stepper. */}
           {tools ? (
@@ -216,14 +221,17 @@ export function KindBar({
   );
 }
 
-/** A person as a 20px face (`Face`): their picture, else their initial. */
+/**
+ * A person as a 20px face (`Face`): their picture, else their initial. A guest whose address this window knows wears
+ * the face Mail gives that address (LifeOS's picture, else the host's), never one their page sent.
+ */
 function Person({ person, lapped }: { person: Presence; lapped: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={<span data-person={person.id} className={`grid size-5 shrink-0 rounded-full ${lapped ? "-ms-1.5 shadow-[0_0_0_2px_var(--background)]" : ""}`} />}
       >
-        <Face name={person.name} src={person.image} size="bar" />
+        <Face name={person.name} src={person.image} picture={person.picture} address={person.address} size="bar" />
       </TooltipTrigger>
       <TooltipContent>{person.name}</TooltipContent>
     </Tooltip>

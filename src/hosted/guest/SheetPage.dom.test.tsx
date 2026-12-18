@@ -368,6 +368,13 @@ describe("the hosted sheet", () => {
     ]);
     // One face a person, whichever of their windows holds a selection.
     expect(onPeople).toHaveBeenLastCalledWith([{ id: "p2", name: "Landon Hale", color: "var(--presence-2)" }]);
+    // A person whose sign-in gave a picture: the service's address of it goes to the page's line with their face.
+    await act(async () => FakeSocket.last!.say({ t: "presence", id: "p3", name: "Ken Ito", hue: 3, image: "/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTTTTTT", sheet: "s1", range }));
+    expect(onPeople).toHaveBeenLastCalledWith([
+      { id: "p2", name: "Landon Hale", color: "var(--presence-2)" },
+      { id: "p3", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTTTTTT" },
+    ]);
+    await act(async () => FakeSocket.last!.say({ t: "left", id: "p3" }));
     await act(async () => FakeSocket.last!.say({ t: "left", id: "p1" }));
     await act(async () => FakeSocket.last!.say({ t: "left", id: "p2" }));
     expect(grid.presence).toEqual([]);

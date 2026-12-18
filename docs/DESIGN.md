@@ -1933,7 +1933,9 @@ thread; nothing answers inside the canvas.
   of its own, down to 128px (`tabShrink`, `tabMin`, the Files row's rule),
   and then the row scrolls.
 - **The kind's bar** is 32px on `background` (the editor's `FileHeader`
-  row), 12px muted, in a fixed order: other people as 20px avatars, the
+  row), 12px muted, in a fixed order: other people as 20px avatars (a
+  guest whose address his window knows wears the face Mail finds for it,
+  swapped in with no motion), the
   mode ("Agent suggests" or "Agent writes", a quiet menu button), the
   kind's own tools, Download and Save to workspace (a copy of someone
   else's file: a mail's attachment), History, then the review stepper at
@@ -3905,7 +3907,8 @@ Around the canvas:
   guest's own. A face there is the bar's 20px `Face`; the others lap 6px over
   a 2px `background` ring, each ringed 1.5px in the hue of their caret
   (presence, never a fill), three at most and "+2" in the line's 12px muted
-  after them, 8px before the guest's own. The owner's own hosted page draws
+  after them, 8px before the guest's own. A person whose own sign-in gave a
+  picture wears it in that circle; everyone else wears an initial. The owner's own hosted page draws
   the others at the line's end. One muted 13px line under the format row,
   32px with a hairline under it, says what is wrong with the connection in
   words ("Offline. Your edits are kept on this device until the connection

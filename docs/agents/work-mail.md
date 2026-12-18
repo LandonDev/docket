@@ -567,8 +567,8 @@ Docket's `Face` asks for it only when it has no LifeOS picture and no
 list mark, so a LifeOS picture always wins. The asking lives in Mail's
 chunk (`work/mail/boxFaces.ts`) and reaches `Face` through
 `HostFacesScope`, which the Mail view, a mail item in a thread's pane
-(the job's workspace) and People provide; anywhere else a face never
-asks. One store per host and workspace for the window's life: asks go
+(the job's workspace), People and an item with a guest whose address the
+window knows provide; anywhere else a face never asks. One store per host and workspace for the window's life: asks go
 in batches of at most 20, 120 ms after the faces that want them mount,
 each address once until its answer runs out; a picture is a blob URL
 (at most 300 kept, the oldest revoked); an answer with no picture keeps
@@ -630,6 +630,19 @@ photo, try later", never a word on screen; Connections' Outlook on the
 web row is the one place that says he is signed out. A restart of the
 box starts with no faces. It is read for every key that may read,
 so his Mac's window reaches it through the box (`WORK_ASKS`).
+
+**A guest's face in his window.** A guest who proved an email under a
+gated link wears this same face in a document's, a sheet's and History's
+bar, on their caret and on their comments (work-guests.md "Whose face").
+The window learns the address from its host (`work.guests.who`), then
+`Face` looks it up as above: LifeOS's picture first, then the host's
+through `HostFacesScope`, under the rules above unchanged (the job's own
+mailbox, only an address already among that job's mail, 20 at a time,
+memory only). So many guests show initials, and that stays. The store is
+the job's own (`hostFacesFor`), loaded with Mail's chunk only once a guest
+with an address is on the item. Such a face never says `open`, and none of
+it leaves his window: other guests see only the picture a person's own
+sign-in gave.
 
 **When no faces show**, one look each: the window's `__boxFaces()` (over
 CDP; counts by `host|workspace`: known, pictures, later, pending,

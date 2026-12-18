@@ -1454,9 +1454,12 @@ cut on its own grid (`cutFix`): the session never lays its own op again, so
 what the service commits is what the grid holds.
 
 **Who is on the sheet.** A presence is said at most ten times a second a
-socket and told to everyone else under the service's name and hue (the
-link's name for a guest, the owner's for him; `routes/sheetRooms.ts`), never
-the page's; a guest whose link went says nothing more. His desktop grid is on
+socket and told to everyone else under the service's name, hue and picture
+(the link's name for a guest, a person's own under a rule, the owner's for
+him; a person's own sign-in picture or none; `routes/sheetRooms.ts`), never
+the page's; a guest whose link went says nothing more. Main alone is told
+whose each presence is (`principal`), so his bar draws one face a person
+(work-guests.md "Whose face"). His desktop grid is on
 no socket: it says its selection through `work.sheets.presence` (operate;
 `/internal/sheet/presence`, kept as `desktop:<item>`, let go after half an
 hour with no word) when it changed, four a second at most, and hears the

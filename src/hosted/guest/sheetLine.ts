@@ -25,6 +25,8 @@ export interface SheetPerson {
   id: string;
   name: string;
   hue: number;
+  /** their own picture's address on this origin, where their sign-in gave one: the service's word, never a page's */
+  image?: string;
   sheet: string;
   range: { startRow: number; endRow: number; startColumn: number; endColumn: number };
 }

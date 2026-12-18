@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws'
 import { createCollabVerifier, type VerifiedClaims } from 'work-kit/collab-server'
 import type { SheetMutationJson } from '@shared/contract-work-sheets'
 import { guestOf } from '../../../../../shared/work/guestAccess'
-import { guestNameIn, PASS_PREFIX, type GuestServiceLink } from '../../guests/wire'
+import { guestFaceIn, guestNameIn, PASS_PREFIX, type GuestServiceLink } from '../../guests/wire'
 import { refKey } from '../../sheets/host/host'
 import { guestCells, refusal } from '../../sheets/host/live'
 import type { SheetRef } from '../../sheets/host/wire'
@@ -28,7 +28,7 @@ import { broadcast, dropPresence, hears, peopleOn, rooms, selectionOf, setPresen
  *   server → `{t: 'ack', id, rev}` or `{t: 'refused', id, reason}`
  *   server → `{t: 'ops', rev, by, mutations, own?}`            everyone's ops; `own` is the batch id on the sender's socket
  *   client → `{t: 'presence', sheet, range}` (range null: none)
- *   server → `{t: 'presence', id, name, hue, sheet, range}`, `{t: 'left', id}`   to everyone else on the sheet
+ *   server → `{t: 'presence', id, name, hue, image?, sheet, range}`, `{t: 'left', id}`   to everyone else on the sheet
  *
  * `cid` is a random id the page keeps with its unsent edits; `mark` is this run's start mark. A batch is known by
  * its sender, its `cid` and its id: sent again after a dropped line, it is acknowledged again and not applied twice,
@@ -292,8 +292,8 @@ export const sheetRoute: PublicRoute = {
           // A guest's token whose link holds no guest now is said under no name at all: never the owner's.
           if (claims.principal.startsWith('guest:') && !guest) return
           // The name is the service's: the link's for a guest (a person's own under a link that asks who its guest
-          // is), the owner's for him, never what a page says.
-          setPresence(key, presenceId, { principal: claims.principal, name: guest ? guestNameIn(guest, claims.principal) : (ctx.config().owner ?? 'The owner') }, at, ws)
+          // is), the owner's for him, never what a page says. So is the picture: the person's record's, or none.
+          setPresence(key, presenceId, { principal: claims.principal, name: guest ? guestNameIn(guest, claims.principal) : (ctx.config().owner ?? 'The owner'), image: guest && claims.link ? guestFaceIn(claims.link, guest, claims.principal) : null }, at, ws)
           return
         }
         if (++waiting > MAX_WAITING) return close(1008, 'too many messages at once')

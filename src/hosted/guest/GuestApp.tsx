@@ -105,7 +105,18 @@ export interface Person {
   name: string;
   /** their caret's colour: the ring of their face */
   color: string;
+  /**
+   * Their own picture, where their sign-in gave one: its address on this origin (`/g/<id>/face/<person>.<tag>`), as
+   * the service stamped it on their presence. Anything else is not drawn (`ownFace`).
+   */
+  image?: string | null;
 }
+
+/**
+ * The one picture this page draws for a person: a face the service serves from this origin. A picture from anywhere
+ * else is not a guest's own, and the page's policy would not load it.
+ */
+export const ownFace = (image: string | null | undefined): string | undefined => (typeof image === "string" && /^\/g\/[A-Za-z0-9_-]{1,40}\/face\/[A-Za-z0-9_-]{1,40}\.[A-Za-z0-9_-]{16,64}$/.test(image) ? image : undefined);
 
 /** A document's or a sheet's own link: its title is the page's heading. A project's names its screens in its body. */
 export const titleTagOf = (kind: Opened["kind"] | undefined): "h1" | "span" => (kind === "doc" || kind === "sheet" ? "h1" : "span");
@@ -338,7 +349,7 @@ export function GuestApp() {
                 {child ? <ChildPage key={`${child.table}:${child.id}`} session={session!} item={child} onBack={back} onGone={gone} /> : null}
               </>
             ) : opened.kind === "doc" ? (
-              <DocPage key={opened.me} session={session!} opened={opened} scheme={scheme} onGone={gone} onPeople={setPeople} bare={chrome === "none"} frame={frame} />
+              <DocPage key={opened.me} session={session!} opened={opened} scheme={scheme} onGone={gone} onPeople={(here) => setPeople(here.map((p) => ({ id: p.id, name: p.name, color: p.color, image: p.avatarUrl })))} bare={chrome === "none"} frame={frame} />
             ) : (
               <SheetPage key={opened.me} session={session!} opened={opened} onGone={gone} onDown={down} onPeople={setPeople} onSheetOf={(of) => (sheetOf.current = of)} frame={frame} />
             )}
@@ -447,7 +458,8 @@ function PageBones() {
 
 /**
  * Who else is in the file, before the guest's own face: 20px faces lapped 6px over a 2px ring of the page's ground,
- * each ringed in the hue of their caret, three at most and a count after (docs/DESIGN.md "The guest's page").
+ * each ringed in the hue of their caret, three at most and a count after (docs/DESIGN.md "The guest's page"). A person
+ * whose own sign-in gave a picture wears it; everyone else their initial.
  */
 export function Faces({ people }: { people: readonly Person[] }) {
   if (people.length === 0) return null;
@@ -463,7 +475,7 @@ export function Faces({ people }: { people: readonly Person[] }) {
           className={`grid rounded-full [--face-ring:var(--image-outline)] ${i > 0 ? "-ms-1.5 shadow-[0_0_0_2px_var(--background)]" : ""}`}
           style={p.color ? ({ "--face-ring": p.color } as React.CSSProperties) : undefined}
         >
-          <Face name={p.name} size="bar" className="outline-[1.5px] -outline-offset-[1.5px] outline-(--face-ring)" />
+          <Face name={p.name} src={ownFace(p.image)} size="bar" className="outline-[1.5px] -outline-offset-[1.5px] outline-(--face-ring)" />
         </span>
       ))}
       {more > 0 ? <span className="ms-1 tabular-nums">+{more}</span> : null}

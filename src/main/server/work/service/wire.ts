@@ -111,7 +111,11 @@ export type SheetCommit = { key: string; rev: number }
  * hue the service gives (routes/sheetRooms.ts `SheetPerson`). Main tells his open desktop grid on that sheet, which
  * is on no socket of its own.
  */
-export type SheetPresent = { key: string; people: { id: string; name: string; hue: number; sheet: string; range: { startRow: number; endRow: number; startColumn: number; endColumn: number } }[] }
+/**
+ * `principal`: whose presence each is, as their token says (`owner`, `guest:<link>`, `guest:<link>.<person>`). It goes
+ * to main alone, never to a socket: his window reads who a person is from it (`work.guests.who`).
+ */
+export type SheetPresent = { key: string; people: { id: string; principal: string; name: string; hue: number; image?: string; sheet: string; range: { startRow: number; endRow: number; startColumn: number; endColumn: number } }[] }
 
 /**
  * What the service asks main of a guest link whose item only main holds: a `.tcdoc`'s comments are rows in the
@@ -141,9 +145,20 @@ export type GuestAsk =
   | { what: 'who-code'; linkId: string; email: string; name: string; handle: string }
   | { what: 'who-code-check'; linkId: string; email: string; code: string; handle: string; name?: string }
   | { what: 'who-code-state'; linkId: string; handle: string }
+  /**
+   * A person's picture, for `GET /g/<id>/face/<person>.<tag>`: main answers `GuestFace` while the link stands, the
+   * person stands under it, the tag is their picture's and they have one; anything else is refused as gone.
+   */
+  | { what: 'face'; linkId: string; person: string; tag: string }
 
 /** Main's answer to `who-open`: the gate again, a person he removed, or the person and their token. */
 export type GuestWhoOpened = { state: 'who' } | { state: 'removed' } | { state: 'ok'; person: string; name: string; token: string; exp: number }
+
+/** Main's answer to `face`: the picture's image type and its bytes in base64. */
+export interface GuestFace {
+  type: string
+  data: string
+}
 
 /** Main's answer to a download: the file's name for the guest's disk and its bytes. */
 export interface GuestDownloadFile {
@@ -153,7 +168,7 @@ export interface GuestDownloadFile {
 }
 
 /** How long the service waits on main for each kind of ask: a download may be a LibreOffice run. */
-export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000, 'who-code': 20_000, 'who-code-check': 15_000, 'who-code-state': 15_000 } as const satisfies Record<GuestAsk['what'], number>
+export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000, 'who-code': 20_000, 'who-code-check': 15_000, 'who-code-state': 15_000, face: 15_000 } as const satisfies Record<GuestAsk['what'], number>
 
 /** Service → main. */
 export type FromService =

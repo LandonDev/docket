@@ -25,9 +25,9 @@ import { storeBook } from '../docs/storeBook'
 import { docStateRev } from './docRevision'
 import { INTERNAL_ROUTES, routeFor } from './routes'
 import { hostOf as sheetHost } from './routes/internalSheet'
-import { onPresence, peopleOn, sweepPresence } from './routes/sheetRooms'
+import { onPresence, presentOn, sweepPresence } from './routes/sheetRooms'
 import { fileUid } from '../guests/fileIdent'
-import { guestNameIn, type GuestLinkFacts } from '../guests/wire'
+import { guestFaceIn, guestNameIn, type GuestLinkFacts } from '../guests/wire'
 import { guestSocket } from './routes/guestSocket'
 import { originAllowed, refuseUpgrade, RouteError, sendJson, sendText, TEST_ORIGINS, type RouteCtx } from './routes/route'
 import { hostOf } from './routes/public'
@@ -237,9 +237,10 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
     // (namePresence): his hosted page would say "You", which a guest reads as themselves. Unset, his client's word stands.
     presenceName: (c) => {
       if (!c.link) return c.principal === 'owner' && config.owner ? { name: config.owner, only: 'name' } : null
-      // Under a link that asks who its guest is, the person's own name, by the principal their token carries.
+      // Under a link that asks who its guest is, the person's own name, by the principal their token carries, and the
+      // picture their own sign-in gave, as its address on the guest origin: never one the page sent, never an email.
       const guest = (links.get(c.link) as { guest?: GuestLinkFacts } | undefined)?.guest
-      return guest ? guestNameIn(guest, c.principal) : 'A guest'
+      return guest ? { name: guestNameIn(guest, c.principal), image: guestFaceIn(c.link, guest, c.principal) } : 'A guest'
     },
     log: io.log
   })
@@ -300,7 +301,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
           key,
           setTimeout(() => {
             presenceWaiting.delete(key)
-            io.sheetPresence!({ key, people: peopleOn(key) })
+            io.sheetPresence!({ key, people: presentOn(key) })
           }, PRESENCE_GATHER_MS)
         )
       })

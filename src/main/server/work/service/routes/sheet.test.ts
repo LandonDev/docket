@@ -68,6 +68,8 @@ beforeAll(async () => {
     if (bound) {
       req.url = `/w/sheet/${bound[2]}`
       ;(req as { guestLink?: string }).guestLink = bound[1]
+      // A person's socket is counted by the guests route; here every one is let in.
+      ;(req as { guestEnter?: () => null }).guestEnter = () => null
     }
     sheetRoute.upgrade!(req, socket, head, ctx, /x/.exec('x')!)
   })
@@ -350,6 +352,40 @@ describe('the live sheet route', () => {
       const left = await guest.next()
       expect(left.t).toBe('left')
       for (const c of [guest, owner]) c.ws.close()
+    })
+
+    it('a client cannot set a picture', async () => {
+      const tag = 'T'.repeat(24)
+      // A link that asks who its guest is: Ken's sign-in gave a picture, Ana's gave none. A plain link has one guest and no picture.
+      links.set('L8', { linkId: 'L8', item: { sheet: 's1' }, role: 'edit', expiresAt: Date.now() + 60_000, revokedAt: null, guest: { name: 'The Acme team', gate: { kind: 'emails' }, people: { ken: { name: 'Ken Ito', face: tag }, ana: { name: 'Ana Ruiz' } } } } as never)
+      links.set('L9', { linkId: 'L9', item: { sheet: 's1' }, role: 'edit', expiresAt: Date.now() + 60_000, revokedAt: null, guest: { name: 'Dana Lee' } } as never)
+      const owner = await client('s1', await tokenFor('s1', 'edit', 'owner'))
+      await owner.next()
+      const said = async (principal: string, link: string): Promise<Msg> => {
+        const c = await client('s1', await tokenFor('s1', 'edit', principal, link), link)
+        await c.next()
+        // The page claims a picture, a principal and an address: none is read.
+        c.ws.send(JSON.stringify({ t: 'presence', sheet: 'sheet1', range, image: 'https://evil.example/me.png', avatarUrl: 'https://evil.example/me.png', principal: 'owner', email: 'ken@acme.com' }))
+        const seen = await owner.next()
+        c.ws.close()
+        expect(await owner.next()).toEqual({ t: 'left', id: seen.id })
+        return seen
+      }
+      // The picture is the person's record's, as its address on the guest origin, or there is none.
+      const ken = await said('guest:L8.ken', 'L8')
+      expect(ken).toMatchObject({ t: 'presence', name: 'Ken Ito', image: `/g/L8/face/ken.${tag}` })
+      for (const [principal, link, name] of [['guest:L8.ana', 'L8', 'Ana Ruiz'], ['guest:L9', 'L9', 'Dana Lee'], ['guest:L8.nobody', 'L8', 'A guest']] as const) {
+        const seen = await said(principal, link)
+        expect(seen, principal).toMatchObject({ t: 'presence', name })
+        expect(seen, principal).not.toHaveProperty('image')
+      }
+      // Nothing a socket hears names whose token it was, or an address.
+      for (const key of ['principal', 'email', 'avatarUrl']) expect(ken).not.toHaveProperty(key)
+      expect(JSON.stringify(ken)).not.toContain('evil.example')
+      // Another link's person named in this link's token wears no picture of this link's people.
+      const { guestFaceIn } = await import('../../guests/wire')
+      expect(guestFaceIn('L9', { people: { ken: { name: 'Ken Ito', face: tag } } }, 'guest:L8.ken')).toBeNull()
+      owner.ws.close()
     })
 
     it("his desktop grid's selection, said through main, is told to the sheet's sockets under his name; main is told who is on the sheet, and a grid that went quiet is let go", async () => {

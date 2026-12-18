@@ -413,6 +413,11 @@ export const SheetsRequestSchemas = [
 /** Another person on a live sheet and the cells they hold, as the Work service names them (never as their page does). */
 export interface SheetPerson {
   id: string
+  /**
+   * whose presence it is, as their token says (`owner`, `guest:<link>`, `guest:<link>.<person>`): one face a person
+   * whatever windows they hold, and what `work.guests.who` reads an address from. The service tells main alone.
+   */
+  principal?: string
   name: string
   /** 1 to 8: the presence hue (`--presence-N`) */
   hue: number

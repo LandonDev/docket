@@ -8,7 +8,7 @@ import { guestOf, guestPrincipal } from '../../../../../shared/work/guestAccess'
 import { CODE_HANDLE, type GuestCodeChecked } from '../../../../../shared/work/guestCode'
 import { projectionLists } from '../../../../../shared/work/guestProjection'
 import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
-import type { GuestDownloadFile, GuestWhoOpened } from '../wire'
+import type { GuestDownloadFile, GuestFace, GuestWhoOpened } from '../wire'
 import { ensureDocUid, fileUid } from '../../guests/fileIdent'
 import { guestAuthorName, type GuestLinkFacts, type GuestServiceLink } from '../../guests/wire'
 import { encodeStateAsUpdate } from 'yjs'
@@ -41,6 +41,7 @@ import { sheetRoute } from './sheet'
  *   GET  /g/<id>/threads    a document's comments (Bearer: the token)
  *   POST /g/<id>/comment    {quote, text} or {threadId, text}: plain words; the service builds the comment and marks the words
  *   POST /g/<id>/download   {format, sheet?} (Bearer): the item as it stands, as a file main makes (guests/downloads.ts)
+ *   GET  /g/<id>/face/<person>.<tag>   a person's own picture, from their sign-in; the tag is its key (an <img> sends no token)
  *
  * A project's link (view only; "A project's link" in the same doc) opens to
  * the projection main last sent for it and nothing else of the project:
@@ -69,6 +70,7 @@ const ID = '([A-Za-z0-9_-]{1,40})'
 const PAGE = new RegExp(`^/g/${ID}$`)
 const ACTION = new RegExp(`^/g/${ID}/(open|item|threads|comment|download)$`)
 const CODE = new RegExp(`^/g/${ID}/who/code(/check|/state)?$`)
+const FACE = new RegExp(`^/g/${ID}/face/([A-Za-z0-9_-]{1,40})\\.([A-Za-z0-9_-]{16,64})$`)
 const SOCKET = new RegExp(`^/g/ws/${ID}(?:/sheets/([A-Za-z0-9]{1,64}))?$`)
 const MAX_BODY = 16 * 1024
 export const COMMENT_MAX = 4000
@@ -650,6 +652,57 @@ async function download(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx
   res.end(bytes)
 }
 
+// ── a person's picture ─────────────────────────────────────────────────
+
+/** The image types a face is served as (guests/store.ts keeps no other): none a browser would run as a page. */
+const FACE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+/** Pictures read from main, by `link|person|tag`: main is asked once for each, and the bytes live in this process's memory alone. */
+export const FACES = new Map<string, Promise<{ type: string; bytes: Buffer } | null>>()
+/** The most pictures kept (each 2 MiB at most, most a few kilobytes); past it the one read longest ago goes. */
+export const FACES_KEPT = 64
+
+/**
+ * A person's own picture, the one their sign-in gave ("Pictures"): `GET /g/<id>/face/<person>.<tag>`. The tag is
+ * random, lives on the person's row and is handed out only inside the item's presence, so the address is its own key.
+ * It is checked against the link's facts as main last sent them before anything is read: a wrong tag, another
+ * person, a removed person, an ended link, a link with no rule and a person with no picture all answer the same 404.
+ * Main is asked once for a picture and the bytes are kept here; they are served as an image and nothing else.
+ */
+async function face(res: ServerResponse, ctx: RouteCtx, id: string, person: string, tag: string, head: boolean): Promise<void> {
+  const none = (): void => sendText(res, 404, 'not found')
+  const stands = (): boolean => {
+    const held = guestLink(ctx, id)?.guest.people?.[person]?.face
+    return typeof held === 'string' && held.length === tag.length && timingSafeEqual(Buffer.from(held), Buffer.from(tag))
+  }
+  if (!stands()) return none()
+  const key = `${id}|${person}|${tag}`
+  let read = FACES.get(key)
+  if (!read) {
+    if (!ctx.guestAsk) return void json(res, 503, STARTING)
+    read = ctx.guestAsk({ what: 'face', linkId: id, person, tag }).then((got) => {
+      const g = got as GuestFace | undefined
+      const bytes = Buffer.from(typeof g?.data === 'string' ? g.data : '', 'base64')
+      return typeof g?.type === 'string' && FACE_TYPES.has(g.type) && bytes.byteLength > 0 ? { type: g.type, bytes } : null
+    })
+    FACES.set(key, read)
+    // An ask main did not answer is asked again by the next request; one it refused is kept as none.
+    read.catch((err: unknown) => (err instanceof Error && err.message === 'gone' ? FACES.set(key, Promise.resolve(null)) : FACES.delete(key)))
+    while (FACES.size > FACES_KEPT) FACES.delete(FACES.keys().next().value!)
+  }
+  const picture = await read.catch(() => null)
+  // Asked again now that the bytes are here: a person removed, or a link ended, while main was asked gets nothing.
+  if (!picture || !stands()) return none()
+  res.writeHead(200, {
+    ...BASE_HEADERS,
+    'Content-Type': picture.type,
+    'Content-Length': String(picture.bytes.byteLength),
+    // The address changes with the picture, so a page may keep what it read for a while; no shared cache does.
+    'Cache-Control': 'private, max-age=3600',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
+  })
+  res.end(head ? undefined : picture.bytes)
+}
+
 /** A guest's leaving cuts a version at most every five minutes per link and document: reconnecting in a loop makes no pile of them. */
 const lastCut = new Map<string, number>()
 export function cutDue(key: string, now = Date.now()): boolean {
@@ -808,6 +861,12 @@ export const guestsRoute: PublicRoute = {
       const from = req.headers.origin
       if (typeof from === 'string' && from !== 'null' && hostOf(from) !== req.headers.host) return json(res, 403, { error: 'refused' })
       return code(req, res, ctx, c[1], (c[2] ?? '') as '' | '/check' | '/state')
+    }
+    const f = other ? null : FACE.exec(path)
+    if (f) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'read only')
+      if (!ctx.settled()) return json(res, 503, STARTING)
+      return face(res, ctx, f[1]!, f[2]!, f[3]!, req.method === 'HEAD')
     }
     const m = ACTION.exec(path)
     if (!m || other) return sendText(res, 404, 'not found')

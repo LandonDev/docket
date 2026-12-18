@@ -195,6 +195,13 @@ export interface Presence {
   /** Their place in the presence palette (`--presence-1` to `--presence-8`): the colour of their caret or cell. */
   hue?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   image?: string;
+  /**
+   * A guest's proven address, known to his own window alone (`work.guests.who`; work/guests/faces.ts): the bar looks
+   * their face up by it as Mail does. Presence itself never carries an address.
+   */
+  address?: string;
+  /** LifeOS's stored picture for that address (`mail:faces`), which `Face` reads as bytes. */
+  picture?: string;
 }
 
 /** A subagent at work on the item (work/watch/touches.ts), drawn among the people in the kind's bar: its role's glyph in a face ringed in its hue, a press opening it. */

@@ -50,8 +50,11 @@ export interface GuestLinkFacts {
    * opens nothing. An entry lives 15 minutes, longer than any token.
    */
   cuts?: Record<string, number>
-  /** the people under the link, by person id: the name presence shows for each. Never an email. */
-  people?: Record<string, { name: string }>
+  /**
+   * the people under the link, by person id: the name presence shows for each and, where their own sign-in gave a
+   * picture, its tag (`face`), which is the key of its address on the guest origin (`guestFaceIn`). Never an email.
+   */
+  people?: Record<string, { name: string; face?: string }>
 }
 
 /**
@@ -61,6 +64,18 @@ export interface GuestLinkFacts {
 export function guestNameIn(facts: Pick<GuestLinkFacts, 'name' | 'people'>, principal: string | null | undefined): string {
   const person = guestOf(principal)?.person
   return person ? (facts.people?.[person]?.name ?? 'A guest') : facts.name
+}
+
+/**
+ * Where a guest principal's own picture is served, by a link's facts: `/g/<link>/face/<person>.<tag>` on the guest
+ * origin (a path, so a guest's page reads it from its own origin and the page's `img-src 'self'` stands), or null
+ * for a link's one guest, a person the facts do not name and a person with no picture. The tag is the picture's key
+ * (an `<img>` can send no token): it is handed out only inside that item's presence.
+ */
+export function guestFaceIn(linkId: string, facts: Pick<GuestLinkFacts, 'people'>, principal: string | null | undefined): string | null {
+  const guest = guestOf(principal)
+  const tag = guest?.person && guest.link === linkId ? facts.people?.[guest.person]?.face : undefined
+  return tag ? `/g/${linkId}/face/${guest!.person}.${tag}` : null
 }
 
 /**

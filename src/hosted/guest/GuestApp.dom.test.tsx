@@ -184,6 +184,36 @@ describe("who else is in the file, in the page's line", () => {
     expect(face.className).toContain("outline-(--face-ring)");
   });
 
+  it("a person whose sign-in gave a picture wears it; a picture from anywhere but this origin's face route is not drawn", async () => {
+    const { Faces, ownFace } = await import("./GuestApp");
+    // jsdom loads no image: a picture the browser has at once stands in for one.
+    vi.stubGlobal(
+      "Image",
+      class {
+        complete = true;
+        naturalWidth = 1;
+        src = "";
+      },
+    );
+    const own = `/g/L1/face/ken.${"T".repeat(24)}`;
+    const { container } = render(
+      <Faces
+        people={[
+          { id: "guest:L1.ken", name: "Ken Ito", color: "#3b82f6", image: own },
+          { id: "guest:L1.ana", name: "Ana Ruiz", color: "#22c55e", image: null },
+          { id: "owner", name: "Landon Hale", color: "#ef4444", image: "https://evil.example/me.png" },
+        ]}
+      />,
+    );
+    const [ken, ana, his] = [...container.querySelectorAll<HTMLElement>("[data-person]")];
+    expect(ken!.querySelector("img")?.getAttribute("src")).toBe(own);
+    expect(ana!.querySelector("img")).toBeNull();
+    expect(ana!.textContent).toBe("A");
+    expect(his!.querySelector("img")).toBeNull();
+    for (const no of ["https://evil.example/me.png", "//evil.example/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTT", "/g/L1/face/../open", "data:image/png;base64,AAAA", "javascript:alert(1)", "", null, undefined]) expect(ownFace(no), String(no)).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
   it("shows four as four, and five or more as three and a count", async () => {
     const { Faces } = await import("./GuestApp");
     const four = render(<Faces people={people(4)} />);

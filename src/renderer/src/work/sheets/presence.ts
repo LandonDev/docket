@@ -19,10 +19,16 @@ export const SAY_AGAIN_MS = 10 * 60_000;
 type Said = { sheet: string; range: SheetPerson["range"] } | null;
 const boxOf = (s: GridSelection | null): Said => (s ? { sheet: s.sheet, range: { startRow: s.range.startRow, endRow: s.range.endRow, startColumn: s.range.startColumn, endColumn: s.range.endColumn } } : null);
 
-/** One face a person, whichever of their windows holds a selection. */
+/**
+ * One face a person, whichever of their windows holds a selection: keyed by whose presence it is (the principal the
+ * service tells main), else by the presence's own id. Two people of one name and hue are two faces.
+ */
 export function facesOf(people: readonly SheetPerson[]): Presence[] {
   const faces = new Map<string, Presence>();
-  for (const p of people) faces.set(`${p.name}|${p.hue}`, { id: p.id, name: p.name, hue: ((((p.hue - 1) % 8) + 8) % 8 + 1) as NonNullable<Presence["hue"]> });
+  for (const p of people) {
+    const id = p.principal ?? p.id;
+    faces.set(id, { id, name: p.name, hue: ((((p.hue - 1) % 8) + 8) % 8 + 1) as NonNullable<Presence["hue"]> });
+  }
   return [...faces.values()];
 }
 

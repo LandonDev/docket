@@ -320,8 +320,11 @@ Each row is a check and a test. The tests are in
 | A thread reads a code from his Sent mail and proves as a named guest | A code mail is a code to LifeOS's one rule for what a bot reads (`isCodeMail`, convex/functions.ts): no key reads the outbox row it went from (`system: 'guest-code'`), nor the thread, the message or the raw message his Sent folder brings, known by the mail's fixed words. His own window shows them | LifeOS `test/behaviour/guestPublic.test.ts` "gives a key no code: not the row it went from, nor the copy in his Sent mail" |
 | A person's token handed to another | Ten minutes, renewed only with the secret and the pass | "a token renews only with its pass" |
 | A typed name that copies his or another person's | Refused when it folds to the owner's name (before any mail) or a person's on that link (after the proof, the code kept) | "a typed name cannot be the owner’s"; `codes.test.ts` "a name in use is asked for again and the code still stands" |
-| A client-sent picture or name | `guardPresence` writes only the host's name and image | work-kit `server.test.ts` |
-| A guest reads another guest's email | Presence carries no email; `work.guests.who` answers his own windows only | "who is refused to a thread and to the service’s routes" |
+| A client-sent picture or name | `guardPresence` writes only the host's name and image; a sheet's `SheetPerson.image` is the person's record's | work-kit `server.test.ts`; "a guest’s presence carries their own picture’s address and never an email, whatever the page sends"; `sheet.test.ts` "a client cannot set a picture" |
+| A guest reads another guest's email | Presence carries no email; `work.guests.who` answers his own windows only | "who is refused to a thread and to the service’s routes"; "a guest’s presence carries their own picture’s address and never an email, whatever the page sends" |
+| A guessed address of a person's picture | The tag is 18 random bytes on the person's row, checked by the service and again by main; every miss is one 404 | "a wrong tag is 404, and so are another person, a removed person, an ended link and a person with no picture" |
+| A picture that is a page (SVG, HTML) | Kept as none unless JPEG, PNG, WebP or GIF; served `nosniff` under `default-src 'none'; sandbox` | "a picture that is no image a page may draw is kept as none" |
+| A directory photo from his Outlook shown to a guest | His window's faces are blobs in his window; presence carries only the guest-origin address of a sign-in picture | `faces.dom.test.tsx` "dresses the bar's guests with their address and LifeOS's picture, and drops the picture presence carried" |
 | Main out of reach | The gate stays shut and nothing counts against the caller. A service with no main answers 503 `starting`, and the page asks again. An ask or a check main took and did not answer is 504: main may have mailed or used the code, so the page asks once and says "cannot be reached" | "main out of reach leaves the gate shut and counts nothing"; `hosted/guest/gate/api.test.ts` "an ask or a check the host may have done is never sent twice" |
 
 The sign-in rows of the plan (a reused sign-in answer, an unverified
@@ -847,6 +850,7 @@ told apart by `CF-Connecting-IP`, else the peer address.
 | `GET /g/<id>/threads` | a document's comments, `Authorization: Bearer <token>`; authors other than the owner and this guest are named, not identified |
 | `POST /g/<id>/comment` | `{quote, text}` or `{threadId, text}`, bearer; plain words only, 4,000 at most, built into the comment by the service; a reply only on a thread of this document |
 | `POST /g/<id>/download` | `{format, sheet?}`, bearer: the item as a file main makes ("Downloads" below); a format the link does not allow 403, ten a minute a link, 25 MiB at most |
+| `GET /g/<id>/face/<person>.<tag>` | a person's own picture, from their sign-in ("Whose face" below): no token, the tag is the key; 404 for a wrong tag, another or a removed person, an ended link and no picture; 503 `starting` until main has named its links |
 | internal `/internal/guests/seen` | for the audit list: when each link was last opened, and its open sockets |
 
 Limits: 240 requests a minute per caller; ten failed secrets or tickets per
@@ -888,17 +892,68 @@ the 4 MiB frame.
 | a document's state | 32 MiB (measured at most every ten seconds a document) | a guest's frame that adds to it closes 4413; the owner's own edits and every read go on. The page says "This document is as large as a guest can make it. Your last edit was not saved." with Reload |
 
 **Whose name a caret carries.** A guest's presence is stamped whole by the
-service (work-kit `guardPresence`): the link's name, no picture, and a hue
+service (work-kit `guardPresence`): the name, a picture or none, and a hue
 the service picks so two guests in one document never wear the same one
 while eight are free (`presenceHue`: a principal keeps its hue while it
 stays, its second tab wears the same, a newcomer takes one nobody wears).
+The name is the link's, or under a rule the person's own (`guestNameIn`).
+Whatever name, picture or address the page sent is dropped.
 The owner's own connections carry his name as the host keeps it (`work.ownerName`,
 learned from his default mail identity; `ServiceConfig.owner`, `namePresence`) and keep the rest they sent; unset,
 his client's word stands.
 
+**Whose face.** Two rules, never mixed.
+
+- **Other guests see only the picture a person's own sign-in gave.** Main
+  keeps it on the person's row (`GuestStore.setPicture`: JPEG, PNG, WebP or
+  GIF, 2 MiB at most, anything else kept as none) under `picture_tag`, 18
+  random bytes made new with each picture. A mailed code gives none, so
+  today nobody has one: the next milestone's Google sign-in calls
+  `GuestRuntime.setPicture`. Main tells the service the tag with the
+  person's name (`people.<id>.face` in the link's facts), never the bytes
+  and never an address. The service's `presenceName` answers
+  `{name, image}`, where `image` is `/g/<id>/face/<person>.<tag>`
+  (`guestFaceIn`, guests/wire.ts) or null. A path, so the guest's page reads
+  it from its own origin and its `img-src 'self'` stands. On a sheet the
+  service sets `SheetPerson.image` the same way (routes/sheet.ts), from the
+  person's record and never from the client's message.
+- **`GET /g/<id>/face/<person>.<tag>`** serves it (routes/guests.ts `face`).
+  An `<img>` can send no token, so the tag is the key: it is handed out only
+  inside that item's presence. The service checks the tag against the link's
+  facts first, then asks main once (`guest-ask` `face`) and keeps the bytes
+  in memory (64 pictures at most). Main checks again: the link stands with
+  its rule, the person stands under it, the tag is their picture's. A wrong
+  tag, another person, a removed person, an ended link, a link with no rule
+  and a person with no picture all answer the same 404. It is sent with the
+  stored image type, `nosniff`, `default-src 'none'; sandbox` and
+  `private, max-age=3600`; a new picture has a new address.
+- **In his own window a guest wears the face Mail finds by address**
+  (work/guests/faces.ts). Presence names a guest by a principal, so the
+  window asks its host `work.guests.who {source}` (admin; `WORK_ASKS`) once
+  for the people it sees on an item, and again only when someone new comes.
+  A key that may not ask leaves initials. The bar's `Presence` gains
+  `address` and `picture` (LifeOS's `mail:faces` row), and `KindBar` draws
+  `Face address=` inside a `HostFacesScope`: LifeOS's picture, else the
+  Outlook directory's under its own rules, else initials
+  (work-mail.md "Faces"). The picture presence carried is dropped there: the
+  renderer's policy cannot load a guest-origin address, and it is not what
+  his window shows. A document passes `faceFor` (work-kit `EditorKit`), so a
+  guest's caret and comment wear the looked-up face or none. History's
+  authors do too (`Author`). LifeOS's index and the host's faces are read
+  only while a guest with an address is on the item.
+- **No directory photo reaches a guest.** A face found through his Outlook
+  session is a blob in his window. No route serves it, and presence never
+  carries it.
+- **Sheet faces key by whose they are.** The service tells main each
+  presence's principal (`SheetPresent.principal`, `presentOn`; a socket
+  hears a name, a hue, a picture and cells, never a principal). Main hands
+  his window the principal and drops the guest-origin picture
+  (sheets/presence.ts `forWindow`). `facesOf` keys by principal, else the
+  presence's own id, so two people of one name and hue are two faces.
+
 An edit link's guest leaving a document cuts a `guest-end` version.
-History and the document's comments name a guest by their link's name
-(`guestNameOf`).
+History and the document's comments name a guest by their link's name, or
+under a rule their own (`guestNameOf`).
 
 ## Downloads
 
@@ -1044,7 +1099,9 @@ edit", "until Dec 18", the guest's initials), then the owner's own editor
 dark by the browser's setting. Before the guest's own face the line draws the
 faces of who else is in the file (`Faces`: the app's 20px `Face`, lapped 6px,
 each ringed in the hue of their caret, three and a count past four); the
-owner's hosted page draws them too. The owner's page says his own name on
+owner's hosted page draws them too. A person whose own sign-in gave a
+picture wears it there (`Person.image`, drawn only when it is this origin's
+face address: `ownFace`); everyone else wears their initial. The owner's page says his own name on
 his caret (`self`, handed over with his pass), never "You", which a guest
 would read as themselves. What a link may not do is not drawn. A comment
 link gets its own small bar over selected words, since the editor draws none

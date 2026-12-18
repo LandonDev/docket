@@ -85,6 +85,14 @@ const waitForFaces = (wake: () => void) => {
   return () => void faceWaits.delete(wake);
 };
 
+/**
+ * For a face drawn outside this part (a caret's label, a comment in the document editor: work/guests/faces.ts): the
+ * picture held for a stored one now, a read of it started, and a word when any read lands.
+ */
+export const heldFacePicture = (url: string): string | undefined => (drawable(url) ? url : (facePictures.get(url) ?? undefined));
+export const readFacePicture = readFace;
+export const onFacePictures = waitForFaces;
+
 /** The picture to draw for a stored one: there at once when it was read before, undefined until it is or when it failed. */
 export function useFacePicture(url: string | undefined): string | undefined {
   const held = useSyncExternalStore(waitForFaces, () => (!url ? undefined : drawable(url) ? url : (facePictures.get(url) ?? undefined)));

@@ -111,7 +111,7 @@ export function SheetPage({
   /** The page never got its sheet. (A page that has it keeps trying for good, under its own line.) */
   onDown(): void;
   /** who else is on the sheet, as their selections come and go: the page's line draws their faces */
-  onPeople?(people: { id: string; name: string; color: string }[]): void;
+  onPeople?(people: { id: string; name: string; color: string; image?: string }[]): void;
   /** how the page's Download reads the sheet shown now (its id), once the grid is up; null when it goes */
   onSheetOf?(of: (() => string | null) | null): void;
   /** The phone's bridge (frame.ts): the grid says when it has drawn, and takes Undo and Redo. No format or find of the grid. */
@@ -200,7 +200,7 @@ export function SheetPage({
         people: (list) => {
           setPeople(list);
           // One face a person, whichever of their windows holds a selection.
-          const faces = new Map(list.map((p) => [`${p.name}|${p.hue}`, { id: p.id, name: p.name, color: `var(--presence-${((p.hue - 1) % 8) + 1})` }]));
+          const faces = new Map(list.map((p) => [`${p.name}|${p.hue}`, { id: p.id, name: p.name, color: `var(--presence-${((p.hue - 1) % 8) + 1})`, ...(p.image ? { image: p.image } : {}) }]));
           told.current.onPeople?.([...faces.values()]);
         },
         changed: (s) => queue?.save(s),

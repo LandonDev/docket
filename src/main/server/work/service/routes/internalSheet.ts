@@ -3,7 +3,7 @@ import { LifeosBackend, TcsheetBackend } from '../../sheets/host/backends'
 import { refKey, SheetHost } from '../../sheets/host/host'
 import type { A1Cell, HostAsk, SheetRef, Which } from '../../sheets/host/wire'
 import { RouteError, type InternalRoute, type RouteCtx } from './route'
-import { dropPresence, peopleOn, selectionOf, setPresence } from './sheetRooms'
+import { dropPresence, presentOn, selectionOf, setPresence } from './sheetRooms'
 
 /**
  * The internal sheet routes (docs/agents/work-sheets.md "Sheets the service
@@ -207,7 +207,8 @@ export const internalSheetRoutes: InternalRoute[] = [
         if (!at) throw new RouteError(400, 'at is a tab and a range')
         setPresence(key, id, { principal: 'owner', name: ctx.config().owner ?? 'The owner' }, at)
       }
-      return { people: peopleOn(key).filter((p) => p.id !== id) }
+      // Main alone reads this: each with whose presence it is, as the service's own word of a change carries it.
+      return { people: presentOn(key).filter((p) => p.id !== id) }
     }
   },
   ...(Object.keys(OPS) as HostAsk['op'][]).map(

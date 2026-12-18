@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import type { CanvasItem, CanvasKind } from "@shared/work";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Bone } from "../../components/bones";
@@ -18,6 +18,7 @@ import { downloadItem, keepItem, useItemFetch } from "./fetched";
 import { useKeptState } from "./store";
 import { History } from "../icons";
 import { workErrorWords } from "../../lib/workErrorWords";
+import { useGuestFaces } from "../guests/faces";
 
 /**
  * The bars and bodies whose kind's code did not load, by chunk. A body's Retry loads the code again (`loadAgain`), and
@@ -246,6 +247,9 @@ export function CanvasPane({
   const history = def.history && !historyOpen && !copy && module && !fetched && feeds.ready !== false && !shut ? shell.openHistory : undefined;
   const line = feeds.status && !(saveLine && feeds.status.saving) ? feeds.status : null;
   const historyOnLine = !!history && line?.tone === "quiet" && !!line.history;
+  // A guest in the item wears the face Mail finds for their address, in this window alone (work/guests/faces.ts).
+  const guests = useGuestFaces(environmentId, item, feeds.presence.map((p) => p.id));
+  const barFeeds = useMemo(() => ({ ...feeds, presence: guests.dress(feeds.presence) }), [feeds, guests]);
   const tools = waiting ? (waiting.phase === "fetching" ? <Bone data-bar-bone className="h-3 w-30" /> : undefined) : Bar ? <Bar {...props} /> : module || failed || def.bar === false ? undefined : <Bone data-bar-bone className="h-3 w-30" />;
   return (
     <div
@@ -266,7 +270,8 @@ export function CanvasPane({
       {/* History is for an item that has opened: not while the kind's code loads, nor while the kind says it is opening or could not open, nor while the body says it is shut. */}
       {/* While the kind's code loads, the bar holds a bone where its tools will be, so the body does not drop 32px when the code lands; a load that failed holds none. */}
       <KindBar
-        feeds={feeds}
+        feeds={barFeeds}
+        faces={guests.hostFaces}
         environmentId={environmentId}
         tools={tools}
         onDownload={fetched && !waiting ? () => downloadItem(environmentId, item) : undefined}

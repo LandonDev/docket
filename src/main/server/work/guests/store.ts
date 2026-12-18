@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { canonicalPath } from '../service/ctx'
 import { GUEST_KEEP_MS, type GuestDownload, type GuestLinkRow, type GuestLinkSource, type GuestRole } from '@shared/contract-work-guests'
@@ -153,11 +153,14 @@ export interface StoredPerson {
   removedWhy: 'him' | 'rule' | null
   /** tokens signed before this are dead */
   cutAt: number | null
+  /** the tag of the picture their own sign-in gave (`setPicture`); null while they have none */
+  pictureTag: string | null
 }
 
-type RawPerson = { id: string; link_id: string; email: string; key: string; name: string; via: string; tenant: string | null; proved_at: number; last_seen_at: number | null; first_opened_at: number | null; last_wrote_at: number | null; removed_at: number | null; removed_why: string | null; cut_at: number | null }
+type RawPerson = { id: string; link_id: string; email: string; key: string; name: string; via: string; tenant: string | null; proved_at: number; last_seen_at: number | null; first_opened_at: number | null; last_wrote_at: number | null; removed_at: number | null; removed_why: string | null; cut_at: number | null; picture_tag: string | null }
 
-const PERSON_COLUMNS = 'id, link_id, email, key, name, via, tenant, proved_at, last_seen_at, first_opened_at, last_wrote_at, removed_at, removed_why, cut_at'
+// The picture's bytes are read only when its face is served (`picture`); a tag with no picture names nothing.
+const PERSON_COLUMNS = 'id, link_id, email, key, name, via, tenant, proved_at, last_seen_at, first_opened_at, last_wrote_at, removed_at, removed_why, cut_at, CASE WHEN picture IS NOT NULL THEN picture_tag END AS picture_tag'
 
 const personOf = (r: RawPerson): StoredPerson => ({
   id: r.id,
@@ -173,8 +176,14 @@ const personOf = (r: RawPerson): StoredPerson => ({
   lastWroteAt: r.last_wrote_at,
   removedAt: r.removed_at,
   removedWhy: r.removed_at === null ? null : r.removed_why === 'rule' ? 'rule' : 'him',
-  cutAt: r.cut_at
+  cutAt: r.cut_at,
+  pictureTag: r.picture_tag
 })
+
+/** The image types a person's picture may be kept and served as: none a browser would run as a page. */
+export const PICTURE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+/** The most a person's picture holds (the fetch's own cap). */
+export const PICTURE_MAX_BYTES = 2 * 1024 * 1024
 
 /** A device's proof as main reads it back from a pass. */
 export interface StoredSession {
@@ -222,6 +231,13 @@ const rowOf = (r: Raw): StoredLink => ({
 })
 
 export const hashSecret = (secret: string): string => createHash('sha256').update(secret, 'utf8').digest('hex')
+
+/** Two short texts compared in the same time whatever they hold. */
+export function sameText(a: string, b: string): boolean {
+  const x = createHash('sha256').update(a, 'utf8').digest()
+  const y = createHash('sha256').update(b, 'utf8').digest()
+  return timingSafeEqual(x, y)
+}
 
 export const isLive = (l: Pick<StoredLink, 'revokedAt' | 'expiresAt'>, now = Date.now()): boolean => l.revokedAt === null && now < l.expiresAt
 
@@ -377,6 +393,26 @@ export class GuestStore {
     return Number(this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET removed_at = NULL, removed_why = NULL WHERE link_id = ? AND id = ? AND removed_at IS NOT NULL`).run(linkId, personId).changes) > 0
   }
 
+  /**
+   * The picture a person's own sign-in gave, kept on their row under a fresh tag no one can guess: its address on the
+   * guest origin holds the tag, so a new picture has a new address and the old one opens nothing. Null takes it away.
+   * A type no page may draw, or bytes past the cap, are kept as no picture. Answers the tag, or null for none.
+   */
+  setPicture(linkId: string, personId: string, picture: { bytes: Uint8Array; type: string } | null): string | null {
+    const type = picture?.type.split(';')[0]!.trim().toLowerCase()
+    const keep = picture && type && PICTURE_TYPES.has(type) && picture.bytes.byteLength > 0 && picture.bytes.byteLength <= PICTURE_MAX_BYTES ? { bytes: picture.bytes, type } : null
+    const tag = keep ? randomBytes(18).toString('base64url') : null
+    const changed = this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET picture = ?, picture_type = ?, picture_tag = ? WHERE link_id = ? AND id = ?`).run(keep ? Buffer.from(keep.bytes) : null, keep?.type ?? null, tag, linkId, personId).changes
+    return Number(changed) > 0 ? tag : null
+  }
+
+  /** A standing person's picture, by the tag its address carries; null for a wrong tag, a removed person or no picture. */
+  picture(linkId: string, personId: string, tag: string): { bytes: Uint8Array; type: string } | null {
+    const r = this.db.prepare(`SELECT picture, picture_type, picture_tag FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ? AND id = ? AND removed_at IS NULL AND picture IS NOT NULL`).get(linkId, personId) as { picture: Uint8Array; picture_type: string | null; picture_tag: string | null } | undefined
+    if (!r?.picture_tag || !r.picture_type || !sameText(r.picture_tag, tag)) return null
+    return { bytes: r.picture, type: r.picture_type }
+  }
+
   /** A person's tokens signed before now are dead, with nothing else changed. */
   cutPerson(linkId: string, personId: string, cutAt: number): void {
     this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET cut_at = ? WHERE link_id = ? AND id = ?`).run(cutAt, linkId, personId)
@@ -527,9 +563,12 @@ export function guestLinkedFile(db: DatabaseSync | undefined, source: { at: stri
   return fileLinked(db, canonicalPath(source.path))
 }
 
-/** The standing people under a link, by id, with the name each gave there: what other guests of the link may read. Never an email. */
-export const peopleNames = (store: GuestStore, linkId: string): Record<string, { name: string }> =>
-  Object.fromEntries(store.people(linkId).filter((p) => p.removedAt === null).map((p) => [p.id, { name: p.name }]))
+/**
+ * The standing people under a link, by id, with the name each gave there and, where their own sign-in gave a picture,
+ * its tag (`face`): what other guests of the link may read. Never an email.
+ */
+export const peopleNames = (store: GuestStore, linkId: string): Record<string, { name: string; face?: string }> =>
+  Object.fromEntries(store.people(linkId).filter((p) => p.removedAt === null).map((p) => [p.id, { name: p.name, ...(p.pictureTag ? { face: p.pictureTag } : {}) }]))
 
 /** A guest principal's name for a list of authors: a link's (`guest:<link>`), or a person's under it (`guest:<link>.<person>`); null when no row names it. */
 export function guestNameOf(db: DatabaseSync, principal: string): string | null {

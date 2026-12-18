@@ -3,8 +3,9 @@ import type { WebSocket } from 'ws'
 /**
  * Who is on each live sheet (docs/agents/work-sheets.md "Live editing"): the sockets of a sheet's room, and where
  * each person on it has their cells selected. A sheet is not a Yjs document, so its presence is the route's own: a
- * client says its selection, and everyone else on the sheet is told it under the name and the hue the service
- * gives, never the client's (the link's name for a guest, the owner's for him). His desktop grid is not on a
+ * client says its selection, and everyone else on the sheet is told it under the name, the hue and the picture the
+ * service gives, never the client's (the link's name for a guest, the owner's for him; a person's own picture where
+ * their sign-in gave one). His desktop grid is not on a
  * socket: main says its selection through an internal route and hears the room's through the service's wire.
  */
 
@@ -42,6 +43,11 @@ export interface SheetPerson {
   name: string
   /** 1 to 8: the presence hue (`--presence-N`), the same for one person's every window */
   hue: number
+  /**
+   * their own picture, where their sign-in gave one: its address on the guest origin (guests/wire.ts `guestFaceIn`).
+   * Set by the service from the person's record, never from a client's message.
+   */
+  image?: string
   /** the tab's id */
   sheet: string
   range: Box
@@ -59,6 +65,8 @@ export function onPresence(fn: (key: string, people: SheetPerson[]) => void): ()
 
 const personOf = ({ principal: _p, at: _a, ...person }: Held): SheetPerson => person
 export const peopleOn = (key: string): SheetPerson[] => [...(people.get(key)?.values() ?? [])].map(personOf)
+/** Who is on a sheet with whose presence each is (their token's principal): for main alone, never a socket (wire.ts `SheetPresent`). */
+export const presentOn = (key: string): (SheetPerson & { principal: string })[] => [...(people.get(key)?.values() ?? [])].map(({ at: _a, ...person }) => person)
 const told = (key: string): void => listeners.forEach((fn) => fn(key, peopleOn(key)))
 
 const int = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 2_000_000
@@ -82,10 +90,10 @@ function hueFor(room: ReadonlyMap<string, Held>, principal: string): number {
 }
 
 /** A person's selection said: kept, and told to every other socket of the sheet under the service's name and hue. */
-export function setPresence(key: string, id: string, who: { principal: string; name: string }, at: { sheet: string; range: Box }, except?: WebSocket, now = Date.now()): SheetPerson {
+export function setPresence(key: string, id: string, who: { principal: string; name: string; image?: string | null }, at: { sheet: string; range: Box }, except?: WebSocket, now = Date.now()): SheetPerson {
   let room = people.get(key)
   if (!room) people.set(key, (room = new Map()))
-  const held: Held = { id, name: who.name.slice(0, 80), hue: room.get(id)?.hue ?? hueFor(room, who.principal), sheet: at.sheet, range: at.range, principal: who.principal, at: now }
+  const held: Held = { id, name: who.name.slice(0, 80), hue: room.get(id)?.hue ?? hueFor(room, who.principal), ...(who.image ? { image: who.image } : {}), sheet: at.sheet, range: at.range, principal: who.principal, at: now }
   room.set(id, held)
   const person = personOf(held)
   broadcast(key, JSON.stringify({ t: 'presence', ...person }), { ...(except ? { except } : {}) })

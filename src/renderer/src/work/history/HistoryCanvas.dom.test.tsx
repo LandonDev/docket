@@ -376,3 +376,25 @@ describe("the history canvas", () => {
     await waitFor(() => expect(container.querySelector("[data-canvas-state]")).toBeNull());
   });
 });
+
+describe("a guest among the authors", () => {
+  it("asks the item's host who they are, once, for the face his window finds by address; with no guest it asks nothing", async () => {
+    await seat();
+    await waitFor(() => expect(screen.getByText("Wrote the morning")).toBeTruthy());
+    expect(host.current!.calls.filter((c) => c.method === "work.guests.who")).toEqual([]);
+    cleanup();
+    VERSIONS.unshift({ id: "v3", at: NOW - 30_000, cause: "guest-end", by: ["guest:L1.ken"], kept: "snapshot" });
+    try {
+      await seat();
+      await waitFor(() => expect(screen.getByText("Wrote the morning")).toBeTruthy());
+      await waitFor(() => expect(host.current!.calls.filter((c) => c.method === "work.guests.who")).toHaveLength(1));
+      const asked = host.current!.calls.find((c) => c.method === "work.guests.who")!.params as { source: { at: string; host: string; path: string } };
+      expect(asked.source).toMatchObject({ at: "file", host: "local" });
+      expect(asked.source.path).toMatch(/\.tcdoc$/);
+      // The host refuses here (a fake that knows no such ask): the row keeps its initials, and nothing breaks.
+      expect(document.querySelector("[data-canvas-state]")).toBeNull();
+    } finally {
+      VERSIONS.shift();
+    }
+  });
+});

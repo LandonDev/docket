@@ -18,6 +18,7 @@ import {
   type DocumentStatus,
   type DocumentView,
   type EditorAdapters,
+  type EditorFaceFor,
   type PageZoom,
   type FindHandle,
   type ReviewChange,
@@ -38,6 +39,7 @@ import { useSaving } from "../canvas/useCalm";
 import { hostName } from "../../lib/threadResources";
 import type { CanvasBodyProps, CanvasShell, MoreEntry, Presence, SavedAction, SavedLine, WrittenLine } from "../canvas/kind";
 import { mailSafeCopy } from "work-kit/formats/clipboard";
+import { useGuestFaces } from "../guests/faces";
 import { dayTime } from "../../lib/duration";
 import { copyText } from "../../lib/clipboard";
 import { useWorkCommands } from "../formats/command";
@@ -120,6 +122,8 @@ function presencePalette(): string[] {
   const style = getComputedStyle(document.documentElement);
   return Array.from({ length: 8 }, (_, i) => style.getPropertyValue(`--presence-${i + 1}`).trim().toLowerCase());
 }
+
+const NO_ONE: readonly string[] = [];
 
 export function presenceOf(people: readonly DocumentPresence[], palette: readonly string[] = presencePalette()): Presence[] {
   return people.map((p) => {
@@ -740,6 +744,12 @@ function Opened({
   onTextIn?(on: boolean): void;
 }) {
   const doc = useDocument(host, open);
+  // Whose picture a guest's caret and comment wear here: the face Mail finds for their address, or none (work/guests/faces.ts).
+  const [here, setHere] = useState<readonly string[]>(NO_ONE);
+  const authors = useMemo(() => [...Object.keys(open.names), ...here], [open.names, here]);
+  const paneSession = pane?.item.sessionId ?? "";
+  const shown = useMemo(() => ({ sessionId: paneSession, source: open.source }), [paneSession, open.source]);
+  const guests = useGuestFaces(host.env, shown, authors);
   const [offline, setOffline] = useState<{ word: string; detail: string } | null>(null);
   const offering = useDocDrafts(host, journal ?? null, shell);
   const margin = width >= MARGIN_FROM;
@@ -911,7 +921,14 @@ function Opened({
           setOffline(offlineWords(status, hostName(host.env)));
           if (status?.kind === "unreadable") onUnreadable?.();
         }}
-        onPresence={(people) => shell.presence(presenceOf(people))}
+        onPresence={(people) => {
+          shell.presence(presenceOf(people));
+          setHere((was) => {
+            const now = people.map((p) => p.id).filter((id) => id.startsWith("guest:"));
+            return now.length === was.length && now.every((id, i) => id === was[i]) ? was : now.length ? now : NO_ONE;
+          });
+        }}
+        faceFor={guests.faceFor}
         onAsk={onAsk}
         review={previewing ? null : review.state}
         {...(review.pageWords && !previewing ? { pageReview: review.pageWords } : {})}
@@ -1198,6 +1215,7 @@ export function DocumentFrame({
   margin,
   onStatus,
   onPresence,
+  faceFor,
   onAsk,
   review,
   pageReview,
@@ -1210,6 +1228,8 @@ export function DocumentFrame({
   doc: DocumentHandle;
   open: DocOpen;
   margin: boolean;
+  /** Whose picture a caret and a comment wear (work-kit `EditorKit.faceFor`); left out, each wears the one it came with. */
+  faceFor?: EditorFaceFor;
   onStatus?(status: DocumentStatus | null): void;
   onPresence?(people: DocumentPresence[]): void;
   onAsk?(selection: DocumentSelection): void;
@@ -1249,7 +1269,7 @@ export function DocumentFrame({
   const side = margin && !(pages?.sheets ?? false);
   const { view, zoom, onView, onZoom, onPages, onDocumentHandle } = pages ?? {};
   return (
-    <EditorKitProvider value={{ theme: scheme, ladder: DOCUMENT_LADDER, fonts: DOC_FONTS }}>
+    <EditorKitProvider value={{ theme: scheme, ladder: DOCUMENT_LADDER, fonts: DOC_FONTS, ...(faceFor ? { faceFor } : {}) }}>
       <EditorAdaptersProvider adapters={doc.adapters}>
         {/* The editor's keys are its own while the caret is here (docs/agents/work-editors.md "Who hears a key"): ⌘B is bold, ⌘K a link. */}
         <div

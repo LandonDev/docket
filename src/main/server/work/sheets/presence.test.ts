@@ -15,7 +15,7 @@ function host(items: Partial<CanvasItem>[]) {
   return { ctx: ctx as never, pushes, asked }
 }
 const range = { startRow: 2, endRow: 2, startColumn: 1, endColumn: 3 }
-const dana = { id: 'p1', name: 'Dana Lee', hue: 2, sheet: 'sheet1', range }
+const dana = { id: 'p1', principal: 'guest:L1.dana', name: 'Dana Lee', hue: 2, sheet: 'sheet1', range }
 const item = (id: string, state = 'open') => ({ id, sessionId: `t-${id}`, state, source: { at: 'file', host: 'env_box', path: '/work/Budget.tcsheet' } }) as CanvasItem
 const REF = { tcsheet: '/work/Budget.tcsheet' }
 
@@ -47,5 +47,13 @@ describe("who is on a sheet, for the desktop grid", () => {
       { push: { push: 'work.sheets', sessionId: 't-i2', itemId: 'i2', rev: 0, presence: [dana, mine] }, opts: { path: '/work/Budget.tcsheet' } }
     ])
     expect(sheetPresent(ctx, { key: 'lifeos:other', people: [dana] })).toBe(0)
+  })
+
+  it('his window is told whose presence each is, and never the guest-origin picture it cannot load', async () => {
+    const { ctx, pushes } = host([item('i1')])
+    await sayPresence(ctx, item('i1'), REF, {})
+    sheetPresent(ctx, { key: 'tcsheet:/work/Budget.tcsheet', people: [{ ...dana, image: '/g/L1/face/dana.tag' }] })
+    expect(pushes.at(-1)!.push).toEqual({ push: 'work.sheets', sessionId: 't-i1', itemId: 'i1', rev: 0, presence: [dana] })
+    expect(JSON.stringify(pushes)).not.toContain('/face/')
   })
 })
