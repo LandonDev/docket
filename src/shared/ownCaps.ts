@@ -83,6 +83,7 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.meet.setOrigin',
   'work.meet.proof',
   'work.guests.setOrigin',
+  'work.guests.who',
   'work.frameio.setPublicUrl',
   'work.office.filesSetRoots',
   'work.office.vmSync',
