@@ -66,7 +66,7 @@ it('groups explicit copies, separates loose homes, and counts a linked thread ju
 })
 it('keeps saves by host and event, independent of the native unread rule', () => {
   const { counts } = select(data.items, initial, now)
-  expect(counts).toEqual({ Active: 5, All: 7, Running: 1, Unread: 2, Waiting: 1, 'Needs you': 1, Finished: 4, 'Review later': 1 })
+  expect(counts).toEqual({ Active: 6, All: 7, Running: 1, Unread: 2, Waiting: 1, 'Needs you': 1, Finished: 4, 'Review later': 1 })
   const { selected } = select(data.items, { ...initial, filter: 'Review later' }, now)
   expect(selected.map((i) => i.row)).toEqual([done])
   expect(selected[0].pins.map((p) => p.ref.seq)).toEqual([5, 2])
@@ -158,4 +158,18 @@ it('uses read marks for failed runs without adding unread dots or hiding outstan
   expect(list(0).counts).toMatchObject({ Unread: 0, Active: 1 })
   expect(list(now).counts).toMatchObject({ Unread: 0, Active: 0, All: 1 })
   expect(list(now, held).counts.Active).toBe(1)
+})
+
+it('keeps an unread result in Active until its master arrives or the reader sees it', () => {
+  const master = activity('Lead', { isMaster: true, readAt: now })
+  const child = activity('Build', { master: master.ref, housed: true })
+  function list(rows: ActivityRow[]) {
+    return select(dataset({ version: 1, revision: 1, hosts: [box], rows }, identity, undefined, {}, 0).items, initial, now)
+  }
+  expect(list([child]).selected.map(item => item.row)).toEqual([child])
+  expect(list([child]).counts.Unread).toBe(0)
+  expect(list([{ ...child, readAt: now }]).selected).toEqual([])
+  const batch = list([child, master]).selected
+  expect(batch.map(item => item.row)).toEqual([master])
+  expect(batch[0].children[0].orphanResult).toBe(false)
 })

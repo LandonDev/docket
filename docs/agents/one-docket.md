@@ -257,8 +257,8 @@ thread. Keep a result outside a batch until the reader opens it or marks it
 read. Read results leave the list once the reader moves on. Badges, unread
 counts and the separate Chats and Work Chats lists use the full set.
 
-**Show 12 finished** reveals the hidden rows. **Hide 12 finished** puts
-them away. Each list remembers the choice by workspace and window slot
+In the side column, **Show 12 finished** reveals the hidden rows.
+**Hide 12 finished** hides them again. Each list remembers the choice by workspace and window slot
 in `features/activity/reveal.ts`. Search includes hidden titles and batch
 children without changing that choice.
 
@@ -279,8 +279,9 @@ two chat homes, new drafts and closing a footer tab.
 
 **Active** starts with the same threads as the workspace lists. **All**
 includes the rest. **Finished** keeps its own count, including finished
-masters and unread results. The reveal control switches between Active
-and All. The all-workspaces scope remembers its own choice.
+masters and unread results. Choose **Active** or **All** in the filter row
+or the compact picker. Overview remembers that choice for each workspace
+and for **All workspaces**. Clearing a search keeps the saved choice.
 
 **Workspaces** pairs the model with the title and the time with the
 project. A lone finish time sits under the model. **Catch-up** pairs the workspace with the time or status.

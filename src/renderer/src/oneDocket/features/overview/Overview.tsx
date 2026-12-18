@@ -306,7 +306,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   function edit(patch: Partial<Criteria>) {
     if (previewKey) ports.preview(null)
     const next = { ...criteria, ...patch }
-    if (patch.filter === 'Active' || patch.filter === 'All') {
+    if (patch !== initial && (patch.filter === 'Active' || patch.filter === 'All')) {
       saveFinished('overview', next.scope, patch.filter === 'All')
     } else if (patch.scope !== undefined && (next.filter === 'Active' || next.filter === 'All')) {
       next.filter = defaultFilter(next.scope)
@@ -450,6 +450,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
       </div>
     )
   }
+  const filtered = data.items.length > 0 && !sameData(criteria, initial)
   return (
     <div className="ov" data-view={view}>
       <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
@@ -468,11 +469,11 @@ export function Overview({ ports }: { ports: FramePorts }) {
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>
-                  {!activity ? 'Activity unavailable' : data.items.length ? 'No matching threads' : 'No open threads'}
+                  {!activity ? 'Activity unavailable' : filtered ? 'No matching threads' : 'No open threads'}
                 </EmptyTitle>
                 {!activity && <EmptyDescription>Check the connection to your computers.</EmptyDescription>}
               </EmptyHeader>
-              {data.items.length > 0 && !sameData(criteria, initial) && (
+              {filtered && (
                 <Button size="sm" variant="outline" onClick={() => edit(initial)}>
                   Clear filters
                 </Button>

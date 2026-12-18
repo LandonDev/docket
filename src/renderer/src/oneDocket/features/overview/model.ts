@@ -34,6 +34,7 @@ export type Item = {
   complete: number
   group: ReturnType<typeof sidebarSection>
   state: 'Needs you' | 'Running' | 'Waiting' | 'Finished'
+  orphanResult: boolean
   unseen: boolean
   unread: boolean
 }
@@ -87,6 +88,7 @@ export function dataset(
       row,
       group,
       project: project && project !== space.name ? project : repo,
+      orphanResult: source.orphanResult,
       unseen: source.unseen,
       unread,
       pending,

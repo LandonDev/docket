@@ -21,13 +21,13 @@ export function mixedWorkspaces(identity: WorkspaceIdentity, rows: readonly Acti
 /** Filter list roots only. Badges and explicit batch disclosures use the full set.
  * Failed runs have no unread dot, so check their read mark separately. */
 export function visibleByDefault(
-  { row, unread, unseen }: { row: ActivityRow; unread: boolean; unseen: boolean },
+  { row, unread, unseen, orphanResult }: { row: ActivityRow; unread: boolean; unseen: boolean; orphanResult?: boolean },
   openKey?: string,
 ): boolean {
   if (row.isMaster || (openKey && openKey === threadKey(row.ref))) return true;
   if (row.actionPending || row.wait || row.heldBy || row.treeHasPaused) return true;
   if (row.status === "error" || row.status === "stopped") return unseen || !!row.treeHasLiveWork;
-  if (row.needsYou || row.forecast || (unread && !row.housed)) return true;
+  if (row.needsYou || row.forecast || orphanResult || (unread && !row.housed)) return true;
   if (watchesPreview(row)) return false;
   return !!row.treeHasLiveWork || (row.status !== "done" && row.status !== "idle");
 }

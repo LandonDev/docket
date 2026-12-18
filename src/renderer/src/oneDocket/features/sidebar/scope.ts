@@ -18,6 +18,7 @@ export type Item = {
   pins: number[];
   unread: boolean;
   unseen: boolean;
+  orphanResult: boolean;
   children: Item[];
   pending: ActivityRow["pendingChildren"];
 };
@@ -136,7 +137,7 @@ export function activityRoots(
   const rows = new Map(activity.rows.map((row) => [threadKey(row.ref), row]));
   const roots = new Map<string, Item>();
   const members = new Map<string, Item>();
-  function item(row: ActivityRow): Item {
+  function item(row: ActivityRow, nested = false): Item {
     const unseen = row.updatedAt > (seen[row.ref.sessionId] ?? row.readAt ?? floor);
     const unread = unreadCanShow(row) && unseen;
     const project = row.project ? labels.get(JSON.stringify([refKey(row.project), row.project.projectId])) : undefined;
@@ -144,6 +145,8 @@ export function activityRoots(
       row,
       project: row.projectName ?? project,
       unseen,
+      // A missing master cannot surface this result. Keep the host's badge facts intact.
+      orphanResult: !nested && !!row.housed && unread,
       unread: rowUnread({ ...row, unread }),
       pins: [...(pins.get(threadKey(row.ref)) ?? [])],
       children: [],
@@ -153,7 +156,7 @@ export function activityRoots(
   for (const [id, row] of rows) {
     if (row.parentId) continue;
     if (row.master && rows.get(threadKey(row.master))?.isMaster) {
-      members.set(id, item(row));
+      members.set(id, item(row, true));
       continue;
     }
     if (include(row)) {

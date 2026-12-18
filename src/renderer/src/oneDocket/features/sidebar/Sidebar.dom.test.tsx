@@ -545,3 +545,14 @@ it("drops a newly read result without rendering its neighbor and uses the latest
   fireEvent.click(screen.getByText("First"));
   expect(next.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: first.ref }));
 });
+
+it("shows an unread result when the master is missing without adding a tab badge", () => {
+  const child = row("Report", { status: "done", readAt: 0, housed: true, master: { host: "mac", sessionId: "missing" } });
+  const { ports, snap } = setup([child]);
+  const view = render(<Sidebar ports={ports} />);
+  expect(screen.getByText("Report")).toBeTruthy();
+  expect(unreadByTab(identity, activityRoots(undefined, snap, undefined, {}, 0).values()).size).toBe(0);
+  view.rerender(<Sidebar ports={setup([{ ...child, readAt: 200 }]).ports} />);
+  expect(screen.queryByText("Report")).toBeNull();
+  expect(screen.getByText("Show 1 finished")).toBeTruthy();
+});

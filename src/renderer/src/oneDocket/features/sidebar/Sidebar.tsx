@@ -258,7 +258,7 @@ function List({
             )}
             {hidden > 0 && (
               <ItemButton
-                className="local-toggle text-muted-foreground"
+                className="local-toggle mb-2 text-muted-foreground"
                 aria-expanded={showFinished}
                 onClick={() => reveal(!showFinished)}
               >
