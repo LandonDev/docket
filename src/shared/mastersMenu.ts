@@ -6,7 +6,7 @@ import { stateLine } from './notes'
 import { durationOf } from './work/duration'
 import type { Eta } from './contract-eta'
 import { etaLive, etaWords, laterWords } from './etaWords'
-import { finishOf, masterLive, needWords, needsOf, openNeeds, restWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
+import { batchThreadStatus, finishOf, masterLive, needWords, needsOf, openNeeds, restWords, stepToken, subsOf, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
 
 export { finishOf, masterLive, needWords, needsOf, nextExpiry, stateWords, threadOut, unread, type HeldMaster, type HeldThread, type MasterNeed, type MastersByHost } from './mastersRules'
 
@@ -133,7 +133,10 @@ export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, '
     needs: openNeeds(state.needs ?? [], now),
     failedStep: failed ? { name: failed.name, at: failedAt(failed) } : null,
     ...(running ? { runningStep: { name: running.name, at: running.startedAt ?? running.at ?? 0 } } : {}),
-    threads: (state.children ?? []).filter((c) => c.asks || threadOut(c.status)).map((c) => ({ id: c.sessionId, title: c.title, status: c.status, host: c.environmentId, ...(c.asks ? { asks: true } : {}) })),
+    threads: (state.children ?? []).flatMap((c) => {
+      const status = batchThreadStatus(c.status, c.busy)
+      return c.asks || threadOut(status) ? [{ id: c.sessionId, title: c.title, status, host: c.environmentId, ...(c.asks ? { asks: true } : {}) }] : []
+    }),
     landed: landedOf(state.landed, state.children, state.finishedAt, state.landedCount),
     blocked: blockedOf(state.blocked, state.children)
   }
@@ -182,6 +185,9 @@ export type FoldResult = 'none' | 'changed' | 'unknown'
 
 const worst = (a: FoldResult, b: FoldResult): FoldResult => (a === 'unknown' || b === 'unknown' ? 'unknown' : a === 'changed' || b === 'changed' ? 'changed' : 'none')
 
+/** A root thread's status in its batch, from its pushed meta: at rest over a landing or live subagents, it is at work. */
+const statusInBatch = (meta: SessionMeta): string => batchThreadStatus(meta.status, meta.landing || meta.treeHasLiveWork)
+
 /**
  * A thread's own host says its state. Its master, on whichever host, takes it: out, it is listed; not out, it
  * leaves (on its master's host) or stays as that host's word against an older record (from another host). A master
@@ -195,8 +201,9 @@ function foldThread(hosts: MastersByHost, from: string, meta: SessionMeta): Fold
       const was = master.threads.find((t) => t.id === meta.id)
       if (!mine && !was) continue
       const direct = masterHost !== from
-      const out = mine && !meta.archived && (meta.agentAsks || threadOut(meta.status))
-      const next: HeldThread | null = mine && (out || direct) ? { id: meta.id, title: meta.title, status: out ? meta.status : 'done', host: from, ...(out && meta.agentAsks ? { asks: true } : {}), ...(direct ? { direct } : {}) } : null
+      const status = statusInBatch(meta)
+      const out = mine && !meta.archived && (meta.agentAsks || threadOut(status))
+      const next: HeldThread | null = mine && (out || direct) ? { id: meta.id, title: meta.title, status: out ? status : 'done', host: from, ...(out && meta.agentAsks ? { asks: true } : {}), ...(direct ? { direct } : {}) } : null
       if (was?.status === next?.status && was?.asks === next?.asks && was?.title === next?.title && !!was?.direct === !!next?.direct) continue
       const rest = master.threads.filter((t) => t.id !== meta.id)
       masters.set(master.id, { ...master, threads: next ? [...rest, next] : rest })
@@ -258,7 +265,8 @@ export function foldOut(out: MasterBriefs['out'], push: MasterPush): MasterBrief
   for (const meta of metas) {
     if (meta.parentId) continue
     const rest = next.filter((t) => t.id !== meta.id)
-    next = meta.masterId && !meta.archived && (meta.agentAsks || threadOut(meta.status)) ? [...rest, { id: meta.id, title: meta.title, status: meta.status, masterId: meta.masterId, ...(meta.agentAsks ? { asks: true } : {}) }] : rest
+    const status = statusInBatch(meta)
+    next = meta.masterId && !meta.archived && (meta.agentAsks || threadOut(status)) ? [...rest, { id: meta.id, title: meta.title, status, masterId: meta.masterId, ...(meta.agentAsks ? { asks: true } : {}) }] : rest
   }
   return next
 }
@@ -391,7 +399,7 @@ export interface MasterRow {
   needsHim: boolean
 }
 
-function rowOf(hostId: string, brief: HeldMaster, now: number, zone?: string, away = false): MasterRow | null {
+function rowOf(hostId: string, brief: HeldMaster, now: number, subs: ReturnType<typeof subsOf>, zone?: string, away = false): MasterRow | null {
   const need = needsHim(brief, now)
   if (need === null && !masterLive(brief)) return null
   // A master at work says when its batch will be done first, then its own status and that status's age. One on a
@@ -406,7 +414,7 @@ function rowOf(hostId: string, brief: HeldMaster, now: number, zone?: string, aw
       ? brief.failure.summary
       : brief.line && brief.lineAt !== null
         ? `${done ? `${done}. ` : ''}${fitLine(brief.line, MENU_LINE_MAX - 20 - (done ? done.length + 2 : 0))} (${ageWords(now - brief.lineAt).replace(/ /g, NBSP)})`
-        : done || restWords(brief))
+        : done || restWords(brief, subs))
   // `says` is within the cap by construction where it carries an age; anything else is cut at a word.
   return { hostId, id: brief.id, title: fitLine(brief.title, MENU_TITLE_MAX) || 'Untitled', says: says.length <= MENU_LINE_MAX ? says : fitLine(says, MENU_LINE_MAX), needsHim: need !== null }
 }
@@ -414,9 +422,10 @@ function rowOf(hostId: string, brief: HeldMaster, now: number, zone?: string, aw
 /** The rows: the masters that need him first, then the rest at work; each group by title, so a row keeps its place. */
 export function masterRows(hosts: MastersByHost, now: number, zone?: string, away: ReadonlySet<string> = new Set()): MasterRow[] {
   const rows: MasterRow[] = []
+  const subs = subsOf([...hosts.values()].flatMap((masters) => [...masters.values()]))
   for (const [hostId, masters] of hosts) {
     for (const brief of masters.values()) {
-      const row = rowOf(hostId, brief, now, zone, away.has(hostId))
+      const row = rowOf(hostId, brief, now, subs, zone, away.has(hostId))
       if (row) rows.push(row)
     }
   }

@@ -2,6 +2,8 @@ import type { Eta } from '@shared/contract-eta'
 import type { BatchState, MasterBrief, MasterBriefs, MasterStatus } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
 import { blockedOf, briefOfBatch, briefOfMeta, landedOf, threadOut } from '@shared/mastersMenu'
+import { batchThreadStatus } from '@shared/mastersRules'
+import { LIVE_STATUSES } from '@shared/session-lifecycle'
 
 /**
  * This host's masters as the Mac's menu bar item lists them: what
@@ -30,7 +32,9 @@ export interface MastersBriefDeps {
   /** the batch's steps, needs and landings, read without loading it into the engine (batch.ts `peek`) */
   batch(masterId: string): Pick<BatchState, 'steps' | 'needs'> & Partial<Pick<BatchState, 'landed' | 'landedAt' | 'landedCount' | 'finishedAt' | 'blocked'>>
   /** the batch's threads on other hosts, as this host last recorded them */
-  farThreads(masterId: string): readonly { sessionId: string; environmentId: string; title: string; status: string }[]
+  farThreads(masterId: string): readonly { sessionId: string; environmentId: string; title: string; status: string; landing?: boolean }[]
+  /** whether merge_branch's landing of a thread here still runs, however its turn ended (mergeReview.ts `landing`) */
+  landing?(sessionId: string): boolean
   /** the master's status line and when it wrote it (boardDigest.ts `lineOf`); one the reader cannot give now is no
    *  line here, read again until it lands, and then pushed to whoever asked (`master-line`, `onLineRead`) */
   line(masterId: string): Promise<Pick<MasterStatus, 'line' | 'at'> | null>
@@ -56,11 +60,22 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     }
   }
   const flag = (id: string) => asks.has(id) ? { asks: true } : {}
+  // The same walk over live agents: a thread at rest over one, or over its own landing, is at work to its batch.
+  const live = new Set<string>()
+  for (const agent of raw) {
+    if (agent.archived || !agent.parentId || !LIVE_STATUSES.has(agent.status)) continue
+    let id: string | null | undefined = agent.parentId
+    while (id && !live.has(id)) {
+      live.add(id)
+      id = byId.get(id)?.parentId
+    }
+  }
+  const statusOf = (s: SessionMeta): string => batchThreadStatus(s.status, live.has(s.id) || deps.landing?.(s.id))
   const mine = new Set(raw.filter((s) => s.isMaster && !s.archived && !s.parentId).map((s) => s.id))
   // This host's threads still out of a batch whose master lives elsewhere: its own word of them, whole.
   const out = raw
-    .filter((s) => s.masterId && !mine.has(s.masterId) && !s.parentId && !s.archived && (threadOut(s.status) || asks.has(s.id)))
-    .map((s) => ({ id: s.id, title: s.title, status: s.status as string, masterId: s.masterId!, ...flag(s.id) }))
+    .filter((s) => s.masterId && !mine.has(s.masterId) && !s.parentId && !s.archived && (threadOut(statusOf(s)) || asks.has(s.id)))
+    .map((s) => ({ id: s.id, title: s.title, status: statusOf(s), masterId: s.masterId!, ...flag(s.id) }))
   const metas = raw.filter((s) => mine.has(s.id))
   // Every line asked at once: each may wait on the reader worker, and one after another they added up to seconds.
   const lines = await Promise.all(metas.map((meta) => deps.line(meta.id).catch(() => null)))
@@ -69,13 +84,13 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     if (!s.masterId || !mine.has(s.masterId) || s.parentId || s.archived) continue
     let list = own.get(s.masterId)
     if (!list) own.set(s.masterId, (list = []))
-    list.push({ id: s.id, title: s.title, status: s.status as string, host: deps.hostId, ...flag(s.id) })
+    list.push({ id: s.id, title: s.title, status: statusOf(s), host: deps.hostId, ...flag(s.id) })
   }
   metas.forEach((meta, i) => {
     const line = lines[i]
     const all: MasterBrief['threads'] = [
       ...(own.get(meta.id) ?? []),
-      ...deps.farThreads(meta.id).map((r) => ({ id: r.sessionId, title: r.title, status: r.status, host: r.environmentId }))
+      ...deps.farThreads(meta.id).map((r) => ({ id: r.sessionId, title: r.title, status: batchThreadStatus(r.status, r.landing), host: r.environmentId }))
     ]
     const threads = all.filter((t) => t.asks || threadOut(t.status))
     const batch = deps.batch(meta.id)

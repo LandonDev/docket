@@ -841,6 +841,9 @@ export interface SessionMeta {
   /** An unarchived subagent in this root’s tree awaits a question or approval. */
   agentAsks?: boolean
   treeHasLiveWork?: boolean
+  /** merge_branch's landing of this thread still runs, however its turn ended (mergeReview.ts `landing`):
+   *  transient like `activity`, absent when none. Its batch does not count it done. */
+  landing?: boolean
   treeHasPaused?: boolean
   treeFrozenActiveElapsed?: number | null
   /** Orchestration threads: this run's tune — conduct overrides on top of

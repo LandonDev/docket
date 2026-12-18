@@ -10703,7 +10703,8 @@ export class SessionRegistry {
    *  or the thread's removal (mergeReview.ts says each stage). */
   setLanding(sessionId: string, line: string | null, since = Date.now()): void {
     const had = this.landings.get(sessionId)
-    if (line === null ? !this.landings.delete(sessionId) : had?.line === line) return
+    // Its end goes out even with no line held (a settle dropped it): the row's `landing` changes with it.
+    if (line === null ? !this.landings.delete(sessionId) && !this.landingProbe : had?.line === line) return
     if (line !== null) this.landings.set(sessionId, { line, since: had ? had.since : since })
     const meta = this.row(sessionId)
     if (meta) this.notifyMeta(meta)
@@ -10770,6 +10771,12 @@ export class SessionRegistry {
     const kept = (this.notices.get(sessionId) ?? []).filter((t) => !gone(t))
     if (kept.length) this.notices.set(sessionId, kept)
     else this.notices.delete(sessionId)
+  }
+
+  /** Whether merge_branch's landing of a thread still runs (mergeReview.ts `landing`; index.ts sets it): the row's `landing`. */
+  private landingProbe: ((sessionId: string) => boolean) | null = null
+  setLandingProbe(probe: ((sessionId: string) => boolean) | null): void {
+    this.landingProbe = probe
   }
 
   /** Work's word, at a turn's start, that the thread's tools changed since its last turn (index.ts sets it). */
@@ -12338,6 +12345,7 @@ export class SessionRegistry {
       agentAsks: session.parentId ? undefined : tree.agentAsks,
       // A host resume on its way is live work too: no row says running before its text is in.
       treeHasLiveWork: tree.hasLiveWork || this.nudgingUnder(root.id),
+      ...(this.landingProbe?.(session.id) ? { landing: true } : {}),
       treeHasPaused: tree.hasPaused,
       treeFrozenActiveElapsed: tree.frozenActiveElapsed
     }

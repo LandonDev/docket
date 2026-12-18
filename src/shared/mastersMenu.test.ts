@@ -233,6 +233,11 @@ describe('masterRows', () => {
     // at rest over a batch at work (a queued thread is not done) it is at work too
     const queued = brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane', status: 'queued', host: 'box' }] })
     expect(masterRows(hostsOf(queued), NOW)[0].says).toBe('Working')
+    // so is one whose sub-master's batch works, on any host
+    const top = brief({ line: null, lineAt: null, status: 'watching' })
+    const sub = brief({ id: 'sub', parent: 'm1', status: 'idle', threads: [{ id: 'c1', title: 'Lane', status: 'running', host: 'mac' }] })
+    expect(masterRows(new Map([['box', new Map([['m1', top]])], ['mac', new Map([['sub', sub]])]]), NOW).find((r) => r.id === 'm1')?.says).toBe('Working')
+    expect(masterRows(hostsOf(top), NOW)[0].says).not.toBe('Working')
     const waits = brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane', status: 'paused', host: 'box' }] })
     expect(masterRows(hostsOf(waits), NOW)[0].says).toBe('Waiting on its batch')
   })
@@ -423,6 +428,22 @@ describe('foldMasterPush', () => {
     expect(foldMasterPush(hosts, 'box', { push: 'session', session: thread({ status: 'idle' }) }, NOW)).toBe('changed')
     expect(hosts.get('box')!.get('m1')!.threads).toEqual([])
     expect(masterRows(hosts, NOW)).toEqual([])
+  })
+
+  it('a batch thread at rest over its own landing or live subagents keeps its master at work, as watching, by either push', () => {
+    const hosts = hostsOf(brief({ status: 'idle' }))
+    for (const at of [{ landing: true }, { treeHasLiveWork: true }]) {
+      expect(foldMasterPush(hosts, 'box', { push: 'session', session: thread({ status: 'idle', ...at }) }, NOW)).toBe('changed')
+      expect(hosts.get('box')!.get('m1')!.threads).toEqual([{ id: 'c1', title: 'Build the board', status: 'watching', host: 'box' }])
+      expect(masterRows(hosts, NOW)).toMatchObject([{ id: 'm1', says: expect.stringContaining('Landing the last three lanes') }])
+      foldMasterPush(hosts, 'box', { push: 'session', session: thread({ status: 'idle' }) }, NOW)
+      expect(masterRows(hosts, NOW)).toEqual([])
+    }
+    // the batch's own record says the same of a thread it holds at rest but not done
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child({ status: 'done', busy: true })] }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.threads).toEqual([{ id: 'c1', title: 'Build the board', status: 'watching', host: 'box' }])
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child({ status: 'done' })] }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.threads).toEqual([])
   })
 
   it('a batch thread that waits on him is the master’s question, from any host', () => {
@@ -697,6 +718,7 @@ describe('foldOut: a host’s word of its threads in other batches, kept current
     const asks = foldOut(out, { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) })
     expect(asks).toEqual([{ id: 'c1', title: 'Build it', status: 'waiting', masterId: 'm1' }])
     expect(foldOut(asks, { push: 'sessions', sessions: [meta({ id: 'c1', isMaster: false, masterId: 'm1', status: 'done' })] })).toEqual([])
+    expect(foldOut(asks, { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'idle', landing: true }) })).toEqual([{ id: 'c1', title: 'Build it', status: 'watching', masterId: 'm1' }])
     expect(foldOut(asks, { push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', status: 'waiting', archived: true }) })).toEqual([])
     expect(foldOut(asks, { push: 'session', session: meta({ id: 's1', parentId: 'c1', status: 'waiting' }) })).toBe(asks)
   })

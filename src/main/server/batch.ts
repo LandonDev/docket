@@ -935,6 +935,7 @@ export class Batches {
         title: m.title,
         status: m.status,
         ...(m.local?.agentAsks ? { asks: true } : {}),
+        ...(this.busyAtRest(m) ? { busy: true } : {}),
         threadType: m.local?.threadType ?? m.remote?.threadType ?? null,
         provider: m.local?.provider ?? m.remote?.provider ?? '',
         model: m.local?.model ?? m.remote?.model ?? '',
@@ -1016,6 +1017,12 @@ export class Batches {
       remote: r
     }))
     return [...local, ...remote]
+  }
+
+  /** A child whose turn is over while its landing, or a subagent under it, still works (`BatchChild.busy`). */
+  private busyAtRest(m: BatchMember): boolean {
+    if (!REMOTE_DONE.has(m.status as SessionMeta['status'])) return false
+    return m.local ? !!this.deps.landing?.(m.sessionId) || !!m.local.treeHasLiveWork : !!m.remote?.landing
   }
 
   /** Whether the master or he wrote the rules (StoredBatch.stated): a successor carries only steps someone wrote (masterSuccessor.ts). */

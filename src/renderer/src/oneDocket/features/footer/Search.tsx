@@ -18,10 +18,10 @@ import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import type { Chat, FooterPorts } from "./chats";
 import { StatusMark } from "../../../components/ui/status";
 import { reveal } from "../../../components/ui/reveal";
-import { details, chatStatus, shownStatus } from "./details";
+import { details, chatStatus, shownStatus, useFooterMasters } from "./details";
 
 function ChatDetails({ chat, place, host }: { chat: Chat; place: boolean; host: boolean }) {
-  const mark = chatStatus(chat);
+  const mark = chatStatus(chat, useFooterMasters());
   const resting = mark && !marksAtRest(mark.state);
   return (
     <>
@@ -68,6 +68,7 @@ export default function Search({
   const result = useRef<HTMLButtonElement>(null);
   const seen = useLastSeen();
   const floor = useSeenFloor();
+  const masters = useFooterMasters();
   const rows = useMemo(() => {
     const chats = Array.from(all.values());
     const housed = housedIds(chats.flatMap((chat) => (chat.meta ? [chat.meta] : [])));
@@ -76,13 +77,13 @@ export default function Search({
       const m = chat.meta;
       if (filter === "Here" && chat.scope.key !== active.scope.key) return false;
       if (filter === "Masters" && !m?.isMaster) return false;
-      const status = shownStatus(chat);
+      const status = shownStatus(chat, masters);
       if (filter === "Running" && status !== "running" && status !== "starting") return false;
       if (filter === "Waiting" && m?.status !== "waiting") return false;
       if (filter === "Unread" && (!m || !threadRow(m, seen, floor, housed.has(chat.id)).unread)) return false;
-      return !text || [chat.title, chat.scope.place, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);
+      return !text || [chat.title, chat.scope.place, m?.threadType, m?.model, details(chat, masters)].join(" ").toLowerCase().includes(text);
     });
-  }, [all, active.scope.key, query, filter, seen, floor]);
+  }, [all, active.scope.key, query, filter, seen, floor, masters]);
   const mixed = useMemo(() => {
     const hosts = new Map<string, Set<string>>();
     for (const { scope, ref, meta } of all.values()) {
@@ -184,7 +185,7 @@ export default function Search({
                 ref={chat === current ? result : null}
                 className="min-w-0 flex-1 flex-nowrap items-start rounded-md hover:bg-hover-fill aria-[current=true]:bg-muted"
                 aria-label={chat.title}
-                aria-description={details(chat)}
+                aria-description={details(chat, masters)}
                 aria-current={chat === current || undefined}
                 onClick={() => open(chat)}
               >

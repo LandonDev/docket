@@ -17,6 +17,16 @@ import { project, projectStore } from "../../../stores/project";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "../../../stores/workspace";
 import Frame from "../../frame/Frame";
 import { fitTabs, readClosed } from "./chats";
+import { briefOfMeta, foldMasterPush, type MastersByHost } from "@shared/mastersMenu";
+import type { MastersState } from "@shared/mastersRules";
+import type { SessionMeta } from "@shared/events";
+
+// The window's one masters watch (lib/masters.ts), caught at its first subscription so a test can push to it as the
+// main process does.
+let pushMasters: (state: MastersState) => void = () => {};
+(window as unknown as { api: { masters: { watch(cb: (state: MastersState) => void): void } } }).api.masters.watch = (cb) => {
+  pushMasters = cb;
+};
 
 const online = {
   ...IDLE_STATUS,
@@ -60,7 +70,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function setup(count: number, draft = false, names: string[] = [], includeLoose = false) {
+async function setup(count: number, draft = false, names: string[] = [], includeLoose = false, over: Record<string, object> = {}) {
   const repo = { id: "repo", name: "Source", path: "/src", git: true, createdAt: 1 };
   const p = {
     id: "alpha",
@@ -88,7 +98,7 @@ async function setup(count: number, draft = false, names: string[] = [], include
     parentId: null,
   });
   const sessions = [
-    ...Array.from({ length: count }, (_, i) => row("s" + i, names[i] ?? "Title " + i)),
+    ...Array.from({ length: count }, (_, i) => ({ ...row("s" + i, names[i] ?? "Title " + i), ...over["s" + i] })),
     { ...row("child", "Needle in a child"), parentId: "s0", status: "running" },
     { ...row("secret", "Archived"), archived: true },
     { ...row("global", "Global"), projectId: null, cwd: "~" },
@@ -432,20 +442,33 @@ it("uses the host's waiting detail once and keeps a live request ahead of it", a
 
 it("reads a master at rest over a batch at work as running, and falls back when it is done", async () => {
   const { chatStatus } = await import("./details");
-  const { masterFeed } = await import("../../../lib/masters");
-  const brief = (threads: { status: string }[]) => ({
-    hosts: [],
-    ready: true,
-    masters: [{ hostId: "box", brief: { id: "m", threads: threads.map((t, i) => ({ id: `c${i}`, title: "Lane", host: "box", ...t })) } }],
-  });
-  const feed = vi.spyOn(masterFeed, "getSnapshot");
-  const status = (meta: object) =>
+  const brief = (threads: { status: string }[]) => [
+    { hostId: "box", brief: { id: "m", threads: threads.map((t, i) => ({ id: `c${i}`, title: "Lane", host: "box", ...t })) } },
+  ];
+  const status = (meta: object, masters: ReturnType<typeof brief>) =>
     // The feed names the host by its link; the chat's ref by its wire id, as a far link's is.
-    chatStatus({ meta: { id: "m", isMaster: true, ...meta }, environmentId: "box", ref: { host: "env-box", sessionId: "m" } } as Parameters<typeof chatStatus>[0])?.state;
-  feed.mockReturnValue(brief([{ status: "queued" }]) as never);
-  expect(status({ status: "watching" })).toBe("working");
-  expect(status({ status: "paused" })).toBe("paused");
-  feed.mockReturnValue(brief([]) as never);
-  expect(status({ status: "watching" })).toBe("watching");
-  feed.mockRestore();
+    chatStatus({ meta: { id: "m", isMaster: true, ...meta }, environmentId: "box", ref: { host: "env-box", sessionId: "m" } } as Parameters<typeof chatStatus>[0], masters as never)?.state;
+  expect(status({ status: "watching" }, brief([{ status: "queued" }]))).toBe("working");
+  expect(status({ status: "paused" }, brief([{ status: "queued" }]))).toBe("paused");
+  expect(status({ status: "watching" }, brief([]))).toBe("watching");
+});
+
+it("lists a watching master under Running while a thread of its batch idles over live subagents, as the feed pushes it", async () => {
+  await setup(1, false, ["Lead"], false, { s0: { isMaster: true, status: "watching" } });
+  const lead = sessionStore.get("s0")! as SessionMeta;
+  // The main process's fold of a session push: a batch thread at rest whose subagents still work.
+  const hosts: MastersByHost = new Map([["box", new Map([["s0", briefOfMeta(lead)]])]]);
+  const child = { ...lead, id: "lane", isMaster: false, masterId: "s0", title: "Lane", status: "idle" } as SessionMeta;
+  const push = (session: SessionMeta) => {
+    foldMasterPush(hosts, "box", { push: "session", session }, Date.now());
+    act(() => pushMasters({ hosts: [], ready: true, masters: [{ hostId: "box", brief: hosts.get("box")!.get("s0")! }] }));
+  };
+  push({ ...child, treeHasLiveWork: true });
+  search();
+  fireEvent.click(await screen.findByRole("button", { name: "Running" }));
+  expect(button("Lead")).toBeTruthy();
+  push(child);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Lead" })).toBeNull());
+  push({ ...child, landing: true });
+  await waitFor(() => expect(button("Lead")).toBeTruthy());
 });

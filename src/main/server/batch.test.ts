@@ -2911,6 +2911,21 @@ describe('Batches: children on other hosts', () => {
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
     expect(b.open('m')).toBe(false)
   })
+  it('batch.get marks a child at rest busy while its landing runs or its subagents work, here or far', () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', status: 'idle' }), meta('c', { masterId: 'm', createdAt: 3, status: 'done' })] })
+    const remote = fakeRemote([far('x1', { status: 'idle' })])
+    let landing = 'a'
+    const b = w.make({ environmentId: 'env_box', remote, landing: (id) => (id === landing ? 'land-1' : null) })
+    const busy = () => (b.get('m').children ?? []).filter((c) => c.busy).map((c) => c.sessionId)
+    expect(busy()).toEqual(['a'])
+    landing = ''
+    w.set('c', { treeHasLiveWork: true })
+    remote.records[0].landing = true
+    expect(busy()).toEqual(['c', 'x1'])
+    // A child at work is never busy: its own status says it already.
+    w.set('c', { status: 'running' })
+    expect(busy()).toEqual(['x1'])
+  })
   it('a far thread whose first turn is still owed (a board add between its adoption and its brief) holds the end; once that turn settles it runs (R3-S1)', async () => {
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm', status: 'done' })] })
     const remote = fakeRemote([far('x1', { status: 'idle', kickoff: true })])

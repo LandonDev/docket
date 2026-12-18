@@ -201,6 +201,8 @@ export const NEEDS_YOU_OPEN_MAX = 5
 /** One thread of the batch as the board draws it: on this host or another (`environmentId`), with the state the host last saw. */
 export const BatchChildSchema = z.object({
   asks: z.boolean().optional(),
+  /** its turn is over, and a landing of it or a subagent under it still works: not done (mastersRules.ts `batchThreadStatus`) */
+  busy: z.boolean().optional(),
   /** the host's own session id; a child on another host is keyed `<environmentId>:<sessionId>` in `landed`, `pending` and `held` */
   sessionId: z.string(),
   environmentId: z.string(),

@@ -516,6 +516,48 @@ describe('mastersBrief', () => {
   })
 })
 
+describe('mastersBrief: a thread at rest that its batch still counts at work', () => {
+  const read = (metas: SessionMeta[], far: Parameters<typeof mastersBrief>[0]['farThreads'] = () => [], landing?: (id: string) => boolean) =>
+    mastersBrief({ hostId: 'box', listRaw: () => metas, failure: () => null, batch: () => ({ steps: [], needs: [] }), farThreads: far, ...(landing ? { landing } : {}), line: async () => null, now: () => NOW })
+
+  it('keeps a thread here whose landing still runs, as watching, and lets it go when the landing ends', async () => {
+    const metas = [
+      meta({ id: 'm1' }),
+      meta({ id: 'lands', isMaster: false, masterId: 'm1', title: 'Lands', status: 'idle' }),
+      meta({ id: 'theirs', isMaster: false, masterId: 'far-master', title: 'For a far master', status: 'idle' })
+    ]
+    let on = true
+    const briefs = await read(metas, () => [], (id) => on && (id === 'lands' || id === 'theirs'))
+    expect(briefs.masters[0].threads).toEqual([{ id: 'lands', title: 'Lands', status: 'watching', host: 'box' }])
+    expect(briefs.out).toEqual([{ id: 'theirs', title: 'For a far master', status: 'watching', masterId: 'far-master' }])
+    on = false
+    const after = await read(metas, () => [], () => on)
+    expect([after.masters[0].threads, after.out]).toEqual([[], []])
+  })
+
+  it('keeps a far thread whose host says its landing still runs, as watching', async () => {
+    const briefs = await read([meta({ id: 'm1' })], () => [
+      { sessionId: 'far', environmentId: 'pc', title: 'Far', status: 'done', landing: true },
+      { sessionId: 'far-over', environmentId: 'pc', title: 'Over', status: 'done', landing: false }
+    ])
+    expect(briefs.masters[0].threads).toEqual([{ id: 'far', title: 'Far', status: 'watching', host: 'pc' }])
+  })
+
+  it('says a thread at rest over live subagents, at any depth, watching; an archived or finished one lifts nothing', async () => {
+    const metas = [
+      meta({ id: 'm1' }),
+      meta({ id: 'a', isMaster: false, masterId: 'm1', title: 'A', status: 'idle' }),
+      meta({ id: 'a-agent', isMaster: false, parentId: 'a', status: 'idle' }),
+      meta({ id: 'a-deep', isMaster: false, parentId: 'a-agent', status: 'running' }),
+      meta({ id: 'b', isMaster: false, masterId: 'm1', title: 'B', status: 'idle' }),
+      meta({ id: 'b-gone', isMaster: false, parentId: 'b', status: 'running', archived: true }),
+      meta({ id: 'b-over', isMaster: false, parentId: 'b', status: 'idle' })
+    ]
+    const briefs = await read(metas)
+    expect(briefs.masters[0].threads).toEqual([{ id: 'a', title: 'A', status: 'watching', host: 'box' }])
+  })
+})
+
 describe('MastersWatch: the order two hosts answer in at a start (R1-S3)', () => {
   // The master runs on the box; its thread runs on this Mac. Each host's read can come first.
   const boxMaster = (status: string) => brief({ id: 'm1', status: 'idle', threads: [{ id: 'c1', title: 'Build it', status, host: 'mac' }] })
@@ -580,6 +622,9 @@ it('the initial brief includes nested questions under a master, an idle batch ch
   for (const m of metas) if (m.parentId) m.status = 'running'
   const clear = await read()
   expect(clear.masters[0].asks).toBeFalsy()
-  expect(clear.masters[0].threads).toHaveLength(0)
+  // the idle child's agent runs on: the batch still counts the child at work, asking nothing
+  expect(clear.masters[0].threads).toEqual([{ id: 'c', title: 'Docket Philosophy', status: 'watching', host: 'box' }])
   expect(clear.out[0].asks).toBeFalsy()
+  for (const m of metas) if (m.parentId) m.status = 'idle'
+  expect((await read()).masters[0].threads).toHaveLength(0)
 })

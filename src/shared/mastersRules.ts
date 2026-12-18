@@ -39,6 +39,12 @@ export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads' | 'runni
 export const threadAtWork = (status: string): boolean =>
   status === 'starting' || status === 'running' || status === 'watching' || status === 'queued'
 
+/** A batch thread's status in its master's brief: its own, or `watching` while its turn is over and `busy`, a landing
+ *  of it or a subagent under it still at work. The batch does not count such a thread done, and a reader that knows
+ *  only the older words lists it as at work. */
+export const batchThreadStatus = (status: string, busy: boolean | undefined): string =>
+  busy && (status === 'idle' || status === 'done') ? 'watching' : status
+
 type BatchBrief = Pick<HeldMaster, 'id' | 'threads' | 'runningStep'>
 
 /** Is anything of this batch at work, at any depth: a thread of it (`threadAtWork`), a step of its end, or the batch
@@ -167,10 +173,10 @@ export const stateWords = (status: string): string => STATUS_WORDS[status] ?? 'W
 
 /** What a master with no status line says, a step of its batch's end running while its own turn is off: that step
  *  ("Tests running"), not "Stopped" over a batch at work; at rest over a batch at work, Working (`masterRunning`). */
-export const restWords = (brief: Pick<HeldMaster, 'id' | 'status' | 'threads' | 'runningStep'>): string =>
+export const restWords = (brief: Pick<HeldMaster, 'id' | 'status' | 'threads' | 'runningStep'>, subs?: (masterId: string) => Iterable<BatchBrief>): string =>
   brief.runningStep && !LIVE_STATUSES.has(brief.status as SessionMeta['status'])
     ? `${stepWord(brief.runningStep.name)} running`
-    : stateWords(masterRunning(brief.status, brief) ? 'running' : brief.status)
+    : stateWords(masterRunning(brief.status, brief, subs) ? 'running' : brief.status)
 
 /** The next moment a row changes with no push: a needs-you item's expiry. Null with none. */
 export function nextExpiry(hosts: MastersByHost, now: number): number | null {

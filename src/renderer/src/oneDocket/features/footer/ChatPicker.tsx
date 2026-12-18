@@ -14,7 +14,7 @@ import { frameCovered } from "../../../lib/paneCover";
 import { ThreadCues } from "../doors/ThreadCues";
 import { ThreadActions } from "../doors/ThreadActions";
 import { doorKey } from "../doors/shortcut";
-import { details } from "./details";
+import { details, useFooterMasters } from "./details";
 
 const picker = defineChunk("chatSearch", () => import("./Search"));
 const Search = picker.surface(
@@ -111,6 +111,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
   const [searching, search] = useState(false);
   const [closed, setClosed] = useState(readClosed);
   const { active, open, all } = useChats(ports, searching);
+  const masters = useFooterMasters();
   const tabs = open.filter((chat) => chat.scope.key === active?.scope.key && (chat === active || !closed.has(chat.key)));
   const index = Math.max(
     0,
@@ -224,7 +225,7 @@ const Strip = memo(function Strip({ ports, ref }: { ports: FooterPorts; ref: Ref
           </div>
           {tabs.slice(start, end).map((chat, offset) => {
             const i = start + offset;
-            const description = details(chat);
+            const description = details(chat, masters);
             return (
               <div key={chat.key} className="od-chat-slot" style={{ width: phone ? "100%" : Math.min(space, widths[i]!) }}>
                 <Tip

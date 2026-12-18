@@ -3,7 +3,7 @@ import type { BatchState, MasterBrief } from './contract-batch'
 import { fitLine } from './fitLine'
 import { stepWord } from './stepWord'
 import type { Eta } from './contract-eta'
-import { finishOf, masterLive, masterRunning, needsOf, restWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
+import { finishOf, masterLive, masterRunning, needsOf, restWords, subsOf, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
 
 /**
  * The Masters page (docs/agents/master-threads.md "The Masters page"): every
@@ -79,11 +79,11 @@ const TURN_ON = new Set<string>(['starting', 'running'])
  * cannot go on. A thread on another host kept as its host's word that it is done is not out. A sub-master's batch
  * counts through its own row: the page lists it under its top, at the best tier of the two.
  */
-function working(brief: HeldMaster): boolean {
+function working(brief: HeldMaster, subs: ReturnType<typeof subsOf>): boolean {
   // A step of its batch's end runs: at work, its own harness gone or not (R1-S8).
   if (TURN_ON.has(brief.status) || brief.runningStep) return true
   if (brief.threads.some((t) => TURN_ON.has(t.status) || t.status === 'watching')) return true
-  if (masterRunning(brief.status, brief)) return true
+  if (masterRunning(brief.status, brief, subs)) return true
   return brief.status === 'watching' && !brief.blocked && !brief.threads.some((t) => threadOut(t.status))
 }
 
@@ -153,9 +153,9 @@ const live = (brief: HeldMaster): boolean => masterLive(brief) || brief.status =
 const stuck = (brief: HeldMaster, now: number): boolean => !!brief.blocked && !live(brief) && unread(brief) && now - brief.updatedAt < FINISHED_STAYS_MS
 
 /** A master's own tier, its sub-masters left out; null when it is not listed for itself. A master queued for its own turn stands still: it is listed, as one whose threads are queued is. */
-function tierOf(brief: HeldMaster, needs: readonly PageNeed[], now: number): PageTier | null {
+function tierOf(brief: HeldMaster, needs: readonly PageNeed[], now: number, subs: ReturnType<typeof subsOf>): PageTier | null {
   if (needs.length) return 'needs'
-  if (live(brief)) return working(brief) ? 'working' : 'quiet'
+  if (live(brief)) return working(brief, subs) ? 'working' : 'quiet'
   if (stuck(brief, now)) return 'quiet'
   return finishedUnseen(brief, now) ? 'finished' : null
 }
@@ -188,9 +188,11 @@ export function pageRows(hosts: MastersByHost, now: number): PageRow[] {
   // A master that asks is a thread of the batch above it too: it is said once, as that master (a sub-master's
   // line, or its own row), never also as a thread of the batch it sits in, at any depth.
   const asking = new Set(raw.filter((n) => n.needs.length).map((n) => `${n.hostId}:${n.brief.id}`))
+  // A sub-master's batch at work, at any depth, is its master's work too (`masterRunning`).
+  const held = subsOf(raw.map((n) => n.brief))
   const nodes: Node[] = raw.map((n) => {
     const needs = n.needs.filter((need) => !(need.kind === 'thread' && asking.has(`${need.open.hostId}:${need.open.id}`)))
-    return { ...n, needs, tier: tierOf(n.brief, needs, now) }
+    return { ...n, needs, tier: tierOf(n.brief, needs, now, held) }
   })
   // A sub-master names its master by id alone; one on its own host is preferred, as a thread's is.
   const parentOf = (node: Node): Node | undefined => {
@@ -237,7 +239,7 @@ export function pageRows(hosts: MastersByHost, now: number): PageRow[] {
       title: brief.title || 'Untitled',
       tier,
       mark: tier === 'needs' ? 'waiting' : finished ? 'done' : failed ? 'failed' : blocked ? blockedMark(blocked.why, brief) : tier === 'working' ? 'working' : stillMark(brief),
-      line: landed ?? failed ?? (blocked ? blockedLine(blocked) : (status ?? restWords(brief))),
+      line: landed ?? failed ?? (blocked ? blockedLine(blocked) : (status ?? restWords(brief, held))),
       at: finished ? finished.at : !failed && !blocked && status ? brief.lineAt : null,
       // Beside what landed, a failure or a thread that blocks the batch, a finish would promise against the line.
       ...(!finished && !failed && !blocked && finishOf(brief) ? { eta: finishOf(brief)! } : {}),

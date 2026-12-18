@@ -237,6 +237,13 @@ describe('pageRows: a sub-master', () => {
     expect(pageRows(box(top({ status: 'idle' }), sub({ status: 'idle', threads: running })), NOW).map((r) => [r.id, r.tier])).toEqual([['top', 'working']])
   })
 
+  it('a master at rest says Working while a sub-master’s batch works, at any depth, and its own words once it is done', () => {
+    const deep = (status: string) => brief({ id: 'deep', title: 'Complications', parent: 'sub', status: 'idle', threads: [{ id: 'c1', title: 'Lane A', status, host: 'box' }] })
+    const at = (status: string) => pageRows(box(top({ status: 'watching', line: null, lineAt: null }), sub({ status: 'idle' }), deep(status)), NOW)[0]
+    expect(at('running')).toMatchObject({ id: 'top', tier: 'working', mark: 'working', line: 'Working' })
+    expect(at('done').line).not.toBe('Working')
+  })
+
   it('a sub-master of a sub-master shows under the top master', () => {
     const deep = brief({ id: 'deep', title: 'Complications', parent: 'sub', status: 'waiting' })
     const [row, ...rest] = pageRows(hostsOf({ box: [top(), sub()], mac: [deep] }), NOW)

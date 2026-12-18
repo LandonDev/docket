@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HeldMaster } from '@shared/mastersRules'
+import { briefOfMeta, foldMasterPush, type MastersByHost } from '@shared/mastersMenu'
 import type { SessionMeta } from '../../../lib/tcserver/types'
 import {
   projectActivity,
@@ -272,7 +273,13 @@ it('drops the pending action with a resolved blocker but keeps a later failure',
 
 describe('a master at rest over a batch at work reads running', () => {
   const master = (status: SessionMeta['status']) => meta('m', { isMaster: true, status, busySince: undefined })
-  const shown = (metas: SessionMeta[], briefs = new Map<string, HeldMaster>()) =>
+  // The brief as the main process folds it from the session pushes: the one source of a batch at work.
+  const folded = (metas: SessionMeta[]) => {
+    const hosts: MastersByHost = new Map([['mac', new Map([['m', briefOfMeta(metas[0])]])]])
+    for (const session of metas.slice(1)) foldMasterPush(hosts, 'mac', { push: 'session', session }, 0)
+    return new Map([[threadKey(ref('m')), hosts.get('mac')!.get('m')!]])
+  }
+  const shown = (metas: SessionMeta[], briefs = folded(metas)) =>
     snapshot(metas, { briefs }).rows.find((r) => r.ref.sessionId === 'm')!.status
   const kid = (status: SessionMeta['status'], extra: Partial<SessionMeta> = {}) => meta('c', { masterId: 'm', status, ...extra })
 
@@ -296,8 +303,9 @@ describe('a master at rest over a batch at work reads running', () => {
     expect(shown([master('idle'), kid('idle')])).toBe('idle')
   })
 
-  it('an idle thread over live subagents is watching them, so at work', () => {
+  it('an idle thread over live subagents or its own landing is still at work', () => {
     expect(shown([master('watching'), kid('idle', { treeHasLiveWork: true })])).toBe('running')
+    expect(shown([master('watching'), kid('done', { landing: true })])).toBe('running')
   })
 
   it('reads the brief for threads on other hosts, and a sub-master’s live threads at depth two', () => {
@@ -315,7 +323,8 @@ describe('a master at rest over a batch at work reads running', () => {
   })
 
   it('the side column files it under Running with only a queued thread left', () => {
-    const roots = activityRoots(undefined, snapshot([master('watching'), kid('queued')]), undefined, {}, 0)
+    const metas = [master('watching'), kid('queued')]
+    const roots = activityRoots(undefined, snapshot(metas, { briefs: folded(metas) }), undefined, {}, 0)
     expect(section(roots.get(JSON.stringify(['mac', 'm']))!)).toBe('Running')
   })
 

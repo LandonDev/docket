@@ -472,6 +472,7 @@ export const SessionMetaSchema = z.object({
   treeCanContinue: z.boolean().optional(),
   agentAsks: z.boolean().optional(),
   treeHasLiveWork: z.boolean().optional(),
+  landing: z.boolean().optional(),
   treeHasPaused: z.boolean().optional(),
   treeFrozenActiveElapsed: z.number().int().nullable().optional(),
   /** An orchestration run's tune (rules.ts): a large settings object no remote client reads. */

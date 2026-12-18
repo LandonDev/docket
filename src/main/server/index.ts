@@ -3870,6 +3870,8 @@ export async function startServer(
   batchRuns.onChange((state) => boardDigests.batchMoved(state.masterId))
   // Every unarchived master here in one answer (`batch.masters`), and every linked host's for the Mac's menu bar
   // item (mastersWatch.ts, src/main/tray.ts): asked once as a link comes up, then kept from the pushes it carries.
+  // A row says while its landing runs, however its turn ended: its batch's briefs count it at work (mastersMenu.ts).
+  registry.setLandingProbe((id) => (mergeReviews()?.landing(id) ?? null) !== null)
   const localMasters = (): Promise<MasterBriefs> =>
     mastersBrief({
       hostId: environmentId,
@@ -3877,6 +3879,7 @@ export async function startServer(
       failure: (id) => registry.foldOf(id)?.failure ?? null,
       batch: (id) => batchRuns.peek(id),
       farThreads: (id) => crossHostAgents.batchChildren(id),
+      landing: (id) => (mergeReviews()?.landing(id) ?? null) !== null,
       line: (id) => boardDigests.lineOf(id),
       finish: (id) => etas.finishShown(id)
     })

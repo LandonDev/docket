@@ -3,7 +3,7 @@ import type { BoardDigest } from '@shared/contract-batch'
 import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
 import { percentOf } from '@shared/etaPercent'
 import { etaLive } from '@shared/etaWords'
-import { finishOf, masterRunning, needsOf, subsOf, threadAtWork, threadOut, type HeldMaster } from '@shared/mastersRules'
+import { finishOf, masterRunning, needsOf, subsOf, threadOut, type HeldMaster } from '@shared/mastersRules'
 import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
@@ -209,16 +209,6 @@ export function projectActivity(
     pending.set(key, [...children.values()])
   }
   const subs = subsOf(briefs.values())
-  // This host's own batch threads as the rule reads them, for a master whose brief has not come or that one leaves
-  // out: an idle thread over live subagents is watching them (threadStatus), not done.
-  const kidsAtWork = new Map<string, HeldMaster['threads']>()
-  for (const k of metas) {
-    if (!k.masterId || k.parentId) continue
-    const status = k.status === 'idle' && k.treeHasLiveWork ? 'watching' : k.status
-    if (!threadAtWork(status)) continue
-    const list = kidsAtWork.get(k.masterId) ?? kidsAtWork.set(k.masterId, []).get(k.masterId)!
-    list.push({ id: k.id, title: k.title, status, host: k.environmentId })
-  }
 
   return metas.map((m) => {
     const host = byEnv.get(m.environmentId)
@@ -253,10 +243,7 @@ export function projectActivity(
     const ref = refOf(m)
     const key = threadKey(ref)
     const brief = m.isMaster ? briefs.get(key) : undefined
-    const local = m.isMaster ? kidsAtWork.get(m.id) : undefined
-    const batchOn =
-      !!m.isMaster &&
-      masterRunning(m.status, brief || local ? { id: m.id, runningStep: brief?.runningStep, threads: [...(brief?.threads ?? []), ...(local ?? [])] } : undefined, subs)
+    const batchOn = !!m.isMaster && masterRunning(m.status, brief, subs)
     const digest = digests.get(key)
     const summary = summaries.get(key)
     const workspace = workspaceId ? { host: ref.host, workspaceId } : null
