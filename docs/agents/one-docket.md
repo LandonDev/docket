@@ -346,8 +346,9 @@ releases its hold. The store keeps its usual recent history.
 
 `Tail.tsx` subscribes to one session. The transcript alone shows bones
 while it loads. If the computer goes offline, its name and state appear
-above any text already in view. The newest status post replaces the
-activity row’s latest step. Remote reads use the store’s cached rows.
+above any text already in view. The newest status post in the last 60
+events replaces the activity row’s latest step. Remote reads use the
+store’s cached rows.
 Local reads discard raw events, so the panel asks once for the latest
 60 rows without subscribing again. Live posts take precedence over
 an older reply.

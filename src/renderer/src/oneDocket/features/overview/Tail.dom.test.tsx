@@ -172,3 +172,23 @@ it('replaces the loading skeleton with a recovery line after a failed load', asy
   await screen.findByText(/Open the thread to retry/)
   expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
 })
+
+it('falls back to the activity step when a post leaves the latest sixty events', async () => {
+  const page = (id: string, count: number) => [post(id, 1), ...Array.from({ length: count }, (_, i) => message(id, i + 2))]
+  await attach(['warm', 'active'], id => page(id, id === 'warm' ? 60 : 59))
+  const warm = vi.fn()
+  const active = vi.fn()
+  const panels = (visible: boolean) => <>
+    <Tail item={item('warm')} visible={visible} onStatus={warm} />
+    <Tail item={item('active')} visible={visible} onStatus={active} />
+  </>
+  const view = render(panels(true))
+  await screen.findByText('warm message 61')
+  await waitFor(() => expect(active).toHaveBeenLastCalledWith('Step 1'))
+  expect(warm).not.toHaveBeenCalledWith('Step 1')
+  act(() => sessionStore.injectPush({ push: 'event', row: message('active', 61) }, 'far'))
+  expect(active).toHaveBeenLastCalledWith(undefined)
+  view.rerender(panels(false))
+  view.rerender(panels(true))
+  expect(active).toHaveBeenLastCalledWith(undefined)
+})

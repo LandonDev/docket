@@ -13,7 +13,7 @@ import type { TailProps } from './Panel'
 import { useLivePanel } from './live'
 import './tail.css'
 
-type Post = { id: string; environmentId: string; seq: number; line?: string }
+type Post = { id: string; environmentId: string; through: number; seq: number; line?: string }
 
 type Props = Pick<TailProps, 'onStatus'> & {
   id: string
@@ -27,21 +27,29 @@ type Props = Pick<TailProps, 'onStatus'> & {
 function useStatus({ id, environmentId, onStatus, lastPost }: Props, loaded: boolean) {
   useLayoutEffect(() => {
     const previous = lastPost.current
-    if (previous?.id === id && previous.environmentId === environmentId) onStatus(previous.line)
-    else lastPost.current = null
-    function accept(row: EventRow) {
-      if (row.sessionId !== id || row.ephemeral || row.event.type !== 'status-update') return
-      if (lastPost.current && row.seq <= lastPost.current.seq) return
-      const line = row.event.line.trim() || undefined
-      lastPost.current = { id, environmentId, seq: row.seq, line }
-      onStatus(line)
+    const post: Post = previous?.id === id && previous.environmentId === environmentId
+      ? previous
+      : { id, environmentId, through: 0, seq: 0 }
+    lastPost.current = post
+    onStatus(post.line)
+    // A warm cache can span 180 events. Use the same window as a cold
+    // open, including when the next push ages the last post out of it.
+    function advance(through: number, row?: EventRow) {
+      post.through = Math.max(post.through, through)
+      const before = post.line
+      if (row?.event.type === 'status-update' && row.seq > post.seq) {
+        post.seq = row.seq
+        post.line = row.event.line.trim() || undefined
+      }
+      if (post.through - post.seq >= COLD_OPEN_TAIL_ROWS) post.line = undefined
+      if (before !== post.line) onStatus(post.line)
     }
     function latest(rows: EventRow[]) {
-      const post = rows.findLast(row => !row.ephemeral && row.event.type === 'status-update')
-      if (post) accept(post)
+      const end = rows.findLast(row => !row.ephemeral)
+      if (end) advance(end.seq, rows.findLast(row => !row.ephemeral && row.event.type === 'status-update'))
     }
     const off = sessionStore.onEvent((key, row, session) => {
-      if (key === id && session.environmentId === environmentId) accept(row)
+      if (key === id && session.environmentId === environmentId && !row.ephemeral) advance(row.seq, row)
     })
     const cached = transcriptTailCache.getSync(environmentId, id)
     const link = sessionStore.linkFor(id)
