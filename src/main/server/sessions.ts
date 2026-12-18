@@ -2706,7 +2706,6 @@ export class SessionRegistry {
    *  stopped once the grace is up, so a crash mid-turn reads as what it is
    *  and offers Resume, instead of a quiet idle. */
   resetStaleStatuses(): void {
-    this.masterArchive.repair()
     const now = Date.now()
     for (const s of this.store.listSessions()) {
       // The host went down between a failure the limit resumer owns and the settle after it: the row still says

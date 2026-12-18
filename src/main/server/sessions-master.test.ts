@@ -1,6 +1,7 @@
 import { hostBoardDigests } from './boardDigest'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -2905,7 +2906,7 @@ describe('master archive safeguards', () => {
     expect(result.failed[0].error).not.toContain('[archive:')
     const request = { sessionId: master, archived: true, report: true }
     const check = await registry.archiveRequest(request)
-    expect(check).toMatchObject({ kind: 'archive-check', message: '1 working, 1 waiting, 1 unlanded branch.' })
+    expect(check).toMatchObject({ kind: 'archive-check', stops: true, message: '1 working, 1 waiting, 1 unlanded branch.' })
     const confirmBatch = check!.stamp
     expect(interrupts).not.toContain(running)
     expect([master, running, waiting, held].map(archived)).toEqual([false, false, false, false])
@@ -2969,9 +2970,26 @@ describe('master archive safeguards', () => {
     const local = await create('Local')
     vi.spyOn(batches, 'archiveFarIds').mockReturnValue(['far:kid'])
     const far = vi.spyOn(batches, 'archiveMember').mockResolvedValue({ working: 0, waiting: 0, stopped: 0, pinned: 0, offline: 0, held: 0, stamp: 's', skip: true })
-    await registry.setArchived(master, true, { dormantExclude: [] })
+    const request = { sessionId: master, archived: true, dormantExclude: [], report: true }
+    expect(await registry.archiveRequest(request)).toMatchObject({ kind: 'archive-skipped' })
     expect([master, local].map(archived)).toEqual([false, false])
     expect(far).toHaveBeenCalledTimes(1)
+    far.mockResolvedValue({ ...settledPeer, skip: true, archived: true })
+    expect(await registry.archiveRequest(request)).toBeNull()
+    expect([master, local].map(archived)).toEqual([true, true])
+    await registry.setArchived(master, false)
+    expect(far.mock.calls.map(([, req]) => req.action)).toEqual(['check', 'check'])
+  })
+
+  it('a planning member keeps its batch until it has a build', async () => {
+    const { master } = await batch()
+    const plan = await registry.create({ cwd: root, provider: 'claude', masterId: master, threadType: 'planning' })
+    store.updateSession(plan.id, { planPath: '/plan.md' })
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    expect([master, plan.id].map(archived)).toEqual([false, false])
+    store.updateSession(plan.id, { implementationId: 'build' })
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    expect([master, plan.id].map(archived)).toEqual([true, true])
   })
 
   it('repairs old local rows once before status recovery and leaves a prior hand archive alone', async () => {
@@ -2984,9 +3002,10 @@ describe('master archive safeguards', () => {
     store.updateSession(working, { status: 'watching' })
     store.updateSession(old, { archived: true })
     store.updateSession(master, { archived: true })
+    await registry.masterArchive.repair()
     registry.resetStaleStatuses()
     expect([kept, old, working, held].map(archived)).toEqual([true, true, false, false])
-    expect(registry.masterArchive.repair()).toBe(0)
+    expect(await registry.masterArchive.repair()).toBe(0)
     await registry.setArchived(master, false)
     expect([kept, old, working, held].map(archived)).toEqual([false, true, false, false])
   })
@@ -3000,7 +3019,7 @@ describe('master archive safeguards', () => {
     const live = await registry.create({ cwd: root, provider: 'claude', masterId: busy, title: 'Active' })
     store.updateSession(live.id, { status: 'running' })
     store.updateSession(master, { archived: true })
-    expect(registry.masterArchive.repair()).toBe(2)
+    expect(await registry.masterArchive.repair()).toBe(2)
     expect([settled, leaf.id, busy, live.id].map(archived)).toEqual([true, true, false, false])
     await registry.setArchived(master, false)
     expect([settled, leaf.id].map(archived)).toEqual([false, false])
@@ -3048,22 +3067,58 @@ describe('master archive safeguards', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 
-  it('counts pins, stopped rows and unlanded builds even when the batch never held them', async () => {
+  const git = (...args: string[]) => execFileSync('git', [
+    '-C', root, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=test', '-c', 'user.email=test@example.org', ...args
+  ], { stdio: 'pipe' })
+
+  function repoWithBuild() {
+    git('init', '-b', 'master')
+    git('commit', '--allow-empty', '-m', 'base')
+    git('checkout', '-b', 'test-build')
+    git('commit', '--allow-empty', '-m', 'work')
+    git('checkout', 'master')
+  }
+
+  it('counts pins, stopped rows and actual unlanded commits, even without a batch hold', async () => {
+    repoWithBuild()
     const { master, create } = await batch()
     const pin = await create('Pinned')
     store.updateSession(pin, { pinned: true })
     const stopped = await create('Stopped')
     store.updateSession(stopped, { status: 'stopped' })
-    const build = await registry.create({ cwd: root, provider: 'claude', masterId: master, threadType: 'implementation' })
+    const build = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'Test build', threadType: 'implementation' })
     const request = { sessionId: master, archived: true, report: true }
     expect((await registry.archiveRequest(request))?.message).toBe('1 stopped, 1 pinned, 1 unlanded branch.')
     expect(archived(build.id)).toBe(false)
-    const row = (batches as unknown as { row(id: string): StoredBatch }).row(master)
-    row.landed.push(build.id)
+    git('merge', '--ff-only', 'test-build')
     const check = await registry.archiveRequest(request)
-    expect(check?.message).toBe('1 stopped, 1 pinned.')
+    expect(check).toMatchObject({ stops: false, message: '1 stopped, 1 pinned.' })
     await registry.archiveRequest({ ...request, confirmBatch: check!.stamp })
     expect([master, pin, stopped, build.id].map(archived)).toEqual([true, true, true, true])
+  })
+
+  it('a merged build and one with no branch need no confirm and do not block a dormant archive', async () => {
+    repoWithBuild()
+    const { master } = await batch()
+    const build = async (title: string) => (await registry.create({ cwd: root, provider: 'claude', masterId: master, title, threadType: 'implementation' })).id
+    const ids = [master, await build('Test build'), await build('Never branched')]
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    expect(ids.map(archived)).toEqual([false, false, false])
+    git('merge', '--ff-only', 'test-build')
+    expect(await registry.archiveRequest({ sessionId: master, archived: true, report: true })).toBeNull()
+    expect(ids.map(archived)).toEqual([true, true, true])
+    await registry.setArchived(master, false)
+    await registry.setArchived(master, true, { dormantExclude: [] })
+    expect(ids.map(archived)).toEqual([true, true, true])
+  })
+
+  it('boot repair checks an unfinished branch and spares it even when the batch lost its hold', async () => {
+    repoWithBuild()
+    const { master } = await batch()
+    const build = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'Test build', threadType: 'implementation' })
+    store.updateSession(master, { archived: true })
+    expect(await registry.masterArchive.repair()).toBe(0)
+    expect(archived(build.id)).toBe(false)
   })
 
   const settledPeer = { working: 0, waiting: 0, stopped: 0, pinned: 0, offline: 0, held: 0, stamp: 's', skip: false }
@@ -3089,6 +3144,12 @@ describe('master archive safeguards', () => {
     expect(send.mock.calls.map(([, req]) => req.action)).toEqual(
       state === 'restored' ? [] : state === 'busy' ? ['check'] : ['check', 'take'])
     expect(send.mock.calls.every(([, req]) => req.dormantExclude?.length === 0)).toBe(true)
+    if (state === 'busy') {
+      expect(store.getSetting('archive:away:' + id)).toBe(master)
+      send.mockClear().mockResolvedValue(settledPeer)
+      await registry.masterArchive.retryMembers()
+      expect(send.mock.calls.map(([, req]) => req.action)).toEqual(['check', 'take'])
+    }
     expect(store.getSetting('archive:away:' + id)).toBeFalsy()
     if (state === 'settled') {
       await registry.setArchived(master, false)

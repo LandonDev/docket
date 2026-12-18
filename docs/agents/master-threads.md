@@ -7,13 +7,18 @@ this is the short one.
   sub-masters and members on other computers. The desktop and phone ask for
   a typed reply (`report`). The `archive-check` reply counts working, waiting,
   stopped and pinned members, unreachable members and unlanded branches
-  (including builds that can land but have no recorded landing). The host
-  checks the stamp again on confirmation. Older clients get a plain refusal.
+  from explicit holds and Git. The member host checks its worktree and
+  local refs against the target with the same `branchState` as the ETA.
+  A build with no branch or one already merged adds no warning. A failed
+  Git read protects the batch during quiet archive and boot repair.
+  Only working or waiting members put Stop in the heading. The host checks
+  the stamp again on confirmation. Older clients get a plain refusal.
   Archive never removes resources.
   A remote member checks its own state through `thread.archive`. Its master
   keeps the link. An approved archive records an offline member under
   `archive:away:` and checks it again on reconnect. It takes that member only
-  at rest. A restore cancels the pending archive. If a take fails, the host
+  at rest. A busy reply keeps the request for the next check. A restore
+  cancels the pending archive. If a take fails, the host
   undoes the claims from that attempt.
   Each child records its owner in `archive:owner:<id>`. A separate restore
   clears the claim, even on send. Restore brings the master and local rows
@@ -24,7 +29,8 @@ this is the short one.
   master already sits in the archive. It takes settled branches and leaves
   a branch intact if a descendant needs work or a check on another computer.
   It skips predecessors marked `archive:handover:` or named in a successor's
-  original handover block. `archive:repaired-batches:1` keeps the count and
+  original handover block, even after someone unpins the successor.
+  `archive:repaired-batches:1` keeps the count and
   prevents a second pass. See `sessions-master.test.ts` and
   `masterSuccessor.registry.test.ts`.
 - **The master is a role, pinned on the thread.** Any root thread is

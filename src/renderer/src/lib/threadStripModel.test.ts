@@ -413,6 +413,13 @@ describe("dormantByType", () => {
 });
 
 describe("focusedTree", () => {
+  it("lets a built plan go with its batch", () => {
+    const all = [thread("m", { isMaster: true }), thread("plan", { threadType: "planning", masterId: "m", planPath: "/p" })];
+    expect(dormantExclusions(all, null).has("m")).toBe(true);
+    all[1].implementationId = "build";
+    expect(dormantExclusions(all, null).has("m")).toBe(false);
+  });
+
   it("spares enclosing masters when a pinned, queued or working member is in a nested batch", () => {
     for (const extra of [{ pinned: true }, { status: "queued" as const }, { status: "running" as const }]) {
       const all = [thread("m", { isMaster: true }), thread("sub", { isMaster: true, masterId: "m" }),

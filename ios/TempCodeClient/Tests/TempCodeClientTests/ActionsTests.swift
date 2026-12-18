@@ -672,7 +672,7 @@ final class ActingRig {
         let removing = Task { try await rig.client.archive("s1") }
         let first = try #require(await rig.request(fake, "session.archive"))
         #expect(first.params == .object(["sessionId": .string("s1"), "archived": .bool(true), "report": .bool(true)]))
-        fake.answer(id: first.id, result: #"{"kind":"archive-check","message":"2 working, 1 waiting.","stamp":"0123456789abcdef01234567"}"#)
+        fake.answer(id: first.id, result: #"{"kind":"archive-check","message":"2 working, 1 waiting.","stops":true,"stamp":"0123456789abcdef01234567"}"#)
         let stamp = "0123456789abcdef01234567"
         do {
             try await removing.value
@@ -680,6 +680,7 @@ final class ActingRig {
         } catch let check as ArchiveCheck {
             #expect(check.counts == "2 working, 1 waiting.")
             #expect(check.stamp == stamp)
+            #expect(check.title == "Stop and archive this batch?")
         }
         let keeping = Task { try await rig.client.archive("s1", confirmBatch: stamp) }
         let second = try #require(await rig.request(fake, "session.archive", count: 2))

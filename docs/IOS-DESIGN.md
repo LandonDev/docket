@@ -662,7 +662,9 @@ Until the list answers the sheet shows the spinner; then
 Retry when the ask failed. Archive leaves all resources in place. A swipe,
 context menu or thread menu archives a master with its batch. If work
 remains, the host sends an `archive-check` with the counts and a stamp
-for the confirmation sheet. Only Archive on that sheet stops the work.
+for the confirmation sheet. The heading says “Archive this batch?” and
+adds “Stop and” only for working or waiting members. Only Archive on
+that sheet stops the work.
 Restore brings back local threads first. A `restore-pending` result shows
 one line in the fleet toast while another computer is offline.
 

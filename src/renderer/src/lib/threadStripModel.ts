@@ -32,6 +32,7 @@ export type StripThread = Pick<
       | "treeCanContinue"
       | "pinned"
       | "planPath"
+      | "implementationId"
       | "threadType"
       | "masterId"
       | "isMaster"
@@ -245,7 +246,7 @@ export function dormantExclusions(metas: readonly StripThread[], active: string 
   for (const m of metas) {
     if (!m.masterId || m.parentId || m.archived) continue;
     // Batch rows need no read receipt. Their master carries it.
-    if (!m.pinned && !(m.threadType === "planning" && m.planPath) && !isLiveThread(m, {}, {}, Infinity)) continue;
+    if (!m.pinned && !(m.threadType === "planning" && m.planPath && !m.implementationId) && !isLiveThread(m, {}, {}, Infinity)) continue;
     let id: string | null | undefined = m.masterId;
     while (id && masters.has(id) && !exclude.has(id)) {
       exclude.add(id);

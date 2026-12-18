@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMeta } from "./tcserver/types";
 
-const { archive } = vi.hoisted(() => ({ archive: vi.fn(async (_id: string, _archived: boolean) => {}) }));
+const { archive } = vi.hoisted(() => ({ archive: vi.fn(async (_id: string, _archived: boolean) => true) }));
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock("../components/ui/toaster", () => ({ loadToast: async () => toast }));
 vi.mock("./tcserver/commands", () => ({ archive }));
 const { metas } = vi.hoisted(() => ({ metas: [] as SessionMeta[] }));
 vi.mock("./tcserver/store", () => ({ sessionStore: { metas: () => metas } }));
@@ -25,6 +27,7 @@ const batch = [
 ];
 
 afterEach(() => {
+  toast.mockClear();
   archive.mockClear();
   metas.length = 0;
 });
@@ -36,9 +39,17 @@ describe("archiveDormant", () => {
     expect(archive.mock.calls).toEqual([["master", true, []]]);
   });
 
+  it("reports skipped picks in one line across the replies", async () => {
+    metas.push(meta("a"), meta("b"), meta("c"));
+    archive.mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await archiveDormant(metas, null);
+    expect(toast).toHaveBeenCalledExactlyOnceWith("2 threads stayed in the workspace.");
+  });
+
   it("never sends the enclosing master of a focused thread", async () => {
     metas.push(...batch, meta("plain"), meta("on-screen-agent", { parentId: "on-screen" }));
-    archiveDormant([{ id: "master" }, { id: "plain" }], "on-screen-agent");
+    await archiveDormant([{ id: "master" }, { id: "plain" }], "on-screen-agent");
+    expect(toast).toHaveBeenCalledWith("1 thread stayed in the workspace.");
     await Promise.resolve();
     expect(archive.mock.calls).toEqual([
       ["plain", true, ["on-screen", "on-screen-agent", "master"]],

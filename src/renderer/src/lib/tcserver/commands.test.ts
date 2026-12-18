@@ -1023,6 +1023,18 @@ it("only a confirmed master archive retries and never asks to remove resources",
   ]);
 });
 
+it("omits Stop for a held branch alone and reports a dormant skip without asking", async () => {
+  link.push({ push: "session", session: wireMeta({ id: "master", isMaster: true }) });
+  const ask = vi.spyOn(confirms, "confirmAction").mockResolvedValueOnce(false);
+  vi.spyOn(link, "request")
+    .mockResolvedValueOnce({ kind: "archive-check", stamp: "abc", message: "1 unlanded branch.", stops: false })
+    .mockResolvedValueOnce({ kind: "archive-skipped", message: "This thread stayed in the workspace." });
+  expect(await archive("master", true)).toBe(false);
+  expect(ask).toHaveBeenCalledWith({ title: "Archive this batch?", body: "1 unlanded branch.", action: "Archive" });
+  expect(await archive("master", true, [])).toBe(false);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+
 it("reports a deferred remote restore once as a successful local restore", async () => {
   link.push({ push: "session", session: wireMeta({ id: "master", isMaster: true, archived: true }) });
   const message = "One thread will return when its computer reconnects.";

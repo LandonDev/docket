@@ -126,7 +126,7 @@ struct ThreadMenu: View {
     @Environment(\.shellFrame) private var frame
     /// Slot (d), thread 20: the Resources sheet and the archive prompt the menu opens.
     @State private var showResources = false
-    @State private var archiving: ArchiveBatchSheet.Target?
+    @State private var archiving: MasterArchiveConfirmationSheet.Target?
     @State private var showAccount = false
     /// A Work thread's Results (milestone 46).
     @State private var showResults = false
@@ -189,7 +189,7 @@ struct ThreadMenu: View {
             if TestHooks.open == "account", routed { showAccount = true }
             #endif
         }
-        .sheet(item: $archiving) { ArchiveBatchSheet(target: $0) }
+        .sheet(item: $archiving) { MasterArchiveConfirmationSheet(target: $0) }
         #if DEBUG
         // iPad proof: the sheet up through a live cycle (`sheet`), in the desk alone.
         .onChange(of: showResources) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "resources" : "none") } }

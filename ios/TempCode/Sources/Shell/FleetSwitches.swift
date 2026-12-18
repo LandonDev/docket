@@ -500,11 +500,11 @@ struct RowStateActions: View {
 // MARK: - archive a master
 
 enum ArchivePrompt {
-    static func archive(_ client: EnvironmentClient, _ meta: SessionMeta, present: (ArchiveBatchSheet.Target) -> Void) async throws {
+    static func archive(_ client: EnvironmentClient, _ meta: SessionMeta, present: (MasterArchiveConfirmationSheet.Target) -> Void) async throws {
         do {
             try await client.archive(meta.id)
         } catch let check as ArchiveCheck {
-            present(ArchiveBatchSheet.Target(client: client, meta: meta, check: check))
+            present(MasterArchiveConfirmationSheet.Target(client: client, meta: meta, check: check))
         }
     }
 }

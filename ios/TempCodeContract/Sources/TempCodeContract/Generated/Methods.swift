@@ -1009,6 +1009,7 @@ public enum Methods {
             public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
                 case archiveCheck
                 case restorePending
+                case archiveSkipped
                 /// A value this build does not know; `rawValue` keeps it.
                 case unknown(String)
 
@@ -1016,6 +1017,7 @@ public enum Methods {
                     switch rawValue {
                     case "archive-check": self = .archiveCheck
                     case "restore-pending": self = .restorePending
+                    case "archive-skipped": self = .archiveSkipped
                     default: self = .unknown(rawValue)
                     }
                 }
@@ -1024,17 +1026,20 @@ public enum Methods {
                     switch self {
                     case .archiveCheck: "archive-check"
                     case .restorePending: "restore-pending"
+                    case .archiveSkipped: "archive-skipped"
                     case .unknown(let value): value
                     }
                 }
             }
 
             public let kind: Kind
+            public let stops: Bool?
             public let message: String
             public let stamp: String?
 
-            public init(kind: Kind, message: String, stamp: String? = nil) {
+            public init(kind: Kind, stops: Bool? = nil, message: String, stamp: String? = nil) {
                 self.kind = kind
+                self.stops = stops
                 self.message = message
                 self.stamp = stamp
             }

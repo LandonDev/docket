@@ -998,18 +998,20 @@ export async function archive(sessionId: string, archived: boolean, dormantExclu
   for (;;) {
     const reply = await link.request<ArchiveResult | null>("session.archive", {
       sessionId, archived,
-      ...(sessionStore.metaOf(sessionId)?.isMaster ? { report: true } : {}),
+      ...(dormantExclude || sessionStore.metaOf(sessionId)?.isMaster ? { report: true } : {}),
       ...(dormantExclude ? { dormantExclude } : {}),
       ...(confirmBatch ? { confirmBatch } : {}),
     }, UI);
     if (!reply) return true;
+    if (reply.kind === "archive-skipped") return false;
     if (reply.kind === "restore-pending") {
       const { loadToast } = await import("../../components/ui/toaster");
       void loadToast().then(toast => toast(reply.message));
       return true;
     }
     if (!archived || dormantExclude || !reply.stamp || reply.stamp === confirmBatch) throw new Error(reply.message);
-    if (!await confirmAction({ title: "Stop and archive this batch?", body: reply.message, action: "Archive" })) return false;
+    const title = reply.stops === false ? "Archive this batch?" : "Stop and archive this batch?";
+    if (!await confirmAction({ title, body: reply.message, action: "Archive" })) return false;
     confirmBatch = reply.stamp;
   }
 }

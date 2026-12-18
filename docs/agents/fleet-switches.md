@@ -9,6 +9,9 @@ focused tree and its enclosing masters. The host checks again with
 `session.archive` and `dormantExclude`. A dormant archive takes a whole
 settled batch or leaves it alone. A single protected member, even one
 under a sub-master or on an offline computer, keeps the whole batch.
+A plan with a build can go with its master. The host leaves already
+archived members alone, including ones on another computer. If any
+selected roots stay, the window shows the count once.
 Direct archive and restore follow [Master threads](master-threads.md).
 Every thread archive keeps all resources, even from an older client.
 

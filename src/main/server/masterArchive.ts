@@ -3,14 +3,14 @@ import type { ArchiveResult } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
 import type { Store } from './db'
 import { PeerOfflineError } from './remote/peerCalls'
-import { batches } from './batch'
+import { batches, canLand } from './batch'
 import { archivedPredecessor, HANDED_OVER } from './masterSuccessor'
 
 export type ArchiveOptions = { confirmBatch?: string; dormantExclude?: string[]; reportResult?: (result: ArchiveResult) => void }
 const empty = () => ({ working: 0, waiting: 0, stopped: 0, pinned: 0, held: 0, offline: 0 })
 type Risk = ReturnType<typeof empty>
 const counts = Object.keys(empty()) as (keyof Risk)[]
-export type ArchiveCheck = Risk & { stamp: string; skip: boolean }
+export type ArchiveCheck = Risk & { stamp: string; skip: boolean; archived?: boolean; ownHeld?: boolean }
 type Plan = ArchiveCheck & { id: string; own: Risk; children: Plan[]; far: boolean; queued: boolean }
 export type MemberRequest = { masterId: string; action: 'check' | 'take' | 'restore'; stamp?: string; dormantExclude?: string[] }
 const REPAIRED = 'archive:repaired-batches:1'
@@ -59,18 +59,23 @@ export class MasterArchive {
     }
   }
 
+  private async branch(s: SessionMeta): Promise<'ahead' | 'landed' | 'missing' | 'unknown'> {
+    if (!canLand(s)) return 'missing'
+    return batches()?.branchState(s).catch(() => 'unknown' as const) ?? 'unknown'
+  }
+
   private spare(s: SessionMeta, exclude: readonly string[]): boolean {
-    return !!(exclude.includes(s.id) || s.pinned || (s.threadType === 'planning' && s.planPath))
+    return !!(exclude.includes(s.id) || s.pinned || (s.threadType === 'planning' && s.planPath && !(s.masterId && s.implementationId)))
   }
 
   /** Run before boot turns a waiting or watching row back to idle. No stop,
    * scheduler or remote call here. A live sub-master keeps its own batch. */
-  repair(): number {
+  async repair(): Promise<number> {
     if (this.store.getSetting(REPAIRED)) return 0
     const rows = this.store.listSessions()
     const gone = new Set(rows.filter(s => s.isMaster && s.archived && !s.parentId).map(s => s.id))
     for (const s of rows) {
-      if (!s.isMaster || s.parentId) continue
+      if (s.parentId) continue
       if (this.store.getSetting(HANDED_OVER + s.id)) gone.delete(s.id)
       const previous = archivedPredecessor(this.store.firstUserPreamble(s.id)?.text ?? '')
       if (previous) gone.delete(previous)
@@ -78,15 +83,17 @@ export class MasterArchive {
     const resuming = new Set(this.store.listResumeAfterBoot().map(r => r.sessionId))
     // A settled sub-master can itself house a batch. Keep that whole
     // branch visible if any descendant still needs a person or another host.
-    const settled = (id: string, path: string[]): SessionMeta[] | null => {
+    const settled = async (id: string, path: string[]): Promise<SessionMeta[] | null> => {
       if (path.includes(id) || resuming.has(id)) return null
       const s = this.host.get(id)
       if (!s?.masterId || s.archived || this.spare(s, []) || risk(this.state(s, s.masterId))) return null
+      const branch = await this.branch(s)
+      if (branch === 'ahead' || branch === 'unknown') return null
       const members: SessionMeta[] = []
       if (s.isMaster) {
         if (batches()?.archiveFarIds(id).length) return null
         for (const child of this.host.children(id)) {
-          const branch = settled(child.id, [...path, id])
+          const branch = await settled(child.id, [...path, id])
           if (!branch) return null
           members.push(...branch)
         }
@@ -96,7 +103,7 @@ export class MasterArchive {
     let count = 0
     for (const row of rows) {
       if (row.archived || row.parentId || !row.masterId || !gone.has(row.masterId)) continue
-      for (const s of settled(row.id, []) ?? []) {
+      for (const s of await settled(row.id, []) ?? []) {
         this.store.setSetting(OWNER + s.id, s.masterId!)
         this.store.updateSession(s.id, { archived: true })
         count++
@@ -111,7 +118,9 @@ export class MasterArchive {
     const s = this.host.get(id)
     if (!s || (parent && s.masterId !== parent)) throw changed()
     const own = parent ? this.state(s, parent) : empty()
-    let skip = s.archived || !!(exclude && (this.spare(s, exclude) || risk(parent ? own : this.state(s, null))))
+    const branch = parent && !s.archived && !own.held ? await this.branch(s) : 'missing'
+    if (branch === 'ahead') own.held = 1
+    let skip = s.archived || !!(exclude && (branch === 'unknown' || this.spare(s, exclude) || risk(parent ? own : this.state(s, null))))
     const children: Plan[] = []
     if (!skip && s.isMaster) {
       for (const child of this.host.children(id)) children.push(await this.plan(child.id, id, exclude, [...path, id]))
@@ -126,19 +135,19 @@ export class MasterArchive {
           if (!(err instanceof PeerOfflineError)) throw err
           check = { ...empty(), offline: 1, skip: !!exclude, stamp: '' }
         }
-        const held = engine!.archiveHeld(id, key)
+        const held = !check.ownHeld && engine!.archiveHeld(id, key)
         children.push({ ...check, own: check, held: check.held + Number(held), skip: check.skip || (!!exclude && held), id: key, far: true, queued: !!check.waiting, children: [] })
       }
     }
     // Skipping one member would leave it loose. Propagate the decision
     // through every sub-master before archiving any sibling.
-    if (exclude && children.some(child => child.skip)) skip = true
+    if (exclude && children.some(child => child.skip && !child.archived)) skip = true
     const total = { ...own }
     for (const child of children) if (!child.skip) {
       for (const key of counts) total[key] += child[key]
     }
     const hash = stamp([id, own, skip, children.map(c => [c.id, c.stamp, c.held, c.skip])])
-    return { ...total, own, stamp: hash, id, skip, children, far: false, queued: s.status === 'queued' }
+    return { ...total, own, stamp: hash, id, skip, archived: s.archived, children, far: false, queued: s.status === 'queued' }
   }
 
   async set(id: string, archived: boolean, opts: ArchiveOptions = {}): Promise<void> {
@@ -151,10 +160,13 @@ export class MasterArchive {
       return
     }
     const plan = await this.plan(id, null, opts.dormantExclude)
-    if (plan.skip) return
+    if (plan.skip) {
+      if (opts.dormantExclude && !plan.archived) opts.reportResult?.({ kind: 'archive-skipped', message: 'This thread stayed in the workspace.' })
+      return
+    }
     if (risk(plan) && opts.confirmBatch !== plan.stamp) {
       if (!opts.reportResult) throw new Error(`Confirm the batch archive first. ${warning(plan)}`)
-      opts.reportResult({ kind: 'archive-check', message: warning(plan), stamp: plan.stamp })
+      opts.reportResult({ kind: 'archive-check', message: warning(plan), stamp: plan.stamp, stops: plan.working + plan.waiting > 0 })
       return
     }
     await this.take(plan, null, opts.dormantExclude)
@@ -175,7 +187,7 @@ export class MasterArchive {
       await this.take(plan, masterId, dormantExclude)
     }
     const { working, waiting, held, stopped, pinned, offline, skip, stamp } = plan
-    return { working, waiting, held, stopped, pinned, offline, skip, stamp }
+    return { working, waiting, held, stopped, pinned, offline, skip, stamp, archived: plan.archived, ownHeld: !!plan.own.held }
   }
 
   private async take(plan: Plan, parent: string | null, exclude?: string[]): Promise<void> {
@@ -185,6 +197,11 @@ export class MasterArchive {
     this.host.guard(id, true)
     const taken: Plan[] = []
     try {
+      const before = this.host.get(id)
+      if (parent && before && !plan.own.held && canLand(before)) {
+        const branch = await this.branch(before)
+        if (branch === 'ahead' || (exclude && branch === 'unknown')) throw changed()
+      }
       const now = this.host.get(id)
       if (!now || now.archived || (parent && now.masterId !== parent)) throw changed()
       if (exclude && (this.spare(now, exclude) || risk(this.state(now, parent)))) throw changed()
@@ -205,7 +222,7 @@ export class MasterArchive {
           continue
         }
         const engine = batches()
-        if (!engine || (child.held === child.own.held && engine.archiveHeld(id, child.id))) throw changed()
+        if (!engine || (!child.ownHeld && child.held === child.own.held && engine.archiveHeld(id, child.id))) throw changed()
         if (!child.stamp && child.offline) {
           // Only an approved direct archive can reach here. A prior
           // restore debt, if any, remains valid until the peer answers.
@@ -301,7 +318,10 @@ export class MasterArchive {
     try {
       const req = { masterId: owner, dormantExclude: [] }
       const check = await engine.archiveMember(id, { ...req, action: 'check' })
-      if (!check.skip && !risk(check) && !engine.archiveHeld(owner, id) && this.host.get(owner)?.archived) {
+      if (!check.archived && this.host.get(owner)?.archived) {
+        // A reconnect can come mid-turn. Keep the debt until a fresh
+        // check says the whole branch can go quietly, or its master returns.
+        if (check.skip || risk(check) || engine.archiveHeld(owner, id)) return
         this.store.setSetting(FAR + id, owner)
         await engine.archiveMember(id, { ...req, action: 'take', stamp: check.stamp })
       }

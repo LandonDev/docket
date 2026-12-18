@@ -225,7 +225,7 @@ struct ResourceRow: View {
 }
 
 /// The host binds the confirmation to the batch it counted.
-struct ArchiveBatchSheet: View {
+struct MasterArchiveConfirmationSheet: View {
     struct Target: Identifiable {
         let client: EnvironmentClient
         let meta: SessionMeta
@@ -245,7 +245,7 @@ struct ArchiveBatchSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Stop and archive this batch?")
+                Text((revised ?? target.check).title)
                     .textStep(.screen)
                     .fixedSize(horizontal: false, vertical: true)
                 Text((revised ?? target.check).counts)

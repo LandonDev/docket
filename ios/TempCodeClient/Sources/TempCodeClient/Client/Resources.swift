@@ -96,7 +96,7 @@ extension EnvironmentClient {
             guard reply.kind == .archiveCheck, let stamp = reply.stamp, stamp != confirmBatch else {
                 throw ActionError.refused(message: reply.message, forbidden: false)
             }
-            throw ArchiveCheck(counts: reply.message, stamp: stamp)
+            throw ArchiveCheck(counts: reply.message, stamp: stamp, stops: reply.stops ?? true)
         }
     }
 }
@@ -104,6 +104,8 @@ extension EnvironmentClient {
 public struct ArchiveCheck: Error, Sendable {
     public let counts: String
     public let stamp: String
+    public let stops: Bool
+    public var title: String { stops ? "Stop and archive this batch?" : "Archive this batch?" }
 }
 
 /// The words of the Resources sheet and the archive prompt (threadResources.ts).

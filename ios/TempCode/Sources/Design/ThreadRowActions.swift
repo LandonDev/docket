@@ -151,7 +151,7 @@ private struct RowMenu<Items: View>: ViewModifier {
 
     var renaming: Target?
     /// The host counted work in the batch.
-    var archiving: ArchiveBatchSheet.Target?
+    var archiving: MasterArchiveConfirmationSheet.Target?
     var failure: String?
 }
 
@@ -169,7 +169,7 @@ private struct ThreadRowActionHostMount: ViewModifier {
         content
             .environment(\.threadRowActionHost, host)
             .sheet(item: $host.renaming) { RenameSheet(client: $0.client, session: $0.meta) }
-            .sheet(item: $host.archiving) { ArchiveBatchSheet(target: $0) }
+            .sheet(item: $host.archiving) { MasterArchiveConfirmationSheet(target: $0) }
             .alert("Couldn't do that", isPresented: Binding(get: { host.failure != nil }, set: { if !$0 { host.failure = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {

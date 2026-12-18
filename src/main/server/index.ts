@@ -160,8 +160,7 @@ import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
 import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
-import { worktreeSlug } from '@shared/preamble'
-import { atFirstWrite, defaultBranchOf, fastForwardMerge, landingState, treesRootOf } from './mergeBranch'
+import { atFirstWrite, fastForwardMerge, treesRootOf } from './mergeBranch'
 import { MacThreadTokens, MacTools, macToolsHooks, rebootWhenSettled } from './macTools'
 import type { AppRef } from '@shared/computer/protocol'
 import { computerUnavailable } from './computer/binary'
@@ -3629,6 +3628,7 @@ export async function startServer(
   gateQueue().keepIn(store)
   const batchRuns = new Batches({
     environmentId,
+    worktrees: id => resources.list(id).filter(r => r.kind === 'worktree' && r.environmentId === environmentId),
     hardware: options.machine?.copied || options.machine?.said?.hardwareUnverified ? undefined : options.machine?.said?.hardware,
     registry,
     store,
@@ -3776,18 +3776,7 @@ export async function startServer(
     subOpen: (meta) => batchRuns.subBatchOpen(meta),
     mergeOwed: (masterId) => batchRuns.mergeOwed(masterId),
     reviewRule: (meta) => registry.masterRules.rulesFor(meta)?.review ?? null,
-    branchState: async (thread) => {
-      if (store.getSetting(NO_MERGE_PREFIX + thread.id) !== null) return 'missing'
-      const opened = thread.openedRepo
-      const project = thread.projectId ? registry.getProject(thread.projectId) : null
-      const repo = opened?.base ?? project?.cwd ?? thread.cwd
-      const target = opened?.target ?? project?.branch ?? await defaultBranchOf(repo)
-      if (!target) return 'unknown'
-      const trees = resources.list(thread.id).filter(r => r.kind === 'worktree' && r.environmentId === environmentId)
-      const names = trees.flatMap(r => r.branch ? [r.branch] : [])
-      names.push(worktreeSlug(thread.title))
-      return landingState(repo, target, opened?.cwd ?? trees[0]?.identifier ?? thread.cwd, names)
-    },
+    branchState: (thread) => batchRuns.branchState(thread),
     landable: (thread) => canLand({ threadType: (thread.threadType ?? null) as SessionMeta['threadType'], scope: (thread.scope ?? undefined) as SessionMeta['scope'] }),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
@@ -4184,6 +4173,7 @@ export async function startServer(
   const linear = new Linear(options.dataDir ?? dirname(dbPath))
   // Reads SQLite until the open inbox view asks it to refresh; no timer here.
   const githubInbox = new GithubInbox(store, registry)
+  await registry.masterArchive.repair()
   registry.resetStaleStatuses()
   registry.startIdleSweep()
   registry.startLivenessSweep()

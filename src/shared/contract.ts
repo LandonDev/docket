@@ -264,7 +264,8 @@ const SpawnAgentSpecSchema = z.object({
 })
 
 export const ArchiveResultSchema = z.object({
-  kind: z.enum(['archive-check', 'restore-pending']),
+  kind: z.enum(['archive-check', 'restore-pending', 'archive-skipped']),
+  stops: z.boolean().optional(),
   message: z.string(),
   stamp: z.string().optional()
 })

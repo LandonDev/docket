@@ -54,7 +54,9 @@ import { encodeAgentId, isRemoteAgentId } from '@shared/contract-crosshost'
 import type { CrossHostThreadState } from '@shared/contract-crosshost'
 import type { RemoteBatchAction, RemoteChildRecord, RemoteLanding } from './crossHostAgents'
 import { CROSS_HOST_PROTOCOL } from '@shared/contract-crosshost'
-import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, treeMoved, type MergeResult } from './mergeBranch'
+import { worktreeSlug } from '@shared/preamble'
+import { NO_MERGE_PREFIX } from './landsNothing'
+import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, defaultBranchOf, landingState, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, treeMoved, type MergeResult } from './mergeBranch'
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
@@ -466,6 +468,7 @@ export interface BatchesDeps {
   hasScript?: (cwd: string, path: string) => boolean
   queue?: GateQueue
   /** the branch a checkout is on; tests pass their own */
+  worktrees?: (sessionId: string) => { identifier: string; branch?: string | null }[]
   branchOf?: typeof branchOf
   /** a ref's commit in a checkout */
   revParse?: typeof revParse
@@ -954,17 +957,25 @@ export class Batches {
     return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, ...this.landingTimes(row, row.landed), landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: this.visibleBlock(row) }
   }
 
+  /** The ETA and archive checks use the same local refs and target. A
+   * build's type alone says nothing about whether it still has commits. */
+  async branchState(thread: SessionMeta): Promise<'ahead' | 'landed' | 'missing' | 'unknown'> {
+    if (this.deps.store.getSetting(NO_MERGE_PREFIX + thread.id) !== null) return 'missing'
+    const opened = thread.openedRepo
+    const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
+    const repo = opened?.base ?? project?.cwd ?? thread.cwd
+    const target = opened?.target ?? project?.branch ?? await defaultBranchOf(repo)
+    if (!target) return 'unknown'
+    const trees = this.deps.worktrees?.(thread.id) ?? []
+    const names = trees.flatMap(r => r.branch ? [r.branch] : [])
+    names.push(worktreeSlug(thread.title))
+    return landingState(repo, target, opened?.cwd ?? trees[0]?.identifier ?? thread.cwd, names)
+  }
+
+  /** Holds belong to the master. The member's host inspects its own Git refs. */
   archiveHeld(masterId: string, id: string): boolean {
     const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(ROW_PREFIX + masterId))
-    if (row?.landed.includes(id)) return false
-    if (row?.held.includes(id)) return true
-    // The master host owns the landing record, including for far members.
-    // A child host without that record cannot infer a missing landing.
-    if (!this.deps.registry.get(masterId)) return false
-    const local = this.deps.registry.get(id)
-    if (local) return canLand(local)
-    const far = this.deps.remote?.children(masterId).find(r => encodeAgentId(r.environmentId, r.sessionId) === id)
-    return !!far && canLand({ threadType: far.threadType as SessionMeta['threadType'], scope: far.work ? 'work' : undefined })
+    return !!row?.held.includes(id) && !row.landed.includes(id)
   }
 
   archiveLanding(id: string): boolean {
