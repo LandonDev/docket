@@ -82,7 +82,9 @@ async function menu() {
 
 it('pins only the durable event and marks read only on request', async () => {
   const { request, save, hold, unmount } = mount({ item: { ...item, pins: [] } })
-  expect(hold).toHaveBeenCalledWith(ref.sessionId, true)
+  const owner = hold.mock.calls[0]?.[2]
+  expect(typeof owner).toBe('symbol')
+  expect(hold).toHaveBeenCalledWith(ref.sessionId, true, owner)
   const saveLatest = await screen.findByRole('button', { name: 'Review later' })
   expect(request).toHaveBeenCalledWith('session.events', { sessionId: ref.sessionId, afterSeq: 0, tail: 8 }, { retry: false })
   await act(async () => fireEvent.click(saveLatest))
@@ -91,7 +93,7 @@ it('pins only the durable event and marks read only on request', async () => {
   fireEvent.click(screen.getByLabelText('Mark read'))
   expect(marks.markSessionsSeen).toHaveBeenCalledWith([ref.sessionId], 1000)
   unmount()
-  expect(hold).toHaveBeenLastCalledWith(ref.sessionId, false)
+  expect(hold).toHaveBeenLastCalledWith(ref.sessionId, false, owner)
 })
 
 it('rejects a stale owner before marking or offering a result', async () => {
