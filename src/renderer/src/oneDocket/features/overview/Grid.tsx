@@ -54,7 +54,12 @@ const sample = ['Preparing a report', 'Review the changes', 'Check the latest re
   (title, i) =>
     ({
       key: String(i),
-      row: { title, threadType: 'chat', status: 'running', latestStep: 'Reading the project notes' } as Item['row'],
+      row: {
+        title,
+        threadType: 'chat',
+        status: 'running',
+        latestStep: 'Reading the project notes'
+      } as Item['row'],
       state: 'Running',
       group: 'Running',
       space: { key: 'chats', name: 'Workspace' },
@@ -62,9 +67,11 @@ const sample = ['Preparing a report', 'Review the changes', 'Check the latest re
       children: [],
       pending: [],
       complete: 0,
+      orphanResult: false,
+      unseen: false,
       unread: false,
-      host: { state: 'online' } as Item['host']
-    }) as Item
+      host: { state: 'online' }
+    }) satisfies Item
 )
 
 export function Results({ loading, children }: { loading: boolean; children: React.ReactNode }) {
