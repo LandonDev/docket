@@ -247,11 +247,11 @@ function ThreadBody({ item, anchor, gone }: { item: Item; anchor?: number; gone:
   return (
     <>
       {offline && !(loaded && block.degraded) && <p className="px-4 py-2 text-muted-foreground" role="status">
-        {hostWords({ name: host?.name || 'This computer', own: false, link: { is: 'offline', since: null } }).sentence}
+        {hostWords({ name: block.name, own: false, link: { is: 'offline', since: null } }).sentence}
       </p>}
       {loaded ? <Conversation session={session} offline={offline && !block.degraded} anchor={anchor} /> : !offline && (
         <div className="flex min-h-0 flex-1 flex-col">
-          {session?.load && <LoadLine name={host.name} load={session.load} onRetry={() => sessionStore.retryLoad(id)} />}
+          {session?.load && <LoadLine name={block.name} load={session.load} onRetry={() => sessionStore.retryLoad(id)} />}
           <div className="min-h-0 flex-1"><SurfaceSkeleton kind="transcript" label="Loading thread" /></div>
         </div>
       )}

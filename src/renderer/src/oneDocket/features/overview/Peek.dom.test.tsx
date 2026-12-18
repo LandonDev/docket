@@ -15,7 +15,7 @@ import { SessionActionsContext, type SessionActions } from '../../../surfaces/th
 import { useRef, useState } from 'react'
 import type { FramePorts, ThreadRef } from '../../ports'
 import type { ResultsSnapshot } from '../results/entry'
-import type { Item } from './model'
+import { initial, select, type Item } from './model'
 import { Peek } from './Peek'
 import { threadKey } from '../../navigation/routes'
 
@@ -36,7 +36,7 @@ const ref = { host: 'studio', sessionId: 'proof-sheet' }
 const host = { host: ref.host, environmentId: ref.host, name: 'Studio', state: 'online', asOf: 1000 } as const
 const row = { ref, environmentId: ref.host, title: 'Proof sheet', updatedAt: 1000, threadType: 'chat', status: 'done' }
 const pin = { ref: { ...ref, seq: 21 }, ts: 42000, available: true }
-const item = { key: threadKey(ref), row, host, pins: [pin], unread: true, state: 'Finished' } as unknown as Item
+const item = { key: threadKey(ref), row, host, children: [], pending: [], space: { key: 'chats', name: 'Chats' }, pins: [pin], unread: true, state: 'Finished' } as unknown as Item
 const results = { version: 1, hosts: [{ ...host, writable: true, revision: 7 }], changes: [], pins: [pin] } satisfies ResultsSnapshot
 
 afterEach(() => {
@@ -344,4 +344,18 @@ it('holds an archived result without reintroducing it after close', () => {
   press(' ')
   expect(screen.queryByRole('complementary')).toBeNull()
   expect(button('Second')).toBeUndefined()
+})
+
+it('keeps a just-read thread in Peek without changing Active or adding to its count', () => {
+  const { start, press, button, update, list } = listHarness()
+  fireEvent.click(button('Second'))
+  const all = start.map((thread, i) => i === 1 ? { ...thread, unread: false } : thread)
+  const { selected, counts } = select(all, initial, 1000)
+  expect(counts.Active).toBe(2)
+  update(selected, all)
+  expect(button('Second')).toBe(document.activeElement)
+  expect(list.querySelectorAll('button')).toHaveLength(3)
+  press('Escape')
+  expect(button('Second')).toBeUndefined()
+  expect(list.querySelectorAll('button')).toHaveLength(2)
 })
