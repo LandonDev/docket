@@ -27,7 +27,9 @@ export class PendingSignins {
   constructor(
     /** the most kept at once; past it the oldest goes (a Map keeps insertion order), so a flood costs a bounded map */
     private readonly max = 5000,
-    private readonly ms = SIGNIN_MS
+    private readonly ms = SIGNIN_MS,
+    /** the most one link holds; past it that link's own oldest goes, so a flood on one link evicts no other link's guest */
+    private readonly perLink = 200
   ) {}
 
   /** A new sign-in for a link: its state, nonce and challenge to send to the provider. The verifier stays here. */
@@ -36,6 +38,14 @@ export class PendingSignins {
       if (p.until > now) break
       this.held.delete(state)
     }
+    let ofLink = 0
+    let oldest: string | null = null
+    for (const [state, p] of this.held) {
+      if (p.linkId !== linkId) continue
+      ofLink++
+      oldest ??= state
+    }
+    if (ofLink >= this.perLink && oldest) this.held.delete(oldest)
     while (this.held.size >= this.max) this.held.delete(this.held.keys().next().value!)
     const state = random()
     const verifier = random()

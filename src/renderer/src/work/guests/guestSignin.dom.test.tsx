@@ -18,6 +18,8 @@ const host = vi.hoisted(() => ({
   /** what each computer answers `signin.get`: its settings, or an error's words */
   get: {} as Record<string, unknown>,
   refuse: null as string | null,
+  /** the ways whose `signin.set` is refused (all, when `refuse` is set and this is empty) */
+  refuseWays: [] as string[],
   gate: null as Promise<void> | null,
   pushes: [] as ((push: { push: string }) => void)[],
 }));
@@ -35,7 +37,11 @@ vi.mock("../../lib/connection", async (original) => {
       }
       if (method === "work.guests.signin.set") {
         if (host.gate) await host.gate;
-        if (host.refuse) throw new Error(host.refuse);
+        if (host.refuse && (!host.refuseWays.length || host.refuseWays.includes(String(params.way)))) throw new Error(host.refuse);
+        // As the computer keeps it from then on.
+        const was = host.get[env] as GuestSigninSettings;
+        const way = params.way as "google" | "microsoft";
+        host.get[env] = { ...was, [way]: { clientId: params.clientId, secretSet: params.clientId ? !!params.secret || was[way].secretSet : false } };
         return host.get[env];
       }
       throw new Error(`unexpected ${method}`);
@@ -43,6 +49,11 @@ vi.mock("../../lib/connection", async (original) => {
   });
   return { ...(await original<typeof import("../../lib/connection")>()), registry: { linkOf, onLink: () => () => undefined, environment: (id: string) => ({ id, name: id === "box" ? "The box" : id }) } };
 });
+const confirm = vi.hoisted(() => ({ answer: true, asked: [] as { title: string; body?: string; action: string; danger?: boolean }[] }));
+vi.mock("../../chrome/ConfirmDialog", async (original) => ({
+  ...(await original<object>()),
+  confirmAction: async (request: { title: string; body?: string; action: string; danger?: boolean }) => (confirm.asked.push(request), confirm.answer),
+}));
 const copied = vi.hoisted(() => ({ text: [] as string[] }));
 vi.mock("../../lib/clipboard", async (original) => ({ ...(await original<object>()), copyText: async (text: string) => void copied.text.push(text) }));
 
@@ -52,7 +63,10 @@ beforeEach(() => {
   host.calls.length = 0;
   host.get = { box: OFF };
   host.refuse = null;
+  host.refuseWays = [];
   host.gate = null;
+  confirm.answer = true;
+  confirm.asked.length = 0;
   host.pushes.length = 0;
   copied.text.length = 0;
 });
@@ -147,8 +161,53 @@ describe("the Guest sign-in dialog", () => {
     cleanup();
     await opened({ ...OFF, google: { clientId: GOOGLE_ID, secretSet: true } });
     type("google", "Client ID", "");
+    // Asked first: the secret goes with it. Cancel sends nothing and keeps the dialog as it was.
+    confirm.answer = false;
+    const before = sets().length;
+    await save();
+    expect(confirm.asked).toEqual([{ title: "Turn off Google sign-in?", body: "Guests can no longer sign in with Google. Its client secret is deleted.", action: "Turn off", danger: true }]);
+    expect(sets().length).toBe(before);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    confirm.answer = true;
     await save();
     expect(sets().at(-1)!.params).toEqual({ way: "google", clientId: "" });
+    // A way that was never on is emptied with no question: there is nothing to lose.
+    cleanup();
+    confirm.asked.length = 0;
+    await opened({ ...OFF, microsoft: { clientId: "11111111-2222-4333-8444-555555555555", secretSet: false } });
+    type("microsoft", "Client ID", "");
+    await save();
+    expect(confirm.asked).toEqual([]);
+    expect(sets().at(-1)!.params).toEqual({ way: "microsoft", clientId: "" });
+  });
+
+  it("a way that saved before another was refused is saved: its secret leaves the dialog, and a retry sends only the one refused", async () => {
+    host.refuse = "The vault is locked on the box. Nothing changed.";
+    host.refuseWays = ["microsoft"];
+    await opened();
+    type("google", "Client ID", GOOGLE_ID);
+    type("google", "Client secret", "GOCSPX-0123456789abcdef");
+    type("microsoft", "Client ID", "11111111-2222-4333-8444-555555555555");
+    type("microsoft", "Client secret", "ms~secret.0123456789");
+    await save();
+    await waitFor(() => expect(screen.getByText(/The vault is locked on the box/)).toBeTruthy());
+    expect(sets().map((c) => c.params.way)).toEqual(["google", "microsoft"]);
+    // Google stood: its secret is in no field any more, and the field says it is kept.
+    const google = group("google").getByLabelText("Client secret") as HTMLInputElement;
+    expect(google.value).toBe("");
+    expect(google.placeholder).toBe("Saved");
+    expect((group("google").getByLabelText("Client ID") as HTMLInputElement).value).toBe(GOOGLE_ID);
+    expect(document.body.innerHTML).not.toContain("GOCSPX-0123456789abcdef");
+    // Microsoft did not: what he typed for it stays, to send again.
+    expect((group("microsoft").getByLabelText("Client secret") as HTMLInputElement).value).toBe("ms~secret.0123456789");
+    expect((group("microsoft").getByLabelText("Client secret") as HTMLInputElement).placeholder).toBe("");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // The retry is Microsoft's alone.
+    host.refuse = null;
+    await save();
+    expect(sets().map((c) => c.params.way)).toEqual(["google", "microsoft", "microsoft"]);
+    expect(sets().at(-1)!.params).toEqual({ way: "microsoft", clientId: "11111111-2222-4333-8444-555555555555", secret: "ms~secret.0123456789" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("says what is wrong under its own field and asks the computer nothing", async () => {

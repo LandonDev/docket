@@ -29,7 +29,11 @@ export const full = (owner: string): { title: string; detail: string } => ({ tit
 
 /** A sign-in somewhere else, as its press reads. */
 export const SIGNIN_LABEL = { google: "Continue with Google", microsoft: "Continue with Microsoft" } as const;
-export const NO_STASH = "This browser can’t keep your place while you sign in. Use a code instead.";
+/**
+ * The browser keeps nothing for this tab, so a guest sent to a provider could not come back. `code`: a code can be
+ * mailed on this link, and is the way that is left; where sign-in is the only way, another browser is.
+ */
+export const noStash = (code: boolean): string => `This browser can’t keep your place while you sign in. ${code ? "Use a code instead." : "Open the link in another browser."}`;
 
 /**
  * Why a sign-in let nobody in, in one line. `code`: a code can be mailed on this link, so the line says the way that

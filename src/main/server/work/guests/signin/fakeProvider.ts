@@ -63,14 +63,17 @@ export interface FakeProvider {
   jwksReads: number
   /** files it serves beside (a picture): path → type and bytes, or a redirect */
   files: Map<string, { type: string; bytes: Buffer } | { to: string }>
+  /** how often each file was asked for */
+  fileReads: Record<string, number>
   close(): Promise<void>
 }
 
-export async function startFakeProvider(client: { id: string; secret: string; redirect: string }, o: { issuer?: string } = {}): Promise<FakeProvider> {
+export async function startFakeProvider(client: { id: string; secret: string; redirect: string }, o: { issuer?: string; /** a field of the published key that names whose tokens it signs, as Microsoft's keys do */ keyIssuer?: string } = {}): Promise<FakeProvider> {
   const key = fixtureKey()
+  if (o.keyIssuer !== undefined) key.jwk.issuer = o.keyIssuer
   const grants = new Map<string, Grant>()
   let n = 0
-  const p = { key, client, calls: [], jwksReads: 0, files: new Map() } as unknown as FakeProvider
+  const p = { key, client, calls: [], jwksReads: 0, files: new Map(), fileReads: {} } as unknown as FakeProvider
   const server: Server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://provider').pathname
     const json = (status: number, body: unknown): void => {
@@ -83,6 +86,7 @@ export async function startFakeProvider(client: { id: string; secret: string; re
     }
     const file = req.method === 'GET' ? p.files.get(path) : undefined
     if (file) {
+      p.fileReads[path] = (p.fileReads[path] ?? 0) + 1
       if ('to' in file) {
         res.writeHead(302, { Location: file.to })
         return res.end()

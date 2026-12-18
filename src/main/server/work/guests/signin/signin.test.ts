@@ -23,7 +23,7 @@ import { ensureGuestTables } from '../store'
 import type { GuestServiceLink } from '../wire'
 import { hmacToken, signToken, startFakeProvider, type FakeProvider, type Grant } from './fakeProvider'
 import { GOOGLE, googlePicture, googleVisitor } from './google'
-import { MICROSOFT, microsoftIssuer, microsoftVisitor } from './microsoft'
+import { MICROSOFT, microsoftIssuer, microsoftKeyFits, microsoftVisitor } from './microsoft'
 import { fetchPicture } from './picture'
 import { memorySigninSecrets, signinIdSetting } from './settings'
 
@@ -75,8 +75,14 @@ interface Rig {
   logs: string[]
 }
 
-/** `on`: the ways he has pasted a client for before the rig answers (none: sign-in is dark). */
-async function rig(on: ('google' | 'microsoft')[] = ['google', 'microsoft']): Promise<Rig> {
+/** Microsoft's keys at the common address name whose tokens they sign: any tenant's, by this template. */
+const MS_KEY_ISSUER = 'https://login.microsoftonline.com/{tenantid}/v2.0'
+
+/**
+ * `on`: the ways he has pasted a client for before the rig answers (none: sign-in is dark). `msKeyIssuer`: the
+ * issuer Microsoft's published key names (null: none at all).
+ */
+async function rig(on: ('google' | 'microsoft')[] = ['google', 'microsoft'], o: { msKeyIssuer?: string | null } = {}): Promise<Rig> {
   const dir = mkdtempSync(join(tmpdir(), 'signin-'))
   open.dirs.push(dir)
   const convex = await startFakeConvex()
@@ -121,7 +127,7 @@ async function rig(on: ('google' | 'microsoft')[] = ['google', 'microsoft']): Pr
   } as unknown as WorkCtx
   const redirect = `${base}/g/auth/callback`
   const google = await startFakeProvider({ id: GOOGLE_ID, secret: GOOGLE_SECRET, redirect }, { issuer: 'https://accounts.google.com' })
-  const microsoft = await startFakeProvider({ id: MS_ID, secret: MS_SECRET, redirect }, { issuer: `https://login.microsoftonline.com/${TID}/v2.0` })
+  const microsoft = await startFakeProvider({ id: MS_ID, secret: MS_SECRET, redirect }, { issuer: `https://login.microsoftonline.com/${TID}/v2.0`, ...(o.msKeyIssuer === null ? {} : { keyIssuer: o.msKeyIssuer ?? MS_KEY_ISSUER }) })
   open.providers.push(google, microsoft)
   const rt = new GuestRuntime(ctx, () => ({ tokenSigner: () => signer, setLinks: (links) => (r.sent.push(links as GuestServiceLink[]), service.setLinks(links)), setProject: (id, project) => service.setProject(id, project) }))
   // The providers' own rules, at a loopback token endpoint and key set: nothing here reaches Google or Microsoft.
@@ -260,6 +266,22 @@ describe('a sign-in at the gate', () => {
     expect(p.size).toBe(1)
   })
 
+  it('a flood of starts on one link evicts that link’s own oldest, never another link’s guest', () => {
+    const p = new PendingSignins(5000, SIGNIN_MS, 3)
+    const t0 = 1_000_000
+    const guest = p.start('quiet', 'google', t0)
+    const flood = Array.from({ length: 10 }, () => p.start('loud', 'google', t0))
+    // The loud link holds its three newest; the quiet link's guest, away at the provider, comes back to their state.
+    expect(p.size).toBe(4)
+    expect(flood.slice(0, 7).map((s) => p.take(s.state, 'loud', t0))).toEqual(Array(7).fill(null))
+    expect(flood.slice(7).every((s) => p.take(s.state, 'loud', t0) !== null)).toBe(true)
+    expect(p.take(guest.state, 'quiet', t0)).toMatchObject({ linkId: 'quiet' })
+    // As shipped: two hundred a link, five thousand over all.
+    const shipped = new PendingSignins()
+    for (let i = 0; i < 250; i++) shipped.start('loud', 'google', t0)
+    expect(shipped.size).toBe(200)
+  })
+
   it('a provider returns an unverified email: Google without email_verified, a personal Google account on a domain rule, Microsoft without xms_edov', async () => {
     const r = await rig()
     const a = await make(r, acme)
@@ -277,6 +299,9 @@ describe('a sign-in at the gate', () => {
     // Microsoft: `email` alone is what an admin typed; the tenant must own the domain.
     expect(await signIn(r, a, 'microsoft', msKen({ xms_edov: undefined }))).toEqual(refused)
     expect(await signIn(r, a, 'microsoft', msKen({ xms_edov: false }))).toEqual(refused)
+    // Microsoft documents the claim as a Boolean: a word or a number that reads like true is not it.
+    expect(await signIn(r, a, 'microsoft', msKen({ xms_edov: 'true' }))).toEqual(refused)
+    expect(await signIn(r, a, 'microsoft', msKen({ xms_edov: 1 }))).toEqual(refused)
     expect(await signIn(r, a, 'microsoft', msKen({ email: undefined, preferred_username: KEN }))).toEqual(refused)
     expect(people(r, a)).toEqual([])
     expect(people(r, b)).toEqual([])
@@ -295,12 +320,49 @@ describe('a sign-in at the gate', () => {
     expect(microsoftVisitor(msKen())).toMatchObject({ email: KEN, via: 'microsoft', issuer: { tenant: TID, sub: 'm-ken' } })
     // No picture ever comes from Microsoft, whatever a token claims.
     expect(microsoftVisitor(msKen({ picture: 'https://graph.microsoft.com/me/photo' }))).not.toHaveProperty('picture')
-    for (const bad of [msKen({ tid: 'common' }), msKen({ tid: undefined }), msKen({ xms_edov: 'no' }), msKen({ email: 'not an address' })]) expect(microsoftVisitor(bad), JSON.stringify(bad)).toBeNull()
+    for (const bad of [msKen({ tid: 'common' }), msKen({ tid: undefined }), msKen({ xms_edov: 'no' }), msKen({ xms_edov: 'true' }), msKen({ xms_edov: 1 }), msKen({ email: 'not an address' })]) expect(microsoftVisitor(bad), JSON.stringify(bad)).toBeNull()
     // The issuer names the token's own tenant, and no other host.
     expect(microsoftIssuer(`https://login.microsoftonline.com/${TID}/v2.0`, { tid: TID })).toBe(true)
     expect(microsoftIssuer(`https://login.microsoftonline.com/${TID}/v2.0`, { tid: 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee' })).toBe(false)
     expect(microsoftIssuer(`https://login.microsoftonline.com.evil.com/${TID}/v2.0`, { tid: TID })).toBe(false)
     expect(microsoftIssuer(`https://sts.windows.net/${TID}/`, { tid: TID })).toBe(false)
+    // Google publishes no issuer on its keys and has no such check; Microsoft's is part of its provider.
+    expect(GOOGLE.keyFits).toBeUndefined()
+    expect(MICROSOFT.keyFits).toBe(microsoftKeyFits)
+  })
+
+  it('Microsoft’s signing key must be one it publishes for the token’s own issuer', async () => {
+    const iss = `https://login.microsoftonline.com/${TID}/v2.0`
+    const OTHER_TID = 'bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    const claims = { tid: TID, iss }
+    // The template, with the token's signed tenant in its place; and a key fixed to that one tenant.
+    expect(microsoftKeyFits({ issuer: MS_KEY_ISSUER }, claims)).toBe(true)
+    expect(microsoftKeyFits({ issuer: iss }, claims)).toBe(true)
+    // A key fixed to another tenant, another cloud's template, a look-alike, a v1 issuer: not this token's.
+    for (const issuer of [`https://login.microsoftonline.com/${OTHER_TID}/v2.0`, 'https://login.microsoftonline.us/{tenantid}/v2.0', 'https://login.microsoftonline.com.evil.com/{tenantid}/v2.0', 'https://sts.windows.net/{tenantid}/', `${iss}/`, '{tenantid}']) {
+      expect(microsoftKeyFits({ issuer }, claims), issuer).toBe(false)
+    }
+    // A key that names no issuer, or one that is no text, signs for nobody here.
+    for (const issuer of [undefined, '', null, 7, [iss], { iss }]) expect(microsoftKeyFits({ issuer }, claims), String(issuer)).toBe(false)
+    // The tenant is the token's signed one, and a GUID: the template is filled with nothing else.
+    expect(microsoftKeyFits({ issuer: MS_KEY_ISSUER }, { tid: OTHER_TID, iss })).toBe(false)
+    expect(microsoftKeyFits({ issuer: MS_KEY_ISSUER }, { tid: 'common', iss: 'https://login.microsoftonline.com/common/v2.0' })).toBe(false)
+    expect(microsoftKeyFits({ issuer: MS_KEY_ISSUER }, { iss })).toBe(false)
+
+    // End to end, with the key the provider publishes: the template and a fixed match let the guest in.
+    for (const msKeyIssuer of [MS_KEY_ISSUER, iss]) {
+      const r = await rig(['microsoft'], { msKeyIssuer })
+      const a = await make(r, acme)
+      expect(await signIn(r, a, 'microsoft', msKen()), msKeyIssuer).toMatchObject({ state: 'ok' })
+    }
+    // A key published for another tenant, and a key with no issuer at all: a good signature lets nobody in.
+    for (const msKeyIssuer of [`https://login.microsoftonline.com/${OTHER_TID}/v2.0`, null]) {
+      const r = await rig(['microsoft'], { msKeyIssuer })
+      const a = await make(r, acme)
+      expect(await signIn(r, a, 'microsoft', msKen()), String(msKeyIssuer)).toEqual({ state: 'failed' })
+      expect(people(r, a)).toEqual([])
+      expect(r.logs.filter((l) => l.includes('sign-in')).at(-1)).toContain('id token: key issuer')
+    }
   })
 
   it('a token signed for another app, from a wrong issuer, with a stale nonce or not RS256 lets nobody in', async () => {
@@ -375,6 +437,78 @@ describe('a sign-in at the gate', () => {
     // A name another person on the link holds.
     expect((await finish(r, a, { ticket: none.ticket, name: 'KEN ITO' })).body).toMatchObject({ state: 'name' })
     expect((await finish(r, a, { ticket: none.ticket, name: 'Ana Ruiz' })).body).toMatchObject({ state: 'ok' })
+  })
+
+  it('a held proof lets in once: of two names sent at the same moment one finds no ticket', async () => {
+    const r = await rig()
+    const a = await make(r, acme)
+    const held = await signIn(r, a, 'google', ken({ name: 'Landon Hale' }))
+    expect(held).toMatchObject({ state: 'name' })
+    // The door is held shut while both submissions are in: each must have taken its turn at the ticket by then.
+    const admit = r.rt.admit.bind(r.rt)
+    let admissions = 0
+    let open = (): void => undefined
+    const gate = new Promise<void>((resolve) => (open = resolve))
+    r.rt.admit = async (...args) => {
+      admissions++
+      await gate
+      return admit(...args)
+    }
+    const both = [finish(r, a, { ticket: held.ticket, name: 'Ken Ito' }), finish(r, a, { ticket: held.ticket, name: 'Kenneth Ito' })]
+    // The second has answered before the first is through the door.
+    const first = await Promise.race(both)
+    expect(first.body).toEqual({ state: 'expired' })
+    expect(admissions).toBe(1)
+    open()
+    const answers = (await Promise.all(both)).map((b) => b.body.state).sort()
+    expect(answers).toEqual(['expired', 'ok'])
+    expect(admissions).toBe(1)
+    expect(people(r, a).length).toBe(1)
+    expect(r.db.prepare('SELECT COUNT(*) AS n FROM work_guest_sessions').get()).toEqual({ n: 1 })
+    // Used: nothing more opens with it.
+    expect((await finish(r, a, { ticket: held.ticket, name: 'Someone Else' })).body).toEqual({ state: 'expired' })
+    expect(admissions).toBe(1)
+  })
+
+  it('a held proof lasts ten minutes and eight names, and a name refused puts it back as it was', async () => {
+    const r = await rig()
+    const a = await make(r, acme)
+    let now = Date.now()
+    r.rt.clock = () => now
+    const held = await signIn(r, a, 'google', ken({ name: 'Landon Hale' }))
+    // A name that is his again, late in the ten minutes: asked again, and the end does not move.
+    now += SIGNIN_MS - 1000
+    expect((await finish(r, a, { ticket: held.ticket, name: 'landon hale' })).body).toEqual({ state: 'name', ticket: held.ticket })
+    now += 999
+    expect((await finish(r, a, { ticket: held.ticket, name: 'LANDON HALE' })).body).toEqual({ state: 'name', ticket: held.ticket })
+    // Ten minutes from the proof, whatever was tried meanwhile: gone, with a good name too.
+    now += 1
+    expect((await finish(r, a, { ticket: held.ticket, name: 'Ken Ito' })).body).toEqual({ state: 'expired' })
+    expect(people(r, a)).toEqual([])
+    // Eight names tried, and no ninth, however good.
+    const again = await signIn(r, a, 'google', ken({ name: 'Landon Hale' }))
+    for (let i = 0; i < 8; i++) expect((await finish(r, a, { ticket: again.ticket, name: i % 2 ? 'Landon Hale' : ' ' })).body.state, `name ${i}`).toMatch(/^(name|noname)$/)
+    expect((await finish(r, a, { ticket: again.ticket, name: 'Ken Ito' })).body).toEqual({ state: 'expired' })
+    expect((await finish(r, a, { ticket: again.ticket, name: 'Ken Ito' })).body).toEqual({ state: 'expired' })
+    expect(people(r, a)).toEqual([])
+    // The eighth name itself may be the good one.
+    const last = await signIn(r, a, 'google', ken({ name: 'Landon Hale' }))
+    for (let i = 0; i < 7; i++) await finish(r, a, { ticket: last.ticket, name: 'Landon Hale' })
+    expect((await finish(r, a, { ticket: last.ticket, name: 'Ken Ito' })).body).toMatchObject({ state: 'ok' })
+  })
+
+  it('a held proof stops when he turns its way off', async () => {
+    const r = await rig()
+    const a = await make(r, acme)
+    const held = await signIn(r, a, 'google', ken({ name: 'Landon Hale' }))
+    const other = await signIn(r, a, 'microsoft', msKen({ sub: 'm-ana', email: 'ana@acme.com', name: 'Landon Hale' }))
+    await handle(r, 'work.guests.signin.set', { way: 'google', clientId: '' })
+    expect((await finish(r, a, { ticket: held.ticket, name: 'Ken Ito' })).body).toEqual({ state: 'failed' })
+    // Gone for good, the way turned on again or not; the other way's held proof is untouched.
+    await handle(r, 'work.guests.signin.set', { way: 'google', clientId: GOOGLE_ID, secret: GOOGLE_SECRET })
+    expect((await finish(r, a, { ticket: held.ticket, name: 'Ken Ito' })).body).toEqual({ state: 'expired' })
+    expect((await finish(r, a, { ticket: other.ticket, name: 'Ana Ruiz' })).body).toMatchObject({ state: 'ok' })
+    expect(people(r, a).map((p) => p.name)).toEqual(['Ana Ruiz'])
   })
 
   it('the sign-in routes ask main for nothing a caller has no right to, and hold a caller to its limits', async () => {
@@ -500,6 +634,18 @@ describe('the client’s secret', () => {
     expect(r.secrets.held.get('google')).toBe(GOOGLE_SECRET)
   })
 
+  it('is read from the vault once a pass over the links, however many links ask who their guest is', async () => {
+    const r = await rig()
+    for (let i = 0; i < 6; i++) await make(r, acme, doc(i % 2 ? OTHER : DOC))
+    let reads = 0
+    const get = r.secrets.get
+    r.secrets.get = (way) => (reads++, get(way))
+    await r.rt.sync()
+    // One read a way that has a client, whatever the links.
+    expect(reads).toBe(2)
+    expect(r.sent.at(-1)!.filter((l) => l.guest?.ways?.includes('google') && l.guest.ways.includes('microsoft')).length).toBe(6)
+  })
+
   it('is his alone to set and to ask after: never a thread, a key that speaks for a model, or a key that may not manage', async () => {
     const r = await rig([])
     const thread = { kind: 'model', caps: [], sessionId: 't1' } as Caller
@@ -535,20 +681,42 @@ describe('Google’s picture', () => {
     const r = await rig()
     const a = await make(r, acme)
     r.google.files.set('/a/photo', { type: 'image/png', bytes: PNG })
+    // The pass comes back without waiting on the picture: a picture host that never answers delays nobody.
+    let release = (): void => undefined
+    const slow = new Promise<void>((resolve) => (release = resolve))
+    const fetchFn = (r.rt as unknown as { fetchFn: typeof fetch }).fetchFn
+    ;(r.rt as unknown as { fetchFn: typeof fetch }).fetchFn = async (input, init) => (String(input).includes('/a/photo') ? (await slow, fetchFn(input, init)) : fetchFn(input, init))
     expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/a/photo` }))).toMatchObject({ state: 'ok' })
+    expect(people(r, a)[0]!.pictureTag).toBeNull()
+    release()
+    await r.rt.picturesSettled()
     const person = people(r, a)[0]!
     expect(person.pictureTag).toMatch(/^[A-Za-z0-9_-]{24}$/)
     // The service was told the tag with the person's name: presence names the address, and the route serves the bytes.
     expect(r.sent.at(-1)!.find((l) => l.linkId === a.id)!.guest!.people).toEqual({ [person.id]: { name: 'Ken Ito', face: person.pictureTag } })
-    const face = await fetch(`${r.base}/g/${a.id}/face/${person.id}.${person.pictureTag}`)
+    const face = await fetch(`${r.base}/g/${a.id}/face/${person.pictureTag}`)
     expect(face.status).toBe(200)
     expect(face.headers.get('content-type')).toBe('image/png')
     expect(Buffer.from(await face.arrayBuffer()).equals(PNG)).toBe(true)
+    // Signing in again with the same picture address fetches nothing: the picture they wear came from it.
+    expect(r.google.fileReads['/a/photo']).toBe(1)
+    expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/a/photo` }))).toMatchObject({ state: 'ok' })
+    await r.rt.picturesSettled()
+    expect(r.google.fileReads['/a/photo']).toBe(1)
+    expect(people(r, a)[0]!.pictureTag).toBe(person.pictureTag)
+    // A new address is a new picture, under a new tag.
+    r.google.files.set('/a/photo2', { type: 'image/png', bytes: PNG })
+    expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/a/photo2` }))).toMatchObject({ state: 'ok' })
+    await r.rt.picturesSettled()
+    const next = people(r, a)[0]!.pictureTag
+    expect(next).not.toBe(person.pictureTag)
     // A later sign-in whose picture cannot be fetched leaves the one they had.
     expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/gone` }))).toMatchObject({ state: 'ok' })
-    expect(people(r, a)[0]!.pictureTag).toBe(person.pictureTag)
+    await r.rt.picturesSettled()
+    expect(people(r, a)[0]!.pictureTag).toBe(next)
     // Microsoft gives none, and a mailed code gives none.
     expect(await signIn(r, a, 'microsoft', msKen({ sub: 'm-ana', email: 'ana@acme.com', name: 'Ana Ruiz', picture: `${r.google.url}/a/photo` }))).toMatchObject({ state: 'ok' })
+    await r.rt.picturesSettled()
     expect(people(r, a).find((p) => p.name === 'Ana Ruiz')!.pictureTag).toBeNull()
   })
 
@@ -583,6 +751,8 @@ describe('Google’s picture', () => {
     // A sign-in whose picture is none of these still lets the person in, with no picture.
     const a = await make(r, acme)
     expect(await signIn(r, a, 'google', ken({ picture: `${p.url}/svg` }))).toMatchObject({ state: 'ok' })
+    await r.rt.picturesSettled()
+    expect(p.fileReads['/svg']).toBe(2)
     expect(people(r, a)[0]!.pictureTag).toBeNull()
   })
 })

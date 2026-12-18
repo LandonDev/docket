@@ -1,6 +1,6 @@
 import type { ProvenVisitor } from '@shared/work/guestProof'
 import type { SigninWay } from '@shared/work/guestSignin'
-import { IdTokenError, verifyIdToken, type JwksCache } from './idToken'
+import { IdTokenError, verifyIdToken, type Jwk, type JwksCache } from './idToken'
 
 /**
  * One sign-in provider as main uses it (docs/agents/work-guests.md "Sign-in"): where a code is traded for an id
@@ -13,6 +13,8 @@ export interface Provider {
   token: string
   jwks: string
   issuer(iss: string, claims: Record<string, unknown>): boolean
+  /** whether the signing key's own published facts let it sign for the token's issuer; absent: the provider publishes none */
+  keyFits?(jwk: Jwk, claims: Record<string, unknown>): boolean
   /** the visitor an id token's claims prove, or null: an address the provider does not vouch for is no proof */
   visitor(claims: Record<string, unknown>): ProvenVisitor | null
   /** whether a picture address is the provider's own; absent: the provider gives no picture */
@@ -66,7 +68,7 @@ export async function exchange(p: Provider, o: ExchangeAsk): Promise<Exchanged> 
   }
   let claims: Record<string, unknown>
   try {
-    claims = await verifyIdToken(idToken, { jwksUrl: p.jwks, jwks: o.jwks, issuer: p.issuer, audience: o.clientId, nonce: o.nonce, now: o.now })
+    claims = await verifyIdToken(idToken, { jwksUrl: p.jwks, jwks: o.jwks, issuer: p.issuer, ...(p.keyFits ? { keyFits: p.keyFits } : {}), audience: o.clientId, nonce: o.nonce, now: o.now })
   } catch (err) {
     o.log?.(err instanceof IdTokenError ? err.message : 'the id token could not be read')
     return { why: 'failed' }

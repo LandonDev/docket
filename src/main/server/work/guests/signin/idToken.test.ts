@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fixtureKey, hmacToken, signToken, type FixtureKey } from './fakeProvider'
-import { FRESH_MS, IdTokenError, JWKS_AGAIN_MS, JWKS_KEPT_MS, JwksCache, SKEW_MS, verifyIdToken, type IdTokenChecks } from './idToken'
+import { FRESH_MS, IdTokenError, JWKS_AGAIN_MS, JWKS_GRACE_MS, JWKS_KEPT_MS, JwksCache, SKEW_MS, verifyIdToken, type IdTokenChecks } from './idToken'
 
 /*
  * An id token checked by hand (docs/agents/work-guests.md "Sign-in"; the attack table's row "A token signed for
@@ -41,9 +41,9 @@ describe('an id token', () => {
   it('signed by the provider, for this app, in time and with this sign-in’s nonce, gives its claims', async () => {
     const claims = await verifyIdToken(signToken(key, good({ email_verified: true })), checks())
     expect(claims).toMatchObject({ iss: ISS, aud: AUD, email: 'ken@acme.com', email_verified: true, nonce: 'n-1' })
-    // An audience as a list of one, and one of several with this app as the authorised party, are this app's too.
+    // An audience as a list of one is this app's too, with or without this app named as the authorised party.
     expect(await fault(signToken(key, good({ aud: [AUD] })))).toBe('passed')
-    expect(await fault(signToken(key, good({ aud: [AUD, 'other'], azp: AUD })))).toBe('passed')
+    expect(await fault(signToken(key, good({ aud: [AUD], azp: AUD })))).toBe('passed')
   })
 
   it('is refused unless its algorithm is RS256', async () => {
@@ -60,9 +60,12 @@ describe('an id token', () => {
   it('signed for another app is refused', async () => {
     expect(await fault(signToken(key, good({ aud: 'another-app' })))).toBe('aud')
     expect(await fault(signToken(key, good({ aud: ['another-app'] })))).toBe('aud')
-    // Among several audiences, this app must be the party it was issued to.
+    // This app trusts no second audience: a token that names one beside ours is refused, whoever it was issued to.
     expect(await fault(signToken(key, good({ aud: [AUD, 'another-app'] })))).toBe('aud')
     expect(await fault(signToken(key, good({ aud: [AUD, 'another-app'], azp: 'another-app' })))).toBe('aud')
+    expect(await fault(signToken(key, good({ aud: [AUD, 'another-app'], azp: AUD })))).toBe('aud')
+    expect(await fault(signToken(key, good({ aud: [AUD, AUD] })))).toBe('aud')
+    expect(await fault(signToken(key, good({ aud: [] })))).toBe('aud')
     expect(await fault(signToken(key, good({ azp: 'another-app' })))).toBe('aud')
     expect(await fault(signToken(key, good({ aud: undefined })))).toBe('aud')
   })
@@ -131,6 +134,49 @@ describe('an id token', () => {
     now += 1
     expect(await fault(token(key), at())).toBe('passed')
     expect(p.reads.n).toBe(3)
+  })
+
+  it('a key read that fails goes on with the keys kept for some hours, and fails only with none kept', async () => {
+    let now = NOW
+    let down = false
+    const p = published(() => [key], { now: () => now, fail: () => down })
+    const at = { jwks: p.jwks, now: () => now }
+    const token = () => signToken(key, good({ iat: sec(now), exp: sec(now) + 3600 }))
+    expect(await fault(token(), at)).toBe('passed')
+    // The hour is up and the provider's key address is down: the keys read an hour ago still judge.
+    down = true
+    now += JWKS_KEPT_MS
+    expect(await fault(token(), at)).toBe('passed')
+    expect(p.reads.n).toBe(2)
+    // Not asked again inside a minute, however many sign in.
+    expect(await fault(token(), at)).toBe('passed')
+    expect(await fault(token(), at)).toBe('passed')
+    expect(p.reads.n).toBe(2)
+    now += JWKS_AGAIN_MS
+    expect(await fault(token(), at)).toBe('passed')
+    expect(p.reads.n).toBe(3)
+    // A key id nobody kept is not vouched for by old keys.
+    expect(await fault(signToken(fixtureKey('k9'), good({ iat: sec(now), exp: sec(now) + 3600 })), at)).toBe('key')
+    // Past the grace the kept keys are too old to go on: refused until the provider answers.
+    now = NOW + JWKS_KEPT_MS + JWKS_GRACE_MS
+    expect(await fault(token(), at)).toBe('jwks')
+    down = false
+    now += JWKS_AGAIN_MS
+    expect(await fault(token(), at)).toBe('passed')
+    // With nothing kept at all, a failed read refuses at once.
+    expect(await fault(signToken(key, good()), { jwks: published(() => [key], { fail: () => true }).jwks })).toBe('jwks')
+  })
+
+  it('is refused when its signing key may not sign for its issuer, by the provider’s own rule for its keys', async () => {
+    const seen: unknown[] = []
+    const keyFits: IdTokenChecks['keyFits'] = (jwk, claims) => (seen.push([jwk.kid, claims.iss]), jwk.kid === 'k1' && claims.sub === 'u1')
+    expect(await fault(signToken(key, good()), { keyFits })).toBe('passed')
+    expect(await fault(signToken(key, good({ sub: 'u2' })), { keyFits })).toBe('key issuer')
+    // Asked only of a token whose signature and issuer already hold.
+    expect(seen).toEqual([['k1', ISS], ['k1', ISS]])
+    expect(await fault(signToken(fixtureKey(key.kid), good()), { keyFits })).toBe('signature')
+    expect(await fault(signToken(key, good({ iss: 'https://other.example' })), { keyFits })).toBe('iss')
+    expect(seen.length).toBe(2)
   })
 
   it('is refused when the keys cannot be read, or the named key is no RS256 signing key', async () => {

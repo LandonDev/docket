@@ -9,7 +9,7 @@ import { BIG, FIELD, Problem } from "../../shared/code/parts";
 import { EXPIRED_CODE, LOCKED_CODE, wrongCode, type CodeRefusal } from "../../shared/code/words";
 import type { Who } from "../session";
 import { askedOf, newHandle, type Asked, type Failed, type GateApi, type Kept } from "./api";
-import { CAPPED, cantSend, checkFields, domainHint, lead, MAIL_FAILED, NAME_TAKEN, NO_NAME, NO_STASH, NOT_EMAIL, REPLACED, sentLine, atDomain, SIGNIN_LABEL, signinProblem } from "./words";
+import { CAPPED, cantSend, checkFields, domainHint, lead, MAIL_FAILED, NAME_TAKEN, NO_NAME, noStash, NOT_EMAIL, REPLACED, sentLine, atDomain, SIGNIN_LABEL, signinProblem } from "./words";
 
 /**
  * The gate of a link that asks who its guest is (docs/agents/work-guests.md "Who can open", "The code"): whose it
@@ -113,7 +113,7 @@ export function GuestGate(p: GateProps) {
             ) : step.at === "form" ? (
               <>
                 {canCode ? <AskStep who={p.who} api={p.api} start={typed} now={now} ended={ended} problem={problem} setProblem={setProblem} onTyped={setTyped} onSent={sent} /> : problem ? <Problem>{problem}</Problem> : null}
-                {ways.length ? <SigninWays ways={ways} api={p.api} onAway={p.onAway!} ended={ended} setProblem={setProblem} spaced={canCode || !!problem} /> : null}
+                {ways.length ? <SigninWays ways={ways} api={p.api} onAway={p.onAway!} ended={ended} setProblem={setProblem} code={canCode} spaced={canCode || !!problem} /> : null}
               </>
             ) : step.at === "code" ? (
               <CodeStep
@@ -261,7 +261,24 @@ function AskStep({
  * The sign-ins he turned on, under the form: one press a way. A press asks the host where to go, the page keeps its
  * place, and the browser leaves; the press spins until it has. One that could not start says why in the gate's line.
  */
-function SigninWays({ ways, api, onAway, ended, setProblem, spaced }: { ways: readonly SigninWay[]; api: GateApi; onAway(started: GuestSigninStarted): boolean; ended(f: Failed): boolean; setProblem(words: string | null): void; spaced: boolean }) {
+function SigninWays({
+  ways,
+  api,
+  onAway,
+  ended,
+  setProblem,
+  code,
+  spaced,
+}: {
+  ways: readonly SigninWay[];
+  api: GateApi;
+  onAway(started: GuestSigninStarted): boolean;
+  ended(f: Failed): boolean;
+  setProblem(words: string | null): void;
+  /** a code can be mailed on this link: what a refusal offers in a sign-in's place */
+  code: boolean;
+  spaced: boolean;
+}) {
   const [going, setGoing] = useState<SigninWay | null>(null);
   // Back from the provider by the browser's own Back, the page as it was left: its press is a press again.
   useEffect(() => {
@@ -280,7 +297,7 @@ function SigninWays({ ways, api, onAway, ended, setProblem, spaced }: { ways: re
     }
     if (onAway(got.value)) return;
     setGoing(null);
-    setProblem(NO_STASH);
+    setProblem(noStash(code));
   };
   return (
     // 24px from the form's own press, 8px between its own: two groups told apart by space.

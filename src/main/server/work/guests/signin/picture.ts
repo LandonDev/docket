@@ -1,4 +1,4 @@
-import { PICTURE_MAX_BYTES, PICTURE_TYPES } from '../store'
+import { PICTURE_MAX_BYTES, PICTURE_TYPES } from '../wire'
 
 /**
  * The picture a guest's own sign-in gave, fetched once by main (docs/agents/work-guests.md "Whose face"), under the

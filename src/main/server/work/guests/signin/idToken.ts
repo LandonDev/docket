@@ -10,7 +10,7 @@ import { webcrypto } from 'node:crypto'
  * not go through.
  */
 
-export type IdTokenFault = 'shape' | 'alg' | 'key' | 'signature' | 'iss' | 'aud' | 'exp' | 'iat' | 'nonce' | 'jwks'
+export type IdTokenFault = 'shape' | 'alg' | 'key' | 'signature' | 'iss' | 'key issuer' | 'aud' | 'exp' | 'iat' | 'nonce' | 'jwks'
 export class IdTokenError extends Error {
   constructor(readonly why: IdTokenFault) {
     super(`id token: ${why}`)
@@ -19,8 +19,10 @@ export class IdTokenError extends Error {
 
 /** A provider's keys are kept this long, and read once more when a token names a key that is not among them. */
 export const JWKS_KEPT_MS = 60 * 60_000
-/** An unknown key id asks the provider again at most this often, so made-up key ids cannot make this host hammer it. */
+/** An unknown key id, or a read that failed, asks the provider again at most this often: made-up key ids and a provider that is down cannot make this host hammer it. */
 export const JWKS_AGAIN_MS = 60_000
+/** A read that fails past the hour goes on with the keys kept, for this long: a provider's keys outlive an hour by far, and one bad minute at its key address should refuse nobody. */
+export const JWKS_GRACE_MS = 6 * 60 * 60_000
 /** Clocks differ a little: a token may be this far ahead of ours, or this far past its end. */
 export const SKEW_MS = 60_000
 /** A token is the answer to a code exchange a moment ago: one issued longer ago than this is not that answer. */
@@ -28,11 +30,13 @@ export const FRESH_MS = 10 * 60_000
 const TOKEN_MAX = 16 * 1024
 const JWKS_MAX = 256 * 1024
 
-type Jwk = webcrypto.JsonWebKey & { kid?: string; use?: string; alg?: string; kty?: string }
+/** A published signing key. `issuer`: Microsoft's own field, the issuer whose tokens the key may sign. */
+export type Jwk = webcrypto.JsonWebKey & { kid?: string; use?: string; alg?: string; kty?: string; issuer?: unknown }
 
 /** A provider's signing keys by address, kept an hour. One cache a runtime: a test hands in its own fetch and clock. */
 export class JwksCache {
-  private readonly kept = new Map<string, { at: number; keys: Jwk[] }>()
+  /** `at`: when the keys were read; `tried`: when the provider was last asked, answered or not */
+  private readonly kept = new Map<string, { at: number; tried: number; keys: Jwk[] }>()
 
   constructor(
     private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
@@ -56,19 +60,34 @@ export class JwksCache {
       throw new IdTokenError('jwks')
     }
     if (!Array.isArray(keys)) throw new IdTokenError('jwks')
-    const out = keys.filter((k): k is Jwk => !!k && typeof k === 'object' && typeof (k as Jwk).kid === 'string')
-    this.kept.set(url, { at: this.now(), keys: out })
-    return out
+    return keys.filter((k): k is Jwk => !!k && typeof k === 'object' && typeof (k as Jwk).kid === 'string')
   }
 
-  /** The key a token names, from what is kept; the provider is asked when nothing is kept, the hour is up, or the key is not there. */
+  /**
+   * The key a token names, from what is kept; the provider is asked when nothing is kept, the hour is up, or the key
+   * is not there. A read that fails leaves the kept keys standing for a grace of some hours, and fails only when
+   * there are none (or they are older than that). The provider is not asked twice inside a minute.
+   */
   async key(url: string, kid: string): Promise<Jwk> {
     const now = this.now()
     let held = this.kept.get(url)
-    if (!held || now - held.at >= JWKS_KEPT_MS) held = { at: now, keys: await this.read(url) }
-    let found = held.keys.find((k) => k.kid === kid)
+    const stale = !held || now - held.at >= JWKS_KEPT_MS
+    const unknown = !!held && !held.keys.some((k) => k.kid === kid)
     // A key id not among them: the provider may have rolled its keys since. Asked once more, and not in a loop.
-    if (!found && now - held.at >= JWKS_AGAIN_MS) found = (await this.read(url)).find((k) => k.kid === kid)
+    if (stale || unknown) {
+      if (!held || now - held.tried >= JWKS_AGAIN_MS) {
+        try {
+          held = { at: now, tried: now, keys: await this.read(url) }
+        } catch (err) {
+          if (!held) throw err
+          held = { ...held, tried: now }
+        }
+        this.kept.set(url, held)
+      }
+      // No answer from the provider, and what is kept is too old to go on.
+      if (now - held.at >= JWKS_KEPT_MS + JWKS_GRACE_MS) throw new IdTokenError('jwks')
+    }
+    const found = held!.keys.find((k) => k.kid === kid)
     if (!found) throw new IdTokenError('key')
     return found
   }
@@ -90,6 +109,11 @@ export interface IdTokenChecks {
   jwks: JwksCache
   /** whether the token's issuer is the provider's (Microsoft's names the tenant, so it is read with the claims) */
   issuer(iss: string, claims: Record<string, unknown>): boolean
+  /**
+   * Whether the key that signed the token may sign for its issuer, by the key's own published facts (Microsoft
+   * names an issuer on each key; Google names none and has no such check). Asked after the signature holds.
+   */
+  keyFits?(jwk: Jwk, claims: Record<string, unknown>): boolean
   /** our client id: the token must be for this app and no other */
   audience: string
   /** the nonce this sign-in was started with */
@@ -121,8 +145,11 @@ export async function verifyIdToken(token: string, o: IdTokenChecks): Promise<Re
   // Signed by the provider: only now is anything it says read.
   const claims = part(body)
   if (typeof claims.iss !== 'string' || !o.issuer(claims.iss, claims)) throw new IdTokenError('iss')
+  if (o.keyFits && !o.keyFits(jwk, claims)) throw new IdTokenError('key issuer')
+  // For this app and no other: our client id, alone. A token that names a second audience is refused, whoever its
+  // authorised party is: this host trusts no other audience.
   const aud = claims.aud
-  const forUs = typeof aud === 'string' ? aud === o.audience : Array.isArray(aud) && aud.includes(o.audience) && (aud.length === 1 || claims.azp === o.audience)
+  const forUs = typeof aud === 'string' ? aud === o.audience : Array.isArray(aud) && aud.length === 1 && aud[0] === o.audience
   if (!forUs || (claims.azp !== undefined && claims.azp !== o.audience)) throw new IdTokenError('aud')
   if (typeof claims.exp !== 'number' || claims.exp * 1000 + SKEW_MS <= now) throw new IdTokenError('exp')
   if (typeof claims.iat !== 'number' || claims.iat * 1000 - SKEW_MS > now || claims.iat * 1000 + FRESH_MS + SKEW_MS < now) throw new IdTokenError('iat')

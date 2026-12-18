@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { SIGNIN_CLIENT_ID, SIGNIN_SECRET, SIGNIN_WAYS, SIGNIN_WORDS, type GuestSigninSettings, type SigninWay } from "@shared/work/guestSignin";
-import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
+import { confirmAction, DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field } from "../../chrome/DialogField";
 import { Check, Copy } from "../../chrome/icons";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
@@ -16,7 +16,8 @@ import { SettingRow } from "../../surfaces/settings/parts/SettingRow";
  * Settings → Files, Guest sign-in (docs/agents/work-guests.md "Sign-in"): Google's and Microsoft's sign-in at the
  * gate of a guest link, in place of a mailed code. One row that says which are on, opening a dialog: the redirect
  * address to give each provider's registration, and for each a client ID and a client secret. The secret is typed
- * here and never read back: a kept one shows as "Saved". An emptied client ID turns its way off.
+ * here and never read back: a kept one shows as "Saved". An emptied client ID turns its way off, asked first: its
+ * secret is deleted, and guests who had only that way are shut out until he sets it again.
  *
  * The clients live on the computer that serves guest pages on their own address (`work.guests.signin.get` answers a
  * `redirect` there alone, and only to a window that may manage it). Where no computer does, there is nothing to
@@ -95,16 +96,20 @@ function refusals(way: SigninWay, typed: Typed[SigninWay], kept: GuestSigninSett
 }
 
 /**
- * The changed ways sent to their computer, one at a time: a refusal names the way it was for, and what stood before
- * it stays saved. Answers the refusal's words, or null when every one stood. (Out of the component: the React
- * Compiler takes no branch inside a try.)
+ * The changed ways sent to their computer, one at a time. Each that stood is told at once (`onSaved`), so its typed
+ * secret leaves the dialog then and a retry sends only what did not stand. A refusal ends the run: it answers the
+ * refusal's words, or null when every one stood. (Out of the component: the React Compiler takes no branch inside a
+ * try.)
  */
-async function sendWays(env: string, ways: readonly SigninWay[], typed: Typed): Promise<string | null> {
+async function sendWays(env: string, ways: readonly SigninWay[], typed: Typed, onSaved: (way: SigninWay, kept: GuestSigninSettings[SigninWay]) => void): Promise<string | null> {
   for (const way of ways) {
+    const clientId = typed[way].clientId.trim();
     const secret = typed[way].secret.trim();
-    const params = secret ? { way, clientId: typed[way].clientId.trim(), secret } : { way, clientId: typed[way].clientId.trim() };
+    const params = secret ? { way, clientId, secret } : { way, clientId };
     try {
-      await registry.linkOf(env).request("work.guests.signin.set", params);
+      const got = await registry.linkOf(env).request<GuestSigninSettings | undefined>("work.guests.signin.set", params);
+      // As the computer says it stands; a computer that says nothing, as what was sent.
+      onSaved(way, got?.[way] ?? { clientId, secretSet: clientId !== "" });
     } catch (err) {
       return hostFailure(env, err, `did not save ${SIGNIN_WORDS[way]}'s client`, true);
     }
@@ -112,24 +117,40 @@ async function sendWays(env: string, ways: readonly SigninWay[], typed: Typed): 
   return null;
 }
 
+/** Asked before a way is turned off: its secret is deleted with it, and it must be pasted again to turn the way back on. */
+function confirmOff(ways: readonly SigninWay[]): Promise<boolean> {
+  const names = ways.map((way) => SIGNIN_WORDS[way]).join(" and ");
+  return confirmAction({ title: `Turn off ${names} sign-in?`, body: `Guests can no longer sign in with ${names}. ${ways.length === 1 ? "Its client secret is" : "Their client secrets are"} deleted.`, action: "Turn off", danger: true });
+}
+
 function SigninForm({ env, settings, pending, onPending, onSaved, onClose }: { env: string; settings: GuestSigninSettings; pending: boolean; onPending(pending: boolean): void; onSaved(): void; onClose(): void }) {
   const close = useModalClose();
   // The secrets live in this state alone: closing the dialog unmounts them, and nothing logs them.
   const [typed, setTyped] = useState<Typed>(() => ({ google: { clientId: settings.google.clientId, secret: "" }, microsoft: { clientId: settings.microsoft.clientId, secret: "" } }));
+  // What the computer keeps of each way, as this dialog last heard: a way that saved is kept from then, so a retry
+  // after another's refusal sends only the one refused.
+  const [kept, setKept] = useState<Pick<GuestSigninSettings, SigninWay>>(() => ({ google: settings.google, microsoft: settings.microsoft }));
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState<string | null>(null);
-  const changed = SIGNIN_WAYS.filter((way) => typed[way].clientId.trim() !== settings[way].clientId || typed[way].secret.trim() !== "");
+  const changed = SIGNIN_WAYS.filter((way) => typed[way].clientId.trim() !== kept[way].clientId || typed[way].secret.trim() !== "");
   const done = (): void => (close ? close(onClose) : onClose());
+  // A way that stood: its secret leaves this dialog at once, and its field says Saved.
+  const stood = (way: SigninWay, now: GuestSigninSettings[SigninWay]): void => {
+    setKept((was) => ({ ...was, [way]: now }));
+    setTyped((was) => ({ ...was, [way]: { clientId: now.clientId, secret: "" } }));
+  };
 
   const save = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (pending || changed.length === 0) return;
-    const found = Object.assign({}, ...changed.map((way) => refusals(way, typed[way], settings[way]))) as Errors;
+    const found = Object.assign({}, ...changed.map((way) => refusals(way, typed[way], kept[way]))) as Errors;
     setErrors(found);
     if (Object.keys(found).length) return;
+    const off = changed.filter((way) => !typed[way].clientId.trim() && kept[way].secretSet);
+    if (off.length && !(await confirmOff(off))) return;
     onPending(true);
     setError(null);
-    const failed = await sendWays(env, changed, typed);
+    const failed = await sendWays(env, changed, typed, stood);
     if (failed) {
       setError(failed);
       onPending(false);
@@ -157,7 +178,7 @@ function SigninForm({ env, settings, pending, onPending, onSaved, onClose }: { e
       <ModalBody>
         {settings.redirect ? <RedirectAddress url={settings.redirect} /> : null}
         {SIGNIN_WAYS.map((way) => (
-          <WayFields key={way} way={way} typed={typed[way]} saved={settings[way].secretSet} errors={errors} readOnly={pending} onChange={(field, value) => set(way, field, value)} />
+          <WayFields key={way} way={way} typed={typed[way]} saved={kept[way].secretSet} errors={errors} readOnly={pending} onChange={(field, value) => set(way, field, value)} />
         ))}
         <ErrorLine error={error} />
       </ModalBody>

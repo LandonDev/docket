@@ -233,7 +233,7 @@ export class GuestRuntime {
    * takes a rule: a gate nobody can pass is not made. The mailed code is ready when the item's job has an account
    * that can send one now.
    */
-  ways: (source: GuestLinkSource) => Promise<GuestWay[]> = async (source) => [...('sector' in (await this.codeReady(source)) ? (['code'] as const) : []), ...this.signinWays()]
+  ways: (source: GuestLinkSource, signin?: GuestSigninFacts | null) => Promise<GuestWay[]> = async (source, signin) => [...('sector' in (await this.codeReady(source)) ? (['code'] as const) : []), ...this.signinWays(signin)]
   /** where each sign-in way's client secret is kept: this host's vault (signin/settings.ts); a test's own */
   signinSecrets: SigninSecrets = hostSigninSecrets
   /** each sign-in way's provider: its fixed token and key addresses and its rule; a test's own, on loopback */
@@ -241,6 +241,12 @@ export class GuestRuntime {
   private readonly jwks: JwksCache
   /** proofs that stood but lacked a name the link could take, by the hash of the ticket the page holds; ten minutes each */
   private readonly held = new Map<string, { linkId: string; visitor: ProvenVisitor; until: number; tries: number }>()
+  /** the clock the held proofs are timed by; a test's own */
+  clock: () => number = Date.now
+  /** the picture address last fetched for each person this run (`link|person`): the same address is not fetched again */
+  private readonly pictured = new Map<string, string>()
+  /** the picture fetches under way: nothing waits on them but a test (`picturesSettled`) */
+  private picturing: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly ctx: WorkCtx,
@@ -369,9 +375,11 @@ export class GuestRuntime {
     return Object.keys(clients).length ? { redirect: signinRedirect(origin), clients } : null
   }
 
-  /** The sign-in ways that are on: dark until he sets one. */
-  signinWays(): SigninWay[] {
-    const facts = this.signinFacts()
+  /**
+   * The sign-in ways that are on: dark until he sets one. `facts`: what a caller already read (a pass over every
+   * link reads the vault once, never once a link); left out, it is read now.
+   */
+  signinWays(facts: GuestSigninFacts | null | undefined = this.signinFacts()): SigninWay[] {
     return facts ? SIGNIN_WAYS.filter((way) => !!facts.clients[way]) : []
   }
 
@@ -407,51 +415,79 @@ export class GuestRuntime {
     if ('why' in got) return { state: got.why }
     // Under a domain rule a Google account counts only when that organisation manages it: `hd` is one of the rule's domains.
     if (ask.way === 'google' && link.access.kind === 'domain' && !link.access.domains.includes(got.visitor.issuer.hostedDomain ?? '')) return { state: 'unverified' }
-    return this.letIn(link.id, got.visitor)
+    const done = await this.letIn(link.id, got.visitor)
+    if (!('named' in done)) return done
+    // The proof stands and the name does not: held under a ticket only this page gets, so only a name is asked again.
+    const now = this.clock()
+    for (const [k, h] of this.held) if (h.until <= now) this.held.delete(k)
+    while (this.held.size >= HELD_MAX) this.held.delete(this.held.keys().next().value!)
+    const ticket = randomBytes(32).toString('base64url')
+    this.held.set(hashSecret(ticket), { linkId: link.id, visitor: got.visitor, until: now + SIGNIN_MS, tries: 0 })
+    return { state: done.named, ticket }
   }
 
-  /** A proof held for want of a name (`who-name`), finished with the one the visitor typed. */
+  /**
+   * A proof held for want of a name (`who-name`), finished with the one the visitor typed. The ticket is taken
+   * before the door is asked, so of two submissions at the same moment one finds nothing: a held proof lets in
+   * once. It is put back only when the name was the trouble again, with the end and the count it had. It stops with
+   * its way: a proof held when he turned the way off opens nothing.
+   */
   private async whoName(ask: Extract<GuestAsk, { what: 'who-name' }>): Promise<GuestSigninDone> {
     const link = this.store.get(ask.linkId)
     if (!link || !isLive(link) || !link.access) throw new Error('gone')
     const key = hashSecret(ask.ticket)
     const held = this.held.get(key)
-    if (!held || held.linkId !== link.id || held.until <= Date.now() || ++held.tries > HELD_TRIES) {
-      if (held?.linkId === link.id) this.held.delete(key)
-      return { state: 'expired' }
-    }
-    return this.letIn(link.id, held.visitor, { name: ask.name, ticket: ask.ticket })
+    // Another link's ticket is nothing here, and is left where it is.
+    if (!held || held.linkId !== link.id) return { state: 'expired' }
+    this.held.delete(key)
+    if (held.until <= this.clock() || held.tries >= HELD_TRIES) return { state: 'expired' }
+    const way = held.visitor.via
+    if ((way !== 'google' && way !== 'microsoft') || !guestOriginSetting(this.ctx.db) || !signinClient(this.ctx.db, this.signinSecrets, way)) return { state: 'failed' }
+    const done = await this.letIn(link.id, held.visitor, ask.name)
+    if (!('named' in done)) return done
+    if (!this.held.has(key)) this.held.set(key, { ...held, tries: held.tries + 1 })
+    return { state: done.named, ticket: ask.ticket }
   }
 
   /**
-   * A visitor a sign-in proved, through the one door. A name the link cannot take (his, another person's, none)
-   * leaves the proof held ten minutes under a ticket only this page gets, so only the name is asked again: the
-   * provider's code is spent by then. Let in, a Google visitor's own picture is fetched once and kept on their row.
+   * A visitor a sign-in proved, through the one door: the pass, or why not. `named` says the proof stands and only
+   * the name is the trouble. Let in, a Google visitor's own picture is fetched and kept on their
+   * row; the pass does not wait for it.
    */
-  private async letIn(linkId: string, visitor: ProvenVisitor, typed?: { name: string; ticket: string }): Promise<GuestSigninDone> {
-    const got = await this.admit(linkId, visitor, typed?.name)
-    if (!got.ok && (got.why === 'name' || got.why === 'noname')) {
-      if (typed) return { state: got.why, ticket: typed.ticket }
-      const now = Date.now()
-      for (const [k, h] of this.held) if (h.until <= now) this.held.delete(k)
-      while (this.held.size >= HELD_MAX) this.held.delete(this.held.keys().next().value!)
-      const ticket = randomBytes(32).toString('base64url')
-      this.held.set(hashSecret(ticket), { linkId, visitor, until: now + SIGNIN_MS, tries: 0 })
-      return { state: got.why, ticket }
-    }
-    // Let in, or refused for good: the held proof is used up either way.
-    if (typed) this.held.delete(hashSecret(typed.ticket))
+  private async letIn(linkId: string, visitor: ProvenVisitor, typedName?: string): Promise<{ state: 'ok'; pass: string } | { state: 'rule' | 'full' | 'removed' } | { named: 'name' | 'noname' }> {
+    const got = await this.admit(linkId, visitor, typedName)
     if (!got.ok) {
       if (got.why === 'gone') throw new Error('gone')
-      return { state: got.why === 'rule' ? 'rule' : got.why === 'full' ? 'full' : 'removed' }
+      return got.why === 'name' || got.why === 'noname' ? { named: got.why } : { state: got.why }
     }
-    const allowed = visitor.via === 'google' || visitor.via === 'microsoft' ? this.providers[visitor.via]?.picture : undefined
-    if (visitor.picture && allowed) {
-      const picture = await fetchPicture(visitor.picture, { allowed, fetch: this.fetchFn })
-      // No picture fetched leaves what they had: a sign-in that went wrong on Google's side takes nobody's face away.
-      if (picture) await this.setPicture(linkId, got.person.id, picture)
-    }
+    this.picture(linkId, got.person, visitor)
     return { state: 'ok', pass: got.pass }
+  }
+
+  /**
+   * The picture a sign-in gave, fetched off the answer's path: a slow picture host delays nobody's pass. Not fetched
+   * again while the person wears the picture this run fetched from the same address. A fetch that fails leaves what
+   * they had: a sign-in that went wrong on Google's side takes nobody's face away.
+   */
+  private picture(linkId: string, person: { id: string; pictureTag: string | null }, visitor: ProvenVisitor): void {
+    const allowed = visitor.via === 'google' || visitor.via === 'microsoft' ? this.providers[visitor.via]?.picture : undefined
+    const address = visitor.picture
+    if (!address || !allowed) return
+    const key = `${linkId}|${person.id}`
+    if (person.pictureTag && this.pictured.get(key) === address) return
+    const fetched = fetchPicture(address, { allowed, fetch: this.fetchFn })
+      .then(async (picture) => {
+        if (!picture || !(await this.setPicture(linkId, person.id, picture))) return
+        if (this.pictured.size >= 2000) this.pictured.clear()
+        this.pictured.set(key, address)
+      })
+      .catch((err: Error) => this.ctx.log(`guests: a sign-in's picture was not kept: ${err.message}`))
+    this.picturing = Promise.all([this.picturing, fetched]).then(() => {})
+  }
+
+  /** Every picture fetch begun so far has ended: for a test, which reads the person after it. */
+  picturesSettled(): Promise<void> {
+    return this.picturing
   }
 
   /** Throws `served elsewhere: <env>` on a host that does not serve LifeOS's documents, as every docs method does. */
@@ -1241,7 +1277,7 @@ export class GuestRuntime {
       const gate = l.access
         ? {
             gate: gateFacts(l.access),
-            ways: await this.ways(l.source).catch((): GuestWay[] => []),
+            ways: await this.ways(l.source, signin).catch((): GuestWay[] => []),
             ...(signin ? { signin } : {}),
             cuts: this.store.cuts(l.id, now - CUT_KEPT_MS),
             people: peopleNames(this.store, l.id)

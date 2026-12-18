@@ -464,6 +464,17 @@ describe("a sign-in somewhere else", () => {
     expect((screen.getByRole("button", { name: "Continue with Microsoft" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("where sign-in is the only way, a browser that cannot keep the page's place is told to use another browser, never a code", async () => {
+    const { on } = signin({ ...DOMAIN, ways: ["google", "microsoft"] }, { keeps: false });
+    await press("Continue with Google");
+    expect(on.away).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("This browser can’t keep your place while you sign in. Open the link in another browser.");
+    expect(screen.queryByText(/code/)).toBeNull();
+    // The line stands over the presses, which are presses again.
+    expect(screen.getByRole("alert").nextElementSibling?.hasAttribute("data-signin-ways")).toBe(true);
+    expect((screen.getByRole("button", { name: "Continue with Google" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("a start the host refuses is said in the gate's one line; a link that is over ends the gate", async () => {
     const { on } = signin(BOTH, { started: no("busy", "Too many sign-ins started from here. Try again in a few minutes.") });
     await press("Continue with Google");

@@ -512,8 +512,12 @@ each page in `GUARDED_PAGES` and each file in `WORDED_FILES`.
   "Google" or "Google and Microsoft", drawn only where a Work computer names a redirect address
   (`work.guests.signin.get`: one that serves guest pages on their own origin, to a window that may manage it). Its
   dialog: the Redirect address with Copy, then Google and Microsoft, each a Client ID and a Client secret; a kept
-  secret is never read back and shows as "Saved"; Save sends only a way that changed (`work.guests.signin.set`), a
-  field's refusal under it, the computer's own in the dialog's line; an emptied Client ID turns the way off
+  secret is never read back and shows as "Saved"; Save sends only a way that changed (`work.guests.signin.set`), one
+  at a time, a field's refusal under it, the computer's own in the dialog's line; a way that saved before another
+  was refused is kept as saved there and then (its secret leaves the field, which says Saved), so a retry sends only
+  the one refused; an emptied Client ID turns the way off, asked first ("Turn off Google sign-in?": its secret is
+  deleted). The row is in the map with no `needs` mark: none of the map's needs says "a computer serves guest pages
+  on their own origin", as `files.vm` has none for "a computer keeps a VM"
   (docs/agents/work-guests.md "Sign-in"). On this Mac: Word files save to
   Teams (`tc.work.wordSave`).
 - **Connections** (`work/connections/`, docs/agents/work-connections.md). A page of states and fixes per computer; the

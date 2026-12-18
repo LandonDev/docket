@@ -392,8 +392,10 @@ secret, on the computer that serves guest pages:
 - A way is **on** with an ID, a secret and the guest origin. Main then
   names it in each gated link's `ways` and sends `signin: {redirect,
   clients}` in the link's facts (`GuestRuntime.signinFacts`): the client
-  IDs, never a secret. An emptied ID takes the way off and forgets its
-  secret. A change reaches every open gate at the next `/open`.
+  IDs, never a secret, read from the vault once a pass over the links. An
+  emptied ID takes the way off and forgets its secret; the dialog asks
+  first ("Turn off Google sign-in?"). A change reaches every open gate at
+  the next `/open`.
 
 **The flow.** Authorization code with PKCE (S256) and a nonce; scopes
 `openid email profile` and nothing more.
@@ -402,14 +404,17 @@ secret, on the computer that serves guest pages:
    as `/open` does, makes a `state`, a verifier and a nonce (32 random
    bytes each), keeps them in memory ten minutes (`PendingSignins`,
    service/routes/guestSignin.ts; ten starts a caller in ten minutes,
-   `LIMITS.signins`; 5,000 at most, the oldest going first), and answers
+   `LIMITS.signins`; 200 a link, that link's own oldest going first, so a
+   flood on one link evicts no other link's guest; 5,000 over all), and
+   answers
    the provider's address, built from fixed endpoints (`SIGNIN_AUTHORIZE`)
    and the client ID main named. Main is asked nothing.
 2. The page keeps its place: `{id, secret, hash, at}` in
    `sessionStorage['tc-guest-signin:<state>']` (`stashSignin`,
    hosted/guest/session.ts), then goes to the provider by script. A browser
-   that can keep nothing is not sent away ("This browser can’t keep your
-   place while you sign in. Use a code instead.").
+   that can keep nothing is not sent away: "This browser can’t keep your
+   place while you sign in. Use a code instead.", or, on a link whose only
+   way is a sign-in, "… Open the link in another browser." (`noStash`).
 3. The provider sends the browser to `/g/auth/callback?state=…&code=…`,
    which serves the same page. It finds its stash by `state`, spends it,
    and puts the address back to `/g/<id>#k=…` with `replaceState` before
@@ -431,12 +436,20 @@ secret, on the computer that serves guest pages:
 algorithm is RS256 and nothing else (never `none`, never a shared-secret
 one keyed with the public key); the signature, by WebCrypto, against the
 provider's published keys (`JwksCache`: kept an hour, read once more for a
-key id not among them, at most once a minute); `iss` (Google's two
+key id not among them; the provider is asked at most once a minute, and a
+read that fails goes on with the keys kept for six hours more,
+`JWKS_GRACE_MS`, refusing only when none are kept); `iss` (Google's two
 spellings; Microsoft's `https://login.microsoftonline.com/<tid>/v2.0` for
-the token's own `tid`); `aud` our client ID (and `azp` where there is
-one); `exp` and `iat` with a minute of skew, and issued within ten
-minutes; the `nonce` this sign-in was started with. A failure is logged by
-the check's name alone (`id token: aud`) and answered `failed`.
+the token's own `tid`); for Microsoft the signing key's own `issuer`
+(`microsoftKeyFits`: the keys at the `common` address serve every tenant
+and cloud, so the key must name the token's issuer, exactly, with
+`{tenantid}` filled by the signed `tid`; a key that names none signs for
+nobody); `aud` our client ID alone, as text or a list of one (a second
+audience is refused whoever the authorised party is), and `azp` ours
+where there is one; `exp` and `iat` with a minute of skew, and issued
+within ten minutes; the `nonce` this sign-in was started with. A failure
+is logged by the check's name alone (`id token: aud`) and answered
+`failed`.
 
 **What each proves** (signin/google.ts, signin/microsoft.ts). A provider's
 unverified address is refused (`unverified`), never taken with a warning:
@@ -444,7 +457,7 @@ unverified address is refused (`unverified`), never taken with a warning:
 | | Counts as a proven email when | Under a domain rule |
 |---|---|---|
 | Google | `email_verified` is `true`, and the address is Gmail's or `hd` equals the address's own domain | `hd` must be one of the rule's domains: the account is managed by that organisation. A personal Google account made on a work address has no `hd` and is refused, under any rule: "Use a code instead." |
-| Microsoft | `xms_edov` is true (the tenant owns the address's domain). `email` alone is only what an admin typed; `preferred_username` is never read | the address's domain must fit; `tid` is kept as the person's `tenant` |
+| Microsoft | `xms_edov` is the Boolean `true` and nothing that reads like it (the tenant owns the address's domain). `email` alone is only what an admin typed; `preferred_username` is never read | the address's domain must fit; `tid` is kept as the person's `tenant` |
 | A mailed code | the code came back | the address's domain must fit. It proves a mailbox, no second factor |
 
 **After the proof.** `rule` (the address may not open this link), `full`
@@ -455,14 +468,22 @@ keeps the `ProvenVisitor` ten minutes under a ticket only this page gets
 (`GuestRuntime.held`, by the ticket's hash; 500 at most, eight names
 tried), the gate asks for a name alone, and `/who/finish {secret, ticket,
 name}` (`who-name`) finishes it. The provider's code is spent by then, so
-nothing is traded again.
+nothing is traded again. The ticket is taken before the door is asked: of
+two names sent at the same moment one finds nothing, and a held proof lets
+in once. It is put back only when the name was the trouble again, with the
+end and the count it had, so its ten minutes run from the proof. A proof
+held when he turns its way off opens nothing (`failed`).
 
-**Google's picture** is fetched once by main at the sign-in
+**Google's picture** is fetched by main at the sign-in
 (signin/picture.ts, under the rules Mail's `faceOf` fetches by): https, a
 `googleusercontent.com` host with no port and no credentials, no redirect
 followed, JPEG, PNG, WebP or GIF, 2 MiB at most read under the cap. It is
-kept on the person (`setPicture`) and served by its tag ("Whose face"). A
-picture that cannot be fetched leaves what they had. Microsoft gives none:
+kept on the person (`setPicture`) and served by its tag ("Whose face").
+The pass does not wait for it (`GuestRuntime.picture`): a slow picture
+host delays nobody, and the face shows when the fetch lands. A later
+sign-in with the same picture address fetches nothing while the person
+wears that picture (kept in memory, so once more after a restart of main).
+A picture that cannot be fetched leaves what they had. Microsoft gives none:
 its id token carries no picture, and reading one would take more than
 sign-in's scopes.
 
@@ -535,12 +556,16 @@ Each row is a check and a test. The tests are in
 | A link of several on one item ends and its people stay named | The guests' pass pushes `work.guests` when a live link left since the last pass, whatever the item's mark says | "his windows are told when one of an item’s links ends" |
 | A reused sign-in answer, or a callback fed to another browser | `state` is spent on first use and lasts ten minutes, under its own link alone; the verifier never leaves the service; a callback with no stash in this tab is refused | `signin/signin.test.ts` "a state is spent once", "a state lasts ten minutes, and the pending states are capped"; `hosted/guest/session.test.ts` "a callback with no stash is refused"; `GuestApp.dom.test.tsx` "a callback with no stash in this tab says Open the link again, and asks the host nothing" |
 | A provider returns an unverified email | Google without `email_verified`, a personal Google account on a work address, an account another organisation manages, Microsoft without `xms_edov`: refused, and no person is made | `signin/signin.test.ts` "a provider returns an unverified email: Google without email_verified, a personal Google account on a domain rule, Microsoft without xms_edov", "each provider’s rule reads only what the provider vouches for" |
-| A token signed for another app, a wrong issuer, a stale nonce, `alg` not RS256 | `aud`, `iss`, `nonce`, `exp`, `iat` and the algorithm are each checked, after the signature | `signin/idToken.test.ts` (one test a check); `signin/signin.test.ts` "a token signed for another app, from a wrong issuer, with a stale nonce or not RS256 lets nobody in" |
+| A token signed for another app, a wrong issuer, a stale nonce, `alg` not RS256 | `aud` (our client alone: a second audience is refused), `iss`, `nonce`, `exp`, `iat` and the algorithm are each checked, after the signature | `signin/idToken.test.ts` (one test a check; "signed for another app is refused"); `signin/signin.test.ts` "a token signed for another app, from a wrong issuer, with a stale nonce or not RS256 lets nobody in" |
+| A Microsoft key published for another tenant or cloud signs a token for this one | The signing key's own `issuer`, with `{tenantid}` filled by the signed `tid`, must equal `iss`; a key that names none is refused | `signin/signin.test.ts` "Microsoft’s signing key must be one it publishes for the token’s own issuer"; `signin/idToken.test.ts` "is refused when its signing key may not sign for its issuer, by the provider’s own rule for its keys" |
+| A provider's key address down for a minute refuses every guest | The kept keys judge for six hours more; the provider is asked once a minute at most; nothing kept, nothing passes | `signin/idToken.test.ts` "a key read that fails goes on with the keys kept for some hours, and fails only with none kept" |
 | The client's secret read by a thread, a key or the internet-facing process | In this host's vault alone, never read back, never in `ServiceConfig`, the link facts, a settings row or a log; never synced | `signin/signin.test.ts` "is never read back, never in what the service is told, never in a settings row", "is his alone to set and to ask after: never a thread, a key that speaks for a model, or a key that may not manage"; `signin/settings.test.ts` "is a bare secret of this host’s vault that the account sync never sends"; `awayHold.test.ts` |
 | A sign-in where he turned none on | No way in `ways`, no start (409), no callback address (404) | `signin/signin.test.ts` "with no client pasted nothing of it shows: no way at the gate, no start, no callback address"; `hosted/guest/gate/gate.dom.test.tsx` "the buttons show only when a way is on" |
-| A flood of sign-in starts, or a made-up finish | Ten starts a caller in ten minutes; a start asks main nothing; a finish reaches main only with a state this service made for this link, once | `signin/signin.test.ts` "the sign-in routes ask main for nothing a caller has no right to, and hold a caller to its limits" |
+| A flood of sign-in starts, or a made-up finish | Ten starts a caller in ten minutes; a start asks main nothing; a finish reaches main only with a state this service made for this link, once; a link holds 200 pending states and evicts only its own | `signin/signin.test.ts` "the sign-in routes ask main for nothing a caller has no right to, and hold a caller to its limits", "a flood of starts on one link evicts that link’s own oldest, never another link’s guest" |
 | A picture address that is not Google's, a redirect, a page dressed as an image, a body past its claimed size | Fetched only from `googleusercontent.com` over https, no redirect followed, raster types alone, 2 MiB read under the cap | `signin/signin.test.ts` "comes only from Google’s own picture host, over https", "is no picture when it is elsewhere, redirects, is no image a page may draw, or is too large" |
-| A name copied from his, carried by a signed-in account | The proof is held and only a name is asked; the held ticket is this link's, ten minutes, used once | `signin/signin.test.ts` "a name the link cannot take is asked for with the proof held, once, under a ticket" |
+| A name copied from his, carried by a signed-in account | The proof is held and only a name is asked; the held ticket is this link's, ten minutes from the proof, eight names, used once | `signin/signin.test.ts` "a name the link cannot take is asked for with the proof held, once, under a ticket", "a held proof lasts ten minutes and eight names, and a name refused puts it back as it was" |
+| One held proof finished twice at the same moment | The ticket is taken before the door is asked: one admission, one person, one pass | `signin/signin.test.ts` "a held proof lets in once: of two names sent at the same moment one finds no ticket" |
+| A proof held past the moment he turned its way off | `who-name` asks whether the way's client still stands | `signin/signin.test.ts` "a held proof stops when he turns its way off" |
 | Main out of reach | The gate stays shut and nothing counts against the caller. A service with no main answers 503 `starting`, and the page asks again. An ask or a check main took and did not answer is 504: main may have mailed or used the code, so the page asks once and says "cannot be reached" | "main out of reach leaves the gate shut and counts nothing"; `hosted/guest/gate/api.test.ts` "an ask or a check the host may have done is never sent twice" |
 
 **Not stopped, and known:**
