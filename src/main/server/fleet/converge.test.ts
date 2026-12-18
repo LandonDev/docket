@@ -145,7 +145,7 @@ describe('Converge', () => {
   it('updates each agent app that is behind and reports each', async () => {
     const r = rig(
       { apps: ['claude', 'codex', 'muse', 'cursor', 'antigravity'] },
-      { rows: { claude: row(), codex: row({ behind: false }), muse: row({ canUpdate: false, update: { installer: 'unknown', behind: true, canUpdate: false, why: 'Installed by hand' } }), cursor: row({ error: 'npm ERR! 404' }) } }
+      { rows: { claude: row(), codex: row({ behind: false }), muse: row({ canUpdate: false, update: { installer: 'unknown', behind: true, canUpdate: false, why: 'Installed by hand' } }), cursor: row({ error: 'npm ERR! 404' }) }, after: { cursor: { found: false, error: 'npm ERR! 404' } } }
     )
     await r.c.kick()
     expect(r.updated).toEqual(['claude', 'cursor'])
@@ -166,6 +166,11 @@ describe('Converge', () => {
     expect(r.updated).toEqual(['claude'])
     expect(r.reports).toEqual([{ wantId: 'w1', item: 'claude', outcome: 'met' }])
     r.done()
+    // still behind: the note is no reason for that
+    const s = rig({ apps: ['claude'] }, { rows: { claude: row({ error: note }) }, after: { claude: row({ error: note }) } })
+    await s.c.kick()
+    expect(s.reports).toEqual([{ wantId: 'w1', item: 'claude', outcome: 'failed', version: '1.1.0', why: 'It is still behind' }])
+    s.done()
   })
 
   it("waits on Windows for an app's threads, asking once", async () => {
