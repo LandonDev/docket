@@ -1,14 +1,15 @@
-import { dueClock, noFinishWords, stageWords, weakRange } from '@shared/etaWords'
-import { Info, Pin, Star } from '../../../chrome/icons'
+import { dueClock, weakRange } from '@shared/etaWords'
+import { PanelRight, Pin, Star } from '../../../chrome/icons'
 import { Tip, TruncateTip } from '../../../components/tip'
-import { StatusMark, threadStateOf, STATUS_WORD } from '../../../components/ui/status'
+import { StatusMark, STATUS_WORD } from '../../../components/ui/status'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
 import { clockTime, dayTime, duration } from '../../../lib/duration'
 import { chordKey } from '../../../lib/keys'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
-import { causeWords } from '../../../surfaces/threads/master/boardModel'
+import { attention, detail, timingStatus, facts, useMasterNeed } from './facts'
+export { attention, detail } from './facts'
 import { liveForecast, timeline, type Item, type View } from './model'
 
 export function Title({ item }: { item: Item }) {
@@ -27,40 +28,19 @@ export function Title({ item }: { item: Item }) {
   )
 }
 
-function stepOf(row: Item['row']) {
-  return [row.latestStep, row.currentTask].find(line => line && line !== row.title)
-}
-export function detail({ row, state, held }: Item) {
-  if (held) return held === 1 ? '1 item in Outbox' : held + ' items in Outbox'
-  if (row.heldBy) return noFinishWords(row.heldBy)
-  if (row.wait) return causeWords(row.wait, row.model ?? '')
-  return stepOf(row) || state
-}
-export function attention({ row, state }: Item) {
-  const own = threadStateOf(row.status)
-  const mark = ['idle', 'done', 'working', 'watching'].includes(own) && state === 'Needs you' ? 'waiting' : own
-  return ['waiting', 'failed', 'queued', 'stopped', 'paused'].includes(mark) ? mark : null
-}
-export function Timing({ item, now, grouped = false }: { item: Item; now: number; grouped?: boolean }) {
-  const { row, host, state } = item
-  const offline = !host || host.state === 'offline' || host.state === 'stale'
+export function Timing({ item, now, grouped = false, compact = false }: { item: Item; now: number; grouped?: boolean; compact?: boolean }) {
+  const { row, state } = item
   const eta = liveForecast(item)
   const mark = attention(item)
-  if (grouped && item.group === 'Needs you' && item.held && mark === 'waiting') {
+  if (!compact && grouped && item.group === 'Needs you' && item.held && mark === 'waiting') {
     return <span className="ov-time">{detail(item)}</span>
   }
-  const status = offline
-    ? 'Offline'
-    : row.stalled
-      ? 'Stalled'
-      : row.phase === 'finishing' || row.forecast?.finishing
-        ? 'Finishing'
-        : (eta && stageWords(row.job?.now)) || null
+  const status = timingStatus(item)
   const noEstimate = !eta && !status && !mark && state === 'Running'
   const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
     <span className="ov-time" data-held={item.held || undefined}>
-      {mark && (
+      {!compact && mark && (
         <StatusMark
           state={mark}
           detail={reason !== state && reason !== STATUS_WORD[mark] && reason !== row.title ? reason : undefined}
@@ -85,6 +65,9 @@ export function Timing({ item, now, grouped = false }: { item: Item; now: number
         </Tip>
       ) : (
         noEstimate && row.activeElapsed == null && <span>No estimate</span>
+      )}
+      {compact && eta && row.estimatedPercent != null && (
+        <span className="ov-progress" aria-hidden><span style={{width: row.estimatedPercent + '%'}} /></span>
       )}
     </span>
   )
@@ -133,8 +116,8 @@ export function Thread({
   const grouped = view === 'Workspaces'
   const title = row.title || 'Untitled thread'
   const context = item.master || item.project
-  const step = stepOf(row) || detail(item)
-  const inTiming = attention(item) && step === (row.status === 'error' ? row.latestStep || detail(item) : detail(item))
+  const {mark, reason, busy, status} = facts(item, useMasterNeed(item, now))
+  const step = busy || status
   return (
     <div className="ov-line" data-active={active || undefined}>
       <ItemButton
@@ -154,22 +137,21 @@ export function Thread({
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>
-        {!inTiming && step !== title && step !== item.state && (
+        {mark ? (
+          <span className="ov-detail">
+            <StatusMark state={mark} word={!grouped || item.group !== STATUS_WORD[mark]} detail={reason} />
+          </span>
+        ) : step && (
           <TruncateTip text={step}>
             <span className="ov-detail">{step}</span>
           </TruncateTip>
         )}
         {context && <span className="ov-context truncate">{context}</span>}
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}
-        <Timing item={item} now={now} grouped={grouped} />
-        {grouped && liveForecast(item) && row.estimatedPercent != null && (
-          <span className="ov-progress" aria-hidden>
-            <span style={{ width: row.estimatedPercent + '%' }} />
-          </span>
-        )}
+        <Timing item={item} now={now} compact />
       </ItemButton>
       <Button tabIndex={-1} size="icon-sm" variant="ghost" aria-label={'Preview ' + title} onClick={preview}>
-        <Info />
+        <PanelRight />
       </Button>
     </div>
   )

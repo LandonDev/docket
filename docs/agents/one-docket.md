@@ -296,15 +296,40 @@ masters and unread results. Choose **Active** or **All** in the filter row
 or the compact picker. Overview remembers that choice for each workspace
 and for **All workspaces**. Clearing a search keeps the saved choice.
 
-**Workspaces** pairs the model with the title and the time with the
-project. A lone finish time sits under the model. **Catch-up** pairs the workspace with the time or status.
-Narrow Inspector and Timeline rows give the title a full line.
-**Inspector** shows details beside the list when there is room.
-**Timeline** shows elapsed time and the forecast. Expand a batch to see
-its children in place. A child keeps its own model, host and results.
+**Workspaces** orders the filtered threads by workspace and section.
+**Catch-up** puts In progress before Results. Each master counts once.
+**Timeline** always shows rows with elapsed time and a forecast.
+**Inspector** keeps its table and shows details beside it when space allows.
 
-Enter opens the full thread. Space or Info previews it without marking it
-read. **Review later** saves a specific event. The return line shows Back,
+### Live panels
+
+`features/overview/form.ts` picks the layout from the list’s width, height
+and root count. One thread fills the list. Two sit side by side from
+680px and stack below that. Three and four use briefs below 680px.
+From 680px, three use two columns and a full row below until 1020px.
+Four use two rows until 1360px. Each panel row gets at least 300px.
+
+Five to eight threads use briefs, one per 340px of width, up to four
+across. At 1360px wide with at least 640px of list height, the first
+four get panels above the briefs. Nine or more use rows.
+
+The tiles show what needs attention, the latest step, current work,
+elapsed time and the available forecast. A master’s tallies come from
+its activity rows, including pending children. Panels also show the
+first three child rows, two in a two-row grid. At 880px of tile width,
+the facts move to the right of the transcript area and up to eight
+children fit. The board makes no batch request.
+
+Tiles keep their places within a section. Filter, search, sort, workspace
+and size changes take effect at once. A count from a live update must
+hold for 1.5 seconds. A press can hold off a roomier layout until release.
+Arrows follow the grid. Home and End reach the first and last tile.
+
+### Peek
+
+Enter opens the full thread. Space or the side panel button previews it
+without marking it read. Press a board row to preview that child.
+**Review later** saves a specific event. The return line shows Back,
 thread type, title and rank. Its Previous
 and Next use the order at the time of the press. The rank covers all
 matches. To reach unloaded rows, return and choose **Show more threads**.

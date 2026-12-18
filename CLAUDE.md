@@ -405,6 +405,7 @@ Read the file a task touches before changing that subject.
   Each job with its repos and each standalone repo gets a tab.
   Tabs, Chats and More mark running roots (`runningByTab`).
   Workspace lists and Overview start with Active (features/activity/membership.ts).
+  [Overview](docs/agents/one-docket.md#overview) chooses panels, briefs or rows by room and root count.
   Tab actions and New… share the workspace menu. Order, visibility, colour, mascot and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private

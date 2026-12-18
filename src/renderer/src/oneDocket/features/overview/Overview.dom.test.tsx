@@ -601,3 +601,86 @@ it('clears a search without overwriting the saved All choice', () => {
   setup([read])
   expect(screen.getByLabelText('All 1').getAttribute('aria-pressed')).toBe('true')
 })
+
+it('fits the filtered roots, keeps one tab stop and follows the grid by key', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(720)
+  const rows = ['A','B','C'].map(id => item(id,{status:'running'}))
+  const {update} = setup(rows)
+  const cells = () => [...document.querySelectorAll<HTMLButtonElement>('.ov-hit')]
+  expect(cells()).toHaveLength(3)
+  expect(cells().filter(b => b.tabIndex === 0)).toHaveLength(1)
+  cells()[0].focus()
+  for (const [key, index] of [['ArrowRight',1],['ArrowDown',2],['ArrowUp',0],['End',2],['Home',0]] as const) {
+    fireEvent.keyDown(document.activeElement!, {key})
+    expect(document.activeElement).toBe(cells()[index])
+  }
+  const first = cells()[0]
+  update([{...rows[2],updatedAt:Date.now()},rows[0],rows[1]])
+  expect(cells()[0]).toBe(first)
+  fireEvent.change(screen.getByRole('searchbox'), { target:{value:'B'} })
+  expect(cells()).toHaveLength(1)
+})
+
+it('holds data changes, animates once, and applies a search immediately without motion', () => {
+  vi.useFakeTimers()
+  try {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(720)
+    const animate = vi.fn(() => ({cancel: vi.fn(), finished:Promise.resolve()}))
+    const original = HTMLElement.prototype.animate
+    Object.defineProperty(HTMLElement.prototype,'animate',{configurable:true,writable:true,value:animate})
+    try {
+      const rows = ['One','Two','Three','Four','Five'].map(id => item(id,{status:'running'}))
+      const { update } = setup(rows.slice(0,4))
+      const form = () => document.querySelector<HTMLElement>('.ov-list')!.dataset.form
+      expect(form()).toBe('panels')
+      update(rows)
+      act(()=>vi.advanceTimersByTime(1499))
+      expect(form()).toBe('panels')
+      act(()=>vi.advanceTimersByTime(1))
+      expect(form()).toBe('briefs')
+      expect(animate).toHaveBeenCalled()
+      animate.mockClear()
+      fireEvent.change(screen.getByRole('searchbox'),{target:{value:'One'}})
+      expect(form()).toBe('panels')
+      expect(animate).not.toHaveBeenCalled()
+    } finally {
+      HTMLElement.prototype.animate = original
+    }
+  } finally { vi.useRealTimers() }
+})
+
+it('makes every grid movement an opacity change with reduced motion', () => {
+  localStorage.setItem('docket.motion','reduced')
+  vi.useFakeTimers()
+  const original = HTMLElement.prototype.animate
+  const animate = vi.fn((_frames: Keyframe[])=>({cancel:vi.fn(),finished:Promise.resolve()}))
+  Object.defineProperty(HTMLElement.prototype,'animate',{configurable:true,writable:true,value:animate})
+  try {
+    vi.spyOn(HTMLElement.prototype,'offsetWidth','get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockReturnValue(720)
+    const rows = ['First','Second'].map(id => item(id,{status:'running'}))
+    const {update}=setup(rows.slice(0,1))
+    animate.mockClear()
+    update(rows)
+    act(()=>vi.advanceTimersByTime(1500))
+    expect(animate).toHaveBeenCalled()
+    for(const [frames] of animate.mock.calls) expect(frames.every(frame=>!frame.transform)).toBe(true)
+  } finally {
+    HTMLElement.prototype.animate=original
+    vi.useRealTimers()
+  }
+})
+
+it('opens the matching queued child from a panel without selecting its master', () => {
+  vi.spyOn(HTMLElement.prototype,'offsetWidth','get').mockReturnValue(1440)
+  vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockReturnValue(720)
+  const child={ref:item('child').ref,title:'Child',status:'queued'}
+  const {openThread}=setup([item('Master',{isMaster:true,pendingChildren:[child]})])
+  fireEvent.click(screen.getByLabelText('Preview Child'))
+  expect(within(screen.getByRole('complementary')).getByText('Queued')).toBeTruthy()
+  expect(openThread).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Open thread'))
+  expect(openThread.mock.calls[0][0]).toEqual(child.ref)
+})

@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import '../../../lib/tcserver/workspaces'
+import { cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { masterFeed } from '../../../lib/masters'
+import { threadKey } from '../../navigation/routes'
+import type { Item } from './model'
+import { Tile } from './Tile'
+import { Panel } from './Panel'
+import { boardRows } from './MiniBoard'
+import { facts } from './facts'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+function item(title: string, status = 'running'): Item {
+  const ref = { host: 'server', sessionId: title }
+  return {
+    key: threadKey(ref),
+    space: { name: 'Garden' },
+    host: { state: 'online' },
+    state: 'Running',
+    group: 'Running',
+    row: { title, status, ref, threadType: 'chat', provider: 'codex', model: 'gpt-6.3-astra' },
+    pins: [],
+    children: [],
+    pending: []
+  } as unknown as Item
+}
+const props = { visible: true, now: 1234, open: vi.fn(), inspect: vi.fn() }
+it('uses the latest posted status and says each distinct line once', () => {
+  const a = item('Names')
+  a.row.busyWith = { line: 'Checking' } as Item['row']['busyWith']
+  a.row.latestStep = 'Checking'
+  expect(facts(a)).toMatchObject({ status: undefined, busy: 'Checking' })
+  expect(facts(a, undefined, 'Published')).toMatchObject({ status: 'Published', busy: 'Checking' })
+  for (const text of ['Names', 'Running', 'Checking']) expect(facts(a, undefined, text).status).toBeUndefined()
+  a.row.status = 'waiting'
+  a.row.latestStep = 'Confirm'
+  expect(facts(a, undefined, 'Confirm')).toMatchObject({ mark: 'waiting', reason: 'Confirm', status: undefined })
+  a.row.wait = { kind: 'limit' }
+  expect(facts(a).reason).toContain('limit')
+})
+it('shows master needs from the matching host, counts pending rows and previews children', () => {
+  const a = item('Guide')
+  a.row.isMaster = true
+  a.children = [item('Last', 'done'), item('Slow'), item('First', 'waiting'), item('Fast')]
+  a.children[1].row.forecast = { at: 5000 } as Item['row']['forecast']
+  a.children[3].row.forecast = { at: 4000 } as Item['row']['forecast']
+  a.pending = [{ title: 'Pending', ref: item('Pending').row.ref, status: 'queued' }]
+  const masters = ['other', 'server'].map((hostId) => ({
+    hostId,
+    brief: { id: 'Guide', needs: [], threads: [{ status: 'waiting', title: hostId }] }
+  }))
+  vi.spyOn(masterFeed, 'getSnapshot').mockReturnValue({ masters } as unknown as ReturnType<typeof masterFeed.getSnapshot>)
+  expect(boardRows(a).map((r) => r.title)).toEqual(['First', 'Fast', 'Slow', 'Pending', 'Last'])
+  const view = render(<Tile {...props} item={a} />)
+  expect(view.getByText('server needs you')).toBeTruthy()
+  expect([...view.container.querySelectorAll('dd')].map((node) => node.textContent)).toEqual(['1', '2', '1', '1'])
+  expect(view.container.querySelector('.ov-kid')).toBeNull()
+  view.rerender(<Panel {...props} item={a} />)
+  fireEvent.click(view.getByLabelText('Preview Pending'))
+  expect(props.inspect).toHaveBeenCalledWith(a.pending[0].ref)
+  expect(props.open).not.toHaveBeenCalled()
+  expect(view.container.querySelector('.ov-tail')).toBeTruthy()
+})
+it('shows a forecast only while connected and leaves actions on separate buttons', () => {
+  const a = item('Map')
+  a.row.forecast = { at: 5000 } as Item['row']['forecast']
+  a.row.estimatedPercent = 45
+  const view = render(<Tile {...props} item={a} />)
+  expect(view.getByText('45%')).toBeTruthy()
+  fireEvent.click(view.getByLabelText('Preview Map'))
+  expect(props.inspect).toHaveBeenCalledWith(a.row.ref)
+  view.rerender(<Tile {...props} item={{ ...a, host: undefined }} />)
+  expect(view.queryByText('45%')).toBeNull()
+  expect(view.getByText('Offline')).toBeTruthy()
+})
+
+it('uses three briefs for the first read and replaces the bones with the answer', async () => {
+  const { bonesReady } = await import('../../../components/bones')
+  const { Results } = await import('./Grid')
+  await bonesReady()
+  const view = render(<Results loading>Ready</Results>)
+  expect(view.container.querySelector('[aria-busy="true"]')).toBeTruthy()
+  expect(view.queryByText('Ready')).toBeNull()
+  view.rerender(<Results loading={false}>Ready</Results>)
+  expect(view.getByText('Ready')).toBeTruthy()
+})
