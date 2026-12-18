@@ -26,6 +26,7 @@ import { join, resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { freePort, sleep } from './e2e-work-lib'
 import { fakeMessage, seedFakeAccount } from './journeys/lib/fakeProvider'
+import { schemeSource } from './lib/seedScheme'
 import { Window, until } from './journeys/lib/window'
 import { awayOnFor, type AwayState } from '../src/shared/away'
 import type { AgentEvent } from '../src/shared/events'
@@ -316,12 +317,9 @@ async function main(): Promise<void> {
     { name: 'everywhere', set: [{ enabled: true }], text: 'Away everywhere' }
   ] as const
   for (const theme of ['dark', 'light'] as const) {
-    if (theme === 'light') {
-      await page.eval(`localStorage.setItem('docket.colorScheme', 'light')`)
-      await page.reload()
-      await ready()
-      await wait('the Away row after the reload', 30_000, () => page.eval<boolean>(`document.querySelector(${JSON.stringify(SWITCH)})?.disabled === false`))
-    }
+    // Light or dark is each workspace's own (scripts/lib/seedScheme.ts): the repo in front wears what it is given, with no reload.
+    await page.eval(schemeSource({ code: theme, work: theme }))
+    await wait(`the window to wear ${theme}`, 15_000, () => page.eval<boolean>(`document.documentElement.classList.contains('theme-light') === ${theme === 'light'}`)).catch(() => {})
     const isLight = await page.eval<boolean>(`document.documentElement.classList.contains('theme-light')`)
     check(`the window is in ${theme}`, isLight === (theme === 'light'))
     for (const s of STATES) {
@@ -347,7 +345,6 @@ async function main(): Promise<void> {
     writeFileSync(join(shots, `away-menu-${theme}.png`), Buffer.from(png, 'base64'))
     await page.key('Escape')
   }
-  await page.eval(`localStorage.removeItem('docket.colorScheme')`)
   await rpc('away.set', { enabled: false })
   page.close()
 }
