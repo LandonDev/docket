@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { threadsWords } from "@shared/hostFacts";
 import { tightFacts, type HostLoad } from "@shared/hostLoad";
 import { hostWords, ownWord, type HostState } from "@shared/hostState";
 import type { WinvmStateName } from "@shared/contract-work-winvm";
-import { CloudServer, Desktop, Laptop } from "../../chrome/icons";
+import { HostMarkIcon } from "../../chrome/HostGlyph";
+import { Desktop } from "../../chrome/icons";
 import { Region } from "../../components/bones";
 import { cn } from "../../lib/cn";
 import { useEnvironmentStatuses, useSlowEnvironments } from "../../lib/connection/status";
@@ -49,7 +50,6 @@ export type OverviewHost = {
 const COLUMN = "@container/load";
 /** Room at the start for the glyphs that hang there. */
 const INSET = "mx-auto w-full max-w-[720px] ps-12 pe-6 @max-[30rem]/load:ps-10 @max-[30rem]/load:pe-4";
-const GLYPHS = { mac: Laptop, pc: Desktop, server: CloudServer } as const;
 
 /** "1 release behind", "2 releases behind". */
 const behindWords = (n: number): string => `${n} ${n === 1 ? "release" : "releases"} behind`;
@@ -104,10 +104,12 @@ const VM_WORDS: Record<WinvmStateName, string> = {
 export const vmFacts = (vm: Pick<VmState, "state">): string[] => [VM_WORDS[vm.state] ?? "Not set up"];
 
 /** The glyph hangs in the gutter, 8px before the name, so the name, the sentence and the meters share one edge. */
-function NameLine({ glyph: Glyph, name, end, onOpen }: { glyph: typeof Laptop; name: string; end?: string | null; onOpen?: () => void }) {
+function NameLine({ glyph, name, end, onOpen }: { glyph: ReactNode; name: string; end?: string | null; onOpen?: () => void }) {
   const line = (
     <>
-      <Glyph aria-hidden className="absolute top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" style={{ insetInlineStart: onOpen ? 8 : -22 }} />
+      <span className="absolute top-1/2 flex -translate-y-1/2 text-muted-foreground" style={{ insetInlineStart: onOpen ? 8 : -22 }}>
+        {glyph}
+      </span>
       <span skullet-own="" className="min-w-0 flex-1 truncate text-[13px] leading-5 font-semibold">
         {name}
       </span>
@@ -138,7 +140,7 @@ function HostBlock({ host, onOpen }: { host: OverviewHost; onOpen?: (host: Overv
   const blind = !!load && !load.breakdown && load.docket.cpu === null && load.docket.memory === null;
   return (
     <section data-overview-host={host.id} data-menu-id={host.id} aria-label={host.name} className="flex flex-col">
-      <NameLine glyph={GLYPHS[hostKind(host.platform)]} name={host.name} end={host.end} onOpen={onOpen ? () => onOpen(host) : undefined} />
+      <NameLine glyph={<HostMarkIcon environmentId={host.id} kind={hostKind(host.platform)} className="size-3.5" />} name={host.name} end={host.end} onOpen={onOpen ? () => onOpen(host) : undefined} />
       <Sentence facts={host.facts} />
       {load ? <Meters load={load} tight={tight} blind={blind} className="mt-4" /> : null}
     </section>
@@ -149,7 +151,7 @@ function VmBlock({ host, vm, onOpenVm }: { host: OverviewHost; vm: { facts: stri
   // In by the glyph and its gap: its glyph stands on its holder's name's edge.
   return (
     <section data-overview-vm={host.id} aria-label="Windows VM" className="flex flex-col ps-[22px]">
-      <NameLine glyph={Desktop} name="Windows VM" onOpen={onOpenVm ? () => onOpenVm(host.id) : undefined} />
+      <NameLine glyph={<Desktop aria-hidden className="size-3.5" />} name="Windows VM" onOpen={onOpenVm ? () => onOpenVm(host.id) : undefined} />
       <Sentence facts={vm.facts} />
     </section>
   );

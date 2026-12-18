@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultMac, registeredAsMac, HostSettingsSchema, inOrder, ownComputer } from './hostOrder'
+import { defaultMac, registeredAsMac, HostSettingsSchema, readMarks, inOrder, ownComputer } from './hostOrder'
 
 describe('defaultMac', () => {
   const macs = ['env_mini', 'env_14', 'env_16']
@@ -62,6 +62,22 @@ describe('inOrder', () => {
 
 describe('HostSettingsSchema', () => {
   it('reads an empty set as no order and no release Mac', () => {
-    expect(HostSettingsSchema.parse({})).toEqual({ order: [], releaseMac: null })
+    expect(HostSettingsSchema.parse({})).toEqual({ order: [], releaseMac: null, marks: {} })
+  })
+
+  it('takes a mark of a palette colour or a hex and a symbol, and refuses a colour by name', () => {
+    expect(HostSettingsSchema.parse({ marks: { a: { color: 3, symbol: 'ghost' }, b: { color: '#12ab9f' } } }).marks).toEqual({
+      a: { color: 3, symbol: 'ghost' },
+      b: { color: '#12ab9f' }
+    })
+    expect(HostSettingsSchema.safeParse({ marks: { a: { color: 'red' } } }).success).toBe(false)
+  })
+})
+
+describe('readMarks', () => {
+  it('keeps each well-formed mark of a stored record and leaves out the rest', () => {
+    expect(readMarks({ a: { color: 9 }, b: { symbol: 'cat' }, c: 'x' })).toEqual({ b: { symbol: 'cat' } })
+    expect(readMarks(null)).toEqual({})
+    expect(readMarks([1])).toEqual({})
   })
 })

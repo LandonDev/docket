@@ -560,7 +560,7 @@ export const refusal = (host: string, method?: Kind['set']): string => {
   const settings =
     method === 'plans.set' ? 'plan settings'
     : method === 'review.set' ? 'review settings'
-    : method === 'hosts.set' ? 'the order of computers'
+    : method === 'hosts.set' ? 'the order and marks of computers'
     : 'orchestration rules and thread defaults'
   return `refused: ${settings} live on ${host}; it is offline`
 }

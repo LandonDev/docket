@@ -346,7 +346,8 @@ describe('one copy on the box', () => {
 
 const plans = { ...DEFAULT_PLAN_SETTINGS, autoImplement: false }
 const review = { ...DEFAULT_REVIEW_SETTINGS, beforeMerge: true }
-const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac' }
+// His marks ride the set: a computer's colour and symbol follow the box as the order does.
+const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac', marks: { env_mac: { color: 2, symbol: 'ghost' } } }
 
 describe.each([
   {

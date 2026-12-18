@@ -4,6 +4,7 @@ import { createStore } from "zustand/vanilla";
 import { inHisOrder, mergeFacts } from "@shared/hostFactsMerge";
 import type { HostEntry, HostFacts, HostsAnswer, ThreadsFact } from "@shared/hostFacts";
 import type { CheckoutsFact } from "@shared/checkouts";
+import type { HostMark } from "@shared/hostOrder";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { afterOpen } from "./tcserver/openPhase";
 
@@ -20,11 +21,13 @@ type State = {
   ids: Readonly<Record<string, string>>;
   /** His order of computers, by environment id, as each link's last answer had it. */
   orders: Readonly<Record<string, readonly string[]>>;
+  /** His mark for each computer, by environment id, as each link's last answer had them (lib/hostMarks.ts). */
+  marks: Readonly<Record<string, Readonly<Record<string, HostMark>>>>;
   /** Under each link id, every other computer it lists, by environment id, while that link is open. */
   rows: Readonly<Record<string, Readonly<Record<string, HostEntry>>>>;
 };
 
-export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, rows: {} }));
+export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {} }));
 
 const NO_ORDER: readonly string[] = [];
 
@@ -35,6 +38,16 @@ function hisOrder(orders: State["orders"]): readonly string[] {
     .filter((id) => id !== LOCAL_ENVIRONMENT_ID && orders[id].length > 0)
     .sort()[0];
   return linked ? orders[linked] : (orders[LOCAL_ENVIRONMENT_ID] ?? NO_ORDER);
+}
+
+const NO_MARKS: Readonly<Record<string, HostMark>> = {};
+
+/** His marks as a linked computer gives them (the box keeps his settings), by the rule of `hisOrder`. */
+export function hisMarks(marks: State["marks"]): Readonly<Record<string, HostMark>> {
+  const linked = Object.keys(marks)
+    .filter((id) => id !== LOCAL_ENVIRONMENT_ID)
+    .sort()[0];
+  return linked ? marks[linked] : (marks[LOCAL_ENVIRONMENT_ID] ?? NO_MARKS);
 }
 
 /** A computer's own row, as its link said it: a push merged part by part, an answer (`whole`) in place of what was
@@ -56,12 +69,21 @@ export function takeOrder(linkId: string, order: readonly string[]): void {
   if (order.join("\0") !== had.join("\0")) hostFactsStore.setState((s) => ({ orders: { ...s.orders, [linkId]: order } }));
 }
 
+/** A link's marks, whole; an older host that says none leaves what was kept. */
+export function takeMarks(linkId: string, marks: Readonly<Record<string, HostMark>> | undefined): void {
+  if (!marks) return;
+  const had = hostFactsStore.getState().marks[linkId];
+  if (had && JSON.stringify(had) === JSON.stringify(marks)) return;
+  hostFactsStore.setState((s) => ({ marks: { ...s.marks, [linkId]: marks } }));
+}
+
 export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   const own = answer.hosts.find((h) => h.own);
   if (own) takeOwn(linkId, own, true);
   const rows = Object.fromEntries(answer.hosts.filter((h) => !h.own).map((h) => [h.environmentId, h]));
   hostFactsStore.setState((s) => ({ rows: { ...s.rows, [linkId]: rows } }));
   takeOrder(linkId, answer.order);
+  takeMarks(linkId, answer.marks);
 }
 
 /** A link that closed: what it said of other computers is no longer known (its own facts stay, as on Overview). */
@@ -86,7 +108,10 @@ function feed(id: string): void {
   const offs = [
     link.onPush((push) => {
       if (push.push === "hosts") (push.host.own ? takeOwn(id, push.host) : takeRow(id, push.host));
-      else if (push.push === "hosts-order") takeOrder(id, push.order);
+      else if (push.push === "hosts-order") {
+        takeOrder(id, push.order);
+        takeMarks(id, push.marks);
+      }
     }),
     link.onOpen(ask),
     link.onClose(() => dropRows(id)),
@@ -152,5 +177,5 @@ export function resetHostFactsForTest(): void {
   feeding = null;
   for (const off of fed.values()) off();
   fed.clear();
-  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, rows: {} });
+  hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {} });
 }

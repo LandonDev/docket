@@ -1,4 +1,5 @@
 import type { HostPresence } from '@shared/contract-relay'
+import { readMarks, type HostMark } from '@shared/hostOrder'
 import { factsMoved, mergeFacts, type HostEntry, type HostFacts, type HostsAnswer } from '@shared/hostFacts'
 
 /**
@@ -18,7 +19,9 @@ export interface HostsTableDeps {
   selfFacts: () => HostFacts
   /** His order of computers: the setting `hosts.order`, a JSON list of environment ids. */
   order: () => string | null
-  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[] }) => void
+  /** His mark for each computer: the setting `hosts.marks` (shared/hostOrder.ts), a JSON record by environment id. */
+  marks: () => string | null
+  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[]; marks: Record<string, HostMark> }) => void
 }
 
 /** Parts true only while the link is up. */
@@ -40,13 +43,22 @@ export function parseOrder(raw: string | null): string[] {
   }
 }
 
+export function parseMarks(raw: string | null): Record<string, HostMark> {
+  if (!raw) return {}
+  try {
+    return readMarks(JSON.parse(raw))
+  } catch {
+    return {}
+  }
+}
+
 export class HostsTable {
   private readonly facts = new Map<string, HostFacts>()
   private readonly said = new Map<string, string>()
   /** Computers whose facts moved and that are not pushed yet. */
   private readonly dirty = new Set<string>()
   private flushing = false
-  /** The order last answered or pushed, so a save that kept it says nothing. */
+  /** The order and marks last answered or pushed, so a save that kept them says nothing. */
   private saidOrder: string | null = null
 
   constructor(private readonly deps: HostsTableDeps) {}
@@ -79,13 +91,14 @@ export class HostsTable {
     this.deps.push({ push: 'hosts', host: this.selfEntry() })
   }
 
-  /** His order may have moved (`hosts.set`, or the home's copy taken): pushed whole when it did. */
+  /** His order or marks may have moved (`hosts.set`, or the home's copy taken): both pushed whole when one did. */
   orderMoved(): void {
     const order = parseOrder(this.deps.order())
-    const key = JSON.stringify(order)
+    const marks = parseMarks(this.deps.marks())
+    const key = JSON.stringify({ order, marks })
     if (key === this.saidOrder) return
     this.saidOrder = key
-    this.deps.push({ push: 'hosts-order', order })
+    this.deps.push({ push: 'hosts-order', order, marks })
   }
 
   answer(): HostsAnswer {
@@ -93,8 +106,9 @@ export class HostsTable {
     const known = new Set(rows.map((r) => r.environmentId))
     for (const id of this.facts.keys()) if (!known.has(id)) this.facts.delete(id)
     const order = parseOrder(this.deps.order())
-    this.saidOrder = JSON.stringify(order)
-    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order }
+    const marks = parseMarks(this.deps.marks())
+    this.saidOrder = JSON.stringify({ order, marks })
+    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order, marks }
   }
 
   /** One push a computer per tick, after its presence and its facts have both landed. */

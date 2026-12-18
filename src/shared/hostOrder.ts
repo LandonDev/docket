@@ -10,12 +10,39 @@ export { defaultMac, inOrder, ownComputer, registeredAsMac } from './hostOrderRu
  * own, PCs too; `defaultMac` reads the Macs in it. A given or a managed
  * computer is never in it.
  */
+/**
+ * A computer's mark where a thread shows the computer it runs on (docs/agents/several-computers.md "Marks"): a
+ * colour of the group palette by index or a custom hex, and a symbol, a mascot's name. Absent parts take the
+ * default (the renderer's lib/hostMarks.ts): a colour by the computer's id, the icon of its platform.
+ */
+export const HostMarkSchema = z.object({
+  color: z.union([z.number().int().min(0).max(8), z.string().regex(/^#[a-fA-F0-9]{6}$/)]).nullable().optional(),
+  symbol: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).nullable().optional()
+})
+export type HostMark = z.infer<typeof HostMarkSchema>
+
+/** Each well-formed mark of a record read from a store or a wire; one a newer Docket wrote in another shape is left out. */
+export function readMarks(raw: unknown): Record<string, HostMark> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, HostMark> = {}
+  for (const [id, mark] of Object.entries(raw)) {
+    const read = HostMarkSchema.safeParse(mark)
+    if (read.success) out[id] = read.data
+  }
+  return out
+}
+
+/** The setting that keeps the marks on each computer, a JSON record by environment id (the home's copy taken). */
+export const HOSTS_MARKS_KEY = 'hosts.marks'
+
 export const HostSettingsSchema = z.object({
   order: z.array(z.string()).default([]),
-  releaseMac: z.string().nullable().default(null)
+  releaseMac: z.string().nullable().default(null),
+  /** His mark for each computer, by environment id; a computer with none takes the default. */
+  marks: z.record(z.string(), HostMarkSchema).default({})
 })
 export type HostSettings = z.infer<typeof HostSettingsSchema>
-export const NO_HOST_SETTINGS: HostSettings = { order: [], releaseMac: null }
+export const NO_HOST_SETTINGS: HostSettings = { order: [], releaseMac: null, marks: {} }
 
 /** A computer he may put in the order, as the box knows it. */
 export const OrderComputerSchema = z.object({

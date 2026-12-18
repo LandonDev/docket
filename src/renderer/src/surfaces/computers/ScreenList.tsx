@@ -1,3 +1,4 @@
+import { HostMarkIcon } from "../../chrome/HostGlyph";
 import { useId } from "react";
 import { ItemButton } from "@renderer/components/ui/item";
 import { Tip, useTruncated } from "@renderer/components/tip";
@@ -25,8 +26,17 @@ export interface ScreenListProps {
 
 /** The row's glyph: a Mac's laptop or a PC's desktop for a screen, the VM's screen, a driven thing as its bar wears it. */
 function RowGlyph({ row }: { row: ScreenRow }) {
-  const platform = useHostPlatform(row.tile?.entry.row.macPeer ?? row.host);
+  const machine = row.tile?.entry.row.macPeer ?? row.host;
+  const platform = useHostPlatform(machine);
   const kind = row.kind === "vm" ? "screen" : row.kind === "screen" ? (hostKind(platform) === "pc" ? "pc" : "mac") : glyphOf(row.tile, hostKind(platform));
+  // A Mac's or PC's screen or window wears that computer's mark; the VM's screen and a page their own glyphs.
+  if ((kind === "mac" || kind === "pc") && machine) {
+    return (
+      <span data-glyph={kind} className="flex shrink-0 text-muted-foreground">
+        <HostMarkIcon environmentId={machine} kind={hostKind(platform)} className="size-3.5" />
+      </span>
+    );
+  }
   const Icon = GLYPHS[kind];
   return <Icon aria-hidden data-glyph={kind} className="size-3.5 shrink-0 text-muted-foreground" />;
 }

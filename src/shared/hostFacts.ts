@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { HostPresence } from './contract-relay'
+import type { HostMark } from './hostOrder'
 import { CheckoutsFactSchema } from './checkouts'
 import { sameBesidesStamp } from './hostFactsMerge'
 
@@ -175,7 +176,8 @@ export function factsMoved(sent: HostFacts, now: HostFacts): HostFacts | null {
  *  answering host's own row, whose link is always up. */
 export type HostEntry = HostPresence & { facts: HostFacts; own?: true }
 /** `hosts.facts`: every computer this host knows, and his order of them (environment ids, first is first). */
-export type HostsAnswer = { hosts: HostEntry[]; order: string[] }
+/** `marks`: his mark for each computer (hostOrder.ts `HostMark`); absent from an older host. */
+export type HostsAnswer = { hosts: HostEntry[]; order: string[]; marks?: Record<string, HostMark> }
 
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })

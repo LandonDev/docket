@@ -1,3 +1,4 @@
+import { hostMarkMenuIcon } from "./HostGlyph";
 import { useEffect } from "react";
 import { sizeWords } from "@shared/copyThere";
 import {
@@ -35,7 +36,7 @@ export function thereSub(id: "open-on" | "copy-to", targets: readonly ThereTarge
     id,
     label: id === "open-on" ? "Open on" : "Copy to",
     icon: id === "open-on" ? AppWindow : Laptop,
-    items: targets.map((t) => ({ kind: "item", id: `${id}:${t.environmentId}`, label: t.name, ...(t.ok ? {} : { disabled: true, reason: t.reason }) })),
+    items: targets.map((t) => ({ kind: "item", id: `${id}:${t.environmentId}`, label: t.name, icon: hostMarkMenuIcon(t.environmentId), ...(t.ok ? {} : { disabled: true, reason: t.reason }) })),
   };
 }
 

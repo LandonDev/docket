@@ -1,3 +1,4 @@
+import { HostMarkIcon } from "../../../chrome/HostGlyph";
 import { cloneElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { WinvmPoint, WinvmState } from "@server/shared/contract-work-winvm";
 import { BusyLabel, Button } from "@renderer/components/ui/button";
@@ -91,12 +92,18 @@ export const GLYPHS = { screen: Desktop, page: Globe, mac: Laptop, pc: Desktop }
 /** The glyph on the title's line: its box the line's height, so it sits on the title whether a sentence stands under it or not. */
 function Glyph({ tile, small }: { tile: ComputerTile | null; small: boolean }) {
   // a window is on the machine that runs it: the Mac a box thread drives over the bridge, else the thread's host
-  const platform = useHostPlatform(tile ? (tile.entry.row.macPeer ?? tile.entry.host) : undefined);
+  const machine = tile ? (tile.entry.row.macPeer ?? tile.entry.host) : undefined;
+  const platform = useHostPlatform(machine);
   const kind = glyphOf(tile, hostKind(platform));
   const Icon = GLYPHS[kind];
   return (
     <span data-glyph={kind} className={cn("flex shrink-0 items-center text-muted-foreground", small ? "h-4" : "h-4.5")}>
-      <Icon aria-hidden className="size-3.5" />
+      {/* A window wears its machine's mark, as a thread's row does (HostGlyph). */}
+      {(kind === "mac" || kind === "pc") && machine ? (
+        <HostMarkIcon environmentId={machine} kind={hostKind(platform)} className="size-3.5" />
+      ) : (
+        <Icon aria-hidden className="size-3.5" />
+      )}
     </span>
   );
 }

@@ -463,10 +463,45 @@ public struct HostsPush: Codable, Hashable, Sendable {
 }
 
 public struct HostsOrderPush: Codable, Hashable, Sendable {
-    public let order: [String]
+    public struct Mark: Codable, Hashable, Sendable {
+        public enum Color: Codable, Hashable, Sendable {
+            case integer(Int)
+            case string(String)
+            /// A shape this build does not know, untouched.
+            case unknown(JSONValue)
 
-    public init(order: [String]) {
+            public init(from decoder: any Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let value = try? container.decode(Int.self) { self = .integer(value); return }
+                if let value = try? container.decode(String.self) { self = .string(value); return }
+                self = .unknown(try container.decode(JSONValue.self))
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.singleValueContainer()
+                switch self {
+                case .integer(let value): try container.encode(value)
+                case .string(let value): try container.encode(value)
+                case .unknown(let value): try container.encode(value)
+                }
+            }
+        }
+
+        public let color: Color?
+        public let symbol: String?
+
+        public init(color: Color? = nil, symbol: String? = nil) {
+            self.color = color
+            self.symbol = symbol
+        }
+    }
+
+    public let order: [String]
+    public let marks: [String: Mark]?
+
+    public init(order: [String], marks: [String: Mark]? = nil) {
         self.order = order
+        self.marks = marks
     }
 }
 

@@ -421,7 +421,7 @@ import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
 import { hostComputers } from './remote/hostComputers'
-import { NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
+import { HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -2064,13 +2064,14 @@ export async function startServer(
     },
     selfFacts: () => hostFacts.snapshot(),
     order: () => store.getSetting(HOSTS_ORDER_KEY),
+    marks: () => store.getSetting(HOSTS_MARKS_KEY),
     push: (push) => {
       for (const sink of hostsSinks) sink(push)
     }
   })
   hostFacts.onChange(() => hostsTable.selfMoved())
   presence.onChange(() => hostsTable.selfMoved())
-  // His order of computers moved (`hosts.set` saves it and says workspaces): the windows hear it whole.
+  // His order of computers or their marks moved (`hosts.set` saves them and says workspaces): the windows hear them whole.
   registry.onCatalog((kind) => kind === 'workspaces' && hostsTable.orderMoved())
   // The relay, the carrier's side (remote/relay.ts): a phone or bot paired
   // with this host reaches a host that registered with the relay offer.

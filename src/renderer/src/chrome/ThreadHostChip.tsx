@@ -1,3 +1,4 @@
+import { hostMarkMenuIcon } from "./HostGlyph";
 import { useEffect, useMemo, useState, type JSX } from "react";
 import { useStore } from "zustand";
 import type { SessionMovePreview } from "@server/shared/contract-session-move";
@@ -139,7 +140,7 @@ export function moveRows(targets: readonly MoveTarget[], movingName: string | nu
     kind: "item",
     id: `move:${t.environmentId}`,
     label: `Move to ${nameInLine(t.name)}…`,
-    icon: Server,
+    icon: hostMarkMenuIcon(t.environmentId),
     disabled: !t.ok,
     ...(t.ok ? {} : { reason: t.reason }),
   }));

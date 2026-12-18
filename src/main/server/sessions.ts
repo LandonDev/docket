@@ -167,7 +167,7 @@ import { masterEditNotice, patchStanding, sameStanding, type AskSetting, type Ef
 import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type StartOn, type ThreadDefaults } from '@shared/defaults'
 import type { DesignSystem } from '@shared/designSystem'
 import type { PlanSettings } from '@shared/plans'
-import { HostSettingsSchema, type HostSettings } from '@shared/hostOrder'
+import { HOSTS_MARKS_KEY, HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOrder'
 import {
   completePlan,
   getPlanSettings,
@@ -4544,25 +4544,37 @@ export class SessionRegistry {
     this.notifyCatalog('workspaces')
   }
 
-  /** His order of computers and the release Mac (shared/hostOrder.ts); null until he saves a set. */
+  /** His order of computers, the release Mac and each computer's mark (shared/hostOrder.ts); null until he saves a set. */
   getHostSettings(): HostSettings | null {
     const order = this.store.getSetting('hosts.order')
     const releaseMac = this.store.getSetting('hosts.releaseMac')
-    if (order === null && releaseMac === null) return null
-    let parsed: unknown = []
-    try {
-      parsed = JSON.parse(order ?? '[]')
-    } catch {}
-    const read = HostSettingsSchema.safeParse({ order: parsed, releaseMac })
-    return read.success ? read.data : { order: [], releaseMac }
+    const marks = this.store.getSetting(HOSTS_MARKS_KEY)
+    if (order === null && releaseMac === null && marks === null) return null
+    const json = (raw: string | null, empty: unknown): unknown => {
+      try {
+        return JSON.parse(raw ?? '')
+      } catch {
+        return empty
+      }
+    }
+    const read = HostSettingsSchema.safeParse({ order: json(order, []), releaseMac })
+    return { ...(read.success ? read.data : { order: [], releaseMac }), marks: readMarks(json(marks, {})) }
   }
 
   setHostSettings(settings: HostSettings | null): void {
     const order = settings ? JSON.stringify(settings.order) : null
     const releaseMac = settings?.releaseMac ?? null
-    if (this.store.getSetting('hosts.order') === order && this.store.getSetting('hosts.releaseMac') === releaseMac) return
+    // A set from an older caller has no marks: none kept, as an empty record.
+    const marks = settings?.marks && Object.keys(settings.marks).length ? JSON.stringify(settings.marks) : null
+    if (
+      this.store.getSetting('hosts.order') === order &&
+      this.store.getSetting('hosts.releaseMac') === releaseMac &&
+      this.store.getSetting(HOSTS_MARKS_KEY) === marks
+    )
+      return
     this.store.setSetting('hosts.order', order)
     this.store.setSetting('hosts.releaseMac', releaseMac)
+    this.store.setSetting(HOSTS_MARKS_KEY, marks)
     this.notifyCatalog('workspaces')
   }
 

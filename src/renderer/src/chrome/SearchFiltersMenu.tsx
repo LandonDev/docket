@@ -1,3 +1,4 @@
+import { hostMarkMenuIcon } from "./HostGlyph";
 import { useMemo } from "react";
 import { Button } from "../components/ui/button";
 import { Mail } from "../work/icons";
@@ -5,11 +6,10 @@ import { SEARCH_KINDS, UNIFIED_KINDS, type SearchKind } from "../lib/appSearch";
 import type { Environment } from "../lib/connection/types";
 import { hostToken, hostsMatching, parseSearchQuery, setQueryToken } from "../lib/crossHostSearch";
 import { cn } from "../lib/cn";
-import { platformOf } from "../lib/hostPlatform";
 import { projectName } from "../lib/paths";
 import { IS_MAC } from "../lib/platform";
 import { looksLikeProject } from "../lib/recents";
-import { CircleCheck, CloudServer, File, Folder, Laptop, ListFilter, MessageSquare, StickyNote } from "./icons";
+import { CircleCheck, File, Folder, ListFilter, MessageSquare, StickyNote } from "./icons";
 import { RowsMenu, type MenuIcon, type MenuRow } from "./menuRows";
 
 const KIND_LABEL: Record<SearchKind, string> = {
@@ -110,7 +110,7 @@ export function SearchFiltersMenu({
           kind: "item",
           id: `host:${env.id}`,
           label: env.name,
-          icon: platformOf(env.id) === "darwin" ? Laptop : CloudServer,
+          icon: hostMarkMenuIcon(env.id),
           checked: hostIds.has(env.id),
           keepOpen: true,
           disabled: last,

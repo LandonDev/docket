@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HostPresence } from '@shared/contract-relay'
 import type { HostEntry, HostFacts } from '@shared/hostFacts'
+import type { HostMark } from '@shared/hostOrder'
 import { HostsTable, parseOrder } from './hostsTable'
 
 const row = (id: string, over: Partial<HostPresence> = {}): HostPresence => ({
@@ -18,21 +19,43 @@ const row = (id: string, over: Partial<HostPresence> = {}): HostPresence => ({
 
 const threads = (at: number, running: number): HostFacts => ({ threads: { at, running, waiting: 0, cap: 8, free: 8 - running } })
 
-function table(rows: HostPresence[], order: string | null = null) {
+function table(rows: HostPresence[], order: string | null = null, marks: string | null = null) {
   const pushed: HostEntry[] = []
   const orders: string[][] = []
+  const marked: Record<string, HostMark>[] = []
   let own: HostFacts = threads(1, 2)
   const t = new HostsTable({
     rows: () => rows,
     self: () => row('box', { platform: 'linux' }),
     selfFacts: () => own,
     order: () => order,
-    push: (p) => (p.push === 'hosts' ? pushed.push(p.host) : orders.push(p.order))
+    marks: () => marks,
+    push: (p) => (p.push === 'hosts' ? pushed.push(p.host) : (orders.push(p.order), marked.push(p.marks)))
   })
-  return { t, pushed, orders, setOwn: (f: HostFacts) => (own = f), setOrder: (o: string | null) => (order = o) }
+  return {
+    t,
+    pushed,
+    orders,
+    marked,
+    setOwn: (f: HostFacts) => (own = f),
+    setOrder: (o: string | null) => (order = o),
+    setMarks: (m: string | null) => (marks = m)
+  }
 }
 
 describe('HostsTable', () => {
+  it('answers his marks with the order, and pushes both when a mark alone moved', () => {
+    const { t, marked, orders, setMarks } = table([row('mac')], '["mac"]', '{"mac":{"color":2,"symbol":"ghost"},"bad":{"color":"red"}}')
+    // A mark in a shape this Docket does not know is left out; the rest stand.
+    expect(t.answer().marks).toEqual({ mac: { color: 2, symbol: 'ghost' } })
+    setMarks('{"mac":{"color":3,"symbol":"ghost"}}')
+    t.orderMoved()
+    expect(marked).toEqual([{ mac: { color: 3, symbol: 'ghost' } }])
+    expect(orders).toEqual([['mac']])
+    t.orderMoved()
+    expect(marked).toHaveLength(1)
+  })
+
   it('answers its own row first, then each relay row with its newest facts', () => {
     const { t } = table([row('mac'), row('pc')], '["pc","box"]')
     t.take('mac', threads(5, 3))
