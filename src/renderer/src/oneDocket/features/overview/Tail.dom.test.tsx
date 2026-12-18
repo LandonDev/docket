@@ -94,13 +94,14 @@ it('keeps a session with the same id on a different host out of the panel', asyn
   expect(request.mock.calls.some(([method]) => method === 'session.events')).toBe(false)
 })
 
-it('uses the newest local post and clears it on release', async () => {
-  await attach(['ivy'], id => [post(id, 1), post(id, 2), message(id, 3)], 'local')
+it('uses the newest local post without a second read and clears it on release', async () => {
+  const request = await attach(['ivy'], id => [post(id, 1), post(id, 2), message(id, 3)], 'local')
   const onStatus = vi.fn()
   const view = render(<Tail item={item('ivy', 'online', 'local')} visible onStatus={onStatus} />)
   await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('Step 2'))
   act(() => sessionStore.injectPush({ push: 'event', row: post('ivy', 4) }, 'local'))
-  expect(onStatus).toHaveBeenLastCalledWith('Step 4')
+  await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('Step 4'))
+  expect(request.mock.calls.filter(([method]) => method === 'session.events')).toHaveLength(1)
   view.unmount()
   expect(onStatus).toHaveBeenLastCalledWith(undefined)
 })
@@ -204,7 +205,7 @@ it('keeps a post that arrived during the remote read, even after scrolling away 
   view.rerender(tail(true))
   expect(onStatus).toHaveBeenLastCalledWith('Step 3')
   act(() => sessionStore.injectPush({ push: 'event', row: row('fern', 4, { type: 'status-update', line: '' }) }, 'far'))
-  expect(onStatus).toHaveBeenLastCalledWith(undefined)
+  await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith(undefined))
 })
 
 it('replaces the loading skeleton with a recovery line after a failed load', async () => {
@@ -228,7 +229,7 @@ it('falls back to the activity step when a post leaves the latest sixty events',
   await waitFor(() => expect(active).toHaveBeenLastCalledWith('Step 1'))
   expect(warm).not.toHaveBeenCalledWith('Step 1')
   act(() => sessionStore.injectPush({ push: 'event', row: message('active', 61) }, 'far'))
-  expect(active).toHaveBeenLastCalledWith(undefined)
+  await waitFor(() => expect(active).toHaveBeenLastCalledWith(undefined))
   view.rerender(panels(false))
   view.rerender(panels(true))
   expect(active).toHaveBeenLastCalledWith(undefined)

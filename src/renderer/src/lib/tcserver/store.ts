@@ -162,6 +162,7 @@ type Entry = {
   meta: SessionMeta | null;
   /** highest persisted seq folded; drives the reconnect gap replay */
   lastSeq: number;
+  latestPost?: { seq: number; line: string };
   /** The time of the row at `lastSeq`, when the fold knows it: a resume names
    *  it (`afterTs`) so a host that gave that seq to another row after a crash
    *  answers a fresh tail (`reset`). Unset, the host checks the seq alone. */
@@ -953,6 +954,14 @@ class SessionStore {
     return this.entries.get(id)?.session;
   }
 
+  /** A posted status is an event, not a block. Limit it to the cold page even on a warm thread. */
+  statusLineOf(session: Session): string | undefined {
+    const entry = this.entries.get(session.id);
+    const post = entry?.latestPost;
+    if (!entry || !post || entry.lastSeq - post.seq >= COLD_OPEN_TAIL_ROWS) return;
+    return post.line || undefined;
+  }
+
   metaOf(id: string): SessionMeta | null {
     return this.entries.get(id)?.meta ?? null;
   }
@@ -1716,6 +1725,7 @@ class SessionStore {
     this.subsOf(entry)?.remove(entry.meta.id);
     entry.loaded = false;
     entry.lastSeq = 0;
+    entry.latestPost = undefined;
     entry.lastTs = undefined;
     entry.nextId = 1;
     entry.held = null;
@@ -1882,7 +1892,7 @@ class SessionStore {
     const base = foldStateOf(entry);
     const builder = new FoldBuilder(base, entry.session.cwd);
     for (const row of cached.rows) {
-      this.noteSinceHead(entry, row);
+      this.noteRow(entry, row);
       builder.add(row);
       if (entry.rows && !row.ephemeral && row.seq > 0) entry.rows.push(row);
     }
@@ -2249,7 +2259,7 @@ class SessionStore {
       let ts: number | undefined;
       for (; i < rows.length; ) {
         const row = rows[i++];
-        this.noteSinceHead(entry, row);
+        this.noteRow(entry, row);
         builder.add(row);
         // What `foldRow` keeps of a row the fold took: a persisted row past the cursor.
         if (!row.ephemeral && row.seq > seq) {
@@ -2429,6 +2439,7 @@ class SessionStore {
     entry.hole = null;
     this.settleHead(entry);
     entry.lastSeq = 0;
+    entry.latestPost = undefined;
     entry.lastTs = undefined;
     entry.nextId = 1;
     if (entry.rows) entry.rows = [];
@@ -3091,8 +3102,12 @@ class SessionStore {
     entry.lastTs = undefined;
   }
 
-  /** While a head is on its way, a row that lands is kept to fold after it (a call's partial rows in one slot). */
-  private noteSinceHead(entry: Entry, row: EventRow): void {
+  /** Cold pages, cached rows and pushes all pass here before the fold. */
+  private noteRow(entry: Entry, row: EventRow): void {
+    if (row.event.type === "status-update" && !row.ephemeral && row.seq > entry.lastSeq && row.seq > (entry.latestPost?.seq ?? 0)) {
+      entry.latestPost = { seq: row.seq, line: row.event.line.trim() };
+    }
+    // While a head is on its way, keep new rows to fold after it (a call's partial rows in one slot).
     const head = entry.head;
     if (!head) return;
     if (row.ephemeral && row.event.type === "tool-call" && row.event.partial) {
@@ -3122,7 +3137,7 @@ class SessionStore {
   }
 
   private foldRow(entry: Entry, row: EventRow): boolean {
-    this.noteSinceHead(entry, row);
+    this.noteRow(entry, row);
     const before = foldStateOf(entry);
     const after = foldEvent(before, row, entry.session.cwd);
     if (after === before) return false;
@@ -3661,7 +3676,7 @@ class SessionStore {
     const base = foldStateOf(entry);
     const builder = new FoldBuilder(base, entry.session.cwd);
     for (const row of rows) {
-      this.noteSinceHead(entry, row);
+      this.noteRow(entry, row);
       builder.add(row);
     }
     if (this.landFold(entry, builder.state(), base.blocks)) entry.lastTs = rows[rows.length - 1].ts;
