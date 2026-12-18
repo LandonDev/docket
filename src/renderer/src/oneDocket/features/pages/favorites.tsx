@@ -1,7 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { RowsMenu } from "../../../chrome/menuRows";
-import { ChevronDown, Star } from "../../../chrome/icons";
-import { Tip } from "../../../components/tip";
+import { Star } from "../../../chrome/icons";
+import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { DAILY_VIEWS, rowOfView } from "../../../work/views/registry";
 import { registry } from "../../../lib/connection";
@@ -15,7 +14,7 @@ import { workspaceLayout } from "../layout";
 
 type Choice = ReturnType<typeof useDirectory>["current"];
 
-// The Pages slot stays mounted even when favorites yield their space.
+// The Pages slot stays mounted when the side column, and its pins, are folded.
 export function usePageLayout({ identity }: FramePorts) {
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -77,41 +76,23 @@ export function Favorites({ ports }: { ports: FramePorts }) {
   const pinned = stars.ids.flatMap((id) => items.filter((item) => item.favorite === id));
   if (!model.current || !pinned.length) return null;
   return (
-    <div className="page-favorites" role="group" aria-label="Favorite pages">
+    <nav className="side-pins" aria-label="Pinned pages">
       {model.changes && <RepoChanges {...model.changes} />}
-      {pinned.slice(0, 4).map((item) => (
-        <Tip label={item.label} key={item.id} side="bottom">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="one-choice"
-            aria-label={item.label}
-            aria-current={selected(item, model.route) || undefined}
-            onClick={() => model.open(item)}
-          >
-            <item.icon />
-            <span className="one-name" data-label={item.label}>
-              {item.label}
-            </span>
-          </Button>
-        </Tip>
+      {pinned.map((item) => (
+        <Button
+          key={item.id}
+          variant="ghost"
+          size="sm"
+          className="one-choice"
+          aria-current={selected(item, model.route) || undefined}
+          onClick={() => model.open(item)}
+        >
+          <item.icon />
+          <TruncateTip text={item.label}>
+            <span className="truncate">{item.label}</span>
+          </TruncateTip>
+        </Button>
       ))}
-      {pinned.length > 4 && (
-        <RowsMenu
-          label="More favorites"
-          align="start"
-          rows={pinned.slice(4).map(({ id, label, icon }) => ({ kind: "item", id, label, icon }))}
-          trigger={
-            <Button size="icon-sm" variant="ghost" aria-label="More favorites">
-              <ChevronDown />
-            </Button>
-          }
-          onPick={(id) => {
-            const item = pinned.find((row) => row.id === id);
-            if (item) model.open(item);
-          }}
-        />
-      )}
-    </div>
+    </nav>
   );
 }

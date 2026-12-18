@@ -584,7 +584,6 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             }
           />
           <div className="one-wide flex items-center gap-1">
-            {slot("favorites")}
             {current && allowedPage(current, "tasks") && !slots.pages && (
               <Button variant="ghost" size="sm" className="one-extra" onClick={() => openPage("tasks")}>
                 Tasks
@@ -717,6 +716,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       </div>
       {!overview && route.kind !== "utility" && (
         <div data-open={activityOpen || undefined} data-folded={!columnOpen || undefined} className="one-side relative col-start-1 row-start-2 row-end-4 flex min-h-0 flex-col">
+          {slot("favorites")}
           {slot("sidebar")}
           <div
             ref={activityOpen ? registerToastAnchor : undefined}

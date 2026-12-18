@@ -11,9 +11,30 @@
   width: var(--page-chat);
   border-inline-start: 1px solid var(--border);
 }
-.one-window .page-favorites {
-  display: flex;
-  gap: 4px;
+/* Pinned pages head the side column: two to a row, so four pins cost the
+   thread list two rows. */
+.one-window .side-pins {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 4px;
+  flex-shrink: 0;
+  max-height: 30%;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.one-window .side-pins > button {
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 8px;
+  padding-inline: 8px;
+}
+@media (max-width: 760px) {
+  .one-window .side-pins > button {
+    min-height: 44px;
+  }
 }
 @media (max-width: 359px) {
   .page-directory .page-items {

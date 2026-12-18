@@ -108,12 +108,10 @@
   background: var(--muted);
 }
 .one-top:not([data-fit="full"]) .one-extra,
-.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger span,
-.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites .one-name {
+.one-top:is([data-fit="history"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger span {
   display: none;
 }
-.one-top:is([data-fit="history"],[data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger,
-.one-top:is([data-fit="favorites"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .page-favorites button {
+.one-top:is([data-fit="history"],[data-fit="pages"],[data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .away-trigger {
   width: 28px;
   padding: 0;
 }

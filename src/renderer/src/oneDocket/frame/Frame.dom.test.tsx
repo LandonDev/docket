@@ -780,7 +780,7 @@ it("drops toolbar details before moving a whole inactive tab to the menu", () =>
     return new DOMRect(0, 0, width, 32);
   });
   render(<Frame {...props} />);
-  expect(steps.slice(0, 5)).toEqual(["full", "counts", "history", "favorites", "pages"]);
+  expect(steps.slice(0, 4)).toEqual(["full", "counts", "history", "pages"]);
   const active = screen.getByRole("button", { name: "Operations" });
   expect(active.tabIndex).toBe(0);
   expect(active.closest("nav")?.querySelectorAll("button.one-choice")).toHaveLength(2);
@@ -959,4 +959,15 @@ it("folds only One Docket’s activity column and sends a phone sidebar command 
     expect(shell.toggleProjectRail).toBe(original);
     vi.unstubAllGlobals();
   }
+});
+
+it("heads the side column with the pinned pages and keeps them out of the top row", async () => {
+  render(<Frame {...props} />);
+  const pins = await screen.findByRole("navigation", { name: "Pinned pages" });
+  const side = document.querySelector(".one-side")!;
+  expect(side.contains(pins)).toBe(true);
+  expect(document.querySelector("header")?.contains(pins)).toBe(false);
+  expect(document.querySelectorAll(".side-pins")).toHaveLength(1);
+  const list = side.querySelector(".local-activity");
+  expect(list && pins.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

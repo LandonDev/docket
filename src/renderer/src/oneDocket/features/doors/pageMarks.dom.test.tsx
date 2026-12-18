@@ -33,7 +33,7 @@ it.each(["status-mark", "unread-mark"])("keeps the %s inline except in icon-only
   const mark = container.querySelector<HTMLElement>('[data-slot="' + slot + '"]')!;
   expect(mark.previousElementSibling?.textContent).toBe("Pages");
   expect(mark.classList.contains("absolute")).toBe(false);
-  for (const fit of ["pages", "dense", "compact", "minimal", "favorites", "history", "full"]) {
+  for (const fit of ["pages", "dense", "compact", "minimal", "history", "full"]) {
     rerender(view(fit));
     const icon = ["pages", "dense", "compact", "minimal"].includes(fit);
     expect(getComputedStyle(mark).position === "absolute").toBe(icon);

@@ -469,13 +469,15 @@ it("uses the native Work search, connection, load and account actions", async ()
   expect(accounts.mock.calls).toEqual([["accounts"], ["stats"]]);
 });
 
-it("offers the remaining favorites after the four shortcuts", () => {
+it("lists every pinned page in one group, with no overflow menu", () => {
   const api = ports();
   workspaceLayout.star(workspaceKey, "files");
   render(<Favorites ports={api} />);
-  expect(button("More favorites")).toBeTruthy();
+  const pins = screen.getByRole("navigation", { name: "Pinned pages" });
+  expect(Array.from(pins.querySelectorAll("button"), el => el.textContent)).toEqual(["Mail", "Tasks", "Agenda", "Messages", "Files"]);
+  expect(screen.queryByLabelText("More favorites")).toBeNull();
   act(() => workspaceLayout.unstar(workspaceKey, "files"));
-  expect(button("Tasks")).toBeTruthy();
+  expect(pins.querySelectorAll("button")).toHaveLength(4);
 });
 
 it("finds an exact page from global Chats without picking a workspace on the user's behalf", async () => {

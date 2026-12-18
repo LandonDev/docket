@@ -108,7 +108,7 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
       // Count complete tabs including the cost of More. Keep the first
       // layout on a tie, so a label only gives way for another whole tab.
       let best = { step: "full", count: -1, room: 0, widths: [] as number[], more: 0 };
-      for (const step of ["full", "counts", "history", "favorites", "pages", "dense", "compact", "minimal"]) {
+      for (const step of ["full", "counts", "history", "pages", "dense", "compact", "minimal"]) {
         if (bar) bar.dataset.fit = step;
         const available = room();
         const widths = widthsOfTabs();
