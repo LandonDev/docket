@@ -79,6 +79,12 @@ function turn(dir, script) {
 
 export function install(dir) {
   mkdirSync(dir + '/turns')
+  // Codex starts only where a sign-in file stands (drivers/codexSignIn.ts asks its presence, never its content);
+  // without one it asks the gateway for an account, and a proof has none. The scripted stand-in reads neither.
+  for (const home of [dir + '/home', dir + '/own/home']) {
+    mkdirSync(home + '/.codex', { recursive: true })
+    writeFileSync(home + '/.codex/auth.json', '{}\n', { flag: 'wx', mode: 0o600 })
+  }
   // The namespace has its own empty /usr/local/bin and HOME.
   const script = import.meta.dirname + '/scripted.mjs'
   writeFileSync(
