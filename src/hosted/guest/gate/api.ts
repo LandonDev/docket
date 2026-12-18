@@ -67,8 +67,8 @@ export function gateApi(
     state: (handle) => post("code/state", { handle }),
     start: async (way) => {
       const got = await post<GuestSigninStarted>("start", { way });
-      // Only an address is somewhere to send a browser.
-      return got.ok && (typeof got.value.url !== "string" || !/^https?:\/\//.test(got.value.url)) ? { ok: false, why: "down", words: WORDS.down } : got;
+      // Only an https address is somewhere to send a browser: every provider's sign-in is one.
+      return got.ok && (typeof got.value.url !== "string" || !/^https:\/\//.test(got.value.url)) ? { ok: false, why: "down", words: WORDS.down } : got;
     },
     finish: (body) => post("finish", body),
   };

@@ -4,6 +4,7 @@ import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, Gues
 import { chipOf } from '@shared/work/guestChip'
 import { defaultDownloads, downloadKindOf, downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from '@shared/work/guestDownloads'
 import { guestTableOf } from '@shared/work/guestRoles'
+import { provingWords, type GuestWay } from '@shared/work/guestProof'
 import { accessWords, gated, PURDUE_SECTOR, purdueLine, THREAD_EMAILS_MAX, type GuestAccess } from '@shared/work/guestAccess'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
@@ -99,7 +100,7 @@ export const guestsTools: WorkTool[] = [
   {
     name: 'guest_link',
     description:
-      "Creates the link now. No Outbox item, no Create press. One named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. Left as it is, the link opens for whoever holds its address, with no account. Give `emails` or `domain` when he says who may open it: the page then mails each visitor a code to prove their address, and only those people get in, each under their own name. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
+      "Creates the link now. No Outbox item, no Create press. One named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. Left as it is, the link opens for whoever holds its address, with no account. Give `emails` or `domain` when he says who may open it: the page then asks each visitor to prove their address (by a mailed code, or by a sign-in where he has turned one on), and only those people get in, each under their own name. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
     input: z.object({
       item: z.string().optional().describe("A document's or sheet's item id in this thread's canvas (from sheet_create, doc_create or canvas_open). Give one of item, docId, sheetId, projectId and path."),
       docId: z.string().optional().describe('A LifeOS document id (a canvas source\'s id, or from the doc tools).'),
@@ -114,8 +115,8 @@ export const guestsTools: WorkTool[] = [
         .max(5)
         .optional()
         .describe('What the guest may download from the page: a document docx, pdf, md; a sheet xlsx, csv, pdf; [] for none. Leave it out for the default: every format, none in a Purdue job.'),
-      emails: z.array(z.string().max(254)).max(THREAD_EMAILS_MAX).optional().describe(`Only these addresses may open it (${THREAD_EMAILS_MAX} at most), each after a mailed code. Give emails or domain, not both; neither means anyone with the address.`),
-      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after a mailed code. In a Purdue job, use purdue.edu unless he gives an address outside it.")
+      emails: z.array(z.string().max(254)).max(THREAD_EMAILS_MAX).optional().describe(`Only these addresses may open it (${THREAD_EMAILS_MAX} at most), each after proving their address. Give emails or domain, not both; neither means anyone with the address.`),
+      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after proving their address. In a Purdue job, use purdue.edu unless he gives an address outside it.")
     }),
     readOnly: false,
     run: async (args, ctx) => {
@@ -168,7 +169,10 @@ export const guestsTools: WorkTool[] = [
         const purdue = ctx.scope.sector === PURDUE_SECTOR ? ` ${purdueLine(link.access)} Say so to him.` : ''
         const takes = kind ? (downloads.length ? ` ${link.name} can download it as ${downloads.map((f) => FORMAT_WORDS[f]).join(', ')}.` : ' It allows no download.') : ''
         // A rule's codes are mailed only once his Send carries the address (fill.ts): said, so the thread does not promise a code sooner.
-        const opens = gated(link.access) ? ` It opens for ${accessWords(link.access)}, each after a code mailed to their address; no code is mailed until he sends the link.` : ''
+        // How its guests prove an address is said as this computer reports it for the link: a mailed code is named,
+        // and its wait on his Send, only where the link can mail one.
+        const proving = gated(link.access) ? await rt.ways(link.source).catch((): GuestWay[] => []) : []
+        const opens = gated(link.access) ? ` It opens for ${accessWords(link.access)}, each after ${provingWords(proving)}${proving.includes('code') ? '; no code is mailed until he sends the link' : ''}.` : ''
         return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}.${opens}${takes}${gone} Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
       } catch (err) {
         return fail(errorText(err))
@@ -250,7 +254,7 @@ const inFolder = (rt: GuestRuntime, path: string, workspaceId: string | null | u
 
 /** The Work preamble's line for sharing: make the link, put its chip in the draft; he sees the address and sends. */
 export const GUESTS_PREAMBLE =
-  "To share one of the owner's documents or sheets with someone outside, make a guest link with `guest_link` (one named person; view, comment or edit; days until it ends). It opens for whoever holds its address unless you name who may open it (`emails`, or a `domain`): those people prove their address with a mailed code. It is live at once and you get its chip, `[[guest:<id>]]`, never its address: put the chip in the draft or reply where the link should go, and he sees the address and sends. Sending one of his documents means such a link unless he asks for a file. Docket has guest links: never tell him it has none or that you cannot hand one over. A whole project can be shown the same way (`guest_link` with `projectId`, view only): its tasks as they stand, and its documents and sheets read-only. `guest_link_list` lists this job's links."
+  "To share one of the owner's documents or sheets with someone outside, make a guest link with `guest_link` (one named person; view, comment or edit; days until it ends). It opens for whoever holds its address unless you name who may open it (`emails`, or a `domain`): those people prove their address before it opens (a mailed code, or a sign-in where he has turned one on). It is live at once and you get its chip, `[[guest:<id>]]`, never its address: put the chip in the draft or reply where the link should go, and he sees the address and sends. Sending one of his documents means such a link unless he asks for a file. Docket has guest links: never tell him it has none or that you cannot hand one over. A whole project can be shown the same way (`guest_link` with `projectId`, view only): its tasks as they stand, and its documents and sheets read-only. `guest_link_list` lists this job's links."
 
 /** Said to any caller but his own window that asks for, or sets, the sign-in clients. */
 export const SIGNIN_HIS = 'Only the owner sets how guests sign in.'

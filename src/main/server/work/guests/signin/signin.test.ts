@@ -15,7 +15,8 @@ import { challengeOf, PendingSignins } from '../../service/routes/guestSignin'
 import { seen } from '../../service/routes/seen'
 import { startWorkService, type RunningService } from '../../service/serve'
 import type { GuestAsk } from '../../service/wire'
-import { bindGuestRuntime, guests, SIGNIN_HIS } from '..'
+import { provingWords } from '@shared/work/guestProof'
+import { bindGuestRuntime, guests, guestsTools, SIGNIN_HIS } from '..'
 import { ensureGuestAttemptsTable } from '../attempts'
 import { ensureGuestCodeTables } from '../codes'
 import { GuestRuntime } from '../links'
@@ -497,6 +498,23 @@ describe('a sign-in at the gate', () => {
     expect((await finish(r, a, { ticket: last.ticket, name: 'Ken Ito' })).body).toMatchObject({ state: 'ok' })
   })
 
+  it('a held proof is judged against the rule as it stands when the name comes: Google’s hd under a rule made a domain rule meanwhile', async () => {
+    const r = await rig()
+    // Named people, one of them a Gmail address: Google vouches for it with no hd.
+    const a = await make(r, named('ken@gmail.com', KEN))
+    const held = await signIn(r, a, 'google', ken({ email: 'ken@gmail.com', hd: undefined, name: 'Landon Hale' }))
+    const managed = await signIn(r, a, 'google', ken({ name: 'Landon Hale' }))
+    expect([held.state, managed.state]).toEqual(['name', 'name'])
+    // He makes it a domain rule while both proofs are held.
+    await r.rt.setAccess(a.id, acme)
+    // The account no organisation of the rule manages is refused at the door, as a fresh sign-in would be.
+    expect((await finish(r, a, { ticket: held.ticket, name: 'Ken G' })).body).toEqual({ state: 'unverified' })
+    expect((await finish(r, a, { ticket: held.ticket, name: 'Ken G' })).body).toEqual({ state: 'expired' })
+    // The one acme.com manages still gets in.
+    expect((await finish(r, a, { ticket: managed.ticket, name: 'Ken Ito' })).body).toMatchObject({ state: 'ok' })
+    expect(people(r, a).map((p) => p.email)).toEqual([KEN])
+  })
+
   it('a held proof stops when he turns its way off', async () => {
     const r = await rig()
     const a = await make(r, acme)
@@ -603,6 +621,41 @@ describe('sign-in is dark until he sets it', () => {
     expect(r.secrets.held.has('google')).toBe(false)
   })
 
+  it('a thread is told how its link’s guests prove an address as this computer reports it: a mailed code only where one can go', async () => {
+    const r = await rig()
+    const tool = guestsTools.find((t) => t.name === 'guest_link')!
+    const ctx = { ...r.ctx, sessionId: 't1', scope: { sector: 'life', workspaceId: null }, canvas: { paneOf: (id: string) => id }, host: 'env_box' } as never
+    const say = async (args: Record<string, unknown>) => ((await tool.run({ docId: DOC, name: 'The Acme team', role: 'view', days: 7, ...args }, ctx)).content as { text: string }[])[0]!.text
+    const noMail = { ready: async () => ({ ready: false, why: 'account' }) as const, send: async () => ({ unavailable: 'account' }) as const, state: async () => 'failed' as const }
+    const mail = r.rt.mailer
+    // Both: a code and the sign-ins he turned on, and the code's wait on his Send.
+    expect(await say({ domain: 'acme.com' })).toContain(' It opens for anyone at acme.com, each after proving their address by a mailed code, or by signing in with Google or Microsoft; no code is mailed until he sends the link.')
+    // Sign-in alone, on a job with no mail account: no code is promised, and no wait on a mail that never goes.
+    // (Another item: whether a job can mail is kept a minute an item.)
+    r.rt.mailer = noMail
+    const alone = await say({ docId: OTHER, emails: [KEN], name: 'Ken Ito' })
+    expect(alone).toContain(' It opens for ken@acme.com, each after proving their address by signing in with Google or Microsoft.')
+    expect(alone).not.toMatch(/mailed|code/)
+    // A code alone.
+    r.rt.mailer = mail
+    await r.rt.signinSet({ way: 'google', clientId: '' })
+    await r.rt.signinSet({ way: 'microsoft', clientId: '' })
+    expect(await say({ domain: 'acme.com', name: 'Acme again' })).toContain(' It opens for anyone at acme.com, each after proving their address by a mailed code; no code is mailed until he sends the link.')
+    // No rule: nothing is said of proving anything.
+    const plain = await say({ name: 'Anyone' })
+    expect(plain).not.toMatch(/proving|mailed/)
+    // The tool's own words promise no mail either: a way of proving, whichever the computer has.
+    const described = `${tool.description} ${JSON.stringify((tool.input as unknown as { shape: Record<string, { description?: string }> }).shape.emails.description)} ${guests.preamble!({} as never)}`
+    expect(described).not.toMatch(/mails each visitor|after a mailed code|with a mailed code\./)
+    expect(described).toContain('prove their address')
+    // The clause itself, by what is reported.
+    expect(provingWords(['code'])).toBe('proving their address by a mailed code')
+    expect(provingWords(['google'])).toBe('proving their address by signing in with Google')
+    expect(provingWords(['code', 'microsoft'])).toBe('proving their address by a mailed code, or by signing in with Microsoft')
+    expect(provingWords(['code', 'google', 'microsoft', 'hub'])).toBe('proving their address by a mailed code, or by signing in with Google or Microsoft')
+    for (const none of [[], undefined, null, ['hub'] as const]) expect(provingWords(none)).toBe('proving their address')
+  })
+
   it('a gate with a sign-in on can stand where no code can be mailed', async () => {
     const r = await rig(['google'])
     r.rt.mailer = { ready: async () => ({ ready: false, why: 'account' }), send: async () => ({ unavailable: 'account' }), state: async () => 'failed' }
@@ -625,9 +678,15 @@ describe('the client’s secret', () => {
     // The client id is a row of this host's settings; the secret is in the vault's seam alone.
     expect(r.db.prepare('SELECT value FROM settings WHERE key = ?').get(signinIdSetting('google'))).toEqual({ value: GOOGLE_ID })
     expect(r.secrets.held.get('microsoft')).toBe(`${MS_SECRET}2`)
-    // A new id pasted with no secret keeps the one kept.
-    await handle(r, 'work.guests.signin.set', { way: 'google', clientId: `other-${GOOGLE_ID}` })
+    // The same id saved again with no secret keeps the one kept.
+    await handle(r, 'work.guests.signin.set', { way: 'google', clientId: GOOGLE_ID })
     expect(r.secrets.held.get('google')).toBe(GOOGLE_SECRET)
+    // A new id is another client: it never rides on the secret kept for the one before it.
+    await expect(handle(r, 'work.guests.signin.set', { way: 'google', clientId: `other-${GOOGLE_ID}` })).rejects.toThrow('Paste the client secret too.')
+    expect(r.db.prepare('SELECT value FROM settings WHERE key = ?').get(signinIdSetting('google'))).toEqual({ value: GOOGLE_ID })
+    await handle(r, 'work.guests.signin.set', { way: 'google', clientId: `other-${GOOGLE_ID}`, secret: `${GOOGLE_SECRET}-other` })
+    expect(r.secrets.held.get('google')).toBe(`${GOOGLE_SECRET}-other`)
+    await handle(r, 'work.guests.signin.set', { way: 'google', clientId: GOOGLE_ID, secret: GOOGLE_SECRET })
     // What is no id, or no secret, is refused in words, and nothing is kept of it.
     await expect(handle(r, 'work.guests.signin.set', { way: 'google', clientId: 'has spaces' })).rejects.toThrow('That is not a client ID.')
     await expect(handle(r, 'work.guests.signin.set', { way: 'google', clientId: GOOGLE_ID, secret: 'two words' })).rejects.toThrow('That is not a client secret.')
@@ -718,6 +777,43 @@ describe('Google’s picture', () => {
     expect(await signIn(r, a, 'microsoft', msKen({ sub: 'm-ana', email: 'ana@acme.com', name: 'Ana Ruiz', picture: `${r.google.url}/a/photo` }))).toMatchObject({ state: 'ok' })
     await r.rt.picturesSettled()
     expect(people(r, a).find((p) => p.name === 'Ana Ruiz')!.pictureTag).toBeNull()
+  })
+
+  it('is one request a person at a time: the same address is shared, and an older answer that lands last is dropped', async () => {
+    const r = await rig()
+    const a = await make(r, acme)
+    const OTHER_PNG = Buffer.concat([PNG, Buffer.from([0])])
+    r.google.files.set('/old', { type: 'image/png', bytes: PNG })
+    r.google.files.set('/new', { type: 'image/png', bytes: OTHER_PNG })
+    // Each picture fetch is held until let go, in whatever order the test picks.
+    const going: Record<string, () => void> = {}
+    const rt = r.rt as unknown as { fetchFn: typeof fetch }
+    const fetchFn = rt.fetchFn
+    rt.fetchFn = async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path === '/old' || path === '/new') await new Promise<void>((resolve) => (going[path] = resolve))
+      return fetchFn(input, init)
+    }
+    const until = async (ok: () => boolean) => {
+      for (let i = 0; i < 200 && !ok(); i++) await new Promise((res) => setTimeout(res, 5))
+      expect(ok()).toBe(true)
+    }
+    // Two sign-ins with the same picture address, the first fetch still out: one request.
+    expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/old` }))).toMatchObject({ state: 'ok' })
+    expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/old` }))).toMatchObject({ state: 'ok' })
+    await until(() => !!going['/old'])
+    // A third, with a new address, while the old one is still out.
+    expect(await signIn(r, a, 'google', ken({ picture: `${r.google.url}/new` }))).toMatchObject({ state: 'ok' })
+    await until(() => !!going['/new'])
+    // The new picture lands first, the old one last: the old answer is nobody's any more.
+    going['/new']!()
+    await until(() => people(r, a)[0]!.pictureTag !== null)
+    const tag = people(r, a)[0]!.pictureTag!
+    going['/old']!()
+    await r.rt.picturesSettled()
+    expect(people(r, a)[0]!.pictureTag).toBe(tag)
+    expect(Buffer.from(r.rt.store.picture(a.id, people(r, a)[0]!.id, tag)!.bytes).equals(OTHER_PNG)).toBe(true)
+    expect(r.google.fileReads).toMatchObject({ '/old': 1, '/new': 1 })
   })
 
   it('comes only from Google’s own picture host, over https', () => {

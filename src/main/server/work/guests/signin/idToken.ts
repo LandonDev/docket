@@ -10,7 +10,7 @@ import { webcrypto } from 'node:crypto'
  * not go through.
  */
 
-export type IdTokenFault = 'shape' | 'alg' | 'key' | 'signature' | 'iss' | 'key issuer' | 'aud' | 'exp' | 'iat' | 'nonce' | 'jwks'
+export type IdTokenFault = 'shape' | 'alg' | 'key' | 'signature' | 'iss' | 'key issuer' | 'aud' | 'exp' | 'iat' | 'nbf' | 'nonce' | 'jwks'
 export class IdTokenError extends Error {
   constructor(readonly why: IdTokenFault) {
     super(`id token: ${why}`)
@@ -35,8 +35,10 @@ export type Jwk = webcrypto.JsonWebKey & { kid?: string; use?: string; alg?: str
 
 /** A provider's signing keys by address, kept an hour. One cache a runtime: a test hands in its own fetch and clock. */
 export class JwksCache {
-  /** `at`: when the keys were read; `tried`: when the provider was last asked, answered or not */
-  private readonly kept = new Map<string, { at: number; tried: number; keys: Jwk[] }>()
+  /** `at`: when the keys were read; `tried`: when the provider was last asked, answered or not; `keys`: null while no read ever answered */
+  private readonly kept = new Map<string, { at: number; tried: number; keys: Jwk[] | null }>()
+  /** the one read under way for each address: every sign-in that needs it waits on the same one */
+  private readonly reading = new Map<string, Promise<void>>()
 
   constructor(
     private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
@@ -64,30 +66,46 @@ export class JwksCache {
   }
 
   /**
+   * One read of an address at a time, shared by all who wait on it. Its answer replaces what is kept; its failure
+   * leaves the kept keys as they were and records only that the provider was asked. With one read at a time, no
+   * late answer writes over a newer one.
+   */
+  private refresh(url: string): Promise<void> {
+    let going = this.reading.get(url)
+    if (!going) {
+      const began = this.now()
+      going = this.read(url)
+        .then(
+          (keys) => void this.kept.set(url, { at: began, tried: began, keys }),
+          () => {
+            const held = this.kept.get(url)
+            this.kept.set(url, { at: held?.at ?? 0, tried: began, keys: held?.keys ?? null })
+          }
+        )
+        .finally(() => void this.reading.delete(url))
+      this.reading.set(url, going)
+    }
+    return going
+  }
+
+  /**
    * The key a token names, from what is kept; the provider is asked when nothing is kept, the hour is up, or the key
    * is not there. A read that fails leaves the kept keys standing for a grace of some hours, and fails only when
-   * there are none (or they are older than that). The provider is not asked twice inside a minute.
+   * there are none (or they are older than that). The provider is asked at most once a minute, a first read that
+   * failed counted too, and never twice at once.
    */
   async key(url: string, kid: string): Promise<Jwk> {
     const now = this.now()
     let held = this.kept.get(url)
-    const stale = !held || now - held.at >= JWKS_KEPT_MS
-    const unknown = !!held && !held.keys.some((k) => k.kid === kid)
+    const stale = !held?.keys || now - held.at >= JWKS_KEPT_MS
     // A key id not among them: the provider may have rolled its keys since. Asked once more, and not in a loop.
-    if (stale || unknown) {
-      if (!held || now - held.tried >= JWKS_AGAIN_MS) {
-        try {
-          held = { at: now, tried: now, keys: await this.read(url) }
-        } catch (err) {
-          if (!held) throw err
-          held = { ...held, tried: now }
-        }
-        this.kept.set(url, held)
-      }
-      // No answer from the provider, and what is kept is too old to go on.
-      if (now - held.at >= JWKS_KEPT_MS + JWKS_GRACE_MS) throw new IdTokenError('jwks')
+    if (stale || !held?.keys?.some((k) => k.kid === kid)) {
+      if (this.reading.has(url) || !held || now - held.tried >= JWKS_AGAIN_MS) await this.refresh(url)
+      held = this.kept.get(url)
+      // No answer from the provider, and nothing kept or what is kept too old to go on.
+      if (!held?.keys || now - held.at >= JWKS_KEPT_MS + JWKS_GRACE_MS) throw new IdTokenError('jwks')
     }
-    const found = held!.keys.find((k) => k.kid === kid)
+    const found = held!.keys!.find((k) => k.kid === kid)
     if (!found) throw new IdTokenError('key')
     return found
   }
@@ -153,7 +171,7 @@ export async function verifyIdToken(token: string, o: IdTokenChecks): Promise<Re
   if (!forUs || (claims.azp !== undefined && claims.azp !== o.audience)) throw new IdTokenError('aud')
   if (typeof claims.exp !== 'number' || claims.exp * 1000 + SKEW_MS <= now) throw new IdTokenError('exp')
   if (typeof claims.iat !== 'number' || claims.iat * 1000 - SKEW_MS > now || claims.iat * 1000 + FRESH_MS + SKEW_MS < now) throw new IdTokenError('iat')
-  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf * 1000 - SKEW_MS > now)) throw new IdTokenError('iat')
+  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || claims.nbf * 1000 - SKEW_MS > now)) throw new IdTokenError('nbf')
   if (typeof claims.nonce !== 'string' || !o.nonce || claims.nonce !== o.nonce) throw new IdTokenError('nonce')
   return claims
 }

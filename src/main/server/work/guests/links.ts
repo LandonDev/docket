@@ -245,6 +245,8 @@ export class GuestRuntime {
   clock: () => number = Date.now
   /** the picture address last fetched for each person this run (`link|person`): the same address is not fetched again */
   private readonly pictured = new Map<string, string>()
+  /** the picture address being fetched now for each person (`link|person`): the one request whose answer is kept */
+  private readonly asking = new Map<string, string>()
   /** the picture fetches under way: nothing waits on them but a test (`picturesSettled`) */
   private picturing: Promise<void> = Promise.resolve()
 
@@ -413,8 +415,6 @@ export class GuestRuntime {
     if (!origin || !client || !provider) return { state: 'failed' }
     const got = await exchange(provider, { ...client, redirect: signinRedirect(origin), code: ask.code, verifier: ask.verifier, nonce: ask.nonce, jwks: this.jwks, fetch: this.fetchFn, log: (why) => this.ctx.log(`guests: ${ask.way} sign-in on ${link.id}: ${why}`) })
     if ('why' in got) return { state: got.why }
-    // Under a domain rule a Google account counts only when that organisation manages it: `hd` is one of the rule's domains.
-    if (ask.way === 'google' && link.access.kind === 'domain' && !link.access.domains.includes(got.visitor.issuer.hostedDomain ?? '')) return { state: 'unverified' }
     const done = await this.letIn(link.id, got.visitor)
     if (!('named' in done)) return done
     // The proof stands and the name does not: held under a ticket only this page gets, so only a name is asked again.
@@ -454,7 +454,11 @@ export class GuestRuntime {
    * the name is the trouble. Let in, a Google visitor's own picture is fetched and kept on their
    * row; the pass does not wait for it.
    */
-  private async letIn(linkId: string, visitor: ProvenVisitor, typedName?: string): Promise<{ state: 'ok'; pass: string } | { state: 'rule' | 'full' | 'removed' } | { named: 'name' | 'noname' }> {
+  private async letIn(linkId: string, visitor: ProvenVisitor, typedName?: string): Promise<{ state: 'ok'; pass: string } | { state: 'rule' | 'full' | 'removed' | 'unverified' } | { named: 'name' | 'noname' }> {
+    // Under a domain rule a Google account counts only when that organisation manages it: `hd` is one of the rule's
+    // domains. Judged here, against the rule as it stands now, for a fresh proof and a held one alike.
+    const rule = this.store.get(linkId)?.access
+    if (visitor.via === 'google' && rule?.kind === 'domain' && !rule.domains.includes(visitor.issuer.hostedDomain ?? '')) return { state: 'unverified' }
     const got = await this.admit(linkId, visitor, typedName)
     if (!got.ok) {
       if (got.why === 'gone') throw new Error('gone')
@@ -466,8 +470,10 @@ export class GuestRuntime {
 
   /**
    * The picture a sign-in gave, fetched off the answer's path: a slow picture host delays nobody's pass. Not fetched
-   * again while the person wears the picture this run fetched from the same address. A fetch that fails leaves what
-   * they had: a sign-in that went wrong on Google's side takes nobody's face away.
+   * again while the person wears the picture this run fetched from the same address, and one request a person at a
+   * time: a second sign-in with the same address waits on the first's fetch, and one with a new address makes the
+   * older answer nobody's (it is dropped when it lands, late or not). A fetch that fails leaves what they had: a
+   * sign-in that went wrong on Google's side takes nobody's face away.
    */
   private picture(linkId: string, person: { id: string; pictureTag: string | null }, visitor: ProvenVisitor): void {
     const allowed = visitor.via === 'google' || visitor.via === 'microsoft' ? this.providers[visitor.via]?.picture : undefined
@@ -475,8 +481,14 @@ export class GuestRuntime {
     if (!address || !allowed) return
     const key = `${linkId}|${person.id}`
     if (person.pictureTag && this.pictured.get(key) === address) return
+    // The same picture is already on its way for them.
+    if (this.asking.get(key) === address) return
+    this.asking.set(key, address)
     const fetched = fetchPicture(address, { allowed, fetch: this.fetchFn })
       .then(async (picture) => {
+        // A later sign-in asked for another picture meanwhile: this answer is the older one, and is not kept.
+        if (this.asking.get(key) !== address) return
+        this.asking.delete(key)
         if (!picture || !(await this.setPicture(linkId, person.id, picture))) return
         if (this.pictured.size >= 2000) this.pictured.clear()
         this.pictured.set(key, address)

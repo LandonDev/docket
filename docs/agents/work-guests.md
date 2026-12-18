@@ -354,9 +354,13 @@ look-alikes are one letter (Cyrillic and Greek twins of Latin letters; `l`,
 owner's name.
 
 **A thread's gated link.** `guest_link` takes `emails` (20 at most) or one
-`domain`; its answer says who the link opens for and that no code is
-mailed until he sends the link. The chip in his draft and the held mail's
-line say the rule ("opens for 2 people by mailed code").
+`domain`; its answer says who the link opens for and how its guests
+prove an address, as this computer reports the link's ways
+(`provingWords`, src/shared/work/guestProof.ts: "by a mailed code", "by
+signing in with Google", both), and that no code is mailed until he sends
+the link only where the link can mail one. The chip in his draft and the
+held mail's line say the rule ("opens for 2 people after proving their
+address"): his window's row carries no way, so it names none.
 
 ## Sign-in
 
@@ -381,9 +385,13 @@ secret, on the computer that serves guest pages:
   `~guest-signin-<way>` (signin/settings.ts), with no profile entry, as
   `~guest-address-key` is: the account sync walks profiles and never sends
   it. It is in no settings row, no `ServiceConfig`, no link facts and no
-  log, and no call reads it back: `get` answers `secretSet` and nothing
-  more. Only the code exchange takes it out, to send to the provider's
-  fixed token address.
+  log, and no call answers it: `get` and `set` answer `secretSet` and
+  nothing more. The host itself reads it in two places: to know whether a
+  way is on (`signinClient`, once a pass over the links, and for
+  `secretSet`), and at the code exchange, the one place it leaves main,
+  for the provider's fixed token address. A secret is one client's: a new
+  client ID is refused without its own (`signinWrite`, and the dialog's
+  field).
 - The **redirect** is one fixed address, `<guest origin>/g/auth/callback`
   (a link id is 16 characters, so it is no link's), which he gives each
   registration. A host whose guest pages have no origin of their own
@@ -405,8 +413,8 @@ secret, on the computer that serves guest pages:
    bytes each), keeps them in memory ten minutes (`PendingSignins`,
    service/routes/guestSignin.ts; ten starts a caller in ten minutes,
    `LIMITS.signins`; 200 a link, that link's own oldest going first, so a
-   flood on one link evicts no other link's guest; 5,000 over all), and
-   answers
+   flood on one link alone evicts no other link's guest; 5,000 over all,
+   past which the oldest of any link goes first), and answers
    the provider's address, built from fixed endpoints (`SIGNIN_AUTHORIZE`)
    and the client ID main named. Main is asked nothing.
 2. The page keeps its place: `{id, secret, hash, at}` in
@@ -420,8 +428,11 @@ secret, on the computer that serves guest pages:
    and puts the address back to `/g/<id>#k=…` with `replaceState` before
    anything reads it (`signinArrival`, `arrived` in GuestApp.tsx). A
    callback with no stash in this tab (another browser, a forwarded
-   address, a reload, ten minutes gone) opens nothing: "Open the link
-   again".
+   address, a reload) opens nothing: "Open the link again". A guest who
+   took more than the ten minutes is in their own tab with their stash:
+   they are back at their link's gate with no code carried ("That sign-in
+   didn’t go through. Try again."). Each new stash sweeps away those
+   older than ten minutes.
 4. `POST /g/<id>/who/finish {secret, state, code}`: the service spends
    the state (first use, whatever comes of it; a state of another link is
    spent too) and asks main `who-exchange` with the code, the verifier and
@@ -436,9 +447,11 @@ secret, on the computer that serves guest pages:
 algorithm is RS256 and nothing else (never `none`, never a shared-secret
 one keyed with the public key); the signature, by WebCrypto, against the
 provider's published keys (`JwksCache`: kept an hour, read once more for a
-key id not among them; the provider is asked at most once a minute, and a
-read that fails goes on with the keys kept for six hours more,
-`JWKS_GRACE_MS`, refusing only when none are kept); `iss` (Google's two
+key id not among them; one read of an address at a time, shared by every
+sign-in that waits on it, and the provider asked at most once a minute, a
+first read that failed counted too; a read that fails goes on with the
+keys kept for six hours more, `JWKS_GRACE_MS`, refusing only when none
+are kept); `iss` (Google's two
 spellings; Microsoft's `https://login.microsoftonline.com/<tid>/v2.0` for
 the token's own `tid`); for Microsoft the signing key's own `issuer`
 (`microsoftKeyFits`: the keys at the `common` address serve every tenant
@@ -446,8 +459,8 @@ and cloud, so the key must name the token's issuer, exactly, with
 `{tenantid}` filled by the signed `tid`; a key that names none signs for
 nobody); `aud` our client ID alone, as text or a list of one (a second
 audience is refused whoever the authorised party is), and `azp` ours
-where there is one; `exp` and `iat` with a minute of skew, and issued
-within ten minutes; the `nonce` this sign-in was started with. A failure
+where there is one; `exp`, `iat` and `nbf` with a minute of skew, and
+issued within ten minutes; the `nonce` this sign-in was started with. A failure
 is logged by the check's name alone (`id token: aud`) and answered
 `failed`.
 
@@ -472,7 +485,9 @@ nothing is traded again. The ticket is taken before the door is asked: of
 two names sent at the same moment one finds nothing, and a held proof lets
 in once. It is put back only when the name was the trouble again, with the
 end and the count it had, so its ten minutes run from the proof. A proof
-held when he turns its way off opens nothing (`failed`).
+held when he turns its way off opens nothing (`failed`). Google's `hd`
+under a domain rule is judged at the door (`letIn`), so a held proof
+meets the rule as it stands when the name comes, as a fresh one does.
 
 **Google's picture** is fetched by main at the sign-in
 (signin/picture.ts, under the rules Mail's `faceOf` fetches by): https, a
@@ -483,6 +498,8 @@ The pass does not wait for it (`GuestRuntime.picture`): a slow picture
 host delays nobody, and the face shows when the fetch lands. A later
 sign-in with the same picture address fetches nothing while the person
 wears that picture (kept in memory, so once more after a restart of main).
+One request a person at a time: the same address waits on the fetch under
+way, and a new address makes the older answer nobody's, late or not.
 A picture that cannot be fetched leaves what they had. Microsoft gives none:
 its id token carries no picture, and reading one would take more than
 sign-in's scopes.
@@ -493,7 +510,10 @@ when its way is in `ways`; alone, with no form, where no code can be sent.
 A sign-in that let nobody in comes back to the gate with one line over
 Continue ("That account doesn’t prove its address. Use a code instead.",
 "That sign-in didn’t go through. Try again, or use a code instead.", "Use
-an address at purdue.edu."), the code's form standing under it.
+an address at purdue.edu."), the code's form standing under it. One
+choice at a time on that screen: while a code is asked for the sign-in
+presses hold, and while a sign-in starts Continue holds, until it fails
+or the screen changes. The page goes only to an `https://` address.
 
 **What only he can do.** Register a Google OAuth client (Web application)
 and a Microsoft Entra app (any organisation and personal accounts; a Web
@@ -509,9 +529,13 @@ an admin's approval, and a Purdue Google account may carry no `hd`.
   email, name, exp, jti}`: `exp` at most two minutes out, `jti` spent
   once.
 - Main verifies it against the hub's public keys from one host setting,
-  `work.guests.hub.jwks` (as `work.lifeos.jwks`), with `verifyIdToken`'s
-  own checks, spends the `jti`, builds a `ProvenVisitor` with `via:
-  'hub'` and the hub's `iss` and `sub`, and calls `admit`.
+  `work.guests.hub.jwks` (as `work.lifeos.jwks`), with a check of its own
+  for a pass: RS256 and the signature as `verifyIdToken` does them, `iss`
+  the hub's, `aud` `docket-guest` alone, `exp` no more than two minutes
+  out, and the `jti` spent once. `verifyIdToken` itself does not fit: it
+  asks for `iat` and a nonce, which a pass does not carry. Then it builds
+  a `ProvenVisitor` with `via: 'hub'` and the hub's `iss` and `sub`, and
+  calls `admit`.
 - That is one new way file under `guests/signin/`, one `guest-ask` kind,
   one setting and `'hub'` in a link's `ways` (`GUEST_WAYS` already holds
   it). work-kit's issuer list is not touched. A link that takes only the
@@ -554,7 +578,7 @@ Each row is a check and a test. The tests are in
 | A directory photo from his Outlook shown to a guest | His window's faces are blobs in his window; presence carries only the guest-origin address of a sign-in picture | `faces.dom.test.tsx` "dresses the bar's guests with their address and LifeOS's picture, and drops the picture presence carried" |
 | His window looks up a photo for someone it does not show, or by an address that no longer stands | The window keeps the address of a person only while a view shows them. It asks again on the serving host's `work.guests` push and when that host's link opens anew; the old answer stays on screen for that one round trip and is dropped by the new answer, a refusal or a failed ask. A face that left before Mail's batch went is not asked for | `faces.dom.test.tsx` "names only the people a view shows", "keeps the people of every open view", "when the host says the item's guests changed, the faces stay while it is asked again", "an answer from before an outage is not kept", "a refusal takes away what was told before it"; `boxFaces.dom.test.tsx` "asks for no address whose last face left before the batch went" |
 | A link of several on one item ends and its people stay named | The guests' pass pushes `work.guests` when a live link left since the last pass, whatever the item's mark says | "his windows are told when one of an item’s links ends" |
-| A reused sign-in answer, or a callback fed to another browser | `state` is spent on first use and lasts ten minutes, under its own link alone; the verifier never leaves the service; a callback with no stash in this tab is refused | `signin/signin.test.ts` "a state is spent once", "a state lasts ten minutes, and the pending states are capped"; `hosted/guest/session.test.ts` "a callback with no stash is refused"; `GuestApp.dom.test.tsx` "a callback with no stash in this tab says Open the link again, and asks the host nothing" |
+| A reused sign-in answer, or a callback fed to another browser | `state` is spent on first use and lasts ten minutes, under its own link alone; the verifier goes from the service to main alone, with the code, and never to a page; a callback with no stash in this tab is refused | `signin/signin.test.ts` "a state is spent once", "a state lasts ten minutes, and the pending states are capped"; `hosted/guest/session.test.ts` "a callback with no stash is refused"; `GuestApp.dom.test.tsx` "a callback with no stash in this tab says Open the link again, and asks the host nothing" |
 | A provider returns an unverified email | Google without `email_verified`, a personal Google account on a work address, an account another organisation manages, Microsoft without `xms_edov`: refused, and no person is made | `signin/signin.test.ts` "a provider returns an unverified email: Google without email_verified, a personal Google account on a domain rule, Microsoft without xms_edov", "each provider’s rule reads only what the provider vouches for" |
 | A token signed for another app, a wrong issuer, a stale nonce, `alg` not RS256 | `aud` (our client alone: a second audience is refused), `iss`, `nonce`, `exp`, `iat` and the algorithm are each checked, after the signature | `signin/idToken.test.ts` (one test a check; "signed for another app is refused"); `signin/signin.test.ts` "a token signed for another app, from a wrong issuer, with a stale nonce or not RS256 lets nobody in" |
 | A Microsoft key published for another tenant or cloud signs a token for this one | The signing key's own `issuer`, with `{tenantid}` filled by the signed `tid`, must equal `iss`; a key that names none is refused | `signin/signin.test.ts` "Microsoft’s signing key must be one it publishes for the token’s own issuer"; `signin/idToken.test.ts` "is refused when its signing key may not sign for its issuer, by the provider’s own rule for its keys" |
@@ -640,6 +664,25 @@ Each row is a check and a test. The tests are in
   asks a day and replace its code as it arrives. The named person waits a
   day or asks him; nothing opens.
 - The look-alike fold covers the common letters, not every script.
+- **Nothing tells him when a provider refuses the client.** A client
+  secret that expired (Microsoft's do) or a client he deleted makes every
+  exchange fail (`invalid_client`); each guest reads "That sign-in didn’t
+  go through", and Settings still shows the way on. The only trace is the
+  host's log line ("the token call answered 401"). A tell for it, once a
+  day, needs a new tell kind with its words, its day key and its place in
+  the digest: more than this milestone's last pass, and left for one of
+  its own. Until then the mailed code is the way round, where the link
+  has one.
+- **His window names no way of proving.** The made link's sentence, the
+  held mail's line and the chip say "once they prove their address": a
+  link's row carries no `ways`. Naming the way there (as the thread's
+  answer does, from the host) means the row, its hand-kept wire mirror
+  and the phone's contract each gain a field.
+- **Settings' search offers Guest sign-in where Files draws no row**: on
+  a setup where no computer serves guest pages on their own origin, or
+  from a window that may not manage it. The map's `needs` marks are known
+  without asking a computer, and this one is not; `files.vm` is the same.
+  The result opens Files, with no row to land on.
 - A sign-in tells a proven address that it may not open the link (`rule`).
   Under a named rule that is one fact about an address the visitor owns,
   never a way to try someone else's.
@@ -1208,7 +1251,7 @@ his client's word stands.
   keeps it on the person's row (`GuestStore.setPicture`: JPEG, PNG, WebP or
   GIF, 2 MiB at most, anything else kept as none) under `picture_tag`, 18
   random bytes made new with each picture. Google's sign-in gives one,
-  fetched once by main ("Sign-in"); a mailed code and Microsoft give none.
+  fetched by main at the sign-in ("Sign-in"); a mailed code and Microsoft give none.
   Main tells the service the tag with the
   person's name (`people.<id>.face` in the link's facts), never the bytes
   and never an address. The service's `presenceName` answers
@@ -1649,7 +1692,7 @@ scripts/ios-share-fixture.test.ts): For, Who Can Open (Anyone With the
 Link, These People, Anyone At, the emails or domains in one field split by
 commas or lines, checked by the same rule before Create), Can, Ends (a day,
 a week, thirty days, ninety); Create shows the address once with Copy and
-Share, and under a rule says who may open it by a mailed code; the item's
+Share, and under a rule says who may open it once they prove their address; the item's
 live links under it, each with its line of facts and a menu of Who Can
 Open…, People…, Replace Address…, the role and Revoke; People lists each
 person's name, email and last visit, Remove asks first, Allow Again does
@@ -1784,7 +1827,7 @@ main frame alone (ios HostedItemView.swift).
   Create link; the host's own refusal ("This computer cannot mail a code
   yet.") is the form's error line. A link for anyone sends no `access`, as a
   link always was made. Under a rule the made address adds one sentence,
-  "Opens for anyone at purdue.edu, by a mailed code." (`madeClause`), and a
+  "Opens for anyone at purdue.edu, once they prove their address." (`madeClause`: it names no way, since a link whose only way is a sign-in mails no code), and a
   link's facts one clause after the role, "Edit, anyone at purdue.edu, made
   Nov 20". Under it the item's live links: who, then what they can
   do, made, last opened and until when in one muted comma line, wrapped in a

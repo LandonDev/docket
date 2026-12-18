@@ -456,6 +456,63 @@ describe("a sign-in somewhere else", () => {
     expect((screen.getByRole("button", { name: "Continue with Google" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("one choice at a time on the first screen: while a code is asked for the sign-in presses hold, and while a sign-in starts Continue holds", async () => {
+    /** A host whose ask and start answer only when let go. */
+    const deferred = () => {
+      const h = host();
+      const let_ = { asked: (_: Answer<GuestCodeAsked>): void => undefined, started: (_: Answer<GuestSigninStarted>): void => undefined };
+      const api = {
+        ...h.api,
+        ask: vi.fn((_: Parameters<GateApi["ask"]>[0]) => new Promise<Answer<GuestCodeAsked>>((resolve) => (let_.asked = resolve))),
+        start: vi.fn((_: string) => new Promise<Answer<GuestSigninStarted>>((resolve) => (let_.started = resolve))),
+        finish: vi.fn(async () => ok<GuestSigninDone>({ state: "ok", pass: "p" })),
+      };
+      const away = vi.fn((_: GuestSigninStarted) => true);
+      render(<GuestGate who={BOTH} api={api} pass={kept()} asked={kept()} onPass={vi.fn()} onGone={vi.fn()} onRemoved={vi.fn()} onFull={vi.fn()} onAway={away} every={60_000} />);
+      return { api, away, let_ };
+    };
+    const button = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    const held = () => screen.getAllByRole("button").map((b) => (b as HTMLButtonElement).disabled);
+
+    // The code first: its ask is out, and neither sign-in can be started.
+    const first = deferred();
+    await ask();
+    expect(first.api.ask).toHaveBeenCalledTimes(1);
+    expect(held()).toEqual([true, true, true]);
+    fireEvent.click(button(/Continue with Google/));
+    fireEvent.click(button(/Continue with Microsoft/));
+    expect(first.api.start).not.toHaveBeenCalled();
+    // It fails: every press is a press again.
+    await act(async () => first.let_.asked(no("busy", "Too many codes asked for from here. Try again in a few minutes.")));
+    expect(held()).toEqual([false, false, false]);
+    // Asked again and sent: the code step, with no sign-in started behind it.
+    await ask();
+    await act(async () => first.let_.asked(ok<GuestCodeAsked>({ state: "sent" })));
+    expect(code()).toBeTruthy();
+    expect(first.api.start).not.toHaveBeenCalled();
+    expect(first.away).not.toHaveBeenCalled();
+    cleanup();
+
+    // A sign-in first: its start is out, and no code can be asked for.
+    const second = deferred();
+    fill("Name", "Dana Lee");
+    fill("Email", "dana@purdue.edu");
+    await press("Continue with Google");
+    expect(second.api.start).toHaveBeenCalledTimes(1);
+    expect(held()).toEqual([true, true, true]);
+    fireEvent.submit(document.querySelector("form")!);
+    fireEvent.click(button(/Continue with Microsoft/));
+    await soon(5);
+    expect(second.api.ask).not.toHaveBeenCalled();
+    expect(second.api.start).toHaveBeenCalledTimes(1);
+    // It fails: the form's press and the other way are presses again, and the code can be asked for.
+    await act(async () => second.let_.started(no("down", "This page cannot be reached right now. Try again in a minute.")));
+    expect(held()).toEqual([false, false, false]);
+    await press("Continue");
+    expect(second.api.ask).toHaveBeenCalledTimes(1);
+    expect(second.away).not.toHaveBeenCalled();
+  });
+
   it("a browser that cannot keep the page's place sends nobody away, and says to use a code", async () => {
     const { on } = signin(BOTH, { keeps: false });
     await press("Continue with Microsoft");

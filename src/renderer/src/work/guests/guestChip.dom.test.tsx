@@ -87,8 +87,8 @@ describe("a chip in an answer", () => {
     expect(chipWords(link(), now).facts).toMatch(/^Edit, until \w{3} \d+$/);
     expect(chipWords(link({ access: { kind: "anyone" } }), now)).toEqual(chipWords(link(), now));
     // The held mail's line, above the Send that covers the link's codes.
-    expect(shareLine(link({ access: { kind: "emails", emails: ["ken@acme.com"] } }), now)).toMatch(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com by mailed code$/);
-    expect(shareLine(link({ access: { kind: "domain", domains: ["purdue.edu"] } }), now)).toMatch(/, opens for anyone at purdue\.edu by mailed code$/);
+    expect(shareLine(link({ access: { kind: "emails", emails: ["ken@acme.com"] } }), now)).toMatch(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com after proving their address$/);
+    expect(shareLine(link({ access: { kind: "domain", domains: ["purdue.edu"] } }), now)).toMatch(/, opens for anyone at purdue\.edu after proving their address$/);
     expect(shareLine(link(), now)).toMatch(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+$/);
     // A link that no longer opens says that alone.
     expect(shareLine(link({ revokedAt: now - 1, access: { kind: "domain", domains: ["purdue.edu"] } }), now)).toBe("Q3 budget with Ken Ito: no longer opens, so this mail cannot go");
@@ -131,6 +131,6 @@ describe("the Outbox", () => {
     calls.links = [link({ access: { kind: "emails", emails: ["ken@acme.com"] } })];
     const item = { kind: "mail.send", payload: { id: "ob1", message: { kind: "mail", accountId: "a", to: [{ address: "ken@acme.com" }], cc: [], bcc: [], subject: "Budget", text: "Budget: [[guest:kenlink01]]", html: "<p>Budget: [[guest:kenlink01]]</p>" } } };
     render(<MailAct item={item as never} env="box" />);
-    expect(await screen.findByText(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com by mailed code$/)).toBeTruthy();
+    expect(await screen.findByText(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com after proving their address$/)).toBeTruthy();
   });
 });

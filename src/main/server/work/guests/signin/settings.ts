@@ -66,8 +66,9 @@ export function signinRead(db: DatabaseSync, secrets: SigninSecrets, redirect: s
 }
 
 /**
- * His paste for one way. An id with a secret turns the way on; an id alone keeps the secret already kept, and is
- * refused when there is none; an empty id takes the way off, its secret with it. Throws in words a dialog shows.
+ * His paste for one way. An id with a secret turns the way on; the same id alone keeps the secret already kept;
+ * a new id needs its own secret, and is refused without one; an empty id takes the way off, its secret with it.
+ * Throws in words a dialog shows.
  */
 export function signinWrite(db: DatabaseSync, secrets: SigninSecrets, o: { way: SigninWay; clientId: string; secret?: string }): void {
   if (!SIGNIN_WAYS.includes(o.way)) throw new Error('No such way of signing in.')
@@ -80,7 +81,8 @@ export function signinWrite(db: DatabaseSync, secrets: SigninSecrets, o: { way: 
   }
   if (!SIGNIN_CLIENT_ID.test(clientId)) throw new Error(SIGNIN_WORDS.badId)
   if (secret && !SIGNIN_SECRET.test(secret)) throw new Error(SIGNIN_WORDS.badSecret)
-  if (!secret && !secrets.get(o.way)) throw new Error(SIGNIN_WORDS.noSecret)
+  // A secret is one client's: a new ID never rides on the secret kept for the ID before it.
+  if (!secret && (!secrets.get(o.way) || clientId !== setting(db, signinIdSetting(o.way)))) throw new Error(SIGNIN_WORDS.noSecret)
   // The secret first: an id is never kept beside a secret that could not be.
   if (secret) secrets.set(o.way, secret)
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(signinIdSetting(o.way), clientId)

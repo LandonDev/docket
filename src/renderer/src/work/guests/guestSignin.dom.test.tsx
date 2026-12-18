@@ -115,6 +115,49 @@ describe("the Guest sign-in row", () => {
   });
 });
 
+describe("the Guest sign-in dialog's computer", () => {
+  it("is the one the row showed when it opened: a later read that names another closes it, and what he typed goes nowhere", async () => {
+    // Two computers; the Mac serves no guest pages yet, so the box is the one.
+    host.get = { mac: { ...OFF, redirect: null }, box: OFF };
+    render(<GuestSigninRow hosts={["mac", "box"]} />);
+    await waitFor(() => expect(row()).toBeTruthy());
+    await act(async () => void fireEvent.click(within(row()!).getByRole("button", { name: "Guest sign-in" })));
+    await screen.findByRole("dialog");
+    type("google", "Client ID", GOOGLE_ID);
+    type("google", "Client secret", "GOCSPX-0123456789abcdef");
+    // While he types, the Mac starts to name a redirect of its own: the row's computer is the Mac now.
+    host.get = { mac: { ...OFF, redirect: "https://mac.example/g/auth/callback" }, box: OFF };
+    await act(async () => host.pushes.forEach((heard) => heard({ push: "work.guests" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sets()).toEqual([]);
+    // Opened again it is the Mac's, empty: nothing typed for the box rides over.
+    await act(async () => void fireEvent.click(within(row()!).getByRole("button", { name: "Guest sign-in" })));
+    await screen.findByRole("dialog");
+    expect(screen.getByText("https://mac.example/g/auth/callback")).toBeTruthy();
+    expect((group("google").getByLabelText("Client ID") as HTMLInputElement).value).toBe("");
+    expect((group("google").getByLabelText("Client secret") as HTMLInputElement).value).toBe("");
+    type("google", "Client ID", GOOGLE_ID);
+    type("google", "Client secret", "GOCSPX-0123456789abcdef");
+    await save();
+    expect(sets().map((c) => c.env)).toEqual(["mac"]);
+  });
+
+  it("closes when the same computer's redirect address changes, and stays open through a read that changes neither", async () => {
+    await opened();
+    type("google", "Client ID", GOOGLE_ID);
+    // Another window turned Microsoft on: the same computer, the same address. The dialog and what he typed stay.
+    host.get = { box: { ...OFF, microsoft: { clientId: "11111111-2222-4333-8444-555555555555", secretSet: true } } };
+    await act(async () => host.pushes.forEach((heard) => heard({ push: "work.guests" })));
+    await waitFor(() => expect(row()!.textContent).toBe("Guest sign-inMicrosoft"));
+    expect((group("google").getByLabelText("Client ID") as HTMLInputElement).value).toBe(GOOGLE_ID);
+    // Its guest origin moved: the address he was about to register is no longer the one.
+    host.get = { box: { ...OFF, redirect: "https://share2.example/g/auth/callback" } };
+    await act(async () => host.pushes.forEach((heard) => heard({ push: "work.guests" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sets()).toEqual([]);
+  });
+});
+
 describe("the Guest sign-in dialog", () => {
   it("shows the redirect address to copy, and a client ID and a secret for Google and for Microsoft", async () => {
     await opened();
@@ -153,11 +196,16 @@ describe("the Guest sign-in dialog", () => {
     expect(host.calls.filter((c) => c.method === "work.guests.signin.get").length).toBeGreaterThan(1);
   });
 
-  it("a new ID beside a kept secret sends no secret, and an emptied ID turns the way off", async () => {
+  it("a new ID needs its own secret, whatever is kept for the old one; an emptied ID turns the way off", async () => {
     await opened({ ...OFF, google: { clientId: GOOGLE_ID, secretSet: true } });
     type("google", "Client ID", `new-${GOOGLE_ID}`);
     await save();
-    expect(sets().at(-1)!.params).toEqual({ way: "google", clientId: `new-${GOOGLE_ID}` });
+    // The secret kept is the old client's: the new one's is asked for, under its field, and nothing is sent.
+    expect(group("google").getByText("Paste the client secret too.")).toBeTruthy();
+    expect(sets()).toEqual([]);
+    type("google", "Client secret", "GOCSPX-new-0123456789abcdef");
+    await save();
+    expect(sets().at(-1)!.params).toEqual({ way: "google", clientId: `new-${GOOGLE_ID}`, secret: "GOCSPX-new-0123456789abcdef" });
     cleanup();
     await opened({ ...OFF, google: { clientId: GOOGLE_ID, secretSet: true } });
     type("google", "Client ID", "");

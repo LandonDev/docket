@@ -133,15 +133,36 @@ export interface Storage {
   set(v: string | null): void;
 }
 
-/** A browser's storage area, as much of it as the sign-in stash uses. */
+/** A browser's storage area, as much of it as the sign-in stash uses. `length` and `key`: to find the stashes of sign-ins that never came back. */
 export interface Area {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+  readonly length?: number;
+  key?(index: number): string | null;
+}
+
+const SIGNIN_PREFIX = "tc-guest-signin:";
+
+/** Drops every stash older than a sign-in may take: a guest who left for a provider and never came back leaves nothing kept. */
+function sweepStashes(area: Area, now: number): void {
+  const old: string[] = [];
+  for (let i = 0; i < (area.length ?? 0); i++) {
+    const key = area.key?.(i);
+    if (!key?.startsWith(SIGNIN_PREFIX)) continue;
+    let at: unknown;
+    try {
+      at = (JSON.parse(area.getItem(key) ?? "null") as { at?: unknown } | null)?.at;
+    } catch {
+      at = undefined;
+    }
+    if (typeof at !== "number" || at + SIGNIN_MS <= now) old.push(key);
+  }
+  for (const key of old) area.removeItem(key);
 }
 
 /** Where this tab keeps what its guest was doing while they are away at a provider, by that sign-in's `state`. */
-export const signinKey = (state: string): string => `tc-guest-signin:${state}`;
+export const signinKey = (state: string): string => `${SIGNIN_PREFIX}${state}`;
 
 /**
  * Before the browser leaves for a provider: the link and its secret, and the address's whole fragment, kept in this
@@ -150,6 +171,7 @@ export const signinKey = (state: string): string => `tc-guest-signin:${state}`;
  */
 export function stashSignin(area: Area, state: string, link: { id: string; secret: string }, hash: string, now = Date.now()): boolean {
   try {
+    sweepStashes(area, now);
     area.setItem(signinKey(state), JSON.stringify({ id: link.id, secret: link.secret, hash, at: now }));
     return area.getItem(signinKey(state)) !== null;
   } catch {
@@ -160,8 +182,9 @@ export function stashSignin(area: Area, state: string, link: { id: string; secre
 /**
  * What a page load is, as sign-in sees it. `none`: any other address. `back`: a provider sent this tab back, and what
  * it was doing is found: the link's own address to restore, the state, and the provider's code (null when the
- * provider sent an error, as for a guest who pressed Cancel there). `lost`: the callback's address with no stash in
- * this tab (opened in another browser, fed to someone else, used already, or ten minutes old).
+ * provider sent an error, as for a guest who pressed Cancel there, or when the guest took more than the ten minutes
+ * a sign-in may: the tab is theirs and the link known, so they are back at its gate to try again). `lost`: the
+ * callback's address with no stash in this tab (opened in another browser, fed to someone else, used already).
  */
 export type Arrival = { kind: "none" } | { kind: "lost" } | { kind: "back"; id: string; secret: string; address: string; state: string; code: string | null };
 
@@ -181,11 +204,13 @@ export function signinArrival(loc: { pathname: string; search: string }, area: A
     }
   };
   const kept = read();
-  if (!kept || typeof kept.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(kept.id) || typeof kept.secret !== "string" || !kept.secret || typeof kept.at !== "number" || kept.at + SIGNIN_MS <= now) return { kind: "lost" };
+  if (!kept || typeof kept.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(kept.id) || typeof kept.secret !== "string" || !kept.secret || typeof kept.at !== "number") return { kind: "lost" };
   // The fragment as it was, when it was this link's own; else the plain one. Never anything the callback's address said.
   const hash = typeof kept.hash === "string" && new URLSearchParams(kept.hash.replace(/^#/, "")).get("k") === kept.secret ? kept.hash : `#k=${kept.secret}`;
   const code = query.get("code");
-  return { kind: "back", id: kept.id, secret: kept.secret, address: `/g/${kept.id}${hash}`, state, code: code && !query.get("error") ? code : null };
+  // Too late for the host to take the code: no code is carried, and the gate says the sign-in did not go through.
+  const late = kept.at + SIGNIN_MS <= now;
+  return { kind: "back", id: kept.id, secret: kept.secret, address: `/g/${kept.id}${hash}`, state, code: code && !late && !query.get("error") ? code : null };
 }
 
 /**

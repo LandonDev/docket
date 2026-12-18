@@ -678,14 +678,14 @@ describe("Share: who can open", () => {
     expect(screen.getByText(/shown only now/).textContent).toMatch(/^Dana Lee can view until [\w, ]+\. This address is shown only now\.$/);
   });
 
-  it("sends these people's emails as they are kept, and the made address says who it opens for, by a mailed code", async () => {
+  it("sends these people's emails as they are kept, and the made address says who it opens for, with no way of proving named", async () => {
     await openSheet();
     await choose("These people");
     fireEvent.change(screen.getByRole("textbox", { name: "Emails" }), { target: { value: "Ken@Acme.com; dana@acme.com, ken@acme.com" } });
     press();
     await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
     expect(created()[0].params.access).toEqual({ kind: "emails", emails: ["ken@acme.com", "dana@acme.com"] });
-    expect(screen.getByText(/shown only now/).textContent).toContain(". Opens for 2 people, by a mailed code. This address is shown only now.");
+    expect(screen.getByText(/shown only now/).textContent).toContain(". Opens for 2 people, once they prove their address. This address is shown only now.");
     // New link starts again on anyone with the link.
     fireEvent.click(screen.getByRole("button", { name: "New link" }));
     expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone with the link");
@@ -698,7 +698,7 @@ describe("Share: who can open", () => {
     press();
     await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
     expect(created()[0].params.access).toEqual({ kind: "domain", domains: ["purdue.edu"] });
-    expect(screen.getByText(/shown only now/).textContent).toContain("Opens for anyone at purdue.edu, by a mailed code.");
+    expect(screen.getByText(/shown only now/).textContent).toContain("Opens for anyone at purdue.edu, once they prove their address.");
   });
 
   it("beside the address it just made, says the rule its row now has, once the row has read again", async () => {
@@ -708,7 +708,7 @@ describe("Share: who can open", () => {
     calls.links = [{ ...LINK, access: { kind: "domain", domains: ["purdue.edu"] } }];
     press();
     await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
-    expect(screen.getByText(/shown only now/).textContent).toContain("by a mailed code");
+    expect(screen.getByText(/shown only now/).textContent).toContain("once they prove their address");
     // He opens it to anyone from its row while the address is still on screen: the line under Copy follows.
     calls.links = [{ ...LINK, access: { kind: "anyone" } }];
     fireEvent.click(await screen.findByRole("button", { name: "Sam Ortiz's link" }));
@@ -774,8 +774,8 @@ describe("Share: who can open", () => {
     expect(linkFacts({ ...at, access: { kind: "emails", emails: ["ken@acme.com"] } })).toMatch(/^Edit, ken@acme\.com, made /);
     expect(linkFacts(at)).toMatch(/^Edit, made \w{3} \d+, not opened yet, until \w{3} \d+$/);
     expect(linkFacts({ ...at, access: { kind: "anyone" } })).toBe(linkFacts(at));
-    expect(madeClause({ kind: "domain", domains: ["purdue.edu", "cosmicgames.com"] })).toBe("Opens for anyone at purdue.edu or cosmicgames.com, by a mailed code.");
-    expect(madeClause({ kind: "emails", emails: ["ken@acme.com"] })).toBe("Opens for ken@acme.com, by a mailed code.");
+    expect(madeClause({ kind: "domain", domains: ["purdue.edu", "cosmicgames.com"] })).toBe("Opens for anyone at purdue.edu or cosmicgames.com, once they prove their address.");
+    expect(madeClause({ kind: "emails", emails: ["ken@acme.com"] })).toBe("Opens for ken@acme.com, once they prove their address.");
   });
 
   it("changes a made link's rule from its menu, in a dialog on that link: Save asks the host, spins, and the row reads again", async () => {

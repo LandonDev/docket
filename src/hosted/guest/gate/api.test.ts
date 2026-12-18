@@ -110,7 +110,7 @@ describe("the gate's sign-in calls", () => {
 
   it("a start that names no address sends nobody anywhere, and a way turned off is said in the host's words", async () => {
     const start = (res: Response) => gateApi(link, "http://h", (async () => res) as typeof fetch).start!("microsoft");
-    for (const url of ["javascript:alert(1)", "/g/L1", "", 7, undefined]) expect(await start(answer(200, { url, state: "S" })), String(url)).toEqual({ ok: false, why: "down", words: WORDS.down });
+    for (const url of ["javascript:alert(1)", "/g/L1", "http://accounts.google.com/o/oauth2/v2/auth", "", 7, undefined]) expect(await start(answer(200, { url, state: "S" })), String(url)).toEqual({ ok: false, why: "down", words: WORDS.down });
     expect(await start(answer(409, { error: "That way of signing in is off." }))).toEqual({ ok: false, why: "busy", words: "That way of signing in is off." });
     expect(await start(answer(403, { error: "gone" }))).toMatchObject({ ok: false, why: "gone" });
     expect(await start(answer(429, { error: "Too many sign-ins started from here. Try again in a few minutes." }))).toMatchObject({ ok: false, why: "busy" });

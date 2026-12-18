@@ -213,7 +213,16 @@ describe("a sign-in somewhere else and back", () => {
   /** A tab's session storage. */
   const tab = (): Area & { all: Map<string, string> } => {
     const all = new Map<string, string>();
-    return { all, getItem: (k) => all.get(k) ?? null, setItem: (k, v) => void all.set(k, v), removeItem: (k) => void all.delete(k) };
+    return {
+      all,
+      getItem: (k) => all.get(k) ?? null,
+      setItem: (k, v) => void all.set(k, v),
+      removeItem: (k) => void all.delete(k),
+      get length() {
+        return all.size;
+      },
+      key: (i) => [...all.keys()][i] ?? null,
+    };
   };
   const callback = (query: string) => ({ pathname: "/g/auth/callback", search: query });
 
@@ -241,13 +250,38 @@ describe("a sign-in somewhere else and back", () => {
     // Another state's stash is not this one's.
     expect(signinArrival(callback(`?state=${"t".repeat(43)}&code=abc`), area)).toEqual({ kind: "lost" });
     expect(area.all.size).toBe(1);
-    // Kept past the ten minutes a sign-in may take.
-    expect(signinArrival(callback(`?state=${STATE}&code=abc`), area, Date.now() + SIGNIN_MS + 1)).toEqual({ kind: "lost" });
     // What is kept is not a stash.
     for (const junk of ["not json", "null", JSON.stringify({ id: "../../x", secret: SECRET, at: Date.now() }), JSON.stringify({ id: "L1", at: Date.now() }), JSON.stringify({ id: "L1", secret: SECRET })]) {
       area.setItem(signinKey(STATE), junk);
       expect(signinArrival(callback(`?state=${STATE}&code=abc`), area), junk).toEqual({ kind: "lost" });
     }
+  });
+
+  it("a guest who took more than ten minutes at the provider is back at their link's gate with no code, never told the sign-in was started elsewhere", () => {
+    const area = tab();
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`, 1_000);
+    // The same tab, the stash found: too late for the host to take the code, so none is carried.
+    expect(signinArrival(callback(`?state=${STATE}&code=abc`), area, 1_000 + SIGNIN_MS)).toEqual({ kind: "back", id: "L1", secret: SECRET, address: `/g/L1#k=${SECRET}`, state: STATE, code: null });
+    // Spent all the same.
+    expect(area.all.size).toBe(0);
+    // A moment inside the ten minutes carries the code.
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`, 1_000);
+    expect(signinArrival(callback(`?state=${STATE}&code=abc`), area, 1_000 + SIGNIN_MS - 1)).toMatchObject({ kind: "back", code: "abc" });
+  });
+
+  it("a new stash sweeps away the stashes of sign-ins that never came back", () => {
+    const area = tab();
+    area.setItem("tc-guest-pass:L1", "a pass of the link's own");
+    stashSignin(area, "a".repeat(43), { id: "L1", secret: SECRET }, `#k=${SECRET}`, 1_000);
+    stashSignin(area, "b".repeat(43), { id: "L1", secret: SECRET }, `#k=${SECRET}`, 1_000 + SIGNIN_MS - 1);
+    area.setItem(signinKey("c".repeat(43)), "not json");
+    expect(area.all.size).toBe(4);
+    // Ten minutes after the first: it and the one that is no stash go; the one still inside its time, and what is not a stash's key, stay.
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`, 1_000 + SIGNIN_MS);
+    expect([...area.all.keys()].sort()).toEqual(["tc-guest-pass:L1", signinKey("b".repeat(43)), signinKey(STATE)].sort());
+    // An area that cannot be listed is written to all the same.
+    const bare: Area & { all: Map<string, string> } = { all: new Map(), getItem: (k) => bare.all.get(k) ?? null, setItem: (k, v) => void bare.all.set(k, v), removeItem: (k) => void bare.all.delete(k) };
+    expect(stashSignin(bare, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`)).toBe(true);
   });
 
   it("any other address is no arrival, and a guest who cancelled at the provider is back at the link with no code", () => {

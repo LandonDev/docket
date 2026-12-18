@@ -58,11 +58,12 @@ export function chipWords(l: GuestLinkRow, now = Date.now()): { what: string; fa
 
 /**
  * A held mail's line for one link it carries, above the Send that carries it: "Q3 budget with Ken Ito: Edit, ends Dec 29",
- * and under a rule ", opens for ken@acme.com by mailed code": his Send is the press that covers the link's codes.
+ * and under a rule ", opens for ken@acme.com after proving their address" (no way of proving is named: the row
+ * carries none, and a link whose only way is a sign-in mails no code). His Send is the press that covers the link's codes.
  */
 export function shareLine(l: GuestLinkRow, now = Date.now()): string {
   if (!isLive(l, now)) return `${linkItem(l)} with ${l.name}: no longer opens, so this mail cannot go`;
-  return `${linkItem(l)} with ${l.name}: ${ROLE_WORDS[l.role]}, ends ${shortDay(l.expiresAt)}${gated(l.access) ? `, opens for ${accessWords(l.access)} by mailed code` : ""}`;
+  return `${linkItem(l)} with ${l.name}: ${ROLE_WORDS[l.role]}, ends ${shortDay(l.expiresAt)}${gated(l.access) ? `, opens for ${accessWords(l.access)} after proving their address` : ""}`;
 }
 
 /**

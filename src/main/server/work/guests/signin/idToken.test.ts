@@ -93,7 +93,10 @@ describe('an id token', () => {
     expect(await fault(signToken(key, good({ iat: undefined })))).toBe('iat')
     // The answer to a code traded a moment ago was issued a moment ago.
     expect(await fault(signToken(key, good({ iat: sec(NOW - FRESH_MS - SKEW_MS) - 2 })))).toBe('iat')
-    expect(await fault(signToken(key, good({ nbf: sec(NOW + SKEW_MS) + 2 })))).toBe('iat')
+    // Not yet good is said as that, by its own name.
+    expect(await fault(signToken(key, good({ nbf: sec(NOW + SKEW_MS) + 2 })))).toBe('nbf')
+    expect(await fault(signToken(key, good({ nbf: 'soon' })))).toBe('nbf')
+    expect(await fault(signToken(key, good({ nbf: sec(NOW + SKEW_MS) })))).toBe('passed')
   })
 
   it('signed by another key, or changed after signing, is refused', async () => {
@@ -165,6 +168,60 @@ describe('an id token', () => {
     expect(await fault(token(), at)).toBe('passed')
     // With nothing kept at all, a failed read refuses at once.
     expect(await fault(signToken(key, good()), { jwks: published(() => [key], { fail: () => true }).jwks })).toBe('jwks')
+  })
+
+  it('the provider’s keys are asked for once however many sign in at the same moment, a failed first read counted too', async () => {
+    let now = NOW
+    // A key address that answers only when let go: each ask is held, and counted.
+    const asks: { end(ok: boolean, keys?: FixtureKey[]): void }[] = []
+    const fetchFn = (() => new Promise<Response>((resolve) => asks.push({ end: (ok, keys = [key]) => resolve(ok ? new Response(JSON.stringify({ keys: keys.map((k) => k.jwk) })) : new Response('down', { status: 503 })) }))) as unknown as typeof fetch
+    const jwks = new JwksCache(fetchFn, () => now)
+    const at = { jwks, now: () => now }
+    const token = (k = key) => signToken(k, good({ iat: sec(now), exp: sec(now) + 3600 }))
+    const settle = () => new Promise((r) => setTimeout(r, 5))
+    // Two first reads at once: one ask, and both are judged by its answer.
+    const first = [fault(token(), at), fault(token(), at)]
+    await settle()
+    expect(asks.length).toBe(1)
+    asks[0]!.end(true)
+    expect(await Promise.all(first)).toEqual(['passed', 'passed'])
+    // The hour's refresh, with three waiting: one ask again.
+    now += JWKS_KEPT_MS
+    const hourly = [fault(token(), at), fault(token(), at), fault(token(), at)]
+    await settle()
+    expect(asks.length).toBe(2)
+    // It fails, late: the keys read an hour ago still judge all three, and nothing newer was written over.
+    asks[1]!.end(false)
+    expect(await Promise.all(hourly)).toEqual(['passed', 'passed', 'passed'])
+    expect(asks.length).toBe(2)
+    // A key the provider rolled in is found by the next read, a minute on, and stays found: no later answer undoes it.
+    const rolled = fixtureKey('k2')
+    now += JWKS_AGAIN_MS
+    const next = [fault(token(rolled), at), fault(token(), at)]
+    await settle()
+    expect(asks.length).toBe(3)
+    asks[2]!.end(true, [key, rolled])
+    expect(await Promise.all(next)).toEqual(['passed', 'passed'])
+    expect(await fault(token(rolled), at)).toBe('passed')
+    expect(asks.length).toBe(3)
+
+    // A first read that fails, with nothing kept: refused, and the provider is not asked again inside the minute.
+    const cold = new JwksCache(fetchFn, () => now)
+    const failing = [fault(token(), { jwks: cold, now: () => now }), fault(token(), { jwks: cold, now: () => now })]
+    await settle()
+    expect(asks.length).toBe(4)
+    asks[3]!.end(false)
+    expect(await Promise.all(failing)).toEqual(['jwks', 'jwks'])
+    expect(await fault(token(), { jwks: cold, now: () => now })).toBe('jwks')
+    expect(await fault(token(), { jwks: cold, now: () => now })).toBe('jwks')
+    expect(asks.length).toBe(4)
+    // A minute on it is asked once more, and answers.
+    now += JWKS_AGAIN_MS
+    const warm = fault(token(), { jwks: cold, now: () => now })
+    await settle()
+    expect(asks.length).toBe(5)
+    asks[4]!.end(true)
+    expect(await warm).toBe('passed')
   })
 
   it('is refused when its signing key may not sign for its issuer, by the provider’s own rule for its keys', async () => {

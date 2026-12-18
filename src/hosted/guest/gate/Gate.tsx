@@ -51,6 +51,9 @@ export interface GateProps {
   now?: () => number;
 }
 
+/** What the first screen is waiting on: the mailed code's ask, a sign-in's start, or nothing. */
+type Going = "code" | SigninWay | null;
+
 type Step = { at: "form" } | { at: "code"; asked: Asked; start?: CodeRefusal } | { at: "name"; asked: Asked; code: string; taken: boolean } | { at: "held"; ticket: string; taken: boolean };
 
 export function GuestGate(p: GateProps) {
@@ -64,6 +67,9 @@ export function GuestGate(p: GateProps) {
   // The one line that names no field: a code that cannot go, or a sign-in that let nobody in.
   const [problem, setProblem] = useState<string | null>(p.signin?.problem ?? null);
   const ways = p.api.start && p.onAway ? SIGNIN_WAYS.filter((way) => p.who.ways.includes(way)) : [];
+  // The one choice under way on the first screen: a code asked for, or a sign-in started. Until it fails or the
+  // step changes, every other press there holds: one press leads to one next screen.
+  const [going, setGoing] = useState<Going>(null);
   const [typed, setTyped] = useState(() => (step.at === "code" ? { name: step.asked.name, email: step.asked.email } : { name: "", email: "" }));
   const canCode = p.who.ways.includes("code");
   // A call that says the link is over, or this person removed, ends the gate; any other failure is words to show.
@@ -112,8 +118,8 @@ export function GuestGate(p: GateProps) {
               />
             ) : step.at === "form" ? (
               <>
-                {canCode ? <AskStep who={p.who} api={p.api} start={typed} now={now} ended={ended} problem={problem} setProblem={setProblem} onTyped={setTyped} onSent={sent} /> : problem ? <Problem>{problem}</Problem> : null}
-                {ways.length ? <SigninWays ways={ways} api={p.api} onAway={p.onAway!} ended={ended} setProblem={setProblem} code={canCode} spaced={canCode || !!problem} /> : null}
+                {canCode ? <AskStep who={p.who} api={p.api} start={typed} now={now} ended={ended} problem={problem} setProblem={setProblem} going={going} setGoing={setGoing} onTyped={setTyped} onSent={sent} /> : problem ? <Problem>{problem}</Problem> : null}
+                {ways.length ? <SigninWays ways={ways} api={p.api} onAway={p.onAway!} ended={ended} setProblem={setProblem} going={going} setGoing={setGoing} code={canCode} spaced={canCode || !!problem} /> : null}
               </>
             ) : step.at === "code" ? (
               <CodeStep
@@ -170,9 +176,14 @@ function AskStep({
   ended,
   problem,
   setProblem,
+  going,
+  setGoing,
   onTyped,
   onSent,
 }: {
+  /** the first screen's one choice under way, and how this step takes or gives it back */
+  going: Going;
+  setGoing(going: Going): void;
   who: Who;
   api: GateApi;
   start: { name: string; email: string };
@@ -189,7 +200,7 @@ function AskStep({
   const [email, setEmail] = useState(start.email);
   const [website, setWebsite] = useState("");
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
-  const [busy, setBusy] = useState(false);
+  const busy = going === "code";
   const domains = who.gate.kind === "domain" ? (who.gate.domains ?? []) : [];
   const fail = (found: { name?: string; email?: string }): void => {
     setErrors(found);
@@ -199,16 +210,17 @@ function AskStep({
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
-    if (busy) return;
+    // A sign-in on its way out holds this press too.
+    if (going) return;
     setProblem(null);
     const found = checkFields(who.gate, name, email);
     if (found.name || found.email) return fail(found);
     setErrors({});
     const asked: Asked = { handle: newHandle(), email: email.trim(), name: name.trim(), at: 0 };
     onTyped({ name: asked.name, email: asked.email });
-    setBusy(true);
+    setGoing("code");
     const got = await api.ask({ email: asked.email, name: asked.name, handle: asked.handle, website });
-    setBusy(false);
+    setGoing(null);
     if (!got.ok) return ended(got) ? undefined : setProblem(got.words);
     const said = got.value.state;
     if (said === "sent") return onSent({ ...asked, at: now() });
@@ -250,7 +262,7 @@ function AskStep({
         </label>
       </div>
       {problem ? <Problem className="mt-5">{problem}</Problem> : null}
-      <Button type="submit" className={cn(BIG, "mt-6 w-full")} disabled={busy}>
+      <Button type="submit" className={cn(BIG, "mt-6 w-full")} disabled={going !== null}>
         <BusyLabel busy={busy} label="Continue" />
       </Button>
     </form>
@@ -267,9 +279,14 @@ function SigninWays({
   onAway,
   ended,
   setProblem,
+  going,
+  setGoing,
   code,
   spaced,
 }: {
+  /** the first screen's one choice under way: while a code is asked for, these presses hold */
+  going: Going;
+  setGoing(going: Going): void;
   ways: readonly SigninWay[];
   api: GateApi;
   onAway(started: GuestSigninStarted): boolean;
@@ -279,13 +296,12 @@ function SigninWays({
   code: boolean;
   spaced: boolean;
 }) {
-  const [going, setGoing] = useState<SigninWay | null>(null);
   // Back from the provider by the browser's own Back, the page as it was left: its press is a press again.
   useEffect(() => {
     const shown = (e: PageTransitionEvent): void => void (e.persisted && setGoing(null));
     window.addEventListener("pageshow", shown);
     return () => window.removeEventListener("pageshow", shown);
-  }, []);
+  }, [setGoing]);
   const go = async (way: SigninWay): Promise<void> => {
     if (going) return;
     setProblem(null);

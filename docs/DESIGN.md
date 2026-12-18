@@ -3943,7 +3943,9 @@ Around the canvas:
   presses the column's width, 8px apart, words alone with no mark, each
   drawn only when its way is on. The two groups are told apart by that
   space and the primary press, never by a rule or an "or". A pressed one
-  spins and both hold until the browser has left. Where no code can be
+  spins and both hold until the browser has left; Continue holds with
+  them, and they hold while Continue's code is asked for: one choice at a
+  time on the screen. Where no code can be
   sent the presses stand alone under the heading. A sign-in that let
   nobody in is the gate's one red line over Continue ("That account
   doesn’t prove its address. Use a code instead."), and never offers a

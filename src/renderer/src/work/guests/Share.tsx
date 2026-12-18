@@ -194,8 +194,11 @@ export function MadeAddress({ url, link }: { url: string; link: MadeLink }) {
 /** What a made link's address needs of its row; `access` only where it has a rule. */
 type MadeLink = Pick<GuestLinkRow, "name" | "role" | "expiresAt" | "access">;
 
-/** A made link's rule as its own sentence: "Opens for anyone at purdue.edu, by a mailed code." */
-export const madeClause = (access: GuestLinkRow["access"]): string => `Opens for ${accessWords(access)}, by a mailed code.`;
+/**
+ * A made link's rule as its own sentence: "Opens for anyone at purdue.edu, once they prove their address." It names
+ * no way of proving: the row carries none, and a link whose only way is a sign-in mails no code.
+ */
+export const madeClause = (access: GuestLinkRow["access"]): string => `Opens for ${accessWords(access)}, once they prove their address.`;
 
 /** The link-made dialog alone: Settings' Replace address opens it on the new address. */
 export function MadeLinkDialog({ url, link, title, onClose }: { url: string; link: MadeLink; title: string; onClose(): void }) {

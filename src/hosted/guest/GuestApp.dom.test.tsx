@@ -426,8 +426,8 @@ describe("a tab come back from a sign-in somewhere else", () => {
     return asks;
   };
   /** The provider sent the tab back: the callback's address, with or without what this tab stashed when it left. */
-  const arrive = (query: string, stashed = true) => {
-    if (stashed) sessionStorage.setItem(`tc-guest-signin:${STATE}`, JSON.stringify({ id: "L1", secret: SECRET, hash: `#k=${SECRET}`, at: Date.now() }));
+  const arrive = (query: string, stashed = true, at = Date.now()) => {
+    if (stashed) sessionStorage.setItem(`tc-guest-signin:${STATE}`, JSON.stringify({ id: "L1", secret: SECRET, hash: `#k=${SECRET}`, at }));
     window.history.pushState(null, "", `/g/auth/callback${query}`);
   };
   beforeEach(() => {
@@ -482,6 +482,20 @@ describe("a tab come back from a sign-in somewhere else", () => {
     await gate();
     expect(screen.getByRole("alert").textContent).toBe("That sign-in didn’t go through. Try again, or use a code instead.");
     expect(asks.map((a) => a.path)).toEqual(["/g/L1/open"]);
+  });
+
+  it("a guest who took more than ten minutes at the provider is back at their link's gate to try again, and nothing is finished", async () => {
+    const asks = host({ state: "ok", pass: "pass-9" });
+    arrive(`?state=${STATE}&code=abc`, true, Date.now() - 11 * 60_000);
+    render(<GuestApp />);
+    await gate();
+    // Their own tab, their own link: never "started in another browser", and the link is not lost.
+    expect(screen.getByRole("alert").textContent).toBe("That sign-in didn’t go through. Try again, or use a code instead.");
+    expect(screen.queryByText(/Open the link again|another browser or tab/)).toBeNull();
+    expect(`${location.pathname}${location.hash}`).toBe(`/g/L1#k=${SECRET}`);
+    expect(asks.map((a) => a.path)).toEqual(["/g/L1/open"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue", "Continue with Google"]);
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("an account whose name the link cannot take is asked for a name alone, and opens with it", async () => {

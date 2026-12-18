@@ -25,12 +25,22 @@ import { SettingRow } from "../../surfaces/settings/parts/SettingRow";
  */
 export function GuestSigninRow({ hosts, open: startOpen = false }: { hosts: readonly string[]; /** The dialog open from the first paint: the preview's seam. */ open?: boolean }) {
   const { home, load } = useGuestSignin(hosts);
-  const [open, setOpen] = useState(startOpen);
+  // The dialog is one computer's: it opens on the computer and the redirect address the row showed at that press, and
+  // what he types there is never sent to another. `wanted`: the preview's open, taken once a computer is known.
+  const [open, setOpen] = useState<{ env: string; redirect: string | null } | null>(null);
+  const [wanted, setWanted] = useState(startOpen);
+  if (wanted && home) {
+    setWanted(false);
+    setOpen({ env: home.env, redirect: home.settings.redirect });
+  }
+  // A later read names another computer, or another address for this one: the dialog closes with what was typed.
+  const stands = !!open && !!home && home.env === open.env && home.settings.redirect === open.redirect;
+  if (open && !stands) setOpen(null);
   if (!home) return null;
   return (
     <>
-      <SettingRow id="files.signin" description={signinWords(home.settings)} onOpen={() => setOpen(true)} openLabel="Guest sign-in" />
-      {open ? <GuestSigninDialog env={home.env} settings={home.settings} onSaved={load} onClose={() => setOpen(false)} /> : null}
+      <SettingRow id="files.signin" description={signinWords(home.settings)} onOpen={() => setOpen({ env: home.env, redirect: home.settings.redirect })} openLabel="Guest sign-in" />
+      {open && stands ? <GuestSigninDialog env={open.env} settings={home.settings} onSaved={load} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
@@ -91,7 +101,8 @@ function refusals(way: SigninWay, typed: Typed[SigninWay], kept: GuestSigninSett
   // An emptied ID turns the way off: nothing else is asked of it.
   if (!clientId) return secret ? { [`${way}.clientId`]: SIGNIN_WORDS.badId } : {};
   if (!SIGNIN_CLIENT_ID.test(clientId)) return { [`${way}.clientId`]: SIGNIN_WORDS.badId };
-  if (secret ? !SIGNIN_SECRET.test(secret) : !kept.secretSet) return { [`${way}.secret`]: secret ? SIGNIN_WORDS.badSecret : SIGNIN_WORDS.noSecret };
+  // A new ID is another client: the secret kept is the old one's, so its own is asked for.
+  if (secret ? !SIGNIN_SECRET.test(secret) : !kept.secretSet || clientId !== kept.clientId) return { [`${way}.secret`]: secret ? SIGNIN_WORDS.badSecret : SIGNIN_WORDS.noSecret };
   return {};
 }
 

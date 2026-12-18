@@ -516,7 +516,9 @@ each page in `GUARDED_PAGES` and each file in `WORDED_FILES`.
   at a time, a field's refusal under it, the computer's own in the dialog's line; a way that saved before another
   was refused is kept as saved there and then (its secret leaves the field, which says Saved), so a retry sends only
   the one refused; an emptied Client ID turns the way off, asked first ("Turn off Google sign-in?": its secret is
-  deleted). The row is in the map with no `needs` mark: none of the map's needs says "a computer serves guest pages
+  deleted); a changed Client ID needs its own secret ("Paste the client secret too."), whatever is kept for the old
+  one. The dialog is one computer's: it opens on the computer and the redirect address the row showed at that press,
+  and closes, sending nothing, if a later read names another computer or another address. The row is in the map with no `needs` mark: none of the map's needs says "a computer serves guest pages
   on their own origin", as `files.vm` has none for "a computer keeps a VM"
   (docs/agents/work-guests.md "Sign-in"). On this Mac: Word files save to
   Teams (`tc.work.wordSave`).
