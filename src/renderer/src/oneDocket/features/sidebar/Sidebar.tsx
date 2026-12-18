@@ -159,7 +159,7 @@ function List({
           item={item}
           rename={env && registry.holds(env) && linkMay(env, "session.rename") && ports.rail?.onRenameSession ? rename : undefined}
           section={section}
-          needs={!!projects && !expanded(key) && stateOf(item) === "Needs you"}
+          needs={!!projects && !item.row.needsYou && !expanded(key) && stateOf(item) === "Needs you"}
           offline={isOffline(hosts.get(ref.host))}
           showHost={showHost}
           current={key === selected}

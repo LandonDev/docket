@@ -656,6 +656,14 @@ it("says Needs you on a folded master, and on a folded project, when a thread in
   expect(screen.getAllByText("Needs you")).toHaveLength(1);
 });
 
+it("marks a failed thread once in a tab listed by project", () => {
+  const { at, show } = linked();
+  // A failed thread needs him itself: its own mark says so, and no second one joins it.
+  show([row("Broke", { ...at("web"), needsYou: true, status: "error", readAt: 0 }), row("Api one", at("api"))]);
+  expect(screen.getByText("Failed").closest(".local-thread")?.textContent).toContain("Broke");
+  expect(screen.queryByText("Needs you")).toBeNull();
+});
+
 it("folds and pages one project at a time and steps through rows across projects", () => {
   const { at, show } = linked();
   const many = Array.from({ length: 42 }, (_, index) => row("Web " + String(index).padStart(2, "0"), { ...at("web"), busySince: index }));
