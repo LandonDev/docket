@@ -36,3 +36,6 @@
 .ov-tail-text .agent-transcript > [aria-hidden] {
   display: none;
 }
+@container tile (width < 340px) {
+  .ov-tile .ov-tail { margin-inline: 12px }
+}
