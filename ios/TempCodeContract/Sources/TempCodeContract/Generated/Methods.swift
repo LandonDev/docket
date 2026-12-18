@@ -12171,7 +12171,11 @@ public enum Methods {
         public static let name = "away.get"
 
         public struct Params: Codable, Hashable, Sendable {
-            public init() {}
+            public let workspaceId: String?
+
+            public init(workspaceId: String? = nil) {
+                self.workspaceId = workspaceId
+            }
         }
 
         public typealias Output = AwaySnapshot
@@ -12181,14 +12185,26 @@ public enum Methods {
         public static let name = "away.set"
 
         public struct Params: Codable, Hashable, Sendable {
+            public struct Space: Codable, Hashable, Sendable {
+                public let key: String
+                public let on: Bool
+
+                public init(key: String, on: Bool) {
+                    self.key = key
+                    self.on = on
+                }
+            }
+
             public let enabled: Bool?
             public let code: Bool?
             public let work: Bool?
+            public let space: Space?
 
-            public init(enabled: Bool? = nil, code: Bool? = nil, work: Bool? = nil) {
+            public init(enabled: Bool? = nil, code: Bool? = nil, work: Bool? = nil, space: Space? = nil) {
                 self.enabled = enabled
                 self.code = code
                 self.work = work
+                self.space = space
             }
         }
 

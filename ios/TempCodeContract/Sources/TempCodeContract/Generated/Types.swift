@@ -7831,6 +7831,50 @@ public enum HeldRef: Codable, Hashable, Sendable {
 }
 
 public struct AwayState: Codable, Hashable, Sendable {
+    public struct All: Codable, Hashable, Sendable {
+        public struct Code: Codable, Hashable, Sendable {
+            public let on: Bool
+            public let at: Double
+            public let by: String
+
+            public init(on: Bool, at: Double, by: String) {
+                self.on = on
+                self.at = at
+                self.by = by
+            }
+        }
+        public struct Work: Codable, Hashable, Sendable {
+            public let on: Bool
+            public let at: Double
+            public let by: String
+
+            public init(on: Bool, at: Double, by: String) {
+                self.on = on
+                self.at = at
+                self.by = by
+            }
+        }
+
+        public let code: Code
+        public let work: Work
+
+        public init(code: Code, work: Work) {
+            self.code = code
+            self.work = work
+        }
+    }
+    public struct Space: Codable, Hashable, Sendable {
+        public let on: Bool
+        public let at: Double
+        public let by: String
+
+        public init(on: Bool, at: Double, by: String) {
+            self.on = on
+            self.at = at
+            self.by = by
+        }
+    }
+
     public let enabled: Bool
     public let code: Bool?
     public let work: Bool?
@@ -7840,8 +7884,10 @@ public struct AwayState: Codable, Hashable, Sendable {
     public let by: String
     public let codeBy: String?
     public let workBy: String?
+    public let all: All?
+    public let spaces: [String: Space]?
 
-    public init(enabled: Bool, code: Bool? = nil, work: Bool? = nil, codeAt: Double? = nil, workAt: Double? = nil, at: Double, by: String, codeBy: String? = nil, workBy: String? = nil) {
+    public init(enabled: Bool, code: Bool? = nil, work: Bool? = nil, codeAt: Double? = nil, workAt: Double? = nil, at: Double, by: String, codeBy: String? = nil, workBy: String? = nil, all: All? = nil, spaces: [String: Space]? = nil) {
         self.enabled = enabled
         self.code = code
         self.work = work
@@ -7851,6 +7897,8 @@ public struct AwayState: Codable, Hashable, Sendable {
         self.by = by
         self.codeBy = codeBy
         self.workBy = workBy
+        self.all = all
+        self.spaces = spaces
     }
 }
 
