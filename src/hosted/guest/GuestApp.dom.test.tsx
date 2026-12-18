@@ -195,7 +195,7 @@ describe("who else is in the file, in the page's line", () => {
         src = "";
       },
     );
-    const own = `/g/L1/face/ken.${"T".repeat(24)}`;
+    const own = `/g/L1/face/${"T".repeat(24)}`;
     const { container } = render(
       <Faces
         people={[
@@ -210,7 +210,7 @@ describe("who else is in the file, in the page's line", () => {
     expect(ana!.querySelector("img")).toBeNull();
     expect(ana!.textContent).toBe("A");
     expect(his!.querySelector("img")).toBeNull();
-    for (const no of ["https://evil.example/me.png", "//evil.example/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTT", "/g/L1/face/../open", "data:image/png;base64,AAAA", "javascript:alert(1)", "", null, undefined]) expect(ownFace(no), String(no)).toBeUndefined();
+    for (const no of ["https://evil.example/me.png", "//evil.example/g/L1/face/TTTTTTTTTTTTTTTTTTTT", "/g/L1/face/../open", "/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTT", "/g/L1/face/short", "data:image/png;base64,AAAA", "javascript:alert(1)", "", null, undefined]) expect(ownFace(no), String(no)).toBeUndefined();
     vi.unstubAllGlobals();
   });
 

@@ -29,6 +29,7 @@ import { onPresence, presentOn, sweepPresence } from './routes/sheetRooms'
 import { fileUid } from '../guests/fileIdent'
 import { guestFaceIn, guestNameIn, type GuestLinkFacts } from '../guests/wire'
 import { guestSocket } from './routes/guestSocket'
+import { pruneFaces } from './routes/guests'
 import { originAllowed, refuseUpgrade, RouteError, sendJson, sendText, TEST_ORIGINS, type RouteCtx } from './routes/route'
 import { hostOf } from './routes/public'
 // By its path, as every module this process reaches: the service's bundle and its boundary test follow relative imports.
@@ -445,6 +446,8 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
       const keyedOf = (l: ServiceLink | undefined): number => (l as { guest?: { keyedAt?: number } } | undefined)?.guest?.keyedAt ?? 0
       const before = links
       links = new Map(next.map((l) => [l.linkId, l]))
+      // A picture whose person no longer wears it is let go of now (routes/guests.ts).
+      pruneFaces(links)
       // A link that took a new address: every socket on it came in on a token from before, so all close now.
       const rekeyed = new Set([...links.values()].filter((l) => keyedOf(l) > keyedOf(before.get(l.linkId))).map((l) => l.linkId))
       // Under a link that asks who its guest is, a socket stands only while its person does: one he removed, or one

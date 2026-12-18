@@ -634,14 +634,19 @@ so his Mac's window reaches it through the box (`WORK_ASKS`).
 **A guest's face in his window.** A guest who proved an email under a
 gated link wears this same face in a document's, a sheet's and History's
 bar, on their caret and on their comments (work-guests.md "Whose face").
-The window learns the address from its host (`work.guests.who`), then
-`Face` looks it up as above: LifeOS's picture first, then the host's
-through `HostFacesScope`, under the rules above unchanged (the job's own
-mailbox, only an address already among that job's mail, 20 at a time,
-memory only). So many guests show initials, and that stays. The store is
-the job's own (`hostFacesFor`), loaded with Mail's chunk only once a guest
-with an address is on the item. Such a face never says `open`, and none of
-it leaves his window: other guests see only the picture a person's own
+The window learns the address from the host that serves the item
+(`work.guests.who`), for the people a view shows and no one else, and
+forgets it when that host says the item's guests changed. Then `Face`
+looks it up as above: LifeOS's picture first, then the host's through
+`HostFacesScope`, under the rules above unchanged (the job's own mailbox,
+only an address already among that job's mail, 20 at a time, memory only).
+So many guests show initials, and that stays. The host's faces need a
+job's pane: the store is the job's own (`hostFacesFor`, the workspace of
+the pane's thread), loaded with Mail's chunk only once a guest with an
+address is shown. An item opened outside a thread's pane (a Files tab) has
+no job, so a guest there wears LifeOS's picture or initials and the
+Outlook directory is not asked. Such a face never says `open`, and none
+of it leaves his window: other guests see only the picture a person's own
 sign-in gave.
 
 **When no faces show**, one look each: the window's `__boxFaces()` (over

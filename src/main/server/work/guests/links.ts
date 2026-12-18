@@ -731,10 +731,23 @@ export class GuestRuntime {
     return { type: picture.type, data: Buffer.from(picture.bytes).toString('base64') }
   }
 
-  /** The people under an item's live links, by principal: who a comment or a caret is. For his own window alone: it holds emails. */
+  /**
+   * The people under an item's live links, by principal: who a comment or a caret is. For his own window alone: it
+   * holds emails. A sheet also names the people of each live project link that shows it now (the projection the
+   * service was last sent), who select cells there under that link's principal; a sheet a project stops listing
+   * loses them at once.
+   */
   who(source: GuestLinkSource): GuestWho {
     const out: GuestWho = {}
-    for (const l of this.store.forSource(source)) {
+    const links = this.store.forSource(source)
+    if (source.at === 'lifeos' && source.table === 'sheets') {
+      const key = sourceKey(source)
+      for (const [linkId, sent] of this.sent) {
+        const l = sent.items.has(key) ? this.store.get(linkId) : null
+        if (l) links.push(l)
+      }
+    }
+    for (const l of links) {
       if (!l.access || !isLive(l)) continue
       for (const p of this.store.people(l.id)) if (p.removedAt === null) out[guestPrincipal(l.id, p.id)] = { email: p.email, name: p.name }
     }

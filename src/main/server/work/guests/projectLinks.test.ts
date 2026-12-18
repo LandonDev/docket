@@ -661,3 +661,41 @@ describe('a thread sharing a project', () => {
     expect(guestLinkKind.words({ source: project, title: 'Spring LAN', name: 'Dana Lee', role: 'view', expiresAt: 0 } as never)).toEqual({ summary: 'Make a guest link for Dana Lee: Spring LAN', verb: 'Create link' })
   })
 })
+
+describe('who a project’s guest is, on a sheet the project shows', () => {
+  const KEN = 'ken@acme.com'
+  const sheet = { at: 'lifeos', table: 'sheets', id: SHEET } as const
+
+  it('his window is told the people of a live gated project link for a sheet it lists now, and loses them when it stops', async () => {
+    const r = await rig()
+    r.rt.ways = async () => ['code']
+    const made = await r.rt.create({ source: project, title: 'Spring LAN', name: 'The Acme team', role: 'view', expiresAt: inDays(30), bySession: null, access: { kind: 'emails', emails: [KEN] } })
+    const got = await r.rt.admit(made.link.id, { email: KEN, via: 'code', issuer: { iss: 'docket:code', sub: KEN } }, 'Ken Ito')
+    if (!got.ok) throw new Error(got.why)
+    const ken = `guest:${made.link.id}.${got.person.id}`
+    await until('the service is told the project shows the sheet', () => r.sent.at(-1)?.project?.projection.sheets.some((s) => s.id === SHEET) === true)
+    // Ken selects cells on the sheet under the project link's principal: that is who the owner's window asks about.
+    expect(r.rt.who(sheet)).toEqual({ [ken]: { email: KEN, name: 'Ken Ito' } })
+    // A document of the project has no live room for a guest: nobody is named there.
+    expect(r.rt.who({ at: 'lifeos', table: 'docs', id: RUN })).toEqual({})
+    // A sheet no project lists: nobody.
+    expect(r.rt.who({ at: 'lifeos', table: 'sheets', id: 'ksheetother' })).toEqual({})
+    // The project stops listing the sheet: the mapping goes with the projection.
+    r.setView(view([RUN], []))
+    await until('the sheet left the projection', () => r.sent.at(-1)?.project?.projection.sheets.length === 0)
+    expect(r.rt.who(sheet)).toEqual({})
+    // Listed again, then the person removed: gone again.
+    r.setView(view())
+    await until('the sheet is back', () => r.sent.at(-1)?.project?.projection.sheets.some((s) => s.id === SHEET) === true)
+    expect(Object.keys(r.rt.who(sheet))).toEqual([ken])
+    await r.rt.removePerson(made.link.id, got.person.id)
+    expect(r.rt.who(sheet)).toEqual({})
+  })
+
+  it('a plain project link names nobody', async () => {
+    const r = await rig()
+    await make(r)
+    await until('the service is told the project', () => r.sent.at(-1)?.project?.projection.sheets.some((s) => s.id === SHEET) === true)
+    expect(r.rt.who(sheet)).toEqual({})
+  })
+})

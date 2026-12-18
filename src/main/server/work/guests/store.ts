@@ -5,6 +5,7 @@ import { GUEST_KEEP_MS, type GuestDownload, type GuestLinkRow, type GuestLinkSou
 import { accessOf, guestOf, NOBODY, type GuestGate } from '@shared/work/guestAccess'
 import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
 import { hostAddressKey, seal, unseal, type AddressKey } from './addressKey'
+import { PICTURE_MAX_BYTES, PICTURE_TYPES } from './wire'
 
 /**
  * The guest link rows (`work_guest_links`, architecture §8.6). The secret is
@@ -179,11 +180,6 @@ const personOf = (r: RawPerson): StoredPerson => ({
   cutAt: r.cut_at,
   pictureTag: r.picture_tag
 })
-
-/** The image types a person's picture may be kept and served as: none a browser would run as a page. */
-export const PICTURE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-/** The most a person's picture holds (the fetch's own cap). */
-export const PICTURE_MAX_BYTES = 2 * 1024 * 1024
 
 /** A device's proof as main reads it back from a pass. */
 export interface StoredSession {

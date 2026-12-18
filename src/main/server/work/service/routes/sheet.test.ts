@@ -373,7 +373,7 @@ describe('the live sheet route', () => {
       }
       // The picture is the person's record's, as its address on the guest origin, or there is none.
       const ken = await said('guest:L8.ken', 'L8')
-      expect(ken).toMatchObject({ t: 'presence', name: 'Ken Ito', image: `/g/L8/face/ken.${tag}` })
+      expect(ken).toMatchObject({ t: 'presence', name: 'Ken Ito', image: `/g/L8/face/${tag}` })
       for (const [principal, link, name] of [['guest:L8.ana', 'L8', 'Ana Ruiz'], ['guest:L9', 'L9', 'Dana Lee'], ['guest:L8.nobody', 'L8', 'A guest']] as const) {
         const seen = await said(principal, link)
         expect(seen, principal).toMatchObject({ t: 'presence', name })
@@ -381,6 +381,8 @@ describe('the live sheet route', () => {
       }
       // Nothing a socket hears names whose token it was, or an address.
       for (const key of ['principal', 'email', 'avatarUrl']) expect(ken).not.toHaveProperty(key)
+      // The picture's address is the link and a random tag: it names no person either.
+      expect(String(ken.image)).not.toContain('ken')
       expect(JSON.stringify(ken)).not.toContain('evil.example')
       // Another link's person named in this link's token wears no picture of this link's people.
       const { guestFaceIn } = await import('../../guests/wire')

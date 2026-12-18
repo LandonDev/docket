@@ -52,7 +52,7 @@ describe("who is on a sheet, for the desktop grid", () => {
   it('his window is told whose presence each is, and never the guest-origin picture it cannot load', async () => {
     const { ctx, pushes } = host([item('i1')])
     await sayPresence(ctx, item('i1'), REF, {})
-    sheetPresent(ctx, { key: 'tcsheet:/work/Budget.tcsheet', people: [{ ...dana, image: '/g/L1/face/dana.tag' }] })
+    sheetPresent(ctx, { key: 'tcsheet:/work/Budget.tcsheet', people: [{ ...dana, image: '/g/L1/face/TTTTTTTTTTTTTTTTTTTTTTTT' }] })
     expect(pushes.at(-1)!.push).toEqual({ push: 'work.sheets', sessionId: 't-i1', itemId: 'i1', rev: 0, presence: [dana] })
     expect(JSON.stringify(pushes)).not.toContain('/face/')
   })

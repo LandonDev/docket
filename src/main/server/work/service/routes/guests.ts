@@ -10,7 +10,7 @@ import { projectionLists } from '../../../../../shared/work/guestProjection'
 import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
 import type { GuestDownloadFile, GuestFace, GuestWhoOpened } from '../wire'
 import { ensureDocUid, fileUid } from '../../guests/fileIdent'
-import { guestAuthorName, type GuestLinkFacts, type GuestServiceLink } from '../../guests/wire'
+import { facePersonIn, guestAuthorName, PICTURE_TYPES, type GuestLinkFacts, type GuestServiceLink } from '../../guests/wire'
 import { encodeStateAsUpdate } from 'yjs'
 import { BUDGET, Bucket, Buckets, CLOSE_FULL, CLOSE_TOO_MUCH, GATED, tooMuchWords } from './budget'
 import { guestSocket, type GuestSocket } from './guestSocket'
@@ -41,7 +41,7 @@ import { sheetRoute } from './sheet'
  *   GET  /g/<id>/threads    a document's comments (Bearer: the token)
  *   POST /g/<id>/comment    {quote, text} or {threadId, text}: plain words; the service builds the comment and marks the words
  *   POST /g/<id>/download   {format, sheet?} (Bearer): the item as it stands, as a file main makes (guests/downloads.ts)
- *   GET  /g/<id>/face/<person>.<tag>   a person's own picture, from their sign-in; the tag is its key (an <img> sends no token)
+ *   GET  /g/<id>/face/<tag>   a person's own picture, from their sign-in; the tag is its key (an <img> sends no token) and names no person
  *
  * A project's link (view only; "A project's link" in the same doc) opens to
  * the projection main last sent for it and nothing else of the project:
@@ -70,7 +70,7 @@ const ID = '([A-Za-z0-9_-]{1,40})'
 const PAGE = new RegExp(`^/g/${ID}$`)
 const ACTION = new RegExp(`^/g/${ID}/(open|item|threads|comment|download)$`)
 const CODE = new RegExp(`^/g/${ID}/who/code(/check|/state)?$`)
-const FACE = new RegExp(`^/g/${ID}/face/([A-Za-z0-9_-]{1,40})\\.([A-Za-z0-9_-]{16,64})$`)
+const FACE = new RegExp(`^/g/${ID}/face/([A-Za-z0-9_-]{16,64})$`)
 const SOCKET = new RegExp(`^/g/ws/${ID}(?:/sheets/([A-Za-z0-9]{1,64}))?$`)
 const MAX_BODY = 16 * 1024
 export const COMMENT_MAX = 4000
@@ -654,44 +654,92 @@ async function download(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx
 
 // ── a person's picture ─────────────────────────────────────────────────
 
-/** The image types a face is served as (guests/store.ts keeps no other): none a browser would run as a page. */
-const FACE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-/** Pictures read from main, by `link|person|tag`: main is asked once for each, and the bytes live in this process's memory alone. */
-export const FACES = new Map<string, Promise<{ type: string; bytes: Buffer } | null>>()
-/** The most pictures kept (each 2 MiB at most, most a few kilobytes); past it the one read longest ago goes. */
-export const FACES_KEPT = 64
+/** A picture read from main, or the read still under way (`bytes` 0 until it lands). */
+interface HeldFace {
+  read: Promise<{ type: string; bytes: Buffer } | null>
+  bytes: number
+}
+/**
+ * Pictures read from main, by `link|person|tag`: main is asked once for each, and the bytes live in this process's
+ * memory alone. Only a picture is kept: a refusal and an ask main did not answer are forgotten, so the next request
+ * asks again. The newest read is last.
+ */
+export const FACES = new Map<string, HeldFace>()
+/** The most kept, by count and by bytes (each 2 MiB at most, most a few kilobytes); past either the one read longest ago goes. */
+export const FACE_LIMITS = { kept: 64, bytes: 16 * 1024 * 1024 }
+
+function trimFaces(): void {
+  let bytes = 0
+  for (const held of FACES.values()) bytes += held.bytes
+  for (const [key, held] of FACES) {
+    if (FACES.size <= FACE_LIMITS.kept && bytes <= FACE_LIMITS.bytes) return
+    FACES.delete(key)
+    bytes -= held.bytes
+  }
+}
+
+const sameTag = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 /**
- * A person's own picture, the one their sign-in gave ("Pictures"): `GET /g/<id>/face/<person>.<tag>`. The tag is
- * random, lives on the person's row and is handed out only inside the item's presence, so the address is its own key.
- * It is checked against the link's facts as main last sent them before anything is read: a wrong tag, another
- * person, a removed person, an ended link, a link with no rule and a person with no picture all answer the same 404.
+ * The links' facts as main just sent them (serve.ts `setLinks`): a picture whose person no longer wears its tag
+ * under a live link that asks who its guest is (removed, a new picture, an ended link, a rule taken off) is dropped
+ * from memory now, not when 64 others push it out.
+ */
+export function pruneFaces(links: ReadonlyMap<string, unknown>, now = Date.now()): void {
+  for (const key of [...FACES.keys()]) {
+    const [id, person, tag] = key.split('|') as [string, string, string]
+    const l = links.get(id) as GuestServiceLink | undefined
+    const live = l?.guest?.gate && l.revokedAt === null && l.expiresAt > now
+    if (!live || l.guest!.people?.[person]?.face !== tag) FACES.delete(key)
+  }
+}
+
+/**
+ * A person's own picture, the one their sign-in gave ("Pictures"): `GET /g/<id>/face/<tag>`. The tag is random, lives
+ * on the person's row and is handed out only inside the item's presence, so the address is its own key and names no
+ * person. Whose it is is read from the link's facts as main last sent them, before anything else is read: a wrong
+ * tag, a removed person, an ended link, a link with no rule and a person with no picture all answer the same 404.
  * Main is asked once for a picture and the bytes are kept here; they are served as an image and nothing else.
  */
-async function face(res: ServerResponse, ctx: RouteCtx, id: string, person: string, tag: string, head: boolean): Promise<void> {
+async function face(res: ServerResponse, ctx: RouteCtx, id: string, tag: string, head: boolean): Promise<void> {
   const none = (): void => sendText(res, 404, 'not found')
-  const stands = (): boolean => {
-    const held = guestLink(ctx, id)?.guest.people?.[person]?.face
-    return typeof held === 'string' && held.length === tag.length && timingSafeEqual(Buffer.from(held), Buffer.from(tag))
+  const wearer = (): string | null => {
+    const guest = guestLink(ctx, id)?.guest
+    return guest?.gate ? facePersonIn(guest, tag, sameTag) : null
   }
-  if (!stands()) return none()
+  const person = wearer()
+  if (!person) return none()
   const key = `${id}|${person}|${tag}`
-  let read = FACES.get(key)
-  if (!read) {
+  let held = FACES.get(key)
+  if (held) {
+    // Read again: it is the newest now.
+    FACES.delete(key)
+    FACES.set(key, held)
+  } else {
     if (!ctx.guestAsk) return void json(res, 503, STARTING)
-    read = ctx.guestAsk({ what: 'face', linkId: id, person, tag }).then((got) => {
-      const g = got as GuestFace | undefined
-      const bytes = Buffer.from(typeof g?.data === 'string' ? g.data : '', 'base64')
-      return typeof g?.type === 'string' && FACE_TYPES.has(g.type) && bytes.byteLength > 0 ? { type: g.type, bytes } : null
-    })
-    FACES.set(key, read)
-    // An ask main did not answer is asked again by the next request; one it refused is kept as none.
-    read.catch((err: unknown) => (err instanceof Error && err.message === 'gone' ? FACES.set(key, Promise.resolve(null)) : FACES.delete(key)))
-    while (FACES.size > FACES_KEPT) FACES.delete(FACES.keys().next().value!)
+    const mine: HeldFace = {
+      bytes: 0,
+      read: ctx.guestAsk({ what: 'face', linkId: id, person, tag }).then((got) => {
+        const g = got as GuestFace | undefined
+        const bytes = Buffer.from(typeof g?.data === 'string' ? g.data : '', 'base64')
+        return typeof g?.type === 'string' && PICTURE_TYPES.has(g.type) && bytes.byteLength > 0 ? { type: g.type, bytes } : null
+      })
+    }
+    FACES.set(key, (held = mine))
+    trimFaces()
+    // Kept only once it is a picture, and only while this read is still the one held: a refusal (a person removed
+    // while main was asked, who may be let in again under the same tag) and an ask main did not answer are asked again.
+    const drop = (): void => void (FACES.get(key) === mine && FACES.delete(key))
+    mine.read.then((picture) => {
+      if (!picture) return drop()
+      if (FACES.get(key) !== mine) return
+      mine.bytes = picture.bytes.byteLength
+      trimFaces()
+    }, drop)
   }
-  const picture = await read.catch(() => null)
+  const picture = await held.read.catch(() => null)
   // Asked again now that the bytes are here: a person removed, or a link ended, while main was asked gets nothing.
-  if (!picture || !stands()) return none()
+  if (!picture || wearer() !== person) return none()
   res.writeHead(200, {
     ...BASE_HEADERS,
     'Content-Type': picture.type,
@@ -866,7 +914,7 @@ export const guestsRoute: PublicRoute = {
     if (f) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'read only')
       if (!ctx.settled()) return json(res, 503, STARTING)
-      return face(res, ctx, f[1]!, f[2]!, f[3]!, req.method === 'HEAD')
+      return face(res, ctx, f[1]!, f[2]!, req.method === 'HEAD')
     }
     const m = ACTION.exec(path)
     if (!m || other) return sendText(res, 404, 'not found')

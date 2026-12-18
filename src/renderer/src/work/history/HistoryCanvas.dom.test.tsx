@@ -85,7 +85,7 @@ vi.mock("../../lib/connection", async (original) => {
     onOpen: (listener: () => void) => (host.opens.add(listener), () => host.opens.delete(listener)),
     onClose: () => () => undefined,
   };
-  return { ...(await original<typeof import("../../lib/connection")>()), registry: { linkOf: () => link, onLink: (listener: (l: typeof link, event: string) => void) => (listener(link, "added"), () => undefined) } };
+  return { ...(await original<typeof import("../../lib/connection")>()), registry: { linkOf: () => link, statusOf: () => ({ transport: "open", attempts: 0 }), subscribe: () => () => undefined, onLink: (listener: (l: typeof link, event: string) => void) => (listener(link, "added"), () => undefined) } };
 });
 
 import { CanvasSeat } from "../canvas/CanvasSeat";

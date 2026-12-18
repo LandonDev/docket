@@ -305,6 +305,8 @@ export const guests: WorkModule = {
       case 'work.guests.who':
         // His own window's faces and names. A key that speaks for a model (an MCP client) is no window of his.
         if (by.audience === 'mcp') throw new Error('Only the owner reads who is under a guest link.')
+        // Answered by the host that serves the item, as `forItem` is: a window on another host is sent there.
+        await rt.servedHere(req.params.source)
         return handled(rt.who(rt.resolve(req.params.source, by, req.method)))
       case 'work.guests.rekey': {
         const { linkId, attempt } = req.params

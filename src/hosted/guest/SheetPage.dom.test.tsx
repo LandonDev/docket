@@ -369,11 +369,28 @@ describe("the hosted sheet", () => {
     // One face a person, whichever of their windows holds a selection.
     expect(onPeople).toHaveBeenLastCalledWith([{ id: "p2", name: "Landon Hale", color: "var(--presence-2)" }]);
     // A person whose sign-in gave a picture: the service's address of it goes to the page's line with their face.
-    await act(async () => FakeSocket.last!.say({ t: "presence", id: "p3", name: "Ken Ito", hue: 3, image: "/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTTTTTT", sheet: "s1", range }));
+    await act(async () => FakeSocket.last!.say({ t: "presence", id: "p3", name: "Ken Ito", hue: 3, image: "/g/L1/face/TTTTTTTTTTTTTTTTTTTTTTTT", sheet: "s1", range }));
     expect(onPeople).toHaveBeenLastCalledWith([
       { id: "p2", name: "Landon Hale", color: "var(--presence-2)" },
-      { id: "p3", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L1/face/ken.TTTTTTTTTTTTTTTTTTTTTTTT" },
+      { id: "p3", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L1/face/TTTTTTTTTTTTTTTTTTTTTTTT" },
     ]);
+    // Past eight people a hue is used again: another Ken Ito with Ken's hue and a picture of his own is a second face,
+    // and Ken's second tab is still Ken's one face, wearing Ken's picture.
+    await act(async () => FakeSocket.last!.say({ t: "presence", id: "p4", name: "Ken Ito", hue: 3, image: "/g/L2/face/UUUUUUUUUUUUUUUUUUUUUUUU", sheet: "s1", range }));
+    await act(async () => FakeSocket.last!.say({ t: "presence", id: "p5", name: "Ken Ito", hue: 3, image: "/g/L1/face/TTTTTTTTTTTTTTTTTTTTTTTT", sheet: "s2", range }));
+    expect(onPeople).toHaveBeenLastCalledWith([
+      { id: "p2", name: "Landon Hale", color: "var(--presence-2)" },
+      { id: "p5", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L1/face/TTTTTTTTTTTTTTTTTTTTTTTT" },
+      { id: "p4", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L2/face/UUUUUUUUUUUUUUUUUUUUUUUU" },
+    ]);
+    // A tab of Ken's closing takes no one's picture: both faces stand as they were.
+    await act(async () => FakeSocket.last!.say({ t: "left", id: "p5" }));
+    expect(onPeople).toHaveBeenLastCalledWith([
+      { id: "p2", name: "Landon Hale", color: "var(--presence-2)" },
+      { id: "p3", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L1/face/TTTTTTTTTTTTTTTTTTTTTTTT" },
+      { id: "p4", name: "Ken Ito", color: "var(--presence-3)", image: "/g/L2/face/UUUUUUUUUUUUUUUUUUUUUUUU" },
+    ]);
+    await act(async () => FakeSocket.last!.say({ t: "left", id: "p4" }));
     await act(async () => FakeSocket.last!.say({ t: "left", id: "p3" }));
     await act(async () => FakeSocket.last!.say({ t: "left", id: "p1" }));
     await act(async () => FakeSocket.last!.say({ t: "left", id: "p2" }));

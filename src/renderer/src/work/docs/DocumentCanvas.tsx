@@ -746,10 +746,15 @@ function Opened({
   const doc = useDocument(host, open);
   // Whose picture a guest's caret and comment wear here: the face Mail finds for their address, or none (work/guests/faces.ts).
   const [here, setHere] = useState<readonly string[]>(NO_ONE);
-  const authors = useMemo(() => [...Object.keys(open.names), ...here], [open.names, here]);
+  // Three places name a guest here: the open's names, the carets in the document now, and the comments' authors, who
+  // may have left since (a guest who commented and closed the tab is in no presence).
+  const wrote = useSyncExternalStore(doc.threads.subscribe, doc.threads.guestAuthors);
+  const authors = useMemo(() => [...Object.keys(open.names), ...here, ...wrote], [open.names, here, wrote]);
   const paneSession = pane?.item.sessionId ?? "";
   const shown = useMemo(() => ({ sessionId: paneSession, source: open.source }), [paneSession, open.source]);
-  const guests = useGuestFaces(host.env, shown, authors);
+  // Asked as the pane's bar asks (the pane's host, which sends the ask on to the host that serves the item): one
+  // answer for both, and Mail's lookup in the thread's own workspace.
+  const guests = useGuestFaces(pane?.env ?? host.env, shown, authors);
   const [offline, setOffline] = useState<{ word: string; detail: string } | null>(null);
   const offering = useDocDrafts(host, journal ?? null, shell);
   const margin = width >= MARGIN_FROM;

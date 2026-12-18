@@ -199,8 +199,10 @@ export function SheetPage({
         said,
         people: (list) => {
           setPeople(list);
-          // One face a person, whichever of their windows holds a selection.
-          const faces = new Map(list.map((p) => [`${p.name}|${p.hue}`, { id: p.id, name: p.name, color: `var(--presence-${((p.hue - 1) % 8) + 1})`, ...(p.image ? { image: p.image } : {}) }]));
+          // One face a person, whichever of their windows holds a selection. The wire names no person (a presence's
+          // id is its socket's), so a person is their picture's address where they have one, which is theirs alone,
+          // and else their name and hue: two people with pictures are two faces even under one name and hue.
+          const faces = new Map(list.map((p) => [p.image ?? `${p.name}|${p.hue}`, { id: p.id, name: p.name, color: `var(--presence-${((p.hue - 1) % 8) + 1})`, ...(p.image ? { image: p.image } : {}) }]));
           told.current.onPeople?.([...faces.values()]);
         },
         changed: (s) => queue?.save(s),

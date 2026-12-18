@@ -1467,7 +1467,9 @@ others in the `work.sheets` push's `presence` (the service tells main through
 `sheet-presence`, gathered a tenth of a second a sheet). Each is drawn on the
 grid as a 2 px outline in their hue with their name (SheetCanvas `presence`),
 and their faces go to the pane's bar. The guest's page draws the same, and the
-faces in its line. A name is a Univer pop-up, drawn in a layer on the page's
+faces in its line: it hears no principal, so one face a person there is one a
+picture's address (`/g/<id>/face/<tag>`, a person's own), else one a name and
+hue. A name is a Univer pop-up, drawn in a layer on the page's
 body and not in the pane: a grid kept mounted and hidden (a tab parked behind
 the shown one, the board under a page, the thread's view under a subagent's,
 the sheet under Export's preview) undraws that layer and draws it again when

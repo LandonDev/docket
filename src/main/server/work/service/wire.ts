@@ -146,7 +146,7 @@ export type GuestAsk =
   | { what: 'who-code-check'; linkId: string; email: string; code: string; handle: string; name?: string }
   | { what: 'who-code-state'; linkId: string; handle: string }
   /**
-   * A person's picture, for `GET /g/<id>/face/<person>.<tag>`: main answers `GuestFace` while the link stands, the
+   * A person's picture, for `GET /g/<id>/face/<tag>` (the service names the person the tag is on): main answers `GuestFace` while the link stands, the
    * person stands under it, the tag is their picture's and they have one; anything else is refused as gone.
    */
   | { what: 'face'; linkId: string; person: string; tag: string }

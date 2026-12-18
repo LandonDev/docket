@@ -66,16 +66,30 @@ export function guestNameIn(facts: Pick<GuestLinkFacts, 'name' | 'people'>, prin
   return person ? (facts.people?.[person]?.name ?? 'A guest') : facts.name
 }
 
+/** The image types a person's picture may be kept and served as: none a browser would run as a page. One list for main's store and the service's route. */
+export const PICTURE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+/** The most a person's picture holds (the fetch's own cap). */
+export const PICTURE_MAX_BYTES = 2 * 1024 * 1024
+
 /**
- * Where a guest principal's own picture is served, by a link's facts: `/g/<link>/face/<person>.<tag>` on the guest
- * origin (a path, so a guest's page reads it from its own origin and the page's `img-src 'self'` stands), or null
- * for a link's one guest, a person the facts do not name and a person with no picture. The tag is the picture's key
- * (an `<img>` can send no token): it is handed out only inside that item's presence.
+ * Where a guest principal's own picture is served, by a link's facts: `/g/<link>/face/<tag>` on the guest origin (a
+ * path, so a guest's page reads it from its own origin and the page's `img-src 'self'` stands), or null for a link's
+ * one guest, a person the facts do not name and a person with no picture. The tag is the picture's key (an `<img>`
+ * can send no token): random, and handed out only inside that item's presence. The address names no person: who wears
+ * a tag is read here, from the facts (`facePersonIn`).
  */
 export function guestFaceIn(linkId: string, facts: Pick<GuestLinkFacts, 'people'>, principal: string | null | undefined): string | null {
   const guest = guestOf(principal)
   const tag = guest?.person && guest.link === linkId ? facts.people?.[guest.person]?.face : undefined
-  return tag ? `/g/${linkId}/face/${guest!.person}.${tag}` : null
+  return tag ? `/g/${linkId}/face/${tag}` : null
+}
+
+/** Whose picture a tag is, by a link's facts: the id of the standing person who wears it, or null. `same` compares two tags (the route's, in constant time). */
+export function facePersonIn(facts: Pick<GuestLinkFacts, 'people'>, tag: string, same: (a: string, b: string) => boolean = (a, b) => a === b): string | null {
+  let found: string | null = null
+  // Every person is compared, whoever matches: how long it takes says nothing of where the tag sits.
+  for (const [person, p] of Object.entries(facts.people ?? {})) if (typeof p.face === 'string' && same(p.face, tag)) found ??= person
+  return found
 }
 
 /**

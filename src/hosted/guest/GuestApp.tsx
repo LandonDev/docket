@@ -106,7 +106,7 @@ export interface Person {
   /** their caret's colour: the ring of their face */
   color: string;
   /**
-   * Their own picture, where their sign-in gave one: its address on this origin (`/g/<id>/face/<person>.<tag>`), as
+   * Their own picture, where their sign-in gave one: its address on this origin (`/g/<id>/face/<tag>`), as
    * the service stamped it on their presence. Anything else is not drawn (`ownFace`).
    */
   image?: string | null;
@@ -116,7 +116,7 @@ export interface Person {
  * The one picture this page draws for a person: a face the service serves from this origin. A picture from anywhere
  * else is not a guest's own, and the page's policy would not load it.
  */
-export const ownFace = (image: string | null | undefined): string | undefined => (typeof image === "string" && /^\/g\/[A-Za-z0-9_-]{1,40}\/face\/[A-Za-z0-9_-]{1,40}\.[A-Za-z0-9_-]{16,64}$/.test(image) ? image : undefined);
+export const ownFace = (image: string | null | undefined): string | undefined => (typeof image === "string" && /^\/g\/[A-Za-z0-9_-]{1,40}\/face\/[A-Za-z0-9_-]{16,64}$/.test(image) ? image : undefined);
 
 /** A document's or a sheet's own link: its title is the page's heading. A project's names its screens in its body. */
 export const titleTagOf = (kind: Opened["kind"] | undefined): "h1" | "span" => (kind === "doc" || kind === "sheet" ? "h1" : "span");
