@@ -14,9 +14,10 @@ import { isLive, shortDay, type GuestLinkRow } from "./api";
  * (`work.guests.removePerson`). The removed stand under the others, muted, with Allow again
  * (`work.guests.allowPerson`). An ended link's people are read only. The rows are the link row's own, as its caller
  * holds it: the caller reads again after a press and on the host's `work.guests` push, and nothing is read here.
+ * A key that may not read people (anything but the owner's own computers) gets their count alone, and no presses.
  */
 
-type PeopleLink = Pick<GuestLinkRow, "id" | "name" | "people" | "revokedAt" | "expiresAt">;
+type PeopleLink = Pick<GuestLinkRow, "id" | "name" | "people" | "peopleCount" | "revokedAt" | "expiresAt">;
 
 const NO_PEOPLE: GuestPersonRow[] = [];
 
@@ -25,6 +26,9 @@ export const seenWords = (p: Pick<GuestPersonRow, "open" | "lastSeenAt">, now = 
 
 /** A person's one muted line: the email, then when they were last in it, or the day they were removed. */
 export const personFacts = (p: GuestPersonRow, now = Date.now()): string => `${p.email}, ${p.removedAt !== null ? `removed ${shortDay(p.removedAt)}` : seenWords(p, now)}`;
+
+/** Who a key without people's details hears instead: how many proved, and that this computer cannot show who. */
+export const countWords = (count: number): string => `${count === 1 ? "1 person" : `${count} people`} proved an email. This computer cannot show who.`;
 
 /** Remove's question: their pages close at once, and their mailbox stays out until he allows it again. */
 export function confirmRemovePerson(person: Pick<GuestPersonRow, "name" | "email">): Promise<boolean> {
@@ -42,7 +46,7 @@ async function press(env: string, removing: boolean, linkId: string, personId: s
   }
 }
 
-export function PeopleDialog({ env, link, onChanged, onClose }: { env: string; link: PeopleLink; /** A press stood: the caller reads its links again. */ onChanged(): void; onClose(): void }) {
+export function PeopleDialog({ env, link, onChanged, onClose }: { env: string; link: PeopleLink; /** A press stood: the caller reads its links again, and the press spins until it has. */ onChanged(): Promise<void>; onClose(): void }) {
   // The one press out, by its person: the dialog waits for it.
   const [pending, setPending] = useState<string | null>(null);
   return (
@@ -52,7 +56,7 @@ export function PeopleDialog({ env, link, onChanged, onClose }: { env: string; l
   );
 }
 
-function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env: string; link: PeopleLink; pending: string | null; onPending(pending: string | null): void; onChanged(): void; onClose(): void }) {
+function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env: string; link: PeopleLink; pending: string | null; onPending(pending: string | null): void; onChanged(): Promise<void>; onClose(): void }) {
   const close = useModalClose();
   const [failed, setFailed] = useState<{ id: string; why: string } | null>(null);
   const live = isLive(link);
@@ -66,14 +70,19 @@ function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env
     onPending(person.id);
     setFailed(null);
     const why = await press(env, removing, link.id, person.id);
+    // A press that stood spins on until the rows read again, so a removed person never shows a live Remove.
+    if (!why) await onChanged().catch(() => undefined);
     onPending(null);
     if (why) setFailed({ id: person.id, why });
-    else onChanged();
   };
   return (
     <>
       <ModalBody>
-        {rows.length === 0 ? (
+        {link.people === undefined ? (
+          <p data-people-count="" className="text-[13px] text-muted-foreground">
+            {link.peopleCount ? countWords(link.peopleCount) : live ? "Nobody has proved an email yet." : "Nobody proved an email."}
+          </p>
+        ) : rows.length === 0 ? (
           <p data-people-empty="" className="text-[13px] text-muted-foreground">
             {live ? "Nobody has proved an email yet." : "Nobody proved an email."}
           </p>

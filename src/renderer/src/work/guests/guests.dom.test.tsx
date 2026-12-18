@@ -770,6 +770,13 @@ describe("People", () => {
     expect(seenWords({ open: 0, lastSeenAt: NOW - 60_000 }, NOW)).toMatch(/^last seen \d+:\d\d [AP]M$/);
   });
 
+  it("a key that may not read people hears their count, with no rows and nothing to press", async () => {
+    const dialog = await openPeople([{ ...GATED, people: undefined, peopleCount: 2 }]);
+    expect(within(dialog).getByText("2 people proved an email. This computer cannot show who.")).toBeTruthy();
+    expect(dialog.querySelectorAll("[data-person]")).toHaveLength(0);
+    expect(within(dialog).queryByRole("button", { name: /^(Remove|Allow) / })).toBeNull();
+  });
+
   it("stands after Who can open… in a gated link's menu, and a link with no rule has none", async () => {
     const { ShareButton } = await import("./Share");
     calls.links = [GATED, { ...LINK, id: "open", name: "Maya Chen" }];

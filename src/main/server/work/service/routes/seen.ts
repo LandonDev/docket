@@ -14,8 +14,8 @@ export interface LinkSeen {
   people?: Record<string, number>
   /** under such a link: the sockets among `open` whose token is not read yet, nobody's so far */
   waiting?: number
-  /** under such a link: when each person last opened it and last changed the item, by person id */
-  by?: Record<string, { at: number; wrote?: number }>
+  /** under such a link: when each person last opened it, first opened it since this start, and last changed the item, by person id */
+  by?: Record<string, { at: number; first?: number; wrote?: number }>
 }
 
 export const seen = new Map<string, LinkSeen>()
@@ -23,7 +23,8 @@ export const seen = new Map<string, LinkSeen>()
 /** The link was opened; under a gate, by this person. */
 export function noteOpened(id: string, person?: string, now = Date.now()): void {
   const s = seen.get(id)
-  const by = person ? { ...s?.by, [person]: { ...s?.by?.[person], at: now } } : s?.by
+  const was = person ? s?.by?.[person] : undefined
+  const by = person ? { ...s?.by, [person]: { ...was, at: now, first: was?.first ?? was?.at ?? now } } : s?.by
   seen.set(id, { ...s, at: now, open: s?.open ?? 0, ...(by ? { by } : {}) })
 }
 
@@ -53,6 +54,6 @@ export function noteWaiting(id: string, by: number, now = Date.now()): void {
 /** The link's guest changed the item just now; under a gate, this person. */
 export function noteWrote(id: string, person?: string, now = Date.now()): void {
   const s = seen.get(id) ?? { at: now, open: 0 }
-  const by = person ? { ...s.by, [person]: { at: s.by?.[person]?.at ?? now, wrote: now } } : s.by
+  const by = person ? { ...s.by, [person]: { ...s.by?.[person], at: s.by?.[person]?.at ?? now, wrote: now } } : s.by
   seen.set(id, { ...s, wrote: now, ...(by ? { by } : {}) })
 }

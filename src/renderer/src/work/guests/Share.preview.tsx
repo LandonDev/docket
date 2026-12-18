@@ -88,7 +88,7 @@ export function SharePreview({ state = "open" }: { state?: State }) {
     const people = [person("p1", "Maya Chen", "mchen@purdue.edu", { open: 1, lastSeenAt: NOW }), person("p2", "Sam Ortiz", "sortiz@purdue.edu", { lastSeenAt: NOW - DAY }), person("p3", "Dana Lee", "dlee@purdue.edu", { removedAt: NOW - 3 * DAY })];
     return (
       <OverFrame maxWidth={720} height={420} place={{ top: 44, right: 8 }}>
-        <PeopleDialog env="local" link={{ ...GATED[0]!, people }} onChanged={() => undefined} onClose={() => undefined} />
+        <PeopleDialog env="local" link={{ ...GATED[0]!, people }} onChanged={async () => undefined} onClose={() => undefined} />
         <Unsettled />
       </OverFrame>
     );

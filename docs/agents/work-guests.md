@@ -160,7 +160,7 @@ message to the Work service carries it.
   principal (`claimLive`, service/serve.ts): a gated link takes only a
   person it was told stands, signed since their last cut; a plain link
   takes its one guest and no person.
-- **Remove** (`work.guests.removePerson`, operate): the person is marked,
+- **Remove** (`work.guests.removePerson`, admin): the person is marked,
   every pass of theirs ends, and their tokens are dead from the next whole
   second (`cutEdge`; main tells the service the cut, kept 15 minutes, past
   any token's life). Their document sockets close when the list lands and
@@ -168,9 +168,12 @@ message to the Work service carries it.
   `removed`. Under a named rule their mailbox also leaves the list, however
   it was spelled; a list left with no name opens for nobody. Proving the
   same mailbox again lets nobody back in.
-- **Allow again** (`work.guests.allowPerson`, approve) clears the removal
+- **Allow again** (`work.guests.allowPerson`, admin) clears the removal
   and, under a named rule, puts the email back. Nothing signed before lives
-  again: they prove once more.
+  again: they prove once more. A domain rule changed since the removal may
+  leave their address out; then it is refused (`ALLOW_OUTSIDE`). Both are
+  admin, as `who` is: a key that cannot read the people cannot press on
+  them.
 - **Who** (`work.guests.who {source}`, admin): principal to
   `{email, name}` for the people who stand under an item's live links, for
   his own window's names and faces. A thread is refused, and so is a key
@@ -181,8 +184,12 @@ message to the Work service carries it.
   them in under their own name: the other shows as them, and Remove ends
   it. Other people on one link read each other's comments under the name
   each typed at their proof, never an email (`guestAuthorName`, wire.ts,
-  from the link's `people` names in its facts); a person he removed, and
-  any guest of another link, is "A guest".
+  from the link's `people` names in its facts); a person he removed, any
+  guest of another link, and the plain visitor of a link that once had a
+  rule, is "A guest". A caret's name in a live document or sheet is another
+  matter, older than people: everyone in the item sees it, whatever their
+  link, and it is the link's name or the name the person typed, never an
+  email.
 
 ## The code
 
@@ -531,8 +538,8 @@ link word the expiry day in `hisZone(ctx)`.
 | `work.guests.revoke {linkId}` | operate | at once |
 | `work.guests.setRole {linkId, role}` | approve | what a live link may do, at once; the address stays |
 | `work.guests.setAccess {linkId, access}` | approve | who may open a live link, at once ("Who can open" above) |
-| `work.guests.removePerson {linkId, personId}` | operate | one person out of a gated link, at once |
-| `work.guests.allowPerson {linkId, personId}` | approve | a removed person may prove again |
+| `work.guests.removePerson {linkId, personId}` | admin | one person out of a gated link, at once |
+| `work.guests.allowPerson {linkId, personId}` | admin | a removed person may prove again |
 | `work.guests.who {source}` | admin | principal to `{email, name}` for an item's people; his own window only |
 | `work.guests.setDownloads {linkId, downloads}` | approve | the formats a live link's guest may download, at once (`[]`: none); a project's link takes none ("Downloads" below) |
 | `work.guests.ticket {source, title}` | operate | the owner's hosted editor (below); `source` is a LifeOS row or `{at: 'item', itemId}` for a document or sheet kept as a file |
@@ -988,14 +995,17 @@ thread, and with no deadline, so each waits for the day's digest
   "Dana Lee edited Spring LAN run of show", key `guest-edit:<link>:<day>`
   (the day in his zone).
 - A link with a rule tells by person, not by link: the first time each
-  person opens it, "dana@purdue.edu opened Spring LAN run of show", key
-  `guest-open:<link>:<person>`, and once a day each person edits it, key
-  `guest-edit:<link>:<person>:<day>`. The address is the one they proved,
-  never the name they typed. Past three people a link a day for each kind,
+  person opens it, "Someone at purdue.edu opened Spring LAN run of show",
+  key `guest-open:<link>:<person>`, and once a day each person edits it,
+  key `guest-edit:<link>:<person>:<day>`. A person is told by the domain of
+  the address they proved (`someoneAt`), never the address or the name they
+  typed: a tell's title reaches every key that may read the digest, MCP keys
+  among them, and People… shows who. Past three people a link a day for each kind,
   the rest roll into one line, "4 more people opened Spring LAN run of
   show", key `guest-open-more:<link>:<day>` (`guest-edit-more:`), which
   replaces itself as the count grows. The service's seen map keeps `by`, per
-  person (`noteOpened`, `noteWrote` with the person from the token), and
+  person (`noteOpened`, `noteWrote` with the person from the token; `first`
+  keeps the first open's time when a second comes before main asks), and
   what he was told is kept in the person's row (`first_opened_at`,
   `last_wrote_at`; `setPersonSeen`).
 - `guests.codes`: once a day for a job whose gated links could mail no
@@ -1389,7 +1399,10 @@ main frame alone (ios HostedItemView.swift).
   that row. The dialog reads nothing itself. Its rows are the `people` of
   the link row its caller holds, and the caller reads its list again after
   a press and on the `work.guests` push. In Settings an ended link with a
-  rule keeps People… as its whole menu, and its people have no buttons. No
+  rule keeps People… as its whole menu, and its people have no buttons. A
+  key the host sends no `people` to reads "2 people proved an email. This
+  computer cannot show who." and nothing to press (`countWords`). A press
+  spins until the caller's list has read again. No
   face is drawn yet: the row's first slot is left for one.
 - **The held request** in the Outbox (`ShareActView.tsx`), from before
   threads made links themselves: To (the item by its glyph and title, a

@@ -184,7 +184,7 @@ function Sharing({
         ) : (
           <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} who={who} onWho={setWho} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
         )}
-        <LiveLinks env={home} rows={rows} focus={focus} error={listError} onRetry={() => load()} onChanged={() => void load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
+        <LiveLinks env={home} rows={rows} focus={focus} error={listError} onRetry={() => load()} onChanged={() => load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
       </Region>
       {made ? (
         <DialogFooter start={<Button variant="ghost" size="sm" onClick={() => onMade(null)}>New link</Button>} confirmLabel="Done" onConfirm={onClose} />
@@ -299,7 +299,7 @@ function LiveLinks({
   focus?: string | undefined;
   error: string | null;
   onRetry(): Promise<void>;
-  onChanged(): void;
+  onChanged(): Promise<void>;
   onAddress(made: { url: string; link: GuestLinkRow }): void;
   /** A link revoked: its address shown above the list goes with it, so it cannot be copied after. */
   onRevoked(linkId: string): void;
@@ -331,7 +331,7 @@ function LiveLinks({
   );
 }
 
-function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; focused?: boolean; onChanged(): void; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
+function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; focused?: boolean; onChanged(): Promise<void>; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
   const roles = guestRolesOf(link.source.at === "file" ? link.source : { at: "lifeos", table: link.source.table });
   const kind = downloadKindOfSource(link.source);
   const allowed = link.downloads ?? [];
@@ -344,7 +344,7 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
     setError(null);
     try {
       await run();
-      onChanged();
+      void onChanged();
     } catch (err) {
       setError(hostFailure(env, err, failed, true));
     } finally {

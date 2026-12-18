@@ -220,8 +220,8 @@ export const GUESTS_CAPS = {
   // A rule can widen who gets in: as making the link.
   'work.guests.setAccess': 'approve',
   // Removing a person only narrows, as revoke.
-  'work.guests.removePerson': 'operate',
-  'work.guests.allowPerson': 'approve',
+  'work.guests.removePerson': 'admin',
+  'work.guests.allowPerson': 'admin',
   // People's addresses: the host answers its own window alone, whatever a key may do (guests/index.ts).
   'work.guests.who': 'admin',
   // Where every guest's page is served from: the host's own setting, as its other addresses are.

@@ -795,6 +795,9 @@ describe('after the review', () => {
     const named = guestThreads(gated, 'guest:L.pb', 'Landon Hale', people)
     expect(named.rows[0]!.comments.map((c) => named.names[c.authorMemberId])).toEqual(['Ana Ruiz', 'A guest', 'A guest', 'A guest'])
     expect(JSON.stringify(named)).not.toContain('@')
+    // A link loosened to anyone: its plain visitor reads none of the names its people gave while it had a rule.
+    const plain = guestThreads(gated, 'guest:L', 'Landon Hale', people)
+    expect(plain.rows[0]!.comments.slice(0, 3).map((c) => plain.names[c.authorMemberId])).toEqual(['A guest', 'A guest', 'A guest'])
     const now = Date.now()
     expect(cutDue('d|l', now)).toBe(true)
     expect(cutDue('d|l', now + 60_000)).toBe(false)

@@ -122,8 +122,8 @@ describe('what he is told of a guest link', () => {
     await r.rt.tellSeen()
     // The link's own first open tells nothing under a rule: the people's do, by address, never by the name they typed.
     expect(r.told).toEqual([
-      { kind: 'guests.opened', workspaceId: 'ws-purdue', title: 'ana@purdue.edu opened Budget notes', key: openedKey(link.id, people[0].id), open },
-      { kind: 'guests.opened', workspaceId: 'ws-purdue', title: 'ben@purdue.edu opened Budget notes', key: openedKey(link.id, people[1].id), open }
+      { kind: 'guests.opened', workspaceId: 'ws-purdue', title: 'Someone at purdue.edu opened Budget notes', key: openedKey(link.id, people[0].id), open },
+      { kind: 'guests.opened', workspaceId: 'ws-purdue', title: 'Someone at purdue.edu opened Budget notes', key: openedKey(link.id, people[1].id), open }
     ])
     expect(r.store.get(link.id)!.firstOpenedAt).toBe(T)
     expect(r.store.person(link.id, people[0].id)!.firstOpenedAt).toBe(T)
@@ -131,7 +131,7 @@ describe('what he is told of a guest link', () => {
     r.seen[link.id] = { at: T, open: 5, by: by(5) }
     await r.rt.tellSeen()
     expect(r.told.slice(2).map((t) => [t.title, t.key])).toEqual([
-      ['cy@purdue.edu opened Budget notes', openedKey(link.id, people[2].id)],
+      ['Someone at purdue.edu opened Budget notes', openedKey(link.id, people[2].id)],
       ['1 more person opened Budget notes', moreKey('opened', link.id, '2026-11-24')],
       ['2 more people opened Budget notes', moreKey('opened', link.id, '2026-11-24')]
     ])
@@ -141,12 +141,14 @@ describe('what he is told of a guest link', () => {
     // Edits: one line a person a day, under the same three.
     r.seen[link.id] = { at: T, open: 5, by: by(1, T + 60_000) }
     await r.rt.tellSeen()
-    expect(r.told.slice(5).map((t) => [t.kind, t.title, t.key])).toEqual([['guests.edited', 'ana@purdue.edu edited Budget notes', editedKey(link.id, '2026-11-24', people[0].id)]])
+    expect(r.told.slice(5).map((t) => [t.kind, t.title, t.key])).toEqual([['guests.edited', 'Someone at purdue.edu edited Budget notes', editedKey(link.id, '2026-11-24', people[0].id)]])
     r.seen[link.id] = { at: T, open: 5, by: by(1, T + 120_000) }
     await r.rt.tellSeen()
     expect(r.told).toHaveLength(6)
     expect(r.store.person(link.id, people[0].id)!.lastWroteAt).toBe(T + 120_000)
     expect(r.told.every((t) => !t.title.includes('typed') && !t.title.includes('Typed'))).toBe(true)
+    // The digest reaches MCP keys: a person is told by their address's domain, never the address.
+    expect(r.told.every((t) => !t.title.includes('@'))).toBe(true)
   })
 
   it('a plain link keeps its one line a link however many people the service saw', () => {

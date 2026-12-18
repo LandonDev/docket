@@ -383,9 +383,10 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.operate, word: .approve)
         case .outboxGrant, .outboxUngrant, .outboxSetRules:
             KeyRule(.admin, word: .admin)
-        case .workSet, .workspaceSet, .digestSet:
+        // A guest link's people are the owner's alone to read, so his alone to press on (guests/index.ts).
+        case .workSet, .workspaceSet, .digestSet, .guestsRemovePerson, .guestsAllowPerson:
             KeyRule(.admin)
-        case .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAllowPerson, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
+        case .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
             KeyRule(.approve)
         // Review's every call asks the person's own approve (review/settle.ts `mustBePerson`): admin does not stand in.
         case .reviewWeek, .reviewList, .reviewSettle, .reviewUndo, .reviewSeen:
@@ -415,7 +416,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
         case .filesRead, .filesPreview, .filesThumbs:
             KeyRule(.read, relay: .screen)
         case .workspaceCreate, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
-             .guestsRevoke, .guestsRemovePerson, .guestsTicket, .digestSeen, .routinesPause,
+             .guestsRevoke, .guestsTicket, .digestSeen, .routinesPause,
              .canvasOpen, .canvasClose, .canvasKeep, .canvasReorder, .browserDrive, .docsThread, .historyDecide,
              .sheetsReview, .slidesReview, .mediaNote, .formatsPreview,
              .filesOpen, .filesSeen, .filesStar,

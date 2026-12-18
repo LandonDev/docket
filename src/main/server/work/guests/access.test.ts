@@ -23,7 +23,7 @@ import { CODE_TRIES } from '@shared/work/guestCode'
 import { memoryAddressKey, setAddressKey } from './addressKey'
 import { ensureGuestCodeTables } from './codes'
 import { chipAddresses } from './fill'
-import { GuestRuntime } from './links'
+import { ALLOW_OUTSIDE, GuestRuntime } from './links'
 import { ensureGuestTables } from './store'
 import type { GuestServiceLink } from './wire'
 
@@ -464,6 +464,16 @@ describe('a person under a link', () => {
     expect(await s.closed).toBe(4403)
     await until('their count is given back', () => !seen.get(a.id)?.people?.[ken.person])
     expect(await sheetHello(r, `/g/ws/${a.id}`, got.body.token!).closed).toBe(4403)
+  })
+
+  it('Allow again is refused for a person the link’s rule, changed since, leaves out', async () => {
+    const r = await rig()
+    const a = await make(r, 'view', acme)
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    expect(await r.rt.removePerson(a.id, ken.person)).toBe(true)
+    await r.rt.setAccess(a.id, { kind: 'domain', domains: ['purdue.edu'] })
+    await expect(r.rt.allowPerson(a.id, ken.person)).rejects.toThrow(ALLOW_OUTSIDE)
+    expect(r.rt.store.person(a.id, ken.person)!.removedAt).not.toBeNull()
   })
 
   it('a tightened rule ends only the people it leaves out; loosened to anyone, the link opens by its address again', async () => {

@@ -206,7 +206,7 @@ function GuestLinksList({ guests }: { guests: GuestLinks }) {
         <LinkRows rows={filter.shown} revoking={revoking} onPick={(id, env, link) => void (id === "people" ? setPeopleOf(link.id) : id === "replace" ? replace(env, link) : revoke(env, link))} />
       </Region>
       {made ? <MadeLinkDialog url={made.url} link={made.link} title={made.link.title} onClose={() => setMade(null)} /> : null}
-      {people ? <PeopleDialog env={people.env} link={people.link} onChanged={() => void load()} onClose={() => setPeopleOf(null)} /> : null}
+      {people ? <PeopleDialog env={people.env} link={people.link} onChanged={load} onClose={() => setPeopleOf(null)} /> : null}
     </>
   );
 }

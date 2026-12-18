@@ -67,6 +67,8 @@ export const FIRST_VIEW_MS = 10_000
 export const STALE_VIEW_MS = 60_000
 /** A person's cut is told to the service for this long: past it every token signed before the cut has run out. */
 const CUT_KEPT_MS = 15 * 60_000
+/** Allow again, refused: the link's rule, changed since the person was removed, leaves their address out. */
+export const ALLOW_OUTSIDE = "Their address is outside who can open this link now."
 /** How long the list sent to the service may go on an earlier answer of whether a job's account can mail a code; an ask for a code reads it anew. */
 const READY_KEPT_MS = 60_000
 /** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
@@ -633,6 +635,8 @@ export class GuestRuntime {
     const link = this.store.get(linkId)
     const person = this.store.person(linkId, personId)
     if (!link || !person || person.removedAt === null) return false
+    // A rule changed since they were removed may leave them out: let them back only where they may prove.
+    if (link.access && link.access.kind !== 'emails' && !fits(link.access, person.email)) throw new Error(ALLOW_OUTSIDE)
     if (link.access?.kind === 'emails' && isLive(link) && !link.access.emails.includes(person.email)) {
       if (link.access.emails.length >= EMAILS_MAX) throw new Error(`A link names ${EMAILS_MAX} addresses at most.`)
       this.store.setAccess(linkId, { kind: 'emails', emails: [...link.access.emails, person.email] })

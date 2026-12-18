@@ -1845,12 +1845,12 @@
       "relay": "link",
       "allowed": {
         "read": false,
-        "operate": true,
+        "operate": false,
         "approve": false,
         "admin": true,
-        "operateApprove": true,
+        "operateApprove": false,
         "operateApproveAdmin": true,
-        "device": true,
+        "device": false,
         "pending": false,
         "revoked": false
       },
@@ -1864,11 +1864,11 @@
       "allowed": {
         "read": false,
         "operate": false,
-        "approve": true,
+        "approve": false,
         "admin": true,
-        "operateApprove": true,
+        "operateApprove": false,
         "operateApproveAdmin": true,
-        "device": true,
+        "device": false,
         "pending": false,
         "revoked": false
       },

@@ -8,7 +8,14 @@ describe('what the service saw of a link', () => {
     noteOpened('l1', 'p1', 100)
     noteOpened('l1', 'p2', 200)
     noteWrote('l1', 'p1', 300)
-    expect(seen.get('l1')).toEqual({ at: 200, open: 0, wrote: 300, by: { p1: { at: 100, wrote: 300 }, p2: { at: 200 } } })
+    expect(seen.get('l1')).toEqual({ at: 200, open: 0, wrote: 300, by: { p1: { at: 100, first: 100, wrote: 300 }, p2: { at: 200, first: 200 } } })
+  })
+
+  it('a second open moves when they were last in it and keeps their first, for the tell of a first open', () => {
+    noteOpened('l3', 'p1', 100)
+    noteOpened('l3', 'p1', 500)
+    noteWrote('l3', 'p1', 600)
+    expect(seen.get('l3')!.by).toEqual({ p1: { at: 500, first: 100, wrote: 600 } })
   })
 
   it('a plain link holds no one by name', () => {

@@ -79,6 +79,15 @@ export function seenTells(links: readonly StoredLink[], seen: Readonly<Record<st
   return out
 }
 
+/**
+ * A person in a tell, by the domain of the address they proved: a tell's title reaches every caller that may read
+ * the digest, MCP keys among them, and a thread reads a link's rule and a count of people, never a person.
+ */
+export function someoneAt(email: string): string {
+  const at = email.lastIndexOf('@')
+  return at < 0 ? 'Someone' : `Someone at ${email.slice(at + 1)}`
+}
+
 /** One link's people: who opened it first and who changed it first on a day, told one by one up to `OWN_LINES` a day. */
 function peopleSeen(link: StoredLink, by: NonNullable<LinkSeen['by']>, people: readonly StoredPerson[], zone: string): PersonSeen[] {
   const out: PersonSeen[] = []
@@ -99,7 +108,9 @@ function peopleSeen(link: StoredLink, by: NonNullable<LinkSeen['by']>, people: r
   for (const p of people) {
     const s = by[p.id]
     if (!s) continue
-    if (p.firstOpenedAt === null) due.push({ link, person: p, what: 'opened', at: s.at, day: dayOf(s.at, zone) })
+    // The first open the service saw, not the latest: a second open before main asks keeps the first's time and day.
+    const first = s.first ?? s.at
+    if (p.firstOpenedAt === null) due.push({ link, person: p, what: 'opened', at: first, day: dayOf(first, zone) })
     if (s.wrote !== undefined && s.wrote > (p.lastWroteAt ?? 0)) {
       const day = dayOf(s.wrote, zone)
       const told = p.lastWroteAt !== null && dayOf(p.lastWroteAt, zone) === day
@@ -115,7 +126,7 @@ function peopleSeen(link: StoredLink, by: NonNullable<LinkSeen['by']>, people: r
     const more = n - OWN_LINES
     const tell =
       more <= 0
-        ? { title: `${d.person.email} ${d.what} ${link.title}`, key: d.what === 'opened' ? openedKey(link.id, d.person.id) : editedKey(link.id, d.day, d.person.id) }
+        ? { title: `${someoneAt(d.person.email)} ${d.what} ${link.title}`, key: d.what === 'opened' ? openedKey(link.id, d.person.id) : editedKey(link.id, d.day, d.person.id) }
         : { title: `${more} more ${more === 1 ? 'person' : 'people'} ${d.what} ${link.title}`, key: moreKey(d.what, link.id, d.day) }
     out.push({ ...d, tell })
   }

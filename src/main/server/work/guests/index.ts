@@ -283,7 +283,7 @@ export const guests: WorkModule = {
         const { attempt, ...ask } = req.params
         if (!attempt) return handled(await rt.create({ ...ask, bySession: null, by }))
         // The phone's press, answered once by its key (attempts.ts): a repeat makes no second link.
-        return handled(await makeOnce(ctx.db, { attempt, ask: askOf(ask) }, () => rt.create({ ...ask, bySession: null, by }), async (id) => (await rt.list()).find((l) => l.id === id) ?? null))
+        return handled(await makeOnce(ctx.db, { attempt, ask: askOf(ask) }, () => rt.create({ ...ask, bySession: null, by }), async (id) => rows(await rt.list()).find((l) => l.id === id) ?? null))
       }
       case 'work.guests.attempt':
         return handled(guestAttemptOf(ctx.db, req.params.attempt))
