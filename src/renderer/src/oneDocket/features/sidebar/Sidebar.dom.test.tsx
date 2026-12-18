@@ -558,3 +558,108 @@ it("shows an unread result when the master is missing without adding a tab badge
   expect(screen.queryByText("Report")).toBeNull();
   expect(screen.getByText("Show 1 finished")).toBeTruthy();
 });
+
+function linked() {
+  const job = { ...copies[0], kind: "work" as const, sector: "lab", id: "job", name: "Lab", git: false };
+  const repos = ["api", "web", "docs"].map((id, index) => ({ ...copies[0], id, name: id.toUpperCase(), path: "/" + id, createdAt: index }));
+  // Linked in the order web, api, docs: the order of the sections.
+  const links = ["web", "api", "docs"].map((id, index) => ({
+    id, workHost: "box", workWorkspaceId: "job", workName: "Lab", workSector: "lab",
+    codeHost: "box", codeWorkspaceId: id, codeLinkId: null, codeName: id.toUpperCase(), madeAt: index + 1,
+  }));
+  const model = workspaceIdentity({ ...base, workspaces: [job, ...repos], links });
+  const at = (workspaceId: string) => ({ workspace: { host: "box", workspaceId } });
+  const jobRoute: Route = { version: 2, kind: "workspace", workspaceKey: "job:lab" };
+  const show = (rows: ActivityRow[], selected?: string) => {
+    const made = setup(rows);
+    const getRoute = (): Route => selected
+      ? { version: 2, kind: "thread", workspaceKey: "job:lab", thread: { host: "box", sessionId: selected } } : jobRoute;
+    return { ...made, view: render(<Sidebar ports={{ ...made.ports, identity: model, getRoute }} />) };
+  };
+  return { model, at, show };
+}
+const heads = () => [...document.querySelectorAll(".local-section")].map(el => el.textContent);
+const titles = (scopeEl: ParentNode = document) => [...scopeEl.querySelectorAll(".local-title")].map(el => el.textContent);
+
+it("divides a tab of several projects by project, the job first and repos in link order", () => {
+  const { model, at, show } = linked();
+  const rows = [
+    row("Docs idle", { ...at("docs"), status: "queued", updatedAt: 900 }),
+    row("Api build", at("api")),
+    row("Web ask", { ...at("web"), needsYou: true, status: "idle" }),
+    row("Web build", at("web")),
+    row("Mail", { ...at("job"), scope: "work" }),
+  ];
+  const { snap } = show(rows);
+  expect(heads()).toEqual(["Lab1", "WEB2", "API1", "DOCS1"]);
+  // A thread's state orders it inside its project and stays on its own row.
+  expect(titles(document.querySelectorAll("section")[1])).toEqual(["Web ask", "Web build"]);
+  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Web ask");
+  // No row repeats the project its section already names.
+  for (const name of ["Lab", "WEB", "API", "DOCS"]) expect(screen.getAllByText(name)).toHaveLength(1);
+  const view = scope("job:lab", model, snap, undefined, {}, 0, true);
+  expect([...view.projects!.values()]).toEqual(["Lab", "WEB", "API", "DOCS"]);
+  // An update moves a row inside its project and never moves a project.
+  const later = { ...snap, rows: rows.map(r => r.title === "Docs idle" ? { ...r, status: "running" as const, updatedAt: 5000 } : r) };
+  expect([...scope("job:lab", model, later, undefined, {}, 0, true).groups.keys()]).toEqual([...view.groups.keys()]);
+});
+
+it("gives a project with nothing to show no room and a single project no heading", () => {
+  const { at, show } = linked();
+  show([row("Api build", at("api")), row("Docs done", { ...at("docs"), status: "done", readAt: 200 })]);
+  expect(heads()).toEqual(["API1"]);
+  fireEvent.click(screen.getByRole("button", { name: "Show 1 finished" }));
+  expect(heads()).toEqual(["API1", "DOCS1"]);
+  cleanup();
+  const { ports } = setup([row("Alone")]);
+  render(<Sidebar ports={ports} />);
+  expect(heads()).toEqual(["Running1"]);
+});
+
+it("keeps a master's threads under it and names the other project they run in", () => {
+  const { at, show } = linked();
+  const master = row("Batch", { ...at("api"), isMaster: true });
+  show([
+    master,
+    row("Far child", { ...at("web"), master: master.ref, housed: true }),
+    row("Near child", { ...at("api"), master: master.ref, housed: true }),
+  ]);
+  expect(heads()).toEqual(["API1"]);
+  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
+  expect(titles()).toEqual(["Batch", "Far child", "Near child"]);
+  expect(screen.getAllByText("WEB")).toHaveLength(1);
+  expect(screen.getAllByText("API")).toHaveLength(1);
+  // A search lists the matching child flat, still under its master's project.
+  fireEvent.change(screen.getByLabelText("Filter activity by title"), { target: { value: "far" } });
+  expect(heads()).toEqual(["API1 of 3"]);
+  expect(titles()).toEqual(["Far child"]);
+});
+
+it("folds, pages and steps through rows one project at a time", () => {
+  const { at, show } = linked();
+  const many = Array.from({ length: 42 }, (_, index) => row("Web " + String(index).padStart(2, "0"), { ...at("web"), busySince: index }));
+  show([...many, row("Api one", at("api")), row("Api two", { ...at("api"), busySince: 1 })]);
+  const [web, api] = [...document.querySelectorAll("section")];
+  expect(titles(web)).toHaveLength(40);
+  fireEvent.click(screen.getByRole("button", { name: "Show more threads in WEB" }));
+  expect(titles(web)).toHaveLength(42);
+  expect(titles(api)).toEqual(["Api one", "Api two"]);
+  const first = api.querySelector<HTMLElement>(".local-thread")!;
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowDown" });
+  expect(document.activeElement?.textContent).toContain("Api two");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement?.textContent).toContain("Api two");
+  fireEvent.click(screen.getByRole("button", { name: /^WEB/ }));
+  expect(titles()).toEqual(["Api one", "Api two"]);
+  expect(screen.getByRole("button", { name: /^WEB/ }).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("files a thread whose workspace is not one of the tab's projects under the job", () => {
+  const { model, show } = linked();
+  const stray = row("By sector", { workspace: { host: "away", workspaceId: "late" }, scope: "work", sector: "lab" });
+  const { snap } = show([stray, row("Unread", { workspace: { host: "box", workspaceId: "docs" }, status: "done", readAt: 0 })]);
+  expect(heads()).toEqual(["Lab1", "DOCS1"]);
+  expect(scope("job:lab", model, snap, undefined, {}, 0, true).groups.get("job:lab")?.[0].unread).toBe(false);
+  expect(document.querySelector("section:last-child .local-title")?.className).toContain("font-semibold");
+});

@@ -82,34 +82,48 @@ export function scope(
       return chats ? owner === "chats" || (showWork && owner === "workChats") : owner === key;
     },
   );
-  function label(item: Item) {
+  // A tab that holds several projects is read by project: the job's own
+  // threads, then each linked repo in the order it was linked. That order
+  // never follows activity, so a thread's update cannot move a project.
+  const members = !chats && tab ? [...(tab.job ? [tab.job] : []), ...tab.code] : [];
+  const projects = members.length > 1 ? new Map<string, string>(members.map(group => [group.key, group.label])) : undefined;
+  const home = (item: Item) => {
+    const group = item.row.workspace && identity?.groupFor(item.row.workspace);
+    return group && projects?.has(group.key) ? group.key : members[0].key;
+  };
+  function label(item: Item, under = tab?.label) {
     const group = item.row.workspace && identity?.groupFor(item.row.workspace);
     const name = item.row.projectName || group?.label;
-    item.project = name === tab?.label ? undefined : name;
-    item.children.forEach(label);
+    item.project = name === under ? undefined : name;
+    for (const child of item.children) label(child, under);
   }
-  const groups = new Map<ListSection, Item[]>();
+  const groups = new Map<string, Item[]>();
+  const rank = new Map<Item, number>();
   if (chats) {
     groups.set("Chats", []);
     if (showWork) groups.set("Work Chats", []);
   } else {
-    for (const name of sections) groups.set(name, []);
+    for (const name of projects?.keys() ?? sections) groups.set(name, []);
   }
   for (const root of roots.values()) {
-    label(root);
-    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : section(root) ?? "Recent";
+    const status = section(root) ?? "Recent";
+    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects ? home(root) : status;
+    label(root, projects?.get(name) ?? tab?.label);
+    rank.set(root, sections.indexOf(status as Section));
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name)!.push(root);
   }
-  for (const [name, items] of groups) {
-    const recent = chats || name === "Recent" || name === "Unread" || name === "Review later";
+  const recent = (item: Item) => chats || [-1, 2, 4].includes(rank.get(item)!);
+  const order = (item: Item) => (projects ? (rank.get(item)! < 0 ? sections.length : rank.get(item)!) : 0);
+  for (const items of groups.values()) {
     items.sort(
       (a, b) =>
-        (recent ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0)) ||
+        order(a) - order(b) ||
+        (recent(a) ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0)) ||
         threadKey(a.row.ref).localeCompare(threadKey(b.row.ref)),
     );
   }
-  return { key, groups };
+  return { key, groups, projects };
 }
 
 // Overview and the workspace sidebar share the same ownership, unread and

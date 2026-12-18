@@ -22,7 +22,7 @@ import { threadKey } from "../../navigation/routes";
 import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
-import { scope, type Item, type ListSection } from "./scope";
+import { scope, type Item } from "./scope";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
@@ -61,6 +61,7 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
       key={view.key}
       workspace={view.key}
       groups={view.groups}
+      projects={view.projects}
       ports={ports}
       activity={activity}
       selected={route.kind === "thread" ? threadKey(route.thread) : undefined}
@@ -71,12 +72,14 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
 function List({
   workspace,
   groups,
+  projects,
   activity,
   ports,
   selected,
 }: {
   workspace: string;
-  groups: NonNullable<ReturnType<typeof scope>>["groups"];
+  groups: ReturnType<typeof scope>["groups"];
+  projects: ReturnType<typeof scope>["projects"];
   activity: ActivitySnapshot;
   ports: FramePorts;
   selected?: string;
@@ -91,7 +94,7 @@ function List({
   const [searchFolds, setSearchFolds] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
-  const [limits, setLimits] = useState<Partial<Record<ListSection, number>>>({});
+  const [limits, setLimits] = useState<Record<string, number>>({});
   const focusNext = useRef<Element | null>(null);
   useLayoutEffect(() => {
     focusNext.current?.nextElementSibling?.querySelector<HTMLElement>(".local-thread")?.focus();
@@ -144,7 +147,7 @@ function List({
     const key = threadKey(item.row.ref);
     setFolds(old => ({ ...old, [key]: !expanded(key) }));
   });
-  function line(item: Item, section: ListSection): React.ReactNode {
+  function line(item: Item, section: string): React.ReactNode {
     const { ref } = item.row;
     const key = threadKey(ref);
     const env = hosts.get(ref.host)?.environmentId;
@@ -193,6 +196,7 @@ function List({
     }
     const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
     if (!items.length && (!home || term)) continue;
+    const title = projects?.get(name) ?? name;
     const limit = limits[name] ?? PAGE_SIZE;
     // Keep a deep selection visible without subscribing to every page above it.
     const current = selected && items.length > limit
@@ -204,24 +208,24 @@ function List({
         <ItemButton
           className="local-toggle local-section"
           aria-expanded={home ? undefined : !folded}
-          aria-label={home && !items.length ? "Open " + name : undefined}
+          aria-label={home && !items.length ? "Open " + title : undefined}
           onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
         >
           {items.length ? (
             <>
-              <span className="font-semibold">{name}</span>
-              <span className="text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
+              <span className="truncate font-semibold">{title}</span>
+              <span className="shrink-0 text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
             </>
           ) : (
             <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
           )}
           {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folded && "rotate-90")} />}
         </ItemButton>
-        {!folded && items.slice(0, limit).map((item) => line(item, name))}
+        {!folded && items.slice(0, limit).map((item) => line(item, title))}
         {!folded && hasMore && (
           <ItemButton
             className="local-toggle"
-            aria-label={`Show more threads in ${name}`}
+            aria-label={`Show more threads in ${title}`}
             onClick={(event) => {
               focusNext.current = event.currentTarget.previousElementSibling;
               setLimits((prev) => ({ ...prev, [name]: limit + PAGE_SIZE }));
@@ -230,7 +234,7 @@ function List({
             Show more threads
           </ItemButton>
         )}
-        {!folded && current && line(current, name)}
+        {!folded && current && line(current, title)}
       </section>,
     );
   }

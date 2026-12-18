@@ -15,7 +15,7 @@ import { causeWords } from "../../../surfaces/threads/master/boardModel";
 import { tallyRender } from "../../../lib/devRenders";
 import { sameData } from "../../../lib/keptValue";
 import type { ActivityHost } from "../activity/activity";
-import { finished, type Item, type ListSection } from "./scope";
+import { finished, type Item } from "./scope";
 
 function Counts({ item }: { item: Item }) {
   const { row, children, pending } = item;
@@ -56,7 +56,7 @@ export const ActivityLine = memo(function ActivityLine({
   offline: boolean;
   current: boolean;
   showHost: boolean;
-  section: ListSection;
+  section: string;
   expanded: boolean;
   toggle?: (item: Item) => void;
   open: (item: Item, anchor?: number) => void;

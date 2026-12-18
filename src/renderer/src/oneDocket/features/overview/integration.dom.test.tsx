@@ -10,7 +10,7 @@ import { workspaceStore } from '../../../lib/tcserver/workspaces'
 import { project } from '../../../stores/project'
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from '../../../stores/workspace'
 import Frame from '../../frame/Frame'
-import { scope, sections } from '../sidebar/scope'
+import { scope, section, sections } from '../sidebar/scope'
 import { dataset, initial, select } from './model'
 import { workspaceIdentity } from '../../identity'
 import type { WorkspaceMeta } from '../../../lib/tcserver/types'
@@ -69,13 +69,19 @@ it('shares batch priority with the sidebar and keeps global counts independent o
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)
   expect(counts).toMatchObject({ All: 7, Running: 2, Waiting: 2, 'Needs you': 2, Unread: 1 })
-  const sidebar = scope('job:school', identity, activity, undefined, {}, 0, true, held)
-  expect(sidebar.groups.get('Needs you')?.map(i => i.row.ref.sessionId)).toContain('send')
+  // The job holds a linked repo, so its list is divided by project, not by state.
+  const states = (waiting: HostItem[]) => {
+    const view = scope('job:school', identity, activity, undefined, {}, 0, true, waiting)
+    const all = [...view.groups.values()].flat()
+    return { view, all, ids: (name: string) => all.filter(i => (section(i) ?? 'Recent') === name).map(i => i.row.ref.sessionId) }
+  }
+  const sidebar = states(held)
+  expect([...sidebar.view.groups.keys()]).toEqual([...sidebar.view.projects!.keys()])
+  expect(sidebar.ids('Needs you')).toContain('send')
   expect(data.items.find(i => i.row.ref.sessionId === 'send')).toMatchObject({ state: 'Needs you', held: 1 })
-  expect(scope('job:school', identity, activity, undefined, {}, 0, true, []).groups.get('Recent')
-    ?.map(i => i.row.ref.sessionId)).toContain('send')
-  for (const section of sections) expect(counts[section]).toBe(sidebar.groups.get(section)!.length)
-  expect([...sidebar.groups.values()].flat()).toHaveLength(counts.All)
+  expect(states([]).ids('Recent')).toContain('send')
+  for (const name of sections) expect(counts[name]).toBe(sidebar.ids(name).length)
+  expect(sidebar.all).toHaveLength(counts.All)
   expect(data.spaces.map(s => s.key)).toEqual(['job:school'])
   expect(select(data.items, initial, 20).counts.Running).toBe(2)
   expect(select(data.items, { ...criteria, query: 'model-only-on-child' }, 20).selected.map((i) => i.row)).toEqual([child])
