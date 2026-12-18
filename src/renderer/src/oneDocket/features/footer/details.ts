@@ -8,11 +8,12 @@ import { turnElapsed } from "../../../lib/turnClock";
 import { THREAD_LABELS } from "../../../surfaces/threads/threadTypes";
 import type { Chat } from "./chats";
 
-// A master at rest over a batch at work reads running, as its row does (`masterRunning`).
-export function shownStatus({ meta, ref }: Pick<Chat, "meta" | "ref">): NonNullable<Chat["meta"]>["status"] | undefined {
+// A master at rest over a batch at work reads running, as its row does (`masterRunning`). The feed names a host by
+// its link, as the activity rows do; `ref.host` is the wire host, which differs for a far link.
+export function shownStatus({ meta, ref, environmentId }: Pick<Chat, "meta" | "ref" | "environmentId">): NonNullable<Chat["meta"]>["status"] | undefined {
   if (!meta?.isMaster) return meta?.status;
   const { masters } = masterFeed.getSnapshot();
-  const brief = masters.find((m) => m.hostId === ref.host && m.brief.id === meta.id)?.brief;
+  const brief = masters.find((m) => (m.hostId === environmentId || m.hostId === ref.host) && m.brief.id === meta.id)?.brief;
   return masterRunning(meta.status, brief, subsOf(masters.map((m) => m.brief))) ? "running" : meta.status;
 }
 

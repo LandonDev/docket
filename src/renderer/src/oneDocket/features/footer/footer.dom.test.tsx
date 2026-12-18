@@ -440,7 +440,8 @@ it("reads a master at rest over a batch at work as running, and falls back when 
   });
   const feed = vi.spyOn(masterFeed, "getSnapshot");
   const status = (meta: object) =>
-    chatStatus({ meta: { id: "m", isMaster: true, ...meta }, ref: { host: "box", sessionId: "m" } } as Parameters<typeof chatStatus>[0])?.state;
+    // The feed names the host by its link; the chat's ref by its wire id, as a far link's is.
+    chatStatus({ meta: { id: "m", isMaster: true, ...meta }, environmentId: "box", ref: { host: "env-box", sessionId: "m" } } as Parameters<typeof chatStatus>[0])?.state;
   feed.mockReturnValue(brief([{ status: "queued" }]) as never);
   expect(status({ status: "watching" })).toBe("working");
   expect(status({ status: "paused" })).toBe("paused");
