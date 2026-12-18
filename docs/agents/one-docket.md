@@ -336,6 +336,22 @@ and size changes take effect at once. A count from a live update must
 hold for 1.5 seconds. A press can hold off a roomier layout until release.
 Arrows follow the grid. Home and End reach the first and last tile.
 
+A panel shows the last 12 transcript blocks. Short replies start at the
+top. Longer ones stay at the end as new words arrive. Open the thread
+to read back. Looking at a panel leaves focus and the read mark alone.
+
+`features/overview/live.ts` shares four slots across visible panels and
+Peek. Scrolling a panel out of view, hiding Overview or opening Peek
+releases its hold. The store keeps its usual recent history.
+
+`Tail.tsx` subscribes to one session. The transcript alone shows bones
+while it loads. If the computer goes offline, its name and state appear
+above any text already in view. The newest status post replaces the
+activity row’s latest step. Remote reads use the store’s cached rows.
+Local reads discard raw events, so the panel asks once for the latest
+60 rows without subscribing again. Live posts take precedence over
+an older reply.
+
 ### Peek
 
 Enter opens the full thread. Space or the side panel button previews it
