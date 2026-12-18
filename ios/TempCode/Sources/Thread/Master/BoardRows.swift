@@ -410,6 +410,8 @@ private struct LiveRowLabel: View {
                             HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                                 title
                                 hostGlyph
+                                // Large text stacks the finish under the title: the model's mark stays up here.
+                                if large { model }
                             }
                         }
                         // Everything under the title stands on the title's edge; the status mark keeps the lead column.
@@ -552,10 +554,10 @@ private struct LiveRowLabel: View {
     private func finish(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: MasterLayout.lineGap) {
             // The mark on the time's first line, the title's: a range on two lines never drops it between them.
+            // Under the title (large text) the time stands alone and the mark stays with the title.
             HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                 if alignment == .trailing, !modelNamed { model }
                 clockText(alignment: alignment)
-                if alignment == .leading, !modelNamed { model }
             }
             if !facts.stage.isEmpty {
                 Text(facts.stage)

@@ -2693,7 +2693,7 @@ host that has not yet said its platform is of no known kind.
   (`RowFacts.stage`), and while its forecast is weak the finish is a range
   on two lines, broken after "to" ("2:10 to" over "2:50 PM",
   `MasterBoard.due(_:now:)`); the model's mark stays on that first line, the title's
-  (`ProviderGlyph(beside:)`, a first-baseline guide), never centred on the two. A thread at rest between the turns of an open
+  (`ProviderGlyph(beside:)`, a first-baseline guide), never centred on the two. At an accessibility size, where the finish stands under the title, the mark stays after the title. A thread at rest between the turns of an open
   job (`job.between`) stays under Working with the watching ring and its
   own status line (`MasterBoard.openJob`). A thing that has not started
   (`BoardComingRow`) reads the same way. The words sit at the top of the
