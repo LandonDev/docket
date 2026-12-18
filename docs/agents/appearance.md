@@ -295,10 +295,15 @@ the Work view.
   and system.
 - So a cold launch paints the workspace he left in its theme. boot.js cannot
   know a new window's or a deep link's workspace (the link arrives after
-  load), so the splash wears what the window last wore and the first render
-  wears the window's copy of the choices (above). Only a window with no copy
-  yet (the first launch after the change) waits for the record and may flip
-  once (Purdue from dark to light).
+  load), so the splash wears what the window last wore.
+- The theme last worn can differ from the restored tab's: a window closed
+  on Overview or a page (dark) reopens on its tab (Purdue, light), and the
+  first launch after the change wore no workspace's theme yet. The
+  app's first render then flips once, as the splash fades, copy or not: the
+  frame names no tab until the workspace list does (~85 ms of dark on the
+  box). Saving the restored tab's theme for reopen would end it, but
+  `appearance:scheme` carries one theme for both the backing now and the
+  reopen, so that needs a second field.
 - The splash (src/renderer/index.html) draws its logo as a mask in the
   theme's ink, so it shows in light. Light's ground is `sidebar`, the
   window's own backing (`BACKING.light`), so a light launch steps once,
