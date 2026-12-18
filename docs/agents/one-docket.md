@@ -299,7 +299,8 @@ and for **All workspaces**. Clearing a search keeps the saved choice.
 **Workspaces** orders the filtered threads by workspace and section.
 **Catch-up** puts In progress before Results. Each master counts once.
 **Timeline** always shows rows with elapsed time and a forecast.
-**Inspector** keeps its table and shows details beside it when space allows.
+**Inspector** keeps its table. From 960px, one live panel follows the
+focused row. It starts on the first row.
 
 ### Live panels
 
@@ -358,10 +359,24 @@ new pages and pushes. A panel makes no extra request for status.
 
 ### Peek
 
-Enter opens the full thread. Space or the side panel button previews it
-without marking it read. Press a board row to preview that child.
-**Review later** saves a specific event. The return line shows Back,
-thread type, title and rank. Its Previous
+Click a row, tile, board child or preview button, or press Space. The
+thread opens beside a single list. Below 640px it covers the list.
+Peek leaves the current tab, last place and read mark alone. It uses
+the thread’s own transcript, composer and draft. A queued child shows
+its status until it starts. Offline threads keep their loaded text.
+
+Focus stays in the list. Up and Down move the peek, as do Left and
+Right in tile layouts. Home and End jump to the ends. Tab moves into
+the header, transcript and composer. Escape there returns focus to the
+list. Escape or Space in the list closes Peek and restores the original
+row and scroll position.
+
+Enter in the list, a double-click or **Open** opens the full thread.
+Back returns to the row with Peek closed. **Mark read** marks just the
+result you saw. **Review later** saves the newest result and lists saved
+events by time. In the Review later filter, Peek jumps to the saved event.
+
+The return line shows Back, thread type, title and rank. Its Previous
 and Next use the order at the time of the press. The rank covers all
 matches. To reach unloaded rows, return and choose **Show more threads**.
 

@@ -359,3 +359,20 @@ it('keeps a just-read thread in Peek without changing Active or adding to its co
   expect(button('Second')).toBeUndefined()
   expect(list.querySelectorAll('button')).toHaveLength(2)
 })
+
+it('fades only an inert copy on pointer dismissal and releases it when motion ends', () => {
+  const animation = {} as Animation
+  const animate = vi.fn(() => animation)
+  const { close } = mount({ pointer: true })
+  const pane = screen.getByLabelText('Thread peek')
+  pane.animate = animate
+  const parent = pane.parentElement!
+  const nativeClone = pane.cloneNode.bind(pane)
+  vi.spyOn(pane, 'cloneNode').mockImplementation(deep => Object.assign(nativeClone(deep), { animate }))
+  fireEvent.click(screen.getByLabelText('Close peek'), { detail: 1 })
+  expect(close).toHaveBeenCalledOnce()
+  expect(parent.querySelector<HTMLElement>('.ov-peek-exit')?.inert).toBe(true)
+  expect(animate.mock.calls[0]).toEqual([[{ opacity: expect.any(String) }, { opacity: 0 }], expect.any(Object)])
+  animation.onfinish?.call(animation, {} as AnimationPlaybackEvent)
+  expect(parent.querySelector('.ov-peek-exit')).toBeNull()
+})

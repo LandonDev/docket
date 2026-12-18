@@ -28,3 +28,11 @@ export function openFromOverview(ports: FramePorts, position: OverviewPosition) 
   positions.set(ports.interest, position)
   ports.navigate({ version: 2, kind: 'thread', thread, target, anchor })
 }
+
+// A side row has different dimensions from the original row or tile.
+export function capturePlace(container: HTMLElement, node: HTMLElement, origin?: { offset: number; scroll: number } | null) {
+  return {
+    offset: origin?.offset ?? node.getBoundingClientRect().top - container.getBoundingClientRect().top,
+    scroll: origin?.scroll ?? container.scrollTop
+  }
+}

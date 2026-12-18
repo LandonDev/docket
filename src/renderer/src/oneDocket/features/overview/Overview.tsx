@@ -28,8 +28,10 @@ import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Controls } from './Controls'
 import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
-import { openFromOverview, overviewPosition } from './navigation'
-import { Preview } from './Preview'
+import { capturePlace, openFromOverview, overviewPosition } from './navigation'
+import { Peek } from './Peek'
+import { Panel } from './Panel'
+import { keyOf, SideList, usePeekList, type SideRow } from './SideList'
 import { previewKeyDown, Thread } from './Thread'
 import { bareKey } from '../../../lib/keys'
 import { gridTarget } from './form'
@@ -131,8 +133,18 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const [retained, retain] = useState<{ key: string; index: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const keys = useRowKeys(list, '[data-overview-key], .ov-group, .ov-batch[aria-expanded], .ov-more')
-  const lastPreview = useRef<string | null>(null)
-  const previewOffset = useRef<number | null>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const [focused, focus] = useState<string>()
+  const [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    const el = body.current
+    if (!el || !visible || view !== 'Inspector') return
+    const measure = () => setWide(el.offsetWidth >= 960)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [visible, view])
   const returning = useRef(false)
   const restored = useRef<{ row: HTMLElement; top: number } | null>(null)
   const pending = useRef(false)
@@ -200,14 +212,14 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }, [waitingForActivity])
   const loading = waitingForActivity && !timedOut
   // A folded workspace must keep its disclosure even when few rows remain.
-  const layout = useForm(list, visible, view, JSON.stringify([view, criteria, collapsed, loading]),
+  const layout = useForm(body, visible, view, JSON.stringify([view, criteria, collapsed, loading]),
     grouped, selected.length, collapsed.length > 0)
   const { form, grid, tiles, tiled } = layout
-  useGridMotion(list, visible, layout.input, JSON.stringify([form,tiles.map(item=>item?.key)]))
+  useGridMotion(list, visible && !ports.previewed, layout.input, JSON.stringify([form,tiles.map(item=>item?.key)]))
   const roots = tiled ? tiles.filter((item): item is Item => !!item) : grouped
   const shown = nested && !tiled ? flatten(roots, expanded) : roots
   const previewKey = ports.previewed && threadKey(ports.previewed)
-  const boardOwner = tiled && previewKey
+  const boardOwner = (tiled || view === 'Inspector') && previewKey
     ? roots.find(item => item.children.some(child => child.key === previewKey) ||
         item.pending.some(child => threadKey(child.ref) === previewKey))
     : undefined
@@ -222,37 +234,38 @@ export function Overview({ ports }: { ports: FramePorts }) {
     event.preventDefault()
     buttons[gridTarget(i, buttons.length, grid.cols, event.key)]?.focus()
   }
-  // Group the whole filter before assigning positions. The page cut can
-  // split a workspace, so a loaded row's DOM index is not its rank.
-  function rankRows() {
-    const positions = new Map<string, number>()
-    function visit(item: Item) {
-      positions.set(item.key, positions.size + 1)
-      if (tiled) {
-        if (item === boardOwner && previewKey && !roots.some(root => root.key === previewKey))
-          positions.set(previewKey, positions.size + 1)
-        return
-      }
-      if (!nested || !expanded.has(item.key)) return
-      item.children.forEach(visit)
-      for (const child of item.pending) {
-        positions.set(threadKey(child.ref), positions.size + 1)
+  // Side rows follow the loaded page. Only opening a full thread needs
+  // the ranks across every page, including folded workspaces.
+  function visitRows(items: Item[], add: (row: SideRow) => void) {
+    for (const item of items) {
+      add(item)
+      if (!tiled && nested && expanded.has(item.key)) {
+        visitRows(item.children, add)
+        item.pending.forEach(add)
+      } else if (item === boardOwner && !shown.some(row => row.key === previewKey)) {
+        const child = boardChild ?? item.pending.find(child => keyOf(child) === previewKey)
+        if (child) add(child)
       }
     }
-    if (tiled) roots.forEach(visit)
+  }
+  const rows: SideRow[] = []
+  visitRows(roots, row => rows.push(row))
+  function rankRows() {
+    const positions = new Map<string, number>()
+    const rank = (row: SideRow) => positions.set(keyOf(row), positions.size + 1)
+    if (tiled) rows.forEach(rank)
     else for (const column of layouts(view, selected, []))
-      for (const [, rows] of column.groups) rows.forEach(visit)
+      for (const [, items] of column.groups) visitRows(items, rank)
     return positions
   }
-  const explicit = previewKey && (shown.find((i) => i.key === previewKey) ?? boardChild)
-  const queued =
-    previewKey && !explicit && (nested || tiled)
-      ? shown
-          .filter((item) => tiled || expanded.has(item.key))
-          .flatMap((item) => item.pending)
-          .find((child) => threadKey(child.ref) === previewKey)
-      : undefined
-  const preview = explicit || (view === 'Inspector' ? shown[0] : undefined)
+  const peek = usePeekList({
+    ports, list, rows, visible, tiled, all: previewKey ? flatten(data.items) : [],
+    open: (row, seq) => 'row' in row ? open(row, seq) : openRow(row.ref)
+  })
+  const explicit = peek.current && 'row' in peek.current ? peek.current : undefined
+  const queued = peek.current && !('row' in peek.current) ? peek.current : undefined
+  const preview = !peek.current && visible && view === 'Inspector' && wide
+    ? shown.find(item => item.key === focused) ?? shown[0] : undefined
   const refs = visible ? shown.map((i) => i.row.ref).filter((r) => !provisional(r.host)) : []
   const refKeys = JSON.stringify(refs.map(threadKey).sort())
   useEffect(() => {
@@ -261,40 +274,20 @@ export function Overview({ ports }: { ports: FramePorts }) {
 
   function rowNodes() {
     return new Map(
-      Array.from(list.current?.querySelectorAll<HTMLElement>('[data-overview-key]') ?? [], (node) => [node.dataset.overviewKey!, node])
+      Array.from(list.current?.querySelectorAll<HTMLElement>('[data-overview-key],[data-child-key]') ?? [],
+        (node) => [node.dataset.overviewKey ?? node.dataset.childKey!, node])
     )
   }
   function inspect(ref: ThreadRef) {
-    const row = rowNodes().get(threadKey(ref))
-    const container = list.current
-    previewOffset.current = row && container ? row.getBoundingClientRect().top - container.getBoundingClientRect().top : null
     restored.current = null
-    ports.preview(ref)
+    peek.inspect(ref)
   }
   useLayoutEffect(() => {
     if (!visible) {
       restored.current = null
       returning.current = pending.current
       pending.current = false
-      lastPreview.current = null
-      previewOffset.current = null
       return
-    }
-    if (previewKey && !explicit && !queued) ports.preview(null)
-    if (previewKey !== lastPreview.current) {
-      // The preview can change the number of workspace columns.
-      const row = rowNodes().get(previewKey || lastPreview.current || '')
-      const container = list.current
-      if (row && container && previewOffset.current !== null) {
-        container.scrollTop += row.getBoundingClientRect().top - container.getBoundingClientRect().top - previewOffset.current
-      }
-      if (explicit || queued)
-        list.current?.parentElement?.querySelector<HTMLElement>('[data-thread-preview] button')?.focus({ preventScroll: true })
-      else if (lastPreview.current) {
-        previewOffset.current = null
-        ;(row ?? container)?.focus({ preventScroll: true })
-      }
-      lastPreview.current = previewKey
     }
     if (!returning.current) return
     returning.current = false
@@ -323,7 +316,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
       restored.current = { row, top: container.scrollTop }
       row.focus({ preventScroll: true })
     })
-  }, [visible, previewKey, !!explicit, !!queued])
+  }, [visible])
 
   // Restoring interest can add forecast lines above the row after first paint.
   // Hold its position only until the reader scrolls or moves focus elsewhere.
@@ -350,7 +343,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }, [data, refKeys])
 
   function edit(patch: Partial<Criteria>) {
-    if (previewKey) ports.preview(null)
+    if (previewKey) peek.discard()
     const next = { ...criteria, ...patch }
     if (patch !== initial && (patch.filter === 'Active' || patch.filter === 'All')) {
       saveFinished('overview', next.scope, patch.filter === 'All')
@@ -364,6 +357,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     if (list.current) list.current.scrollTop = 0
   }
   function choose(next: View) {
+    if (previewKey) peek.discard()
     retain(null)
     setView(next)
     try {
@@ -387,13 +381,14 @@ export function Overview({ ports }: { ports: FramePorts }) {
     const container = list.current
     const nodes = rowNodes()
     const key = threadKey(target)
-    const node = nodes.get(key) ?? Array.from(container?.querySelectorAll<HTMLElement>('[data-child-key]') ?? []).find(child => child.dataset.childKey === key)
+    const node = nodes.get(key)
     if (!container || !node) return
     // Pending children have no activity row yet. Follow keyboard order so
     // Back can also restore a child that became active while we were away.
     const links = new Map<string, Result>()
     const identities = new Map<string, Identity>()
-    for (const item of boardChild ? [...shown, boardChild] : shown) {
+    for (const item of peek.side) {
+      if (!('row' in item)) continue
       const { title, threadType, isMaster, environmentId, provider, model } = item.row
       const workspaceId = item.space.target?.workspaceId
       const identity = { title, threadType, isMaster, environmentId, provider, model, space: item.space.name,
@@ -408,7 +403,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         anchor: event,
         unavailable: criteria.filter === 'Review later' && event === undefined
       })
-      if (tiled ? item === boardOwner : nested && expanded.has(item.key)) {
+      if (item === boardOwner || (!tiled && nested && expanded.has(item.key))) {
         for (const child of item.pending) {
           const host = activity?.hosts.find(h => h.host === child.ref.host)
           links.set(threadKey(child.ref), { thread: child.ref })
@@ -418,7 +413,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
       }
     }
     const ranks = rankRows()
-    const keys = [...links.keys()].filter(id => ranks.has(id)).sort((a,b) => ranks.get(a)! - ranks.get(b)!)
+    // A result may have left Active while the user was reading it.
+    const positions = ranks.has(key) ? ranks : new Map(peek.side.map((row, i) => [keyOf(row), i + 1]))
+    const keys = [...links.keys()].filter(id => positions.has(id)).sort((a,b) => positions.get(a)! - positions.get(b)!)
     const order = keys.map(id => links.get(id)!)
     const index = order.findIndex((link) => threadKey(link.thread) === key)
     if (index < 0) return
@@ -432,12 +429,10 @@ export function Overview({ ports }: { ports: FramePorts }) {
       scale,
       index,
       order,
-      ranks: keys.map(id => ranks.get(id)!),
-      total: ranks.size,
+      ranks: keys.map(id => positions.get(id)!),
+      total: positions.size,
       identities: keys.map(id => identities.get(id)!),
-      offset:
-        (previewKey === key ? previewOffset.current : null) ?? node.getBoundingClientRect().top - container.getBoundingClientRect().top,
-      scroll: container.scrollTop
+      ...capturePlace(container, node, peek.origin.current)
     })
   }
   function glyph(id: string) {
@@ -446,7 +441,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     const key = aliases.workspaceId(workspaceId)
     return <WorkspaceGlyph {...workspaceLook(key)} projectKey={key} workspaceId={workspaceId} />
   }
-  const openItem = useRowAction(open)
+  const peekItem = useRowAction((item: Item) => inspect(item.row.ref))
   const inspectItem = useRowAction(inspect)
   function thread(item: Item, depth = 0) {
     const total = item.children.length + item.pending.length
@@ -458,7 +453,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         className={depth ? 'ov-child' : undefined}
         style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 12 + 'px' } as CSSProperties) : undefined}
       >
-        <ThreadRow {...{ item, now, scale, view, visible }} active={preview === item} open={openItem} inspect={inspectItem} />
+        <ThreadRow {...{ item, now, scale, view, visible }} active={preview === item} open={peekItem} inspect={inspectItem} />
         {nested && total > 0 && (
           <>
             <ItemButton
@@ -480,7 +475,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                       className="ov-batch min-w-0 flex-1"
                       aria-keyshortcuts="Space"
                       onKeyDown={(event) => previewKeyDown(event, () => inspect(child.ref))}
-                      onClick={() => openRow(child.ref)}
+                      onClick={() => inspect(child.ref)}
                     >
                       <span className="truncate">{child.title}</span>
                       <span className="ml-auto"><PendingStatus status={child.status} /></span>
@@ -501,13 +496,19 @@ export function Overview({ ports }: { ports: FramePorts }) {
   return (
     <div className="ov" data-view={view}>
       <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
-      <div className="ov-body">
-        {/* The side list replaces .ov-list here while peeking. */}
+      <div className="ov-body" ref={body} {...peek.handlers}>
         <div
           className="ov-list"
           data-form={form}
-          data-tiles={tiled || undefined}
-          onKeyDownCapture={gridKeys}
+          data-side={!!peek.current || undefined}
+          data-tiles={tiled && !peek.current || undefined}
+          onKeyDownCapture={event => {
+            peek.onKeyDown(event)
+            if (!peek.current && !event.defaultPrevented) gridKeys(event)
+          }}
+          onFocusCapture={event => {
+            if (view === 'Inspector' && !peek.current) focus(event.target.dataset.overviewKey)
+          }}
           ref={list}
           tabIndex={-1}
           aria-label="Overview results"
@@ -516,9 +517,11 @@ export function Overview({ ports }: { ports: FramePorts }) {
           }}
           {...keys}
         >
-          <Results loading={loading}>
+          {peek.current ? (
+            <SideList rows={peek.side} current={peek.key!} now={now} inspect={inspect} />
+          ) : <Results loading={loading}>
           {tiled ? (
-            <TileGrid {...{ form, grid, tiles, preview, now, visible }} open={openItem} inspect={inspectItem} />
+            <TileGrid {...{ form, grid, tiles, preview, now, visible }} open={peekItem} inspect={inspectItem} />
           ) : unavailable || (selected.length === 0 && !(view === 'Workspaces' && columns.length)) ? (
             <Empty>
               <EmptyHeader>
@@ -595,31 +598,18 @@ export function Overview({ ports }: { ports: FramePorts }) {
               )}
             </>
           )}
-          </Results>
+          </Results>}
         </div>
-        {visible && queued && (
-          <aside data-thread-preview="" aria-label="Thread preview" className="ov-preview" data-explicit="true">
-            <div className="flex items-center justify-between gap-2">
-              <Button size="sm" variant="ghost" onClick={() => ports.preview(null)}>
-                Close
-              </Button>
-            </div>
-            <h2>{queued.title}</h2>
-            <p><PendingStatus status={queued.status} /></p>
-            <Button size="sm" onClick={() => openRow(queued.ref)}>
-              Open thread
-            </Button>
+        {peek.current ? (
+          <Peek item={explicit} {...{ queued, ports, results }} pointer={peek.slide}
+            anchor={explicit && anchor(explicit)}
+            unavailable={!!explicit && criteria.filter === 'Review later' && !anchor(explicit)}
+            open={seq => explicit ? open(explicit, seq) : openRow(queued!.ref)}
+            close={peek.close} focusRow={peek.focusRow} gone={peek.gone} />
+        ) : preview && (
+          <aside className="ov-inspector-panel ov-cell" data-top="" aria-label="Focused thread" onKeyDownCapture={peek.onKeyDown}>
+            <Panel key={preview.key} item={preview} {...{ now, visible }} open={peekItem} inspect={inspectItem} />
           </aside>
-        )}
-        {visible && !queued && preview && (
-          <Preview
-            key={preview.key}
-            item={preview}
-            {...{ ports, results, now }}
-            explicit={!!explicit}
-            open={(seq) => open(preview, seq)}
-            unavailable={criteria.filter === 'Review later' && !anchor(preview)}
-          />
         )}
       </div>
     </div>

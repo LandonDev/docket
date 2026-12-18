@@ -7,6 +7,7 @@ import { threadKey } from '../../navigation/routes'
 import type { FramePorts, ThreadRef } from '../../ports'
 import { PendingStatus } from '../PendingStatus'
 import { liveForecast, type Item } from './model'
+import { capturePlace } from './navigation'
 import { attention, detail, Timing, Title } from './Thread'
 
 export type SideRow = Item | Item['pending'][number]
@@ -163,17 +164,29 @@ export function usePeekList({
     const container = list.current
     if (!container) return
     const next = threadKey(ref)
-    const index = side.findIndex(row => keyOf(row) === next)
-    if (index < 0) return
+    // A mini-board child can be pressed before it has a side row.
+    let order = side
+    let index = side.findIndex(row => keyOf(row) === next)
+    if (index < 0) {
+      for (const [i, parent] of side.entries()) {
+        if (!('row' in parent)) continue
+        const child = [...parent.children, ...parent.pending].find(row => keyOf(row) === next)
+        if (!child) continue
+        order = side.slice()
+        index = i + 1
+        order.splice(index, 0, child)
+        break
+      }
+      if (index < 0) return
+    }
     if (!key) {
       const node = button(next)
       origin.current = {
-        key: next, scroll: container.scrollTop,
-        offset: node ? node.getBoundingClientRect().top - container.getBoundingClientRect().top : 0
+        key: next, ...capturePlace(container, node ?? container)
       }
       setSlide(press.pointer.current)
     } else setSlide(false)
-    remember({ row: side[index], index, order: side.map(keyOf) })
+    remember({ row: order[index], index, order: order.map(keyOf) })
     ports.preview(ref)
   }
   function openKey(id: string) {

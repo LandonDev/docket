@@ -9,7 +9,6 @@ import { devRenders } from '../../../lib/devRenders'
 import { clockTime, dayTime } from '../../../lib/duration'
 import * as clock from '../../../lib/turnClock'
 import * as marks from '../../../lib/sessionSeen'
-import { sessionStore } from '../../../lib/tcserver/store'
 import type { FramePorts, ThreadRef, ActivitySnapshot } from '../../ports'
 import type { ActivityRow } from '../activity/activity'
 import entry from './entry'
@@ -65,7 +64,8 @@ function setup(rows = [run, result], available = true) {
   } as unknown as FramePorts
   function Harness() {
     const [previewed, preview] = useState<ThreadRef | null>(null)
-    return <Overview ports={{ ...ports, previewed, preview }} />
+    if (!active && previewed) preview(null)
+    return <Overview ports={{ ...ports, previewed: active ? previewed : null, preview }} />
   }
   const screen = render(<Harness />)
   return {
@@ -101,19 +101,19 @@ it.each(views)('keeps filters, preview, reads and live forecasts separate in %s'
   expect(row('Compile').textContent).toContain('62%')
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'astra' } })
   fireEvent.keyDown(row('Report'), { key: ' ' })
-  const preview = screen.getByRole('complementary', { name: 'Thread preview' })
-  expect(within(preview).getByText('Saved result')).toBeTruthy()
+  const preview = screen.getByRole('complementary', { name: 'Thread peek' })
+  expect(within(preview).getByLabelText('Review later')).toBeTruthy()
   expect(openThread).not.toHaveBeenCalled()
   expect(save).not.toHaveBeenCalled()
   expect(marks.markSessionsSeen).not.toHaveBeenCalled()
-  fireEvent.click(within(preview).getByText('Close'))
+  fireEvent.click(within(preview).getByLabelText('Close peek'))
   expect(document.activeElement).toBe(row('Report'))
   fireEvent.click(screen.getByRole('button', { name: 'Running 1' }))
   expect(interest).toHaveBeenLastCalledWith([run.ref])
   expect(screen.queryByText('Report')).toBeNull()
   update([{ ...run, estimatedPercent: 73 }, result])
   expect(row('Compile').textContent).toContain('73%')
-  fireEvent.click(row('Compile'))
+  fireEvent.keyDown(row('Compile'), { key: 'Enter' })
   expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
   expect(overviewPosition(ports)).toMatchObject({ view, index: 0, criteria: { filter: 'Running', query: 'astra' } })
   const before = release.mock.calls.length
@@ -133,14 +133,14 @@ it('defaults to Workspaces, releases folded groups, and opens the observed saved
   expect(arrow.classList.contains('rotate-90')).toBe(false)
   expect(interest).toHaveBeenLastCalledWith([])
   fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(openThread).toHaveBeenCalledWith(result.ref, 21)
 })
 it('restores the nearest row when the unread thread leaves the captured order', async () => {
   const next = item('Tomorrow')
   const { ports, update } = setup([result, next])
   fireEvent.click(screen.getByRole('button', { name: 'Unread 2' }))
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   update([next], false)
   update([next])
   await waitFor(() => expect(document.activeElement).toBe(row('Tomorrow')))
@@ -164,67 +164,13 @@ it('pages deep lists, supports keyboard movement, and clears an empty search', (
   fireEvent.click(screen.getByText('Clear filters'))
   expect(screen.getByText('Show more threads')).toBeTruthy()
 })
-it('only writes a durable observed event, using its host revision, and marks read separately', async () => {
-  const request = vi.fn().mockResolvedValue({
-    rows: [
-      { sessionId: 'Report', seq: 29, event: { type: 'assistant-text', text: 'Release complete' } },
-      { sessionId: 'Report', seq: 30, event: { type: 'assistant-text', delta: true, text: 'next' } },
-      { sessionId: 'Report', seq: 31, event: { type: 'turn-complete' } }
-    ]
-  })
-  const link = { request }
-  vi.spyOn(sessionStore, 'metaOf').mockReturnValue(result as never)
-  vi.spyOn(sessionStore, 'linkFor').mockReturnValue(link as never)
-  const { save } = setup()
-  fireEvent.click(screen.getByLabelText('Preview Report'))
-  const preview = within(screen.getByRole('complementary'))
-  await preview.findByText('Release complete')
-  expect(request).toHaveBeenCalledWith('session.events', { sessionId: 'Report', afterSeq: 0, tail: 8 }, { retry: false })
-  await act(async () => fireEvent.click(preview.getByText('Review later')))
-  expect(save).toHaveBeenCalledWith({ ...result.ref, seq: 29 }, true, 7, expect.any(String))
-  await act(async () => fireEvent.click(preview.getByText('Remove')))
-  expect(save).toHaveBeenCalledWith(pin.ref, false, 7, expect.any(String))
-  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
-  fireEvent.click(preview.getByText('Mark read'))
-  expect(marks.markSessionsSeen).toHaveBeenCalledWith(['Report'], result.updatedAt)
-})
-it('won’t send a read or offer a stale event after the owner changes', async () => {
-  const request = vi.fn().mockResolvedValue([{ sessionId: 'Report', seq: 29, event: { type: 'turn-complete' } }])
-  vi.spyOn(sessionStore, 'metaOf').mockReturnValue({ ...result, updatedAt: 9999 } as never)
-  vi.spyOn(sessionStore, 'linkFor').mockReturnValue({ request } as never)
-  const { save } = setup()
-  fireEvent.click(screen.getByLabelText('Preview Report'))
-  const preview = within(screen.getByRole('complementary'))
-  fireEvent.click(preview.getByText('Mark read'))
-  expect(preview.getByText(/This thread changed/)).toBeTruthy()
-  expect(request).not.toHaveBeenCalled()
-  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
-  expect(save).not.toHaveBeenCalled()
-})
 it('doesn’t open the latest thread in place of an unavailable saved event', () => {
   const { openThread } = setup([result], false)
   fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(openThread).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: 'Unavailable result' }).hasAttribute('disabled')).toBe(true)
-})
-it.each(['conflict', 'unavailable', 'rejection'])('allows retry after a pin %s and keeps the saved event time', async (error) => {
-  const { save } = setup()
-  if (error === 'rejection') save.mockRejectedValueOnce(new Error('offline'))
-  else save.mockResolvedValueOnce(error)
-  fireEvent.click(screen.getByLabelText('Preview Report'))
-  const preview = within(screen.getByRole('complementary'))
-  expect(document.querySelector('time')?.dateTime).toBe(new Date(pin.ts).toISOString())
-  fireEvent.click(preview.getByText('Remove'))
-  const message = error === 'conflict' ? /Saved results changed/ : /Check the connection and retry/
-  expect(await preview.findByText(message)).toBeTruthy()
-  expect(preview.getByText('Saved result')).toBeTruthy()
-  await act(async () => fireEvent.click(preview.getByText('Remove')))
-  expect(save).toHaveBeenCalledTimes(2)
-  expect(save).toHaveBeenLastCalledWith(pin.ref, false, 7, expect.any(String))
-  expect(save.mock.calls[1][3]).not.toBe(save.mock.calls[0][3])
-  expect(preview.queryByText(message)).toBeNull()
-  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+  expect(screen.getByText('Unavailable result')).toBeTruthy()
+  expect(screen.queryByLabelText('Open thread')).toBeNull()
 })
 
 it('applies the exact time range boundary even when the clock advances within one minute', async () => {
@@ -257,7 +203,7 @@ it.each(views)('folds nested threads in %s without losing the child forecast, re
   fireEvent.click(screen.getByLabelText('Threads in Nested'))
   expect(interest).toHaveBeenLastCalledWith([root.ref, sub.ref, saved.ref, child.ref])
   expect(row('Compile').textContent).toContain('62%')
-  fireEvent.click(row('Compile'))
+  fireEvent.keyDown(row('Compile'), { key: 'Enter' })
   expect(overviewPosition(ports)?.order.map((o) => o.thread)).toEqual([root.ref, sub.ref, saved.ref, child.ref])
   expect(overviewPosition(ports)).toMatchObject({ ranks: [1, 2, 3, 4], total: 4 })
   expect(screen.getByLabelText('All 1')).toBeTruthy()
@@ -265,15 +211,21 @@ it.each(views)('folds nested threads in %s without losing the child forecast, re
   fireEvent.click(screen.getByLabelText('Threads in Master'))
   expect(interest).toHaveBeenLastCalledWith([root.ref])
   fireEvent.click(screen.getByLabelText('Review later 1'))
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(openThread).toHaveBeenLastCalledWith(result.ref, 21)
 })
 
-it('shows a status only once when the preview has no step', () => {
+it('shows one status in the focused Inspector panel from 960px', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(960)
   localStorage.setItem('docket.overview.view', 'Inspector')
-  setup([item('Check release', { status: 'waiting' })])
+  setup([item('Check release', { status: 'waiting' }), run])
   const preview = within(screen.getByRole('complementary'))
   expect(preview.getAllByText('Needs you')).toHaveLength(1)
+  act(() => row('Compile').focus())
+  expect(preview.getByText('Compile')).toBeTruthy()
+  fireEvent.click(row('Compile'))
+  expect(screen.queryByLabelText('Focused thread')).toBeNull()
+  expect(screen.getByLabelText('Thread peek')).toBeTruthy()
 })
 
 it('uses one device clock for Timeline labels and finished rows', () => {
@@ -321,9 +273,9 @@ it('restores a pending child by identity even when it starts running during the 
   expect(preview.queryByText('Office Box')).toBeNull()
   expect(openThread).not.toHaveBeenCalled()
   expect(marks.markSessionsSeen).not.toHaveBeenCalled()
-  fireEvent.click(preview.getByText('Close'))
+  fireEvent.click(preview.getByLabelText('Close peek'))
   fireEvent.click(screen.getByLabelText('Preview Compile'))
-  fireEvent.click(within(screen.getByRole('complementary')).getByText('Open thread'))
+  fireEvent.click(within(screen.getByRole('complementary')).getByLabelText('Open thread'))
   expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
   expect(overviewPosition(ports)).toMatchObject({ index: 1, order: [{ thread: root.ref }, { thread: run.ref }] })
   update([root], false)
@@ -341,7 +293,7 @@ it.each([null, 'own'])('only constrains a saved child to its own project (%s)', 
   ])
   expect(screen.getByLabelText('All 1')).toBeTruthy()
   fireEvent.click(screen.getByLabelText('Review later 1'))
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(overviewPosition(ports)?.order[0]).toEqual({
     thread: result.ref,
     anchor: 21,
@@ -361,7 +313,8 @@ it('keeps the chosen event and both levels of expansion while another workspace 
   fireEvent.click(screen.getByLabelText('Threads in Master'))
   fireEvent.click(screen.getByLabelText('Threads in Nested'))
   fireEvent.click(screen.getByLabelText('Preview Report'))
-  fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Saved result' }))
+  fireEvent.click(screen.getByLabelText('Review later'))
+  fireEvent.click(await screen.findByText(/Saved result/))
   expect(openThread).toHaveBeenCalledWith(saved.ref, 21)
   const visit = overviewPosition(ports)!
   expect(visit.collapsed).toHaveLength(1)
@@ -381,7 +334,7 @@ it('ignores a stale DOM key and focuses the list if all unread rows vanish', asy
   const stale = document.createElement('div')
   stale.dataset.overviewKey = 'stale'
   list.prepend(stale)
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(overviewPosition(ports)?.order).toHaveLength(1)
   stale.remove()
   update([], false)
@@ -397,7 +350,7 @@ it('holds the return offset through late forecasts and read marks until the read
   let top = 1000
   vi.spyOn(original, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top - list.scrollTop, 200, 40))
   list.scrollTop = 850
-  fireEvent.click(original)
+  fireEvent.keyDown(original, { key: 'Enter' })
   update([result, next], false)
   update([result, next])
   await waitFor(() => expect(document.activeElement).toBe(original))
@@ -424,7 +377,7 @@ it('returns to the focused second-page thread at the same viewport offset', asyn
   list.scrollTop = 3000
   let top = 72
   vi.spyOn(target, 'getBoundingClientRect').mockImplementation(() => ({ top }) as DOMRect)
-  fireEvent.click(target, { detail: 0 })
+  fireEvent.keyDown(target, { key: 'Enter' })
   expect(overviewPosition(ports)?.offset).toBe(72)
   update(items, false)
   top = 108
@@ -442,7 +395,7 @@ it('keeps a read result that still matches beyond page two without subscribing t
   fireEvent.click(screen.getByLabelText('All 307'))
   fireEvent.click(screen.getByText('Show more threads'))
   fireEvent.click(screen.getByLabelText('Threads in Record 0'))
-  fireEvent.click(row('Record 104'))
+  fireEvent.keyDown(row('Record 104'), { key: 'Enter' })
   const read = items.map((item, i) => i === 104 ? { ...item, readAt: item.updatedAt } : item)
   update(read, false)
   update(read)
@@ -464,7 +417,7 @@ it('counts unloaded rows inside a workspace before the next visible group', () =
   const list = document.querySelector('.ov-list')!
   expect(Array.from(list.querySelectorAll('button')).filter(b => b.tabIndex === 0)).toHaveLength(1)
   expect(list.querySelectorAll('.ov-row')).toHaveLength(100)
-  fireEvent.click(row('Thread 001'))
+  fireEvent.keyDown(row('Thread 001'), { key: 'Enter' })
   const pos = overviewPosition(ports)!
   expect(pos.total).toBe(106)
   expect(pos.ranks?.[pos.index]).toBe(54)
@@ -489,7 +442,7 @@ it('keeps counts stable across filters and expanded batches', () => {
   counts()
   fireEvent.click(screen.getByLabelText('Running 1'))
   counts()
-  fireEvent.click(row('Master'))
+  fireEvent.keyDown(row('Master'), { key: 'Enter' })
   expect(overviewPosition(ports)?.total).toBe(2)
   fireEvent.click(screen.getByLabelText('All 2'))
   counts()
@@ -515,7 +468,7 @@ it('reserves room for a quiet project on the first page and keeps the full rank 
   const { ports } = setup([...busy, quiet])
   expect(document.querySelectorAll('.ov-row')).toHaveLength(100)
   expect(screen.getByRole('button', { name: 'Quiet 1' })).toBeTruthy()
-  fireEvent.click(row('Quiet report'))
+  fireEvent.keyDown(row('Quiet report'), { key: 'Enter' })
   const position = overviewPosition(ports)!
   expect(position.ranks?.[position.index]).toBe(111)
 })
@@ -573,7 +526,7 @@ it('skips unaffected rows when one thread finishes and opens with the new order'
   const before = devRenders.overviewThread
   update([{ ...run, status: 'done', forecast: null, readAt: 1234 }, { ...result }])
   expect(devRenders.overviewThread).toBe(before)
-  fireEvent.click(row('Report'))
+  fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(overviewPosition(ports)?.total).toBe(1)
 })
 
@@ -692,7 +645,7 @@ it('opens the matching queued child from a panel without selecting its master', 
   fireEvent.click(screen.getByLabelText('Preview Child'))
   expect(within(screen.getByRole('complementary')).getByText('Queued')).toBeTruthy()
   expect(openThread).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByText('Open thread'))
+  fireEvent.click(screen.getByLabelText('Open thread'))
   expect(openThread.mock.calls[0][0]).toEqual(child.ref)
 })
 
@@ -722,4 +675,68 @@ it('releases the master feed when the Overview row is hidden', () => {
   expect(release).toHaveBeenCalledTimes(1)
   update(rows)
   expect(subscribe).toHaveBeenCalledTimes(2)
+})
+
+it('peeks from a tile, keeps a single list stop before the header and restores the original tile', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(720)
+  const { openThread } = setup()
+  const list = screen.getByLabelText('Overview results')
+  const first = list.querySelector<HTMLElement>('.ov-hit')!
+  const origin = first.dataset.overviewKey
+  list.scrollTop = 63
+  fireEvent.click(first, { detail: 1 })
+  const pane = screen.getByLabelText('Thread peek')
+  expect(pane.hasAttribute('data-slide')).toBe(true)
+  expect(list.querySelector('.ov-hit')).toBeNull()
+  expect([...list.querySelectorAll<HTMLButtonElement>('.ov-side')].filter(el => el.tabIndex === 0)).toHaveLength(1)
+  const side = list.querySelector<HTMLElement>('[aria-current=true]')!
+  expect(document.activeElement).toBe(side)
+  expect(side.compareDocumentPosition(within(pane).getByLabelText('Open thread')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(fireEvent.keyDown(side, { key: 'Tab' })).toBe(true)
+  fireEvent.keyDown(side, { key: 'ArrowRight' })
+  expect(document.activeElement).not.toBe(side)
+  list.scrollTop = 7
+  fireEvent.keyDown(document.activeElement!, { key: ' ' })
+  expect(screen.queryByLabelText('Thread peek')).toBeNull()
+  expect((document.activeElement as HTMLElement).dataset.overviewKey).toBe(origin)
+  expect(list.scrollTop).toBe(63)
+  expect(openThread).not.toHaveBeenCalled()
+})
+
+it('opens the original thread on a second click over the new layout', () => {
+  const { openThread, ports } = setup()
+  const list = screen.getByLabelText('Overview results')
+  const target = row('Report')
+  list.scrollTop = 200
+  vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 82, 400, 60))
+  fireEvent.click(target, { detail: 1 })
+  expect(openThread).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText('Close peek'), { detail: 2 })
+  expect(openThread).toHaveBeenCalledExactlyOnceWith(result.ref, undefined)
+  expect(overviewPosition(ports)).toMatchObject({ offset: 82, scroll: 200 })
+})
+
+it('keeps the live thread selected on finish, and Enter still opens it after it leaves Active', () => {
+  const { update, openThread } = setup()
+  fireEvent.click(row('Compile'))
+  update([item('Compile', { readAt: run.updatedAt }), result])
+  expect(screen.getByLabelText('Active 1')).toBeTruthy()
+  expect(document.activeElement?.textContent).toContain('Compile')
+  expect(screen.getByRole('heading', { name: /Compile/ })).toBeTruthy()
+  fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+  expect(openThread).toHaveBeenCalledWith(run.ref, undefined)
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+})
+
+it('gives a narrow Inspector its whole table and opens a peek by key without sliding', () => {
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(959)
+  localStorage.setItem('docket.overview.view', 'Inspector')
+  setup()
+  expect(screen.queryByLabelText('Focused thread')).toBeNull()
+  fireEvent.keyDown(row('Compile'), { key: ' ' })
+  expect(screen.getByLabelText('Thread peek').hasAttribute('data-slide')).toBe(false)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Report' } })
+  expect(screen.queryByLabelText('Thread peek')).toBeNull()
+  expect(row('Report')).toBeTruthy()
 })

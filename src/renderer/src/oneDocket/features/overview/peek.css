@@ -172,3 +172,7 @@
   overflow: clip;
   z-index: 1;
 }
+.ov-inspector-panel {
+  flex: 0 0 clamp(360px, 36%, 540px);
+  min-height: 0;
+}

@@ -103,6 +103,8 @@ it('uses the registered frame slots and live result and activity stores for an a
   vi.spyOn(registry, 'environmentsSnapshot').mockReturnValue([env])
   const pin = { ref: { host: 'box', sessionId: 'report', seq: 41 }, ts: now, available: true }
   const request = vi.fn(async (method: string, { sessionIds = [] }: { sessionIds?: string[] } = {}) => {
+    if (method === 'computer.sessions') return { sessions: [] }
+    if (method === 'session.events') return { rows: [] }
     if (method === 'reviewPins.list') return { revision: 3, pins: [pin] }
     if (method === 'eta.summaries')
       return {
@@ -181,15 +183,20 @@ it('uses the registered frame slots and live result and activity stores for an a
   expect(overview.getByLabelText('Unread 1')).toBeTruthy()
   expect(await overview.findByText(estimate)).toBeTruthy()
   fireEvent.click(overview.getByLabelText('Preview Final report'))
-  expect(overview.getByText('Saved result')).toBeTruthy()
+  expect(overview.getByLabelText('Review later')).toBeTruthy()
   expect(thread).not.toHaveBeenCalled()
-  fireEvent.keyDown(overview.getByText('Close'), { key: 'Escape' })
+  fireEvent.keyDown(overview.getByLabelText('Close peek'), { key: 'Escape' })
+  expect(document.activeElement?.getAttribute('aria-current')).toBe('true')
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  expect(overview.queryByLabelText('Thread peek')).toBeNull()
   expect(overview.getByLabelText('Unread 1')).toBeTruthy()
   expect(request.mock.calls.some(([method]) => method === 'session.markRead' || method === 'reviewPins.set')).toBe(false)
   // The root's seat can remember a child even when a different tab is active.
   subagentPort.openSubagent('report', { id: 'child', environmentId: 'box' })
   fireEvent.click(overview.getByLabelText('Review later 1'))
   fireEvent.click(overview.getByText('Final report'))
+  expect(thread).not.toHaveBeenCalled()
+  fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
   await waitFor(() => expect(thread.mock.calls[0]?.slice(0, 2)).toEqual(['report', 41]))
   await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
   await waitFor(() => expect(subagentPort.shownOf('report')).toBeNull())
@@ -199,7 +206,8 @@ it('uses the registered frame slots and live result and activity stores for an a
   expect(overview.getByLabelText('Review later 1').getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(overview.getByLabelText('All 3'))
   fireEvent.click(overview.getByLabelText('Preview Final report'))
-  fireEvent.click(within(overview.getByRole('complementary')).getByRole('button', { name: 'Saved result' }))
+  fireEvent.click(overview.getByLabelText('Review later'))
+  fireEvent.click(await screen.findByText(/Saved result/))
   const controls = within(await screen.findByRole('group', { name: 'Overview results' }))
   expect(controls.getByRole('status').textContent).toBe('3 of 3')
   fireEvent.click(controls.getByLabelText('Previous result'))
