@@ -220,9 +220,11 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   own name for this computer, `code:local:…`) the row is held: nothing is
   set by a guess.
 - **Where else it shows.** A workspace tab's menu in One Docket has a
-  ticked "Away" row for that workspace (features/workspaceMenu/actions.ts);
-  a repo inside a job has none of its own, since its threads are the
-  job's. The top row carries no Away mark. Threads → "Away in This
+  ticked "Away" row for that workspace, after Customize and Appearance
+  (features/workspaceMenu/actions.ts); a repo inside a job has none of its
+  own, since its threads are the job's. The top row carries no Away mark.
+  The original layout's workspace menu has none either: its workspace is
+  the one in front, which the foot's row already switches. Threads → "Away in This
   Workspace" (a checkbox row, `MenuState.checked.away`), "Away in All
   Workspaces" and "End Away in All Workspaces" (menuTree.ts ids `away`,
   `away_all`, `away_end`; greyed by lib/nativeMenuState.ts). Settings →
