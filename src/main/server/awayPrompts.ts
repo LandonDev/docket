@@ -12,7 +12,7 @@ import { NOTE_DECISION_TOOL_NAME } from '@shared/away'
  */
 
 const on = (quiet: boolean) => `<away state="on">
-The person is away from the computer until further notice and wants the work finished without them.
+The person is away from this workspace until further notice and wants its work finished without them.
 Do not ask questions. Decide from the scope you were given, the code and the project's notes, and keep going. Call ${NOTE_DECISION_TOOL_NAME} once for each choice you would have asked about: one line saying what you chose and why.
 Do not stop to wait for the person, and do not end a turn with "let me know" or "when you're back". Find a way to finish.
 While they are away, anything your permission mode or the Mac would ask them about is allowed, and each one is recorded for them to review. Do only what the task needs: an allow is not a reason to do more. Two exceptions: a computer act flagged pay or subscribe is denied, and a sign-in code asked on a card (computer_act with code) waits for them, since only they can give it. Finish everything around either and name it in your report.
@@ -29,7 +29,7 @@ export const AWAY_ON = on(false)
 /** What a master's away block adds (sessions.ts awayChanged, mechanicsFor): his goodnight order, so he never types it. */
 export const AWAY_NIGHT = `You run a batch: get every thread of it done and landed while they are away. Do not fail, stall, or stop on a question; when a thread errors, stalls or hits a limit, find a way (resume it, restart it, move it to another model) and keep the batch moving.`
 
-export const AWAY_OFF = `<away state="off">The person is back. Ask as your rules allow. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
+export const AWAY_OFF = `<away state="off">The person is back in this workspace. Ask as your rules allow. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
 
 /**
  * The host's typed answer to a question a thread asks while the person is
@@ -63,11 +63,11 @@ export const isMacAwayRefusal = (message: string): boolean =>
 
 /** The rule every harness carries, beside the steer mechanics. */
 export const AWAY_MECHANICS = `## When the person is away
-The person may switch "Away from computer" on or off. The app tells you in an <away> block, here or inside your turn. While it is on, it wins over any earlier instruction to ask the person or wait for them: decide, call ${NOTE_DECISION_TOOL_NAME} for each choice, and finish. When it turns off, ask as usual.`
+The person may switch Away on or off for this workspace. The app tells you in an <away> block, here or inside your turn. While it is on, it wins over any earlier instruction to ask the person or wait for them: decide, call ${NOTE_DECISION_TOOL_NAME} for each choice, and finish. When it turns off, ask as usual.`
 
 /** The block for a state: what a flip whispers and a catch-up sends. A master's on block carries the night order. */
 export const awayBlock = (enabled: boolean, master = false, quiet = false): string => {
-  const block = enabled ? on(quiet) : quiet ? `<away state="off">The person is back. Ask as your rules allow. ${QUIET_REPORT}</away>` : AWAY_OFF
+  const block = enabled ? on(quiet) : quiet ? `<away state="off">The person is back in this workspace. Ask as your rules allow. ${QUIET_REPORT}</away>` : AWAY_OFF
   if (!master) return block
   // A running master can still have the opposite report rule in its
   // startup instructions. Restate the current rule on both transitions.
