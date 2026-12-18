@@ -155,6 +155,11 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Done", "local"],
     ["Done", "local"],
   ],
+  // The people dialog: "Done, but…" once the host answered the press and the list did not read again; Done is its close.
+  [`${R}/guests/PeopleDialog.tsx`]: [
+    ["Done, but the list did not update.", "answer"],
+    ["Done", "local"],
+  ],
   [`${R}/history/HistoryCanvas.tsx`]: [
     ["Restored", "read"],
     ["Saved", "read"],
