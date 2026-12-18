@@ -3820,6 +3820,10 @@ because they always asked the thread's host (`attachment.read`).
   video's seeks, nothing cached (an agent rewrites its screenshots). A host
   out of reach answers 503 with the reason; a token the host no longer has,
   404. `/asset/file/…` on the fixed port mirrors it for the box's own `/ui`.
+  A host the window reaches through the box (a relayed lane) has no peer
+  link from the window's main process: a step's picture there is read over
+  the window's own lane with `media.read`, a `read` row (lib/farMedia.ts,
+  docs/agents/computer-use.md "A picture in the transcript").
 - **A file that is not there** says so with the host's name: the editor's
   line reads "No such file on The box." (`openFailureText`); any other
   refusal keeps the host's words. When an image, video or audio element

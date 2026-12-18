@@ -23,6 +23,20 @@ export const reachedThroughBox = (environmentId: string): boolean => !!registry.
 
 /** By host and address (its token and mtime), least recently used first. */
 const held = new Map<string, Promise<string>>();
+/** The object URLs made and not yet revoked. */
+const live = new Set<string>();
+
+const revoke = (read: Promise<string>): void =>
+  void read.then(
+    (url) => {
+      live.delete(url);
+      URL.revokeObjectURL(url);
+    },
+    () => undefined,
+  );
+
+/** Whether a URL can still be drawn: any but an object URL this reader made and has since let go of. */
+export const farUrlHeld = (url: string): boolean => !url.startsWith("blob:") || live.has(url);
 
 function decodeBase64(data: string): Uint8Array<ArrayBuffer> {
   const bin = atob(data);
@@ -45,7 +59,9 @@ async function readWhole(environmentId: string, token: string, mime: string): Pr
     parts.push(bytes);
     offset += bytes.length;
   }
-  return URL.createObjectURL(new Blob(parts, { type: mime }));
+  const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+  live.add(url);
+  return url;
 }
 
 /** The file as an object URL of this window, read over its lane once per address; a read that fails is not kept. */
@@ -65,9 +81,9 @@ export function farMediaUrl(environmentId: string, media: Pick<FileMedia, "url" 
     if (held.get(key) === read) held.delete(key);
   });
   while (held.size > HELD) {
-    const [oldest, url] = held.entries().next().value as [string, Promise<string>];
+    const [oldest, read] = held.entries().next().value as [string, Promise<string>];
     held.delete(oldest);
-    void url.then((u) => URL.revokeObjectURL(u), () => undefined);
+    revoke(read);
   }
   return read;
 }
@@ -78,11 +94,11 @@ export function dropFarMedia(environmentId: string, media: Pick<FileMedia, "url"
   const hit = held.get(key);
   if (!hit) return;
   held.delete(key);
-  void hit.then((u) => URL.revokeObjectURL(u), () => undefined);
+  revoke(hit);
 }
 
 /** Drop everything held (tests). */
 export function forgetFarMedia(): void {
-  for (const read of held.values()) void read.then((u) => URL.revokeObjectURL(u), () => undefined);
+  for (const read of held.values()) revoke(read);
   held.clear();
 }

@@ -4,7 +4,7 @@ const { mediaRange } = vi.hoisted(() => ({ mediaRange: vi.fn() }));
 vi.mock("./fs", () => ({ mediaRange }));
 
 import { registry } from "./connection";
-import { dropFarMedia, farMediaUrl, forgetFarMedia, reachedThroughBox } from "./farMedia";
+import { dropFarMedia, farMediaUrl, farUrlHeld, forgetFarMedia, reachedThroughBox } from "./farMedia";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const media = (n = 1) => ({ mime: "image/jpeg", url: `tempcode-asset://file/${TOKEN}/000${n}.jpg?v=${n}&host=env_mini` });
@@ -66,7 +66,11 @@ describe("farMediaUrl", () => {
     dropFarMedia("env_mini", media());
     await Promise.resolve();
     expect(revoked).toEqual(["blob:1"]);
+    // The lightbox never gets a URL it let go of; any other address is drawn as it is.
+    expect(farUrlHeld("blob:1")).toBe(false);
     expect(await farMediaUrl("env_mini", media())).toBe("blob:2");
+    expect(farUrlHeld("blob:2")).toBe(true);
+    expect(farUrlHeld("tempcode-asset://file/x/a.jpg")).toBe(true);
   });
 
   it("holds the newest 64, revoking the one it lets go", async () => {

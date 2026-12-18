@@ -203,8 +203,6 @@ describe('METHOD_CAPABILITY', () => {
         'workspaceLayout.set',
         // A stored agent page, read by another host's main process over the peer link.
         'page.read',
-        // A slice of a media file by its token, the same way.
-        'media.read',
         // A forwarded dev server's binding and streams, from the Mac's main process (contract-ports.ts).
         ...methods.filter((m) => m.startsWith('ports.') && m !== 'ports.forwards' && m !== 'ports.setForwarding'),
         // A thread crosses between hosts only under an admin key, judged by mayAct's move row for both ends (shared/moving.ts).
@@ -393,6 +391,13 @@ describe('the giver and given computers (pc-setup.md)', () => {
   const ADMIN = ['admin', 'read'] as const
   const GIVER = ['admin', 'give', 'read'] as const
   const DEVICE = ['device', 'operate', 'approve', 'read'] as const
+
+  // A window reaching a far computer through the box reads a step's picture over its lane with its own key: the giver's,
+  // an own computer's (the giver's thread read on the Mac mini), as any key that may ask fs.media for the token.
+  it('media.read asks what fs.media asks, so every key that gets a picture\'s token may read its bytes', () => {
+    expect(requiredCapability(req('media.read', { token: 'a'.repeat(32), offset: 0, length: 1 }))).toBe(requiredCapability(req('fs.media', { path: '/w/a.jpg' })))
+    for (const caps of [ADMIN, ['own', 'operate', 'approve', 'read'], DEVICE, ['read']] as const) expect(capabilityRefusal(caps as never, req('media.read'))).toBeNull()
+  })
 
   it('a setup link\'s pairing is the giver\'s; a pending key reaches only its own setup', () => {
     expect(requiredCapability({ method: 'remote.pairings.create', params: { name: 'PC', audience: 'client', caps: ['pending'], setup: { verifier: 'v', bundle: 'b', name: 'PC' } } } as never)).toBe('give')

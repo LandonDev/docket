@@ -5,7 +5,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { openLightbox, type LightboxItem } from "../../chrome/lightboxStore";
 import { cn } from "../../lib/cn";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../lib/connection";
-import { dropFarMedia, farMediaUrl, reachedThroughBox } from "../../lib/farMedia";
+import { dropFarMedia, farMediaUrl, farUrlHeld, reachedThroughBox } from "../../lib/farMedia";
 import { fileMedia, type FileMedia } from "../../lib/fs";
 import { useHostState } from "../../lib/hostState";
 import { assetHref } from "../../lib/nativeWeb";
@@ -33,15 +33,13 @@ const SEVERAL_MAX = 240;
 const LINE_MAX = 4;
 
 /** `missing`: its host answered that it has no such picture. `failed`: the read itself did not answer (the host out
- *  of reach, a dropped call): nothing is known of the picture, and `retry` asks again; `retrying` while it does.
- *  `away`: the host cannot answer now (offline, asleep, signed out), said as its sentence ("Mac mini is offline"),
- *  in place of a Retry that cannot work; the picture is read again when it is back. */
+ *  of reach, a dropped call): nothing is known of the picture, and `retry` asks again; `retrying` while it does. */
 export type ShotMedia =
   | { status: "pending" }
   /** `fail`: the image itself did not load (the host answered, then dropped): the picture becomes a failed read. */
   | { status: "ready"; url: string; fail?: () => void }
   | { status: "missing" }
-  | { status: "failed"; retry: () => void; retrying?: boolean; away?: string | null };
+  | { status: "failed"; retry: () => void; retrying?: boolean };
 
 /** What a picture's host answers: the picture, none (it no longer has it), or no answer at all (`failed`). */
 type ShotRead = { status: "ready"; url: string } | { status: "missing" } | { status: "failed" };
@@ -111,7 +109,7 @@ export function useShotsMedia(
   host: string,
   paths: readonly string[],
   known?: Readonly<Record<string, ShotMedia>>,
-): { media: (path: string) => ShotMedia; failed: readonly string[]; retry: () => void; retrying: boolean; away: string | null } {
+): { media: (path: string) => ShotMedia; failed: readonly string[]; retry: () => void; retrying: boolean } {
   const key = paths.join("\n");
   // What the caller already holds is never asked for; the effect keys on which paths those are, not on the object.
   const knownKey = paths.filter((path) => known?.[path]).join("\n");
@@ -170,31 +168,17 @@ export function useShotsMedia(
       ),
     ).then(() => setAskingIn((was) => (was === cycle ? null : was)));
   };
-  const away = awaySentence(useHostState(host));
   const media = (path: string): ShotMedia => {
-    if (broken.has(path)) return { status: "failed", retry, retrying, away };
+    if (broken.has(path)) return { status: "failed", retry, retrying };
     const m = given(path);
-    if (m) return m.status === "failed" ? { ...m, retry, retrying, away } : m.status === "ready" ? { ...m, fail: () => fail(path) } : m;
+    if (m) return m.status === "failed" ? { ...m, retry, retrying } : m.status === "ready" ? { ...m, fail: () => fail(path) } : m;
     const read = reads[path];
     if (!read) return { status: "pending" };
     if (read.status === "ready") return { ...read, fail: () => fail(path) };
-    return read.status === "failed" ? { status: "failed", retry, retrying, away } : read;
+    return read.status === "failed" ? { status: "failed", retry, retrying } : read;
   };
   const failed = paths.filter((path) => media(path).status === "failed");
-  // The host came back: what failed while it was away is asked again, unpressed, once.
-  const latestRetry = useRef(retry);
-  useEffect(() => {
-    latestRetry.current = retry;
-  });
-  const [wasAway, setWasAway] = useState(false);
-  useEffect(() => {
-    if (away) setWasAway(true);
-    else if (wasAway) {
-      setWasAway(false);
-      latestRetry.current();
-    }
-  }, [away, wasAway]);
-  return { media, failed, retry, retrying, away };
+  return { media, failed, retry, retrying };
 }
 
 /** One picture as its host answers (the code dialog's window). */
@@ -224,10 +208,25 @@ export function ShotImage({ media }: { media: Extract<ShotMedia, { status: "read
 /**
  * Pictures whose read did not answer: one red line with Retry (DESIGN "Loading and empty states"), however many of
  * a line failed, so the same words are never said twice. The Retry pressed spins until every picture it asked for
- * answers, and the line stays while it does. While their host cannot answer at all (`away`), its sentence stands in
- * the line's place, muted, with no Retry: asking again could not work, and they are read again when it is back.
+ * answers, and the line stays while it does. While their host cannot answer at all, its sentence ("Mac mini is
+ * offline") stands in the line's place, muted, with no Retry: asking again could not work, and they are read again
+ * when it is back. Only a line with a failed picture watches its host.
  */
-export function PictureReadFailed({ retry, retrying = false, count = 1, away }: { retry: () => void; retrying?: boolean; count?: number; away?: string | null }) {
+export function PictureReadFailed({ host, retry, retrying = false, count = 1 }: { host: string; retry: () => void; retrying?: boolean; count?: number }) {
+  const away = awaySentence(useHostState(host));
+  // The host came back: what failed while it was away is asked again, unpressed, once.
+  const latestRetry = useRef(retry);
+  useEffect(() => {
+    latestRetry.current = retry;
+  });
+  const [wasAway, setWasAway] = useState(false);
+  useEffect(() => {
+    if (away) setWasAway(true);
+    else if (wasAway) {
+      setWasAway(false);
+      latestRetry.current();
+    }
+  }, [away, wasAway]);
   if (away) {
     return (
       <p data-slot="computer-shot-away" className="min-w-0 text-xs text-muted-foreground">
@@ -324,8 +323,9 @@ export function ComputerShotRow({
   const open = (index: number, from: DOMRect, url: string | null): void => {
     if (url) urls.current.set(shots[index].path, url);
     const items: LightboxItem[] = shots.map((s) => {
+      // A far picture's object URL the reader has since let go of is read again by its path.
       const src = urls.current.get(s.path);
-      return src ? { environmentId: host, name: s.label, src } : { environmentId: host, name: s.label, path: s.path };
+      return src && farUrlHeld(src) ? { environmentId: host, name: s.label, src } : { environmentId: host, name: s.label, path: s.path };
     });
     openLightbox(items, index, from);
   };
@@ -350,7 +350,7 @@ export function ComputerShotRow({
       {/* However many of the line failed, one line under it says so, with one Retry for them all. */}
       {reads.failed.length ? (
         <div className="mt-2 min-w-0">
-          <PictureReadFailed retry={reads.retry} retrying={reads.retrying} count={reads.failed.length} away={reads.away} />
+          <PictureReadFailed host={host} retry={reads.retry} retrying={reads.retrying} count={reads.failed.length} />
         </div>
       ) : null}
     </div>

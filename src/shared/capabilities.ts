@@ -492,7 +492,10 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'remote.sessions.revoke': 'admin',
   'remote.settings.set': 'admin',
   'page.read': 'admin',
-  'media.read': 'admin',
+  // A slice of a media file by the token `fs.media` minted for it: no more than that `read` answer's address loads
+  // (the /asset mirror serves it to any client key), so a window reaching a far computer through the box reads a
+  // picture's bytes over its own lane with the key that asked (lib/farMedia.ts), an own computer's too.
+  'media.read': 'read',
   // Introducing, handing off and withdrawing an account is the giver's alone (pc-setup.md); a pull is any admin
   // link's or a device's, a pull that takes a grant over is the giver's (requiredCapability).
   'accounts.push': 'give',
