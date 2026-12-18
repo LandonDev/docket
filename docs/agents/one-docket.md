@@ -15,7 +15,7 @@ layout. The web app has no switch.
 - In `src/main/windowFrame.ts`, `LAYOUT_SWITCH_RELEASED` enables the
   switch in packaged builds. For unpackaged builds, `layoutSwitchAvailable`
   still requires `TEMP_CODE_ONE_DOCKET_PROOF=1` and a separate data
-  directory. See the [proof guide](../../scripts/one-docket-proof/README.md).
+  directory. See the [box proof guide](../../scripts/one-docket-proof/README.md).
 - `src/main/windows.ts` gives all eligible windows one launch ID. Under
   `src/renderer/src`, `root/choice.ts` owns `docket.oneDocket.enabled.v2`.
   `bootChoice` stamps the running and pending choices in `docket.layout.launch`.
@@ -320,8 +320,8 @@ or `registry.holds` before using it.
 
 ## Checks
 
-Use [the proof rig](../../scripts/one-docket-proof/README.md) for the
-real-window walk, copies, cleanup and audit. Keep private rows and shots
+Use [the box proof rig](../../scripts/one-docket-proof/README.md) for the
+read-only window, isolated copies, paired Work checks, cleanup and audit. Keep private rows and shots
 outside the repository. For a code change, run the relevant tests with
 `NODE_ENV=test`.
 

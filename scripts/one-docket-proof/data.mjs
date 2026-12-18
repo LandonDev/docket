@@ -4,20 +4,13 @@ import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 
 export const root = '/srv/agents/home/.one-docket-proof'
-export const macRun = 'mac-rehearsal-box'
 export function runMode(name) {
-  if (name === macRun) return 'copy'
   if (/^window-[1-9]\d{3,4}$/.test(name)) return 'window'
   const match = /^(copy|pair)-[a-z0-9][a-z0-9-]{0,19}$/.exec(name)
   if (!match) throw Error('Expected a named proof run')
   return match[1]
 }
 
-// Only the reserved Mac copy gets a helper, hidden by the mount over the real home.
-export function helperDir(commit) {
-  if (!/^[0-9a-f]{40}$/.test(commit)) throw Error('Invalid proof revision')
-  return root + '/mac-helper-' + commit
-}
 const live = '/srv/agents/temp-code-data'
 export const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
 export function save(path, value) {

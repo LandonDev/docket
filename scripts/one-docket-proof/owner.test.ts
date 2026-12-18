@@ -12,18 +12,17 @@ import {
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
-import { macRun, runMode } from './data.mjs'
+import { runMode } from './data.mjs'
 
 describe('proof run names', () => {
-  it('reserves the Mac copy, keeps windows by port and refuses legacy or unsafe paths', () => {
-    expect(runMode(macRun)).toBe('copy')
+  it('keeps windows by port and refuses legacy or unsafe paths', () => {
     expect(runMode('copy-check-1')).toBe('copy')
     expect(runMode('pair-jobs')).toBe('pair')
     expect(runMode('window-19643')).toBe('window')
     for (const name of [
       '',
       'box-copy',
-      'mac-rehearsal',
+      'unknown-run',
       'pair-',
       '../copy-test',
       'copy-../a',
@@ -127,49 +126,30 @@ describe.runIf(process.platform === 'linux')('proof ownership', () => {
     try {
       const name = 'pair-other'
       const path = record(name, other)
-      const mac = record(macRun, first)
+      const adjacent = record('copy-adjacent', first)
       symlinkSync(path, join(root, 'pair-alias'))
       expect(command('', 'stop', name).status).toBe(1)
       expect(command(first, 'stop').status).toBe(1)
       expect(command(first, 'clean', 'box-copy').status).toBe(1)
       expect(command(other, 'clean', 'pair-alias').status).toBe(1)
       expect(command(first, 'clean', name).status).toBe(1)
-      expect(command(other, 'clean', macRun).status).toBe(1)
+      expect(command(other, 'clean', 'copy-adjacent').status).toBe(1)
       const stale = spawnSync(process.execPath, [join(dir, 'finish.mjs'), 'clean', name], {
         cwd: root,
         env: { OD_PROOF_OWNER: first },
         encoding: 'utf8'
       })
       expect(stale.stderr).toContain('Wrong proof owner')
-      expect(existsSync(mac)).toBe(true)
+      expect(existsSync(adjacent)).toBe(true)
       expect(existsSync(path)).toBe(true)
       expect(command(other, 'clean', name).status).toBe(0)
       expect(command(other, 'clean', name).status).toBe(0)
-      expect(existsSync(mac)).toBe(true)
+      expect(existsSync(adjacent)).toBe(true)
     } finally {
       rmSync(dir, { recursive: true })
     }
   })
 
-  it('blocks the reserved name without an explicit Mac flag', () => {
-    const { dir, tree, proof, record, command } = fixture()
-    try {
-      const mac = record(macRun, first)
-      expect(command(first, 'copy', tree, '18643', macRun).stderr).toContain('OD_MAC_REHEARSAL=1')
-      for (const action of ['stop', 'clean', 'clean-stale', 'audit']) {
-        expect(command(first, action, macRun).stderr).toContain('OD_MAC_REHEARSAL=1')
-      }
-      expect(existsSync(mac)).toBe(true)
-      expect(
-        spawnSync(proof, ['clean', macRun], {
-          env: { OD_MAC_REHEARSAL: '1', OD_PROOF_OWNER: first }
-        }).status
-      ).toBe(0)
-      expect(existsSync(mac)).toBe(false)
-    } finally {
-      rmSync(dir, { recursive: true })
-    }
-  })
   it('checks the whole process list even with a missing pid file and an unlocked directory', async () => {
     const { dir, record, command } = fixture()
     const name = 'copy-' + randomBytes(5).toString('hex')

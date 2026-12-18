@@ -3,11 +3,10 @@ import { mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { networkInterfaces } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { macSocket } from './mac-key.mjs'
 import { install, control } from './drive.mjs'
 import { jobFolder, join, vault } from './pair.mjs'
 import { bridge, verify } from './bridge.mjs'
-import { macRun, read, root, rpc, save, verifyBoot } from './data.mjs'
+import { read, rpc, save, verifyBoot } from './data.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
 const port = Number(rawPort)
@@ -135,7 +134,6 @@ if (copy) {
     verify({ active, resumes, log, sockets: pairedSockets, port })
     await control(dir, peer)
   }
-  if (dir === root + '/' + macRun) await macSocket(dir, status.environmentId)
   save(dir + '/isolation.json', {
     peer,
     pairedSockets,

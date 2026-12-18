@@ -9,7 +9,7 @@ import {
   rmSync,
   statSync
 } from 'node:fs'
-import { helperDir, macRun, read, root, runMode } from './data.mjs'
+import { read, root, runMode } from './data.mjs'
 import { ownedRun } from './owner.mjs'
 
 const [action, name] = process.argv.slice(2)
@@ -18,7 +18,6 @@ if (process.cwd() !== root || !['signal', 'stop', 'clean', 'clean-stale'].includ
 const stale = action === 'clean-stale'
 const legacy = stale && name === 'box-copy'
 if (!legacy) runMode(name)
-if (name === macRun && process.env.OD_MAC_REHEARSAL !== '1') throw Error('Reserved Mac rehearsal')
 
 function signalOwner(marker) {
   if (!existsSync(name + '/pid')) return
@@ -92,8 +91,6 @@ if (existsSync(name)) {
     if (run.mode === 'window') (await import('./window.mjs')).revoke(name, run)
     if (action === 'stop' || run.mode === 'window') checkRun(name, run)
     if (action === 'clean' || stale) {
-      if (name === macRun && run.pinned)
-        rmSync(helperDir(run.commit), { recursive: true, force: true })
       if (legacy && run.mode === 'copy' && run.commit) {
         if (!/^[0-9a-f]{40}$/.test(run.commit)) throw Error('Invalid legacy helper revision')
         rmSync(root + '/box-helper-' + run.commit, { recursive: true, force: true })

@@ -29,7 +29,7 @@ function checkBindings(tree) {
   }
 }
 
-export function checkNative(tree, platform, run) {
+export function checkNative(tree, run) {
   // Rebuilding through a worktree's node_modules symlink can change the
   // installation another window or the live service is using.
   for (const path of ['node_modules', 'node_modules/node-pty', 'node_modules/electron']) {
@@ -37,30 +37,11 @@ export function checkNative(tree, platform, run) {
       throw Error('Use a private node_modules in the proof checkout before rebuilding')
   }
   checkBindings(tree)
-  const mac = platform === 'darwin'
-  if (!mac && platform !== 'linux') throw Error('Unsupported proof platform')
-  const electron = join(
-    tree,
-    'node_modules/electron/dist',
-    mac ? 'Electron.app/Contents/MacOS/Electron' : 'electron'
-  )
-  const check = () =>
-    run(electron, ['-e', probe], {
-      env: { ELECTRON_RUN_AS_NODE: '1', PATH: '/usr/bin:/bin', HOME: userInfo().homedir },
-      timeout: 30000
-    })
-  if (!mac) {
-    run(join(tree, 'node_modules/.bin/electron-builder'), ['install-app-deps'], { timeout: 150000 })
-    check()
-    return
-  }
-  try {
-    check()
-  } catch {
-    console.error('Electron could not load node-pty. Running the project postinstall once.')
-    run('bun', ['run', 'postinstall'])
-    check()
-  }
+  run(join(tree, 'node_modules/.bin/electron-builder'), ['install-app-deps'], { timeout: 150000 })
+  run(join(tree, 'node_modules/electron/dist/electron'), ['-e', probe], {
+    env: { ELECTRON_RUN_AS_NODE: '1', PATH: '/usr/bin:/bin', HOME: userInfo().homedir },
+    timeout: 30000
+  })
 }
 
 function requireWorktree(tree) {
@@ -74,7 +55,7 @@ export function boxNative(tree) {
   requireWorktree(tree)
   if (!lstatSync(join(tree, 'node_modules')).isDirectory())
     throw Error('Use a private node_modules directory')
-  checkNative(tree, 'linux', (command, args, options) =>
+  checkNative(tree, (command, args, options) =>
     execFileSync(command, args, {
       cwd: tree,
       env: { PATH: '/srv/agents/home/.bun/bin:/usr/bin:/bin', HOME: userInfo().homedir },

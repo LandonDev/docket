@@ -4,10 +4,10 @@ import { once } from 'node:events'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { checkWindows, checkRun } from './audit.mjs'
-import { macRun, read, root, runMode, save } from './data.mjs'
+import { read, root, runMode, save } from './data.mjs'
 import { claim } from './owner.mjs'
 import { boxNative } from './native.mjs'
-import { pinHelper, revision } from './revision.mjs'
+import { revision } from './revision.mjs'
 import { bridge, get } from './bridge.mjs'
 
 const [mode, tree, rawPort] = process.argv.slice(2)
@@ -15,8 +15,6 @@ const port = Number(rawPort)
 const name = process.env.OD_RUN
 if (runMode(name) !== mode || (mode === 'window' && name !== 'window-' + port))
   throw Error('Use ./proof')
-if (name === macRun && process.env.OD_MAC_REHEARSAL !== '1') throw Error('Reserved Mac rehearsal')
-delete process.env.OD_MAC_REHEARSAL
 const ownerHash = claim(name)
 const dir = root + '/' + name
 if (mode === 'window') checkWindows(root)
@@ -37,11 +35,6 @@ try {
     run.commit = revision()
     save(dir + '/run.json', run)
     boxNative(tree)
-    if (name === macRun) {
-      pinHelper(run.commit)
-      run.pinned = true
-      save(dir + '/run.json', run)
-    }
   }
   if (mode !== 'window') {
     // Bound synchronous SQLite work too. A JS timer cannot interrupt VACUUM.
