@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { DUR, EASE_EXIT, EASE_OUT_CSS, SPRING_LAYOUT_CSS } from '../../../lib/ease'
+import { DUR, EASE_OUT_CSS, SPRING_LAYOUT_CSS } from '../../../lib/ease'
 import { useReducedMotion } from '../../../lib/motion'
 
 type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
@@ -18,7 +18,6 @@ function transcript(cell: HTMLElement) {
   return { element, left: left - origin.left - cell.clientLeft, top: top - origin.top - cell.clientTop, width, height }
 }
 
-const exit = 'cubic-bezier(' + EASE_EXIT.join(',') + ')'
 
 // Save positions in list coordinates. A manual scroll between two updates
 // must not become part of the distance the tiles travel.
@@ -81,6 +80,7 @@ export function useGridMotion(list: RefObject<HTMLElement | null>, visible: bool
       Object.assign(ghost.style, { position: 'absolute', pointerEvents: 'none' }, styles)
       parent.append(ghost)
       ghosts.push(ghost)
+      const exit = getComputedStyle(root).getPropertyValue('--ease-exit').trim() || EASE_OUT_CSS
       const fade = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR.fast * 1000, easing: exit })
       fade.onfinish = () => ghost.remove()
       animations.push(fade)

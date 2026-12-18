@@ -224,7 +224,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }
   // Group the whole filter before assigning positions. The page cut can
   // split a workspace, so a loaded row's DOM index is not its rank.
-  const ranks = useMemo(() => {
+  function rankRows() {
     const positions = new Map<string, number>()
     function visit(item: Item) {
       positions.set(item.key, positions.size + 1)
@@ -243,7 +243,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     else for (const column of layouts(view, selected, []))
       for (const [, rows] of column.groups) rows.forEach(visit)
     return positions
-  }, [view, selected, nested, expanded, tiled, roots, boardOwner, previewKey])
+  }
   const explicit = previewKey && (shown.find((i) => i.key === previewKey) ?? boardChild)
   const queued =
     previewKey && !explicit && (nested || tiled)
@@ -417,6 +417,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         }
       }
     }
+    const ranks = rankRows()
     const keys = [...links.keys()].filter(id => ranks.has(id)).sort((a,b) => ranks.get(a)! - ranks.get(b)!)
     const order = keys.map(id => links.get(id)!)
     const index = order.findIndex((link) => threadKey(link.thread) === key)

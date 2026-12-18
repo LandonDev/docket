@@ -202,7 +202,7 @@
   flex-wrap: nowrap;
   white-space: nowrap;
   text-align: end;
-  gap: 6px;
+  gap: 4px;
   overflow: hidden;
 }
 .ov-row .ov-title > span:first-of-type {
@@ -229,7 +229,7 @@
   grid-column: 1 / -1;
   margin-inline-start: 24px;
   height: 3px;
-  margin-top: 2px;
+  margin-top: 4px;
   background: var(--border);
 }
 .ov-progress span {
@@ -674,7 +674,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   padding-block: 12px;
-  gap: 6px;
+  gap: 4px;
 }
 .ov-busy > :last-child, .ov-finish > :last-child:not(:first-child) {
   margin-inline-start: auto;
