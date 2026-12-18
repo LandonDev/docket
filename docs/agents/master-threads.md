@@ -1038,9 +1038,13 @@ this is the short one.
   watching or idle counts as running while a thread of its batch is
   starting, running, watching or queued (`threadAtWork`), a step of its
   end runs, or a sub-master's batch is at work (`subsOf`, by `parent`, any
-  depth). It falls back the moment the last one is done. A waiting thread
-  is Needs you, a paused one is his pause, a failed or stopped one is what
-  the board says: none of them count. One Docket's rows, the Masters
+  depth). A thread at rest whose landing runs, or whose subagents work,
+  goes out as `watching` (`batchThreadStatus`: `mastersBrief`, the session
+  push's `landing` and `treeHasLiveWork`, a batch child's `busy`), so older
+  windows and the phone count it too. It falls back the moment the last
+  one is done. A waiting thread is Needs you and a paused one is his pause;
+  neither counts. A failed or stopped one counts for nothing either: the
+  master's row says Watching and its family's section Needs you. One Docket's rows, the Masters
   page's `working` and `restWords` (Working, not "Waiting on its batch")
   and the menu bar read it. The phone's MastersPage.swift does not yet.
 - **A message to a live thread goes straight in.** To a watching master it
