@@ -131,6 +131,11 @@ export function usePeekPress(current: string | null, open: (key: string) => void
 
 type Origin = { key: string; offset: number; scroll: number }
 
+// Kept out of the hook: the list's node comes in through a ref the hook is handed.
+function scrollTo(node: HTMLElement, top: number) {
+  node.scrollTop = top
+}
+
 export function usePeekList({
   ports, list, rows, all, visible, tiled, open
 }: {
@@ -175,9 +180,8 @@ export function usePeekList({
         if (!('row' in parent)) continue
         const child = [...parent.children, ...parent.pending].find(row => keyOf(row) === next)
         if (!child) continue
-        order = side.slice()
         index = i + 1
-        order.splice(index, 0, child)
+        order = [...side.slice(0, index), child, ...side.slice(index)]
         break
       }
       if (index < 0) return
@@ -238,7 +242,7 @@ export function usePeekList({
     const shift = container.scrollTop - previous.scroll
     const inView = bounds.top + shift >= viewport.top && bounds.bottom + shift <= viewport.bottom
     row.focus({ preventScroll: true })
-    if (row === container || !viewport.height || inView) container.scrollTop = previous.scroll
+    if (row === container || !viewport.height || inView) scrollTo(container, previous.scroll)
     else row.scrollIntoView?.({ block: 'nearest' })
   }, [key, visible])
 

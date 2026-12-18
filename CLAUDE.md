@@ -401,11 +401,10 @@ Read the file a task touches before changing that subject.
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
 - [One Docket](docs/agents/one-docket.md) — Classic by default. Switch in Settings and restart.
-  One tab per job with repos or standalone repo. Tabs, Chats and More mark running roots (`runningByTab`).
-  Lists and Overview start on Active (features/activity/membership.ts). Overview fits panels, briefs or rows.
-  Up to four live panels leave read marks alone. Click or Space opens Peek with the thread’s own composer.
-  Enter in the list opens the thread. New… and tab actions share a menu. Order, visibility,
-  colour, mascot and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
+  One tab per job with repos or standalone repo. Tabs mark running roots (`runningByTab`).
+  Lists and Overview start on Active (activity/membership.ts). Overview fits panels, briefs or rows.
+  At most four live panels; none moves a read mark. Space peeks, Enter opens.
+  New… and tab actions share a menu. Order, visibility, colour, mascot and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
