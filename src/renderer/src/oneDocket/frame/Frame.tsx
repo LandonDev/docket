@@ -686,16 +686,18 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             )}
             <IconButton
               label="New thread"
-              onClick={() => {
-                showOverview(false);
-                remember(null);
-                setActivityOpen(false);
-                choose();
-                cancelLookup();
-                clearFailure();
-                shell.closeOverlays();
-                actions.newThread();
-              }}
+              onClick={() =>
+                overviewDoor(false, () => {
+                  showOverview(false);
+                  remember(null);
+                  setActivityOpen(false);
+                  choose();
+                  cancelLookup();
+                  clearFailure();
+                  shell.closeOverlays();
+                  actions.newThread();
+                })
+              }
             >
               <Plus />
             </IconButton>

@@ -300,6 +300,18 @@ it("opens and leaves Overview in one change of place", () => {
   expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
 });
 
+it("starts a new thread from Overview in one change of place, to the tab's theme", () => {
+  vi.spyOn(scheme, "schemeOf").mockReturnValue("light");
+  const change = vi.spyOn(scheme, "changePlace");
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  change.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "New thread" }));
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(change).toHaveBeenCalledWith("light", expect.any(Function));
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
 it("drops a pending workspace change when the frame unmounts on switch-off", () => {
   vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
   const frame = render(<Frame {...props} />);
