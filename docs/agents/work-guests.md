@@ -180,7 +180,9 @@ message to the Work service carries it.
   of each live gated project link whose projection, as the service was last
   sent it, lists that sheet: they select cells there under the project
   link's principal. A sheet the project stops listing loses them at once
-  (`projectLinks.test.ts` "who a project’s guest is"). It is answered by
+  (`projectLinks.test.ts` "who a project’s guest is"). The answer names
+  every standing person under the item, to his admin window alone; the
+  window keeps only those a view shows (below). It is answered by
   the host that serves the item (`servedHere`, as `forItem`): any other
   host answers `served elsewhere: <env>` and the window asks there. A
   thread is refused, and so is a key that speaks for a model
@@ -335,7 +337,8 @@ Each row is a check and a test. The tests are in
 | The service's memory filled with pictures | 64 pictures and 16 MiB at most, the one read longest ago going first; a late refusal puts nothing back | "keeps at most so many pictures and so many bytes" |
 | A picture that is a page (SVG, HTML) | Kept as none unless JPEG, PNG, WebP or GIF; served `nosniff` under `default-src 'none'; sandbox` | "a picture that is no image a page may draw is kept as none" |
 | A directory photo from his Outlook shown to a guest | His window's faces are blobs in his window; presence carries only the guest-origin address of a sign-in picture | `faces.dom.test.tsx` "dresses the bar's guests with their address and LifeOS's picture, and drops the picture presence carried" |
-| His window looks up a photo for someone it does not show, or by an address that no longer stands | The window keeps the address of a person only while a view shows them, and drops what it was told on the host's `work.guests` push | `faces.dom.test.tsx` "names only the people a view shows", "drops what it was told when the host says the item's guests changed" |
+| His window looks up a photo for someone it does not show, or by an address that no longer stands | The window keeps the address of a person only while a view shows them. It asks again on the serving host's `work.guests` push and when that host's link opens anew; the old answer stays on screen for that one round trip and is dropped by the new answer, a refusal or a failed ask. A face that left before Mail's batch went is not asked for | `faces.dom.test.tsx` "names only the people a view shows", "keeps the people of every open view", "when the host says the item's guests changed, the faces stay while it is asked again", "an answer from before an outage is not kept", "a refusal takes away what was told before it"; `boxFaces.dom.test.tsx` "asks for no address whose last face left before the batch went" |
+| A link of several on one item ends and its people stay named | The guests' pass pushes `work.guests` when a live link left since the last pass, whatever the item's mark says | "his windows are told when one of an item’s links ends" |
 | Main out of reach | The gate stays shut and nothing counts against the caller. A service with no main answers 503 `starting`, and the page asks again. An ask or a check main took and did not answer is 504: main may have mailed or used the code, so the page asks once and says "cannot be reached" | "main out of reach leaves the gate shut and counts nothing"; `hosted/guest/gate/api.test.ts` "an ask or a check the host may have done is never sent twice" |
 
 The sign-in rows of the plan (a reused sign-in answer, an unverified
@@ -348,10 +351,28 @@ email, a token for another app) belong to milestone 5.
   the live link and keeps that picture. A guest he removed keeps every face
   address their page saw, so they can still fetch those pictures; a browser
   may also draw one from its own cache for an hour after it stops being
-  served. What the address tells them is the link's id, which they held
-  already, and a random tag: no person id, no principal, no email. A new
-  picture, the person's removal, the link's end and the rule taken off all
-  end it. Nobody has a picture until the sign-in milestone lands.
+  served. What the address tells them is a link's id and a random tag: no
+  person id, no principal, no email. The link is the pictured person's
+  own, which on a sheet two links share can be another link than the
+  viewer's: a peer learns that link's id, which opens nothing without its
+  secret. A new picture, the person's removal, the link's end and the rule
+  taken off all end the address. Allow again brings the same address
+  back: the tag stays on the person's row, so a removed guest let in
+  again, or anyone who kept the address, reads the picture once more.
+  Nobody has a picture until the sign-in milestone lands.
+- **A caret's label keeps the face it was first drawn with.** BlockNote
+  builds a cursor's label once for each client and reuses the node, and
+  work-kit's editor reads `faceFor` only then. A guest who puts a caret in
+  before the lookup answers keeps initials on that caret for the session,
+  and a caret that got a face keeps it after the person is removed, until
+  they leave or the document is opened again. The bar and the comments
+  follow the lookup. The fix is in work-kit (redraw each label when the
+  face changes) and waits for its next pin; this milestone moves no pin.
+- **A removed person's address lives one round trip in his window.** On a
+  push or a reconnect the old answer stays on screen while the host is
+  asked again, so no face blinks; the new answer, a refusal or a failed
+  ask ends it. Between two pushes the window hears nothing: a link that
+  ends is told at the guests' next pass, up to 30 seconds later.
 - A guest of a document already reads the other guests' principals
   (`guest:<link>.<person>`) in the editor's awareness (`user.id`), and a
   sheet's edits carry `by`. That predates faces. A principal is no email.
@@ -972,22 +993,41 @@ his client's word stands.
 - **In his own window a guest wears the face Mail finds by address**
   (work/guests/faces.ts). Presence names a guest by a principal, so the
   window asks `work.guests.who {source}` (admin; `WORK_ASKS`) once for the
-  people a view shows on an item, and again only when someone new comes.
-  The ask goes to the pane's host and follows `served elsewhere` to the
-  host that serves the item (`guestsCall`), so the bar and the document's
-  comments read one answer; Mail's lookup stays in the thread's own
-  workspace. Of the answer the window keeps only the people a view asked
-  about, only while a view of the item is open, and only until that host
-  pushes `work.guests` (a person proved, removed or let back in, a rule or
-  a link changed): then it is dropped and asked again, so a removed
-  person's old address drives no lookup. Only the newest ask's answer is
-  taken. A key that may not ask (`forbidden:`, "Only the owner") leaves
-  initials and is not asked again; any other failure is asked again when
-  the link is back, when the people change and when the view opens again.
-  A document asks for three sets of people: the names its open carried,
-  the carets in it now, and the authors of its comments
-  (`DocThreads.guestAuthors`, read again whenever the threads are), so a
-  guest who commented and closed the tab still wears their face. The bar's `Presence` gains
+  people a view shows on an item, and again only for someone not asked
+  about since the item's guests last changed.
+  - **Which host.** The ask goes to the pane's host; one that answers
+    `served elsewhere` names the host that serves the item, which is asked
+    directly from then on. The window hears that one host: its
+    `work.guests` push and its link opening anew (`listen`, subscribed
+    before the redirected ask is sent, so a change pushed while it answers
+    is not missed). The bar and the document's comments read one answer;
+    Mail's lookup stays in the thread's own workspace.
+  - **What is kept.** The host's answer names every standing person under
+    the item. The window keeps only the people an open view shows now
+    (`readers`, each view's own list): someone who leaves every view is
+    let go of at once, a late answer names no one who left, and the last
+    view closing drops the entry and what it heard.
+  - **When it is asked again.** On that host's push (a person proved,
+    removed or let back in, a rule or a link changed, a link ended) and
+    on its link opening anew, since a push may have been missed. What was
+    told stays on screen while the host answers, so no face blinks; the
+    new answer replaces it whole. An ask on its way when the change came
+    is dropped (`gen`), and only the newest ask's answer is ever taken.
+  - **When it fails.** A key that may not ask (`forbidden:`, "Only the
+    owner") loses every address it was told and is asked again only when
+    its link opens anew. Any other failure is asked again when the link
+    opens, when the people change and when the view opens again; an
+    answer from before a change is not kept past a failed ask.
+  - **Who is asked about.** The bar asks for the three people it draws,
+    never one it only counts (`barPeople`). A document asks for the names
+    its open carried, the carets in it now and the authors of its comments
+    (`useDocFaces`, `DocThreads.guestAuthors`, read again whenever the
+    threads are), so a guest who commented and closed the tab still wears
+    their face. A project's document opened in the Projects place does
+    the same, with no thread and so no job's Outlook: LifeOS's picture or
+    initials.
+
+  The bar's `Presence` gains
   `address` and `picture` (LifeOS's `mail:faces` row), and `KindBar` draws
   `Face address=` inside a `HostFacesScope`: LifeOS's picture, else the
   Outlook directory's under its own rules, else initials

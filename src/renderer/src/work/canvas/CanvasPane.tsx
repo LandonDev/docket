@@ -8,7 +8,7 @@ import type { Chunk } from "../../lib/lazyChunk";
 import type { Feeds } from "./frame";
 import { canvasPanelId, canvasTabId } from "./CanvasTabs";
 import { BarShut } from "./barHold";
-import { KindBar } from "./KindBar";
+import { barPeople, KindBar } from "./KindBar";
 import type { BarAgent, CanvasBodyProps, CanvasKindDef, CanvasKindModule, CanvasSelection, CanvasShell, StatusLine } from "./kind";
 import { CANVAS, kindDefOf } from "./registry";
 import { SelectionBar } from "./SelectionBar";
@@ -247,8 +247,9 @@ export function CanvasPane({
   const history = def.history && !historyOpen && !copy && module && !fetched && feeds.ready !== false && !shut ? shell.openHistory : undefined;
   const line = feeds.status && !(saveLine && feeds.status.saving) ? feeds.status : null;
   const historyOnLine = !!history && line?.tone === "quiet" && !!line.history;
-  // A guest in the item wears the face Mail finds for their address, in this window alone (work/guests/faces.ts).
-  const guests = useGuestFaces(environmentId, item, feeds.presence.map((p) => p.id));
+  // A guest in the item wears the face Mail finds for their address, in this window alone (work/guests/faces.ts):
+  // asked only for the people whose faces the bar draws, never for one it only counts.
+  const guests = useGuestFaces(environmentId, item, barPeople(feeds.presence).map((p) => p.id));
   const barFeeds = useMemo(() => ({ ...feeds, presence: guests.dress(feeds.presence) }), [feeds, guests]);
   const tools = waiting ? (waiting.phase === "fetching" ? <Bone data-bar-bone className="h-3 w-30" /> : undefined) : Bar ? <Bar {...props} /> : module || failed || def.bar === false ? undefined : <Bone data-bar-bone className="h-3 w-30" />;
   return (

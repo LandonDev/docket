@@ -271,12 +271,17 @@ function Agent({ agent, lapped }: { agent: BarAgent; lapped: boolean }) {
   );
 }
 
+/** How many faces the bar draws; the rest are counted. */
+const BAR_FACES = 3;
+/** The people whose faces the bar draws: the only ones a face is looked up for (work/guests/faces.ts). */
+export const barPeople = <T,>(people: readonly T[]): readonly T[] => people.slice(0, BAR_FACES);
+
 /** The people and the agents in the item, at most three faces in all; the rest are counted. */
 function People({ people, agents }: { people: readonly Presence[]; agents: readonly BarAgent[] }) {
   const all = people.length + agents.length;
   if (all === 0) return null;
-  const shown = Math.min(all, 3);
-  const persons = people.slice(0, shown);
+  const shown = Math.min(all, BAR_FACES);
+  const persons = barPeople(people);
   const bots = agents.slice(0, shown - persons.length);
   return (
     <div role="group" aria-label={[...people, ...agents].map((one) => one.name).join(", ")} className={`flex shrink-0 items-center ${NARROW_HIDE}`}>

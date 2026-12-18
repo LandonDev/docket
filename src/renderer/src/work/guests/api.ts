@@ -17,7 +17,8 @@ import { accessWords, gated } from "@shared/work/guestAccess";
  * the contract's zod stays out of this chunk.
  */
 
-const served = (err: unknown): string | null => /served elsewhere: (\S+)/.exec(err instanceof Error ? err.message : String(err))?.[1] ?? null;
+/** The host an answer of `served elsewhere: <env>` names, or null. */
+export const served = (err: unknown): string | null => /served elsewhere: (\S+)/.exec(err instanceof Error ? err.message : String(err))?.[1] ?? null;
 
 export async function guestsCall<T>(env: string, method: string, params: Record<string, unknown>): Promise<{ env: string; value: T }> {
   try {

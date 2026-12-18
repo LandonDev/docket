@@ -744,17 +744,9 @@ function Opened({
   onTextIn?(on: boolean): void;
 }) {
   const doc = useDocument(host, open);
-  // Whose picture a guest's caret and comment wear here: the face Mail finds for their address, or none (work/guests/faces.ts).
-  const [here, setHere] = useState<readonly string[]>(NO_ONE);
-  // Three places name a guest here: the open's names, the carets in the document now, and the comments' authors, who
-  // may have left since (a guest who commented and closed the tab is in no presence).
-  const wrote = useSyncExternalStore(doc.threads.subscribe, doc.threads.guestAuthors);
-  const authors = useMemo(() => [...Object.keys(open.names), ...here, ...wrote], [open.names, here, wrote]);
-  const paneSession = pane?.item.sessionId ?? "";
-  const shown = useMemo(() => ({ sessionId: paneSession, source: open.source }), [paneSession, open.source]);
   // Asked as the pane's bar asks (the pane's host, which sends the ask on to the host that serves the item): one
   // answer for both, and Mail's lookup in the thread's own workspace.
-  const guests = useGuestFaces(pane?.env ?? host.env, shown, authors);
+  const faces = useDocFaces(pane?.env ?? host.env, pane?.item.sessionId ?? "", open, doc.threads);
   const [offline, setOffline] = useState<{ word: string; detail: string } | null>(null);
   const offering = useDocDrafts(host, journal ?? null, shell);
   const margin = width >= MARGIN_FROM;
@@ -928,12 +920,9 @@ function Opened({
         }}
         onPresence={(people) => {
           shell.presence(presenceOf(people));
-          setHere((was) => {
-            const now = people.map((p) => p.id).filter((id) => id.startsWith("guest:"));
-            return now.length === was.length && now.every((id, i) => id === was[i]) ? was : now.length ? now : NO_ONE;
-          });
+          faces.seen(people);
         }}
-        faceFor={guests.faceFor}
+        faceFor={faces.faceFor}
         onAsk={onAsk}
         review={previewing ? null : review.state}
         {...(review.pageWords && !previewing ? { pageReview: review.pageWords } : {})}
@@ -1098,6 +1087,27 @@ export interface DocumentHandle {
   mode: DocMode;
   setMode(mode: DocMode): Promise<void>;
   written: DocWritten | null;
+}
+
+/**
+ * Whose picture a guest's caret and comment wear in an open document, in his own window: the face Mail finds for their
+ * address, or none (work/guests/faces.ts). Three places name a guest: the open's names, the carets in the document now
+ * (`seen`, the editor's presence) and the comments' authors, who may have left since: a guest who commented and closed
+ * the tab is in no presence. `sessionId` is the pane's thread, whose job Mail's lookup is asked in; "" where there is none.
+ */
+export function useDocFaces(env: string, sessionId: string, open: Pick<DocOpen, "names" | "source">, threads: Pick<DocThreads, "subscribe" | "guestAuthors">): { faceFor: EditorFaceFor; seen(people: readonly DocumentPresence[]): void } {
+  const [here, setHere] = useState<readonly string[]>(NO_ONE);
+  const wrote = useSyncExternalStore(threads.subscribe, threads.guestAuthors);
+  const authors = useMemo(() => [...Object.keys(open.names), ...here, ...wrote], [open.names, here, wrote]);
+  const shown = useMemo(() => ({ sessionId, source: open.source }), [sessionId, open.source]);
+  const guests = useGuestFaces(env, shown, authors);
+  const seen = useCallback((people: readonly DocumentPresence[]) => {
+    setHere((was) => {
+      const now = people.map((p) => p.id).filter((id) => id.startsWith("guest:"));
+      return now.length === was.length && now.every((id, i) => id === was[i]) ? was : now.length ? now : NO_ONE;
+    });
+  }, []);
+  return { faceFor: guests.faceFor, seen };
 }
 
 /** The adapters the shared editor runs on for this document, and what the host pushes about it. */

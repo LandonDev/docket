@@ -145,8 +145,10 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now, onFail?: (
       if (!holds(address, now() < openUntil) && !pending.has(address) && now() >= refusedUntil) ask1(address);
       return () => {
         const n = (shown.get(address) ?? 1) - 1;
-        if (n > 0) shown.set(address, n);
-        else shown.delete(address);
+        if (n > 0) return void shown.set(address, n);
+        shown.delete(address);
+        // Its last face left before the batch went: it is not asked for (a guest removed, a row scrolled away).
+        pending.delete(address);
       };
     },
     opened() {

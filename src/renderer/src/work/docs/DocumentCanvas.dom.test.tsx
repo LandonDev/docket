@@ -27,7 +27,13 @@ vi.mock("../../lib/connection", () => ({
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock("../../components/ui/toaster", () => ({ loadToast: async () => ({ error: (m: string) => void toasts.push(m) }) }));
 
-const { Body, Bar, Scroller, TitleField, markOpen, selectionChip, useDocReview, useDocument } = await import("./DocumentCanvas");
+const looked = vi.hoisted(() => ({ calls: [] as Array<{ env: string; item: { sessionId: string; source: unknown }; principals: readonly string[] }>, faceFor: (user: { id: string }) => `face:${user.id}` }));
+vi.mock("../guests/faces", () => ({
+  useGuestFaces: (env: string, item: { sessionId: string; source: unknown }, principals: readonly string[]) => (looked.calls.push({ env, item, principals }), { faceFor: looked.faceFor, dress: (people: unknown) => people, hostFaces: null }),
+}));
+
+const { Body, Bar, Scroller, TitleField, markOpen, selectionChip, useDocFaces, useDocReview, useDocument } = await import("./DocumentCanvas");
+const { docThreads } = await import("./threads");
 
 afterEach(cleanup);
 
@@ -402,5 +408,36 @@ describe("pending suggestions while he types", () => {
     expect(asks()).toBe(before);
     act(() => changed!(editor, { getChanges: () => [{ block: { id: "blk1" } }] }));
     await waitFor(() => expect(asks()).toBe(before + 1), { timeout: 2000 });
+  });
+});
+
+describe("whose face a guest wears in an open document", () => {
+  const KEN = "guest:L1.ken";
+  const ANA = "guest:L1.ana";
+  const DOC = { at: "lifeos", table: "docs", id: "kdoc1" } as const;
+  const comment = (authorMemberId: string) => ({ publicId: `c-${authorMemberId}`, body: "Hi", authorMemberId, reactions: [], createdAt: 1, updatedAt: 1, deletedAt: null });
+  const thread = (id: string, authors: string[]) => ({ thread: { publicId: id, resolved: false, resolvedAt: null, resolvedByMemberId: null, createdAt: 1, updatedAt: 1, deletedAt: null }, comments: authors.map(comment) });
+
+  it("looks up the guests who wrote its comments, though they left and are in no presence, with its carets and the open's names; asked of the pane's host and thread", async () => {
+    looked.calls.length = 0;
+    let rows = [thread("t1", ["owner", KEN])];
+    const threads = docThreads({ threads: async () => ({ rows, names: {} }) } as never, "kdoc1");
+    // The open names the owner alone, and nobody is in the document: only the comment says Ken was here.
+    const { result } = renderHook(() => useDocFaces("mac", "t1", { names: { owner: "Landon Hale" }, source: DOC }, threads));
+    expect(looked.calls.at(-1)).toEqual({ env: "mac", item: { sessionId: "t1", source: DOC }, principals: ["owner"] });
+    // The editor reads the threads: the comment's author is handed to the lookup.
+    await act(async () => void threads.adapter.subscribe("kdoc1", () => {}));
+    await waitFor(() => expect(looked.calls.at(-1)!.principals).toEqual(["owner", KEN]));
+    // The face the editor draws on a caret and a comment is the lookup's.
+    expect(result.current.faceFor({ id: KEN, name: "Ken Ito", avatarUrl: null })).toBe(`face:${KEN}`);
+    // Ana puts her caret in the document; the owner's own caret names no guest.
+    act(() => result.current.seen([{ id: ANA, name: "Ana Ruiz" }, { id: "owner", name: "Landon Hale" }] as never));
+    expect(looked.calls.at(-1)!.principals).toEqual(["owner", ANA, KEN]);
+    // She leaves, then comments from her page: the host says the threads changed, and she is looked up as an author.
+    act(() => result.current.seen([]));
+    expect(looked.calls.at(-1)!.principals).toEqual(["owner", KEN]);
+    rows = [...rows, thread("t2", [ANA])];
+    await act(async () => threads.refresh());
+    await waitFor(() => expect(looked.calls.at(-1)!.principals).toEqual(["owner", ANA, KEN]));
   });
 });

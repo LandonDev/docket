@@ -8,7 +8,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostFaces } from "../mail/face";
 import { NO_FEEDS } from "./frame";
-import { KindBar } from "./KindBar";
+import { barPeople, KindBar } from "./KindBar";
 import type { Presence } from "./kind";
 
 beforeEach(() => {
@@ -83,5 +83,17 @@ describe("a guest's face in the bar", () => {
     expect(wanted).toEqual([]);
     expect(person(KEN.id).textContent).toBe("K");
     expect(person("owner").querySelector("img")?.getAttribute("src")).toBe("https://lh3.googleusercontent.com/a/landon");
+  });
+
+  it("draws, and so looks up, at most three faces: a fourth person is counted and no face is asked for them", () => {
+    const four: Presence[] = ["ken", "ana", "bea", "dan"].map((who, i) => ({ id: `guest:L1.${who}`, name: `${who} X`, hue: ((i % 8) + 1) as NonNullable<Presence["hue"]>, address: `${who}@acme.com` }));
+    // What the pane asks the window's lookup about (CanvasPane): the people the bar draws, no one it only counts.
+    expect(barPeople(four).map((p) => p.id)).toEqual(["guest:L1.ken", "guest:L1.ana", "guest:L1.bea"]);
+    expect(barPeople(four.slice(0, 2))).toHaveLength(2);
+    const { faces, wanted } = fakeFaces();
+    bar(four, faces);
+    expect(wanted).toEqual(["ken@acme.com", "ana@acme.com", "bea@acme.com"]);
+    expect(document.querySelectorAll("[data-person]")).toHaveLength(3);
+    expect(document.querySelector("[role=group]")!.textContent).toContain("+1");
   });
 });

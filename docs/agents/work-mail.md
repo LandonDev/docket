@@ -570,7 +570,8 @@ chunk (`work/mail/boxFaces.ts`) and reaches `Face` through
 (the job's workspace), People and an item with a guest whose address the
 window knows provide; anywhere else a face never asks. One store per host and workspace for the window's life: asks go
 in batches of at most 20, 120 ms after the faces that want them mount,
-each address once until its answer runs out; a picture is a blob URL
+each address once until its answer runs out, and never an address whose
+last face left before the batch went; a picture is a blob URL
 (at most 300 kept, the oldest revoked); an answer with no picture keeps
 one already shown; a refused workspace is left alone for an hour. The
 workspace's own host is asked first; when it refuses (his Mac's own
@@ -635,8 +636,10 @@ so his Mac's window reaches it through the box (`WORK_ASKS`).
 gated link wears this same face in a document's, a sheet's and History's
 bar, on their caret and on their comments (work-guests.md "Whose face").
 The window learns the address from the host that serves the item
-(`work.guests.who`), for the people a view shows and no one else, and
-forgets it when that host says the item's guests changed. Then `Face`
+(`work.guests.who`), keeps it for the people a view shows and no one
+else, and asks again when that host says the item's guests changed or its
+link opens anew; the answer from before stays for that one round trip.
+Then `Face`
 looks it up as above: LifeOS's picture first, then the host's through
 `HostFacesScope`, under the rules above unchanged (the job's own mailbox,
 only an address already among that job's mail, 20 at a time, memory only).

@@ -26,7 +26,7 @@ import { chipAddresses } from './fill'
 import { ensureGuestAttemptsTable } from './attempts'
 import { ALLOW_FULL, ALLOW_OUTSIDE, GuestRuntime } from './links'
 import { ensureGuestTables } from './store'
-import { guestFaceIn, type GuestServiceLink } from './wire'
+import { facePersonIn, guestFaceIn, type GuestServiceLink } from './wire'
 
 /*
  * A link that asks who its guest is, end to end in process (docs/agents/work-guests.md "Who can open", "A person
@@ -93,7 +93,8 @@ interface Rig {
   asks: string[]
 }
 
-async function rig(): Promise<Rig> {
+/** `settled: false`: a service main has not named its links to yet. `ask: false`: a service with no way to ask main. */
+async function rig(o: { settled?: boolean; ask?: boolean } = {}): Promise<Rig> {
   const dir = mkdtempSync(join(tmpdir(), 'gated-'))
   open.dirs.push(dir)
   const convex = await startFakeConvex()
@@ -116,10 +117,11 @@ async function rig(): Promise<Rig> {
       host: 'env_box',
       lifeos: { here: true, url: convex.url },
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
-      links: []
+      links: [],
+      ...(o.settled === false ? { linksSettled: false } : {})
     },
     // The service holds no people: it asks main, as the supervisor carries it in the app.
-    { jwt: async () => 'owner-jwt', log: () => {}, guestAsk: (ask) => (r.asks.push(ask.what), r.rt.answerAsk(ask)) }
+    { jwt: async () => 'owner-jwt', log: () => {}, ...(o.ask === false ? {} : { guestAsk: (ask) => (r.asks.push(ask.what), r.rt.answerAsk(ask)) }) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
@@ -1036,6 +1038,33 @@ describe('who is under a link', () => {
   })
 })
 
+describe('a link that ends beside another', () => {
+  it('his windows are told when one of an item’s links ends, though the item stays shared: what they read of its people is read again', async () => {
+    const r = await rig()
+    const pushes: unknown[] = []
+    r.ctx.push = ((push: unknown) => void pushes.push(push)) as never
+    const a = await make(r, 'edit', named(KEN))
+    const b = await make(r, 'edit', named(ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, b.id, ANA, 'Ana Ruiz')
+    expect(Object.keys(r.rt.who(doc())).sort()).toEqual([ken.me, ana.me].sort())
+    // A pass with every link standing tells nothing.
+    await r.rt.tick()
+    pushes.length = 0
+    await r.rt.tick()
+    expect(pushes).toEqual([])
+    // Ken's link runs out; Ana's still shares the document, so its mark does not move.
+    r.db.prepare('UPDATE work_guest_links SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, a.id)
+    await r.rt.tick()
+    expect(pushes).toContainEqual({ push: 'work.guests' })
+    expect(Object.keys(r.rt.who(doc()))).toEqual([ana.me])
+    // Told once: the next pass is quiet again.
+    pushes.length = 0
+    await r.rt.tick()
+    expect(pushes).toEqual([])
+  })
+})
+
 describe('a person’s picture', () => {
   // A 1×1 PNG: what a sign-in's picture would be.
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
@@ -1125,13 +1154,76 @@ describe('a person’s picture', () => {
     const path = `/g/${a.id}/face/${faceOf(r, a.id, ken.person)}`
     expect((await get(r, path)).status).toBe(200)
     expect(FACES.size).toBe(1)
+    const tag = faceOf(r, a.id, ken.person)!
+    const gated = r.sent.at(-1)!
     expect(await r.rt.setAccess(a.id, null)).toBe(true)
     expect((await get(r, path)).status).toBe(404)
     expect(FACES.size).toBe(0)
-    // Facts that still named people on a link with no gate would open nothing either: the route asks for the gate itself.
     const facts = r.sent.at(-1)!.find((l) => l.linkId === a.id)!
     expect(facts.guest!.gate).toBeUndefined()
     expect(facts.guest!.people).toBeUndefined()
+    // Main refuses that same person and tag itself now that the link has no rule, whatever the service believed.
+    await expect(r.rt.answerAsk({ what: 'face', linkId: a.id, person: ken.person, tag })).rejects.toThrow('gone')
+    // And the service, were it told people on a link with no gate, opens nothing and asks main nothing: it wants the
+    // gate itself. Main here would hand the picture over, so only the service's own check stands in the way.
+    const willing = vi.spyOn(r.rt, 'answerAsk').mockResolvedValue({ type: 'image/png', data: PNG.toString('base64') })
+    r.service.setLinks(gated.map((l) => (l.linkId === a.id ? { ...l, guest: { ...l.guest!, gate: undefined } } : l)) as never)
+    expect((await get(r, path)).status).toBe(404)
+    expect(willing).not.toHaveBeenCalled()
+    // The same facts with their gate: served, so it was the gate that was missing.
+    r.service.setLinks(gated as never)
+    expect((await get(r, path)).status).toBe(200)
+    expect(willing).toHaveBeenCalledTimes(1)
+    willing.mockRestore()
+  })
+
+  it('answers 503 starting until main has named its links, and where it has no way to ask main', async () => {
+    const tag = 'x'.repeat(24)
+    const early = await rig({ settled: false })
+    const res = await get(early, `/g/nolink/face/${tag}`)
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ error: 'starting' })
+    // Once main names its links, a link it does not name is a plain 404.
+    const a = await make(early, 'edit', named(KEN))
+    expect((await get(early, `/g/nolink/face/${tag}`)).status).toBe(404)
+    expect((await get(early, `/g/${a.id}/face/${tag}`)).status).toBe(404)
+    // A service with no main to ask: a picture it was told of is not there yet, and nothing is kept.
+    const alone = await rig({ ask: false })
+    const b = await make(alone, 'edit', named(KEN))
+    const ken = await proved(alone, b.id, KEN, 'Ken Ito')
+    await alone.rt.setPicture(b.id, ken.person, { bytes: PNG, type: 'image/png' })
+    expect((await get(alone, `/g/${b.id}/face/${faceOf(alone, b.id, ken.person)}`)).status).toBe(503)
+    expect(FACES.size).toBe(0)
+  })
+
+  it('a person removed while their picture is read gets nothing, though main answered with it', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', acme)
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    await r.rt.setPicture(a.id, ken.person, { bytes: PNG, type: 'image/png' })
+    const path = `/g/${a.id}/face/${faceOf(r, a.id, ken.person)}`
+    // Main is slow with the bytes; he removes Ken meanwhile, and the service is told before the answer lands.
+    let answer!: (face: { type: string; data: string }) => void
+    const slow = vi.spyOn(r.rt, 'answerAsk').mockImplementationOnce(() => new Promise((res) => (answer = res)))
+    const waiting = get(r, path)
+    await until('main is asked', () => FACES.size === 1)
+    slow.mockRestore()
+    expect(await r.rt.removePerson(a.id, ken.person)).toBe(true)
+    answer({ type: 'image/png', data: PNG.toString('base64') })
+    expect((await waiting).status).toBe(404)
+    // The bytes that came late are not kept for a person who no longer wears the tag.
+    await until('the late picture is let go of', () => { pruneFaces(new Map(r.sent.at(-1)!.map((l) => [l.linkId, l]))); return FACES.size === 0 })
+  })
+
+  it('compares the tag with every pictured person, wherever it matches: the time taken says nothing of where it sits', () => {
+    const people = { ken: { name: 'Ken Ito', face: 'T'.repeat(24) }, ana: { name: 'Ana Ruiz' }, bea: { name: 'Bea Ono', face: 'U'.repeat(24) }, dan: { name: 'Dan Roe', face: 'V'.repeat(24) } }
+    for (const [tag, wearer] of [['T'.repeat(24), 'ken'], ['V'.repeat(24), 'dan'], ['x'.repeat(24), null]] as const) {
+      const same = vi.fn((a: string, b: string) => a === b)
+      expect(facePersonIn({ people }, tag, same)).toBe(wearer)
+      // Three people wear a picture: three comparisons, early match, late match or miss.
+      expect(same).toHaveBeenCalledTimes(3)
+    }
+    expect(facePersonIn({}, 'T'.repeat(24))).toBeNull()
   })
 
   it('a refusal is never kept: a person removed while main was asked, then let in again, is served', async () => {
@@ -1195,6 +1287,23 @@ describe('a person’s picture', () => {
     expect(FACES.size).toBe(again)
     expect([...FACES.keys()]).toEqual([ana.key, bea.key])
     answer.mockRestore()
+    // The same with a newer read under the old one's key: the old read's refusal, landing last, does not take it away.
+    FACES.clear()
+    const late = vi.spyOn(r.rt, 'answerAsk').mockImplementationOnce(() => new Promise((_res, rej) => (refuse = rej)))
+    const first = get(r, ken.path)
+    await until('main is asked for Ken again', () => FACES.has(ken.key))
+    late.mockRestore()
+    for (const p of [ana, bea]) expect((await get(r, p.path)).status).toBe(200)
+    expect(FACES.has(ken.key)).toBe(false)
+    expect((await get(r, ken.path)).status).toBe(200)
+    const newer = FACES.get(ken.key)
+    expect(newer?.bytes).toBe(PNG.byteLength)
+    refuse(new Error('gone'))
+    expect((await first).status).toBe(404)
+    expect(FACES.get(ken.key)).toBe(newer)
+    const before = asks()
+    expect((await get(r, ken.path)).status).toBe(200)
+    expect(asks()).toBe(before)
   })
 
   it('link facts that no longer name a tag drop its picture: another person’s, and a link’s that stands, are kept', async () => {

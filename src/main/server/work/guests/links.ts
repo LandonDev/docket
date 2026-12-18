@@ -187,6 +187,8 @@ export class GuestRuntime {
   private readonly watched = new Map<string, { stop(): void; since: number; projection: GuestProjection | null | undefined }>()
   /** what the service was last sent for each project link, to send it again only when it changed, and the documents and sheets it named */
   private readonly sent = new Map<string, { json: string; items: Set<string> }>()
+  /** the links that were live at the last tick: one gone from them since is told to his windows */
+  private liveWas: Set<string> | null = null
   /** since when LifeOS has not been reachable; null while it is */
   private lifeosDownSince: number | null = null
   private viewWaiters: (() => void)[] = []
@@ -1188,7 +1190,12 @@ export class GuestRuntime {
   async tick(): Promise<void> {
     await this.dropShared()
     const { changed } = await this.settle()
-    if (changed) this.ctx.push({ push: 'work.guests' })
+    // A link that ended while another still shares its item (or a file's, which has no mark) changes nothing `settle`
+    // sees: his windows are told all the same, so what they read from the ended link is read again.
+    const live = new Set(this.store.live().map((l) => l.id))
+    const ended = [...(this.liveWas ?? [])].some((id) => !live.has(id))
+    this.liveWas = live
+    if (changed || ended) this.ctx.push({ push: 'work.guests' })
     // A code nobody typed keeps its address ten minutes, whether or not another guest asks.
     try {
       pruneCodes(this.ctx.db, Date.now())

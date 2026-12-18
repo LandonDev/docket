@@ -13,7 +13,7 @@ import type { ProjectMeta } from "../../lib/tcserver/types";
 import { openWorkView, useWorkView } from "../../lib/workSwitch";
 import { dialogsChunk } from "../../surfaces/chunks";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
-import { DocumentFrame, MARGIN_FROM, NoteLine, NoteText, Scroller, useDocument, useOpened } from "../docs/DocumentCanvas";
+import { DocumentFrame, MARGIN_FROM, NoteLine, NoteText, Scroller, useDocFaces, useDocument, useOpened } from "../docs/DocumentCanvas";
 import { CodeThreadDialog } from "../tasks/CodeThreadDialog";
 import type { WorkViewProps } from "../views/registry";
 import { BackToList, Bar, BarControls, BarTitle } from "./bar";
@@ -213,5 +213,7 @@ function DocBones() {
 
 function Opened({ got, margin }: { got: Extract<NonNullable<ReturnType<typeof useOpened>>, { open: unknown }>; margin: boolean }) {
   const handle = useDocument(got.host, got.open);
-  return <DocumentFrame doc={handle} open={got.open} margin={margin} />;
+  // A guest's caret and comment wear the face his window finds, as in a thread's pane. No thread, so no job's Outlook: LifeOS's picture or initials.
+  const faces = useDocFaces(got.host.env, "", got.open, handle.threads);
+  return <DocumentFrame doc={handle} open={got.open} margin={margin} faceFor={faces.faceFor} onPresence={faces.seen} />;
 }

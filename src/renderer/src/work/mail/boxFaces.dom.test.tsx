@@ -67,6 +67,35 @@ describe("faces from the box", () => {
     expect(asks.at(-1)).toEqual(["p3@purdue.edu"]);
   });
 
+  it("asks for no address whose last face left before the batch went; one still shown by another face is asked", async () => {
+    const now = { t: 0 };
+    const { asks, ask } = host(now);
+    const faces = makeHostFaces(ask, () => now.t);
+    // A guest's face mounts and, before the batch's 120 ms are up, the host says he removed them: the face lets go.
+    const gone = faces.want("ken@acme.com");
+    const stays = faces.want("ana@purdue.edu");
+    const twice = [faces.want("bea@purdue.edu"), faces.want("bea@purdue.edu")];
+    expect(faces.counts()).toMatchObject({ pending: 3, shown: 3 });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(WAIT_MS - 20)));
+    gone();
+    twice[0]!();
+    expect(faces.counts()).toMatchObject({ pending: 2, shown: 2 });
+    await tick();
+    expect(asks).toEqual([["ana@purdue.edu", "bea@purdue.edu"]]);
+    // With every face gone before the timer fires, nothing is sent at all.
+    const only = faces.want("dan@purdue.edu");
+    only();
+    await tick();
+    expect(asks).toHaveLength(1);
+    expect(faces.counts().pending).toBe(0);
+    // Shown again later, it is asked then.
+    faces.want("ken@acme.com");
+    await tick();
+    expect(asks.at(-1)).toEqual(["ken@acme.com"]);
+    stays();
+    twice[1]!();
+  });
+
   it("keeps a picture through a later answer with none, and leaves a refusing workspace alone for an hour", async () => {
     const now = { t: 0 };
     let answer: "photo" | "later" | "refuse" = "photo";

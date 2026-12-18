@@ -49,9 +49,11 @@ vi.mock("../../lib/native", async (original) => ({ ...(await original<object>())
 vi.mock("../docs/DocumentCanvas", () => ({
   MARGIN_FROM: 1104,
   Scroller: ({ children }: { children: (width: number) => unknown }) => <div data-scroller>{children(900) as never}</div>,
-  useOpened: (_env: string, source: { id: string }) => ({ host: {}, open: { doc: source.id, title: "Run of show", role: "edit", source } }),
-  useDocument: () => ({}),
-  DocumentFrame: ({ open }: { open: { doc: string } }) => <div data-document-frame={open.doc} />,
+  useOpened: (env: string, source: { id: string }) => ({ host: { env }, open: { doc: source.id, title: "Run of show", role: "edit", source } }),
+  useDocument: () => ({ threads: "its threads" }),
+  // Whose face a guest wears in the document (docs/DocumentCanvas.tsx `useDocFaces`): asked of the document's host, of its threads' authors, with no thread.
+  useDocFaces: (env: string, sessionId: string, open: { doc: string }, threads: unknown) => ({ faceFor: () => `faces of ${open.doc} on ${env} for "${sessionId}" from ${String(threads)}`, seen: () => "seen" }),
+  DocumentFrame: ({ open, faceFor, onPresence }: { open: { doc: string }; faceFor?: () => string; onPresence?: () => string }) => <div data-document-frame={open.doc} data-faces={faceFor?.()} data-presence={onPresence?.()} />,
 }));
 // The Work project's sheet is its own, proven in work/shell: here it is a mark of which mirror it was opened on.
 vi.mock("../../surfaces/chunks", async (original) => ({
@@ -467,6 +469,10 @@ describe("Files", () => {
     await act(async () => row("new-document").run());
     expect(hostCalls.find((c) => c.method === "work.docs.create")?.params).toEqual({ sector: "purdue", projectId: "p-lan", title: "Untitled" });
     await waitFor(() => expect(document.querySelector("[data-document-frame='d-new']")).toBeTruthy());
+    // A guest's caret and comment wear the face his window finds, here as in a thread's pane: the frame is handed the document's lookup and tells it who is in the document.
+    const frame = document.querySelector<HTMLElement>("[data-document-frame='d-new']")!;
+    expect(frame.dataset.faces).toMatch(/^faces of d-new on \S+ for "" from its threads$/);
+    expect(frame.dataset.presence).toBe("seen");
     const title = head().querySelector("[data-projects-title]") as HTMLElement;
     expect(title.textContent).toBe("Spring LAN");
     const back = within(title).getByRole("button", { name: "Back to Spring LAN" });
