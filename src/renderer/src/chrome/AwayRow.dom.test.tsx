@@ -192,6 +192,20 @@ describe("AwayRow", () => {
     await act(async () => {});
   });
 
+  it("has no menu while it can list no workspace: none away, or away only where the window can name none", () => {
+    const { rerender } = render(<AwayRow />);
+    const opens = () => fireEvent.contextMenu(switchRow());
+    // RowsContextMenu draws its child bare while disabled: no context-menu trigger wraps the row.
+    expect(document.querySelector("[data-menu-id=away]")!.parentElement!.hasAttribute("data-slot")).toBe(false);
+    opens();
+    expect(document.querySelector("[role=menu]")).toBeNull();
+    act(() => showAwayPlaces({ front: null, spaces: [] }));
+    act(() => awayStore.setState({ hosts: host(spaces({}, { code: true })) }));
+    rerender(<AwayRow />);
+    opens();
+    expect(document.querySelector("[role=menu]")).toBeNull();
+  });
+
   it("sits right above Settings in the foot, the collapsed column's foot included", () => {
     render(<RailFoot onAddWorkspace={() => {}} />);
     const rows = [...document.querySelectorAll("[data-rail-row] button")].map((b) => b.textContent);

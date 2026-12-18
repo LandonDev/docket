@@ -47,7 +47,7 @@ export function AwayRow() {
   const view = useAway();
   useEffect(() => startAway(), []);
   return (
-    <RowsContextMenu label="Workspaces away" lazyMount disabled={!view.any} rowsFor={() => awayMenuRows(awayView())} onPick={(pick) => pickAway(pick)}>
+    <RowsContextMenu label="Workspaces away" lazyMount disabled={!view.away.length} rowsFor={() => awayMenuRows(awayView())} onPick={(pick) => pickAway(pick)}>
       <div data-menu-id="away">
         <AwayRowView view={view} onToggle={toggleAway} />
       </div>

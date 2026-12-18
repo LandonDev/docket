@@ -217,14 +217,20 @@ async function main(): Promise<void> {
   await page.clickOn('[data-rail-row] button', 'Code practice')
   /** The Away row of the workspace in front, in its own menu: a pick flips that workspace alone. */
   const workspaceAway = async (): Promise<void> => {
-    await wait('the workspace menu with its Away row', 30_000, async () => {
+    const menuOpen = () => page.eval<boolean>(`[...document.querySelectorAll('[role="menu"]')].some((m) => m.getClientRects().length && !m.hasAttribute('data-ending-style'))`)
+    for (let attempt = 1; ; attempt++) {
       await page.clickOn('[aria-label="Workspace options"]')
-      const row = await page.centre('[role="menuitemcheckbox"]', 'Away')
-      if (!row) await page.key('Escape')
-      return row
-    })
+      await wait('the workspace menu', 15_000, menuOpen)
+      await sleep(300)
+      // The row is there once this workspace's computer has said its key; until then the menu has none.
+      if (await page.centre('[role="menuitemcheckbox"]', 'Away')) break
+      await page.key('Escape')
+      await wait('the menu to close', 5_000, async () => !(await menuOpen()))
+      if (attempt === 20) throw new Error('the workspace menu never offered Away')
+      await sleep(1_000)
+    }
     await page.clickOn('[role="menuitemcheckbox"]', 'Away')
-    await wait('the menu to close', 5_000, () => page.eval<boolean>(`![...document.querySelectorAll('[role="menu"]')].some((m) => m.getClientRects().length && !m.hasAttribute('data-ending-style'))`))
+    await wait('the menu to close', 5_000, async () => !(await menuOpen()))
   }
 
   /** One round: a thread in each workspace, all sent their marked turn together; only `awayAt`'s may decide. */
