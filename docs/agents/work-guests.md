@@ -54,6 +54,161 @@ with a test.
   marks it. Agents' writes to a shared item
   become suggestions, as for any shared item.
 
+## Who can open
+
+A link opens for whoever holds its address, or only for people who prove an
+email. The rule is the link's `access` (`GuestAccess`,
+src/shared/work/guestAccess.ts; the column `work_guest_links.access`, null
+for anyone):
+
+- **Anyone with the link** (`{kind: 'anyone'}`, kept as null): the link as
+  it always was. One guest, `guest:<link>`, the name he gave the link, and
+  the code path unchanged: no pass is read, no person is made, main is
+  asked nothing at open.
+- **Named emails** (`{kind: 'emails', emails}`, 50 at most, 20 on a
+  thread's link): an address fits only as typed. `ken+x@a.com` is not
+  `ken@a.com`.
+- **A domain** (`{kind: 'domain', domains}`, 5 at most): the whole part
+  after the `@` must match. `mail.purdue.edu` and `purdue.edu.evil.com`
+  are not `purdue.edu`. A mailbox domain anyone can get an address at
+  (`PUBLIC_DOMAINS`: gmail.com, outlook.com and the like) is refused: it
+  would be "anyone" under another word.
+
+Emails and domains are read strictly before any match (`readEmail`,
+`readDomain`: lower-cased ASCII, one `@`, no quoted local part), so a
+look-alike in another script is no address at all. `accessRefusal` says in
+words why a rule cannot stand; `accessOf` reads a kept rule back and a rule
+that cannot be read is `NOBODY` (a named list with no name), never
+"anyone": a gate that cannot be read stays shut. So a domain added to
+`PUBLIC_DOMAINS` later shuts every link whose kept rule names it, for
+everyone, until he sets the rule again.
+
+A thread's own rule names 20 emails at most (`THREAD_EMAILS_MAX`;
+`GuestRuntime.create` reads `bySession`), and the card he presses says who
+the link opens for (`guestLinkKind.words`).
+
+**The press that covers a link** (`work_guest_links.covered_at`, stamped
+once): his own Create of a gated link, and his own rule put on one. A link
+a thread asked for is not covered by its making: milestone 2 stamps it when
+its address goes out by his press, and mails no code before.
+
+A rule needs a way of proving ready on this computer
+(`GuestRuntime.ways`): with none, `create` and `setAccess` refuse in
+`GATE_WORDS.noWay` and the link stays as it was. The mailed code is the
+first way ("The code", milestone 2); until it lands no rule can be set
+outside a test.
+
+**Changing the rule** (`work.guests.setAccess`, approve; `GuestRuntime.setAccess`):
+
+- A rule put on, or taken off, kills every token of the link as a new
+  address does (`retoken`): each open page meets the gate, or opens again
+  as the plain guest. Taking the rule off ends every pass.
+- One rule changed for another ends only the people it leaves out: each is
+  cut (below), and comes back, under the same row and name, on a later
+  proof that fits. The others notice nothing.
+- A named list that names a mailbox he removed lets it prove again.
+
+A thread reads a link's rule and how many people proved an email
+(`GuestLinkRow.access`, `peopleCount`; the line `guest_link_list` says
+"opens for 2 people (1 proved)"). It never reads a person or a proven
+address, and it changes no rule: `setAccess`, `removePerson`, `allowPerson`
+and `who` are refused to a thread like every other change.
+
+## A person under a link
+
+A visitor who proved an email that fits becomes a **person** under the
+link: a row in `work_guest_people` (id, the email as proved, its key, the
+name, the way, when proved and last seen, removed when and why) and the
+principal `guest:<link>.<person>` (`guestPrincipal`; `guestOf` is the one
+reader of a guest principal, and a link id holds no dot). The email stays
+on the host: no token, no socket, no answer to another guest and no
+message to the Work service carries it.
+
+- **One door.** Every way of proving ends in a `ProvenVisitor`
+  (src/shared/work/guestProof.ts) handed to `admit` (guests/people.ts,
+  `GuestRuntime.admit`), which checks the rule as it stands, the removal,
+  the seats and the name, then finds or makes the person and gives this
+  device a pass. A way never writes a person itself. `via: 'hub'` is the
+  seam for Purdue's sign-in, which is not built.
+- **One mailbox, one person.** The key drops a `+tag` (`personKey`), so
+  plus-addresses fill no seats. A link holds `PEOPLE_MAX` (50) people who
+  stand; the next proof is refused `full`.
+- **The name** is typed at the first proof (or a sign-in's), 80 characters,
+  and is never the owner's nor another person's on the link, compared with
+  case, spacing and Unicode forms aside (`foldName`); a first proof with
+  none is refused. The same mailbox proving again keeps the name first
+  given. Their caret and comments carry that name by their token's
+  principal, whatever the page claims (`presenceName`, `guestNameIn`).
+- **The pass** is a device's proof: 32 random bytes the page keeps
+  (`localStorage['tc-guest-pass:<link>']`), its hash in
+  `work_guest_sessions`. It lasts 30 days from the proof
+  (`GUEST_PASS_MS`), never past the link's end, and does not slide. It
+  opens nothing without the link's secret, and only its own link. It ends
+  at Remove, at a rule that leaves its person out, at Replace address and
+  at Revoke. A role change keeps it.
+- **The token.** `POST /g/<id>/open {secret, pass}` is how a page gets a
+  token and how it renews one: the service checks the secret, then asks
+  main (`guest-ask` `who-open`), which checks the pass, the person and the
+  rule as they stand that second and signs that person's own ten-minute
+  token (`whoOpen`). A gated link's facts carry no token: there is none to
+  hand out to a secret alone. The service reads every token by its
+  principal (`claimLive`, service/serve.ts): a gated link takes only a
+  person it was told stands, signed since their last cut; a plain link
+  takes its one guest and no person.
+- **Remove** (`work.guests.removePerson`, operate): the person is marked,
+  every pass of theirs ends, and their tokens are dead from the next whole
+  second (`cutEdge`; main tells the service the cut, kept 15 minutes, past
+  any token's life). Their document sockets close when the list lands and
+  their sheet sockets inside a second; `/open` with their pass answers 403
+  `removed`. Under a named rule their mailbox also leaves the list, however
+  it was spelled; a list left with no name opens for nobody. Proving the
+  same mailbox again lets nobody back in.
+- **Allow again** (`work.guests.allowPerson`, approve) clears the removal
+  and, under a named rule, puts the email back. Nothing signed before lives
+  again: they prove once more.
+- **Who** (`work.guests.who {source}`, admin): principal to
+  `{email, name}` for the people who stand under an item's live links, for
+  his own window's names and faces. A thread is refused, and so is a key
+  that speaks for a model (`audience: 'mcp'`). The service has no such
+  route. `work.guests.list` and `.forItem` carry `people` to the same
+  callers alone; any other gets the rule and `peopleCount`.
+- **Limits.** A person who reads their proof out to someone else has let
+  them in under their own name: the other shows as them, and Remove ends
+  it. Other people on one link read each other's comments as "A guest"
+  until milestone 3 names them.
+
+## Budgets by person
+
+Under a link that asks who its guest is, "A link's budget" is one person's
+(`GATED`, service/routes/budget.ts):
+
+| | A plain link | A gated link |
+|---|---|---|
+| Sockets | 8 a link | 4 a person, 60 a link |
+| Sockets with no token yet | among the 8 | apart from the 60: 4 a caller, 32 a link, 10 seconds each, 64 KB each |
+| Bytes sent | one bucket a link | one a person; over all, a link ceiling of four buckets (`LINK_BYTES`) |
+| Comments | 20 a minute a link | 20 a minute a person |
+| Downloads | ten a minute a link | the same, a link |
+
+A socket is some person's only once its token is read, and it stays that
+person's (`GuestSocket`, routes/guestSocket.ts): the route runs each frame
+inside the socket's record, and the service's verifier names the person
+there. The page says nothing of who it is.
+
+The upgrade asks for no secret, so whoever knows a link's id can open a
+socket. Until its token is read a gated link's socket waits
+(`seen.waiting`, `WAITING` by caller): it holds none of the people's sixty
+places, what it sends counts against its own 64 KB and never a person's
+bucket or the link's ceiling, and after ten seconds it is let go. A caller
+with many addresses can still fill the 32 waiting places; that delays a new
+page and closes none that is open. A socket on a link that took a new
+address closes by name at that push and is not asked its token's age at any
+later one (`STANDING`, serve.ts). A person's fifth socket closes 1013,
+which the page takes as a dropped line and retries paced; one person over
+their bytes closes 4429 with the seconds to wait and the others go on.
+His window reads each person's open pages (`GuestPersonRow.open`, from
+`seen.people`).
+
 ## A file's link
 
 A `.tcdoc` or `.tcsheet` on the host that serves guests (the box) takes a link
@@ -185,11 +340,15 @@ link word the expiry day in `hisZone(ctx)`.
 |---|---|---|
 | `work.guests.list {}` | read | every listed link, live first, with when the service last saw each opened and how many sockets it holds |
 | `work.guests.forItem {source}` | read | one item's links, for its Share popover |
-| `work.guests.create {source, title, name, role, expiresAt, downloads?, attempt?}` | approve | his own link; answers `{link, url}`; `work.guests.address` gives the address again. `attempt` (the phone's, 8 to 64 characters): a repeat of the key makes no second link (below) |
+| `work.guests.create {source, title, name, role, expiresAt, access?, downloads?, attempt?}` | approve | his own link (`access`: who may open, anyone when left out); answers `{link, url}`; `work.guests.address` gives the address again. `attempt` (the phone's, 8 to 64 characters): a repeat of the key makes no second link (below) |
 | `work.guests.attempt {attempt}` | approve | what became of a Create link by its key, read without making anything: `{state: none \| making \| made \| refused \| unknown, linkId?, words?}` |
 | `work.guests.rekey {linkId, attempt?}` | approve | a new address for a live link; the one before opens nothing from then on. `attempt` (the phone's) is answered once on Create's rows (`rekeyOnce`): a repeat answers `{again: true}` with no address, and `work.guests.attempt` reads it back |
 | `work.guests.revoke {linkId}` | operate | at once |
 | `work.guests.setRole {linkId, role}` | approve | what a live link may do, at once; the address stays |
+| `work.guests.setAccess {linkId, access}` | approve | who may open a live link, at once ("Who can open" above) |
+| `work.guests.removePerson {linkId, personId}` | operate | one person out of a gated link, at once |
+| `work.guests.allowPerson {linkId, personId}` | approve | a removed person may prove again |
+| `work.guests.who {source}` | admin | principal to `{email, name}` for an item's people; his own window only |
 | `work.guests.setDownloads {linkId, downloads}` | approve | the formats a live link's guest may download, at once (`[]`: none); a project's link takes none ("Downloads" below) |
 | `work.guests.ticket {source, title}` | operate | the owner's hosted editor (below); `source` is a LifeOS row or `{at: 'item', itemId}` for a document or sheet kept as a file |
 | `work.guests.address {linkId}` | approve | a live link's address, for his Copy address and Open, each time; `{url: null}` for one not live or whose secret was never kept |
@@ -400,7 +559,10 @@ Main tells it every live link and every open ticket through
 and the owner's names, the title, and a collab token main signed for the
 link's item (`principal: guest:<id>`, `link: <id>`, no file path, ten
 minutes, signed again with five left on a 30 s tick; a project's link
-carries none, and what it shows goes in a message of its own, above). A revoked or ended
+carries none, and what it shows goes in a message of its own, above; a link
+that asks who its guest is carries none either, and instead its gate, the
+ways of proving, each standing person's id and name and each recent cut,
+"A person under a link"). A revoked or ended
 link is not sent, so the service no longer knows it: its document sockets
 close at once (`collab.closeWhere`), its sheet sockets at the sheet route's
 next second, and every route answers it as gone.
@@ -480,7 +642,7 @@ told apart by `CF-Connecting-IP`, else the peer address.
 | Route | What |
 |---|---|
 | `GET /g/<id>` | the page, the same bytes for any well-formed id |
-| `POST /g/<id>/open {secret}` | the link's facts and its current token (a project's link: its projection and no token, above); a wrong secret, an unknown, ended or revoked link all answer 403 `gone`; 503 `starting` until main has named its links ("A start is not an end") |
+| `POST /g/<id>/open {secret, pass?}` | the link's facts and its current token (a project's link: its projection and no token, above); a wrong secret, an unknown, ended or revoked link all answer 403 `gone`, gated or not, before anything says a gate stands; a gated link with the right secret and no pass that stands answers 401 `{error: 'who', gate, ways, owner}` (the rule's kind, a domain rule's domains, never a named email, no title), with one answers that person's facts and token (`me`, `name`), and for a removed person 403 `removed`; a plain link ignores `pass`; 503 `starting` until main has named its links ("A start is not an end") |
 | `GET /g/ws/<id>` | a document's or a sheet's link: the item's socket, bound to the link's item whatever the client names (a project's link has none: 404); the token is still checked inside (Hocuspocus for a document, the sheet route's hello for a sheet), and must be this link's own: another link's token for the same item opens nothing here, and a link's token opens nothing on `/w/doc/*` or `/w/sheet/*` reached directly |
 | `GET /g/<id>/threads` | a document's comments, `Authorization: Bearer <token>`; authors other than the owner and this guest are named, not identified |
 | `POST /g/<id>/comment` | `{quote, text}` or `{threadId, text}`, bearer; plain words only, 4,000 at most, built into the comment by the service; a reply only on a thread of this document |
@@ -965,6 +1127,14 @@ main frame alone (ios HostedItemView.swift).
   projection again. `hosted/guest/ProjectPage.dom.test.tsx`: the page draws
   no control. `guests/projectLinks.live.proof.test.ts` (opt-in,
   `P7_PROOF=1 P7_HOSTED=<out/hosted>`): the built page in headless Chromium.
+- `guests/access.test.ts`: a gated link end to end in process, main's
+  runtime and the real service asking it who a pass is: the plan's attack
+  rows by name (the gate with no token, a wrong secret, a pass on another
+  link, an ended pass, the 51st person, a role change, Remove inside a
+  second, renewal only by pass, the owner's name, `who`), the principal
+  cases of `claimLive`, a rule tightened and loosened, the budgets by
+  person. `guests/people.test.ts`: `admit` and the store.
+  `src/shared/work/guestAccess.test.ts`: the rule.
 - `guests/guests.test.ts`: the rows, the refusals, every secret case, the
   rate limit by CF-Connecting-IP, expiry, revoke within a second, the view
   and comment roles, every other route with a guest's token, a sheet link's

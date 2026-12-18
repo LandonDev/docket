@@ -135,7 +135,7 @@ describe("a thread's guest link", () => {
 })
 
 describe("a thread's own call to the owner's guest link methods", () => {
-  it('is refused for make, role, new address, revoke and origin, Away on or off, and the link stays as he made it', async () => {
+  it('is refused for make, role, who may open, its people, new address, revoke and origin, Away on or off, and the link stays as he made it', async () => {
     // His own live link, for the calls to aim at (made in its store: his Create through the service has its own tests).
     const linkId = guestRuntime(rig.work.ctx).store.create({ name: 'Dana Lee', source: { at: 'lifeos', table: 'docs', id: DOC }, title: 'Spring LAN run of show', role: 'view', expiresAt: Date.now() + 7 * 24 * 60 * 60_000, bySession: null }).link.id
     const before = guestRuntime(rig.work.ctx).store.get(linkId)!
@@ -143,6 +143,12 @@ describe("a thread's own call to the owner's guest link methods", () => {
     const calls = [
       { method: 'work.guests.create', params: { source: { at: 'lifeos', table: 'docs', id: DOC }, title: 'Spring LAN run of show', name: 'Someone else', role: 'edit', expiresAt: Date.now() + 24 * 60 * 60_000 } },
       { method: 'work.guests.setRole', params: { linkId, role: 'edit' } },
+      // Who may open it, and who is under it, are his alone: a thread widens no rule and reads no guest's email.
+      { method: 'work.guests.setAccess', params: { linkId, access: { kind: 'anyone' } } },
+      { method: 'work.guests.setAccess', params: { linkId, access: { kind: 'emails', emails: ['x@evil.example'] } } },
+      { method: 'work.guests.removePerson', params: { linkId, personId: 'p1' } },
+      { method: 'work.guests.allowPerson', params: { linkId, personId: 'p1' } },
+      { method: 'work.guests.who', params: { source: { at: 'lifeos', table: 'docs', id: DOC } } },
       { method: 'work.guests.rekey', params: { linkId } },
       { method: 'work.guests.address', params: { linkId } },
       { method: 'work.guests.revoke', params: { linkId } },

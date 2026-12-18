@@ -2,11 +2,13 @@ import { randomBytes } from 'node:crypto'
 import type { WebSocket } from 'ws'
 import { createCollabVerifier, type VerifiedClaims } from 'work-kit/collab-server'
 import type { SheetMutationJson } from '@shared/contract-work-sheets'
-import { PASS_PREFIX, type GuestServiceLink } from '../../guests/wire'
+import { guestOf } from '../../../../../shared/work/guestAccess'
+import { guestNameIn, PASS_PREFIX, type GuestServiceLink } from '../../guests/wire'
 import { refKey } from '../../sheets/host/host'
 import { guestCells, refusal } from '../../sheets/host/live'
 import type { SheetRef } from '../../sheets/host/wire'
-import { Bucket, Buckets } from './budget'
+import { Bucket, Buckets, GATED } from './budget'
+import type { GuestSocket } from './guestSocket'
 import { hostOf } from './internalSheet'
 import { refuseUpgrade, type PublicRoute, type RouteCtx } from './route'
 import { noteWrote } from './seen'
@@ -66,18 +68,33 @@ export const SHEET_BUDGET = { sends: 600, bytesAnHour: 20 * 1024 * 1024 }
 const SENDS = new Map<string, { n: number; until: number }>()
 export const SHEET_BYTES = new Buckets((now) => new Bucket(SHEET_BUDGET.bytesAnHour, SHEET_BUDGET.bytesAnHour / 3_600_000, now))
 export const TOO_MANY_EDITS = 'too many edits at once: wait a minute'
-/** Whether a link may send one more batch of this size now. */
-export function sheetBudget(link: string, bytes: number, now = Date.now()): boolean {
-  const w = SENDS.get(link)
+/** Over a gated link's people, the link's own ceiling in sends and in bytes (budget.ts `GATED`). */
+const LINK_SENDS = new Map<string, { n: number; until: number }>()
+const SHEET_LINK_BYTES = new Buckets((now) => new Bucket(GATED.ceiling * SHEET_BUDGET.bytesAnHour, (GATED.ceiling * SHEET_BUDGET.bytesAnHour) / 3_600_000, now))
+function sendOk(sends: Map<string, { n: number; until: number }>, key: string, max: number, now: number): boolean {
+  const w = sends.get(key)
   if (!w || w.until <= now) {
-    if (SENDS.size > 5000) SENDS.clear()
-    SENDS.set(link, { n: 1, until: now + 60_000 })
-  } else if (++w.n > SHEET_BUDGET.sends) return false
-  return SHEET_BYTES.of(link, now).take(bytes, now) === 0
+    if (sends.size > 5000) sends.clear()
+    sends.set(key, { n: 1, until: now + 60_000 })
+    return true
+  }
+  return ++w.n <= max
+}
+/**
+ * Whether a link may send one more batch of this size now. With a `person` (the principal of one under a link that
+ * asks who its guest is) the budget is theirs, and the link holds a ceiling over all its people.
+ */
+export function sheetBudget(link: string, bytes: number, now = Date.now(), person?: string): boolean {
+  if (!sendOk(SENDS, person ?? link, SHEET_BUDGET.sends, now)) return false
+  if (SHEET_BYTES.of(person ?? link, now).take(bytes, now) !== 0) return false
+  if (!person) return true
+  return sendOk(LINK_SENDS, link, GATED.ceiling * SHEET_BUDGET.sends, now) && SHEET_LINK_BYTES.of(link, now).take(bytes, now) === 0
 }
 export function clearSheetBudget(): void {
   SENDS.clear()
   SHEET_BYTES.clear()
+  LINK_SENDS.clear()
+  SHEET_LINK_BYTES.clear()
 }
 
 /**
@@ -166,7 +183,7 @@ export function opensFile(ctx: RouteCtx, sheetId: string, file: string, claims: 
   if (claims.by !== 'host') return false
   const now = Date.now()
   if (claims.principal === 'owner' && !claims.link) return [...ctx.links()].some(([id, l]) => id.startsWith(PASS_PREFIX) && fileOf(l as GuestServiceLink, sheetId, now) === file)
-  if (!claims.link || claims.principal !== `guest:${claims.link}`) return false
+  if (!claims.link || guestOf(claims.principal)?.link !== claims.link) return false
   const l = ctx.links().get(claims.link) as GuestServiceLink | undefined
   return !!l?.guest && fileOf(l, sheetId, now) === file
 }
@@ -274,8 +291,9 @@ export const sheetRoute: PublicRoute = {
           const guest = claims.link ? (ctx.links().get(claims.link) as GuestServiceLink | undefined)?.guest : undefined
           // A guest's token whose link holds no guest now is said under no name at all: never the owner's.
           if (claims.principal.startsWith('guest:') && !guest) return
-          // The name is the service's: the link's for a guest, the owner's for him, never what a page says.
-          setPresence(key, presenceId, { principal: claims.principal, name: guest ? guest.name : (ctx.config().owner ?? 'The owner') }, at, ws)
+          // The name is the service's: the link's for a guest (a person's own under a link that asks who its guest
+          // is), the owner's for him, never what a page says.
+          setPresence(key, presenceId, { principal: claims.principal, name: guest ? guestNameIn(guest, claims.principal) : (ctx.config().owner ?? 'The owner') }, at, ws)
           return
         }
         if (++waiting > MAX_WAITING) return close(1008, 'too many messages at once')
@@ -294,6 +312,12 @@ export const sheetRoute: PublicRoute = {
               if (!bound && got.link) return close(4403, 'a link\'s token opens its own address')
               const gone = live(got, ctx)
               if (gone) return close(gone.code, gone.reason)
+              // A person's token: this socket is counted as theirs, on the link's own address and nowhere else.
+              if (guestOf(got.principal)?.person) {
+                const enter = (req as { guestEnter?: GuestSocket['enter'] }).guestEnter
+                const no = enter ? enter(got.principal) : { code: 4403, reason: 'the link was revoked' }
+                if (no) return close(no.code, no.reason)
+              }
               claims = got
             } catch (err) {
               return close(4401, err instanceof Error ? err.message.slice(0, 100) : 'the token was refused')
@@ -325,7 +349,7 @@ export const sheetRoute: PublicRoute = {
           // A batch this client already sent and that landed (its line dropped before the answer): acknowledged again, applied once.
           const before = who !== null && typeof id === 'number' ? landedOn(key).byWho.get(who)?.get(id) : undefined
           if (before !== undefined) return ws.send(JSON.stringify({ t: 'ack', id, rev: before }))
-          if (guest && claims.link && !sheetBudget(claims.link, data.length)) return ws.send(JSON.stringify({ t: 'refused', id, reason: TOO_MANY_EDITS }))
+          if (guest && claims.link && !sheetBudget(claims.link, data.length, Date.now(), guestOf(claims.principal)?.person ? claims.principal : undefined)) return ws.send(JSON.stringify({ t: 'refused', id, reason: TOO_MANY_EDITS }))
           // The host moves an edit made on an older revision through what it missed.
           let got: Awaited<ReturnType<typeof host.apply>>
           try {

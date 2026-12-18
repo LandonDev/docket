@@ -8,6 +8,7 @@ import { canonicalPath } from '../service/ctx'
 import type { GuestAsk, GuestDownloadFile } from '../service/wire'
 import { guestRows } from './comments'
 import { fileUid } from './fileIdent'
+import { askerOf } from './people'
 import { isLive, type GuestStore, type StoredLink } from './store'
 
 /**
@@ -28,8 +29,8 @@ import { isLive, type GuestStore, type StoredLink } from './store'
 
 type Ask = Extract<GuestAsk, { what: 'download' }>
 
-/** What a file is made from: one link's item. A test hands in its own. */
-export type MakeFile = (ctx: WorkCtx, link: StoredLink, format: GuestDownload, o: { owner: string; sheet?: string }) => Promise<{ bytes: Uint8Array; sheetName?: string }>
+/** What a file is made from: one link's item, for `me` (the link's one guest, or the person under it who asked). A test hands in its own. */
+export type MakeFile = (ctx: WorkCtx, link: StoredLink, format: GuestDownload, o: { owner: string; sheet?: string; me?: { principal: string; name: string } }) => Promise<{ bytes: Uint8Array; sheetName?: string }>
 
 /** Main's answer to the service's download ask; throws `gone` for a link that opens nothing, else a guest's words. */
 export async function answerDownload(ctx: WorkCtx, store: GuestStore, owner: string, ask: Ask, make: MakeFile = makeFile, now = Date.now()): Promise<GuestDownloadFile> {
@@ -40,11 +41,14 @@ export async function answerDownload(ctx: WorkCtx, store: GuestStore, owner: str
   // The file the link was made for, read again: another file at its path is none of the guest's.
   if (link.source.at === 'file' && link.fileUid && fileUid(canonicalPath(link.source.path)) !== link.fileUid) throw new Error('gone')
   if (!link.downloads.includes(ask.format)) throw new Error(DOWNLOAD_REFUSALS.off)
-  const made = await make(ctx, link, ask.format, { owner, ...(ask.sheet ? { sheet: ask.sheet } : {}) })
+  const me = askerOf(store, link, ask.person)
+  const made = await make(ctx, link, ask.format, { owner, me, ...(ask.sheet ? { sheet: ask.sheet } : {}) })
   if (made.bytes.byteLength > GUEST_DOWNLOAD_MAX_BYTES) throw new Error(DOWNLOAD_REFUSALS.tooBig)
   // Asked again once the file is made: a link revoked or narrowed meanwhile hands nothing over.
   const still = store.get(link.id)
   if (!still || !isLive(still) || !still.downloads.includes(ask.format)) throw new Error('gone')
+  // And whoever asked still stands under it: a person removed meanwhile gets no file.
+  askerOf(store, still, ask.person)
   store.noteDownload(link.id, ask.format)
   ctx.log(`guests: ${link.id} downloaded ${link.title} as ${ask.format}`)
   ctx.push({ push: 'work.guests' })
@@ -60,18 +64,17 @@ function docTargetOf(ctx: WorkCtx, link: StoredLink): DocTarget {
 }
 
 /** The comments a link's guest may read, for a Word file: Comment and Edit links read them on the page, a View link none. */
-async function guestThreadsOf(ctx: WorkCtx, t: DocTarget, link: StoredLink, owner: string): Promise<{ threads: unknown[]; names: Record<string, string> }> {
+async function guestThreadsOf(ctx: WorkCtx, t: DocTarget, link: StoredLink, owner: string, me: { principal: string; name: string }): Promise<{ threads: unknown[]; names: Record<string, string> }> {
   if (link.role === 'view') return { threads: [], names: {} }
-  const me = `guest:${link.id}`
-  const { rows, names } = guestRows(await readThreads(ctx, t), me, owner)
+  const { rows, names } = guestRows(await readThreads(ctx, t), me.principal, owner)
   // In a file of their own the guest's comments carry their name, not "You".
-  return { threads: rows, names: { ...names, [me]: link.name } }
+  return { threads: rows, names: { ...names, [me.principal]: me.name } }
 }
 
 export const makeFile: MakeFile = async (ctx, link, format, o) => {
   if (link.source.table === 'docs') {
     const t = docTargetOf(ctx, link)
-    if (format === 'docx') return { bytes: await documentFile(ctx, t, 'docx', link.title, await guestThreadsOf(ctx, t, link, o.owner)) }
+    if (format === 'docx') return { bytes: await documentFile(ctx, t, 'docx', link.title, await guestThreadsOf(ctx, t, link, o.owner, o.me ?? { principal: `guest:${link.id}`, name: link.name })) }
     return { bytes: await documentFile(ctx, t, format === 'md' ? 'md' : 'pdf', link.title) }
   }
   // A sheet: the workbook as the service holds it now (a `.tcsheet` by the spelling the link keeps, as its socket opens it).

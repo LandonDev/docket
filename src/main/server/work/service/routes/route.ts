@@ -24,8 +24,12 @@ export interface RouteCtx {
   links(): ReadonlyMap<string, ServiceLink>
   /** what each project link shows, by link id, as main last pushed it */
   projects(): ReadonlyMap<string, ServiceProject>
-  /** whether a token's link still stands and, for a project's link, still lists the token's document or sheet */
-  claimLive(claims: { link?: string; doc?: string; sheet?: string; iat?: number; role?: string }): boolean
+  /**
+   * Whether a token's link still stands and, for a project's link, still lists the token's document or sheet. Given
+   * the token's `principal`, also whether it is one the link takes now: its one guest's, or under a link that asks who
+   * its guest is a person's who stands, signed since their last cut.
+   */
+  claimLive(claims: { link?: string; doc?: string; sheet?: string; iat?: number; role?: string; principal?: string }): boolean
   wss: WebSocketServer
   /** a random value made when this run of the service started: `/w/healthz` answers it, and a sheet's socket says it */
   mark: string

@@ -27,10 +27,13 @@ import { INTERNAL_ROUTES, routeFor } from './routes'
 import { hostOf as sheetHost } from './routes/internalSheet'
 import { onPresence, peopleOn, sweepPresence } from './routes/sheetRooms'
 import { fileUid } from '../guests/fileIdent'
+import { guestNameIn, type GuestLinkFacts } from '../guests/wire'
+import { guestSocket } from './routes/guestSocket'
 import { originAllowed, refuseUpgrade, RouteError, sendJson, sendText, TEST_ORIGINS, type RouteCtx } from './routes/route'
 import { hostOf } from './routes/public'
 // By its path, as every module this process reaches: the service's bundle and its boundary test follow relative imports.
 import { projectionLists } from '../../../../shared/work/guestProjection'
+import { guestOf } from '../../../../shared/work/guestAccess'
 import type { DocRevision, GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent } from './wire'
 import { queuedHistory } from '../history/hostQueue'
 
@@ -161,13 +164,26 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
    * stands only while the projection lists that sheet, so one that left the project is shut at once
    * and opens nothing again, on any route, before the token runs out.
    */
-  const claimLive = (claims: { link?: string; doc?: string; sheet?: string; iat?: number; role?: string }): boolean => {
+  /**
+   * A socket that stands is asked about its link, not its token: the token was read when it came in, and a link
+   * that took a new address closes its sockets by name (`setLinks`). So no later push closes it for its token's age.
+   */
+  const STANDING = Number.POSITIVE_INFINITY
+  const claimLive = (claims: { link?: string; doc?: string; sheet?: string; iat?: number; role?: string; principal?: string }): boolean => {
     if (!claims.link) return true
     if (!linkLive(claims.link)) return false
     const link = links.get(claims.link)!
+    const guest = (link as { guest?: GuestLinkFacts }).guest
     // A token signed before the link took a new address opens nothing (guests/links.ts rekey).
-    const keyed = (link as { guest?: { keyedAt?: number } }).guest?.keyedAt ?? 0
+    const keyed = guest?.keyedAt ?? 0
     if (keyed && (claims.iat ?? 0) < keyed) return false
+    // Whose token it is, where the caller holds one: a link with no rule takes its one guest's and no person's; a link
+    // that asks who its guest is takes only a person's who stands under it, signed since their last cut.
+    if (claims.principal !== undefined && guest) {
+      const who = guestOf(claims.principal)
+      if (who?.link !== claims.link) return false
+      if (guest.gate ? !who.person || !guest.people?.[who.person] || (guest.cuts?.[who.person] ?? 0) > (claims.iat ?? 0) : !!who.person) return false
+    }
     // A token says what its holder may do: one signed for a role the link does not have now opens nothing, whenever it was signed.
     if (claims.role !== undefined && claims.role !== link.role) return false
     // A file link opens the file it was made for: another file saved over its path since opens for nobody (fileIdent.ts).
@@ -197,6 +213,17 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
       async verify(token) {
         const claims = await verifier.verify(token)
         if (!claimLive(claims)) throw new Error('the link no longer shows this')
+        // A person's token opens a document only on its link's own address, where each person's sockets are counted
+        // (routes/guests.ts `upgrade`); a socket is one person's from its first token to its last.
+        if (guestOf(claims.principal)?.person) {
+          const at = guestSocket.getStore()
+          if (!at || at.link !== claims.link) throw new Error('the link no longer shows this')
+          const no = at.enter(claims.principal)
+          if (no) {
+            at.close?.(no.code, no.reason)
+            throw new Error(no.reason)
+          }
+        }
         // Someone is on the document: its compaction waits for the last of them to leave (compaction.ts).
         if (claims.doc) compaction.seen(claims.doc, claims.file)
         return claims
@@ -208,8 +235,12 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
     // A guest's caret carries the name the owner gave the link, whatever the page claims, in a hue the server gives it
     // (work-kit guardPresence). The owner's own connections carry his name as he set it and keep the rest they sent
     // (namePresence): his hosted page would say "You", which a guest reads as themselves. Unset, his client's word stands.
-    presenceName: (c) =>
-      c.link ? ((links.get(c.link) as { guest?: { name?: string } } | undefined)?.guest?.name ?? 'A guest') : c.principal === 'owner' && config.owner ? { name: config.owner, only: 'name' } : null,
+    presenceName: (c) => {
+      if (!c.link) return c.principal === 'owner' && config.owner ? { name: config.owner, only: 'name' } : null
+      // Under a link that asks who its guest is, the person's own name, by the principal their token carries.
+      const guest = (links.get(c.link) as { guest?: GuestLinkFacts } | undefined)?.guest
+      return guest ? guestNameIn(guest, c.principal) : 'A guest'
+    },
     log: io.log
   })
   let recoveringJournals = false
@@ -279,7 +310,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   sweeping.unref()
   // A document socket of a file's link whose file was replaced since it signed in is let go, before its room saves over the new file.
   const fileWatch = setInterval(() => {
-    for (const [id, l] of links) if ((l as { guest?: { file?: unknown } }).guest?.file && !claimLive({ link: id })) collab.closeWhere((c) => c.link === id, 'the file is not the one shared')
+    for (const [id, l] of links) if ((l as { guest?: { file?: unknown } }).guest?.file && !claimLive({ link: id, iat: STANDING })) collab.closeWhere((c) => c.link === id, 'the file is not the one shared')
   }, 2000)
   fileWatch.unref()
 
@@ -415,14 +446,22 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
       links = new Map(next.map((l) => [l.linkId, l]))
       // A link that took a new address: every socket on it came in on a token from before, so all close now.
       const rekeyed = new Set([...links.values()].filter((l) => keyedOf(l) > keyedOf(before.get(l.linkId))).map((l) => l.linkId))
+      // Under a link that asks who its guest is, a socket stands only while its person does: one he removed, or one
+      // the rule no longer fits, is gone from the link's people, and their sockets close here, within the push.
+      const personGone = (c: { link?: string; principal: string }): boolean => {
+        const guest = c.link ? (links.get(c.link) as { guest?: GuestLinkFacts } | undefined)?.guest : undefined
+        if (!guest) return false
+        const person = guestOf(c.principal)?.person
+        return guest.gate ? !person || !guest.people?.[person] : !!person
+      }
       // A link that went: its sockets close now, not at the next sweep.
-      collab.closeWhere((c, name) => (!!c.link && rekeyed.has(c.link)) || !claimLive({ link: c.link, doc: name }), 'the link was revoked')
+      collab.closeWhere((c, name) => (!!c.link && rekeyed.has(c.link)) || !claimLive({ link: c.link, doc: name, iat: STANDING }) || personGone(c), 'the link was revoked')
     },
     setProject(linkId, project) {
       if (project) projects.set(linkId, project)
       else projects.delete(linkId)
       // No document socket ever stands on a project's link; were one to, it closes here.
-      collab.closeWhere((c, name) => c.link === linkId && !claimLive({ link: c.link, doc: name }), 'the link no longer shows this')
+      collab.closeWhere((c, name) => c.link === linkId && !claimLive({ link: c.link, doc: name, iat: STANDING }), 'the link no longer shows this')
     },
     setTrusted(next) {
       trusted = next

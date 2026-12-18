@@ -5,6 +5,7 @@ import type { WorkCtx } from '../modules'
 import { canonicalPath } from '../service/ctx'
 import type { GuestAsk } from '../service/wire'
 import { fileUid } from './fileIdent'
+import { askerOf } from './people'
 import { isLive, type GuestStore, type StoredLink } from './store'
 
 /**
@@ -62,10 +63,10 @@ export function guestRows(rows: readonly DocThreadRow[], me: string, owner: stri
 }
 
 /** Main's answer to the service about a guest link's own file document. Throws 'gone' for a link that is none. */
-export async function answerGuestAsk(ctx: WorkCtx, store: GuestStore, owner: string, ask: Exclude<GuestAsk, { what: 'download' }>): Promise<unknown> {
+export async function answerGuestAsk(ctx: WorkCtx, store: GuestStore, owner: string, ask: Extract<GuestAsk, { what: 'threads' | 'comment' }>): Promise<unknown> {
   const link = linkOf(store, ask.linkId)
   const { doc, path } = docOf(link)
-  const me = `guest:${link.id}`
+  const me = askerOf(store, link, ask.person).principal
   if (ask.what === 'threads') return guestRows(fileRows(ctx.db, doc), me, owner)
   // A view link writes nothing at all, comments included (the service refuses it first; held here too).
   if (link.role === 'view') throw new Error('This link can view, not comment.')

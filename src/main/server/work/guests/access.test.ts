@@ -1,0 +1,773 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { WebSocket as WsSocket } from 'ws'
+import { createCollaborationClient, type CollaborationClient } from 'work-kit/collab'
+import { createCollabSigner, generateCollabKeys, TEMPCODE_COLLAB_AUDIENCE, type CollabSigner } from 'work-kit/collab-server'
+import { GUESTS_CAPS, GuestLinkActSchema, type GuestLinkRow, type LifeosGuestSource } from '@shared/contract-work-guests'
+import { GATE_WORDS, guestPrincipal, PEOPLE_MAX, personKey, THREAD_EMAILS_MAX, type GuestAccess } from '@shared/work/guestAccess'
+import type { ProvenVisitor } from '@shared/work/guestProof'
+import type { Caller, WorkCtx } from '../modules'
+import { startFakeConvex, type FakeConvex } from '../service/fakeConvex'
+import { PUBLIC_ROUTES } from '../service/routes'
+import { BUDGET, GATED } from '../service/routes/budget'
+import { DOC_BYTES, LIMITS, LINK_BYTES, WAITING } from '../service/routes/guests'
+import { seen } from '../service/routes/seen'
+import { clearSheetBudget } from '../service/routes/sheet'
+import { servicePaths } from '../service/config'
+import { startWorkService, type RunningService } from '../service/serve'
+import { bindGuestRuntime, guestLinkKind, guests, guestsTools } from '.'
+import { GuestRuntime } from './links'
+import { ensureGuestTables } from './store'
+import type { GuestServiceLink } from './wire'
+
+/*
+ * A link that asks who its guest is, end to end in process (docs/agents/work-guests.md "Who can open", "A person
+ * under a link"): main's runtime and the real Work service, which asks main who a pass is. Each row of the plan's
+ * attack table that the rule and the person cover is tried here by its name. A link with no rule is guests.test.ts's.
+ */
+
+const SECRET = 's'.repeat(43)
+const LOCAL: Caller = { kind: 'local', caps: [] }
+const THREAD = { kind: 'model', caps: [], sessionId: 't1' } as Caller
+const DOC = 'kdoc1'
+const OTHER = 'kdoc2'
+const KEN = 'ken@acme.com'
+const ANA = 'ana@acme.com'
+const open: { dirs: string[]; services: RunningService[]; clients: CollaborationClient[]; convex: FakeConvex[]; sockets: WsSocket[] } = { dirs: [], services: [], clients: [], convex: [], sockets: [] }
+
+const BUDGET_AS_SHIPPED = { ...BUDGET }
+const GATED_AS_SHIPPED = { ...GATED }
+beforeEach(() => {
+  WAITING.clear()
+  Object.assign(GATED, GATED_AS_SHIPPED)
+  LIMITS.requests.clear()
+  LIMITS.failures.clear()
+  LIMITS.comments.clear()
+  DOC_BYTES.clear()
+  LINK_BYTES.clear()
+  clearSheetBudget()
+  seen.clear()
+  Object.assign(BUDGET, BUDGET_AS_SHIPPED)
+})
+afterEach(async () => {
+  for (const ws of open.sockets.splice(0)) ws.terminate()
+  await Promise.all(open.clients.splice(0).map((c) => c.destroy()))
+  await Promise.all(open.services.splice(0).map((s) => s.stop().catch(() => {})))
+  await Promise.all(open.convex.splice(0).map((c) => c.close()))
+  for (const d of open.dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+
+const until = async (what: string, ok: () => boolean, ms = 5000): Promise<void> => {
+  const end = Date.now() + ms
+  while (!ok()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+interface Rig {
+  rt: GuestRuntime
+  service: RunningService
+  convex: FakeConvex
+  db: DatabaseSync
+  signer: CollabSigner
+  base: string
+  ctx: WorkCtx
+  /** every list main sent the service */
+  sent: GuestServiceLink[][]
+  /** every ask the service made of main */
+  asks: string[]
+}
+
+async function rig(): Promise<Rig> {
+  const dir = mkdtempSync(join(tmpdir(), 'gated-'))
+  open.dirs.push(dir)
+  const convex = await startFakeConvex()
+  open.convex.push(convex)
+  for (const id of [DOC, OTHER]) convex.docs.set(id, { _id: id, sector: 'life', seq: 0, title: id, shared: false, markdown: '', plain: '' })
+  const keys = await generateCollabKeys('k')
+  const signer = await createCollabSigner({ privateJwk: keys.privateJwk, iss: 'tempcode:env_box' })
+  const hosted = join(dir, 'hosted')
+  mkdirSync(join(hosted, 'guest'), { recursive: true })
+  writeFileSync(join(hosted, 'guest', 'index.html'), '<!doctype html><p>guest page</p>')
+  mkdirSync(join(dir, 'data'), { recursive: true })
+  const r = { rt: null as never, convex, signer, sent: [], asks: [] } as unknown as Rig
+  const service = await startWorkService(
+    {
+      port: 0,
+      socketPath: servicePaths(join(dir, 'data')).socketPath,
+      secret: SECRET,
+      dataDir: join(dir, 'data', 'work-service'),
+      hostedDir: hosted,
+      host: 'env_box',
+      lifeos: { here: true, url: convex.url },
+      trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
+      links: []
+    },
+    // The service holds no people: it asks main, as the supervisor carries it in the app.
+    { jwt: async () => 'owner-jwt', log: () => {}, guestAsk: (ask) => (r.asks.push(ask.what), r.rt.answerAsk(ask)) }
+  )
+  open.services.push(service)
+  const db = new DatabaseSync(':memory:')
+  db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
+  db.prepare('INSERT INTO settings VALUES (?, ?)').run('work.ownerName', 'Landon Hale')
+  ensureGuestTables(db)
+  const base = `http://127.0.0.1:${service.port}`
+  const ctx = {
+    db,
+    host: 'env_box',
+    log: () => {},
+    push: () => {},
+    service: {
+      url: (route: string) => `${base}${route}`,
+      token: async () => 'ok',
+      internal: async (route: string) => (route === '/internal/guests/seen' ? { seen: Object.fromEntries(seen) } : {})
+    },
+    lifeos: {
+      owner: () => ({
+        query: async (_fn: string, args: { id: string }) => convex.docs.get(args.id) ?? (args.id === 'sheet1' ? { sector: 'life', title: 'Budget' } : null),
+        mutation: async () => null
+      })
+    }
+  } as unknown as WorkCtx
+  Object.assign(r, { service, db, base, ctx })
+  r.rt = new GuestRuntime(ctx, () => ({ tokenSigner: () => r.signer, setLinks: (links) => (r.sent.push(links as GuestServiceLink[]), r.service.setLinks(links)), setProject: (id, project) => r.service.setProject(id, project) }))
+  // A way of proving is ready here: the mailed code is the next milestone's, and `admit` is every way's one door.
+  r.rt.ways = async () => ['code']
+  bindGuestRuntime(db, r.rt)
+  return r
+}
+
+const doc = (id = DOC): LifeosGuestSource => ({ at: 'lifeos', table: 'docs', id })
+const inDays = (d: number) => Date.now() + d * 24 * 60 * 60_000
+const named = (...emails: string[]): GuestAccess => ({ kind: 'emails', emails })
+const acme: GuestAccess = { kind: 'domain', domains: ['acme.com'] }
+
+async function make(r: Rig, role: 'view' | 'comment' | 'edit', access: GuestAccess | null, source = doc()) {
+  const made = await r.rt.create({ source, title: 'Run of show', name: 'The Acme team', role, expiresAt: inDays(30), bySession: null, access })
+  return { id: made.link.id, secret: new URL(made.url).hash.replace('#k=', ''), url: made.url }
+}
+const proof = (email: string, name?: string): ProvenVisitor => ({ email, name, via: 'code', issuer: { iss: 'docket:code', sub: email } })
+/** A visitor who proved their email, as any way of proving leaves them: a person, and a pass on this device. */
+async function proved(r: Rig, linkId: string, email: string, name: string): Promise<{ person: string; pass: string; me: string }> {
+  const got = await r.rt.admit(linkId, proof(email), name)
+  if (!got.ok) throw new Error(`not admitted: ${got.why}`)
+  return { person: got.person.id, pass: got.pass, me: guestPrincipal(linkId, got.person.id) }
+}
+
+const post = (r: Rig, path: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(`${r.base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+async function opened(r: Rig, id: string, secret: string, pass?: string, headers: Record<string, string> = {}) {
+  const res = await post(r, `/g/${id}/open`, pass === undefined ? { secret } : { secret, pass }, headers)
+  const text = await res.text()
+  return { status: res.status, text, body: JSON.parse(text) as Record<string, string> }
+}
+const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as Record<string, unknown>
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
+const threads = (r: Rig, id: string, token: string) => fetch(`${r.base}/g/${id}/threads`, { headers: bearer(token) })
+
+function guestSocket(r: Rig, id: string, name: string, token: string) {
+  const closes: string[] = []
+  const client = createCollaborationClient({ documentName: name, token, url: `ws://127.0.0.1:${r.service.port}/g/ws/${id}`, offline: false, onClose: (why) => closes.push(why) })
+  open.clients.push(client)
+  return { client, closes }
+}
+function ownerSocket(r: Rig, name: string) {
+  const token = r.signer.sign({ doc: name, role: 'edit', principal: 'owner' }, 300)
+  return token.then(({ token }) => {
+    const client = createCollaborationClient({ documentName: name, token, url: `ws://127.0.0.1:${r.service.port}/w/doc/${name}`, offline: false })
+    open.clients.push(client)
+    return client
+  })
+}
+const synced = (c: CollaborationClient) => c.provider.isSynced && !c.provider.hasUnsyncedChanges
+const sheetHello = (r: Rig, path: string, token: string, headers: Record<string, string> = {}) => {
+  const ws = new WsSocket(`${r.base.replace('http', 'ws')}${path}`, { headers })
+  open.sockets.push(ws)
+  const messages: { t: string }[] = []
+  ws.on('message', (d) => messages.push(JSON.parse(String(d)) as { t: string }))
+  ws.on('error', () => {})
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', token })))
+  return { ws, messages, closed: new Promise<number>((res) => ws.on('close', (code) => res(code))) }
+}
+const handle = (r: Rig, method: string, params: unknown, by: Caller = LOCAL) => guests.handle!({ id: '1', method, params } as never, r.ctx, by) as Promise<{ handled: true; result: unknown }>
+
+describe('the gate', () => {
+  it('a right secret with no pass gets the gate and no token', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN, ANA))
+    const got = await opened(r, a.id, a.secret)
+    expect(got.status).toBe(401)
+    // The rule's kind, the ways in and his name. No title, no token, no named address: a forwarded address learns only that a gate stands.
+    expect(got.body).toEqual({ error: 'who', gate: { kind: 'emails' }, ways: ['code'], owner: 'Landon Hale' })
+    for (const hidden of [KEN, ANA, 'Run of show', 'token', DOC]) expect(got.text).not.toContain(hidden)
+    // A domain rule says its domains: the visitor must know which address to prove.
+    const b = await make(r, 'view', acme, doc(OTHER))
+    expect((await opened(r, b.id, b.secret)).body).toEqual({ error: 'who', gate: { kind: 'domain', domains: ['acme.com'] }, ways: ['code'], owner: 'Landon Hale' })
+    // Main signed nothing for the link itself: what the service holds for it carries no token to hand out.
+    const told = r.sent.at(-1)!.filter((l) => l.guest)
+    expect(told.map((l) => l.guest!.token)).toEqual(['', ''])
+    // A pass that is no pass at all, and a pass-shaped guess, meet the same gate.
+    for (const pass of ['', 'x', 'p'.repeat(43), 'p'.repeat(500)]) expect((await opened(r, a.id, a.secret, pass)).status, pass.slice(0, 5)).toBe(401)
+    expect(r.rt.store.people(a.id)).toEqual([])
+  })
+
+  it('a wrong secret never shows the gate', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const b = await make(r, 'edit', null, doc(OTHER))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    // One answer whatever is wrong, gated or not, with or without a pass that is good: nothing says a gate stands here.
+    for (const [id, secret, pass] of [
+      [a.id, 'x'.repeat(43), undefined],
+      [a.id, 'x'.repeat(43), ken.pass],
+      [a.id, b.secret, ken.pass],
+      [a.id, '', ken.pass],
+      [b.id, 'x'.repeat(43), undefined],
+      ['nosuchlink', a.secret, ken.pass]
+    ] as const) {
+      const got = await opened(r, id, secret, pass)
+      expect(got.status).toBe(403)
+      expect(got.body).toEqual({ error: 'gone' })
+    }
+    // Main was never asked who a pass is for a secret that was wrong.
+    expect(r.asks).toEqual([])
+    // A wrong secret is counted against its caller on a gated link as on any other: past ten, even the right one waits.
+    for (let i = 0; i < 10; i++) expect((await opened(r, a.id, 'wrong', ken.pass, { 'CF-Connecting-IP': '203.0.113.9' })).status).toBe(403)
+    expect((await opened(r, a.id, a.secret, ken.pass, { 'CF-Connecting-IP': '203.0.113.9' })).status).toBe(429)
+    expect((await opened(r, a.id, a.secret, ken.pass, { 'CF-Connecting-IP': '198.51.100.4' })).status).toBe(200)
+  })
+
+  it('a pass opens only its own link', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const b = await make(r, 'edit', named(KEN), doc(OTHER))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const mine = await opened(r, a.id, a.secret, ken.pass)
+    expect(mine.status).toBe(200)
+    expect(mine.body).toMatchObject({ kind: 'doc', role: 'edit', name: 'Ken Ito', title: 'Run of show', owner: 'Landon Hale', doc: DOC, me: ken.me })
+    // Their own token: the person in the principal, this link, this document, and no email anywhere in it.
+    expect(claimsOf(mine.body.token!)).toMatchObject({ doc: DOC, role: 'edit', principal: `guest:${a.id}.${ken.person}`, link: a.id })
+    expect(mine.text).not.toContain(KEN)
+    expect(Buffer.from(mine.body.token!.split('.')[1]!, 'base64url').toString()).not.toContain(KEN)
+    // The same mailbox named on another link: this device proved nothing there.
+    expect((await opened(r, b.id, b.secret, ken.pass)).status).toBe(401)
+    // And A's token opens nothing of B's.
+    expect((await threads(r, b.id, mine.body.token!)).status).toBe(403)
+    expect((await post(r, `/g/${b.id}/comment`, { quote: 'x', text: 'x' }, bearer(mine.body.token!))).status).toBe(403)
+    const wrong = guestSocket(r, b.id, OTHER, mine.body.token!)
+    await sleep(500)
+    expect(wrong.client.provider.isSynced).toBe(false)
+  })
+
+  it('an ended pass gets the gate', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    expect((await opened(r, a.id, a.secret, ken.pass)).status).toBe(200)
+    // Thirty days on, the pass has run out: the same device proves again.
+    r.db.prepare('UPDATE work_guest_sessions SET expires_at = ?').run(Date.now() - 1)
+    expect((await opened(r, a.id, a.secret, ken.pass)).body).toMatchObject({ error: 'who' })
+    // A new address ends every pass of the link, and the person's row stays: they prove again at the new address.
+    const again = await proved(r, a.id, KEN, 'ignored: the name first given stays')
+    expect(again.person).toBe(ken.person)
+    const url = (await r.rt.rekey(a.id))!
+    const secret = new URL(url).hash.slice(3)
+    expect((await opened(r, a.id, secret, again.pass)).status).toBe(401)
+    expect((await opened(r, a.id, a.secret, again.pass)).status).toBe(403)
+    const third = await proved(r, a.id, KEN, '')
+    expect((await opened(r, a.id, secret, third.pass)).body).toMatchObject({ name: 'Ken Ito', me: ken.me })
+    // Revoked: nothing opens, pass or no pass.
+    await r.rt.revoke(a.id)
+    expect((await opened(r, a.id, secret, third.pass)).status).toBe(403)
+  })
+
+  it('a token renews only with its pass', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const first = await opened(r, a.id, a.secret, ken.pass)
+    expect(first.status).toBe(200)
+    // The page renews by asking again, as it first asked: the secret alone gets the gate, and a token is no pass.
+    expect((await opened(r, a.id, a.secret)).status).toBe(401)
+    expect((await opened(r, a.id, a.secret, first.body.token)).status).toBe(401)
+    expect((await post(r, `/g/${a.id}/open`, { secret: a.secret }, bearer(first.body.token!))).status).toBe(401)
+    // Each renewal is checked by main against the person and the rule as they stand then.
+    const asked = r.asks.filter((w) => w === 'who-open').length
+    expect((await opened(r, a.id, a.secret, ken.pass)).status).toBe(200)
+    expect(r.asks.filter((w) => w === 'who-open').length).toBe(asked + 1)
+    // The rule changed to one their address no longer fits: the same pass renews nothing.
+    await r.rt.setAccess(a.id, named(ANA))
+    expect((await opened(r, a.id, a.secret, ken.pass)).body).toMatchObject({ error: 'who' })
+    expect((await threads(r, a.id, first.body.token!)).status).toBe(403)
+  })
+
+  it('main out of reach is a start, not an end: the gate does not open and nothing is counted against the caller', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const answer = r.rt.answerAsk.bind(r.rt)
+    r.rt.answerAsk = () => Promise.reject(new Error('main is restarting'))
+    const got = await opened(r, a.id, a.secret, ken.pass)
+    expect(got.status).toBe(503)
+    expect(got.body).toEqual({ error: 'starting' })
+    r.rt.answerAsk = answer
+    expect((await opened(r, a.id, a.secret, ken.pass)).status).toBe(200)
+  })
+})
+
+describe('a person under a link', () => {
+  it('the 51st person is refused', async () => {
+    const r = await rig()
+    const a = await make(r, 'view', acme)
+    for (let i = 0; i < PEOPLE_MAX; i++) r.rt.store.addPerson(a.id, proof(`p${i}@acme.com`), personKey(`p${i}@acme.com`), `Person ${i}`)
+    expect(await r.rt.admit(a.id, proof('late@acme.com'), 'Late Comer')).toEqual({ ok: false, why: 'full' })
+    expect(GATE_WORDS.full('Landon Hale')).toBe('This link is full. Ask Landon Hale.')
+    // One of the fifty on a second device is no new person.
+    expect((await r.rt.admit(a.id, proof('p7@acme.com'))).ok).toBe(true)
+    // A plus-address is the same mailbox, so it takes no seat either.
+    expect(await r.rt.admit(a.id, proof('p7+x@acme.com'))).toMatchObject({ ok: true, person: { name: 'Person 7' } })
+    expect(r.rt.store.seats(a.id)).toBe(PEOPLE_MAX)
+    // He removes one: a seat is free.
+    expect(await r.rt.removePerson(a.id, r.rt.store.personByKey(a.id, 'p3@acme.com')!.id)).toBe(true)
+    expect((await r.rt.admit(a.id, proof('late@acme.com'), 'Late Comer')).ok).toBe(true)
+  })
+
+  it('a typed name cannot be the owner’s', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', acme)
+    for (const name of ['Landon Hale', ' landon   HALE ', 'Ｌandon Hale']) expect(await r.rt.admit(a.id, proof(KEN), name), name).toEqual({ ok: false, why: 'name' })
+    // Nor a name a sign-in handed over, nor another person's on this link.
+    expect(await r.rt.admit(a.id, proof(KEN, 'Landon Hale'))).toEqual({ ok: false, why: 'name' })
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    expect(await r.rt.admit(a.id, proof(ANA), 'ken ito')).toEqual({ ok: false, why: 'name' })
+    expect(r.rt.store.people(a.id).map((p) => p.name)).toEqual(['Ken Ito'])
+    // Their caret carries the name they proved under, whatever the page claims to be.
+    const token = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    const guest = guestSocket(r, a.id, DOC, token)
+    const owner = await ownerSocket(r, DOC)
+    await until('both synced', () => synced(guest.client) && synced(owner))
+    const theirs = guest.client.provider.awareness!
+    theirs.setLocalState({ member: { id: 'owner' }, user: { id: 'owner', name: 'Landon Hale', color: '#000000', hue: 2, avatarUrl: 'https://evil.example/me.png', email: 'landon@evil.example' } })
+    const shown = () => owner.provider.awareness!.getStates().get(theirs.clientID) as { member?: { id: string }; user?: Record<string, unknown> } | undefined
+    await until('the owner sees the guest', () => shown()?.user !== undefined)
+    expect(shown()!.user).toMatchObject({ id: ken.me, name: 'Ken Ito', avatarUrl: null })
+    expect(shown()!.member).toEqual({ id: ken.me })
+    // Presence carries no email: not the person's own, not one the page made up.
+    expect(JSON.stringify(shown())).not.toContain('@')
+  })
+
+  it('a view person cannot comment after the change', async () => {
+    const r = await rig()
+    await r.service.collab.writeMarkdown(DOC, 'owner', 'Check-in opens at the north doors')
+    const a = await make(r, 'comment', named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    const before = (await opened(r, a.id, a.secret, ken.pass)).body
+    expect(before.role).toBe('comment')
+    const made = await post(r, `/g/${a.id}/comment`, { quote: 'north doors', text: 'Which doors?' }, bearer(before.token!))
+    expect(made.status).toBe(200)
+    // The comment is the person's own, by their principal; the other person on the link reads it as a guest's.
+    expect(r.convex.threads.at(-1)).toMatchObject({ docId: DOC, quote: 'north doors', author: ken.me })
+    const mine = (await (await threads(r, a.id, before.token!)).json()) as { names: Record<string, string>; rows: { comments: { authorMemberId: string }[] }[] }
+    expect(mine.names[ken.me]).toBe('You')
+    const anas = (await opened(r, a.id, a.secret, ana.pass)).body.token!
+    const theirs = (await (await threads(r, a.id, anas)).json()) as typeof mine
+    expect(theirs.names[ana.me]).toBe('You')
+    expect(JSON.stringify(theirs)).not.toContain(ken.me)
+    expect(Object.values(theirs.names)).toContain('A guest')
+    // He turns the link to view. A role change keeps every pass: nobody proves again.
+    expect(await r.rt.setRole(a.id, 'view')).toBe(true)
+    expect((await post(r, `/g/${a.id}/comment`, { quote: 'north doors', text: 'Old token' }, bearer(before.token!))).status).toBe(403)
+    const after = await opened(r, a.id, a.secret, ken.pass)
+    expect(after.body).toMatchObject({ role: 'view', me: ken.me })
+    expect(claimsOf(after.body.token!)).toMatchObject({ role: 'view', principal: ken.me })
+    expect((await post(r, `/g/${a.id}/comment`, { quote: 'north doors', text: 'New token' }, bearer(after.body.token!))).status).toBe(403)
+    expect(r.convex.threads.filter((t) => t.docId === DOC)).toHaveLength(1)
+  })
+
+  it('a removed person’s socket closes and their token is refused', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    const kens = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    const anas = (await opened(r, a.id, a.secret, ana.pass)).body.token!
+    const k = guestSocket(r, a.id, DOC, kens)
+    const n = guestSocket(r, a.id, DOC, anas)
+    const owner = await ownerSocket(r, DOC)
+    await until('all synced', () => synced(k.client) && synced(n.client) && synced(owner))
+    k.client.document.getText('probe').insert(0, '[ken]')
+    await until('the owner sees it', () => owner.document.getText('probe').toString() === '[ken]')
+    // His window counts each person's open pages.
+    const row = ((await handle(r, 'work.guests.list', {})).result as GuestLinkRow[])[0]!
+    expect(row.people!.map((p) => [p.name, p.open])).toEqual([['Ken Ito', 1], ['Ana Ruiz', 1]])
+    const at = Date.now()
+    expect(await r.rt.removePerson(a.id, ken.person)).toBe(true)
+    await until('ken is closed', () => k.closes.length > 0, 2500)
+    expect(Date.now() - at).toBeLessThan(2500)
+    // Their token opens nothing from the next second on, at any door; their pass says they were removed.
+    await until('the cut edge passes', () => Date.now() - at > 1100)
+    expect((await threads(r, a.id, kens)).status).toBe(403)
+    expect((await post(r, `/g/${a.id}/comment`, { quote: 'x', text: 'x' }, bearer(kens))).status).toBe(403)
+    const again = guestSocket(r, a.id, DOC, kens)
+    await sleep(500)
+    expect(again.client.provider.isSynced).toBe(false)
+    const shut = await opened(r, a.id, a.secret, ken.pass)
+    expect(shut.status).toBe(403)
+    expect(shut.body).toEqual({ error: 'removed' })
+    // Proving the same mailbox again, plus-address or not, lets nobody back in.
+    expect(await r.rt.admit(a.id, proof(KEN), 'Ken Ito')).toEqual({ ok: false, why: 'rule' })
+    expect(await r.rt.admit(a.id, proof('ken+2@acme.com'), 'Kenneth')).toEqual({ ok: false, why: 'rule' })
+    // Ana noticed nothing: the same socket, the same token, still writing.
+    expect(n.closes).toEqual([])
+    n.client.document.getText('probe').insert(0, '[ana]')
+    await until('the owner sees ana', () => owner.document.getText('probe').toString().includes('[ana]'))
+    expect((await threads(r, a.id, anas)).status).toBe(200)
+    // Allow again: the address is back on the list, and they prove once more. Nothing signed before lives again.
+    expect(await r.rt.allowPerson(a.id, ken.person)).toBe(true)
+    expect((await threads(r, a.id, kens)).status).toBe(403)
+    expect((await opened(r, a.id, a.secret, ken.pass)).status).toBe(401)
+    const back = await proved(r, a.id, KEN, '')
+    expect(back.person).toBe(ken.person)
+    const fresh = await opened(r, a.id, a.secret, back.pass)
+    expect(fresh.status).toBe(200)
+    expect((await threads(r, a.id, fresh.body.token!)).status).toBe(200)
+  })
+
+  it('a removed person’s sheet socket closes too, and a person’s token on a sheet opens under their own name', async () => {
+    const r = await rig()
+    r.convex.sheets.set('sheet1', { title: 'Budget', sector: 'life', ops: [] })
+    const a = await make(r, 'view', named(KEN), { at: 'lifeos', table: 'sheets', id: 'sheet1' })
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const got = await opened(r, a.id, a.secret, ken.pass)
+    expect(got.body).toMatchObject({ kind: 'sheet', me: ken.me, name: 'Ken Ito' })
+    const s = sheetHello(r, `/g/ws/${a.id}`, got.body.token!)
+    await until('the workbook arrives', () => s.messages.some((m) => m.t === 'state'))
+    expect(seen.get(a.id)?.people).toEqual({ [ken.person]: 1 })
+    await r.rt.removePerson(a.id, ken.person)
+    expect(await s.closed).toBe(4403)
+    await until('their count is given back', () => !seen.get(a.id)?.people?.[ken.person])
+    expect(await sheetHello(r, `/g/ws/${a.id}`, got.body.token!).closed).toBe(4403)
+  })
+
+  it('a tightened rule ends only the people it leaves out; loosened to anyone, the link opens by its address again', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', acme)
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    const kens = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    const anas = (await opened(r, a.id, a.secret, ana.pass)).body.token!
+    const k = guestSocket(r, a.id, DOC, kens)
+    const n = guestSocket(r, a.id, DOC, anas)
+    await until('both synced', () => synced(k.client) && synced(n.client))
+    expect(await r.rt.setAccess(a.id, named(ANA))).toBe(true)
+    await until('ken is closed', () => k.closes.length > 0, 2500)
+    expect((await opened(r, a.id, a.secret, ken.pass)).body).toMatchObject({ error: 'who', gate: { kind: 'emails' } })
+    expect(n.closes).toEqual([])
+    expect((await opened(r, a.id, a.secret, ana.pass)).status).toBe(200)
+    // The rule fits Ken again: they come back by proving, under the same row.
+    expect(await r.rt.setAccess(a.id, acme)).toBe(true)
+    expect((await proved(r, a.id, KEN, '')).person).toBe(ken.person)
+    // Anyone with the link: every person's token and pass is dead, and the address alone opens it as the one guest.
+    expect(await r.rt.setAccess(a.id, { kind: 'anyone' })).toBe(true)
+    await until('ana is closed', () => n.closes.length > 0, 2500)
+    expect((await threads(r, a.id, anas)).status).toBe(403)
+    const plain = await opened(r, a.id, a.secret, ana.pass)
+    expect(plain.status).toBe(200)
+    expect(plain.body).toMatchObject({ me: `guest:${a.id}`, name: 'The Acme team' })
+    expect(claimsOf(plain.body.token!).principal).toBe(`guest:${a.id}`)
+    // And back under a rule: the plain guest's token dies with the change.
+    expect(await r.rt.setAccess(a.id, named(ANA))).toBe(true)
+    expect((await threads(r, a.id, plain.body.token!)).status).toBe(403)
+    expect((await opened(r, a.id, a.secret)).status).toBe(401)
+    expect((await opened(r, a.id, a.secret, ana.pass)).status).toBe(401)
+  })
+
+  it('a token is read by its principal: no person under a plain link, no plain guest under a gated one, nobody the link does not hold', async () => {
+    const r = await rig()
+    const gatedLink = await make(r, 'edit', named(KEN))
+    const plain = await make(r, 'edit', null, doc(OTHER))
+    const ken = await proved(r, gatedLink.id, KEN, 'Ken Ito')
+    // Tokens as only main could sign them, were main ever wrong: the service still reads each against the link.
+    const forged = async (link: string, docId: string, principal: string) => (await r.signer.sign({ doc: docId, role: 'edit', principal, link } as never, 300)).token
+    await sleep(1100)
+    const tries: [string, string, string, string][] = [
+      ['the plain guest under a gated link', gatedLink.id, DOC, `guest:${gatedLink.id}`],
+      ['a person the link does not hold', gatedLink.id, DOC, `guest:${gatedLink.id}.nobody`],
+      ['a person under a plain link', plain.id, OTHER, `guest:${plain.id}.${ken.person}`]
+    ]
+    // Another link's person, or the owner, under this link is no token at all: the signer makes none, and a verifier reads none.
+    await expect(forged(gatedLink.id, DOC, `guest:${plain.id}.${ken.person}`)).rejects.toThrow('a guest’s token names their own link'.replace('’', "'"))
+    await expect(forged(gatedLink.id, DOC, 'owner')).rejects.toThrow('only a guest')
+    for (const [what, link, docId, principal] of tries) {
+      const token = await forged(link, docId, principal)
+      expect((await threads(r, link, token)).status, what).toBe(403)
+      const socket = guestSocket(r, link, docId, token)
+      await sleep(300)
+      expect(socket.client.provider.isSynced, what).toBe(false)
+    }
+    // The person the link holds, and the plain link's one guest, are read as themselves.
+    expect((await threads(r, gatedLink.id, await forged(gatedLink.id, DOC, ken.me))).status).toBe(200)
+    expect((await threads(r, plain.id, await forged(plain.id, OTHER, `guest:${plain.id}`))).status).toBe(200)
+  })
+
+  it('a link with no rule takes no pass and makes no person', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', null)
+    const got = await opened(r, a.id, a.secret, 'p'.repeat(43))
+    expect(got.status).toBe(200)
+    expect(got.body).toMatchObject({ me: `guest:${a.id}`, name: 'The Acme team' })
+    expect(r.asks).toEqual([])
+    expect(await r.rt.admit(a.id, proof(KEN), 'Ken Ito')).toEqual({ ok: false, why: 'gone' })
+    const row = ((await handle(r, 'work.guests.list', {})).result as GuestLinkRow[])[0]!
+    expect(row).not.toHaveProperty('access')
+    expect(row).not.toHaveProperty('people')
+    expect(row).not.toHaveProperty('peopleCount')
+  })
+
+  it('a rule needs a way of proving ready on this computer, and one that cannot stand is refused in words', async () => {
+    const r = await rig()
+    r.rt.ways = async () => []
+    await expect(make(r, 'view', named(KEN))).rejects.toThrow(GATE_WORDS.noWay)
+    const a = await make(r, 'view', null)
+    await expect(r.rt.setAccess(a.id, acme)).rejects.toThrow(GATE_WORDS.noWay)
+    r.rt.ways = async () => ['code']
+    await expect(r.rt.setAccess(a.id, { kind: 'domain', domains: ['gmail.com'] })).rejects.toThrow('A domain rule needs an organisation’s domain.')
+    await expect(r.rt.setAccess(a.id, named('ken at acme'))).rejects.toThrow('ken at acme is not an email address.')
+    await expect(r.rt.setAccess(a.id, named())).rejects.toThrow('Name at least one email.')
+    expect(r.rt.store.get(a.id)!.access).toBeNull()
+    expect(r.rt.store.listed().length).toBe(1)
+  })
+})
+
+describe('budgets by person', () => {
+  const raw = (r: Rig, id: string, headers: Record<string, string> = {}) => {
+    const ws = new WsSocket(`ws://127.0.0.1:${r.service.port}/g/ws/${id}`, { headers })
+    open.sockets.push(ws)
+    ws.on('error', () => {})
+    return ws
+  }
+  /** How the service took a socket: 101 for one let in, else the status it refused with. */
+  const taken = (ws: WsSocket) =>
+    new Promise<number>((res) => {
+      ws.on('open', () => res(101))
+      ws.on('unexpected-response', (q, got) => (res(got.statusCode ?? 0), q.destroy()))
+    })
+  const closed = (ws: WsSocket) => new Promise<number>((res) => ws.on('close', (code) => res(code)))
+  const from = (ip: string) => ({ 'cf-connecting-ip': ip })
+
+  it('a person holds four sockets; the fifth waits, and another person on the link is untouched', async () => {
+    const r = await rig()
+    r.convex.sheets.set('sheet1', { title: 'Budget', sector: 'life', ops: [] })
+    const a = await make(r, 'view', named(KEN, ANA), { at: 'lifeos', table: 'sheets', id: 'sheet1' })
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    const kens = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    const anas = (await opened(r, a.id, a.secret, ana.pass)).body.token!
+    const held = Array.from({ length: GATED.personSockets }, () => sheetHello(r, `/g/ws/${a.id}`, kens))
+    await until('four are in', () => held.every((s) => s.messages.some((m) => m.t === 'state')))
+    expect(await sheetHello(r, `/g/ws/${a.id}`, kens).closed).toBe(1013)
+    const theirs = sheetHello(r, `/g/ws/${a.id}`, anas)
+    await until('ana is in', () => theirs.messages.some((m) => m.t === 'state'))
+    // One leaves: the next of Ken's is let in.
+    held[0]!.ws.close()
+    await until('one left', () => seen.get(a.id)?.people?.[ken.person] === GATED.personSockets - 1)
+    const next = sheetHello(r, `/g/ws/${a.id}`, kens)
+    await until('the next is in', () => next.messages.some((m) => m.t === 'state'))
+  })
+
+  it('sockets that show no token wait apart from the people: few a caller, few a link, and not for long', async () => {
+    const r = await rig()
+    r.convex.sheets.set('sheet1', { title: 'Budget', sector: 'life', ops: [] })
+    const a = await make(r, 'view', named(KEN), { at: 'lifeos', table: 'sheets', id: 'sheet1' })
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const kens = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    expect(GATED).toEqual({ personSockets: 4, sockets: 60, ceiling: 4, waiting: 32, callerWaiting: 4, waitMs: 10_000, waitBytes: 64 * 1024 })
+    GATED.waitMs = 400
+    GATED.waiting = 6
+    // Whoever knows the link's id may open a socket and say nothing. One caller holds four such, and no fifth.
+    const silent = Array.from({ length: GATED.callerWaiting }, () => raw(r, a.id))
+    expect(await Promise.all(silent.map(taken))).toEqual([101, 101, 101, 101])
+    expect(await taken(raw(r, a.id))).toBe(429)
+    expect(seen.get(a.id)).toMatchObject({ open: 4, waiting: 4 })
+    // They hold none of the people's places: Ken, from elsewhere, is let in and counted as himself.
+    const his = sheetHello(r, `/g/ws/${a.id}`, kens, from('203.0.113.9'))
+    await until('ken is in', () => his.messages.some((m) => m.t === 'state'))
+    expect(seen.get(a.id)).toMatchObject({ open: 5, waiting: 4, people: { [ken.person]: 1 } })
+    // Over every caller the link lets few wait: the seventh silent socket is refused wherever it comes from.
+    expect(await Promise.all([raw(r, a.id, from('203.0.113.10')), raw(r, a.id, from('203.0.113.11'))].map(taken))).toEqual([101, 101])
+    expect(await taken(raw(r, a.id, from('203.0.113.12')))).toBe(429)
+    // A socket that never shows a token is let go; Ken's stands, and the places are free again.
+    await until('the silent ones are let go', () => seen.get(a.id)?.open === 1, 3000)
+    expect(seen.get(a.id)).toEqual(expect.objectContaining({ open: 1, people: { [ken.person]: 1 } }))
+    expect(seen.get(a.id)).not.toHaveProperty('waiting')
+    expect(WAITING.size).toBe(0)
+    expect(his.ws.readyState).toBe(his.ws.OPEN)
+    expect(await taken(raw(r, a.id))).toBe(101)
+  })
+
+  it('a plain link keeps its eight sockets, and none of them waits', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', null)
+    const all = Array.from({ length: BUDGET.sockets }, () => raw(r, a.id))
+    expect(await Promise.all(all.map(taken))).toEqual(Array.from({ length: BUDGET.sockets }, () => 101))
+    expect(await taken(raw(r, a.id))).toBe(429)
+    expect(seen.get(a.id)).toMatchObject({ open: BUDGET.sockets })
+    expect(seen.get(a.id)).not.toHaveProperty('waiting')
+    expect(WAITING.size).toBe(0)
+  })
+
+  it('bytes sent before a token close their own socket and spend nothing of the people’s', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const junk = raw(r, a.id)
+    expect(await taken(junk)).toBe(101)
+    const gone = closed(junk)
+    junk.send(Buffer.alloc(GATED.waitBytes + 1))
+    expect(await gone).toBe(4429)
+    // Nothing of the link's ceiling, nor of any person's bucket, was spent: Ken's page opens and syncs.
+    expect(LINK_BYTES.of(a.id).held()).toBe(0)
+    expect(DOC_BYTES.of(ken.me).held()).toBe(0)
+    const kens = guestSocket(r, a.id, DOC, (await opened(r, a.id, a.secret, ken.pass)).body.token!)
+    await until('ken is synced', () => synced(kens.client))
+  })
+
+  it('another person let in closes nobody’s socket, on a link that took a rule after it was made', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', null)
+    // The rule put on kills the link's old tokens (`keyedAt`); a socket that came in since is not asked its token's age again.
+    await r.rt.setAccess(a.id, named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const kens = guestSocket(r, a.id, DOC, (await opened(r, a.id, a.secret, ken.pass)).body.token!)
+    await until('ken is synced', () => synced(kens.client))
+    const pushes = r.sent.length
+    await proved(r, a.id, ANA, 'Ana Ruiz')
+    expect(r.sent.length).toBeGreaterThan(pushes)
+    await sleep(300)
+    expect(kens.closes).toEqual([])
+    expect(synced(kens.client)).toBe(true)
+  })
+
+  it('comments are counted a person: one who writes twenty in a minute waits, the other does not', async () => {
+    const r = await rig()
+    await r.service.collab.writeMarkdown(DOC, 'owner', 'Check-in opens at the north doors')
+    const a = await make(r, 'comment', named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    const kens = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    const anas = (await opened(r, a.id, a.secret, ana.pass)).body.token!
+    const first = await post(r, `/g/${a.id}/comment`, { quote: 'north doors', text: 'One' }, bearer(kens))
+    expect(first.status).toBe(200)
+    const threadId = r.convex.threads.at(-1)!.threadId
+    for (let i = 1; i < 20; i++) expect((await post(r, `/g/${a.id}/comment`, { threadId, text: `Reply ${i}` }, bearer(kens))).status).toBe(200)
+    expect((await post(r, `/g/${a.id}/comment`, { threadId, text: 'Too many' }, bearer(kens))).status).toBe(429)
+    expect((await post(r, `/g/${a.id}/comment`, { threadId, text: 'Mine' }, bearer(anas))).status).toBe(200)
+  })
+})
+
+describe('the press that covers a link', () => {
+  const many = (n: number) => named(...Array.from({ length: n }, (_, i) => `guest${i}@acme.com`))
+
+  it('a thread’s link names twenty addresses at most, and his card says who it opens for', async () => {
+    const r = await rig()
+    const ask = { source: doc(), title: 'Run of show', name: 'The Acme team', role: 'view' as const, expiresAt: inDays(30) }
+    await expect(r.rt.create({ ...ask, bySession: 't1', access: many(THREAD_EMAILS_MAX + 1) })).rejects.toThrow(`A link names ${THREAD_EMAILS_MAX} addresses at most.`)
+    expect(r.rt.store.listed()).toEqual([])
+    // His own link names fifty.
+    await r.rt.create({ ...ask, bySession: null, access: many(THREAD_EMAILS_MAX + 1) })
+    const made = await r.rt.create({ ...ask, bySession: 't1', access: many(THREAD_EMAILS_MAX) })
+    expect(r.rt.store.get(made.link.id)!.access).toEqual(many(THREAD_EMAILS_MAX))
+    // The card he presses names the rule; a link for anyone reads as it always did.
+    const words = (access?: GuestAccess) => guestLinkKind.words(GuestLinkActSchema.parse({ ...ask, ...(access ? { access } : {}) })).summary
+    expect(words(named(KEN))).toBe(`Make a guest link for The Acme team: Run of show, opens for ${KEN}`)
+    expect(words(acme)).toBe('Make a guest link for The Acme team: Run of show, opens for anyone at acme.com')
+    expect(words(many(3))).toBe('Make a guest link for The Acme team: Run of show, opens for 3 people')
+    expect(words()).toBe('Make a guest link for The Acme team: Run of show')
+    expect(words({ kind: 'anyone' })).toBe('Make a guest link for The Acme team: Run of show')
+  })
+
+  it('his own Create and his own rule cover a gated link; a thread’s link and a link for anyone are not covered', async () => {
+    const r = await rig()
+    const covered = (id: string) => r.rt.store.get(id)!.coveredAt
+    const his = await make(r, 'view', named(KEN))
+    expect(covered(his.id)).toEqual(expect.any(Number))
+    const threads = await r.rt.create({ source: doc(OTHER), title: 'Run of show', name: 'The Acme team', role: 'view', expiresAt: inDays(30), bySession: 't1', access: named(KEN) })
+    expect(covered(threads.link.id)).toBeNull()
+    const plain = await make(r, 'view', null)
+    expect(covered(plain.id)).toBeNull()
+    // "Anyone" set on a link for anyone covers nothing: there is no code to mail.
+    await r.rt.setAccess(plain.id, null)
+    await r.rt.setAccess(plain.id, { kind: 'anyone' })
+    expect(covered(plain.id)).toBeNull()
+    await r.rt.setAccess(plain.id, acme)
+    const at = covered(plain.id)
+    expect(at).toEqual(expect.any(Number))
+    // The first press stands.
+    await r.rt.setAccess(plain.id, named(KEN))
+    expect(covered(plain.id)).toBe(at)
+  })
+})
+
+describe('who is under a link', () => {
+  it('who is refused to a thread and to the service’s routes', async () => {
+    const r = await rig()
+    const a = await make(r, 'edit', named(KEN, ANA))
+    const ken = await proved(r, a.id, KEN, 'Ken Ito')
+    const source = doc()
+    // His own window reads who a principal is: the email with the name.
+    expect((await handle(r, 'work.guests.who', { source })).result).toEqual({ [ken.me]: { email: KEN, name: 'Ken Ito' } })
+    expect(GUESTS_CAPS['work.guests.who']).toBe('admin')
+    // A thread does not, and neither does a key that speaks for a model, whatever it may do besides.
+    await expect(handle(r, 'work.guests.who', { source }, THREAD)).rejects.toThrow('Only the owner')
+    await expect(handle(r, 'work.guests.who', { source }, { kind: 'remote', caps: ['admin'], audience: 'mcp' } as never)).rejects.toThrow('Only the owner reads who is under a guest link.')
+    // What a thread may read of a link is its rule and a count: never a person, never a proven address.
+    const listed = (await handle(r, 'work.guests.list', {}, THREAD)).result as GuestLinkRow[]
+    expect(listed[0]).toMatchObject({ id: a.id, access: named(KEN, ANA), peopleCount: 1 })
+    expect(listed[0]).not.toHaveProperty('people')
+    expect(((await handle(r, 'work.guests.forItem', { source }, THREAD)).result as GuestLinkRow[])[0]).not.toHaveProperty('people')
+    const tool = guestsTools.find((t) => t.name === 'guest_link_list')!
+    const said = await tool.run({}, { ...r.ctx, sessionId: 't1', scope: { sector: 'life', workspaceId: null }, canvas: { paneOf: (id: string) => id } } as never)
+    const line = (said.content as { text: string }[])[0]!.text
+    expect(line).toContain('opens for 2 people (1 proved)')
+    expect(line).not.toContain('Ken Ito')
+    // His own list carries them, and so does a paired window of his that may manage his links.
+    const mine = (await handle(r, 'work.guests.list', {})).result as GuestLinkRow[]
+    expect(mine[0]!.people).toMatchObject([{ id: ken.person, email: KEN, name: 'Ken Ito', via: 'code', open: 0, removedAt: null }])
+    const paired = { kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'ui', keyId: 'k1' } as never
+    expect(((await handle(r, 'work.guests.list', {}, paired)).result as GuestLinkRow[])[0]!.people).toHaveLength(1)
+    // A key that speaks for a model, and one that may only read, get the rule and the count `who` would refuse them more of.
+    for (const by of [{ kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'mcp', keyId: 'k2' }, { kind: 'remote', caps: ['read'], audience: 'ui', keyId: 'k3' }] as never[]) {
+      for (const [method, params] of [['work.guests.list', {}], ['work.guests.forItem', { source }]] as const) {
+        const got = (await handle(r, method, params, by)).result as GuestLinkRow[]
+        expect(got[0], method).toMatchObject({ id: a.id, access: named(KEN, ANA), peopleCount: 1 })
+        expect(got[0], method).not.toHaveProperty('people')
+        expect(JSON.stringify(got), method).not.toContain('Ken Ito')
+      }
+    }
+    // The service: no route of its public list answers who, and none it has names an address.
+    const token = (await opened(r, a.id, a.secret, ken.pass)).body.token!
+    for (const path of [`/g/${a.id}/who`, `/g/${a.id}/people`, '/internal/guests/seen', '/w/guests/who']) {
+      for (const method of ['GET', 'POST']) {
+        const res = await fetch(`${r.base}${path}`, { method, headers: { ...bearer(token), 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify({ secret: a.secret, source }) } : {}) })
+        expect(res.status, `${method} ${path}`).toBeGreaterThanOrEqual(400)
+        expect(await res.text()).not.toContain(KEN)
+      }
+    }
+    expect(PUBLIC_ROUTES.map((x) => x.match.source).some((s) => s.includes('internal'))).toBe(false)
+    // What main tells the service of a link's people is an id and a name. No address ever crosses to that process.
+    expect(r.sent.at(-1)!.find((l) => l.linkId === a.id)!.guest!.people).toEqual({ [ken.person]: { name: 'Ken Ito' } })
+    const crossed = JSON.stringify(r.sent)
+    for (const email of [KEN, ANA]) expect(crossed).not.toContain(email)
+    // Nor does any answer the other person's page gets.
+    const ana = await proved(r, a.id, ANA, 'Ana Ruiz')
+    const theirs = await opened(r, a.id, a.secret, ana.pass)
+    expect(theirs.text).not.toContain(KEN)
+    expect(await (await threads(r, a.id, theirs.body.token!)).text()).not.toContain(KEN)
+  })
+})

@@ -4,6 +4,7 @@ import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, Gues
 import { chipOf } from '@shared/work/guestChip'
 import { defaultDownloads, downloadKindOf, downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from '@shared/work/guestDownloads'
 import { guestTableOf } from '@shared/work/guestRoles'
+import { accessWords, gated } from '@shared/work/guestAccess'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modules'
@@ -45,9 +46,10 @@ export const guestLinkKind: ActKindDef<GuestLinkAct, never> = {
   store: 'host',
   payload: GuestLinkActSchema,
   // No matcher: letting someone in takes no grant; every request waits for his press.
-  words: (p) => ({ summary: `Make a guest link for ${p.name}: ${p.title}`, verb: 'Create link' }),
+  // A rule is named on the card: his press lets in the people the thread named, and he reads who they are first.
+  words: (p) => ({ summary: `Make a guest link for ${p.name}: ${p.title}${gated(p.access) ? `, opens for ${accessWords(p.access)}` : ''}`, verb: 'Create link' }),
   async execute(p, act) {
-    const refused = guestRefusal(p)
+    const refused = guestRefusal({ ...p, thread: !!act.item.sessionId })
     if (refused) throw new ActStale(`${refused} Nothing was made.`)
     const made = await guestRuntime(act).create({ ...p, bySession: act.item.sessionId })
     if (act.item.sessionId) {
@@ -86,8 +88,13 @@ const thing = (source: GuestLinkSource): string => (source.at === 'file' ? (sour
 function linkLine(l: GuestLinkRow, zone: string, now = Date.now()): string {
   const state = l.revokedAt !== null ? `revoked ${day(zone, l.revokedAt)}` : now >= l.expiresAt ? `ended ${day(zone, l.expiresAt)}` : `ends ${day(zone, l.expiresAt)}`
   const opened = l.lastOpenedAt ? `opened ${day(zone, l.lastOpenedAt)}` : 'not opened yet'
-  return `${chipOf(l.id)}: ${l.name}, ${thing(l.source)} ${l.title}, can ${roleWords(l.role)}, ${state}, ${opened}, made by ${l.by === 'owner' ? 'him' : 'a thread'}`
+  // A link that asks who its guest is says its rule and how many proved an email; never whose.
+  const who = l.access ? `, opens for ${accessWords(l.access)} (${l.peopleCount ?? 0} proved)` : ''
+  return `${chipOf(l.id)}: ${l.name}, ${thing(l.source)} ${l.title}, can ${roleWords(l.role)}${who}, ${state}, ${opened}, made by ${l.by === 'owner' ? 'him' : 'a thread'}`
 }
+
+/** A link as a thread reads it: its rule and a count, never the people who proved an email under it. */
+const forThread = ({ people: _people, ...row }: GuestLinkRow): GuestLinkRow => row
 
 export const guestsTools: WorkTool[] = [
   {
@@ -220,8 +227,8 @@ async function jobLinks(ctx: Parameters<WorkTool['run']>[1], rt: GuestRuntime): 
   for (const row of await rt.list()) {
     const stored = rt.store.get(row.id)
     if (!stored) continue
-    if (stored.bySession && ctx.canvas.paneOf(stored.bySession) === ctx.canvas.paneOf(ctx.sessionId)) out.push(row)
-    else if (stored.source.at === 'lifeos' ? !!ctx.scope.sector && (await rt.itemRow(stored.source).catch(() => null))?.sector === ctx.scope.sector : inFolder(rt, stored.source.path, ctx.scope.workspaceId)) out.push(row)
+    if (stored.bySession && ctx.canvas.paneOf(stored.bySession) === ctx.canvas.paneOf(ctx.sessionId)) out.push(forThread(row))
+    else if (stored.source.at === 'lifeos' ? !!ctx.scope.sector && (await rt.itemRow(stored.source).catch(() => null))?.sector === ctx.scope.sector : inFolder(rt, stored.source.path, ctx.scope.workspaceId)) out.push(forThread(row))
   }
   return out
 }
@@ -253,13 +260,17 @@ export const guests: WorkModule = {
     // His screens' methods: a thread makes its links with `guest_link`, which hands it a chip and never an address.
     if (by.kind === 'model' && req.method !== 'work.guests.list' && req.method !== 'work.guests.forItem') throw new Error('Only the owner changes a guest link or reads its address; a thread makes one with guest_link.')
     const rt = guestRuntime(ctx)
+    // The people under a link, their emails with them, are his to read, as `who` is: a thread's answer never
+    // carries them, nor a key's that speaks for a model or may not manage his links.
+    const his = by.kind === 'local' || (by.kind === 'remote' && by.audience !== 'mcp' && by.caps.includes('admin'))
+    const rows = (list: GuestLinkRow[]): GuestLinkRow[] => (his ? list : list.map(forThread))
     switch (req.method) {
       case 'work.guests.list':
-        return handled(await rt.list())
+        return handled(rows(await rt.list()))
       case 'work.guests.forItem':
         await rt.servedHere(req.params.source)
         // A file is checked as Create would check it: a sheet that cannot make a link says why at once.
-        return handled(await rt.list(rt.resolve(req.params.source, by, req.method)))
+        return handled(rows(await rt.list(rt.resolve(req.params.source, by, req.method))))
       case 'work.guests.create': {
         const { attempt, ...ask } = req.params
         if (!attempt) return handled(await rt.create({ ...ask, bySession: null, by }))
@@ -274,6 +285,19 @@ export const guests: WorkModule = {
       case 'work.guests.setDownloads':
         if (!(await rt.setDownloads(req.params.linkId, req.params.downloads))) throw new Error('That link no longer opens anything.')
         return handled({ ok: true })
+      case 'work.guests.setAccess':
+        if (!(await rt.setAccess(req.params.linkId, req.params.access))) throw new Error('That link no longer opens anything.')
+        return handled({ ok: true })
+      case 'work.guests.removePerson':
+        if (!(await rt.removePerson(req.params.linkId, req.params.personId))) throw new Error('That link no longer opens anything.')
+        return handled({ ok: true })
+      case 'work.guests.allowPerson':
+        if (!(await rt.allowPerson(req.params.linkId, req.params.personId))) throw new Error('That link no longer opens anything.')
+        return handled({ ok: true })
+      case 'work.guests.who':
+        // His own window's faces and names. A key that speaks for a model (an MCP client) is no window of his.
+        if (by.audience === 'mcp') throw new Error('Only the owner reads who is under a guest link.')
+        return handled(rt.who(rt.resolve(req.params.source, by, req.method)))
       case 'work.guests.rekey': {
         const { linkId, attempt } = req.params
         const linkOf = async (id: string) => (await rt.list()).find((l) => l.id === id) ?? null

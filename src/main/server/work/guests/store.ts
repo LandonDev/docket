@@ -2,6 +2,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { canonicalPath } from '../service/ctx'
 import { GUEST_KEEP_MS, type GuestDownload, type GuestLinkRow, type GuestLinkSource, type GuestRole } from '@shared/contract-work-guests'
+import { accessOf, guestOf, NOBODY, type GuestGate } from '@shared/work/guestAccess'
+import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
 import { hostAddressKey, seal, unseal, type AddressKey } from './addressKey'
 
 /**
@@ -15,6 +17,9 @@ import { hostAddressKey, seal, unseal, type AddressKey } from './addressKey'
 
 export const GUEST_LINKS_TABLE = 'work_guest_links'
 export const GUEST_MARKS_TABLE = 'work_guest_marks'
+/** The people who proved an email under a gated link, and each device's proof (docs/agents/work-guests.md "A person under a link"). */
+export const GUEST_PEOPLE_TABLE = 'work_guest_people'
+export const GUEST_SESSIONS_TABLE = 'work_guest_sessions'
 
 export function ensureGuestTables(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS ${GUEST_LINKS_TABLE} (
@@ -44,10 +49,54 @@ export function ensureGuestTables(db: DatabaseSync): void {
   if (!columns.has('last_download_format')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN last_download_format TEXT`)
   // The secret sealed with this host's address key (addressKey.ts); null for a link made before, or where no key could be kept.
   if (!columns.has('secret_sealed')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN secret_sealed TEXT`)
+  // Who may open the link (a JSON rule, guestAccess.ts; null, as for every link made before: anyone with the address),
+  // and his press that covers its code mails.
+  if (!columns.has('access')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN access TEXT`)
+  if (!columns.has('covered_at')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN covered_at INTEGER`)
+  // One row a mailbox a link (`key`: the address with its +tag dropped). Kept on this host alone, gone with its link's row.
+  db.exec(`CREATE TABLE IF NOT EXISTS ${GUEST_PEOPLE_TABLE} (
+    id TEXT PRIMARY KEY,
+    link_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    via TEXT NOT NULL,
+    iss TEXT,
+    sub TEXT,
+    tenant TEXT,
+    proved_at INTEGER NOT NULL,
+    last_seen_at INTEGER,
+    first_opened_at INTEGER,
+    last_wrote_at INTEGER,
+    removed_at INTEGER,
+    removed_why TEXT,
+    cut_at INTEGER,
+    picture BLOB,
+    picture_type TEXT,
+    picture_tag TEXT,
+    UNIQUE (link_id, key)
+  )`)
+  // A device's proof: the hash of the pass its page keeps. Bound to one link and one person.
+  db.exec(`CREATE TABLE IF NOT EXISTS ${GUEST_SESSIONS_TABLE} (
+    id TEXT PRIMARY KEY,
+    link_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    made_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    ended_at INTEGER,
+    ended_why TEXT
+  )`)
+  db.exec(`CREATE INDEX IF NOT EXISTS ${GUEST_SESSIONS_TABLE}_person ON ${GUEST_SESSIONS_TABLE} (link_id, person_id)`)
 }
 
 /** A link's row as main keeps it: the public row and what only the host may read. */
-export interface StoredLink extends Omit<GuestLinkRow, 'lastOpenedAt' | 'open' | 'downloads' | 'lastDownload'> {
+export interface StoredLink extends Omit<GuestLinkRow, 'lastOpenedAt' | 'open' | 'downloads' | 'lastDownload' | 'access' | 'people' | 'peopleCount'> {
+  /** who may open it; null for anyone with the address */
+  access: GuestGate | null
+  /** his press that covers this link's code mails; null until one */
+  coveredAt: number | null
   downloads: GuestDownload[]
   lastDownload: { format: GuestDownload; at: number } | null
   secretHash: string
@@ -78,7 +127,62 @@ type Raw = {
   downloads?: string | null
   last_download_at?: number | null
   last_download_format?: string | null
+  access?: string | null
+  covered_at?: number | null
 }
+
+/** A person under a gated link, as main keeps them. The email never leaves this host. */
+export interface StoredPerson {
+  id: string
+  linkId: string
+  /** the address as proven */
+  email: string
+  /** the mailbox: the address with any +tag dropped */
+  key: string
+  name: string
+  via: GuestWay
+  tenant: string | null
+  provedAt: number
+  lastSeenAt: number | null
+  removedAt: number | null
+  /** his Remove, or a rule he tightened past them */
+  removedWhy: 'him' | 'rule' | null
+  /** tokens signed before this are dead */
+  cutAt: number | null
+}
+
+type RawPerson = { id: string; link_id: string; email: string; key: string; name: string; via: string; tenant: string | null; proved_at: number; last_seen_at: number | null; removed_at: number | null; removed_why: string | null; cut_at: number | null }
+
+const PERSON_COLUMNS = 'id, link_id, email, key, name, via, tenant, proved_at, last_seen_at, removed_at, removed_why, cut_at'
+
+const personOf = (r: RawPerson): StoredPerson => ({
+  id: r.id,
+  linkId: r.link_id,
+  email: r.email,
+  key: r.key,
+  name: r.name,
+  via: r.via as GuestWay,
+  tenant: r.tenant,
+  provedAt: r.proved_at,
+  lastSeenAt: r.last_seen_at,
+  removedAt: r.removed_at,
+  removedWhy: r.removed_at === null ? null : r.removed_why === 'rule' ? 'rule' : 'him',
+  cutAt: r.cut_at
+})
+
+/** A device's proof as main reads it back from a pass. */
+export interface StoredSession {
+  id: string
+  linkId: string
+  personId: string
+  expiresAt: number
+}
+
+/** Why a session ended: his Remove, a rule tightened or dropped, a new address, a revoke. */
+export type SessionEnd = 'removed' | 'rule' | 'rekey' | 'revoked'
+
+/** How often a person's last-seen and a session's last-used are written at most. */
+const SEEN_EVERY_MS = 60_000
 
 const downloadsOf = (json: string | null | undefined): GuestDownload[] => {
   try {
@@ -105,7 +209,10 @@ const rowOf = (r: Raw): StoredLink => ({
   firstOpenedAt: r.first_opened_at ?? null,
   lastWroteAt: r.last_wrote_at ?? null,
   downloads: downloadsOf(r.downloads),
-  lastDownload: r.last_download_at && r.last_download_format ? { format: r.last_download_format as GuestDownload, at: r.last_download_at } : null
+  lastDownload: r.last_download_at && r.last_download_format ? { format: r.last_download_format as GuestDownload, at: r.last_download_at } : null,
+  // A kept rule that cannot be read opens for nobody, never for anyone.
+  access: r.access != null ? (accessOf(r.access) ?? NOBODY) : null,
+  coveredAt: r.covered_at ?? null
 })
 
 export const hashSecret = (secret: string): string => createHash('sha256').update(secret, 'utf8').digest('hex')
@@ -138,13 +245,18 @@ export class GuestStore {
   }
 
   /** A new link and its secret; the secret is returned here and nowhere else. */
-  create(o: { name: string; source: GuestLinkSource; title: string; role: GuestRole; expiresAt: number; bySession: string | null; fileUid?: string | null; downloads?: readonly GuestDownload[] }, now = Date.now()): { link: StoredLink; secret: string } {
+  create(
+    o: { name: string; source: GuestLinkSource; title: string; role: GuestRole; expiresAt: number; bySession: string | null; fileUid?: string | null; downloads?: readonly GuestDownload[]; access?: GuestGate | null; covered?: boolean },
+    now = Date.now()
+  ): { link: StoredLink; secret: string } {
     const id = randomBytes(12).toString('base64url')
     const secret = randomBytes(32).toString('base64url')
     this.db
       .prepare(`INSERT INTO ${GUEST_LINKS_TABLE} (id, secret_hash, name, source, title, role, created_at, expires_at, revoked_at, by_session, file_uid, secret_sealed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`)
       .run(id, hashSecret(secret), o.name, JSON.stringify(o.source), o.title, o.role, now, o.expiresAt, o.bySession, o.fileUid ?? null, this.sealed(id, secret))
     if (o.downloads?.length) this.setDownloads(id, o.downloads, now)
+    if (o.access) this.setAccess(id, o.access, now)
+    if (o.covered) this.cover(id, now)
     return { link: this.get(id)!, secret }
   }
 
@@ -183,9 +295,123 @@ export class GuestStore {
     return Number(changed) > 0 ? secret : null
   }
 
-  /** A link that was never made: LifeOS did not take its item's `shared`, so nothing of it was ever live. */
+  /** A link that was never made: LifeOS did not take its item's `shared`, so nothing of it was ever live. Its people go with its row. */
   forget(id: string): void {
+    this.db.prepare(`DELETE FROM ${GUEST_SESSIONS_TABLE} WHERE link_id = ?`).run(id)
+    this.db.prepare(`DELETE FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ?`).run(id)
     this.db.prepare(`DELETE FROM ${GUEST_LINKS_TABLE} WHERE id = ?`).run(id)
+  }
+
+  /** Who may open a live link, changed (null: anyone with the address); false for a link that is not live. */
+  setAccess(id: string, access: GuestGate | null, now = Date.now()): boolean {
+    return Number(this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET access = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`).run(access ? JSON.stringify(access) : null, id, now).changes) > 0
+  }
+
+  /** His press that covers this link's code mails, stamped once: the first press stands. */
+  cover(id: string, now = Date.now()): void {
+    this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET covered_at = ? WHERE id = ? AND covered_at IS NULL`).run(now, id)
+  }
+
+  person(linkId: string, personId: string): StoredPerson | null {
+    const r = this.db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ? AND id = ?`).get(linkId, personId) as RawPerson | undefined
+    return r ? personOf(r) : null
+  }
+
+  /** The person a mailbox is under a link, removed or not. */
+  personByKey(linkId: string, key: string): StoredPerson | null {
+    const r = this.db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ? AND key = ?`).get(linkId, key) as RawPerson | undefined
+    return r ? personOf(r) : null
+  }
+
+  /** Everyone who ever proved an email under a link, in the order they came; the removed ones too. */
+  people(linkId: string): StoredPerson[] {
+    return (this.db.prepare(`SELECT ${PERSON_COLUMNS} FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ? ORDER BY proved_at, id`).all(linkId) as RawPerson[]).map(personOf)
+  }
+
+  /** How many seats a link has taken: its people who are not removed. */
+  seats(linkId: string): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ? AND removed_at IS NULL`).get(linkId) as { n: number }).n
+  }
+
+  /** A new person under a link, from a proof. */
+  addPerson(linkId: string, visitor: ProvenVisitor, key: string, name: string, now = Date.now()): StoredPerson {
+    const id = randomBytes(9).toString('base64url')
+    this.db
+      .prepare(`INSERT INTO ${GUEST_PEOPLE_TABLE} (id, link_id, email, key, name, via, iss, sub, tenant, proved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, linkId, visitor.email, key, name, visitor.via, visitor.issuer.iss, visitor.issuer.sub, visitor.issuer.tenant ?? null, now)
+    return this.person(linkId, id)!
+  }
+
+  /** The same mailbox proving again: how and when, and the address as proven now. The name stays as first given. `allow`: a removal by a tightened rule ends, since they fit again. */
+  reprove(linkId: string, personId: string, visitor: ProvenVisitor, o: { allow?: boolean } = {}, now = Date.now()): void {
+    this.db
+      .prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET email = ?, via = ?, iss = ?, sub = ?, tenant = ?, proved_at = ? WHERE link_id = ? AND id = ?`)
+      .run(visitor.email, visitor.via, visitor.issuer.iss, visitor.issuer.sub, visitor.issuer.tenant ?? null, now, linkId, personId)
+    if (o.allow) this.allowPerson(linkId, personId)
+  }
+
+  /**
+   * A person out of a link: marked, their tokens dead from `cutAt` (the cut stays, so a later Allow again revives
+   * nothing signed before), every device's proof ended. False when they were already out, or are not this link's.
+   */
+  removePerson(linkId: string, personId: string, why: 'him' | 'rule', cutAt: number, now = Date.now()): boolean {
+    const changed = this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET removed_at = ?, removed_why = ?, cut_at = ? WHERE link_id = ? AND id = ? AND removed_at IS NULL`).run(now, why, cutAt, linkId, personId).changes
+    this.endSessions({ linkId, personId }, why === 'him' ? 'removed' : 'rule', now)
+    return Number(changed) > 0
+  }
+
+  /** A removed person may prove again. Their old proofs stay ended. False when they were not removed. */
+  allowPerson(linkId: string, personId: string): boolean {
+    return Number(this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET removed_at = NULL, removed_why = NULL WHERE link_id = ? AND id = ? AND removed_at IS NOT NULL`).run(linkId, personId).changes) > 0
+  }
+
+  /** A person's tokens signed before now are dead, with nothing else changed. */
+  cutPerson(linkId: string, personId: string, cutAt: number): void {
+    this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET cut_at = ? WHERE link_id = ? AND id = ?`).run(cutAt, linkId, personId)
+  }
+
+  /** The people of a link whose tokens were cut since `since`: what the service must refuse while such a token could still live. */
+  cuts(linkId: string, since: number): Record<string, number> {
+    const rows = this.db.prepare(`SELECT id, cut_at FROM ${GUEST_PEOPLE_TABLE} WHERE link_id = ? AND cut_at > ?`).all(linkId, since) as { id: string; cut_at: number }[]
+    return Object.fromEntries(rows.map((r) => [r.id, r.cut_at]))
+  }
+
+  /** A device's proof for a person: the pass is returned here and nowhere else; the row keeps its hash. */
+  addSession(linkId: string, personId: string, expiresAt: number, now = Date.now()): string {
+    const pass = randomBytes(32).toString('base64url')
+    this.db
+      .prepare(`INSERT INTO ${GUEST_SESSIONS_TABLE} (id, link_id, person_id, key_hash, made_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(randomBytes(9).toString('base64url'), linkId, personId, hashSecret(pass), now, expiresAt)
+    return pass
+  }
+
+  /** The proof a pass names, when it is this link's, not ended and not past its day. A pass of another link names nothing here. */
+  session(linkId: string, pass: string, now = Date.now()): StoredSession | null {
+    if (typeof pass !== 'string' || pass.length < 20 || pass.length > 200) return null
+    const r = this.db
+      .prepare(`SELECT id, link_id, person_id, expires_at FROM ${GUEST_SESSIONS_TABLE} WHERE key_hash = ? AND link_id = ? AND ended_at IS NULL AND expires_at > ?`)
+      .get(hashSecret(pass), linkId, now) as { id: string; link_id: string; person_id: string; expires_at: number } | undefined
+    return r ? { id: r.id, linkId: r.link_id, personId: r.person_id, expiresAt: r.expires_at } : null
+  }
+
+  /** Whose proof a pass was and why it ended, when it is this link's and has ended; null for a live or unknown one. */
+  ended(linkId: string, pass: string): { personId: string; why: SessionEnd } | null {
+    if (typeof pass !== 'string' || pass.length < 20 || pass.length > 200) return null
+    const r = this.db.prepare(`SELECT person_id, ended_why FROM ${GUEST_SESSIONS_TABLE} WHERE key_hash = ? AND link_id = ? AND ended_at IS NOT NULL`).get(hashSecret(pass), linkId) as { person_id: string; ended_why: SessionEnd } | undefined
+    return r ? { personId: r.person_id, why: r.ended_why } : null
+  }
+
+  /** Ends every live proof of a link, or of one person under it. */
+  endSessions(of: { linkId: string; personId?: string }, why: SessionEnd, now = Date.now()): void {
+    if (of.personId) this.db.prepare(`UPDATE ${GUEST_SESSIONS_TABLE} SET ended_at = ?, ended_why = ? WHERE link_id = ? AND person_id = ? AND ended_at IS NULL`).run(now, why, of.linkId, of.personId)
+    else this.db.prepare(`UPDATE ${GUEST_SESSIONS_TABLE} SET ended_at = ?, ended_why = ? WHERE link_id = ? AND ended_at IS NULL`).run(now, why, of.linkId)
+  }
+
+  /** A pass opened the link again: the person was seen, the proof used. Written once a minute at most. */
+  touch(session: StoredSession, now = Date.now()): void {
+    const before = now - SEEN_EVERY_MS
+    this.db.prepare(`UPDATE ${GUEST_SESSIONS_TABLE} SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)`).run(now, session.id, before)
+    this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET last_seen_at = ? WHERE link_id = ? AND id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`).run(now, session.linkId, session.personId, before)
   }
 
   /** Answers whether it was live before. */
@@ -289,11 +515,13 @@ export function guestLinkedFile(db: DatabaseSync | undefined, source: { at: stri
   return fileLinked(db, canonicalPath(source.path))
 }
 
-/** A guest principal's name for a list of authors (`guest:<link>`), or null when no row names it. */
+/** A guest principal's name for a list of authors: a link's (`guest:<link>`), or a person's under it (`guest:<link>.<person>`); null when no row names it. */
 export function guestNameOf(db: DatabaseSync, principal: string): string | null {
-  if (!principal.startsWith('guest:')) return null
+  const guest = guestOf(principal)
+  if (!guest) return null
   try {
-    return new GuestStore(db).name(principal.slice('guest:'.length))
+    const store = new GuestStore(db)
+    return guest.person ? (store.person(guest.link, guest.person)?.name ?? null) : store.name(guest.link)
   } catch {
     // No table yet (a test's database).
     return null

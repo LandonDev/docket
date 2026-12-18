@@ -9420,6 +9420,198 @@ public struct GuestLinkRow: Codable, Hashable, Sendable {
             }
         }
     }
+    public enum Download: RawRepresentable, Codable, Hashable, Sendable {
+        case docx
+        case pdf
+        case md
+        case xlsx
+        case csv
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "docx": self = .docx
+            case "pdf": self = .pdf
+            case "md": self = .md
+            case "xlsx": self = .xlsx
+            case "csv": self = .csv
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .docx: "docx"
+            case .pdf: "pdf"
+            case .md: "md"
+            case .xlsx: "xlsx"
+            case .csv: "csv"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct LastDownload: Codable, Hashable, Sendable {
+        public enum Format: RawRepresentable, Codable, Hashable, Sendable {
+            case docx
+            case pdf
+            case md
+            case xlsx
+            case csv
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "docx": self = .docx
+                case "pdf": self = .pdf
+                case "md": self = .md
+                case "xlsx": self = .xlsx
+                case "csv": self = .csv
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .docx: "docx"
+                case .pdf: "pdf"
+                case .md: "md"
+                case .xlsx: "xlsx"
+                case .csv: "csv"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let format: Format
+        public let at: Int
+
+        public init(format: Format, at: Int) {
+            self.format = format
+            self.at = at
+        }
+    }
+    public enum Access: Codable, Hashable, Sendable {
+        public struct Case0: Codable, Hashable, Sendable {
+            public init() {}
+        }
+        public struct Case1: Codable, Hashable, Sendable {
+            public let emails: [String]
+
+            public init(emails: [String]) {
+                self.emails = emails
+            }
+        }
+        public struct Case2: Codable, Hashable, Sendable {
+            public let domains: [String]
+
+            public init(domains: [String]) {
+                self.domains = domains
+            }
+        }
+
+        case anyone(Case0)
+        case emails(Case1)
+        case domain(Case2)
+        /// A `kind` this build does not know: the whole object, untouched.
+        case unknown(JSONValue)
+
+        private enum Tag: String, CodingKey {
+            case kind
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let tag = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .kind)
+            switch tag {
+            case "anyone": self = .anyone(try Case0(from: decoder))
+            case "emails": self = .emails(try Case1(from: decoder))
+            case "domain": self = .domain(try Case2(from: decoder))
+            default: self = .unknown(try JSONValue(from: decoder))
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            switch self {
+            case .anyone(let value): try Self.encode(tag: "anyone", value, to: encoder)
+            case .emails(let value): try Self.encode(tag: "emails", value, to: encoder)
+            case .domain(let value): try Self.encode(tag: "domain", value, to: encoder)
+            case .unknown(let value): try value.encode(to: encoder)
+            }
+        }
+
+        private static func encode(tag: String, _ value: some Encodable, to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: Tag.self)
+            try container.encode(tag, forKey: .kind)
+            try value.encode(to: encoder)
+        }
+    }
+    public struct People: Codable, Hashable, Sendable {
+        public enum Via: RawRepresentable, Codable, Hashable, Sendable {
+            case code
+            case google
+            case microsoft
+            case hub
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "code": self = .code
+                case "google": self = .google
+                case "microsoft": self = .microsoft
+                case "hub": self = .hub
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .code: "code"
+                case .google: "google"
+                case .microsoft: "microsoft"
+                case .hub: "hub"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let id: String
+        public let email: String
+        public let name: String
+        public let via: Via
+        public let provedAt: Int
+        public let lastSeenAt: Int?
+        public let open: Int
+        public let removedAt: Int?
+
+        public init(id: String, email: String, name: String, via: Via, provedAt: Int, lastSeenAt: Int?, open: Int, removedAt: Int?) {
+            self.id = id
+            self.email = email
+            self.name = name
+            self.via = via
+            self.provedAt = provedAt
+            self.lastSeenAt = lastSeenAt
+            self.open = open
+            self.removedAt = removedAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, email, name, via, provedAt, lastSeenAt, open, removedAt
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(email, forKey: .email)
+            try container.encode(name, forKey: .name)
+            try container.encode(via, forKey: .via)
+            try container.encode(provedAt, forKey: .provedAt)
+            try container.encode(lastSeenAt, forKey: .lastSeenAt)
+            try container.encode(open, forKey: .open)
+            try container.encode(removedAt, forKey: .removedAt)
+        }
+    }
 
     public let id: String
     public let name: String
@@ -9432,8 +9624,13 @@ public struct GuestLinkRow: Codable, Hashable, Sendable {
     public let by: By
     public let lastOpenedAt: Int?
     public let open: Int
+    public let downloads: [Download]?
+    public let lastDownload: LastDownload?
+    public let access: Access?
+    public let people: [People]?
+    public let peopleCount: Int?
 
-    public init(id: String, name: String, source: Source, title: String, role: Role, createdAt: Int, expiresAt: Int, revokedAt: Int?, by: By, lastOpenedAt: Int?, open: Int) {
+    public init(id: String, name: String, source: Source, title: String, role: Role, createdAt: Int, expiresAt: Int, revokedAt: Int?, by: By, lastOpenedAt: Int?, open: Int, downloads: [Download]? = nil, lastDownload: LastDownload? = nil, access: Access? = nil, people: [People]? = nil, peopleCount: Int? = nil) {
         self.id = id
         self.name = name
         self.source = source
@@ -9445,10 +9642,15 @@ public struct GuestLinkRow: Codable, Hashable, Sendable {
         self.by = by
         self.lastOpenedAt = lastOpenedAt
         self.open = open
+        self.downloads = downloads
+        self.lastDownload = lastDownload
+        self.access = access
+        self.people = people
+        self.peopleCount = peopleCount
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, source, title, role, createdAt, expiresAt, revokedAt, by, lastOpenedAt, open
+        case id, name, source, title, role, createdAt, expiresAt, revokedAt, by, lastOpenedAt, open, downloads, lastDownload, access, people, peopleCount
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -9464,6 +9666,11 @@ public struct GuestLinkRow: Codable, Hashable, Sendable {
         try container.encode(by, forKey: .by)
         try container.encode(lastOpenedAt, forKey: .lastOpenedAt)
         try container.encode(open, forKey: .open)
+        try container.encodeIfPresent(downloads, forKey: .downloads)
+        try container.encodeIfPresent(lastDownload, forKey: .lastDownload)
+        try container.encodeIfPresent(access, forKey: .access)
+        try container.encodeIfPresent(people, forKey: .people)
+        try container.encodeIfPresent(peopleCount, forKey: .peopleCount)
     }
 }
 

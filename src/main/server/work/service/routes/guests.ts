@@ -4,18 +4,20 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isAbsolute, join } from 'node:path'
 import { createCollabVerifier, type VerifiedClaims } from 'work-kit/collab-server'
 import { DOCUMENT_FRAGMENT, findQuote, knownSchema, SCHEMA_PARAM, setThreadMark } from 'work-kit/collab'
+import { guestOf, guestPrincipal } from '../../../../../shared/work/guestAccess'
 import { projectionLists } from '../../../../../shared/work/guestProjection'
 import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
-import type { GuestDownloadFile } from '../wire'
+import type { GuestDownloadFile, GuestWhoOpened } from '../wire'
 import { ensureDocUid, fileUid } from '../../guests/fileIdent'
 import type { GuestServiceLink } from '../../guests/wire'
 import { encodeStateAsUpdate } from 'yjs'
-import { BUDGET, Bucket, Buckets, CLOSE_FULL, CLOSE_TOO_MUCH, tooMuchWords } from './budget'
+import { BUDGET, Bucket, Buckets, CLOSE_FULL, CLOSE_TOO_MUCH, GATED, tooMuchWords } from './budget'
+import { guestSocket, type GuestSocket } from './guestSocket'
 import { HOSTED_CSP } from './hosted'
 import { hostOf as sheetHost } from './internalSheet'
 import { BASE_HEADERS, refuseUpgrade, RouteError, sendText, type InternalRoute, type PublicRoute, type RouteCtx } from './route'
 import { callerKey, callerOf, Window } from './public'
-import { noteOpened, noteSockets, noteWrote, seen } from './seen'
+import { noteOpened, notePerson, noteSockets, noteWaiting, noteWrote, seen } from './seen'
 import { sheetRoute } from './sheet'
 
 /**
@@ -28,6 +30,8 @@ import { sheetRoute } from './sheet'
  *
  *   GET  /g/<id>            the page (the same for any well-formed id: it says nothing of the link)
  *   POST /g/<id>/open       {secret} → who and what, and a token for the item; failed secrets are counted per caller
+ *                           under a link that asks who its guest is ("Who can open"): {secret, pass}; with no pass that
+ *                           stands, 401 {error: 'who', gate, ways, owner} and nothing of the item; 403 {error: 'removed'}
  *   GET  /g/ws/<id>         the item's socket, bound to the link's item whatever the client names
  *   GET  /g/<id>/threads    a document's comments (Bearer: the token)
  *   POST /g/<id>/comment    {quote, text} or {threadId, text}: plain words; the service builds the comment and marks the words
@@ -68,11 +72,13 @@ export const COMMENT_MAX = 4000
 // The fixed-window count and the caller's key are every public route's (routes/public.ts).
 export { Window, callerOf, callerKey }
 
-/** Requests per caller per minute, failed secrets per caller per ten minutes, comments and downloads per link per minute. */
+/** Requests per caller per minute, failed secrets per caller per ten minutes, comments and downloads per link per minute (comments per person under a link that asks who its guest is). */
 export const LIMITS = { requests: new Window(240, 60_000), failures: new Window(10, 10 * 60_000), comments: new Window(20, 60_000), downloads: new Window(GUEST_DOWNLOADS_PER_MINUTE, 60_000) }
 
-/** Bytes each link's document sockets may send (budget.ts): one bucket a link, whatever sockets it holds. */
+/** Bytes each link's document sockets may send (budget.ts): one bucket a link, whatever sockets it holds; under a link that asks who its guest is, one a person. */
 export const DOC_BYTES = new Buckets((now) => new Bucket(BUDGET.bytes, BUDGET.bytesPerMinute / 60_000, now))
+/** Over a gated link's people, the link's own ceiling: so many people's buckets, whoever spends them. */
+export const LINK_BYTES = new Buckets((now) => new Bucket(GATED.ceiling * BUDGET.bytes, (GATED.ceiling * BUDGET.bytesPerMinute) / 60_000, now))
 
 /** A live document's size as its state, measured at most every ten seconds a document: what a guest may not grow past `BUDGET.docBytes`. */
 const sizes = new Map<string, { at: number; bytes: number }>()
@@ -142,7 +148,7 @@ const sameHash = (secret: string, hex: string): boolean => {
 }
 
 /** A sheet socket reached through a guest link's own address: the sheet route takes only that link's token on it. */
-export type GuestBound = IncomingMessage & { guestLink?: string }
+export type GuestBound = IncomingMessage & { guestLink?: string; guestEnter?: GuestSocket['enter'] }
 
 /**
  * A live guest link by id, or null (a ticket's pass is never one). A file's link is live only while the file at its
@@ -297,8 +303,9 @@ async function bearer(req: IncomingMessage, ctx: RouteCtx, id: string): Promise<
   if (!link || typeof auth !== 'string' || !auth.startsWith('Bearer ')) return null
   try {
     const claims = await verifier(ctx).verify(auth.slice(7))
-    if (claims.link !== id || claims.principal !== `guest:${id}`) return null
-    // The link still stands and this token is no older than its address.
+    if (claims.link !== id || guestOf(claims.principal)?.link !== id) return null
+    // The link still stands, this token is no older than its address, and it is whose the link takes now: its one
+    // guest's, or a person's who still stands under it.
     if (!ctx.claimLive(claims)) return null
     // A project's link has no token of its own: its items' tokens open their sockets and nothing here.
     if ('project' in link.item) return null
@@ -307,6 +314,34 @@ async function bearer(req: IncomingMessage, ctx: RouteCtx, id: string): Promise<
   } catch {
     return null
   }
+}
+
+type LiveLink = NonNullable<ReturnType<typeof guestLink>>
+type Proven = Extract<GuestWhoOpened, { state: 'ok' }>
+
+/**
+ * Who a gated link's visitor is, asked of main with the pass their device holds ("A person under a link"): the
+ * person and their own token, or null with the answer already sent. No pass, or one that ended, meets the gate (401
+ * `who`: the rule's kind, a domain rule's domains, the ways in and his name; never a title, never a named address);
+ * a person he removed is told so. Main holds the people and signs: this process only carries its answer.
+ */
+async function proven(res: ServerResponse, ctx: RouteCtx, link: LiveLink, id: string, body: Record<string, unknown> | null, sheet?: string): Promise<Proven | null> {
+  const who = { error: 'who', gate: link.guest.gate, ways: link.guest.ways ?? [], owner: link.guest.owner }
+  const pass = typeof body?.pass === 'string' && body.pass.length <= 200 ? body.pass : ''
+  const say = (status: number, answer: unknown): null => {
+    json(res, status, answer)
+    return null
+  }
+  if (!pass) return say(401, who)
+  if (!ctx.guestAsk) return say(503, STARTING)
+  let got: GuestWhoOpened
+  try {
+    got = (await ctx.guestAsk({ what: 'who-open', linkId: id, pass, ...(sheet ? { sheet } : {}) })) as GuestWhoOpened
+  } catch (err) {
+    return err instanceof Error && err.message === 'gone' ? say(403, { error: 'gone' }) : say(503, STARTING)
+  }
+  if (got?.state === 'ok') return got
+  return got?.state === 'removed' ? say(403, { error: 'removed' }) : say(401, who)
 }
 
 async function open(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id: string): Promise<void> {
@@ -320,23 +355,29 @@ async function open(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
     LIMITS.failures.take(caller)
     return json(res, 403, { error: 'gone' })
   }
+  // A link that asks who its guest is hands nothing over until a pass of this device proves one of its people.
+  const who = link.guest.gate ? await proven(res, ctx, link, id, body) : null
+  if (link.guest.gate && !who) return
+  const me = guestPrincipal(id, who?.person)
+  const name = who?.name ?? link.guest.name
   noteOpened(id)
   if ('project' in link.item) {
     // The projection is main's last read of LifeOS's cut; until it lands (a service just started) the page tries again.
     const shown = ctx.projects().get(id)
     if (!shown) return json(res, 503, { error: 'This page cannot be reached right now.' })
-    return json(res, 200, { kind: 'project', role: 'view', name: link.guest.name, title: shown.projection.project.name, owner: link.guest.owner, expiresAt: link.expiresAt, me: `guest:${id}`, projection: shown.projection })
+    return json(res, 200, { kind: 'project', role: 'view', name, title: shown.projection.project.name, owner: link.guest.owner, expiresAt: link.expiresAt, me, projection: shown.projection })
   }
   json(res, 200, {
     kind: 'doc' in link.item ? 'doc' : 'sheet',
     role: link.role,
-    name: link.guest.name,
+    name,
     title: link.guest.title,
     owner: link.guest.owner,
     expiresAt: link.expiresAt,
-    token: link.guest.token,
-    tokenExp: link.guest.tokenExp,
-    me: `guest:${id}`,
+    // A person's own token, signed by main for this open; else the link's one token.
+    token: who ? who.token : link.guest.token,
+    tokenExp: who ? who.exp : link.guest.tokenExp,
+    me,
     ...('doc' in link.item ? { doc: link.item.doc } : {}),
     // A document kept as a file keeps its comments where the page cannot reach them: the page draws none.
     ...(link.guest.comments === false ? { comments: false } : {}),
@@ -358,10 +399,13 @@ async function item(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
   }
   const table = body?.table === 'docs' || body?.table === 'sheets' ? body.table : null
   const itemId = typeof body?.id === 'string' && /^[A-Za-z0-9]{1,64}$/.test(body.id) ? body.id : ''
+  // The same gate as `open`, before anything of the project is read: a sheet's token is then the person's own.
+  const who = link.guest.gate ? await proven(res, ctx, link, id, body, table === 'sheets' && itemId ? itemId : undefined) : null
+  if (link.guest.gate && !who) return
   const shown = 'project' in link.item ? ctx.projects().get(id) : undefined
   if (!shown || !table || !itemId || !projectionLists(shown.projection, table, itemId)) return json(res, 403, { error: 'gone' })
   const p = shown.projection
-  const facts = { role: 'view', name: link.guest.name, owner: link.guest.owner, expiresAt: link.expiresAt, me: `guest:${id}` }
+  const facts = { role: 'view', name: who?.name ?? link.guest.name, owner: link.guest.owner, expiresAt: link.expiresAt, me: guestPrincipal(id, who?.person) }
   if (table === 'docs') {
     if (!ctx.config().lifeos.here) return json(res, 503, { error: 'This page cannot be reached right now.' })
     // The text as it stands, read from the live document: no socket, so no deleted words, no comment marks and no one's caret.
@@ -371,8 +415,8 @@ async function item(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
     if (!still || !projectionLists(still, 'docs', itemId) || !guestLink(ctx, id)) return json(res, 403, { error: 'gone' })
     return json(res, 200, { ...facts, kind: 'doc', title: p.docs.find((d) => d.id === itemId)?.title ?? p.project.name, doc: itemId, markdown: text.markdown })
   }
-  const token = shown.tokens[`sheets:${itemId}`]
-  if (!token) return json(res, 403, { error: 'gone' })
+  const token = who ? { token: who.token, exp: who.exp } : shown.tokens[`sheets:${itemId}`]
+  if (!token?.token) return json(res, 403, { error: 'gone' })
   json(res, 200, { ...facts, kind: 'sheet', title: p.sheets.find((s) => s.id === itemId)!.title, token: token.token, tokenExp: token.exp, sheet: itemId })
 }
 
@@ -423,12 +467,13 @@ async function threads(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx,
   if (!got || !('doc' in got.link.item)) return json(res, 403, { error: 'gone' })
   // A document kept as a file: its comments are rows only main holds (guests/comments.ts).
   if (got.link.item.doc.startsWith('file:')) {
-    const answer = await askMain(res, ctx, { what: 'threads', linkId: id })
+    const person = guestOf(got.claims.principal)?.person
+    const answer = await askMain(res, ctx, { what: 'threads', linkId: id, ...(person ? { person } : {}) })
     return answer === undefined ? undefined : json(res, 200, answer)
   }
   const docId = got.link.item.doc
   const rows = (await ctx.convex('query', 'docs:threads', { docId })) as LifeosThread[]
-  json(res, 200, guestThreads(rows, `guest:${id}`, got.link.guest.owner))
+  json(res, 200, guestThreads(rows, got.claims.principal, got.link.guest.owner))
 }
 
 async function comment(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id: string): Promise<void> {
@@ -436,12 +481,15 @@ async function comment(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx,
   if (!got || !('doc' in got.link.item)) return json(res, 403, { error: 'gone' })
   // A view link writes nothing at all, comments included.
   if (got.link.role === 'view') return json(res, 403, { error: 'This link can view, not comment.' })
-  if (!LIMITS.comments.take(id)) return json(res, 429, { error: 'Too many comments at once. Try again in a minute.' })
+  // Whose comment it is: the token's own principal, the link's one guest or a person under it.
+  const author = got.claims.principal
+  const person = guestOf(author)?.person
+  const asker = person ? { person } : {}
+  if (!LIMITS.comments.take(person ? author : id)) return json(res, 429, { error: 'Too many comments at once. Try again in a minute.' })
   const body = await readJson(req)
   const text = typeof body?.text === 'string' ? body.text.trim() : ''
   if (!text || text.length > COMMENT_MAX) return json(res, 400, { error: `A comment is 1 to ${COMMENT_MAX} characters.` })
   const docId = got.link.item.doc
-  const author = `guest:${id}`
   const file = docId.startsWith('file:')
   // Asked again right before anything is written: a link revoked, ended, given a new address or a new role while the body was read writes nothing.
   const stands = (): boolean => {
@@ -452,7 +500,7 @@ async function comment(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx,
   if (typeof body?.threadId === 'string') {
     if (!stands()) return json(res, 403, { error: 'gone' })
     if (file) {
-      const made = await askMain(res, ctx, { what: 'comment', linkId: id, body: plainBody(text), threadId: body.threadId.slice(0, 64) })
+      const made = await askMain(res, ctx, { what: 'comment', linkId: id, ...asker, body: plainBody(text), threadId: body.threadId.slice(0, 64) })
       return made === undefined ? undefined : json(res, 200, made)
     }
     // A reply goes only on a thread of this document.
@@ -472,7 +520,7 @@ async function comment(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx,
   if (!stands()) return json(res, 403, { error: 'gone' })
   let threadId: string
   if (file) {
-    const made = (await askMain(res, ctx, { what: 'comment', linkId: id, body: plainBody(text), quote })) as { threadId: string } | undefined
+    const made = (await askMain(res, ctx, { what: 'comment', linkId: id, ...asker, body: plainBody(text), quote })) as { threadId: string } | undefined
     if (made === undefined) return
     threadId = made.threadId
   } else threadId = ((await ctx.convex('mutation', 'docs:createThread', { docId, body: plainBody(text), quote, author })) as { threadId: string }).threadId
@@ -502,7 +550,8 @@ async function download(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx
   if (!ctx.guestAsk) return json(res, 503, { error: DOWNLOAD_REFUSALS.failed })
   let file: GuestDownloadFile
   try {
-    file = (await ctx.guestAsk({ what: 'download', linkId: id, format, ...(sheet ? { sheet } : {}) })) as GuestDownloadFile
+    const person = guestOf(got.claims.principal)?.person
+    file = (await ctx.guestAsk({ what: 'download', linkId: id, ...(person ? { person } : {}), format, ...(sheet ? { sheet } : {}) })) as GuestDownloadFile
   } catch (err) {
     const words = err instanceof Error ? err.message : ''
     if (words === 'gone') return json(res, 403, { error: 'gone' })
@@ -538,6 +587,58 @@ export function cutDue(key: string, now = Date.now()): boolean {
   return true
 }
 
+/** The sockets each caller holds on a gated link with no token read yet, by `link|caller`. */
+export const WAITING = new Map<string, number>()
+const sockets = (id: string): { people: number; waiting: number } => {
+  const s = seen.get(id)
+  return { people: (s?.open ?? 0) - (s?.waiting ?? 0), waiting: s?.waiting ?? 0 }
+}
+
+/**
+ * One socket of a link that asks who its guest is, counted as its person's when its token is first read ("Budgets by
+ * person"): a person holds a few sockets and none while they wait out what they overdrew. A socket is one person's
+ * for as long as it stands. Until its token is read it waits, as its caller's and nobody's: a short while, then it
+ * is let go.
+ */
+function socketOf(id: string, socket: import('node:stream').Duplex, gate?: { caller: string }): GuestSocket {
+  let waits = !!gate
+  const key = `${id}|${gate?.caller}`
+  const timer = gate ? setTimeout(() => socket.destroy(), GATED.waitMs) : undefined
+  timer?.unref()
+  const waited = (): void => {
+    if (!waits) return
+    waits = false
+    clearTimeout(timer)
+    noteWaiting(id, -1)
+    const n = (WAITING.get(key) ?? 1) - 1
+    if (n > 0) WAITING.set(key, n)
+    else WAITING.delete(key)
+  }
+  if (gate) {
+    noteWaiting(id, 1)
+    WAITING.set(key, (WAITING.get(key) ?? 0) + 1)
+    socket.once('close', waited)
+  }
+  const at: GuestSocket = {
+    link: id,
+    enter(principal) {
+      if (at.principal !== undefined) return at.principal === principal ? null : { code: 4403, reason: 'the token is another person\'s' }
+      const person = guestOf(principal)?.person
+      if (!person || socket.destroyed) return { code: 4403, reason: 'the link was revoked' }
+      // The page takes a close it does not know as a dropped line, and comes back paced.
+      if ((seen.get(id)?.people?.[person] ?? 0) >= GATED.personSockets || sockets(id).people >= GATED.sockets) return { code: 1013, reason: 'too many pages are open' }
+      const wait = DOC_BYTES.of(principal).held()
+      if (wait > 0) return { code: CLOSE_TOO_MUCH, reason: tooMuchWords(wait) }
+      at.principal = principal
+      waited()
+      notePerson(id, person, 1)
+      socket.once('close', () => notePerson(id, person, -1))
+      return null
+    }
+  }
+  return at
+}
+
 function upgrade(req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, ctx: RouteCtx, id: string, sheet?: string): void {
   const link = guestLink(ctx, id)
   if (!link) return refuseUpgrade(socket, 404, 'gone')
@@ -551,16 +652,24 @@ function upgrade(req: IncomingMessage, socket: import('node:stream').Duplex, hea
     if (sheet) return refuseUpgrade(socket, 404, 'gone')
     item = link.item
   }
-  // A link holds a few sockets at a time, and none while it waits out what it overdrew (budget.ts).
-  if ((seen.get(id)?.open ?? 0) >= BUDGET.sockets) return refuseUpgrade(socket, 429, 'too many pages are open on this link')
-  if (DOC_BYTES.of(id).held() > 0) return refuseUpgrade(socket, 429, 'too much at once: wait a minute')
+  // A link holds a few sockets at a time, and none while it waits out what it overdrew (budget.ts). One that asks
+  // who its guest is holds more, a few a person (`socketOf`), under the link's own ceiling.
+  const gate = !!link.guest.gate
+  const caller = callerOf(req)
+  const full = gate
+    ? sockets(id).people >= GATED.sockets || sockets(id).waiting >= GATED.waiting || (WAITING.get(`${id}|${caller}`) ?? 0) >= GATED.callerWaiting
+    : (seen.get(id)?.open ?? 0) >= BUDGET.sockets
+  if (full) return refuseUpgrade(socket, 429, 'too many pages are open on this link')
+  if ((gate ? LINK_BYTES : DOC_BYTES).of(id).held() > 0) return refuseUpgrade(socket, 429, 'too much at once: wait a minute')
   noteSockets(id, 1)
   socket.once('close', () => noteSockets(id, -1))
+  const at = socketOf(id, socket, gate ? { caller } : undefined)
   if ('sheet' in item) {
     // The sheet's own route, on the link's sheet: it checks the token, the link each second and every op,
     // and takes only a token of the link this address names.
     req.url = `/w/sheet/${item.sheet}`
     ;(req as GuestBound).guestLink = id
+    ;(req as GuestBound).guestEnter = at.enter
     return sheetRoute.upgrade!(req, socket, head, ctx, /.*/.exec(req.url)!)
   }
   const doc = item.doc
@@ -570,18 +679,30 @@ function upgrade(req: IncomingMessage, socket: import('node:stream').Duplex, hea
     // The guest's editor says the document schema it knows in its socket's address: carried through, and nothing
     // else of the address (work-kit's schema gate; a guest that says none knows 0 and is refused a styled document).
     const known = knownSchema(new URL(req.url ?? '/', 'http://localhost').searchParams.get(SCHEMA_PARAM))
-    const accepted = ctx.collab.accept(ws, new Request(`http://localhost/w/doc/${encodeURIComponent(doc)}${known > 0 ? `?${SCHEMA_PARAM}=${known}` : ''}`, { headers }), { doc, link: id })
+    // Every frame is read inside this socket's record: the service's verifier names the person there (serve.ts).
+    at.close = (code, reason) => ws.close(code, reason)
+    const accepted = guestSocket.run(at, () => ctx.collab.accept(ws, new Request(`http://localhost/w/doc/${encodeURIComponent(doc)}${known > 0 ? `?${SCHEMA_PARAM}=${known}` : ''}`, { headers }), { doc, link: id }))
+    // The budget a frame is counted against: the link's one bucket; under a gate the person's own, and over every
+    // person the link's ceiling. A frame sent before the token is read is nobody's yet: it counts against this
+    // socket's own few bytes and nothing a person shares.
+    let early = 0
+    const spend = (n: number): number => {
+      if (!gate) return DOC_BYTES.of(id).take(n)
+      if (!at.principal) return (early += n) > GATED.waitBytes ? GATED.waitMs : 0
+      const own = DOC_BYTES.of(at.principal).take(n)
+      return own > 0 ? own : LINK_BYTES.of(id).take(n)
+    }
     ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
       const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
       const frame = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
       // The link's budget, before the document sees the frame: one over it is not passed on, and the page is told how long to wait.
-      const wait = DOC_BYTES.of(id).take(frame.byteLength)
+      const wait = spend(frame.byteLength)
       if (wait > 0) return ws.close(CLOSE_TOO_MUCH, tooMuchWords(wait))
       // A guest adds nothing to a document that is as large as a guest may make it; reading it, and the owner's own edits, go on.
       const adds = link.role === 'edit' && addsContent(frame)
       if (adds && docBytes(ctx, doc) > BUDGET.docBytes) return ws.close(CLOSE_FULL, 'the document is as large as a guest can make it')
       if (adds) noteWrote(id)
-      accepted.message(frame)
+      guestSocket.run(at, () => accepted.message(frame))
     })
     ws.on('close', (code: number, reason: Buffer) => {
       accepted.close(code, reason.toString())

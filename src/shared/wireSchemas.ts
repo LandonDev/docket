@@ -58,7 +58,8 @@ import type { PreviewAnswer } from './contract-work-formats'
 import { BROWSER_DRIVERS, PortalSourceSchema, type BrowserState } from './contract-work-browser'
 import { PLAY_TAKES, ROUTINE_KINDS, ROUTINE_RUN_STATES, RoutineEndsSchema, RoutineJobOpenSchema, type PlayRow, type PlaysPush, type RoutineRow, type RoutineRun } from './contract-work-routines'
 import type { DraftEdit, EditOp, HouseRule, RuleProposal, RulesPage, VoiceFacts } from './contract-work-rules'
-import { GUEST_ROLES, type GuestLinkRow } from './contract-work-guests'
+import { GUEST_DOWNLOADS, GUEST_ROLES, type GuestLinkRow } from './contract-work-guests'
+import { GUEST_WAYS } from './work/guestProof'
 import type { AccountPins, AccountProvider, AccountsSnapshot } from './accounts'
 import { BatchPushStateSchema, BatchStateSchema, BoardDigestSchema, FeedSeenSchema, MasterStatusSchema, type BatchBoard } from './contract-batch'
 import { BatchEtaSchema, EtaSchema } from './contract-eta'
@@ -1498,7 +1499,13 @@ export const GuestLinkRowSchema = z.object({
   revokedAt: z.number().int().nullable(),
   by: z.enum(['owner', 'agent']),
   lastOpenedAt: z.number().int().nullable(),
-  open: z.number().int()
+  open: z.number().int(),
+  downloads: z.array(z.enum(GUEST_DOWNLOADS)).optional(),
+  lastDownload: z.object({ format: z.enum(GUEST_DOWNLOADS), at: z.number().int() }).nullable().optional(),
+  // Who may open it, and who proved an email under it; both absent for a link with no rule.
+  access: z.discriminatedUnion('kind', [z.object({ kind: z.literal('anyone') }), z.object({ kind: z.literal('emails'), emails: z.array(z.string()) }), z.object({ kind: z.literal('domain'), domains: z.array(z.string()) })]).optional(),
+  people: z.array(z.object({ id: z.string(), email: z.string(), name: z.string(), via: z.enum(GUEST_WAYS), provedAt: z.number().int(), lastSeenAt: z.number().int().nullable(), open: z.number().int(), removedAt: z.number().int().nullable() })).optional(),
+  peopleCount: z.number().int().optional()
 })
 /** A host's guest links changed. */
 export const WorkGuestsPushSchema = push('work.guests', {})

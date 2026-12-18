@@ -6251,6 +6251,60 @@ public enum Methods {
                     }
                 }
             }
+            public enum Access: Codable, Hashable, Sendable {
+                public struct Case0: Codable, Hashable, Sendable {
+                    public init() {}
+                }
+                public struct Case1: Codable, Hashable, Sendable {
+                    public let emails: [String]
+
+                    public init(emails: [String]) {
+                        self.emails = emails
+                    }
+                }
+                public struct Case2: Codable, Hashable, Sendable {
+                    public let domains: [String]
+
+                    public init(domains: [String]) {
+                        self.domains = domains
+                    }
+                }
+
+                case anyone(Case0)
+                case emails(Case1)
+                case domain(Case2)
+                /// A `kind` this build does not know: the whole object, untouched.
+                case unknown(JSONValue)
+
+                private enum Tag: String, CodingKey {
+                    case kind
+                }
+
+                public init(from decoder: any Decoder) throws {
+                    let tag = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .kind)
+                    switch tag {
+                    case "anyone": self = .anyone(try Case0(from: decoder))
+                    case "emails": self = .emails(try Case1(from: decoder))
+                    case "domain": self = .domain(try Case2(from: decoder))
+                    default: self = .unknown(try JSONValue(from: decoder))
+                    }
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    switch self {
+                    case .anyone(let value): try Self.encode(tag: "anyone", value, to: encoder)
+                    case .emails(let value): try Self.encode(tag: "emails", value, to: encoder)
+                    case .domain(let value): try Self.encode(tag: "domain", value, to: encoder)
+                    case .unknown(let value): try value.encode(to: encoder)
+                    }
+                }
+
+                private static func encode(tag: String, _ value: some Encodable, to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: Tag.self)
+                    try container.encode(tag, forKey: .kind)
+                    try value.encode(to: encoder)
+                }
+            }
 
             public let source: Source
             public let title: String
@@ -6258,15 +6312,17 @@ public enum Methods {
             public let role: Role
             public let expiresAt: Int
             public let downloads: [Download]?
+            public let access: Access?
             public let attempt: String?
 
-            public init(source: Source, title: String, name: String, role: Role, expiresAt: Int, downloads: [Download]? = nil, attempt: String? = nil) {
+            public init(source: Source, title: String, name: String, role: Role, expiresAt: Int, downloads: [Download]? = nil, access: Access? = nil, attempt: String? = nil) {
                 self.source = source
                 self.title = title
                 self.name = name
                 self.role = role
                 self.expiresAt = expiresAt
                 self.downloads = downloads
+                self.access = access
                 self.attempt = attempt
             }
         }

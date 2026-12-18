@@ -18,6 +18,25 @@ export const BUDGET = {
   docBytes: 32 * MIB
 }
 
+/**
+ * Under a link that asks who its guest is ("Budgets by person"), the budget above is one person's: each person holds
+ * a few sockets, and the link a ceiling over all its people, in sockets and in so many people's bytes.
+ */
+export const GATED = {
+  personSockets: 4,
+  sockets: 60,
+  ceiling: 4,
+  /**
+   * A socket that has not shown a token is nobody's yet, and whoever knows a link's id can open one: so few may
+   * wait at a time, a link and a caller, each for a short while and a few bytes, and none of them counts against
+   * the people's sixty or their bytes.
+   */
+  waiting: 32,
+  callerWaiting: 4,
+  waitMs: 10_000,
+  waitBytes: 64 * 1024
+}
+
 /** The close a socket hears when its link is over budget; its reason ends with the seconds to wait ("… wait 42 s"). */
 export const CLOSE_TOO_MUCH = 4429
 /** The close a guest's write gets on a document that is as large as a guest may make it. */

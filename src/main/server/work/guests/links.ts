@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
-import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
+import { accessRefusal, EMAILS_MAX, fits, gateFacts, GATE_WORDS, guestPrincipal, personKey, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
+import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
+import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestPersonRow, type GuestWho, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
 import { guestProjectionOf, projectionItems, type GuestProjection } from '@shared/work/guestProjection'
 import { fileDocName, type CollabClaims as KitClaims } from 'work-kit/collab-server'
 import { FenceError } from '../../remote/fence'
@@ -17,10 +19,11 @@ import { BOX_PUBLIC_ORIGIN, GUEST_ORIGIN_SETTING, isIsolatedInstance, servesPubl
 import { canonicalPath, serviceOf, ServedElsewhere } from '../service/ctx'
 import type { ServiceSupervisor } from '../service/supervisor'
 import type { LinkSeen } from '../service/routes/seen'
-import type { GuestAsk, ServiceProject } from '../service/wire'
+import type { GuestAsk, GuestWhoOpened, ServiceProject } from '../service/wire'
 import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
+import { admit, type Admitted } from './people'
 import { fileLinkId, GuestStore, hashSecret, isLive, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
 import type { AddressKey } from './addressKey'
 import { EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
@@ -61,6 +64,10 @@ export const PASS_MS = 8 * 60 * 60_000
 export const FIRST_VIEW_MS = 10_000
 /** How long a project's link goes on showing its last read while LifeOS cannot be reached. */
 export const STALE_VIEW_MS = 60_000
+/** A person's cut is told to the service for this long: past it every token signed before the cut has run out. */
+const CUT_KEPT_MS = 15 * 60_000
+/** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
+const cutEdge = (now = Date.now()): number => (Math.floor(now / 1000) + 1) * 1000
 
 export const DEFAULT_ORIGIN = BOX_PUBLIC_ORIGIN
 
@@ -178,6 +185,11 @@ export class GuestRuntime {
   private lifeosDownSince: number | null = null
   private viewWaiters: (() => void)[] = []
   readonly store: GuestStore
+  /**
+   * The ways of proving an email that are ready on this host for a link's item ("Who can open"). With none, no link
+   * takes a rule: a gate nobody can pass is not made. None until the mailed code is wired in.
+   */
+  ways: (source: GuestLinkSource) => Promise<GuestWay[]> = async () => []
 
   constructor(
     private readonly ctx: WorkCtx,
@@ -321,10 +333,16 @@ export class GuestRuntime {
     if (ended) this.ctx.push({ push: 'work.guests' })
   }
 
-  async create(o: { source: GuestSource; title: string; name: string; role: GuestRole; expiresAt: number; bySession: string | null; by?: Caller; fileId?: string; fileUid?: string; downloads?: GuestDownload[] }): Promise<GuestCreated> {
-    const refused = guestRefusal(o)
+  async create(o: { source: GuestSource; title: string; name: string; role: GuestRole; expiresAt: number; bySession: string | null; by?: Caller; fileId?: string; fileUid?: string; downloads?: GuestDownload[]; access?: GuestAccess | null }): Promise<GuestCreated> {
+    // A thread's own rule is held shorter than his: it names people he has not read one by one.
+    const refused = guestRefusal({ ...o, thread: o.bySession !== null })
     if (refused) throw new Error(refused)
     const source = this.resolve(o.source, o.by, 'work.guests.create', o.role)
+    const access = tidyAccess(o.access)
+    if (access && !(await this.ways(source)).length) throw new Error(GATE_WORDS.noWay)
+    // His own Create covers the link's code mails. A link a thread asked for is covered when its address goes out
+    // by his press (his Send, his Copy address), never by the making alone.
+    const covered = !!access && o.bySession === null
     // His press on a thread's request makes the link only for the file the thread named then.
     if (source.at === 'file' && o.fileId !== undefined && o.fileId !== source.id) throw new ActNotSent(SHARE_REFUSALS.moved)
     if (source.at === 'file') {
@@ -332,7 +350,7 @@ export class GuestRuntime {
       // The path the thread named may hold another file by now: his press was asked for the one it held then.
       if (o.fileUid !== undefined && o.fileUid !== uid) throw new ActNotSent(SHARE_REFUSALS.moved)
       // A file is marked by the link itself (store.ts `fileLinked`): there is no LifeOS row to tell.
-      const { link, secret } = this.store.create({ ...o, source, fileUid: uid })
+      const { link, secret } = this.store.create({ ...o, access, covered, source, fileUid: uid })
       await this.settle()
       this.ctx.push({ push: 'work.guests' })
       return { link: this.rowOf(link, {}), url: guestUrl(guestOrigin(this.ctx), link.id, secret) }
@@ -340,7 +358,7 @@ export class GuestRuntime {
     await this.servedHere(source)
     const row = await this.itemRow(source)
     // A project's link is named as LifeOS names the project now, never as a client said.
-    const { link, secret } = this.store.create(source.table === 'projects' ? { ...o, source, title: row.title.slice(0, 200) } : { ...o, source })
+    const { link, secret } = this.store.create(source.table === 'projects' ? { ...o, access, covered, source, title: row.title.slice(0, 200) } : { ...o, access, covered, source })
     // The item reads shared to every write guard before a guest can reach it: if LifeOS does not take it, no link is made.
     // In the passes' own turn, so this mark and a pass's unmark of the same row never reach LifeOS out of order.
     if (!(await this.inTurn(() => this.tell(sourceKey(source), true)))) {
@@ -399,6 +417,8 @@ export class GuestRuntime {
   async rekey(id: string): Promise<string | null> {
     const secret = this.store.rekey(id)
     if (!secret) return null
+    // Everyone proves again at the new address; their rows stay.
+    this.store.endSessions({ linkId: id }, 'rekey')
     await this.retoken(id)
     return guestUrl(guestOrigin(this.ctx), id, secret)
   }
@@ -451,6 +471,7 @@ export class GuestRuntime {
     const link = this.store.get(id)
     if (!link) throw new Error('no such guest link on this host')
     if (!this.store.revoke(id)) return
+    this.store.endSessions({ linkId: id }, 'revoked')
     // The service first, ahead of any pass that is waiting on LifeOS: the link's sockets close now, whatever LifeOS does next.
     await this.sync()
     await this.settle()
@@ -465,9 +486,165 @@ export class GuestRuntime {
   }
 
   private rowOf(l: StoredLink, seen: Seen | null): GuestLinkRow {
-    const { secretHash: _h, bySession: _s, fileUid: _u, firstOpenedAt: _o, lastWroteAt: _w, ...row } = l
+    const { secretHash: _h, bySession: _s, fileUid: _u, firstOpenedAt: _o, lastWroteAt: _w, access, coveredAt: _c, ...row } = l
     // The service forgets what it saw when it restarts; the row remembers the first open.
-    return { ...row, lastOpenedAt: seen?.[l.id]?.at ?? l.firstOpenedAt, open: seen?.[l.id]?.open ?? 0 }
+    const base = { ...row, lastOpenedAt: seen?.[l.id]?.at ?? l.firstOpenedAt, open: seen?.[l.id]?.open ?? 0 }
+    // A link with no rule reads as it always has: no rule, no people.
+    if (!access) return base
+    const sockets = seen?.[l.id]?.people ?? {}
+    const people = this.store.people(l.id).map((p): GuestPersonRow => ({ id: p.id, email: p.email, name: p.name, via: p.via, provedAt: p.provedAt, lastSeenAt: p.lastSeenAt, open: sockets[p.id] ?? 0, removedAt: p.removedAt }))
+    return { ...base, access, people, peopleCount: people.filter((p) => p.removedAt === null).length }
+  }
+
+  /**
+   * Who may open a live link, changed ("Who can open"). His press: it covers the link's address for code mails.
+   * A rule put on, or taken off, kills every token of the link, as a new address does: each open page meets the
+   * gate, or opens again as the plain guest. One rule changed for another ends only the people it leaves out. False
+   * for a link not live.
+   */
+  async setAccess(id: string, asked: GuestAccess | null): Promise<boolean> {
+    const link = this.store.get(id)
+    if (!link || !isLive(link)) return false
+    const refused = accessRefusal(asked)
+    if (refused) throw new Error(refused)
+    const next = tidyAccess(asked)
+    if (next && !(await this.ways(link.source)).length) throw new Error(GATE_WORDS.noWay)
+    const now = Date.now()
+    // A link with no rule mails no code, so there is nothing for this press to cover.
+    if (next) this.store.cover(id, now)
+    if (sameAccess(link.access, next)) return true
+    if (!this.store.setAccess(id, next, now)) return false
+    if (next) {
+      const cutAt = cutEdge(now)
+      for (const p of this.store.people(id)) {
+        if (p.removedAt === null && !fits(next, p.email)) this.cut(id, p.id, 'rule', cutAt, now)
+        // A list that names a mailbox he removed lets it prove again.
+        else if (p.removedWhy === 'him' && next.kind === 'emails' && next.emails.some((e) => personKey(e) === p.key)) this.store.allowPerson(id, p.id)
+      }
+    } else this.store.endSessions({ linkId: id }, 'rule', now)
+    if (!link.access || !next) await this.retoken(id)
+    else {
+      await this.sync()
+      this.ctx.push({ push: 'work.guests' })
+    }
+    return true
+  }
+
+  /** A person out of a link: marked, every device's proof ended, their tokens dead from the next second's edge. */
+  private cut(linkId: string, personId: string, why: 'him' | 'rule', cutAt: number, now: number): void {
+    this.store.removePerson(linkId, personId, why, cutAt, now)
+    for (const key of [...this.tokens.keys()]) if (key.startsWith(`${linkId}|@${personId}|`)) this.tokens.delete(key)
+  }
+
+  /**
+   * He removes one person from a link: their pages close within a second and their mailbox proves nothing here
+   * until he allows it again. Under a named rule the mailbox also leaves the list, however it was spelled there;
+   * a list left with no name opens for nobody. False when the link has no such person.
+   */
+  async removePerson(linkId: string, personId: string): Promise<boolean> {
+    const link = this.store.get(linkId)
+    const person = this.store.person(linkId, personId)
+    if (!link || !person) return false
+    if (person.removedWhy === 'him') return true
+    const now = Date.now()
+    // One a tightened rule left out is his to block as well.
+    if (person.removedAt !== null) this.store.allowPerson(linkId, personId)
+    this.cut(linkId, personId, 'him', cutEdge(now), now)
+    if (link.access?.kind === 'emails') {
+      const emails = link.access.emails.filter((e) => personKey(e) !== person.key)
+      if (emails.length !== link.access.emails.length) this.store.setAccess(linkId, { kind: 'emails', emails }, now)
+    }
+    await this.sync()
+    this.ctx.push({ push: 'work.guests' })
+    return true
+  }
+
+  /**
+   * A removed person may prove again: under a named rule their address goes back on the list. Nothing signed before
+   * the removal lives again (the cut stays), and no device's proof does: they prove once more. False when the link
+   * has no such removed person.
+   */
+  async allowPerson(linkId: string, personId: string): Promise<boolean> {
+    const link = this.store.get(linkId)
+    const person = this.store.person(linkId, personId)
+    if (!link || !person || person.removedAt === null) return false
+    if (link.access?.kind === 'emails' && isLive(link) && !link.access.emails.includes(person.email)) {
+      if (link.access.emails.length >= EMAILS_MAX) throw new Error(`A link names ${EMAILS_MAX} addresses at most.`)
+      this.store.setAccess(linkId, { kind: 'emails', emails: [...link.access.emails, person.email] })
+    }
+    this.store.allowPerson(linkId, personId)
+    await this.sync()
+    this.ctx.push({ push: 'work.guests' })
+    return true
+  }
+
+  /**
+   * The one door for a proven visitor (people.ts `admit`): the person made or found, a proof for their device, and
+   * the service told of them before this answers, so the token they next ask for names someone it knows.
+   */
+  async admit(linkId: string, visitor: ProvenVisitor, typedName?: string): Promise<Admitted> {
+    const link = this.store.get(linkId)
+    if (!link) return { ok: false, why: 'gone' }
+    const got = admit(this.store, link, visitor, { typedName, owner: this.ownerName() })
+    if (got.ok) {
+      await this.sync()
+      this.ctx.push({ push: 'work.guests' })
+    }
+    return got
+  }
+
+  /**
+   * A device's proof, checked for the service (`who-open`): the pass names a live proof of this link, its person is
+   * still in, and their address fits the rule as it stands now. Then that person's token, signed here and nowhere
+   * else. A project link's person gets a sheet's view token only for a sheet the link shows.
+   */
+  private async whoOpen(ask: Extract<GuestAsk, { what: 'who-open' }>): Promise<GuestWhoOpened> {
+    const now = Date.now()
+    const link = this.store.get(ask.linkId)
+    if (!link || !isLive(link, now)) throw new Error('gone')
+    if (!link.access) return { state: 'who' }
+    const session = this.store.session(link.id, ask.pass, now)
+    if (!session) {
+      // A pass he ended by removing its person says so, while they stay removed; any other ended pass meets the gate.
+      const ended = this.store.ended(link.id, ask.pass)
+      return ended?.why === 'removed' && this.store.person(link.id, ended.personId)?.removedWhy === 'him' ? { state: 'removed' } : { state: 'who' }
+    }
+    const person = this.store.person(link.id, session.personId)
+    if (!person || person.removedAt !== null) return { state: person?.removedWhy === 'him' ? 'removed' : 'who' }
+    if (!fits(link.access, person.email)) {
+      // The rule moved under them by a way that did not sweep (a kept rule read anew): out now, as a tightened rule does.
+      this.cut(link.id, person.id, 'rule', cutEdge(now), now)
+      void this.sync().catch(() => {})
+      return { state: 'who' }
+    }
+    this.store.touch(session, now)
+    const project = link.source.at === 'lifeos' && link.source.table === 'projects'
+    if (project && ask.sheet === undefined) return { state: 'ok', person: person.id, name: person.name, token: '', exp: 0 }
+    if (project && !this.sent.get(link.id)?.items.has(`sheets:${ask.sheet}`)) throw new Error('gone')
+    if (!project && ask.sheet !== undefined) throw new Error('gone')
+    // A token signed before the person's cut, or before the link's new address or role, would be dead on arrival.
+    const from = Math.max(person.cutAt ?? 0, this.keyedAt.get(link.id) ?? 0)
+    while (Date.now() < from) await new Promise((r) => setTimeout(r, from - Date.now() + 5))
+    const principal = guestPrincipal(link.id, person.id)
+    const t = project
+      ? await this.sign(`${link.id}|@${person.id}|sheets:${ask.sheet}`, { sheet: ask.sheet, role: 'view', principal, link: link.id } as KitClaims, from)
+      : await this.sign(`${link.id}|@${person.id}|${link.role}`, { ...linkClaims(link.source), role: link.role, principal, link: link.id }, from)
+    if (!t) throw new Error('the service cannot sign yet')
+    // Asked again now that it is signed: a person removed, a rule tightened or a link ended meanwhile gets nothing.
+    const still = this.store.get(link.id)
+    const stillIn = this.store.person(link.id, person.id)
+    if (!still || !isLive(still) || !still.access || still.role !== link.role || !stillIn || stillIn.removedAt !== null || !fits(still.access, stillIn.email) || !this.store.session(link.id, ask.pass)) return { state: 'who' }
+    return { state: 'ok', person: person.id, name: person.name, token: t.token, exp: t.exp }
+  }
+
+  /** The people under an item's live links, by principal: who a comment or a caret is. For his own window alone: it holds emails. */
+  who(source: GuestLinkSource): GuestWho {
+    const out: GuestWho = {}
+    for (const l of this.store.forSource(source)) {
+      if (!l.access || !isLive(l)) continue
+      for (const p of this.store.people(l.id)) if (p.removedAt === null) out[guestPrincipal(l.id, p.id)] = { email: p.email, name: p.name }
+    }
+    return out
   }
 
   /** When each link was last opened and how many sockets it holds, as the service counts them; null when it does not answer. */
@@ -715,12 +892,12 @@ export class GuestRuntime {
     this.watched.clear()
   }
 
-  private async sign(key: string, claims: KitClaims): Promise<{ token: string; exp: number } | null> {
+  private async sign(key: string, claims: KitClaims, since = 0): Promise<{ token: string; exp: number } | null> {
     const signer = this.service()?.tokenSigner()
     if (!signer) return null
     const held = this.tokens.get(key)
-    // A token signed before its link took a new address is never handed out again.
-    const keyed = claims.link ? (this.keyedAt.get(claims.link) ?? 0) : 0
+    // A token signed before its link took a new address (or, for a person, before their cut) is never handed out again.
+    const keyed = Math.max(since, claims.link ? (this.keyedAt.get(claims.link) ?? 0) : 0)
     const issued = held ? held.exp - GUEST_TOKEN_SECONDS * 1000 : 0
     if (held && held.signer === signer && held.exp - Date.now() > RESIGN_MS && issued >= keyed) return held
     const got = await signer.sign(claims, GUEST_TOKEN_SECONDS)
@@ -771,20 +948,30 @@ export class GuestRuntime {
       // A file is read as shared by its live link itself, and is served while it is still the file he shared.
       if (l.source.at === 'file' ? !this.fileServes(l as StoredLink & { source: Extract<GuestLinkSource, { at: 'file' }> }) : this.told.get(sourceKey(l.source)) !== true) continue
       const principal = `guest:${l.id}` as const
+      // Under a rule the link has no token of its own: each person's is signed on ask (`whoOpen`) and kept here.
+      const gate = l.access
+        ? {
+            gate: gateFacts(l.access),
+            ways: await this.ways(l.source).catch((): GuestWay[] => []),
+            cuts: this.store.cuts(l.id, now - CUT_KEPT_MS),
+            people: Object.fromEntries(this.store.people(l.id).filter((p) => p.removedAt === null).map((p) => [p.id, { name: p.name }]))
+          }
+        : null
+      if (gate) for (const key of this.tokens.keys()) if (key.startsWith(`${l.id}|@`)) keep.add(key)
       if (l.source.at === 'lifeos' && l.source.table === 'projects') {
         // A project's link goes only with what it shows; until LifeOS has answered, the service does not know it.
         const shown = this.watched.get(l.source.id)?.projection
         if (!shown) continue
         // LifeOS out of reach for a minute: the read may be old (a document moved out, a task changed), so the link shows nothing until it answers.
-        if (!stale) projects.set(l.id, await this.projectFacts(l.id, shown, keep))
-        out.push({ linkId: l.id, item: { project: l.source.id }, role: 'view', expiresAt: l.expiresAt, revokedAt: null, guest: { secretHash: l.secretHash, name: l.name, title: l.title, owner, token: '', tokenExp: 0, keyedAt: this.keyedAt.get(l.id) ?? 0 } })
+        if (!stale) projects.set(l.id, await this.projectFacts(l.id, shown, keep, !!gate))
+        out.push({ linkId: l.id, item: { project: l.source.id }, role: 'view', expiresAt: l.expiresAt, revokedAt: null, guest: { secretHash: l.secretHash, name: l.name, title: l.title, owner, token: '', tokenExp: 0, keyedAt: this.keyedAt.get(l.id) ?? 0, ...gate } })
         continue
       }
       // A link that cannot be signed is left out, never left as it was: the service then refuses it.
       // Keyed by the role too: a token signed for the role before a change is never handed out for the new one.
-      const t = await this.sign(`${l.id}|${l.role}`, { ...linkClaims(l.source), role: l.role, principal, link: l.id }).catch((err: Error) => (this.ctx.log(`guests: ${l.id} was not signed: ${err.message}`), null))
+      const t = gate ? { token: '', exp: 0 } : await this.sign(`${l.id}|${l.role}`, { ...linkClaims(l.source), role: l.role, principal, link: l.id }).catch((err: Error) => (this.ctx.log(`guests: ${l.id} was not signed: ${err.message}`), null))
       if (!t) continue
-      keep.add(`${l.id}|${l.role}`)
+      if (!gate) keep.add(`${l.id}|${l.role}`)
       out.push({
         linkId: l.id,
         item: itemOf(l.source),
@@ -804,6 +991,7 @@ export class GuestRuntime {
           // The file it was made for, which the service checks as it opens it (fileIdent.ts).
           ...(l.source.at === 'file' && l.fileUid ? { file: { path: canonicalPath(l.source.path), uid: l.fileUid } } : {}),
           ...(l.downloads.length ? { downloads: l.downloads } : {}),
+          ...gate
         }
       })
     }
@@ -842,7 +1030,8 @@ export class GuestRuntime {
         if (x.pass) return [x]
         const l = fresh.get(x.linkId)
         // A link whose role changed while this list was signed goes at the next sync, on a token of its new role.
-        return l && x.guest && l.role === x.role ? [{ ...x, guest: { ...x.guest, secretHash: l.secretHash } }] : []
+        // So does one whose rule was put on or taken off: never a token of the plain guest for a link that now asks who.
+        return l && x.guest && l.role === x.role && !!l.access === !!x.guest.gate ? [{ ...x, guest: { ...x.guest, secretHash: l.secretHash } }] : []
       })
     )
     for (const linkId of [...this.sent.keys()]) {
@@ -858,11 +1047,13 @@ export class GuestRuntime {
    * for each sheet, signed for this link and that sheet. A document has no token: the service hands
    * its text as it stands, never its live room.
    */
-  private async projectFacts(linkId: string, shown: GuestProjection, keep: Set<string>): Promise<ServiceProject> {
+  private async projectFacts(linkId: string, shown: GuestProjection, keep: Set<string>, gated = false): Promise<ServiceProject> {
     const marked = (key: string): boolean => this.told.get(key) === true
     const docId = shown.project.docId && marked(`docs:${shown.project.docId}`) ? shown.project.docId : null
     const projection: GuestProjection = { ...shown, project: { ...shown.project, docId }, docs: shown.docs.filter((d) => marked(`docs:${d.id}`)), sheets: shown.sheets.filter((sh) => marked(`sheets:${sh.id}`)) }
     const tokens: ServiceProject['tokens'] = {}
+    // Under a rule a sheet's token is a person's, signed on ask.
+    if (gated) return { projection, tokens }
     for (const { id } of projection.sheets) {
       const key = `sheets:${id}`
       const claims = { sheet: id, role: 'view', principal: `guest:${linkId}`, link: linkId } as KitClaims
@@ -877,6 +1068,7 @@ export class GuestRuntime {
 
   /** What the service asks of a link's own item that only main holds (comments.ts): a file document's comments. */
   answerAsk(ask: GuestAsk): Promise<unknown> {
+    if (ask.what === 'who-open') return this.whoOpen(ask)
     if (ask.what === 'download') return answerDownload(this.ctx, this.store, this.ownerName(), ask)
     return answerGuestAsk(this.ctx, this.store, this.ownerName(), ask)
   }

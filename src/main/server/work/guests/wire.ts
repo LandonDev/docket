@@ -1,4 +1,7 @@
 import type { GuestDownload, GuestRole } from '@shared/contract-work-guests'
+// By its path: the Work service loads this module, and its bundle follows relative imports.
+import { guestOf, type GuestGateFacts } from '../../../../shared/work/guestAccess'
+import type { GuestWay } from '@shared/work/guestProof'
 import type { ServiceLink } from '../service/wire'
 
 /**
@@ -35,6 +38,29 @@ export interface GuestLinkFacts {
   comments?: false
   /** the formats the guest may download the item as (`POST /g/<id>/download`); none when absent */
   downloads?: GuestDownload[]
+  /**
+   * A link with a rule ("Who can open"): what a visitor who holds the address and has proved nothing is told. Such a
+   * link has no token of its own (`token` is ''): main signs one a person, on ask (`who-open`).
+   */
+  gate?: GuestGateFacts
+  /** the ways of proving an email that are ready on this host for the link */
+  ways?: GuestWay[]
+  /**
+   * People whose tokens must die: person → a moment (ms, on a second's edge); a token of theirs signed before it
+   * opens nothing. An entry lives 15 minutes, longer than any token.
+   */
+  cuts?: Record<string, number>
+  /** the people under the link, by person id: the name presence shows for each. Never an email. */
+  people?: Record<string, { name: string }>
+}
+
+/**
+ * The name a guest principal shows under a link's facts: a person's own under a gated link, the link's one name
+ * otherwise. A person the facts do not name is "A guest".
+ */
+export function guestNameIn(facts: Pick<GuestLinkFacts, 'name' | 'people'>, principal: string | null | undefined): string {
+  const person = guestOf(principal)?.person
+  return person ? (facts.people?.[person]?.name ?? 'A guest') : facts.name
 }
 
 /** The owner's hosted editor: a ticket that opens once, then a session renewed by a key the service makes. */

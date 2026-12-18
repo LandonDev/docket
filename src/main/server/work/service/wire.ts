@@ -119,13 +119,23 @@ export type SheetPresent = { key: string; people: { id: string; name: string; hu
  * from a guest's plain words. Main answers for that link's own file alone (guests/comments.ts).
  */
 export type GuestAsk =
-  | { what: 'threads'; linkId: string }
-  | { what: 'comment'; linkId: string; body: string; quote?: string; threadId?: string }
+  /** `person`: under a gated link, the person whose token asked (main checks they are the link's and still in) */
+  | { what: 'threads'; linkId: string; person?: string }
+  | { what: 'comment'; linkId: string; person?: string; body: string; quote?: string; threadId?: string }
   /**
    * A download of the link's item as it stands (docs/agents/work-guests.md "Downloads"): main holds the exporters, and
    * answers `GuestDownloadFile` or refuses in a guest's words. `sheet`: the sheet the page shows, for a CSV.
    */
-  | { what: 'download'; linkId: string; format: GuestDownload; sheet?: string }
+  | { what: 'download'; linkId: string; person?: string; format: GuestDownload; sheet?: string }
+  /**
+   * A device's proof under a gated link ("A person under a link"): main checks the pass, the person and the rule as
+   * it stands now, and answers `GuestWhoOpened` with that person's token. `sheet`: a project link's sheet, for its
+   * view token; a project link asked with none gets no token.
+   */
+  | { what: 'who-open'; linkId: string; pass: string; sheet?: string }
+
+/** Main's answer to `who-open`: the gate again, a person he removed, or the person and their token. */
+export type GuestWhoOpened = { state: 'who' } | { state: 'removed' } | { state: 'ok'; person: string; name: string; token: string; exp: number }
 
 /** Main's answer to a download: the file's name for the guest's disk and its bytes. */
 export interface GuestDownloadFile {
@@ -135,7 +145,7 @@ export interface GuestDownloadFile {
 }
 
 /** How long the service waits on main for each kind of ask: a download may be a LibreOffice run. */
-export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000 } as const satisfies Record<GuestAsk['what'], number>
+export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000 } as const satisfies Record<GuestAsk['what'], number>
 
 /** Service → main. */
 export type FromService =
