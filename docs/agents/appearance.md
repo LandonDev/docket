@@ -85,7 +85,10 @@ or Show. See [workspace routes](one-docket.md#workspace-routes).
 - `src/shared/workspaceLayout.ts` stamps the full order, each page star
   within a workspace, visibility, colour, mascot and light or dark
   (`scheme`: dark, light or system). Newest wins per field. A box older
-  than the field drops it on the parse until it is deployed.
+  than the field drops it on the parse until it is deployed. Its merge
+  is a zod-free leaf (`workspaceLayoutMerge.ts`): the first paint folds
+  the record, and lib/workspaceScheme.ts loads the schema only to read
+  the host's answers (scripts/entryGraph.test.ts).
   The first writable local window imports explicit colours and mascots
   into empty fields at stamp 1. A reset keeps its stamp so the old choice
   stays cleared. Logo paths stay local.
