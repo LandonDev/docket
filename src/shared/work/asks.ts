@@ -498,6 +498,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["work.workspace.get", "read", ok, ok, ok, ok],
   ["work.workspace.set", "admin", ok, hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx")],
   ["workspace.create", "operate", ok, ok, refused, refused],
+  ["workspace.list", "read", ok, ok, ok, ok],
   ["workspace.setAccounts", "admin", ok, hidden("surfaces/settings/Workspace.tsx"), hidden("surfaces/settings/Workspace.tsx"), hidden("surfaces/settings/Workspace.tsx")],
 ];
 

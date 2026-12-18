@@ -29,7 +29,7 @@ export function readProposal(proposal: LinkProposal, local: string | null): Prom
         return resultOf(row, index, await homes.get(env)!);
       } catch { /* keep the snapshot visible without offering a write */ }
     }
-    return { state: "unavailable", reason: "Out of reach" };
+    return { state: "unavailable", reason: "Couldn’t check links" };
   }));
 }
 

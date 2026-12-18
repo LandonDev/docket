@@ -36,7 +36,7 @@ export function ProposalCard({ proposal }: { proposal: LinkProposal }) {
         const id = repoIds[i];
         const status = id ? statuses.get(id) : undefined;
         if (result.state === "ready" && (!id || (status && status.transport !== "open"))) {
-          return { state: "unavailable", reason: "Out of reach" };
+          return { state: "unavailable", reason: "Couldn’t check repo" };
         }
         return result;
       });
@@ -61,20 +61,18 @@ export function ProposalCard({ proposal }: { proposal: LinkProposal }) {
     if (local === undefined || lock.current) return;
     lock.current = true;
     setBusy(true);
-    try {
-      for (const index of undo ? linked : selected) {
-        try {
-          const next = await pressRow(proposal, index, local, undo ? results[index].grant : undefined);
-          setResults(before => before.map((r, i) => i === index ? next : r));
-          setErrors(before => { const after = new Map(before); after.delete(index); return after; });
-        } catch {
-          setErrors(before => new Map(before).set(index, undo ? "Couldn’t undo" : "Couldn’t link"));
-        }
+    for (const index of undo ? linked : selected) {
+      const grant = undo ? results[index].grant : undefined;
+      try {
+        const next = await pressRow(proposal, index, local, grant);
+        setResults(before => before.map((r, i) => i === index ? next : r));
+        setErrors(before => { const after = new Map(before); after.delete(index); return after; });
+      } catch {
+        setErrors(before => new Map(before).set(index, undo ? "Couldn’t undo" : "Couldn’t link"));
       }
-    } finally {
-      lock.current = false;
-      setBusy(false);
     }
+    lock.current = false;
+    setBusy(false);
   }
 
   return (

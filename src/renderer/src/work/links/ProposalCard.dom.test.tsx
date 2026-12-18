@@ -144,7 +144,7 @@ it("leaves a newly reachable job unchecked and preserves the person's earlier ch
     return { receipts: [], links: [] };
   });
   render(<ProposalCard proposal={{ ...proposal, rows }} />);
-  await screen.findByText("Out of reach");
+  await screen.findByText("Couldn’t check links");
   fireEvent.click(screen.getByRole("checkbox", { name: "Site to Lab" }));
   online = true;
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -158,7 +158,7 @@ it("does not increase the count when the repo computer reconnects", async () => 
   transports.set("mac", { transport: "offline" });
   const data = { ...proposal, rows: [proposal.rows[0], { ...proposal.rows[1], repo: { ...repos[1], host: "mac" } }] };
   const view = render(<ProposalCard proposal={data} />);
-  await screen.findByText("Out of reach");
+  await screen.findByText("Couldn’t check repo");
   transports.set("mac", { transport: "open" });
   view.rerender(<ProposalCard proposal={data} />);
   await screen.findByRole("checkbox", { name: "App to Lab", checked: false });

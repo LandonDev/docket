@@ -130,8 +130,11 @@ struct DecoderRulesTests {
         let batch = try roundTrip(AgentEvent.self, #"{"type":"notice","kind":"batch","message":"Merged by the batch: ios/x → master at 1a2b3c4d5e, pushed"}"#)
         let gone = try roundTrip(AgentEvent.self, #"{"type":"notice","kind":"account-gone","message":"Account ws@example.com is gone","account":"ws@example.com"}"#)
         let build = try roundTrip(AgentEvent.self, #"{"type":"notice","kind":"plan-build","message":"The build did not start: refused"}"#)
+        let links = try roundTrip(AgentEvent.self, """
+        {"type":"notice","kind":"links","message":"Site → Lab","proposal":{"id":"61b7e910-a345-4e48-960d-79661a616227","rows":[{"repo":{"key":"code:L","host":"a","workspaceId":"r","name":"Site","linkId":"L"},"job":{"key":"job:lab","host":"b","workspaceId":"j","name":"Lab","sector":"lab"},"rest":true,"linked":false}],"unresolved":[],"missed":[]}}
+        """)
         var seen: [NoticeKind] = []
-        for event in [review, gate, batch, gone, build] {
+        for event in [review, gate, batch, gone, build, links] {
             guard case .notice(let notice) = event else {
                 Issue.record("expected a notice")
                 continue
@@ -152,6 +155,10 @@ struct DecoderRulesTests {
                 #expect(notice.account == "ws@example.com")
             case .planBuild:
                 #expect(notice.message.hasPrefix("The build did not start"))
+            case .links:
+                #expect(notice.proposal?.rows.first?.repo.name == "Site")
+                #expect(notice.proposal?.rows.first?.job.name == "Lab")
+                #expect(notice.proposal?.rows.first?.rest == true)
             case .away:
                 Issue.record("no away notice is seeded here")
             case .limit:
@@ -164,7 +171,7 @@ struct DecoderRulesTests {
                 Issue.record("every seeded kind is known")
             }
         }
-        #expect(seen == [.review, .gate, .batch, .accountGone, .planBuild])
+        #expect(seen == [.review, .gate, .batch, .accountGone, .planBuild, .links])
     }
 
     @Test func failureKindLiteralUnknown() throws {

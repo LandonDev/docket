@@ -118,14 +118,15 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
     lock.current = true;
     setPending(true);
     setError(null);
-    let current = first;
-    try {
-      for (current of selected) await model.add(current);
-    } catch (err) {
-      setError(linkError(err, current.job));
-      setPending(false);
-      lock.current = false;
-      return;
+    for (const pair of selected) {
+      try {
+        await model.add(pair);
+      } catch (err) {
+        setError(linkError(err, pair.job));
+        setPending(false);
+        lock.current = false;
+        return;
+      }
     }
     if (close) close(onClose);
     else onClose();

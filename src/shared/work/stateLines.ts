@@ -167,6 +167,8 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Restored an older version", "read"],
     ["`Restored the ${dayTime(target.at)} version`", "answer"],
   ],
+  // The job home returned the live grant and the receipt for this proposal.
+  [`${R}/links/ProposalCard.tsx`]: [["Done", "answer"]],
   [`${R}/mail/MailCanvas.tsx`]: [
     ["Sending", "queued"],
   ],
