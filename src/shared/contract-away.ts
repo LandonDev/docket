@@ -11,11 +11,11 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 export const AwayRequestSchemas = [
   AwayHistoryRequest,
   /**
-   * → { state, decided }. With `workspaceId`, `key` as well: the key of that workspace of this host as its
-   * threads read it now (a repo linked to a job answers with the job's), null when the host holds no such row.
-   * A window that cannot read the links itself asks this before it sets `space`.
+   * → { state, decided }. With `places`, `places` as well: each workspace of this host the caller may name, with
+   * the key its threads read now (a repo linked to a job answers the job's) and the name of the workspace that
+   * key names. A window that cannot read the links itself asks this before it sets `space`, and says that name.
    */
-  z.object({ id: z.string(), method: z.literal('away.get'), params: z.object({ workspaceId: z.string().min(1).max(256).optional() }).optional() }),
+  z.object({ id: z.string(), method: z.literal('away.get'), params: z.object({ places: z.literal(true).optional() }).optional() }),
   /**
    * → { state }: the person's flip, stamped here. `space` sets one
    * workspace's switch by its key. `enabled` sets every workspace: the
@@ -41,9 +41,16 @@ export interface AwaySnapshot {
   decided: AwayDecided
 }
 
-/** The answer to an `away.get` that named a workspace: the snapshot, and the workspace's key or null. */
+/** One workspace of a host as Away names it: the key its threads read now, and the name of the workspace that key names. */
+export interface AwayPlaceRow {
+  workspaceId: string
+  key: string
+  name: string
+}
+
+/** The answer to an `away.get` that asked for `places`: the snapshot and this host's workspaces. A host one release behind answers none. */
 export interface AwayPlaceAnswer extends AwaySnapshot {
-  key?: string | null
+  places?: AwayPlaceRow[]
 }
 
 /** To every client socket on each change of the state or the tally. */

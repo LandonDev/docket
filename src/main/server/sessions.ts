@@ -1278,6 +1278,9 @@ export class SessionRegistry {
   /** The key of a thread's workspace as this host reads it now (workspaceKeys.ts, the window's rule). Set by the
    *  server; null names no workspace, and a thread with no workspace is never away. */
   awayKeyOf: (((thread: KeyThread) => string | undefined) & { sweep?: () => (thread: KeyThread) => string | undefined }) | null = null
+  /** Asked before a workspace is removed; what it answers runs once the workspace is gone (the server: Away's own
+   *  record of a workspace that lived here alone is written off, away.ts `forget`). */
+  workspaceGoing: ((workspaceId: string) => (() => void) | undefined) | null = null
 
   quietAway(id: string): boolean {
     // Without note_decision the provider’s own report is the only record.
@@ -4025,11 +4028,13 @@ export class SessionRegistry {
   async deleteWorkspace(workspaceId: string): Promise<void> {
     if (this.store.listWorkspaces().some(w => w.id === workspaceId && w.home))
       throw new Error('Remove this job’s stand-in from its own window.')
+    const gone = this.workspaceGoing?.(workspaceId)
     for (const s of this.store.sessionsOfWorkspace(workspaceId)) {
       if (!s.parentId) await this.delete(s.id) // one-off chats; roots cascade
     }
     const projectIds = this.store.deleteWorkspace(workspaceId)
     for (const pid of projectIds) await this.deleteProjectSessions(pid)
+    gone?.()
     for (const listener of this.workspaceDeleteListeners) listener(workspaceId)
     this.notifyCatalog('workspaces')
     this.notifyCatalog('projects')

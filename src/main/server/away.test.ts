@@ -560,6 +560,28 @@ describe('a switch per workspace', () => {
     expect([away.forCaller({ space: '' , scope: 'work' }), away.forCaller(null), away.forCaller({})]).toEqual([false, false, true])
   })
 
+  it("a workspace gone from its one host: its own on is written off and travels; another's, an off and a kind's are left", () => {
+    const { away } = make(() => 1_000)
+    const heard: AwayChange[] = []
+    away.onChange((_snapshot, change) => heard.push(change))
+    away.set({ space: { key: CODE, on: true } })
+    away.set({ space: { key: WORK, on: true } })
+    away.forget(CODE)
+    expect([away.on(CODE), away.on(WORK)]).toEqual([false, true])
+    // It is a record like any other: a peer that still holds the old on takes this newer off.
+    expect(away.get().state.spaces?.[CODE]).toMatchObject({ on: false, by: 'env_mac' })
+    expect(heard.at(-1)!.moved && heard.at(-1)!.has(CODE) && !heard.at(-1)!.has(WORK)).toBe(true)
+    const before = JSON.stringify(away.get().state)
+    // Nothing to clear: no record, a record already off, no key.
+    for (const key of [CODE, 'code:never', null, undefined, '__proto__']) away.forget(key)
+    expect(JSON.stringify(away.get().state)).toBe(before)
+    // Under "all workspaces" a workspace has no record of its own: nothing is written, and it stays as its kind.
+    away.set({ enabled: true })
+    away.forget(WORK)
+    expect(away.on(WORK)).toBe(true)
+    expect(away.get().state.spaces).toEqual({})
+  })
+
   it('one stretch runs while any workspace is away', () => {
     let t = 1_000
     const { away } = make(() => t)

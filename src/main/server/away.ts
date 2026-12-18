@@ -206,6 +206,20 @@ export class AwayService {
     return { state: this.state, decided: this.decided }
   }
 
+  /**
+   * A workspace is gone from the one host it lived on: its own record, where it still says on, is written off, so
+   * a workspace made later under the same key does not start away and no stretch stays open for nothing. The off
+   * travels to the other hosts as any record does. Nobody's press: it confirms nothing and is never held.
+   */
+  forget(key: string | null | undefined): void {
+    if (!key || !Object.hasOwn(this.records.spaces, key) || !this.records.spaces[key].on) return
+    this.change(() => {
+      const next = setAwaySpace(this.records, key, false, this.now(), this.deps.environmentId, true)
+      this.doubt.delete(key)
+      return next ? this.take(next) : false
+    })
+  }
+
   /** Why one workspace cannot be set alone now, or null while it can (`holdSpaces`). */
   private spacesHeld: string | null = null
 

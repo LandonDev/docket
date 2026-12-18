@@ -19,7 +19,7 @@ import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewa
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
 import { AwayService } from './away'
-import { placeKeyOf, storeWorkspaceKeys } from './workspaceKeys'
+import { placesOf, soleKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import { allLinks } from './work/links/rows'
 import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
@@ -234,7 +234,7 @@ import type { SelfUpdateOutcome } from '../updateTrigger'
 import { RemoteAuth } from './remote/auth'
 import { readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
 import { startRemoteListener, type RemoteListener } from './remote/listener'
-import { fenceCaller } from './remote/callerFence'
+import { fenceCaller, type CallerFence } from './remote/callerFence'
 import { ownerHolds, ownerReader, ownerSecret } from './remote/ownerReads'
 import { createMcpHandler } from './remote/mcp'
 import { isThreadNotice, Notifier } from './remote/notifier'
@@ -4223,6 +4223,12 @@ export async function startServer(
   registry.away = away
   // A thread's workspace by this host's own rows and links, read at each ask (workspaceKeys.ts): the window's rule.
   registry.awayKeyOf = storeWorkspaceKeys(store, environmentId, () => allLinks(db))
+  // What Away says of each workspace here (`away.get` with `places`), and the record of one that lived here alone.
+  const awayPlaces = { environmentId, workspaces: () => store.listWorkspaces(), links: () => allLinks(db) }
+  registry.workspaceGoing = (workspaceId) => {
+    const key = soleKeyOf(awayPlaces, workspaceId)
+    return key ? () => away.forget(key) : undefined
+  }
   // Each thread hears only its own workspace's switch.
   away.onChange((_snapshot, change) => {
     if (change.any) {
@@ -5166,6 +5172,26 @@ export async function startServer(
       )
     }
 
+    /** What the listener's path fence knows of this host. */
+    const callerFence = (): CallerFence => ({
+      roots: remoteRoots(),
+      attachmentRoots: [ATTACH_DIR],
+      denied: [computerHistoryRoot],
+      self: environmentId,
+      secret: isOwnerSecret,
+      holds: (real) => ownerHolds(real, ownerReadRules),
+      projectCwd: (id) => registry.getProject(id)?.cwd
+    })
+    /** Whether this caller may name a folder by its path: the fence's own answer for a listing of it. */
+    const mayNamePath = (path: string): boolean => {
+      if (principal.kind === 'local') return true
+      try {
+        fenceCaller({ id: 'fence', method: 'fs.listPath', params: { path } } as ClientRequest, principal, callerFence())
+        return true
+      } catch {
+        return false
+      }
+    }
     /** The path fence for a remote caller: throws when the request names a path it may not. */
     const fenceCallerRequest = async (req: ClientRequest): Promise<void> => {
       if (principal.kind === 'local') return
@@ -5173,15 +5199,7 @@ export async function startServer(
       // refusal is one typed error that never carries the path.
       // His own desktop reads past them, but never a key, a sign-in or the app's data (remote/ownerReads.ts).
       // The same deny for a file named through a project id or inside a cwd, and for a copy that would carry it out.
-      fenceCaller(req, principal, {
-        roots: remoteRoots(),
-        attachmentRoots: [ATTACH_DIR],
-        denied: [computerHistoryRoot],
-        self: environmentId,
-        secret: isOwnerSecret,
-        holds: (real) => ownerHolds(real, ownerReadRules),
-        projectCwd: (id) => registry.getProject(id)?.cwd
-      })
+      fenceCaller(req, principal, callerFence())
       // and a write by path into a library others can open goes through Files, never the generic verbs
       if (req.method.startsWith('fs.')) {
         const { fsPathRefusal } = await import('./work/files/policy')
@@ -6782,11 +6800,10 @@ export async function startServer(
           case 'away.history':
             sendFrame({ id: req.id, ok: true, result: await awayHistory(req.params.before) })
             break
-          case 'away.get': {
-            const workspaceId = req.params?.workspaceId
-            sendFrame({ id: req.id, ok: true, result: workspaceId ? { ...away.get(), key: placeKeyOf(registry.awayKeyOf, workspaceId) } : away.get() })
+          case 'away.get':
+            // A fenced caller is told only of the workspaces whose folders it may name.
+            sendFrame({ id: req.id, ok: true, result: req.params?.places ? { ...away.get(), places: placesOf(awayPlaces, (row) => mayNamePath(row.path)) } : away.get() })
             break
-          }
           case 'away.set':
             sendFrame({ id: req.id, ok: true, result: { state: away.set(req.params) } })
             break

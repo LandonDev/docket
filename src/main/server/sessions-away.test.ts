@@ -10,7 +10,7 @@ import type { ApprovalRequest } from './drivers/types'
 import { SessionRegistry } from './sessions'
 import { AWAY_MARKS_SETTING, AWAY_SETTING, AwayService, type AwayChange } from './away'
 import type { AwayState } from '@shared/away'
-import { storeWorkspaceKeys } from './workspaceKeys'
+import { soleKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import type { KeyLink } from '@shared/workspaceKey'
 import { AWAY_MECHANICS, AWAY_OFF, AWAY_ON, AWAY_QUESTION_REPLY } from './awayPrompts'
 import { implementerSpawnPrompt, masterMechanicsFor, MASTER_MECHANICS, setOrchestrationRegistry } from './orchestration'
@@ -794,6 +794,23 @@ describe('Away by workspace', () => {
       await registry.approve(work, 'w1', false)
       await expect(waiting.theirs).resolves.toBe(false)
       await expect(waiting.work).resolves.toBe(false)
+    })
+
+    it("removing a workspace that lived here alone clears its record: a workspace made later under its key does not start away", async () => {
+      const service = wire()
+      registry.workspaceGoing = (workspaceId) => {
+        const key = soleKeyOf({ environmentId: HOST, workspaces: () => store.listWorkspaces() }, workspaceId)
+        return key ? () => service.forget(key) : undefined
+      }
+      const theirs = await second()
+      service.set({ space: { key: OTHER, on: true } })
+      service.set({ space: { key: REPO, on: true } })
+      expect(registry.awayFor(theirs)).toBe(true)
+      await registry.deleteWorkspace('ws2')
+      expect(service.on(OTHER)).toBe(false)
+      expect(service.get().state.spaces?.[OTHER]).toMatchObject({ on: false })
+      // The other workspace's switch is as he left it.
+      expect(service.on(REPO)).toBe(true)
     })
 
     it('a key that names no workspace sets nothing: no thread is away and none hears', async () => {

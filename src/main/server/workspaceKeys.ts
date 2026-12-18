@@ -1,4 +1,4 @@
-import { threadWorkspaceKey, type KeyLink, type KeyRow, type KeyThread } from '@shared/workspaceKey'
+import { holdsStamp, linkJobKey, linksOfRepo, ownWorkspaceKey, threadWorkspaceKey, type KeyLink, type KeyRow, type KeyThread } from '@shared/workspaceKey'
 
 /** What a host reads to name a thread's workspace: its own rows and the link rows it holds, each read at the ask. */
 export interface WorkspaceKeySource {
@@ -54,9 +54,60 @@ export const storeWorkspaceKeys = (
 ): WorkspaceKeys =>
   workspaceKeysOf({ environmentId, workspaces: () => store.listWorkspaces(), links, projectWorkspace: (id) => store.getProject(id)?.workspaceId ?? null })
 
+/** A workspace row with what Away says of it to a window. */
+export interface PlaceRow extends KeyRow {
+  name: string
+}
+
+/** A link row with the job's name as the link holds it. */
+export type PlaceLink = KeyLink & { workName?: string | null }
+
+export interface Place {
+  workspaceId: string
+  key: string
+  name: string
+}
+
 /**
- * The key of one of this host's workspaces as its threads read it now: what `away.get` answers a window that
- * names a workspace, so the window sets the record the threads ask. A repo linked to a job answers the job's (its
- * oldest link's); null for a row this host does not hold, and before the keys are wired.
+ * Every workspace of this host as Away names it now: what `away.get` answers a window that asks for `places`, so
+ * the window sets the record the threads read and says the name of the workspace that record is. A repo linked to
+ * a job is the job's (its oldest link's, as a thread with no starting job reads): its key is the job's and its
+ * name the job's, never the repo's. `may` is the caller's path fence: a row it may not name is left out, and so
+ * is a linked repo whose job's row here it may not name.
  */
-export const placeKeyOf = (keys: ((thread: KeyThread) => string | undefined) | null, workspaceId: string): string | null => keys?.({ workspaceId }) ?? null
+export function placesOf(
+  source: { environmentId: string; workspaces(): readonly PlaceRow[]; links(): readonly PlaceLink[] },
+  may: (row: PlaceRow) => boolean = () => true
+): Place[] {
+  const rows = source.workspaces()
+  const links = source.links()
+  const host = source.environmentId
+  const places: Place[] = []
+  for (const row of rows) {
+    if (!may(row)) continue
+    const [owner] = linksOfRepo(row, host, rows, links)
+    if (!owner) {
+      places.push({ workspaceId: row.id, key: ownWorkspaceKey(row, host, rows), name: row.name })
+      continue
+    }
+    const key = linkJobKey(owner)
+    const job = rows.find((r) => r.kind === 'work' && ownWorkspaceKey(r, host, rows) === key)
+    if (job && !may(job)) continue
+    places.push({ workspaceId: row.id, key, name: job?.name ?? owner.workName ?? row.name })
+  }
+  return places
+}
+
+/**
+ * The key a workspace's own record is kept under when this host is the one place it lives: a job this host is
+ * home to, and a repo of this host alone. Undefined for a repo that holds a link stamp (its other copies keep the
+ * key) and for a stand-in. What a removal clears (AwayService.forget): never the record of a job a repo was
+ * linked to.
+ */
+export function soleKeyOf(source: { environmentId: string; workspaces(): readonly (KeyRow & { home?: string | null })[] }, workspaceId: string): string | undefined {
+  const rows = source.workspaces()
+  const row = rows.find((r) => r.id === workspaceId)
+  if (!row || row.home) return undefined
+  if (row.kind !== 'work' && holdsStamp(row, rows)) return undefined
+  return ownWorkspaceKey(row, source.environmentId, rows)
+}
