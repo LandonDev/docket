@@ -176,3 +176,10 @@
   flex: 0 0 clamp(360px, 36%, 540px);
   min-height: 0;
 }
+@container peek (width < 540px) {
+  /* Inline filenames can exceed the transcript width. Code blocks scroll on their own. */
+  .ov-peek .agent-markdown code.whitespace-nowrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

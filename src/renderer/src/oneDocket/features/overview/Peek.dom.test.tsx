@@ -376,3 +376,11 @@ it('fades only an inert copy on pointer dismissal and releases it when motion en
   animation.onfinish?.call(animation, {} as AnimationPlaybackEvent)
   expect(parent.querySelector('.ov-peek-exit')).toBeNull()
 })
+
+it('stops at the list when every session is gone before activity catches up', () => {
+  const { button, list } = listHarness()
+  vi.spyOn(sessionStore, 'metaOf').mockReturnValue({ ...row, environmentId: 'other' } as never)
+  fireEvent.click(button('Second'))
+  expect(screen.queryByLabelText('Thread peek')).toBeNull()
+  expect(document.activeElement).toBe(list)
+})

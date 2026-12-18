@@ -142,6 +142,7 @@ export function usePeekList({
 }) {
   const key = visible && ports.previewed ? threadKey(ports.previewed) : null
   const origin = useRef<Origin | null>(null)
+  const missing = useRef(new Set<string>())
   const [place, remember] = useState<PeekPlace>()
   const [slide, setSlide] = useState(false)
   const press = usePeekPress(key, openKey)
@@ -201,7 +202,10 @@ export function usePeekList({
     close()
   }
   function gone() {
-    const next = selected && neighbour(selected, rows)
+    // Activity can lag behind session removal. Never bounce between
+    // two stale rows while waiting for the next activity snapshot.
+    if (key) missing.current.add(key)
+    const next = selected && neighbour(selected, rows.filter(row => !missing.current.has(keyOf(row))))
     if (next) inspect(refOf(next))
     else close()
   }
@@ -222,8 +226,10 @@ export function usePeekList({
     const previous = origin.current
     origin.current = null
     if (place) remember(undefined)
-    if (!visible || !previous || !list.current) return
-    const row = button(previous.key) ?? (place && button(keyOf(place.row))) ?? list.current
+    const target = (id: string) => missing.current.has(id) ? undefined : button(id)
+    const row = (previous && target(previous.key)) ?? (place && target(keyOf(place.row))) ?? list.current
+    missing.current.clear()
+    if (!visible || !previous || !list.current || !row) return
     list.current.scrollTop = previous.scroll
     row.focus({ preventScroll: true })
   }, [key, visible])
