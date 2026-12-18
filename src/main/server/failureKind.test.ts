@@ -38,6 +38,23 @@ describe('failureKindOf on captured messages', () => {
     expect(failureKindOf(ctx({ message, account: 'work@example.com' }))).toBe('oauth_expired')
   })
 
+  it("the 16-inch's threads of 2026-12-17: Aliax's no-sign-in 503 is no overload, and the host does not resume it", () => {
+    // The CLI's words once the gateway refused a request with no account to send it as (an unscoped one there).
+    const message =
+      'API Error: 503 Aliax has no usable sign-in for claude. Open Aliax and switch to an account, or sign in again. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:8787).'
+    const failure = classifyFailure(ctx({ message, account: null, accountKnown: null }))
+    expect(failure.kind).toBe('oauth_expired')
+    expect(failure.summary).toBe('No usable Claude sign-in on this computer')
+    expect(failure.cause).toMatch(/no account to send it as.*lost its route/)
+    expect(stopWhyOf(failure)).toBeNull()
+    // a thread's own account the vault holds with no usable sign-in
+    expect(classifyFailure(ctx({ message })).cause).toBe('The gateway could not sign in as landon@example.com here, so the request never left this computer.')
+    // a scope naming an account the vault never had
+    const gone = classifyFailure(ctx({ message: 'API Error: 503 Aliax has no saved account "old@example.com" for claude. Add it in Aliax or pick another account.', account: null }))
+    expect(gone.kind).toBe('account_unknown')
+    expect(stopWhyOf(gone)).toBeNull()
+  })
+
   it("codex's own 401 wording and the CLI's /login prompts are a lapsed sign-in", () => {
     for (const message of [
       'workspace routing discovery unauthorized (401)',

@@ -8,6 +8,27 @@ routed to (aliax-core's `forward`). Two listeners:
   children carry their `~t=<thread>;a=<account>[;pin=1]` scope on this
   port's path (endpoint.ts `routeUrl`), after a `scoped-routes` feature
   probe of whoever answers.
+- **The route beats the person's settings.** The CLI applies every settings
+  file's `env` over its process env, and a thread's config dir links the
+  person's ~/.claude/settings.json (skills/claudeRoots.ts). Aliax once wrote
+  `env.ANTHROPIC_BASE_URL: http://127.0.0.1:8787/claude` there for a
+  terminal `claude`, so until 2026-12 every Claude thread on such a Mac
+  reached the gateway unscoped: it spent from the current Aliax account (the
+  giver), or got core's 503 "no usable sign-in" where the vault has none (an
+  own Mac). `spawnClaude` (claudeWarm.ts `pinClaudeRoute`) now repeats a
+  routed spawn's `CLAUDE_ROUTE_ENV` keys (base URL, unix socket, auth token,
+  API key, OAuth token, the Bedrock/Vertex/Foundry/gateway switches; a key
+  the env lacks as '') and a Meta row's model pins in its `--settings`,
+  with `apiKeyHelper` off: flag settings rank above the user, project and
+  local files. It runs after the warm pool keys the spec, so a warm process
+  pins its own `~w=` address and shapes still match. Proof on the real CLI:
+  drivers/claudeRoute.proof.test.ts. Core's own no-credential 503 (`fail`,
+  `aliax_proxy`) leaves the gateway with `x-should-retry: false`
+  (gatewayCore.ts `noSignInRefusal`), so the CLI ends the turn at once; the
+  card says "No usable Claude sign-in on this computer" (failureKind.ts),
+  never an overload, and the host does not resume it. A 503 the CLI does
+  retry (an Aliax-owned shim's) reads "Retrying", not "Provider overloaded":
+  only a 529 is that (sessions.ts `phaseLine`).
 - **One https port per codex thread.** Codex 0.158+ refuses an http
   `chatgpt_base_url` and keeps only the ORIGIN of an https one for the
   sampling call (`<origin>/backend-api/codex/responses`), so a path scope is

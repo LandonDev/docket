@@ -24,10 +24,10 @@ afterEach(async () => {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /** A gateway whose upstream answers every request with `body`, and the child events it raised. */
-async function gatewayOver(body: (signal: AbortSignal | undefined) => ReadableStream<Uint8Array>): Promise<{ core: GatewayCore; events: ChildEvent[] }> {
+async function gatewayOver(body: (signal: AbortSignal | undefined) => ReadableStream<Uint8Array>, status = 200): Promise<{ core: GatewayCore; events: ChildEvent[]; control: PortControl }> {
   const dir = mkdtempSync(join(tmpdir(), 'tc-gateway-relay-'))
   const upstream = new Upstream({
-    chromiumFetch: async (_url, init) => new Response(body(init?.signal ?? undefined), { headers: { 'content-type': 'text/event-stream' } }),
+    chromiumFetch: async (_url, init) => new Response(body(init?.signal ?? undefined), { status, headers: { 'content-type': 'text/event-stream' } }),
     pooled: () => false
   })
   configure({ dataDir: dir, fetch: upstream.fetch, secrets: { mode: 'fileKey' } })
@@ -41,7 +41,7 @@ async function gatewayOver(body: (signal: AbortSignal | undefined) => ReadableSt
     await upstream.destroy()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { core, events }
+  return { core, events, control }
 }
 
 /** A provider stream: one SSE event every `everyMs`, `count` of them (forever when null); `cancelled` once its reader goes. */
@@ -138,4 +138,25 @@ it('a client that hangs up mid-answer ends its request at once and cancels the u
   expect(provider.cancelled()).toBe(true)
   // A hang-up is the client's word, not a provider failure.
   expect(events.filter((e) => e.e === 'network' || e.e === 'error')).toEqual([])
+})
+
+it("core's no-sign-in 503 tells the CLI not to retry; a provider's own 503 passes as it came", async () => {
+  const { core, control } = await gatewayOver(() => new ReadableStream({ start: (c) => c.close() }))
+  // the vault has no account to spend an unscoped request from, nor the thread's
+  vi.spyOn(control, 'credentialFor').mockResolvedValue(null)
+  for (const path of ['/v1/messages', '/~t=nosign;a=a/v1/messages']) {
+    const response = await fetch(`${core.url('claude')}${path}`, { method: 'POST', body: '{}' })
+    expect(response.status).toBe(503)
+    expect(response.headers.get('x-should-retry')).toBe('false')
+    expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/no usable sign-in/)
+  }
+
+  const provider = await gatewayOver(
+    () => new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('{"type":"error","error":{"type":"api_error"}}')), c.close()) }),
+    503
+  )
+  const upstream = await fetch(`${provider.core.url('claude')}/~t=up503;a=a/v1/messages`, { method: 'POST', body: '{}' })
+  expect(upstream.status).toBe(503)
+  expect(upstream.headers.get('x-should-retry')).toBeNull()
+  expect(await upstream.text()).toContain('api_error')
 })

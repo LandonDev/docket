@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { gateway, startGateway, type Gateway } from '../gateway'
 import { metaClaudeEnv } from './claude'
-import { claudeWarm, spawnOrAdoptClaude } from './claudeWarm'
+import { CLAUDE_ROUTE_ENV, claudeWarm, pinClaudeRoute, spawnOrAdoptClaude } from './claudeWarm'
 import type { WarmSpec } from './warm'
 
 /** A stand-in CLI: stays up reading stdin until killed, like a CLI waiting for `initialize`. */
 const spec = (over: Partial<WarmSpec> = {}): WarmSpec => ({
-  command: 'cat',
-  args: [],
+  command: 'sh',
+  // the args a spawn adds (the pinned --settings) land in sh's $0 and $1
+  args: ['-c', 'exec cat'],
   cwd: '/tmp',
   env: { PATH: process.env.PATH, ANTHROPIC_BASE_URL: 'http://127.0.0.1:1/claude/~t=T1;a=work', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1' },
   ...over
@@ -81,7 +82,7 @@ describe('the warm Claude process', () => {
     await claudeWarm.settled()
     const first = claudeWarm.status().warm[0]?.id
     expect(first).toBeDefined()
-    const other = spawnOrAdoptClaude(spec({ args: ['-u'] }), undefined, { thread: 'T5', scope: null, warmable: true })
+    const other = spawnOrAdoptClaude(spec({ args: ['-c', 'exec cat -u'] }), undefined, { thread: 'T5', scope: null, warmable: true })
     expect(other.warmId).toBeNull()
     other.proc.kill('SIGTERM')
     await exited(other.proc)
@@ -116,5 +117,49 @@ describe('the warm Claude process', () => {
     abort.abort()
     await exited(adopted.proc)
     expect(adopted.proc.exitCode === null || adopted.proc.signalCode === 'SIGTERM').toBe(true)
+  })
+})
+
+describe('pinClaudeRoute', () => {
+  const routed = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787/claude/~t=T1;a=work', CLAUDE_CODE_OAUTH_TOKEN: 'routed' }
+  const settingsOf = (args: string[]): Record<string, unknown> => JSON.parse(args[args.indexOf('--settings') + 1]) as Record<string, unknown>
+
+  it("repeats a routed spawn's route in its flag settings, a key the env lacks as unset, and keeps the settings it had", () => {
+    const args = ['--model', 'claude-opus-5-5', '--settings', JSON.stringify({ autoCompactEnabled: true })]
+    const out = pinClaudeRoute(args, routed)
+    const settings = settingsOf(out)
+    expect(settings.autoCompactEnabled).toBe(true)
+    expect(settings.apiKeyHelper).toBe('')
+    const env = settings.env as Record<string, string>
+    expect(Object.keys(env).sort()).toEqual([...CLAUDE_ROUTE_ENV].sort())
+    expect(env.ANTHROPIC_BASE_URL).toBe(routed.ANTHROPIC_BASE_URL)
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe('routed')
+    expect(env.ANTHROPIC_API_KEY).toBe('')
+    expect(env.CLAUDE_CODE_USE_BEDROCK).toBe('')
+    // the spec the pool keyed on is untouched
+    expect(args[3]).toBe(JSON.stringify({ autoCompactEnabled: true }))
+    expect(out.slice(0, 3)).toEqual(args.slice(0, 3))
+  })
+
+  it("keeps a Meta row's token and model pins, and adds --settings when there was none", () => {
+    const env = { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787/claude/~t=T1;a=key;s=meta', ...metaClaudeEnv({ provider: 'claude', model: 'muse-spark-1.3' }) }
+    const out = pinClaudeRoute(['-p'], env)
+    const pinned = settingsOf(out).env as Record<string, string>
+    expect(pinned.ANTHROPIC_AUTH_TOKEN).toBe('routed')
+    expect(pinned.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('muse-spark-1.3')
+    expect(pinned.CLAUDE_CODE_SUBAGENT_MODEL).toBe('muse-spark-1.3')
+    expect(out[0]).toBe('-p')
+    // an Anthropic thread leaves the person's model aliases alone
+    expect(settingsOf(pinClaudeRoute([], routed)).env).not.toHaveProperty('ANTHROPIC_DEFAULT_HAIKU_MODEL')
+  })
+
+  it('reads the --settings=<json> form, and leaves a spawn with no route as it was', () => {
+    const out = pinClaudeRoute([`--settings=${JSON.stringify({ fastMode: true })}`], routed)
+    expect(out).toHaveLength(1)
+    const settings = JSON.parse(out[0].slice('--settings='.length)) as { fastMode: boolean; env: Record<string, string> }
+    expect(settings.fastMode).toBe(true)
+    expect(settings.env.ANTHROPIC_BASE_URL).toBe(routed.ANTHROPIC_BASE_URL)
+    const plain = ['--settings', '{}']
+    expect(pinClaudeRoute(plain, { PATH: '/bin' })).toBe(plain)
   })
 })

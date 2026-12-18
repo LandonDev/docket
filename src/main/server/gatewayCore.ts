@@ -694,15 +694,31 @@ export class RelayResponse {
   }
 
   get headersSent(): boolean {
-    return this.res.headersSent
+    return this.held503 !== null || this.res.headersSent
   }
 
+  /**
+   * A 503's head, held until its body shows whose it is. Core's own refusal (`fail`) is one `end` with the body; an
+   * upstream 503 writes its body first, which sends the head as it was.
+   */
+  private held503: Record<string, string> | null = null
+
   writeHead(status: number, headers: Record<string, string> = {}): this {
-    if (!this.gone) this.res.writeHead(status, headers)
+    if (status === 503) this.held503 = headers
+    else if (!this.gone) this.res.writeHead(status, headers)
     return this
   }
 
+  /** Send a held 503's head; core's "no usable sign-in" says no retry, which no retry can change (`noSignInRefusal`). */
+  private sendHead(body?: Buffer | string): void {
+    const headers = this.held503
+    if (!headers) return
+    this.held503 = null
+    if (!this.gone) this.res.writeHead(503, noSignInRefusal(body) ? { ...headers, 'x-should-retry': 'false' } : headers)
+  }
+
   write(chunk: Buffer | string): boolean {
+    this.sendHead()
     if (this.gone) return true
     const at = this.byteOutAt(chunk)
     const ready = this.res.write(chunk)
@@ -730,6 +746,7 @@ export class RelayResponse {
   }
 
   end(data?: Buffer | string): this {
+    this.sendHead(data)
     if (!this.gone) {
       const at = this.byteOutAt(data)
       this.res.end(data)
@@ -742,6 +759,24 @@ export class RelayResponse {
     if (!this.firstByte || !this.onFirstByte || !data?.length) return
     this.firstByte = false
     return performance.now()
+  }
+}
+
+/**
+ * Core's refusal when it has no credential for the request: no usable sign-in (an unscoped request on a computer with
+ * no current Aliax account, or a thread whose account lost its sign-in) or no saved account by the scope's name.
+ * Nothing changes by waiting, so the CLI is told not to retry (`x-should-retry: false`, which Claude Code honours):
+ * ten retries read as "Provider overloaded" and the turn ended with nothing.
+ */
+const ALIAX_NO_CREDENTIAL = /Aliax has no (usable sign-in|saved account)/i
+
+export function noSignInRefusal(body: Buffer | string | undefined): boolean {
+  if (!body?.length || body.length > 4096) return false
+  try {
+    const error = (JSON.parse(body.toString()) as { error?: { type?: unknown; message?: unknown } }).error
+    return error?.type === 'aliax_proxy' && typeof error.message === 'string' && ALIAX_NO_CREDENTIAL.test(error.message)
+  } catch {
+    return false
   }
 }
 

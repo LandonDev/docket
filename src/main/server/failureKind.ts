@@ -86,6 +86,15 @@ export interface FailureContext {
   plan?: () => string | null
 }
 
+/**
+ * Aliax's own refusals at the gateway (aliax-core `forward`): no credential for the request, or no saved account by
+ * the scope's name. Not the provider's word: the request never left this computer, and waiting changes nothing
+ * (gatewayCore.ts `noSignInRefusal` tells the CLI not to retry). Until 2026-12 the CLI retried it ten times as
+ * "Provider overloaded".
+ */
+const ALIAX_NO_SIGN_IN = /Aliax has no usable sign-in/i
+const ALIAX_NO_ACCOUNT = /Aliax has no saved account/i
+
 const codexUnsigned = (ctx: FailureContext): boolean =>
   ctx.provider === 'codex' && (CODEX_DIRECT_401.test(ctx.message) || ctx.message.includes(CODEX_NO_ACCOUNT) || ctx.message.includes(CODEX_SIGN_IN_REFUSED))
 
@@ -176,6 +185,8 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
   if (ctx.account && ctx.accountKnown === false) return 'account_unknown'
   // Codex with no sign-in of its own and none Docket could give it (codexSignIn.ts): no session lapsed, none was there.
   if (codexUnsigned(ctx)) return 'oauth_expired'
+  if (ALIAX_NO_ACCOUNT.test(text)) return 'account_unknown'
+  if (ALIAX_NO_SIGN_IN.test(text)) return 'oauth_expired'
   const gateway = ctx.gateway ?? null
   if (gateway?.timeout || gateway?.code === 'credential_timeout' || /credential_timeout/i.test(text)) return 'network'
   if (routedOf(ctx) === 'meta') {
@@ -283,6 +294,15 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
       }
       if (ctx.provider === 'antigravity') {
         return { summary: 'Not signed in to Antigravity', cause: 'No Google account is signed in for it on this computer.' }
+      }
+      if (ALIAX_NO_SIGN_IN.test(ctx.message)) {
+        const name = isRoutedProvider(ctx.provider) ? SIGN_IN_NAME[ctx.provider] : provider
+        return {
+          summary: `No usable ${name} sign-in on this computer`,
+          cause: account
+            ? `The gateway could not sign in as ${account} here, so the request never left this computer.`
+            : 'The request reached the gateway with no account to send it as: none is current here, or the request lost its route.'
+        }
       }
       if (!account && isRoutedProvider(ctx.provider) && NOT_SIGNED_IN.test(ctx.message)) {
         return { summary: `Not signed in to ${SIGN_IN_NAME[ctx.provider]}`, cause: 'No account on this host is signed in.' }

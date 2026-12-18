@@ -178,6 +178,8 @@ it('phaseLine words every phase', () => {
   expect(phaseLine({ type: 'phase', phase: 'retrying' })).toBe('Retrying')
   expect(phaseLine({ type: 'phase', phase: 'retrying', retry: { attempt: 2, delayMs: 0, reason: 'of 5' } })).toBe('Reconnecting, retry 2 of 5')
   expect(phaseLine({ type: 'phase', phase: 'retrying', retry: { attempt: 1, delayMs: 5_000, reason: 'HTTP 529' } })).toBe('Provider overloaded, retry 1 in 5s')
+  // a 503 (the gateway's "no usable sign-in" is one) is no word on the provider's load
+  expect(phaseLine({ type: 'phase', phase: 'retrying', retry: { attempt: 2, delayMs: 5_000, reason: 'HTTP 503' } })).toBe('Retrying, retry 2 in 5s')
   expect(phaseLine({ type: 'phase', phase: 'retrying', retry: { attempt: 1, delayMs: 2_000, reason: 'no response' } })).toBe('Retrying, retry 1 in 2s')
   expect(phaseLine({ type: 'phase', phase: null })).toBeNull()
 })

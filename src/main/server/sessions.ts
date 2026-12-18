@@ -623,7 +623,9 @@ export function phaseLine(event: Extract<AgentEvent, { type: 'phase' }>, work = 
       const r = event.retry
       if (!r) return 'Retrying'
       if (r.reason?.startsWith('of ')) return retryWords({ why: 'reconnecting', attempt: r.attempt, of: r.reason.slice(3).trim() })
-      const why = r.reason === 'HTTP 429' ? 'rate-limited' : r.reason === 'HTTP 529' || r.reason === 'HTTP 503' ? 'overloaded' : 'retrying'
+      // Only a 529 is the provider overloaded. A 503 is anything unavailable on the way, Aliax's "no usable sign-in"
+      // among them (the CLI files it as a server error): it reads as a plain retry, never as Anthropic's load.
+      const why = r.reason === 'HTTP 429' ? 'rate-limited' : r.reason === 'HTTP 529' ? 'overloaded' : 'retrying'
       return retryWords({ why, attempt: r.attempt, delayMs: r.delayMs })
     }
     default:

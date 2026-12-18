@@ -31,6 +31,56 @@ export const CLAUDE_REBIND = ['ANTHROPIC_BASE_URL']
 const STDERR_LINES = 40
 
 /**
+ * The env keys that decide where a routed CLI sends its requests and under
+ * which sign-in. The CLI applies every settings file's `env` over its process
+ * env, and a thread's config dir links the person's own settings.json
+ * (skills/claudeRoots.ts): Aliax once wrote `ANTHROPIC_BASE_URL` there for a
+ * terminal `claude`, which sent every thread to the gateway unscoped. Flag
+ * settings (`--settings`) rank above the user, project and local files, so
+ * a routed spawn repeats these keys there with its own env's values, a key
+ * its env lacks as '' (unset, for the CLI).
+ */
+export const CLAUDE_ROUTE_ENV = [
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_UNIX_SOCKET',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_GATEWAY',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+  'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD'
+] as const
+/** A Meta row's model pins (metaClaudeEnv), repeated only when the env carries them: an Anthropic thread keeps the person's. */
+const CLAUDE_META_ENV = ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL'] as const
+
+/**
+ * `args` with the route of `env` pinned in the `--settings` JSON (added when
+ * there is none): the keys above, and `apiKeyHelper` off, which the CLI
+ * would ask for a key ahead of the thread's sign-in. A spawn with no
+ * `ANTHROPIC_BASE_URL` is no routed thread and keeps the person's settings.
+ * Applied at the spawn itself, after the pool keyed the spec: a warm process
+ * pins its own `~w=` address, and every thread of a shape still shares it.
+ */
+export function pinClaudeRoute(args: string[], env: Record<string, string | undefined>): string[] {
+  if (!env.ANTHROPIC_BASE_URL) return args
+  const pinned: Record<string, string> = {}
+  for (const key of CLAUDE_ROUTE_ENV) pinned[key] = env[key] ?? ''
+  for (const key of CLAUDE_META_ENV) if (env[key] !== undefined) pinned[key] = env[key]
+  const out = [...args]
+  const at = out.findIndex((a) => a === '--settings' || a.startsWith('--settings='))
+  const inline = at >= 0 && out[at] !== '--settings'
+  const settings = at < 0 ? {} : (JSON.parse(inline ? out[at].slice('--settings='.length) : out[at + 1]) as Record<string, unknown>)
+  const json = JSON.stringify({ ...settings, apiKeyHelper: '', env: { ...(settings.env as Record<string, string> | undefined), ...pinned } })
+  if (at < 0) out.push('--settings', json)
+  else if (inline) out[at] = `--settings=${json}`
+  else out[at + 1] = json
+  return out
+}
+
+/**
  * Spawn the CLI the way the SDK's own transport would (piped stdio, the
  * abort signal when the SDK gave one) and keep a stderr tail: the SDK reads
  * stderr only for processes it spawned itself, and the tail is the only
@@ -40,7 +90,7 @@ export function spawnClaude(spec: WarmSpec, signal: AbortSignal | undefined, lab
   // On Windows the CLI and its tools share a Job Object (procTree.ts), ended when it exits.
   // Below the server (childPriority.ts); the spec, which the pool matches on, stays plain.
   const proc = adoptTree(
-    spawnLowered('harness')(spec.command, spec.args, {
+    spawnLowered('harness')(spec.command, pinClaudeRoute(spec.args, spec.env), {
       cwd: spec.cwd,
       env: spec.env,
       stdio: ['pipe', 'pipe', 'pipe'],
