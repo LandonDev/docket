@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { type AwayKind } from './awayKinds'
 import { MAX_AWAY_SPACES, anySpaceAway, awayRecordsOf, awayStateFrom, mergeAwayRecords } from './awaySpaces'
-import { isWindowKey } from './workspaceLayout'
+import { isWindowKey } from './workspaceLayoutMerge'
 
 export {
   AWAY_KINDS,

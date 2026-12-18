@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { isWindowKey } from "@shared/workspaceLayout";
 import { CHATS_KEY, WORK_CHATS_KEY } from "@shared/workspaceKey";
+import { isWindowKey } from "@shared/workspaceLayoutMerge";
 import type { AwayPlaceAnswer } from "@shared/contract-away";
 import { projectStore } from "../stores/project";
 import type { EnvLink } from "./connection/link";

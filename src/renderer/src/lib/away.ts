@@ -1,19 +1,18 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+// Values from the zod-free leaves only (awaySpaces.ts, awayKinds.ts): this module is in the window's first paint.
+import type { AwayDecided, AwayState } from "@server/shared/away";
+import { awayKindsOf, AWAY_OFF_STATE } from "@server/shared/awayKinds";
 import {
   anyKindAway,
-  awayKindsOf,
   awayRecordFor,
   awayRecordsOf,
   awayStateFrom,
   mergeAwayRecords,
   setAwayKinds,
   setAwaySpace,
-  AWAY_OFF_STATE,
-  type AwayDecided,
   type AwayRecords,
-  type AwayState,
-} from "@server/shared/away";
+} from "@server/shared/awaySpaces";
 import type { AwaySnapshot } from "@server/shared/contract-away";
 import { loadToast } from "../components/ui/toaster";
 import { awayPlace, resetAwayPlaceForTest, useAwayPlace, watchAwayPlace, type AwayPlace } from "./awayPlace";

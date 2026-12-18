@@ -3,7 +3,7 @@ import type { MenuRow } from "../../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../../chrome/hostOffline";
 import { pickScheme, schemeRows } from "../../../chrome/schemeRows";
 import { awayOn, setAway } from "../../../lib/away";
-import { isWindowKey } from "@shared/workspaceLayout";
+import { isWindowKey } from "@shared/workspaceLayoutMerge";
 import { registry } from "../../../lib/connection";
 import { revealPath } from "../../../lib/fs";
 import { linkMay } from "../../../lib/linkMay";
