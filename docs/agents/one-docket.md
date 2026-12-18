@@ -263,6 +263,20 @@ dialogs and menus in charge of their own keys.
 threads in a single list. A batch has one root. Expand it to see the
 whole batch. The master board keeps every thread.
 
+A tab with one project lists by state: Needs you, Running, Unread,
+Waiting, Review later, Recent. A tab with several projects lists by
+project instead (`projects` in the scope's answer): the job's own
+threads under the job's name, then each linked repo under its name, in
+the order the repos were linked (`tab.code`, by the link's `madeAt`).
+That order never follows activity, so an update cannot move a project.
+Inside a project the rows keep the state order above, and each row says
+its own state; there are no state headings. A root runs under the project
+of its own workspace, else under the job. A master's threads stay under
+the master, and a row names its project only when that differs from its
+section's. A project with nothing to show takes no room. Folding, the 40
+row page and the arrow keys work one project at a time. Folds last as long
+as the window. Chats lists are unchanged.
+
 Workspace lists and Overview share `visibleByDefault` in
 `features/activity/membership.ts`. Keep working, queued and waiting threads,
 open questions and approvals, unseen failures, every master and the open
@@ -391,8 +405,13 @@ before it. See [read and unread](read-and-unread.md).
 
 Open **Pages**, type a name and press Enter to visit the first
 match. Escape closes the directory. From Chats or a repo you can pick a
-job and then a page. Star a page to put it in the wide top bar. **More
-favorites** holds the rest. On narrow windows use Pages.
+job and then a page. Pin a page to put it at the head of the side column,
+above the thread list. Every pin shows there, two to a row
+(`features/pages/favorites.tsx`, the frame's `favorites` slot in
+`.one-side`). The top row holds no pins. With the column folded, on
+Overview and on a utility page, use Pages, which lists every page. On a
+narrow window the pins head the Activity drawer. Pins carry no marks; the
+Pages button and directory keep them.
 
 The field stays put as results change. Workspace rows use the same
 glyphs as the tabs. **Project settings** opens the job’s settings.
