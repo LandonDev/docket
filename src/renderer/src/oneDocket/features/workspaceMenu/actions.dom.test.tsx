@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { awayStateFrom } from "@server/shared/away";
+import { resetAwayForTest } from "../../../lib/away";
 import { registry } from "../../../lib/connection";
 import * as offline from "../../../chrome/hostOffline";
 import * as access from "../../../lib/linkMay";
@@ -273,4 +275,31 @@ it.each(["~", "/other"])("restores a refused removal only if still in Chats (%s)
   await expect(removeWorkspace(standalone, rail)).rejects.toThrow("Refused");
   if (place === "~") expect(rail.onSelectProject).toHaveBeenCalledWith(repo.path);
   else expect(rail.onSelectProject).not.toHaveBeenCalled();
+});
+
+it("ticks the workspace's own Away, flips it by the tab's key alone, and nests none under a repo", async () => {
+  const request = vi.fn(async (_method: string, params: { space: { key: string; on: boolean } }) => ({
+    state: awayStateFrom({ all: { code: { on: false, at: 0, by: "" }, work: { on: false, at: 0, by: "" } },
+      spaces: { [params.space.key]: { on: params.space.on, at: Date.now() + 5, by: "box" } } }),
+  }));
+  vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
+  const away = () => menu().find(row => row.kind === "item" && row.id === "away");
+  expect(tab.key).toBe("job:shop");
+  expect(away()).toEqual({ kind: "item", id: "away", label: "Away", checked: false });
+  // The repo inside the job has no switch of its own: its threads are the job's.
+  expect((sub() as { items: { id?: string }[] }).items.some(row => row.id?.startsWith("away"))).toBe(false);
+  runWorkspaceAction("away", tab, identity, vi.fn());
+  expect(request).toHaveBeenCalledWith("away.set", { space: { key: "job:shop", on: true } });
+  await waitFor(() => expect(away()).toMatchObject({ checked: true }));
+  // Another workspace's menu reads its own record.
+  expect(workspaceMenu(folderTab, model, [], true).find(row => row.kind === "item" && row.id === "away")).toMatchObject({ checked: false });
+  runWorkspaceAction("away", tab, identity, vi.fn());
+  expect(request).toHaveBeenLastCalledWith("away.set", { space: { key: "job:shop", on: false } });
+  // A key that is only this window's name for the computer is never sent.
+  const windowTab = { ...folderTab, key: "code:local:c" as const };
+  expect(workspaceMenu(windowTab, model, [], true).some(row => row.kind === "item" && row.id === "away")).toBe(false);
+  request.mockClear();
+  runWorkspaceAction("away", windowTab, identity, vi.fn());
+  expect(request).not.toHaveBeenCalled();
+  resetAwayForTest();
 });

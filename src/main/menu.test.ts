@@ -184,18 +184,19 @@ describe('menu state', () => {
     expect(row('View', 'toggle_terminal').label).toBe('Hide Terminal')
   })
 
-  it('builds Away for each kind as a checkbox, each ticked as the window says', () => {
+  it("builds Away for the workspace in front as a checkbox ticked as the window says, and the rows for all workspaces as plain ones", () => {
     const c = contents(1)
     vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(windowOf(c))
-    expect(row('Threads', 'away_code')).toMatchObject({ type: 'checkbox', checked: false, label: 'Away for Code Threads' })
-    menuModule.receiveMenuState(c as never, { open: [], disabled: [], checked: { away_code: true, away_work: false, junk: 'yes' } })
-    expect(row('Threads', 'away_code')).toMatchObject({ type: 'checkbox', checked: true })
-    // Work's row shows once the window hides none of Work's rows (some host has Work on).
-    expect(row('Threads', 'away_work')).toMatchObject({ type: 'checkbox', checked: false, label: 'Away for Work Threads' })
+    expect(row('Threads', 'away')).toMatchObject({ type: 'checkbox', checked: false, label: 'Away in This Workspace' })
+    menuModule.receiveMenuState(c as never, { open: [], disabled: ['away_all'], checked: { away: true, junk: 'yes' } })
+    expect(row('Threads', 'away')).toMatchObject({ type: 'checkbox', checked: true })
+    expect(row('Threads', 'away_all')).toMatchObject({ label: 'Away in All Workspaces', enabled: false })
+    expect(row('Threads', 'away_end')).toMatchObject({ label: 'End Away in All Workspaces' })
+    expect(row('Threads', 'away_end').enabled).not.toBe(false)
+    expect(row('Threads', 'away_all').type).toBeUndefined()
     expect(row('Threads', 'mark_all_read').type).toBeUndefined()
-    menuModule.receiveMenuState(c as never, { open: [], disabled: [], checked: { away_code: false, away_work: true } })
-    expect(row('Threads', 'away_code').checked).toBe(false)
-    expect(row('Threads', 'away_work').checked).toBe(true)
+    menuModule.receiveMenuState(c as never, { open: [], disabled: [], checked: { away: false } })
+    expect(row('Threads', 'away').checked).toBe(false)
   })
 
   it('keeps a live Office file\'s focus, and only a true one', () => {

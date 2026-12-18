@@ -39,7 +39,10 @@ export const AwayRequestSchemas = [
 export interface AwaySnapshot {
   state: AwayState
   decided: AwayDecided
-  /** Only in the answer to an `away.get` that named a workspace: its key, or null. */
+}
+
+/** The answer to an `away.get` that named a workspace: the snapshot, and the workspace's key or null. */
+export interface AwayPlaceAnswer extends AwaySnapshot {
   key?: string | null
 }
 

@@ -511,7 +511,7 @@ describe("installActiveSessionSync", () => {
     expect(consumeCoveredCommand("back_tab")).toBe(false);
     expect(consumeCoveredCommand("zoom_in")).toBe(false);
     expect(consumeCoveredCommand("full_screen")).toBe(false);
-    expect(consumeCoveredCommand("away_work")).toBe(false);
+    expect(consumeCoveredCommand("away")).toBe(false);
     expect(reveal).not.toHaveBeenCalled();
     expect(consumeCoveredCommand("close_tab")).toBe(true);
     expect(consumeCoveredCommand("toggle_terminal")).toBe(false);

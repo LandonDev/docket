@@ -8,6 +8,7 @@ import { FootMenu } from "./FootMenu";
 import * as signIn from "../../../chrome/SignInRow";
 import * as update from "../../../chrome/UpdateRow";
 import * as away from "../../../lib/away";
+import { showAwayPlace } from "../../../lib/awayPlace";
 import { noteBootResume, resetBootResume } from "../../../lib/bootResume";
 import { registry } from "../../../lib/connection";
 import { sessionStore } from "../../../lib/tcserver/store";
@@ -84,6 +85,7 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
   vi.spyOn(away, "startAway").mockImplementation(() => {});
   const toggle = vi.spyOn(away, "toggleAway").mockImplementation(() => {});
+  showAwayPlace({ key: "code:link-a", label: "Atlas" });
   await Promise.all([menuChunk.load(), tooltipChunk.load()]);
   warmTooltips();
   warmMenus();
@@ -92,7 +94,7 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
   render(<SideFoot ports={ports} />);
   fireEvent.click(screen.getByRole("switch"));
-  expect(toggle).toHaveBeenCalledWith("code");
+  expect(toggle).toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: /Claude usage/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Usage" }));
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");

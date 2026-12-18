@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { isWindowKey } from "@shared/workspaceLayout";
 import { CHATS_KEY, WORK_CHATS_KEY } from "@shared/workspaceKey";
-import type { AwaySnapshot } from "@shared/contract-away";
+import type { AwayPlaceAnswer } from "@shared/contract-away";
 import { projectStore } from "../stores/project";
 import type { EnvLink } from "./connection/link";
 import { registry } from "./connection/registry";
@@ -43,7 +43,7 @@ async function ask(link: EnvLink, workspaceId: string): Promise<void> {
   if (asking.has(id) || !link.connected) return;
   asking.add(id);
   try {
-    const { key } = await link.request<AwaySnapshot>("away.get", { workspaceId });
+    const { key } = await link.request<AwayPlaceAnswer>("away.get", { workspaceId });
     // A computer one release behind answers no key: the control stays held for its workspaces.
     answered.set(id, usable(key));
   } catch {

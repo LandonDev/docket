@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { awayPlace } from "../../lib/awayPlace";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -103,6 +104,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   localStorage.clear();
+});
+
+it("names the shown workspace to Away by its tab's key, and gives the word back when it goes", () => {
+  const view = render(<Frame {...props} />);
+  expect(awayPlace()).toEqual({ key: `job:${job.sector}`, label: job.name });
+  view.unmount();
+  // The rail's place answers again: the job's row, its key not yet asked of its computer.
+  expect(awayPlace().key).not.toBe(`job:${job.sector}`);
 });
 
 it("keeps the origin badge and pending project out of Chats before activity loads", () => {

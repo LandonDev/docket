@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shellStore } from "../stores/shell";
 import { messageListFold } from "./messageListFold";
+import { awayStateFrom } from "@server/shared/away";
 import { awayStore, resetAwayForTest } from "./away";
+import { showAwayPlace } from "./awayPlace";
 import { registry } from "./connection/registry";
 import { codeCommandRefused, liveFocused, MENU_STATE_CLOCK_MS, MENU_STATE_THROTTLE_MS, menuStateOf, publishMenuState, type MenuFacts } from "./nativeMenuState";
 import { rightPanel } from "./rightPanel";
@@ -20,7 +22,7 @@ const facts = (over: Partial<MenuFacts> = {}): MenuFacts => ({
   dockUsable: true,
   unread: 1,
   counts: { pause: 1, resume: 1, stop: 1, archiveDone: 1 },
-  away: { code: false, work: false },
+  away: { key: "code:link-a", here: false, any: true, all: false },
   workFile: true,
   workOn: true,
   print: true,
@@ -36,9 +38,9 @@ describe("menuStateOf", () => {
     expect(menuStateOf(facts({ sidebarOpen: true, panel: "open", dockOpen: true, messageList: true }))).toEqual({
       open: ["toggle_sidebar", "toggle_panel", "toggle_terminal", "toggle_message_list"],
       disabled: [],
-      checked: { away_code: false, away_work: false },
+      checked: { away: false },
     });
-    expect(menuStateOf(facts())).toEqual({ open: [], disabled: [], checked: { away_code: false, away_work: false } });
+    expect(menuStateOf(facts())).toEqual({ open: [], disabled: [], checked: { away: false } });
   });
 
   it("reads Exit Full Screen while a computer fills the display, and greys the row with none to fill it", () => {
@@ -68,9 +70,16 @@ describe("menuStateOf", () => {
     expect(menuStateOf(facts({ counts: { ...NONE, resume: 2 } })).disabled).not.toContain("resume_all_threads");
   });
 
-  it("ticks each kind's Away row while that kind is away", () => {
-    expect(menuStateOf(facts({ away: { code: true, work: false } })).checked).toEqual({ away_code: true, away_work: false });
-    expect(menuStateOf(facts({ away: { code: false, work: true } })).checked).toEqual({ away_code: false, away_work: true });
+  it("ticks Away for the workspace in front alone, and greys each Away row that would change nothing", () => {
+    const away = (over: Partial<MenuFacts["away"]>) => menuStateOf(facts({ away: { key: "code:link-a", here: false, any: false, all: false, ...over } }));
+    expect(away({ here: true, any: true }).checked).toEqual({ away: true });
+    // another workspace's switch ticks nothing here
+    expect(away({ any: true }).checked).toEqual({ away: false });
+    expect(away({}).disabled).toEqual(["away_end"]);
+    expect(away({ here: true, any: true }).disabled).toEqual([]);
+    expect(away({ here: true, any: true, all: true }).disabled).toEqual(["away_all"]);
+    // a workspace the window cannot name yet: its tick is held, never set by a guess
+    expect(away({ key: null, any: true }).disabled).toEqual(["away"]);
   });
 
   it("a Work thread in front draws no Terminal row and neither of Go's symbol rows; a code thread keeps them all", () => {
@@ -78,8 +87,8 @@ describe("menuStateOf", () => {
     expect(menuStateOf(facts({ workOn: true, workThread: false })).hidden).toBeUndefined();
   });
 
-  it("hides Work's own rows (Go → Search Work…, Today, Away for Work Threads) while no host has Work on, and names none hidden while one has", () => {
-    expect(menuStateOf(facts({ workOn: false })).hidden).toEqual(["open_beside", "save_word", "share", "search_work", "open_today", "away_work"]);
+  it("hides Work's own rows (Go → Search Work…, Today) while no host has Work on, and names none hidden while one has; Away's rows are every workspace's", () => {
+    expect(menuStateOf(facts({ workOn: false })).hidden).toEqual(["open_beside", "save_word", "share", "search_work", "open_today"]);
     expect(menuStateOf(facts({ workOn: true })).hidden).toBeUndefined();
   });
 
@@ -299,20 +308,25 @@ describe("publishMenuState", () => {
     expect(send.mock.calls[0][0].disabled).toContain("toggle_panel");
   });
 
-  it("ticks each kind's Away row as this machine's Away store moves", () => {
+  it("ticks Away as this machine's Away store and the workspace in front move", () => {
     resetAwayForTest();
+    showAwayPlace({ key: "code:link-a", label: "Atlas" });
     const send = vi.fn();
     const publisher = publishMenuState(() => ({ dockOpen: false, dockUsable: true }), send);
-    expect(send.mock.calls[0][0].checked).toEqual({ away_code: false, away_work: false });
-    const host = { state: { enabled: false, code: true, work: false, at: 5, by: "env_mac" }, decided: { since: 5, threads: [] } };
-    awayStore.setState({ hosts: { [registry.primaryEnvironmentId]: host } });
+    expect(send.mock.calls[0][0].checked).toEqual({ away: false });
+    const state = (key: string, at: number) => awayStateFrom({ all: { code: { on: false, at: 0, by: "" }, work: { on: false, at: 0, by: "" } }, spaces: { [key]: { on: true, at, by: "env_mac" } } });
+    awayStore.setState({ hosts: { [registry.primaryEnvironmentId]: { state: state("code:link-a", 5), decided: { since: 5, threads: [] } } } });
     vi.advanceTimersByTime(MENU_STATE_THROTTLE_MS);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1][0].checked).toEqual({ away_code: true, away_work: false });
+    expect(send.mock.calls[1][0].checked).toEqual({ away: true });
     // The flip in flight wins over the host's last word.
-    awayStore.setState({ pending: { enabled: false, code: false, work: true, at: 6, by: "" } });
+    awayStore.setState({ pending: state("job:studio", 6) });
     vi.advanceTimersByTime(MENU_STATE_THROTTLE_MS);
-    expect(send.mock.calls[2][0].checked).toEqual({ away_code: false, away_work: true });
+    expect(send.mock.calls[2][0].checked).toEqual({ away: false });
+    // Another workspace comes in front: the same state ticks it.
+    showAwayPlace({ key: "job:studio", label: "Studio" });
+    vi.advanceTimersByTime(MENU_STATE_THROTTLE_MS);
+    expect(send.mock.calls[3][0].checked).toEqual({ away: true });
     publisher.stop();
     resetAwayForTest();
   });
