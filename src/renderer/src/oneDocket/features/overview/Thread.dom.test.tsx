@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from '@testing-library/react'
+import '../../../lib/tcserver/workspaces'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import { tooltipChunk, warmTooltips } from '../../../components/ui/tooltip'
 import type { Item } from './model'
 import { previewKeyDown, Thread, Timing } from './Thread'
 
@@ -49,4 +51,29 @@ it('keeps the forecast together and puts the progress track across the row', () 
   expect(row.querySelector('.ov-detail')?.textContent).toBe(result)
   expect(row.querySelector('.ov-progress')).toBeNull()
   view.unmount()
+})
+
+it('keeps the full model name on the mark when the column hides the label', async () => {
+  await act(async () => {
+    await tooltipChunk.load()
+    warmTooltips()
+  })
+  const item = {
+    key: 'review', state: 'Running', pins: [], host: { state: 'online' },
+    row: { status: 'running', title: 'Review completed work', provider: 'claude', model: 'claude-opus-5-5' }
+  } as unknown as Item
+  const props = { now: 0, scale: 60, active: false, visible: true, open: vi.fn(), preview: vi.fn() }
+  const view = render(<Thread item={item} view="Workspaces" {...props} />)
+  try {
+    const mark = view.container.querySelector<HTMLElement>('.ov-model [data-model]')!
+    const label = mark.querySelector<HTMLElement>('[data-model-name]')!
+    expect(label.textContent).toBe('Opus 5.5')
+    label.style.display = 'none'
+    fireEvent.pointerEnter(mark)
+    fireEvent.mouseEnter(mark)
+    fireEvent.focus(mark)
+    await waitFor(() => expect(document.querySelector('[data-slot="tooltip-content"]')?.textContent).toBe('Claude Opus 5.5'))
+  } finally {
+    view.unmount()
+  }
 })

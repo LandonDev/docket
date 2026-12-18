@@ -74,11 +74,12 @@
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 16px 0;
 }
-.ov[data-view='Workspaces'] section {
+.ov[data-view='Workspaces'] .ov-columns > section {
+  container: workspace-column / inline-size;
   padding: 0 12px;
   border-inline-start: 1px solid var(--border);
 }
-.ov[data-view='Workspaces'] section:first-child {
+.ov[data-view='Workspaces'] .ov-columns > section:first-child {
   border: 0;
 }
 .ov-columns .ov-group,
@@ -210,6 +211,19 @@
 .ov-row .ov-model {
   overflow: hidden;
   white-space: nowrap;
+}
+/* Leave the timing track intact. Only the first line gives its space to the title. */
+@container workspace-column (width < 380px) {
+  .ov-row .ov-title {
+    grid-column: 1 / -1;
+    margin-inline-end: 20px;
+  }
+  .ov-row .ov-model {
+    justify-self: end;
+  }
+  .ov-row .ov-model [data-model-name] {
+    display: none;
+  }
 }
 .ov-progress {
   grid-column: 1 / -1;
@@ -497,7 +511,7 @@
   }
 }
 @container results (max-width: 599px) {
-  .ov[data-view='Workspaces'] section {
+  .ov[data-view='Workspaces'] .ov-columns > section {
     border: 0;
     padding: 0;
   }

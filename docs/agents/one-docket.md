@@ -313,7 +313,9 @@ Five to eight threads use briefs, one per 340px of width, up to four
 across. At 1360px wide with at least 640px of list height, the first
 four get panels above the briefs. Nine or more use rows.
 Workspace rows keep the title and model on one line, the step and time
-on the next, and the progress bar below both columns. Forecasts take
+on the next, and the progress bar below both columns. In workspace columns
+narrower than 380px, the mark keeps its tooltip and the title takes the
+space the model name usually fills. Forecasts take
 priority over elapsed time. Catch-up shows up to four lines of result text.
 A finished thread can show its latest step or task. The activity feed
 has no separate result summary.
