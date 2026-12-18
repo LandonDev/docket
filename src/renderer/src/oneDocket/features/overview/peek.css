@@ -1,0 +1,174 @@
+.ov-peek {
+  container: peek / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background);
+}
+.ov-peek-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.ov-peek-head .ov-title > span:first-of-type,
+.ov-side .ov-title > span:first-of-type {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ov-peek-head .ov-title,
+.ov-side .ov-title {
+  align-items: center;
+}
+.ov-peek-head .ov-title [aria-label="Saved"] {
+  display: none;
+}
+.ov-action-message {
+  order: 1;
+  flex-basis: 100%;
+}
+.ov-peek-model {
+  max-width: 28%;
+  overflow: hidden;
+}
+.ov-peek-head .ov-peek-back {
+  display: none;
+}
+@container peek (width < 540px) {
+  .ov-peek-model :is([data-model-name], [data-model-effort]) { display: none; }
+}
+@container peek (width < 780px) {
+  .ov-peek-head .ov-action-label {
+    display: none;
+  }
+  .ov-peek-head {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .ov-peek-head [aria-label='Review later'], .ov-peek-head [aria-label='Mark read'] {
+    width: 28px;
+    padding: 0;
+  }
+}
+@container overview (width < 640px) {
+  .ov-peek-head .ov-peek-back {
+    display: inline-flex;
+  }
+}
+@container overview (width < 390px) {
+  .ov-peek-head h2 {
+    order: -1;
+    flex-basis: 85%;
+  }
+  .ov-peek-model {
+    order: -1;
+  }
+  .ov-peek-head .ov-peek-back {
+    margin-right: auto;
+  }
+}
+.ov-body > .ov-list[data-side] {
+  flex: 0 0 clamp(320px, 28%, 400px);
+  padding: 8px;
+  border-inline-end: 1px solid var(--border);
+  overflow-anchor: none;
+}
+.ov-list .ov-side {
+  flex-wrap: nowrap;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.ov-side-detail {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-left: 24px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+.ov-side-detail .ov-time {
+  flex: none;
+  flex-flow: row nowrap;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.ov-side-detail .ov-duration:not(:only-child) {
+  display: none;
+}
+.ov-side-detail [data-slot="status-mark"] {
+  min-width: 0;
+}
+@media (hover: hover) {
+  .ov-side:hover {
+    background: var(--hover-fill);
+  }
+}
+.ov-list .ov-side[aria-current] {
+  background: var(--sidebar-group-selected);
+}
+.ov-side-detail [data-slot='status-detail'] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ov-side-bar {
+  height: 3px;
+  margin: 4px 0 0 24px;
+  background: var(--border);
+}
+.ov-side-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--muted-foreground);
+}
+@container overview (width < 960px) {
+  .ov-body > .ov-list[data-side] {
+    flex-basis: 264px;
+  }
+}
+@container overview (width < 640px) {
+  /* Keep the roving stop for arrows, Space and Enter under the cover. */
+  .ov-body > .ov-list[data-side] {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+}
+.ov-peek[data-slide] {
+  transition: transform var(--dur-slow) var(--ease-drawer), opacity var(--dur-slow) var(--ease-drawer);
+  @starting-style {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+[data-motion='reduced'] .ov-peek[data-slide] {
+  transition: opacity var(--dur-fast) var(--ease-out);
+  @starting-style {
+    transform: none;
+  }
+}
+.ov-peek-exit {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  pointer-events: none;
+  overflow: clip;
+  z-index: 1;
+}

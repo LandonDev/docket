@@ -1,0 +1,241 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useMetaById } from '../../../lib/threads/agents'
+import { bareKey } from '../../../lib/keys'
+import { ItemButton } from '../../../components/ui/item'
+import { StatusMark } from '../../../components/ui/status'
+import { threadKey } from '../../navigation/routes'
+import type { FramePorts, ThreadRef } from '../../ports'
+import { PendingStatus } from '../PendingStatus'
+import { liveForecast, type Item } from './model'
+import { attention, detail, Timing, Title } from './Thread'
+
+export type SideRow = Item | Item['pending'][number]
+export function refOf(row: SideRow) {
+  return 'row' in row ? row.row.ref : row.ref
+}
+
+export function peekKey(key: string, focus: 'list' | 'side' | 'peek', tiles: boolean) {
+  if (focus === 'peek') return key === 'Escape' ? 'focus' : null
+  if (key === 'Escape') return focus === 'side' ? 'close' : null
+  if (key === ' ') return focus === 'side' ? 'close' : 'peek'
+  if (key === 'Enter') return 'open'
+  if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key) ||
+    (tiles && (key === 'ArrowLeft' || key === 'ArrowRight'))) return focus === 'side' ? 'follow' : 'move'
+  return null
+}
+
+export function keyOf(row: SideRow) {
+  return threadKey(refOf(row))
+}
+
+export type PeekPlace = {
+  row: SideRow
+  order: string[]
+  index: number
+}
+
+// Use the neighbours from the last list the reader saw. The next push
+// may also have sorted the list or inserted a new result at the front.
+export function neighbour(place: PeekPlace, rows: SideRow[]) {
+  const available = new Map(rows.map(row => [keyOf(row), row]))
+  available.delete(keyOf(place.row))
+  for (const direction of [1, -1]) {
+    for (let i = place.index + direction; place.order[i]; i += direction) {
+      const row = available.get(place.order[i])
+      if (row) return row
+    }
+  }
+  return available.values().next().value
+}
+
+// Match the old position even when a push takes this thread out of
+// the active filter. A queued row can become a real conversation here.
+export function keepPlace(rows: SideRow[], place: PeekPlace, current: SideRow) {
+  const rest = rows.filter(row => keyOf(row) !== keyOf(place.row))
+  rest.splice(place.index, 0, current)
+  return rest
+}
+
+function Summary({ item, now }: { item: Item; now: number }) {
+  const { row } = item
+  const mark = attention(item)
+  const line = mark ? detail(item) : row.busyWith?.line || detail(item)
+  const percent = liveForecast(item) && row.estimatedPercent
+  return (
+    <>
+      <Title item={item} />
+      <span className="ov-side-detail">
+        {mark ? <StatusMark state={mark} detail={line === item.state || line === row.title ? undefined : line} /> :
+          <span className="truncate">{line === row.title ? item.state : line}</span>}
+        {!mark && <Timing item={item} now={now} />}
+      </span>
+      {percent != null && <span className="ov-side-bar" aria-hidden><span style={{ width: percent + '%' }} /></span>}
+    </>
+  )
+}
+
+export function SideList({ rows, current, now, inspect }: {
+  rows: SideRow[]
+  current: string
+  now: number
+  inspect: (ref: ThreadRef) => void
+}) {
+  return rows.map(row => {
+    const ref = refOf(row)
+    const key = threadKey(ref)
+    return (
+      <ItemButton key={key} className="ov-side" data-overview-key={key}
+        aria-current={key === current || undefined} aria-keyshortcuts="Space Enter" onClick={() => inspect(ref)}>
+        {'row' in row ? <Summary item={row} now={now} /> :
+          <><span className="truncate">{row.title}</span><PendingStatus status={row.status} /></>}
+      </ItemButton>
+    )
+  })
+}
+
+// Chromium can send the second click to a completely different element
+// after the first one changes the layout. Keep the native click count, so
+// there is no timer on a single press and no second action under the mouse.
+export function usePeekPress(current: string | null, open: (key: string) => void) {
+  const first = useRef<string | undefined>(undefined)
+  const pointer = useRef(false)
+  function hit(e: React.MouseEvent) {
+    const button = (e.target as Element).closest<HTMLElement>('[data-overview-key],[data-child-key]')
+    return button?.dataset.overviewKey ?? button?.dataset.childKey
+  }
+  function onClickCapture(e: React.MouseEvent) {
+    pointer.current = e.detail > 0
+    const key = first.current
+    first.current = e.detail === 1 ? hit(e) : undefined
+    if (e.detail === 2 && key && key === current) {
+      e.preventDefault()
+      e.stopPropagation()
+      open(key)
+    }
+  }
+  function onMouseDownCapture(e: React.MouseEvent) {
+    if (e.detail === 2 && current && first.current === current) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+  function onKeyDownCapture() {
+    first.current = undefined
+    pointer.current = false
+  }
+  return { pointer, handlers: { onClickCapture, onMouseDownCapture, onKeyDownCapture } }
+}
+
+type Origin = { key: string; offset: number; scroll: number }
+
+export function usePeekList({
+  ports, list, rows, all, visible, tiled, open
+}: {
+  ports: FramePorts
+  list: RefObject<HTMLDivElement | null>
+  rows: SideRow[]
+  all: Item[]
+  visible: boolean
+  tiled: boolean
+  open: (row: SideRow, seq?: number) => void
+}) {
+  const key = visible && ports.previewed ? threadKey(ports.previewed) : null
+  const origin = useRef<Origin | null>(null)
+  const [place, remember] = useState<PeekPlace>()
+  const [slide, setSlide] = useState(false)
+  const press = usePeekPress(key, openKey)
+  const selected = place && keyOf(place.row) === key ? place : undefined
+  const meta = useMetaById(key ? ports.previewed!.sessionId : null)
+  let current = key ? rows.find(r => keyOf(r) === key) : undefined
+  if (key && !current && selected) {
+    current = all.find(i => i.key === key)
+    const previous = selected.row
+    if (!current && 'row' in previous && (previous.host?.state !== 'online' ||
+      (meta?.archived && meta.environmentId === previous.row.environmentId))) current = previous
+  }
+  const side = selected && current ? keepPlace(rows, selected, current) : rows
+
+  function button(id: string) {
+    return Array.from(list.current?.querySelectorAll<HTMLElement>('[data-overview-key],[data-child-key]') ?? [])
+      .find(el => (el.dataset.overviewKey ?? el.dataset.childKey) === id)
+  }
+  function inspect(ref: ThreadRef) {
+    const container = list.current
+    if (!container) return
+    const next = threadKey(ref)
+    const index = side.findIndex(row => keyOf(row) === next)
+    if (index < 0) return
+    if (!key) {
+      const node = button(next)
+      origin.current = {
+        key: next, scroll: container.scrollTop,
+        offset: node ? node.getBoundingClientRect().top - container.getBoundingClientRect().top : 0
+      }
+      setSlide(press.pointer.current)
+    } else setSlide(false)
+    remember({ row: side[index], index, order: side.map(keyOf) })
+    ports.preview(ref)
+  }
+  function openKey(id: string) {
+    const row = side.find(row => keyOf(row) === id)
+    if (row) open(row)
+  }
+  function close() {
+    ports.preview(null)
+  }
+  function discard() {
+    origin.current = null
+    close()
+  }
+  function gone() {
+    const next = selected && neighbour(selected, rows)
+    if (next) inspect(refOf(next))
+    else close()
+  }
+  function focusRow() {
+    const node = key && button(key)
+    if (!node) return
+    node.focus({ preventScroll: true })
+    node.scrollIntoView?.({ block: 'nearest' })
+  }
+  useLayoutEffect(() => {
+    if (key && !current) gone()
+  }, [key, !!current])
+  useLayoutEffect(() => {
+    if (key) {
+      focusRow()
+      return
+    }
+    const previous = origin.current
+    origin.current = null
+    if (place) remember(undefined)
+    if (!visible || !previous || !list.current) return
+    const row = button(previous.key) ?? (place && button(keyOf(place.row))) ?? list.current
+    list.current.scrollTop = previous.scroll
+    row.focus({ preventScroll: true })
+  }, [key, visible])
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (!bareKey(event) || event.nativeEvent.isComposing || event.defaultPrevented) return
+    const target = event.target as HTMLElement
+    const id = target.dataset.overviewKey ?? target.dataset.childKey
+    if (!id) return
+    const action = peekKey(event.key, key ? 'side' : 'list', tiled)
+    if (!action || action === 'move') return
+    event.preventDefault()
+    if (action === 'follow') {
+      const i = side.findIndex(row => keyOf(row) === id)
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? side.length - 1 :
+        i + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1)
+      if (side[next]) inspect(refOf(side[next]))
+    } else if (!event.repeat) {
+      if (action === 'open') openKey(id)
+      if (action === 'close') close()
+      if (action === 'peek') {
+        const row = side.find(row => keyOf(row) === id)
+        if (row) inspect(refOf(row))
+      }
+    }
+  }
+  return { current, side, key, slide, origin, inspect, close, discard, focusRow, gone, onKeyDown, handlers: press.handlers }
+}
