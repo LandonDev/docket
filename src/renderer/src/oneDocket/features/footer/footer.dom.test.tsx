@@ -429,3 +429,22 @@ it("uses the host's waiting detail once and keeps a live request ahead of it", a
   expect(status({ ...waiting, waitingOn: "Read" })?.detail).toBe("Approve Read");
   expect(status({ ...waiting, statusDetail: "Needs you" })?.detail).toBeNull();
 });
+
+it("reads a master at rest over a batch at work as running, and falls back when it is done", async () => {
+  const { chatStatus } = await import("./details");
+  const { masterFeed } = await import("../../../lib/masters");
+  const brief = (threads: { status: string }[]) => ({
+    hosts: [],
+    ready: true,
+    masters: [{ hostId: "box", brief: { id: "m", threads: threads.map((t, i) => ({ id: `c${i}`, title: "Lane", host: "box", ...t })) } }],
+  });
+  const feed = vi.spyOn(masterFeed, "getSnapshot");
+  const status = (meta: object) =>
+    chatStatus({ meta: { id: "m", isMaster: true, ...meta }, ref: { host: "box", sessionId: "m" } } as Parameters<typeof chatStatus>[0])?.state;
+  feed.mockReturnValue(brief([{ status: "queued" }]) as never);
+  expect(status({ status: "watching" })).toBe("working");
+  expect(status({ status: "paused" })).toBe("paused");
+  feed.mockReturnValue(brief([]) as never);
+  expect(status({ status: "watching" })).toBe("watching");
+  feed.mockRestore();
+});

@@ -63,16 +63,19 @@ describe('pageRows: which masters, in what order', () => {
     expect(pageRows(box(brief({ status: 'idle' }), brief({ id: 'm2', status: 'stopped' })), NOW)).toEqual([])
   })
 
-  it('working is a turn on or a thread at work; queued or paused threads alone are quiet', () => {
+  it('working is a turn on or a thread at work; a master at rest counts a queued thread; paused threads alone are quiet', () => {
     const tier = (over: Partial<HeldMaster>) => pageRows(box(brief(over)), NOW)[0]?.tier
     const queued = [{ id: 'c1', title: 'Lane A', status: 'queued', host: 'box' }]
     expect(tier({ status: 'running' })).toBe('working')
     expect(tier({ status: 'idle', threads: running })).toBe('working')
     expect(tier({ status: 'idle', threads: [{ id: 'c1', title: 'Lane A', status: 'watching', host: 'box' }] })).toBe('working')
-    expect(tier({ status: 'idle', threads: queued })).toBe('quiet')
+    expect(tier({ status: 'idle', threads: queued })).toBe('working')
     expect(tier({ status: 'paused' })).toBe('quiet')
-    // a master that watches, watches its batch: paused and queued threads leave it still
-    expect(tier({ status: 'watching', threads: [...queued, { id: 'c2', title: 'Lane B', status: 'paused', host: 'box' }] })).toBe('quiet')
+    // a master that watches, watches its batch: a queued thread is still to do, paused threads leave it still
+    expect(tier({ status: 'watching', threads: [...queued, { id: 'c2', title: 'Lane B', status: 'paused', host: 'box' }] })).toBe('working')
+    expect(tier({ status: 'watching', threads: [{ id: 'c2', title: 'Lane B', status: 'paused', host: 'box' }] })).toBe('quiet')
+    // his Stop is not rest: a stopped master over queued threads stands still
+    expect(tier({ status: 'stopped', threads: queued })).toBe('quiet')
     // with no thread out it watches work of its own
     expect(tier({ status: 'watching', threads: [] })).toBe('working')
     // a thread on another host kept as that host's word that it is done is not out: the gate may be what it watches
@@ -104,7 +107,8 @@ describe('pageRows: what a row says', () => {
 
   it('with no status of its own it says its state’s word, and carries no time', () => {
     expect(pageRows(box(brief({ line: null, lineAt: null, status: 'running' })), NOW)[0]).toMatchObject({ line: 'Working', at: null })
-    expect(pageRows(box(brief({ line: null, lineAt: null, status: 'idle', threads: running })), NOW)[0]).toMatchObject({ line: 'Waiting on its batch', at: null })
+    expect(pageRows(box(brief({ line: null, lineAt: null, status: 'idle', threads: running })), NOW)[0]).toMatchObject({ line: 'Working', at: null })
+    expect(pageRows(box(brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane A', status: 'paused', host: 'box' }] })), NOW)[0]).toMatchObject({ line: 'Waiting on its batch', at: null })
   })
 
   it('lists every thing only he can do, in the menu’s order, each with the thread its press opens', () => {
@@ -198,8 +202,10 @@ describe('pageRows: a row’s lead', () => {
 
   it('a master that stands still says how: paused, queued, stopped', () => {
     expect(mark({ status: 'paused' })).toBe('paused')
-    expect(mark({ status: 'idle', threads: [{ id: 'c', title: 'A', status: 'paused', host: 'box' }, { id: 'd', title: 'B', status: 'queued', host: 'box' }] })).toBe('paused')
-    expect(mark({ status: 'idle', threads: [{ id: 'd', title: 'B', status: 'queued', host: 'box' }] })).toBe('queued')
+    expect(mark({ status: 'idle', threads: [{ id: 'c', title: 'A', status: 'paused', host: 'box' }] })).toBe('paused')
+    expect(mark({ status: 'paused', threads: [{ id: 'd', title: 'B', status: 'queued', host: 'box' }] })).toBe('paused')
+    // at rest over a queued thread it is at work (`masterRunning`)
+    expect(mark({ status: 'idle', threads: [{ id: 'd', title: 'B', status: 'queued', host: 'box' }] })).toBe('working')
     expect(mark({ status: 'stopped', threads: [{ id: 'd', title: 'B', status: 'queued', host: 'box' }] })).toBe('queued')
   })
 })

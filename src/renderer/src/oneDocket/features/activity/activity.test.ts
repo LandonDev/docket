@@ -9,6 +9,7 @@ import {
   type ThreadRef,
   type ActivitySnapshot
 } from './activity'
+import { activityRoots, section } from '../sidebar/scope'
 
 const now = 1_000_000
 const host = {
@@ -267,4 +268,59 @@ it('drops the pending action with a resolved blocker but keeps a later failure',
   }).rows[1]
   expect(row(now - 1)).toMatchObject({ needsYou: false, actionPending: false })
   expect(row(now + 1)).toMatchObject({ needsYou: true, actionPending: true })
+})
+
+describe('a master at rest over a batch at work reads running', () => {
+  const master = (status: SessionMeta['status']) => meta('m', { isMaster: true, status, busySince: undefined })
+  const shown = (metas: SessionMeta[], briefs = new Map<string, HeldMaster>()) =>
+    snapshot(metas, { briefs }).rows.find((r) => r.ref.sessionId === 'm')!.status
+  const kid = (status: SessionMeta['status'], extra: Partial<SessionMeta> = {}) => meta('c', { masterId: 'm', status, ...extra })
+
+  it.each([
+    ['starting', 'running'],
+    ['running', 'running'],
+    ['watching', 'running'],
+    ['queued', 'running'],
+    ['waiting', 'watching'],
+    ['error', 'watching'],
+    ['paused', 'watching'],
+    ['idle', 'watching'],
+    ['done', 'watching']
+  ] as const)('watching over a %s thread of its own host reads %s', (status, word) => {
+    expect(shown([master('watching'), kid(status)])).toBe(word)
+  })
+
+  it('an archived thread is not its batch, and the master falls back when the last one finishes', () => {
+    expect(shown([master('watching'), kid('running', { archived: true })])).toBe('watching')
+    expect(shown([master('idle'), kid('running')])).toBe('running')
+    expect(shown([master('idle'), kid('idle')])).toBe('idle')
+  })
+
+  it('an idle thread over live subagents is watching them, so at work', () => {
+    expect(shown([master('watching'), kid('idle', { treeHasLiveWork: true })])).toBe('running')
+  })
+
+  it('reads the brief for threads on other hosts, and a sub-master’s live threads at depth two', () => {
+    const brief = (id: string, threads: HeldMaster['threads'], parent?: string) => ({ id, parent, needs: [], threads }) as unknown as HeldMaster
+    const far = new Map([[threadKey(ref('m')), brief('m', [{ id: 'f', title: 'Far', status: 'running', host: 'pc' }])]])
+    expect(shown([master('watching')], far)).toBe('running')
+    const deep = new Map([
+      [threadKey(ref('m')), brief('m', [])],
+      [threadKey(ref('s1')), brief('s1', [], 'm')],
+      [threadKey(ref('s2')), brief('s2', [{ id: 'g', title: 'Leaf', status: 'queued', host: 'box' }], 's1')]
+    ])
+    expect(shown([master('watching')], deep)).toBe('running')
+    deep.set(threadKey(ref('s2')), brief('s2', [], 's1'))
+    expect(shown([master('watching')], deep)).toBe('watching')
+  })
+
+  it('the side column files it under Running with only a queued thread left', () => {
+    const roots = activityRoots(undefined, snapshot([master('watching'), kid('queued')]), undefined, {}, 0)
+    expect(section(roots.get(JSON.stringify(['mac', 'm']))!)).toBe('Running')
+  })
+
+  it('its own turn says itself', () => {
+    expect(shown([master('waiting'), kid('running')])).toBe('waiting')
+    expect(shown([master('paused'), kid('running')])).toBe('paused')
+  })
 })

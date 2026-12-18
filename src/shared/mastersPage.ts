@@ -3,7 +3,7 @@ import type { BatchState, MasterBrief } from './contract-batch'
 import { fitLine } from './fitLine'
 import { stepWord } from './stepWord'
 import type { Eta } from './contract-eta'
-import { finishOf, masterLive, needsOf, restWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
+import { finishOf, masterLive, masterRunning, needsOf, restWords, threadOut, unread, type HeldMaster, type MasterNeed, type MastersByHost } from './mastersRules'
 
 /**
  * The Masters page (docs/agents/master-threads.md "The Masters page"): every
@@ -73,15 +73,17 @@ const TURN_ON = new Set<string>(['starting', 'running'])
 
 /**
  * Does anything of the master run now: its own turn, or a thread of its batch (a turn on, or watching work of its
- * own). A master that watches says nothing by itself: it watches its batch, so a batch of paused and queued
- * threads leaves it still; one with no thread out watches work of its own (a build, a deploy, the batch's gate),
- * unless the engine names a thread that blocks the batch: then it watches a batch that cannot go on.
- * A thread on another host kept as its host's word that it is done is not out.
+ * own). A master at rest (watching, or idle) counts a queued thread too: its batch is not done (`masterRunning`);
+ * a batch of paused threads leaves it still. One watching with no thread out watches work of its own (a build, a
+ * deploy, the batch's gate), unless the engine names a thread that blocks the batch: then it watches a batch that
+ * cannot go on. A thread on another host kept as its host's word that it is done is not out. A sub-master's batch
+ * counts through its own row: the page lists it under its top, at the best tier of the two.
  */
 function working(brief: HeldMaster): boolean {
   // A step of its batch's end runs: at work, its own harness gone or not (R1-S8).
   if (TURN_ON.has(brief.status) || brief.runningStep) return true
   if (brief.threads.some((t) => TURN_ON.has(t.status) || t.status === 'watching')) return true
+  if (masterRunning(brief.status, brief)) return true
   return brief.status === 'watching' && !brief.blocked && !brief.threads.some((t) => threadOut(t.status))
 }
 

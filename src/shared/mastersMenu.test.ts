@@ -230,7 +230,10 @@ describe('masterRows', () => {
 
   it('says a plain word when the master wrote no status line', () => {
     expect(masterRows(hostsOf(brief({ line: null, lineAt: null, status: 'running' })), NOW)[0].says).toBe('Working')
-    const waits = brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane', status: 'queued', host: 'box' }] })
+    // at rest over a batch at work (a queued thread is not done) it is at work too
+    const queued = brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane', status: 'queued', host: 'box' }] })
+    expect(masterRows(hostsOf(queued), NOW)[0].says).toBe('Working')
+    const waits = brief({ line: null, lineAt: null, status: 'idle', threads: [{ id: 'c1', title: 'Lane', status: 'paused', host: 'box' }] })
     expect(masterRows(hostsOf(waits), NOW)[0].says).toBe('Waiting on its batch')
   })
 

@@ -166,9 +166,11 @@ const STATUS_WORDS: Record<string, string> = {
 export const stateWords = (status: string): string => STATUS_WORDS[status] ?? 'Waiting on its batch'
 
 /** What a master with no status line says, a step of its batch's end running while its own turn is off: that step
- *  ("Tests running"), not "Stopped" over a batch at work. */
-export const restWords = (brief: Pick<HeldMaster, 'status' | 'runningStep'>): string =>
-  brief.runningStep && !LIVE_STATUSES.has(brief.status as SessionMeta['status']) ? `${stepWord(brief.runningStep.name)} running` : stateWords(brief.status)
+ *  ("Tests running"), not "Stopped" over a batch at work; at rest over a batch at work, Working (`masterRunning`). */
+export const restWords = (brief: Pick<HeldMaster, 'id' | 'status' | 'threads' | 'runningStep'>): string =>
+  brief.runningStep && !LIVE_STATUSES.has(brief.status as SessionMeta['status'])
+    ? `${stepWord(brief.runningStep.name)} running`
+    : stateWords(masterRunning(brief.status, brief) ? 'running' : brief.status)
 
 /** The next moment a row changes with no push: a needs-you item's expiry. Null with none. */
 export function nextExpiry(hosts: MastersByHost, now: number): number | null {
