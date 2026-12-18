@@ -15,7 +15,7 @@ export function gridOf(n: number, width: number, height: number, form: Form): Gr
   const capacity = Math.max(1, Math.min(4, Math.floor(width / 340)))
   const rows = Math.max(1, Math.ceil(n / capacity))
   const cols = form === 'panels' ? Math.max(1, Math.ceil(n / rows)) : capacity
-  return { cols, rows, rowHeight: Math.max(300, height / rows), spanLast: rows > 1 && cols > 1 && n % cols === 1 }
+  return { cols, rows, rowHeight: Math.max(300, height / rows), spanLast: form === 'panels' && rows > 1 && cols > 1 && n % cols === 1 }
 }
 
 // Preserve the established section order when Activity moves whole workspaces.

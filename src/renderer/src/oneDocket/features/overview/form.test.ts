@@ -35,7 +35,9 @@ for (const view of ['Workspaces', 'Catch-up'] as const) {
 it('spans one remaining tile and never compresses a panel below 300', () => {
   expect(gridOf(3, 900, 501, 'panels')).toEqual({ cols: 2, rows: 2, rowHeight: 300, spanLast: true })
   expect(gridOf(4, 1200, 900, 'panels')).toEqual({ cols: 2, rows: 2, rowHeight: 450, spanLast: false })
-  expect(gridOf(5, 1440, 800, 'lead').spanLast).toBe(true)
+  expect(gridOf(5, 1440, 800, 'lead').spanLast).toBe(false)
+  expect(gridOf(7, 1100, 800, 'briefs').spanLast).toBe(false)
+  expect(gridOf(5, 900, 800, 'briefs').spanLast).toBe(false)
 })
 it('holds places through pushes, appends newcomers and releases moved and missing threads', () => {
   const list = (...pairs: string[]) => pairs.map(([section, key]) => ({ section, key }))

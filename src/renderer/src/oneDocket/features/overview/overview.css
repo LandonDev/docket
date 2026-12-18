@@ -133,7 +133,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) min(42%, 136px);
-  grid-template-areas: 'title model' 'step time' 'context time';
+  grid-template-areas: 'title model' 'step time';
   align-items: start;
   gap: 2px 8px;
   padding: 8px;
@@ -174,20 +174,15 @@
 .ov-detail {
   grid-area: step;
 }
-.ov-context {
-  grid-area: context;
-}
 .ov-space {
   grid-area: space;
 }
-.ov-detail,
-.ov-context {
+.ov-detail {
   margin-left: 24px;
 }
 .ov-time,
 .ov-detail,
 .ov-space,
-.ov-context,
 .ov-legend {
   font-size: 12px;
   line-height: 16px;
@@ -203,20 +198,22 @@
   white-space: nowrap;
 }
 .ov-row .ov-time {
-  align-content: start;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   text-align: end;
-  gap: 2px 6px;
+  gap: 6px;
+  overflow: hidden;
 }
-.ov-row .ov-time > span:not(.ov-progress) {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.ov-row .ov-title > span:first-of-type {
+  -webkit-line-clamp: 1;
 }
 .ov-row .ov-model {
   overflow: hidden;
   white-space: nowrap;
 }
 .ov-progress {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin-inline-start: 24px;
   height: 3px;
   margin-top: 2px;
   background: var(--border);
@@ -229,9 +226,6 @@
 .ov:not([data-view='Workspaces']) .ov-row {
   grid-template-areas: 'title model' 'step time' 'space time';
 }
-.ov:not([data-view='Workspaces']) .ov-context {
-  display: none;
-}
 .ov:not([data-view='Workspaces']) .ov-space {
   margin-left: 24px;
 }
@@ -243,7 +237,10 @@
 .ov[data-view='Catch-up'] .ov-row {
   padding-block: 12px;
 }
-.ov-row .ov-detail { -webkit-line-clamp: 1 }
+.ov[data-view='Workspaces'] .ov-row .ov-detail {
+  -webkit-line-clamp: 1;
+  max-height: 16px;
+}
 @container results (min-width: 780px) {
   .ov[data-view='Catch-up'] .ov-columns:has(section + section) {
     grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
@@ -584,7 +581,9 @@
   overflow-wrap: anywhere;
 }
 .ov[data-view='Catch-up'] .ov-detail {
+  font-size: 13px;
   line-height: 20px;
+  -webkit-line-clamp: 4;
 }
 
 /* The grid owns the dividing lines. Each tile decides where its facts fit. */
@@ -766,4 +765,4 @@
 
 .ov-list[data-form='briefs'] .ov-cell { border-bottom: 1px solid var(--border); border-top: 0 }
 .ov-list { position: relative }
-.ov-cell { position: relative; transform-origin: top left }
+.ov-cell { position: relative; overflow: clip }

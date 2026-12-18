@@ -2,7 +2,22 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { DUR, EASE_EXIT, EASE_OUT_CSS, SPRING_LAYOUT_CSS } from '../../../lib/ease'
 import { useReducedMotion } from '../../../lib/motion'
 
-type Place = { cell: HTMLElement; tail: HTMLElement | null; left: number; top: number; width: number; height: number }
+type Box = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
+type Place = Box & { cell: HTMLElement; tail?: Box & { element: HTMLElement } }
+
+function bounds(box: Box) {
+  return { left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' }
+}
+
+// Save the transcript's position while it still has its panel and header.
+function transcript(cell: HTMLElement) {
+  const element = cell.querySelector<HTMLElement>('.ov-tail')
+  if (!element) return
+  const origin = cell.getBoundingClientRect()
+  const { left, top, width, height } = element.getBoundingClientRect()
+  return { element, left: left - origin.left - cell.clientLeft, top: top - origin.top - cell.clientTop, width, height }
+}
+
 const exit = 'cubic-bezier(' + EASE_EXIT.join(',') + ')'
 
 // Save positions in list coordinates. A manual scroll between two updates
@@ -14,7 +29,7 @@ function positions(list: HTMLElement) {
     if (key)
       places.set(key, {
         cell,
-        tail: cell.querySelector('.ov-tail'),
+        tail: transcript(cell),
         left: cell.offsetLeft,
         top: cell.offsetTop,
         width: cell.offsetWidth,
@@ -73,20 +88,15 @@ export function useGridMotion(list: RefObject<HTMLElement | null>, visible: bool
     for (const [key, from] of old.places) {
       const to = places.get(key)
       if (!to) {
-        leave(from.cell, root, {
-          left: from.left + 'px',
-          top: from.top + 'px',
-          width: from.width + 'px',
-          height: from.height + 'px'
-        })
+        leave(from.cell, root, bounds(from))
         continue
       }
-      if (from.tail && !to.tail) leave(from.tail, to.cell, { inset: '0', overflow: 'hidden' })
-      if (!from.tail && to.tail) enter(to.tail, true)
+      if (from.tail && !to.tail) leave(from.tail.element, to.cell, { ...bounds(from.tail), margin: '0' })
+      if (!from.tail && to.tail) enter(to.tail.element, true)
       if (from.left === to.left && from.top === to.top && from.width === to.width && from.height === to.height) continue
       if (reduced || !to.width || !to.height) enter(to.cell, true)
       else {
-        const transform = `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width},${from.height / to.height})`
+        const transform = `translate(${from.left - to.left}px,${from.top - to.top}px)`
         animations.push(
           to.cell.animate([{ transform }, { transform: 'none' }], {
             duration: SPRING_LAYOUT_CSS.ms,

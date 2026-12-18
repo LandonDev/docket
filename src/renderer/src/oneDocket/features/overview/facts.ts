@@ -19,7 +19,7 @@ export function attention({ row, state }: Item) {
 }
 
 const ignore = () => () => {}
-export function useMasterNeed(item: Item, now: number, visible = true) {
+export function useMasterNeed(item: Item, now: number, visible: boolean) {
   const enabled = visible && item.row.isMaster
   return useSyncExternalStore(enabled ? masterFeed.subscribe : ignore, () => {
     if (!enabled) return

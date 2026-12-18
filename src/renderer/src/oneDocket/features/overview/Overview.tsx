@@ -96,6 +96,7 @@ const ThreadRow = memo(function ThreadRow({ item, open, inspect, ...props }: {
   now: number
   scale: number
   view: View
+  visible: boolean
   active: boolean
 }) {
   tallyRender('overviewThread')
@@ -185,7 +186,19 @@ export function Overview({ ports }: { ports: FramePorts }) {
     }
   }
   const grouped = columns.flatMap((c) => c.groups.flatMap(([, items]) => items))
-  const loading = !!ports.activity && (!activity || (!activity.revision && !activity.rows.length))
+  // A port can stay on its initial empty snapshot while the host is unreachable.
+  const unavailable = !activity || (!activity.revision && !activity.rows.length)
+  const [timedOut, setTimedOut] = useState(false)
+  const waitingForActivity = visible && !!ports.activity && unavailable
+  useEffect(() => {
+    if (!waitingForActivity) {
+      setTimedOut(false)
+      return
+    }
+    const timer = setTimeout(() => setTimedOut(true), 5000)
+    return () => clearTimeout(timer)
+  }, [waitingForActivity])
+  const loading = waitingForActivity && !timedOut
   // A folded workspace must keep its disclosure even when few rows remain.
   const layout = useForm(list, visible, view, JSON.stringify([view, criteria, collapsed, loading]),
     grouped, selected.length, collapsed.length > 0)
@@ -444,7 +457,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         className={depth ? 'ov-child' : undefined}
         style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 12 + 'px' } as CSSProperties) : undefined}
       >
-        <ThreadRow {...{ item, now, scale, view }} active={preview === item} open={openItem} inspect={inspectItem} />
+        <ThreadRow {...{ item, now, scale, view, visible }} active={preview === item} open={openItem} inspect={inspectItem} />
         {nested && total > 0 && (
           <>
             <ItemButton
@@ -505,15 +518,15 @@ export function Overview({ ports }: { ports: FramePorts }) {
           <Results loading={loading}>
           {tiled ? (
             <TileGrid {...{ form, grid, tiles, preview, now, visible }} open={openItem} inspect={inspectItem} />
-          ) : selected.length === 0 && !(view === 'Workspaces' && columns.length) ? (
+          ) : unavailable || (selected.length === 0 && !(view === 'Workspaces' && columns.length)) ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>
-                  {!activity ? 'Activity unavailable' : filtered ? 'No matching threads' : 'No open threads'}
+                  {unavailable ? 'Activity unavailable' : filtered ? 'No matching threads' : 'No open threads'}
                 </EmptyTitle>
-                {!activity && <EmptyDescription>Check the connection to your computers.</EmptyDescription>}
+                {unavailable && <EmptyDescription>Check the connection to your computers.</EmptyDescription>}
               </EmptyHeader>
-              {filtered && (
+              {!unavailable && filtered && (
                 <Button size="sm" variant="outline" onClick={() => edit(initial)}>
                   Clear filters
                 </Button>

@@ -88,3 +88,14 @@ it('uses three briefs for the first read and replaces the bones with the answer'
   view.rerender(<Results loading={false}>Ready</Results>)
   expect(view.getByText('Ready')).toBeTruthy()
 })
+
+it('shows a finished row’s available result once in both tile sizes', () => {
+  const a = item('Checks', 'done')
+  a.state = 'Finished'
+  a.row.updatedAt = 1234
+  a.row.latestStep = 'All labels read cleanly'
+  const view = render(<Tile {...props} item={a} />)
+  expect(view.getAllByText('All labels read cleanly')).toHaveLength(1)
+  view.rerender(<Panel {...props} item={a} />)
+  expect(view.getAllByText('All labels read cleanly')).toHaveLength(1)
+})

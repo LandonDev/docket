@@ -37,6 +37,7 @@ export function Timing({ item, now, grouped = false, compact = false }: { item: 
   }
   const status = timingStatus(item)
   const noEstimate = !eta && !status && !mark && state === 'Running'
+  const showElapsed = !compact || (!status && !eta && state !== 'Finished')
   const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
     <span className="ov-time" data-held={item.held || undefined}>
@@ -46,11 +47,11 @@ export function Timing({ item, now, grouped = false, compact = false }: { item: 
           detail={reason !== state && reason !== STATUS_WORD[mark] && reason !== row.title ? reason : undefined}
         />
       )}
-      {status && <span>{status}</span>}
-      {row.activeElapsed != null && (
+      {status && <span className="truncate">{status}</span>}
+      {showElapsed && row.activeElapsed != null && (
         <span className="ov-duration">
           {duration(row.activeElapsed)}
-          {noEstimate && ', no estimate'}
+          {noEstimate && <span className={compact ? 'sr-only' : undefined}>, no estimate</span>}
         </span>
       )}
       {eta && row.estimatedPercent != null && <strong className="text-foreground">{row.estimatedPercent}%</strong>}
@@ -65,9 +66,6 @@ export function Timing({ item, now, grouped = false, compact = false }: { item: 
         </Tip>
       ) : (
         noEstimate && row.activeElapsed == null && <span>No estimate</span>
-      )}
-      {compact && eta && row.estimatedPercent != null && (
-        <span className="ov-progress" aria-hidden><span style={{width: row.estimatedPercent + '%'}} /></span>
       )}
     </span>
   )
@@ -101,6 +99,7 @@ export function Thread({
   now,
   scale,
   active,
+  visible,
   open,
   preview
 }: {
@@ -109,6 +108,7 @@ export function Thread({
   now: number
   scale: number
   active: boolean
+  visible: boolean
   open: () => void
   preview: () => void
 }) {
@@ -116,8 +116,9 @@ export function Thread({
   const grouped = view === 'Workspaces'
   const title = row.title || 'Untitled thread'
   const context = item.master || item.project
-  const {mark, reason, busy, status} = facts(item, useMasterNeed(item, now))
-  const step = busy || status
+  const {mark, reason, busy, status} = facts(item, useMasterNeed(item, now, visible))
+  const step = busy || status || (grouped && context !== row.title ? context : undefined)
+  const percent = liveForecast(item) ? row.estimatedPercent : undefined
   return (
     <div className="ov-line" data-active={active || undefined}>
       <ItemButton
@@ -146,9 +147,11 @@ export function Thread({
             <span className="ov-detail">{step}</span>
           </TruncateTip>
         )}
-        {context && <span className="ov-context truncate">{context}</span>}
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}
         <Timing item={item} now={now} compact />
+        {percent != null && (
+          <span className="ov-progress" aria-hidden><span style={{width: percent + '%'}} /></span>
+        )}
       </ItemButton>
       <Button tabIndex={-1} size="icon-sm" variant="ghost" aria-label={'Preview ' + title} onClick={preview}>
         <PanelRight />

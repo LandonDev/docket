@@ -4,12 +4,13 @@ import '../../../lib/tcserver/workspaces'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { masterFeed } from '../../../lib/masters'
 import { devRenders } from '../../../lib/devRenders'
 import { clockTime, dayTime } from '../../../lib/duration'
 import * as clock from '../../../lib/turnClock'
 import * as marks from '../../../lib/sessionSeen'
 import { sessionStore } from '../../../lib/tcserver/store'
-import type { FramePorts, ThreadRef } from '../../ports'
+import type { FramePorts, ThreadRef, ActivitySnapshot } from '../../ports'
 import type { ActivityRow } from '../activity/activity'
 import entry from './entry'
 import { views } from './model'
@@ -627,7 +628,13 @@ it('holds data changes, animates once, and applies a search immediately without 
   try {
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(720)
-    const animate = vi.fn(() => ({cancel: vi.fn(), finished:Promise.resolve()}))
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.matches('.ov-tail') ? new DOMRect(40, 128, 350, 224) : new DOMRect()
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.closest('[data-form="panels"]') ? 60 : 0
+    })
+    const animate = vi.fn((_frames: Keyframe[]) => ({cancel: vi.fn(), finished:Promise.resolve()}))
     const original = HTMLElement.prototype.animate
     Object.defineProperty(HTMLElement.prototype,'animate',{configurable:true,writable:true,value:animate})
     try {
@@ -640,7 +647,11 @@ it('holds data changes, animates once, and applies a search immediately without 
       expect(form()).toBe('panels')
       act(()=>vi.advanceTimersByTime(1))
       expect(form()).toBe('briefs')
-      expect(animate).toHaveBeenCalled()
+      const moves = animate.mock.calls.flatMap(([frames]) => frames.map(frame => frame.transform))
+      expect(moves).toContain('translate(60px,0px)')
+      expect(moves.join(' ')).not.toContain('scale')
+      const ghost = document.querySelector<HTMLElement>('.ov-cell > .ov-tail[aria-hidden]')!
+      expect([ghost.style.left, ghost.style.top, ghost.style.width, ghost.style.height]).toEqual(['40px','128px','350px','224px'])
       animate.mockClear()
       fireEvent.change(screen.getByRole('searchbox'),{target:{value:'One'}})
       expect(form()).toBe('panels')
@@ -683,4 +694,32 @@ it('opens the matching queued child from a panel without selecting its master', 
   expect(openThread).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('Open thread'))
   expect(openThread.mock.calls[0][0]).toEqual(child.ref)
+})
+
+it.each([undefined, {version: 1, revision: 0, hosts: [], rows: []}])('ends a stalled first read and recovers on the next snapshot', (initial) => {
+  vi.useFakeTimers()
+  try {
+    const {ports, refresh, update} = setup([])
+    const snapshot = vi.spyOn(ports.activity!, 'getSnapshot').mockReturnValue(initial as ActivitySnapshot)
+    refresh()
+    expect(document.querySelector('.ov-list [aria-busy="true"]')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(5000))
+    expect(screen.getByText('Activity unavailable')).toBeTruthy()
+    expect(document.querySelector('.ov-list [aria-busy="true"]')).toBeNull()
+    snapshot.mockRestore()
+    update([run])
+    expect(row('Compile')).toBeTruthy()
+  } finally { vi.useRealTimers() }
+})
+
+it('releases the master feed when the Overview row is hidden', () => {
+  const release = vi.fn()
+  const subscribe = vi.spyOn(masterFeed, 'subscribe').mockReturnValue(release)
+  const rows = [item('Lead', {isMaster:true, status:'running'})]
+  const {update} = setup(rows)
+  expect(subscribe).toHaveBeenCalledTimes(1)
+  update(rows, false)
+  expect(release).toHaveBeenCalledTimes(1)
+  update(rows)
+  expect(subscribe).toHaveBeenCalledTimes(2)
 })
