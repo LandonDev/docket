@@ -7,7 +7,7 @@ import type { MenuRow } from "./menuRows";
  * A workspace's light or dark, the one row both layouts' workspace menus
  * carry (lib/workspaceScheme.ts): Appearance › Light, Dark or System. Absent
  * where the window may not change it: no key, the record unread, or a given
- * or managed computer, which follows his choice and writes none.
+ * or managed computer, which wears the defaults and writes none.
  */
 const PICK = "scheme:";
 const CHOICES: { value: ThemePreference; label: string }[] = [

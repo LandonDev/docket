@@ -21,7 +21,7 @@ size, text size and motion.
 - A place in no workspace is dark with no setting: Chats, Work Chats,
   Settings, Computers, Masters, Today, Overview and every other global page.
 - The row is absent where he cannot choose: a given or managed computer
-  (it follows the box and writes none), a record not read yet, a key that
+  (refused the layout record, it wears the defaults and writes none), a record not read yet, a key that
   names one window only (`isWindowKey`).
 - The old Code and Work themes (`docket.colorScheme`,
   `docket.colorScheme.work`) are dropped at boot, not carried over.
