@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { isWindowKey, mergeLayoutEntry, mergeWorkspaceLayout, parseWorkspaceLayout, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
+import type { LayoutEntry, WorkspaceLayout } from "@shared/workspaceLayout";
+import { isWindowKey, mergeLayoutEntry, mergeWorkspaceLayout } from "@shared/workspaceLayoutMerge";
 import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "./connection/link";
 import { registry } from "./connection/registry";
@@ -175,23 +176,27 @@ export function workspaceKeyOf(row: WorkspaceMeta): string | null {
 export function startWorkspaceSchemes(link: Link): () => void {
   let closed = false;
   let generation = 0;
-  const take = (answer: Answer): void => {
-    if (closed) return;
-    const incoming = parseWorkspaceLayout(answer.workspaceLayout);
-    const next = answer.follow || !record ? incoming : mergeWorkspaceLayout(record, incoming);
-    if (next === record && follow === answer.follow) return;
+  // The schema carries zod, which the first paint does not. Answers wait on it; every change keeps the order it came in.
+  const schema = import("@shared/workspaceLayout");
+  let queue = Promise.resolve();
+  const inOrder = (step: () => void | Promise<void>): void => {
+    queue = queue.then(step).catch(() => {});
+  };
+  const wear = (next: WorkspaceLayout, nextFollow: boolean): void => {
+    if (closed || (next === record && follow === nextFollow)) return;
     record = next;
-    follow = answer.follow;
+    follow = nextFollow;
     notify();
     writeCache();
   };
+  const take = (answer: Answer): void =>
+    inOrder(async () => {
+      const incoming = (await schema).parseWorkspaceLayout(answer.workspaceLayout);
+      wear(answer.follow || !record ? incoming : mergeWorkspaceLayout(record, incoming), answer.follow);
+    });
   // A computer that may not read the layout wears the defaults.
   const refused = (error: unknown): void => {
-    if (closed || !/forbidden/.test(String(error))) return;
-    record = {};
-    follow = true;
-    notify();
-    writeCache();
+    if (/forbidden/.test(String(error))) inOrder(() => wear({}, true));
   };
   send = (change) => {
     if (!link.connected) return;
@@ -220,12 +225,7 @@ export function startWorkspaceSchemes(link: Link): () => void {
     }
   }
   const offPush = link.onPush((push) => {
-    if (push.push === "workspaceLayout.clear" && !closed) {
-      record = {};
-      follow = true;
-      notify();
-      writeCache();
-    }
+    if (push.push === "workspaceLayout.clear") inOrder(() => wear({}, true));
     if (push.push === "workspaceLayout") take(push);
   });
   const offOpen = link.onOpen(() => void exchange());

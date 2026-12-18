@@ -28,7 +28,11 @@ function hostLink(start: Answer | Error) {
   return { link, sets, push: (push: Push) => pushes.forEach((listener) => listener(push)) };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Answers wait on the record's schema, a lazy import (zod stays out of the first paint), and then on each other. */
+const settle = async () => {
+  await vi.dynamicImportSettled();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 /** A window's storage, kept across "windows" (module reloads) in one test. */
 function storage() {
@@ -94,8 +98,10 @@ describe("a workspace's choice", () => {
     mod.startWorkspaceSchemes(link as never);
     await settle();
     push({ push: "workspaceLayout", workspaceLayout: { workspaces: { "code:repo": { scheme: { value: "light", at: 20 } } } }, follow: false });
+    await settle();
     expect(mod.workspaceChoice("code:repo")).toBe("light");
     push({ push: "workspaceLayout", workspaceLayout: { workspaces: { "code:repo": { scheme: { value: "system", at: 15 } } } }, follow: false });
+    await settle();
     expect(mod.workspaceChoice("code:repo")).toBe("light");
   });
 
@@ -125,6 +131,7 @@ describe("a workspace's choice", () => {
     await settle();
     expect(mod.workspaceChoice("job:purdue")).toBe("dark");
     cleared.push({ push: "workspaceLayout.clear" });
+    await settle();
     expect(mod.workspaceChoice("job:purdue")).toBe("light");
   });
 
@@ -162,6 +169,7 @@ describe("a key that moves", () => {
     mod.moveSchemeKeys(new Map([["code:env-box:w1", "code:L1"]]));
     expect(mod.workspaceChoice("code:L1")).toBe("light");
     push({ push: "workspaceLayout", workspaceLayout: { workspaces: { "code:L1": { scheme: { value: "system", at: 9 } } } }, follow: false });
+    await settle();
     expect(mod.workspaceChoice("code:L1")).toBe("system");
     // An older choice under the link's key loses to the copy's newer one.
     mod.moveSchemeKeys(new Map([["code:env-box:w2", "code:L2"]]));
@@ -170,6 +178,7 @@ describe("a key that moves", () => {
       workspaceLayout: { workspaces: { "code:L2": { scheme: { value: "dark", at: 1 } }, "code:env-box:w2": { scheme: { value: "light", at: 2 } } } },
       follow: false,
     });
+    await settle();
     expect(mod.workspaceChoice("code:L2")).toBe("light");
     // A change is written under the key the choice is worn under.
     mod.setWorkspaceScheme("code:L2", "dark");

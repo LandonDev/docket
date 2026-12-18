@@ -502,6 +502,9 @@ export const WORK_ASKS: readonly Ask[] = [
   ["workspace.create", "operate", ok, ok, refused, refused],
   ["workspace.list", "read", ok, ok, ok, ok],
   ["workspace.setAccounts", "admin", ok, hidden("surfaces/settings/Workspace.tsx"), hidden("surfaces/settings/Workspace.tsx"), hidden("surfaces/settings/Workspace.tsx")],
+  // A window that may not read the layout wears the default themes, and so never writes one.
+  ["workspaceLayout.get", "admin", ok, hidden("lib/workspaceScheme.ts"), hidden("lib/workspaceScheme.ts"), hidden("lib/workspaceScheme.ts")],
+  ["workspaceLayout.set", "admin", ok, hidden("lib/workspaceScheme.ts"), hidden("lib/workspaceScheme.ts"), hidden("lib/workspaceScheme.ts")],
 ];
 
 // The literal is still in the dormant Today source. Registering its wire schema calls for a real row.
@@ -966,4 +969,5 @@ export const ASK_PARAMS: Partial<Record<ClientRequest["method"], unknown>> = {
   "work.workspace.set": {"workspaceId": "w", "patch": {}},
   "workspace.create": {},
   "workspace.setAccounts": {"workspaceId": "w", "pins": {}},
+  "workspaceLayout.set": {"workspaceLayout": {}},
 };
