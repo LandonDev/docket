@@ -1154,13 +1154,14 @@ export const MASTER_TOOLS = [
     // A copy of src/shared/gate.ts's NEEDS_YOU_TOOL_DESCRIPTION and NEEDS_YOU_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'needs_you',
     description:
-      "Raise an act only the person can do (a sign-in code to type, a publish to press) under Needs you on your board, with a notice to his phone unless this thread is open; clear it when done. Only a master may call it. With `title` it raises one (five open at most); with `clear` it clears it; with neither it lists the open ones. Never for what your tools or threads can do, nor a question or choice: decide those; a rule to ask him nothing holds.",
+      "Master only. Own each act only he can do. Use title to raise (five max), check when possible, clear as soon as met or moot and all by batch end. No args lists. Never for work you can do, nor a question or choice: decide those; a rule to ask him nothing holds.",
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'What he must do, 60 characters at most, starting with the verb: "Enter the code Apple sent to your phone".' },
         detail: { type: 'string', description: 'Where or by when, 80 characters at most.' },
         expiresInMinutes: { type: 'number', description: 'Drop the item on its own after this many minutes (a code that lapses).' },
+        check: { type: 'string', minLength: 1, maxLength: 1024, description: 'Cheap read-only shell command in this folder every minute. Exit 0 clears. Unfenced full access only.' },
         clear: { type: 'string', description: 'The id of an item to clear, as the raise answered it.' }
       }
     }

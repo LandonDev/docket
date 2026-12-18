@@ -244,3 +244,27 @@ it('reads the project label only from the matching computer', () => {
   })
   expect(rows[0]).toMatchObject({ projectName: 'Site', workspace: { host: 'mac', workspaceId: 'site' } })
 })
+
+it('drops a stopped child when its batch lands it or finishes, keeping a new question', () => {
+  const master = meta('m', { isMaster: true })
+  const child = meta('c', { status: 'stopped', masterId: 'm' })
+  const needs = (patch: Partial<HeldMaster>, row = child) => snapshot([master, row], {
+    briefs: new Map([[threadKey(ref('m')), { needs: [], threads: [], ...patch } as HeldMaster]])
+  }).rows[1].needsYou
+  expect(needs({})).toBe(true)
+  expect(needs({ landedAt: { c: now } })).toBe(false)
+  expect(needs({ landedAt: { c: now } }, { ...child, updatedAt: now + 1 })).toBe(true)
+  expect(needs({ landed: { titles: [], count: 0, at: now } })).toBe(false)
+  expect(needs({ landedAt: { c: now } }, { ...child, status: 'waiting' })).toBe(true)
+})
+
+it('drops the pending action with a resolved blocker but keeps a later failure', () => {
+  const master = meta('m', { isMaster: true })
+  const blocked = { id: 'c', title: 'Test', why: 'errored' }
+  const brief = { needs: [], threads: [], blocked, landedAt: { c: now } } as unknown as HeldMaster
+  const row = (updatedAt: number) => snapshot([master, meta('c', { masterId: 'm', status: 'error', updatedAt })], {
+    briefs: new Map([[threadKey(ref('m')), brief]])
+  }).rows[1]
+  expect(row(now - 1)).toMatchObject({ needsYou: false, actionPending: false })
+  expect(row(now + 1)).toMatchObject({ needsYou: true, actionPending: true })
+})

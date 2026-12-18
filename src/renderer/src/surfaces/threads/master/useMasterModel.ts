@@ -1,3 +1,4 @@
+import { needEnds, staleFailureBlock } from "@shared/needEnds";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   newerSeen,
@@ -503,6 +504,7 @@ export function batchFromPush(push: unknown, masterId: string): BatchState | nul
     rules: batch.rules && typeof batch.rules === "object" ? { ...DEFAULT_BATCH_RULES, ...batch.rules } : DEFAULT_BATCH_RULES,
     steps: batch.steps,
     landed: Array.isArray(batch.landed) ? batch.landed : [],
+    ...(batch.landedAt ? { landedAt: batch.landedAt } : {}),
     pending: Array.isArray(batch.pending) ? batch.pending : [],
     held: Array.isArray(batch.held) ? batch.held : [],
     blocked: batch.blocked ?? null,
@@ -709,7 +711,7 @@ export function stepRunning(batch: Pick<BatchState, "steps">): boolean {
 
 /** What the board itself draws from the batch: its list of children, the
  *  landed, the host's done list, the child that blocks the end, and whether a step runs. */
-export type BatchView = Pick<BatchState, "landed" | "blocked" | "children" | "done"> & {
+export type BatchView = Pick<BatchState, "landed" | "landedAt" | "finishedAt" | "blocked" | "children" | "done"> & {
   running: boolean;
   /** Each step's id, kind and status: which are rows now (boardModel.ts `stepRowsOf`). */
   steps: { id: string; kind: BatchState["steps"][number]["kind"]; status: BatchState["steps"][number]["status"] }[];
@@ -721,11 +723,13 @@ const NO_NEEDS: NeedsYou[] = [];
 
 const viewOf = (state: BatchState): BatchView => ({
   landed: state.landed,
+  landedAt: state.landedAt,
+  finishedAt: state.finishedAt,
   blocked: state.blocked,
   children: state.children,
   done: state.done,
   running: stepRunning(state),
-  steps: state.steps.map((s) => ({ id: s.id, kind: s.kind, status: s.status })),
+  steps: state.steps.filter((s) => !s.resolved).map((s) => ({ id: s.id, kind: s.kind, status: s.status })),
   needs: state.needs ?? NO_NEEDS,
 });
 
@@ -995,6 +999,9 @@ const refSig = (r: BoardRowRef): string =>
 
 /** What the layout reads beyond the metas: each row's digest facts and the batch's word on what blocks its end. */
 export type LayoutFacts = {
+  landed?: readonly string[];
+  landedAt?: BatchState["landedAt"];
+  finishedAt?: number | null;
   /** A row's digest (its `wait` and `since`, a prototype's `looks`, and whether it has a finish time). */
   digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since" | "looks" | "eta"> | undefined;
   /** The child the batch names as blocking its end. */
@@ -1050,10 +1057,15 @@ export function boardLayout(
   const refs = rows.map((row, i): BoardRowRef => {
     const stored = metaOf(row.meta.id);
     const digest = facts.digestOf?.(row.meta.id);
-    const wait = waitOf(row.meta, digest?.wait, down.has(row.meta.id));
+    const landing = facts.landed?.find((id) => names(id, row.meta, facts.hostIdOf));
+    const resolved = needEnds.thread(
+      row.meta.status, row.meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,
+      row.meta.failure?.at ?? digest?.since ?? row.meta.updatedAt, facts.finishedAt,
+    );
+    const wait = resolved && (row.meta.status === "error" || row.meta.status === "stopped") ? null : waitOf(row.meta, digest?.wait, down.has(row.meta.id));
     // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
-    const blocks = !!blocked && blocked.why !== "unreachable" && names(blocked.sessionId, row.meta, facts.hostIdOf);
-    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id), between: digest?.eta?.job?.between });
+    const blocks = !!blocked && blocked.why !== "unreachable" && !staleFailureBlock(blocked.why, row.meta.status) && names(blocked.sessionId, row.meta, facts.hostIdOf);
+    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, resolved, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id), between: digest?.eta?.job?.between });
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,
@@ -1093,6 +1105,9 @@ export function useBoardLayout(
   live: (environmentId: string) => boolean,
   digests?: BoardDigests,
   blocked: BatchState["blocked"] = null,
+  landed?: readonly string[],
+  landedAt?: BatchState["landedAt"],
+  finishedAt?: number | null,
 ): BoardLayout {
   const cache = useRef<BoardLayout>(EMPTY_LAYOUT);
   // The metas, and the digests' wait and time in state: a task tick or a last word lays nothing out.
@@ -1108,8 +1123,8 @@ export function useBoardLayout(
     [digests],
   );
   const facts = useMemo<LayoutFacts>(
-    () => ({ digestOf: digests ? (id) => digests.get(id) : undefined, blocked, hostIdOf: (slot) => sessionStore.hostIdOf(slot), asks: agentAsks }),
-    [digests, blocked],
+    () => ({ digestOf: digests ? (id) => digests.get(id) : undefined, blocked, landed, landedAt, finishedAt, hostIdOf: (slot) => sessionStore.hostIdOf(slot), asks: agentAsks }),
+    [digests, blocked, landed, landedAt, finishedAt],
   );
   // A child the store held and no longer does was removed by its host: the
   // batch's list, answered before that, must not stand it back up.
@@ -1222,7 +1237,7 @@ export function useMasterModel(master: Pick<SessionMeta, "id" | "environmentId">
   const listed = useMemo(() => batchChildrenOf(view), [view]);
   const statuses = useEnvironmentStatuses();
   const live = useCallback((environmentId: string) => statuses.get(environmentId)?.transport === "open", [statuses]);
-  const layout = useBoardLayout(master.id, board.children, listed, live, board.digests, view.blocked);
+  const layout = useBoardLayout(master.id, board.children, listed, live, board.digests, view.blocked, view.landed, view.landedAt, view.finishedAt);
   // The other hosts in reach with rows on the board, as one stable key.
   const farHosts = useMemo(
     () => [...new Set(layout.rows.map((r) => r.environmentId))].filter((id) => id !== master.environmentId && live(id)).sort().join("\n"),

@@ -23,9 +23,9 @@ private extension SessionMeta {
     }
 }
 
-private func state(landed: [String] = [], blocked: BatchBlocked? = nil, needs: [NeedsYou]? = nil, steps: [BatchStep]? = nil) -> BatchState {
+private func state(landed: [String] = [], landedAt: [String: Int]? = nil, blocked: BatchBlocked? = nil, needs: [NeedsYou]? = nil, steps: [BatchStep]? = nil) -> BatchState {
     let empty = BatchState.empty(masterId: "m")
-    return BatchState(masterId: "m", rules: empty.rules, steps: steps ?? empty.steps, landed: landed, pending: [], held: [], blocked: blocked, finishedAt: nil, needs: needs)
+    return BatchState(masterId: "m", rules: empty.rules, steps: steps ?? empty.steps, landed: landed, landedAt: landedAt, pending: [], held: [], blocked: blocked, finishedAt: nil, needs: needs)
 }
 
 /// The metas as placed rows, each with the digest named for it.
@@ -56,6 +56,17 @@ private func clock(_ ms: Int) -> String { plain(MasterBoard.clockTime(ms, calend
 private let evening = 1_796_614_260_000
 
 @Suite struct BoardGroupTests {
+    @Test("a landed failure, a resolved step and a reset limit no longer ask for action") func resolvedNeeds() {
+        let failed = BatchStep(id: "smoke", name: "Smoke", kind: .shell, status: .failed, resolved: true, detail: "Exit 1", at: 1, log: [])
+        let batch = state(landed: ["a"], steps: [failed])
+        #expect(MasterBoard.stepRows(BatchSteps.liveSteps(batch)).needs.isEmpty)
+        #expect(one(thread("a", status: .error), state: batch).group == .landed)
+        let prior = state(landed: ["a"], landedAt: ["a": 4])
+        #expect(one(thread("a", status: .error, updatedAt: 5), state: prior).group == .needs)
+        let rows = placed([thread("b", status: .error, failure: stamped(resetsAt: evening, now: evening - 1))])
+        #expect(MasterBoard.limitRows(rows, time: clock, clock: clock, now: evening).map(\.quiet) == [true])
+    }
+
     @Test("a question is his; a failure and a stopped thread are his; a limit only waits; the rest by what they do") func groups() {
         #expect(MasterBoard.group(status: .waiting, wait: nil, blocked: false) == .needs)
         // A question beats any wait the host names.

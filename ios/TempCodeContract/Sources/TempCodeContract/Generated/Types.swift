@@ -330,6 +330,7 @@ public struct Failure: Codable, Hashable, Sendable {
         }
     }
 
+    public let at: Int?
     public let kind: FailureKind
     public let account: String?
     public let summary: String
@@ -338,7 +339,8 @@ public struct Failure: Codable, Hashable, Sendable {
     public let limit: Limit?
     public let resume: Resume?
 
-    public init(kind: FailureKind, account: String?, summary: String, cause: String, roomElsewhere: Bool? = nil, limit: Limit? = nil, resume: Resume? = nil) {
+    public init(at: Int? = nil, kind: FailureKind, account: String?, summary: String, cause: String, roomElsewhere: Bool? = nil, limit: Limit? = nil, resume: Resume? = nil) {
+        self.at = at
         self.kind = kind
         self.account = account
         self.summary = summary
@@ -349,11 +351,12 @@ public struct Failure: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, account, summary, cause, roomElsewhere, limit, resume
+        case at, kind, account, summary, cause, roomElsewhere, limit, resume
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(at, forKey: .at)
         try container.encode(kind, forKey: .kind)
         try container.encode(account, forKey: .account)
         try container.encode(summary, forKey: .summary)
@@ -2609,6 +2612,7 @@ public struct BatchStep: Codable, Hashable, Sendable {
     public let name: String
     public let kind: BatchStepKind
     public let status: BatchStepStatus
+    public let resolved: Bool?
     public let detail: String
     public let at: Int?
     public let startedAt: Int?
@@ -2617,11 +2621,12 @@ public struct BatchStep: Codable, Hashable, Sendable {
     public let log: [String]
     public let logCount: Int?
 
-    public init(id: String, name: String, kind: BatchStepKind, status: BatchStepStatus, detail: String, at: Int?, startedAt: Int? = nil, endedAt: Int? = nil, progress: Progress? = nil, log: [String], logCount: Int? = nil) {
+    public init(id: String, name: String, kind: BatchStepKind, status: BatchStepStatus, resolved: Bool? = nil, detail: String, at: Int?, startedAt: Int? = nil, endedAt: Int? = nil, progress: Progress? = nil, log: [String], logCount: Int? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
         self.status = status
+        self.resolved = resolved
         self.detail = detail
         self.at = at
         self.startedAt = startedAt
@@ -2632,7 +2637,7 @@ public struct BatchStep: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, kind, status, detail, at, startedAt, endedAt, progress, log, logCount
+        case id, name, kind, status, resolved, detail, at, startedAt, endedAt, progress, log, logCount
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2641,6 +2646,7 @@ public struct BatchStep: Codable, Hashable, Sendable {
         try container.encode(name, forKey: .name)
         try container.encode(kind, forKey: .kind)
         try container.encode(status, forKey: .status)
+        try container.encodeIfPresent(resolved, forKey: .resolved)
         try container.encode(detail, forKey: .detail)
         try container.encode(at, forKey: .at)
         try container.encodeIfPresent(startedAt, forKey: .startedAt)
@@ -2766,6 +2772,7 @@ public struct BatchState: Codable, Hashable, Sendable {
     public let rules: BatchRules
     public let steps: [BatchStep]
     public let landed: [String]
+    public let landedAt: [String: Int]?
     public let pending: [String]
     public let held: [String]
     public let blocked: BatchBlocked?
@@ -2775,11 +2782,12 @@ public struct BatchState: Codable, Hashable, Sendable {
     public let needs: [NeedsYou]?
     public let landedCount: Int?
 
-    public init(masterId: String, rules: BatchRules, steps: [BatchStep], landed: [String], pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil) {
+    public init(masterId: String, rules: BatchRules, steps: [BatchStep], landed: [String], landedAt: [String: Int]? = nil, pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil) {
         self.masterId = masterId
         self.rules = rules
         self.steps = steps
         self.landed = landed
+        self.landedAt = landedAt
         self.pending = pending
         self.held = held
         self.blocked = blocked
@@ -2791,7 +2799,7 @@ public struct BatchState: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case masterId, rules, steps, landed, pending, held, blocked, done, finishedAt, children, needs, landedCount
+        case masterId, rules, steps, landed, landedAt, pending, held, blocked, done, finishedAt, children, needs, landedCount
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2800,6 +2808,7 @@ public struct BatchState: Codable, Hashable, Sendable {
         try container.encode(rules, forKey: .rules)
         try container.encode(steps, forKey: .steps)
         try container.encode(landed, forKey: .landed)
+        try container.encodeIfPresent(landedAt, forKey: .landedAt)
         try container.encode(pending, forKey: .pending)
         try container.encode(held, forKey: .held)
         try container.encode(blocked, forKey: .blocked)
@@ -3955,10 +3964,12 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     public struct Failure: Codable, Hashable, Sendable {
         public let summary: String
         public let cap: Bool
+        public let at: Int?
 
-        public init(summary: String, cap: Bool) {
+        public init(summary: String, cap: Bool, at: Int? = nil) {
             self.summary = summary
             self.cap = cap
+            self.at = at
         }
     }
     public struct Blocked: Codable, Hashable, Sendable {
@@ -4007,6 +4018,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     public let runningStep: RunningStep?
     public let threads: [Thread]
     public let failure: Failure?
+    public let landedAt: [String: Int]?
     public let updatedAt: Int
     public let readAt: Int?
     public let parent: String?
@@ -4014,7 +4026,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     public let blocked: Blocked?
     public let landed: Landed?
 
-    public init(id: String, title: String, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, runningStep: RunningStep? = nil, threads: [Thread], failure: Failure?, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
+    public init(id: String, title: String, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, runningStep: RunningStep? = nil, threads: [Thread], failure: Failure?, landedAt: [String: Int]? = nil, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
         self.id = id
         self.title = title
         self.status = status
@@ -4025,6 +4037,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
         self.runningStep = runningStep
         self.threads = threads
         self.failure = failure
+        self.landedAt = landedAt
         self.updatedAt = updatedAt
         self.readAt = readAt
         self.parent = parent
@@ -4034,7 +4047,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, status, line, lineAt, needs, failedStep, runningStep, threads, failure, updatedAt, readAt, parent, eta, blocked, landed
+        case id, title, status, line, lineAt, needs, failedStep, runningStep, threads, failure, landedAt, updatedAt, readAt, parent, eta, blocked, landed
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -4049,6 +4062,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
         try container.encodeIfPresent(runningStep, forKey: .runningStep)
         try container.encode(threads, forKey: .threads)
         try container.encode(failure, forKey: .failure)
+        try container.encodeIfPresent(landedAt, forKey: .landedAt)
         try container.encode(updatedAt, forKey: .updatedAt)
         try container.encodeIfPresent(readAt, forKey: .readAt)
         try container.encodeIfPresent(parent, forKey: .parent)

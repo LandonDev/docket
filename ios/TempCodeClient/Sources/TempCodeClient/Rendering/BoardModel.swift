@@ -38,8 +38,8 @@ extension MasterBoard {
     /// cannot reach waits on the link.
     public static func wait(status: SessionStatus, failure: FailureKind?, after: String?, digest: BoardWait?, linkDown: Bool = false) -> BoardWait? {
         if linkDown { return BoardWait(kind: .hostLink) }
-        if let digest { return digest }
-        let working = status == .running || status == .starting
+        let working = status == .running || status == .starting || status == .watching || status == .queued || status == .done
+        if let digest, digest.kind != .limit || !working { return digest }
         if let failure, limitKinds.contains(failure), !working { return BoardWait(kind: .limit) }
         if status == .queued { return after.map { BoardWait(kind: .sibling, sessionId: $0) } ?? BoardWait(kind: .slot) }
         return nil
@@ -174,7 +174,17 @@ extension MasterBoard {
             // 'unreachable' is the link's to say (the row waits on it); every other reason is his to act on.
             var blocked: String?
             if let b = state.blocked, b.sessionId == row.sessionId || b.sessionId == row.batchKey, b.why != .unreachable {
-                blocked = blockedReason(b.why, host: b.environmentId.flatMap(hostName))
+                let moving = [.starting, .running, .queued, .watching, .done].contains(row.status)
+                if !moving || ![.errored, .failed, .stopped, .interrupted].contains(b.why) {
+                    blocked = blockedReason(b.why, host: b.environmentId.flatMap(hostName))
+                }
+            }
+            let at = row.meta?.failure?.at ?? digest?.since ?? row.meta?.updatedAt ?? row.createdAt
+            let when = state.landedAt?[row.batchKey] ?? 0
+            let sinceFailure = landed.contains(row.batchKey) && (when == 0 || at <= when)
+            let resolved = (row.status == .error || row.status == .stopped) && (sinceFailure || state.finishedAt.map { at <= $0 } == true)
+            if resolved && digest?.looks?.showing != true {
+                return Placed(row: row, group: .landed, wait: nil, digest: digest, blocked: nil, landed: landed.contains(row.batchKey), at: at)
             }
             let group = group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil, showing: digest?.looks?.showing == true, preview: row.meta.map(LookRules.watchesPreview) ?? false, open: openJob(status: row.status, eta: digest?.eta))
             return Placed(row: row, group: group, wait: wait, digest: digest, blocked: blocked, landed: landed.contains(row.batchKey), at: digest?.since ?? row.meta?.updatedAt ?? row.createdAt)
@@ -298,7 +308,10 @@ extension MasterBoard {
                 targets: [.resume: rows(line.resume), .fallback: rows(line.fallback)],
                 // Only a limit the host will not clear by itself asks him (`needsHim`): Resume as Opus while the host waits
                 // for Fable stays on the muted row, his to take or leave (the desktop's rule, R1-S10).
-                quiet: !line.needsHim
+                quiet: !line.needsHim || rows(line.ids).allSatisfy { row in
+                    let failure = row.meta?.failure
+                    return failure?.resume?.state == .owed || failure?.limit?.room == true || failure?.limit?.resetsAt.map { $0 <= Double(now) } == true
+                }
             )
         }
         let old = zip(held, read).filter { !covered.contains($0.0.row.key) && !$0.1.ruled }.map(\.0)
@@ -332,7 +345,7 @@ extension MasterBoard {
         var working: [BatchSteps.LiveStep] = []
         var needs: [BatchSteps.LiveStep] = []
         for step in steps {
-            if step.kind == .land, step.status != .failed { continue }
+            if step.resolved || (step.kind == .land && step.status != .failed) { continue }
             if step.status == .running { working.append(step) } else if step.status == .failed { needs.append(step) }
         }
         return (working, needs)

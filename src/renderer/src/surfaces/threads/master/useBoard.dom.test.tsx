@@ -22,7 +22,7 @@ vi.mock("../../../lib/connection", () => ({
 
 import { PaneVisibilityContext } from "../../../hooks/paneVisibility";
 import { emptyBatch, type NeedsYou } from "@server/shared/contract-batch";
-import { BatchHolder, BOARD_RENEW_MS, BoardDigests, useBatchView, useBoard, useFarDigests } from "./useMasterModel";
+import { batchFromPush, BatchHolder, BOARD_RENEW_MS, BoardDigests, useBatchView, useBoard, useFarDigests } from "./useMasterModel";
 
 const asked = (method: string) => request.mock.calls.filter((c) => c[0] === method).length;
 
@@ -104,5 +104,23 @@ it("a push that adds one thing the master raised keeps the object of each it alr
   // One that reads differently is a new object.
   act(() => holder.set({ ...emptyBatch("m"), needs: [need("n1", "Approve the dev deploy"), need("n2", "Enter the code")] }));
   expect(view.result.current.needs[0]).not.toBe(first);
+  view.unmount();
+});
+
+it("removes a cleared request and a resolved failure on the next push without losing the log", () => {
+  const holder = new BatchHolder("m");
+  const state = emptyBatch("m");
+  const failed = { ...state.steps[0], status: "failed" as const, at: 10, log: ["Failed"] };
+  holder.set({ ...state, steps: [failed], needs: [{ id: "n", title: "Sign in", at: 8 }] });
+  const view = renderHook(() => useBatchView(holder));
+  expect(view.result.current.needs).toHaveLength(1);
+  expect(view.result.current.steps.map((step) => step.status)).toEqual(["failed"]);
+  const next = batchFromPush({
+    push: "batch",
+    state: { ...state, steps: [{ ...failed, resolved: true }], needs: [], landed: ["c"], landedAt: { c: 12 }, finishedAt: 14 },
+  }, "m");
+  act(() => holder.set(next!));
+  expect(view.result.current).toMatchObject({ needs: [], steps: [], landedAt: { c: 12 }, finishedAt: 14 });
+  expect(holder.get().steps[0].log).toEqual(["Failed"]);
   view.unmount();
 });

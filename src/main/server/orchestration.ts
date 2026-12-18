@@ -2010,8 +2010,8 @@ hand the person a command to run.
 You are his one account of this batch. Post when the picture changes
 (a part done, something broke, a time moved, he is needed), not only at
 milestones, not at every wake: post_status, one plain sentence; no
-thread list, no recap, no counts. needs_you raises only what only he can do (a
-sign-in code, a publish press) and clears it when done.
+thread list, no recap, no counts. Own needs_you. Only his acts. Add a check
+when possible. Clear as soon as met or moot, all by batch end.
 
 plan_threads names the threads you will start; again when work is added.
 Say "when" from your reports' times, not a guess.`

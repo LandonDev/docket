@@ -1,3 +1,4 @@
+import { needEnds } from './needEnds'
 import type { Failure, SessionMeta } from './events'
 import { limitOutWords, limitStopsOf, limitSubject, stopWhyOf, type StoppedMeta as LimitStopMeta } from './limitResume'
 import { sameReset } from './usageMeter'
@@ -53,7 +54,7 @@ export interface LimitLine {
   needsHim: boolean
 }
 
-type StoppedMeta = LimitStopMeta & Partial<Pick<SessionMeta, 'canContinue' | 'parentId' | 'treeHasPaused'>>
+type StoppedMeta = LimitStopMeta & Partial<Pick<SessionMeta, 'status' | 'canContinue' | 'parentId' | 'treeHasPaused'>>
 
 /** A thread the strip counts: stopped on a usage limit, and not moving again. A thread a press has just
  *  continued keeps its failure until its first new row; `canContinue` is already false, and it has left. */
@@ -91,7 +92,7 @@ export function limitLinesOf(sessions: readonly StoppedMeta[], clock: (at: numbe
     // only while the host will still be waiting then: its stamp says when it gives the stop up (`resume.until`; an
     // older host's stamp has none, and is taken at its word).
     const together = resetsAt !== null && waiting.every((f) => sameReset(f.limit?.resetsAt ?? null, resetsAt) && (f.resume?.until === undefined || resetsAt <= f.resume.until))
-    const needsHim = stops.some((f) => f.resume?.state !== 'owed')
+    const manual = stops.some((f) => f.resume?.state !== 'owed')
     const n = threadsWord(stops.length)
     const resume = stops.length === 1 ? 'resumes' : 'resume'
     return {
@@ -99,7 +100,7 @@ export function limitLinesOf(sessions: readonly StoppedMeta[], clock: (at: numbe
       provider: group.provider,
       name: group.name,
       title: back ? backWords(group.name) : `${limitOutWords(group.name)}${resetsAt !== null ? ` until\u00a0${about ? 'about\u00a0' : ''}${clock(resetsAt)}` : ''}`,
-      detail: needsHim ? `${n} stopped` : back ? `${n} resuming` : together ? `${n} ${resume} then` : `${n} ${resume} when it is back`,
+      detail: manual ? `${n} stopped` : back ? `${n} resuming` : together ? `${n} ${resume} then` : `${n} ${resume} when it is back`,
       resetsAt,
       about,
       accounts: group.accounts,
@@ -110,7 +111,7 @@ export function limitLinesOf(sessions: readonly StoppedMeta[], clock: (at: numbe
         resume: ids((f) => f.limit?.room === true && f.resume?.state !== 'owed'),
         fallback: ids((f) => f.limit?.fallback === true && f.limit.room !== true)
       },
-      needsHim
+      needsHim: stops.some((f, i) => f.resume?.state !== 'owed' && !needEnds.limit(byId.get(group.sessionIds[i])?.status ?? 'error', f.limit, now))
     }
   })
 }

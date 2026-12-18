@@ -1,3 +1,6 @@
+import { hostBoardDigests } from './boardDigest'
+import { mastersBrief } from './mastersBrief'
+import { MastersWatch } from './mastersWatch'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -2793,3 +2796,69 @@ describe('a child the person stopped', () => {
     expect(batches.get(master).blocked).toBeNull()
   })
 })
+
+it('clears a checked need and a retried shell step on the live board and menu', async () => {
+  batches.dispose()
+  batches = new Batches({ registry, store, environmentId: 'proof', pushEveryMs: 0 })
+  batches.attach()
+  setBatches(batches)
+  registry.setBatchNews(id => batches.needNews(id))
+  const ws = await registry.createWorkspace(root, 'ws')
+  const project = await registry.createProject(ws.id, 'Proof', 'local')
+  const m = await registry.create({ cwd: root, provider: 'claude', agentType: 'orchestrator', permission: 'auto', projectId: project.id, threadType: 'chat', title: 'Proof' })
+  registry.setMaster(m.id, true)
+  await registry.send(m.id, 'Start')
+  const master = () => registry.get(m.id)!
+  const board = hostBoardDigests(registry, store, () => true)
+  const detach = board.attach()
+  const watch = new MastersWatch({
+    localId: 'proof',
+    hosts: () => [{ id: 'proof', name: 'Proof', up: true }],
+    ask: () => mastersBrief({
+      hostId: 'proof', listRaw: () => registry.listRaw(), failure: id => registry.foldOf(id)?.failure,
+      batch: id => batches.peek(id), farThreads: () => [], line: id => board.lineOf(id)
+    }),
+    onLocal: listener => {
+      const offBatch = batches.onChange(state => listener({ push: 'batch', state }))
+      const offMeta = registry.onMeta(session => listener({ push: 'session', session }))
+      return () => { offBatch(); offMeta() }
+    }
+  })
+  const read = async () => {
+    const { state } = await board.board(m.id, () => batches.get(m.id))
+    return {
+      items: state.needs?.map(n => n.title),
+      failed: state.steps.filter(s => s.status === 'failed' && !s.resolved).map(s => s.name),
+      dot: watch.snapshot().rows.some(r => r.id === m.id && r.needsHim)
+    }
+  }
+  const clear = { items: [], failed: [], dot: false }
+  watch.start()
+  try {
+    await vi.waitFor(() => expect(watch.snapshot().rows.some(r => r.id === m.id)).toBe(true))
+    expect(batches.needsYouTool(master(), { title: 'Sign in', check: 'test -f signed-in' })).toMatch(/^raised/)
+    await batches.checkNeeds()
+    expect(await read()).toEqual({ ...clear, items: ['Sign in'], dot: true })
+    idle(m.id)
+    await settle()
+    await registry.send(m.id, 'Check sign-in')
+    expect(sends.get(m.id)?.at(-1)).toContain('Sign in')
+    const turns = sends.get(m.id)?.length
+    writeFileSync(join(master().cwd, 'signed-in'), '')
+    await batches.checkNeeds()
+    expect(await read()).toEqual(clear)
+    expect(sends.get(m.id)).toHaveLength(turns!)
+    const c = await child(project.id, m.id, 'Build')
+    const steps = [{ id: 'smoke', kind: 'shell' as const, name: 'Smoke', run: 'test -f pass', cwd: root }]
+    batches.setRules(m.id, { steps })
+    finish(c)
+    await vi.waitFor(async () => expect(await read()).toEqual({ ...clear, failed: ['Smoke'], dot: true }), { timeout: 5000 })
+    writeFileSync(join(root, 'pass'), '')
+    batches.rulesTool(master(), { steps })
+    await vi.waitFor(() => expect(batches.get(m.id).steps.find(s => s.id === 'smoke')?.status).toBe('passed'), { timeout: 5000 })
+    expect(await read()).toEqual(clear)
+  } finally {
+    watch.stop()
+    detach()
+  }
+}, 15_000)

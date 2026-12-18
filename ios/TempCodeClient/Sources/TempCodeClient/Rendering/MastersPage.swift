@@ -83,7 +83,7 @@ public enum MastersPage {
 
     public static func turnToken(_ brief: MasterBrief) -> String? {
         guard let failure = brief.failure, !failure.cap else { return nil }
-        return failure.summary
+        return failure.summary + (failure.at.map { " \($0)" } ?? "")
     }
 
     public static func openNeeds(_ needs: [NeedsYou], now: Int) -> [NeedsYou] {

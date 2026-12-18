@@ -9245,7 +9245,7 @@ export class SessionRegistry {
       this.limitReasons.delete(sessionId)
       this.failureGen.set(sessionId, (this.failureGen.get(sessionId) ?? 0) + 1)
       const resume = this.resumer.stopped(sessionId, failure, { limitKnown: !!this.limits && !!owner && limitProviderOf(owner) !== null })
-      event = { ...event, failure: resume ? { ...failure, resume } : failure }
+      event = { ...event, failure: { ...failure, ...(resume ? { resume } : {}), at: Date.now() } }
     }
     // The settle that ends a stopped turn: what is parked for the thread
     // (its subagents' reports) waits for its next turn instead of starting one.

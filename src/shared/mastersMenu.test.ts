@@ -361,6 +361,17 @@ describe('blockedOf', () => {
 })
 
 describe('foldMasterPush', () => {
+  it('keeps the landing time through older snapshots and drops it with the landing', () => {
+    const hosts = hostsOf(brief())
+    const read = () => hosts.get('box')!.get('m1')!.landedAt
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child()], landed: ['c1'], landedAt: { c1: NOW } }) }, NOW)
+    expect(read()).toEqual({ c1: NOW })
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: undefined }) }, NOW)
+    expect(read()).toEqual({ c1: NOW })
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child()], landed: [] }) }, NOW)
+    expect(read()).toBeUndefined()
+  })
+
   it('a batch push moves what landed; one with no children (an older host) keeps what was held', () => {
     const hosts = hostsOf(brief())
     expect(foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child({ status: 'idle' })], landed: ['c1'], finishedAt: NOW }) }, NOW)).toBe('changed')

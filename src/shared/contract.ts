@@ -951,6 +951,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       title: z.string().max(200).optional(),
       detail: z.string().max(2_000).optional(),
       expiresInMinutes: z.number().positive().max(10_080).optional(),
+      check: z.string().min(1).max(1024).optional(),
       clear: z.string().optional()
     })
   }),

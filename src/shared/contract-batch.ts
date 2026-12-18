@@ -56,6 +56,8 @@ export const BatchStepSchema = z.object({
   name: z.string(),
   kind: BatchStepKindSchema,
   status: BatchStepStatusSchema,
+  /** Still in the console, no longer a request for action. */
+  resolved: z.boolean().optional(),
   /** one line for the step's row: "3 of 5 branches landed", the failed step's last log line, why it was skipped */
   detail: z.string(),
   /** when the step last changed, or null while pending */
@@ -230,6 +232,8 @@ export const BatchStateSchema = z.object({
   steps: z.array(BatchStepSchema),
   /** children whose branch has landed on the project branch */
   landed: z.array(z.string()),
+  /** A later turn can fail after a landing. Zero for a landing recorded before the host kept times. */
+  landedAt: z.record(z.string(), z.number().int()).optional(),
   /** children not yet landed (queued, running, waiting, done but unmerged) */
   pending: z.array(z.string()),
   /** under `all-at-once`: children whose merge_branch was held, their branch recorded, in landing order */
@@ -377,7 +381,8 @@ export const MasterBriefSchema = z.object({
    *  host it lives on; one that is `waiting` waits on his answer */
   threads: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), host: z.string() })),
   /** its trailing failed turn while it still shows; `cap` a usage cap, which is not his to fix */
-  failure: z.object({ summary: z.string(), cap: z.boolean() }).nullable(),
+  failure: z.object({ summary: z.string(), cap: z.boolean(), at: z.number().int().optional() }).nullable(),
+  landedAt: z.record(z.string(), z.number().int()).optional(),
   updatedAt: z.number().int(),
   /** `SessionMeta.readAt`; absent from a host older than the mark */
   readAt: z.number().int().optional(),

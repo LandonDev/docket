@@ -72,9 +72,9 @@ enum BatchDelta {
                 log = Array((held + step.log.lines.dropFirst(count - step.log.from)).suffix(logLines))
                 logCount = max(count, step.log.from + step.log.lines.count)
             }
-            return BatchStep(id: step.id, name: step.name, kind: step.kind, status: step.status, detail: step.detail, at: step.at, startedAt: step.startedAt, endedAt: step.endedAt, progress: step.progress.map { BatchStep.Progress(done: $0.done, total: $0.total, label: $0.label) }, log: log, logCount: logCount)
+            return BatchStep(id: step.id, name: step.name, kind: step.kind, status: step.status, resolved: step.resolved, detail: step.detail, at: step.at, startedAt: step.startedAt, endedAt: step.endedAt, progress: step.progress.map { BatchStep.Progress(done: $0.done, total: $0.total, label: $0.label) }, log: log, logCount: logCount)
         }
-        let state = BatchState(masterId: next.masterId, rules: next.rules, steps: steps, landed: next.landed, pending: next.pending, held: next.held, blocked: next.blocked, done: next.done, finishedAt: next.finishedAt, children: next.children, needs: next.needs, landedCount: next.landedCount)
+        let state = BatchState(masterId: next.masterId, rules: next.rules, steps: steps, landed: next.landed, landedAt: next.landedAt, pending: next.pending, held: next.held, blocked: next.blocked, done: next.done, finishedAt: next.finishedAt, children: next.children, needs: next.needs, landedCount: next.landedCount)
         return (state, gap)
     }
 }

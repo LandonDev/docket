@@ -418,13 +418,15 @@ public enum BatchSteps {
         public let endedAt: Int?
         public let progress: BatchStep.Progress?
         public let log: [String]
+        public let resolved: Bool
 
-        public init(id: String, name: String, kind: BatchStepKind, run: String? = nil, status: BatchStepStatus, detail: String = "", startedAt: Int? = nil, endedAt: Int? = nil, progress: BatchStep.Progress? = nil, log: [String] = []) {
+        public init(id: String, name: String, kind: BatchStepKind, run: String? = nil, status: BatchStepStatus, resolved: Bool = false, detail: String = "", startedAt: Int? = nil, endedAt: Int? = nil, progress: BatchStep.Progress? = nil, log: [String] = []) {
             self.id = id
             self.name = name
             self.kind = kind
             self.run = run
             self.status = status
+            self.resolved = resolved
             self.detail = detail
             self.startedAt = startedAt
             self.endedAt = endedAt
@@ -470,7 +472,7 @@ public enum BatchSteps {
                 let total = state.landed.count + state.pending.count
                 if total > 0 { progress = BatchStep.Progress(done: state.landed.count, total: total) }
             }
-            out.append(LiveStep(id: step.id, name: step.name.isEmpty ? spec.name : step.name, kind: kind, run: spec.run, status: status, detail: step.detail, startedAt: started, endedAt: endedAt, progress: progress, log: step.log))
+            out.append(LiveStep(id: step.id, name: step.name.isEmpty ? spec.name : step.name, kind: kind, run: spec.run, status: status, resolved: step.resolved == true, detail: step.detail, startedAt: started, endedAt: endedAt, progress: progress, log: step.log))
         }
         for spec in specs where !seen.contains(spec.id) {
             out.append(LiveStep(id: spec.id, name: spec.name, kind: spec.kind, run: spec.run, status: .pending))

@@ -181,6 +181,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
             public let name: String
             public let kind: BatchStepKind
             public let status: BatchStepStatus
+            public let resolved: Bool?
             public let detail: String
             public let at: Int?
             public let startedAt: Int?
@@ -189,11 +190,12 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
             public let logCount: Int?
             public let log: Log
 
-            public init(id: String, name: String, kind: BatchStepKind, status: BatchStepStatus, detail: String, at: Int?, startedAt: Int? = nil, endedAt: Int? = nil, progress: Progress? = nil, logCount: Int? = nil, log: Log) {
+            public init(id: String, name: String, kind: BatchStepKind, status: BatchStepStatus, resolved: Bool? = nil, detail: String, at: Int?, startedAt: Int? = nil, endedAt: Int? = nil, progress: Progress? = nil, logCount: Int? = nil, log: Log) {
                 self.id = id
                 self.name = name
                 self.kind = kind
                 self.status = status
+                self.resolved = resolved
                 self.detail = detail
                 self.at = at
                 self.startedAt = startedAt
@@ -204,7 +206,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
             }
 
             private enum CodingKeys: String, CodingKey {
-                case id, name, kind, status, detail, at, startedAt, endedAt, progress, logCount, log
+                case id, name, kind, status, resolved, detail, at, startedAt, endedAt, progress, logCount, log
             }
 
             public func encode(to encoder: any Encoder) throws {
@@ -213,6 +215,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
                 try container.encode(name, forKey: .name)
                 try container.encode(kind, forKey: .kind)
                 try container.encode(status, forKey: .status)
+                try container.encodeIfPresent(resolved, forKey: .resolved)
                 try container.encode(detail, forKey: .detail)
                 try container.encode(at, forKey: .at)
                 try container.encodeIfPresent(startedAt, forKey: .startedAt)
@@ -226,6 +229,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
         public let masterId: String
         public let rules: BatchRules
         public let landed: [String]
+        public let landedAt: [String: Int]?
         public let pending: [String]
         public let held: [String]
         public let blocked: BatchBlocked?
@@ -236,10 +240,11 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
         public let landedCount: Int?
         public let steps: [Step]
 
-        public init(masterId: String, rules: BatchRules, landed: [String], pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil, steps: [Step]) {
+        public init(masterId: String, rules: BatchRules, landed: [String], landedAt: [String: Int]? = nil, pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil, steps: [Step]) {
             self.masterId = masterId
             self.rules = rules
             self.landed = landed
+            self.landedAt = landedAt
             self.pending = pending
             self.held = held
             self.blocked = blocked
@@ -252,7 +257,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case masterId, rules, landed, pending, held, blocked, done, finishedAt, children, needs, landedCount, steps
+            case masterId, rules, landed, landedAt, pending, held, blocked, done, finishedAt, children, needs, landedCount, steps
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -260,6 +265,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
             try container.encode(masterId, forKey: .masterId)
             try container.encode(rules, forKey: .rules)
             try container.encode(landed, forKey: .landed)
+            try container.encodeIfPresent(landedAt, forKey: .landedAt)
             try container.encode(pending, forKey: .pending)
             try container.encode(held, forKey: .held)
             try container.encode(blocked, forKey: .blocked)

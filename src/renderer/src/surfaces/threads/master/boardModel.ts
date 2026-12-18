@@ -1,3 +1,4 @@
+import { needEnds } from "@shared/needEnds";
 import type { BoardWait, MasterStatus, NeedsYou } from "@server/shared/contract-batch";
 import { statusStale } from "@server/shared/contract-batch";
 import type { BatchEta, Coming, Eta } from "@server/shared/contract-eta";
@@ -41,6 +42,7 @@ export type RowFacts = {
   wait: BoardWait["kind"] | null;
   /** The batch names it as what blocks its end, for a reason he can act on. */
   blocked: boolean;
+  resolved?: boolean;
   /** A prototype showing looks he has not picked from (the digest's `looks.showing`): the pick is his alone. */
   showing?: boolean;
   /** A live subagent of it waits on him (a question, an approval): the thread runs, yet he is needed (R1-O6). */
@@ -61,9 +63,9 @@ export function waitOf(
   linkDown = false,
 ): BoardWait | null {
   if (linkDown) return { kind: "host-link" };
-  if (wait) return wait;
-  const working = meta.status === "running" || meta.status === "starting";
-  if (meta.failure && LIMIT_KINDS.has(meta.failure.kind) && !working) return { kind: "limit" };
+  const settled = meta.status === "error" || meta.status === "stopped" || meta.status === "idle" || meta.status === "paused";
+  if (wait && (wait.kind !== "limit" || settled)) return wait;
+  if (meta.failure && LIMIT_KINDS.has(meta.failure.kind) && settled) return { kind: "limit" };
   if (meta.status === "queued") return meta.after ? { kind: "sibling", sessionId: meta.after } : { kind: "slot" };
   return null;
 }
@@ -79,9 +81,10 @@ export function waitOf(
  */
 export function boardGroupOf(meta: GroupedMeta, facts: RowFacts): BoardGroupId {
   const { status } = meta;
-  if (status === "waiting" || facts.asks) return "needs";
+  if (!needEnds.question(status, facts.asks) || facts.showing) return "needs";
+  if (facts.resolved && (status === "error" || status === "stopped")) return "landed";
   if (facts.wait === "limit") return "waiting";
-  if (status === "error" || status === "stopped" || facts.blocked || facts.showing) return "needs";
+  if (status === "error" || status === "stopped" || facts.blocked) return "needs";
   if (facts.wait || status === "queued") return "waiting";
   return groupOf(meta, facts.between) === "running" ? "working" : "landed";
 }

@@ -1,3 +1,4 @@
+import { needEnds, staleFailureBlock } from '@shared/needEnds'
 import type { BoardDigest } from '@shared/contract-batch'
 import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
 import { percentOf } from '@shared/etaPercent'
@@ -244,12 +245,19 @@ export function projectActivity(
     const summary = summaries.get(key)
     const workspace = workspaceId ? { host: ref.host, workspaceId } : null
     const master = m !== root && root.isMaster ? refOf(root) : relation(root.masterId)
-    const wait = waitOf(m, digest?.wait)
-    const blocked = master && briefs.get(threadKey(master))?.blocked
-    const blocksBatch = blocked?.id === m.id && (!blocked.host || blocked.host === ref.host)
+    const batch = master ? briefs.get(threadKey(master)) : undefined
+    const blocked = batch?.blocked
+    const landedAt = batch?.landedAt?.[`${ref.host}:${m.id}`] ?? batch?.landedAt?.[m.id]
+    const resolved =
+      (m.status === 'error' || m.status === 'stopped') &&
+      needEnds.thread(m.status, m.archived, landedAt, m.failure?.at ?? digest?.since ?? m.updatedAt, batch?.landed?.at)
+    const wait = resolved ? null : waitOf(m, digest?.wait)
+    const blocksBatch =
+      !resolved && blocked?.id === m.id && (!blocked.host || blocked.host === ref.host) && !staleFailureBlock(blocked.why, m.status)
     const needsYou =
       boardGroupOf(m, {
         wait: wait?.kind ?? null,
+        resolved,
         blocked: blocksBatch,
         asks: asks.has(m.id),
         showing: digest?.looks?.showing,

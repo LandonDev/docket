@@ -1,3 +1,4 @@
+import { needEnds } from './needEnds'
 import type { MasterBrief, NeedsYou } from './contract-batch'
 import type { SessionMeta } from './events'
 import type { Eta } from './contract-eta'
@@ -47,9 +48,9 @@ export const unread = (brief: Pick<MasterBrief, 'updatedAt' | 'readAt'>): boolea
 
 /** A failure's name for "he has seen this one": the step and when it failed; the failed turn's summary. */
 export const stepToken = (brief: Pick<MasterBrief, 'failedStep'>): string | undefined => (brief.failedStep ? `${brief.failedStep.name} ${brief.failedStep.at}` : undefined)
-export const turnToken = (brief: Pick<MasterBrief, 'failure'>): string | undefined => (brief.failure && !brief.failure.cap ? brief.failure.summary : undefined)
+export const turnToken = (brief: Pick<MasterBrief, 'failure'>): string | undefined => (brief.failure && !brief.failure.cap ? [brief.failure.summary, brief.failure.at].filter(v => v !== undefined).join(' ') : undefined)
 
-export const openNeeds = (needs: readonly NeedsYou[], now: number): NeedsYou[] => needs.filter((n) => n.expiresAt === undefined || n.expiresAt > now)
+export const openNeeds = (needs: readonly NeedsYou[], now: number): NeedsYou[] => needs.filter((n) => !needEnds.item(n, now))
 
 /** Every host's masters as this Mac holds them: host → master id → brief. */
 export type MastersByHost = Map<string, Map<string, HeldMaster>>
@@ -84,15 +85,15 @@ export type MasterNeed =
   /** its newest failed step, not yet seen */
   | { kind: 'step'; name: string; at: number }
   /** its own failed turn, not yet seen */
-  | { kind: 'failure'; summary: string }
+  | { kind: 'failure'; summary: string; at?: number }
 
 /** Every thing only he can do for a master, in the order `needsHim` says them: the menu says the first, the Masters page lists them all. */
 export function needsOf(brief: HeldMaster, now: number): MasterNeed[] {
   const needs: MasterNeed[] = openNeeds(brief.needs, now).map((n) => ({ kind: 'item', id: n.id, title: n.title, ...(n.detail ? { detail: n.detail } : {}), at: n.at }))
-  if (brief.status === 'waiting') needs.push({ kind: 'ask' })
-  for (const t of brief.threads) if (t.status === 'waiting') needs.push({ kind: 'thread', id: t.id, host: t.host, title: t.title })
+  if (!needEnds.question(brief.status)) needs.push({ kind: 'ask' })
+  for (const t of brief.threads) if (!needEnds.question(t.status)) needs.push({ kind: 'thread', id: t.id, host: t.host, title: t.title })
   if (brief.failedStep && brief.seen?.step !== stepToken(brief)) needs.push({ kind: 'step', name: brief.failedStep.name, at: brief.failedStep.at })
-  if (brief.failure && !brief.failure.cap && brief.seen?.turn !== turnToken(brief)) needs.push({ kind: 'failure', summary: brief.failure.summary })
+  if (brief.failure && !brief.failure.cap && brief.seen?.turn !== turnToken(brief)) needs.push({ kind: 'failure', summary: brief.failure.summary, ...(brief.failure.at !== undefined ? { at: brief.failure.at } : {}) })
   return needs
 }
 

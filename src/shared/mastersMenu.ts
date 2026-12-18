@@ -1,3 +1,4 @@
+import { needEnds } from './needEnds'
 import { watchedLine } from './video/watchWords'
 import { MASTER_LANDED_TITLES, fitLine, type BatchState, type MasterBrief, type MasterBriefs } from './contract-batch'
 import type { SessionMeta } from './events'
@@ -33,7 +34,10 @@ export const MENU_LINE_MAX = 96
  */
 export function masterFailure(meta: Pick<SessionMeta, 'status' | 'failure'>): MasterBrief['failure'] {
   const f = meta.failure
-  if (f) return { summary: f.summary, cap: f.kind === 'rate_limited' || f.kind === 'quota' }
+  // A watching master's limit is a status summary, never a failed-turn need.
+  const cap = f?.kind === 'rate_limited' || f?.kind === 'quota'
+  if (needEnds.turn(meta.status, f) && !(cap && meta.status === 'watching')) return null
+  if (f) return { summary: f.summary, ...(f.at !== undefined ? { at: f.at } : {}), cap }
   return meta.status === 'error' ? { summary: 'Failed', cap: false } : null
 }
 
@@ -122,7 +126,7 @@ export function blockedOf(blocked: BatchState['blocked'] | undefined, children: 
 /** The part of a brief the batch's state holds, as the master's host says it. */
 export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, 'needs' | 'failedStep' | 'runningStep' | 'threads' | 'landed' | 'blocked'> {
   const failedAt = (s: BatchPart['steps'][number]): number => s.endedAt ?? s.at ?? 0
-  const failed = state.steps.filter((s) => s.status === 'failed').sort((a, b) => failedAt(b) - failedAt(a))[0]
+  const failed = state.steps.filter((s) => !needEnds.step(s, state.steps, state.finishedAt)).sort((a, b) => failedAt(b) - failedAt(a))[0]
   const running = state.steps.find((s) => s.status === 'running')
   return {
     needs: openNeeds(state.needs ?? [], now),
@@ -165,7 +169,7 @@ export type MasterPush =
   | { push: 'session'; session: SessionMeta }
   | { push: 'sessions'; sessions: SessionMeta[] }
   | { push: 'notes'; sessionId: string; doc: { text: string; updatedAt: number | null } }
-  | { push: 'batch'; state: Pick<BatchState, 'masterId' | 'steps' | 'needs' | 'children'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>> }
+  | { push: 'batch'; state: BatchPart & Pick<BatchState, 'masterId' | 'landedAt'> }
   | { push: 'session-removed'; sessionIds: string[] }
   /** the batch's finish as its host shows it moved, came or went */
   | { push: 'master-eta'; masterId: string; eta: Eta | null }
@@ -304,6 +308,7 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
         failedStep,
         ...(runningStep ? { runningStep } : {}),
         threads: push.state.children ? mergeThreads(threads, held.threads) : held.threads,
+        landedAt: push.state.children ? push.state.landedAt : held.landedAt,
         landed: push.state.children ? landed : held.landed,
         blocked: push.state.blocked === undefined ? held.blocked : blocked
       }

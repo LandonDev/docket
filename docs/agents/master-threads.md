@@ -1324,6 +1324,42 @@ this is the short one.
   master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`; the batch's other tools to a master and a chat that may pin
   itself, `BATCH_TOOLS`, docs/agents/app-bridge.md); he clears one with
   `batch.clearNeed { masterId, id }` (operate, the board's Dismiss).
+  The master owns each item. Give `needs_you` a cheap, read-only shell
+  `check` when possible. Clear an item as soon as it is met or stops
+  mattering. Close all items by the end of the batch.
+
+  `src/shared/needEnds.ts` holds the rules for the host and desktop.
+
+  | Need | When it ends |
+  | --- | --- |
+  | A raised item | The check exits 0, someone clears it, it expires, the batch ends, or its master leaves, loses its pin or goes into the archive. |
+  | A failed step | That step passes, a later release passes in the same batch, or the batch ends. The console keeps the result. |
+  | A stopped or failed thread | It starts again, resumes, goes into the archive, lands or its batch finishes. An older landing or finish cannot clear a new failure. |
+  | A master's failed turn | It takes another turn. The failure time tells two identical verdicts apart. |
+  | A question or approval | The card closes on any host. A subagent's open card still counts. |
+  | A usage limit | The thread resumes, the reset arrives or the account has room. Resume can stay under Waiting. |
+
+  The host checks the current facts on reads and pushes. `Batches.checkNeeds`
+  also runs once a minute on the stall watch. It runs one command at a
+  time, for up to five seconds, with no input and no output saved. A
+  timeout, launch error or nonzero exit leaves the item open. A check
+  that passes writes a batch notice and a line for the next wake. It
+  starts no model turn. At each wake `needNews` adds the open titles,
+  ids and ages to the master's news, including after a message, sign-in,
+  publish or child change. The notifier can withdraw a notice while the
+  digest decides. It cannot recall a push it has handed off.
+
+  Only a local, unfenced full-access code master with shell permission
+  (including the effective `conduct.selfShell` rule) can set a check. Work,
+  linked project threads, read-only roles and restricted modes use the
+  wake reminder. The host stores the command on its private batch
+  row with its computer and folder. It drops the command if either or
+  the grant changes. `needCheck.ts` uses the host command shell with a
+  small OS and login environment and a process group or Windows job.
+  Read-only is an instruction to the master. The shell has the account's
+  full file and network access, including its login scripts. Keep secrets
+  out of the command. Dismissal, archive and shutdown stop a running check.
+
   The board's Run again on a failed step is his message to the master
   (`runAgainWords`), which runs the step with its own tools; no host call
   starts a step for the board. It, End review and land and the board's

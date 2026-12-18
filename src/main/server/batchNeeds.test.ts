@@ -122,3 +122,43 @@ describe('peek', () => {
     expect(held()).toBe(1)
   })
 })
+
+it('names open items and ages at each wake without losing timeline news', () => {
+  const w = world()
+  w.b.needsYouTool(w.master(), { title: 'Publish' })
+  w.tick(180_000)
+  let heard = false
+  const first = w.b.needNews('m', { text: 'News', heard: () => { heard = true } })!
+  expect(first.text).toMatch(/News\nNeeds you: check each.*Publish.*3m/)
+  first.heard()
+  expect(heard).toBe(true)
+  expect(w.b.needNews('m')?.text).toContain('Publish')
+  w.b.clearNeed('m', w.b.get('m').needs![0].id)
+  expect(w.b.needNews('m')).toBeNull()
+})
+
+it('drops the failure blocker on both reads when its child landed, and allows new needs after finish', () => {
+  const w = world()
+  w.b.needsYouTool(w.master(), { title: 'Old' })
+  const row = JSON.parse(w.settings.get('batch:m')!)
+  row.landed = ['c']
+  row.landedAt = { c: 1_000_000 }
+  row.blockedAt = 999_999
+  row.blocked = { sessionId: 'c', why: 'failed' }
+  row.finishedAt = 1_000_001
+  w.settings.set('batch:m', JSON.stringify(row))
+  const again = new Batches({
+    registry: { batchChildren: () => [w.sessions.get('c')!], get: (id) => w.sessions.get(id) ?? null, getProject: () => null, append: () => {} },
+    store: { getSetting: (k) => w.settings.get(k) ?? null, setSetting: () => {} },
+    now: () => 1_000_002
+  })
+  expect(again.peek('m')).toMatchObject({ blocked: null, needs: [], landedAt: { c: 1_000_000 } })
+  row.blockedAt = 1_000_002
+  w.settings.set('batch:m', JSON.stringify(row))
+  expect(again.peek('m').blocked).toEqual(row.blocked)
+  row.blockedAt = 999_999
+  w.settings.set('batch:m', JSON.stringify(row))
+  expect(again.get('m')).toMatchObject({ blocked: null, needs: [] })
+  expect(again.needsYouTool(w.master(), { title: 'New' })).toMatch(/^raised/)
+  expect(again.peek('m').needs?.map((n) => n.title)).toEqual(['New'])
+})

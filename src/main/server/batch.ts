@@ -1,3 +1,5 @@
+import { needEnds, resolveSteps } from '@shared/needEnds'
+import { canCheck, runNeedCheck, type NeedCheck } from './needCheck'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -277,6 +279,7 @@ export interface StoredBatch {
   landed: string[]
   held: string[]
   blocked: BatchState['blocked']
+  blockedAt?: number
   finishedAt: number | null
   /** the engine runs on the next all-done; cleared when it starts, set by a landing, a hold, a rules call or an adoption since */
   armed: boolean
@@ -311,7 +314,8 @@ export interface StoredBatch {
   /** when the master was last told the batch had stalled (checkStalls); movement after it re-arms the watch */
   stallToldAt: number | null
   /** what the master raised that only he can do (needs_you), oldest first; an expired one is dropped at the next write */
-  needs: NeedsYou[]
+  needs: (NeedsYou & { check?: NeedCheck })[]
+  needNews?: { id: string; line: string }[]
   /** a batch that came from a job, its rules made under that rule (`jobMaster`): a row without it is from before and is put right once */
   jobRules?: true
   /** the master or the person wrote these steps (batch_rules, batch.setRules with `steps`); false while they are the ones the row started with. A row from before this field reads as stated. */
@@ -414,7 +418,7 @@ export interface ShellRun {
 export interface BatchesDeps {
   /** this host's environment id, stamped on the local children of `batch.get` */
   environmentId?: string
-  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces'>> & {
+  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf'>> & {
     /** has the person written into the thread: an idle child with a user turn but no completed one blocks as `no-turn` */
     hasUserText?: (id: string) => boolean
     /** has the thread finished a turn: an idle child counts as done only then (a fresh thread between its first row and its first turn is idle too) */
@@ -496,6 +500,7 @@ export interface BatchesDeps {
   /** a prototype thread's looks and picks, and the calls that opened its preview (looks.ts `held`): one with looks pinned that watches only its own preview has stopped, and Archive done leaves one showing looks he has not picked from */
   looks?: (sessionId: string) => LooksDoc
   /** the master raised a thing only he can do (needs_you): one notice to his phone (remote/notifier.ts needsYou) */
+  needCleared?: (masterId: string, id: string) => void
   needsYou?: (masterId: string, item: NeedsYou) => void
   /** the master's timeline (batchTimeline.ts): each landing, and each step that began or ended */
   timeline?: { landed(masterId: string, sessionId: string, title: string): void; step(masterId: string, step: BatchStep): void }
@@ -688,14 +693,21 @@ export class Batches {
   attach(): () => void {
     if (this.detach) return this.detach
     const offMeta = this.deps.registry.onMeta?.((m) => {
+      const row = this.rows.get(m.id)
+      if (row?.needs.length && this.pruneNeeds(row, m)) this.save(row)
       if (m.masterId && !m.parentId) this.schedule(m.masterId)
     })
     // Pinned again: its batch is reviewed from the pin itself, so a run stopped while it was gone goes on (`review`).
     const offPin = this.deps.registry.onPin?.((id, master) => {
       if (master) this.schedule(id)
+      else {
+        const row = this.rows.get(id)
+        if (row && this.pruneNeeds(row, null)) this.save(row)
+      }
     })
     const offRemoved = this.deps.registry.onRemoved?.((ids) => {
       for (const [masterId, row] of this.rows) {
+        if (ids.includes(masterId) && this.pruneNeeds(row, null)) this.save(row)
         this.schedule(masterId)
         // A deleted child leaves the board now: its last state still named
         // it, and the review saves (and pushes) only when the block moves.
@@ -726,6 +738,7 @@ export class Batches {
     const publishTold = new Set<string>()
     for (const row of this.rows.values()) {
       const master = this.deps.registry.get(row.masterId)
+      if (this.pruneNeeds(row, master)) this.save(row)
       const publish = this.byKind(row, 'publish')
       if (publish && this.step(row, publish.id).status === 'running') {
         if (row.version && this.deps.version === row.version) {
@@ -870,22 +883,40 @@ export class Batches {
 
   // ── reads ────────────────────────────────────────────────────────────
 
+  /** Preserve the engine's safety checks. Do not ask for a retry of a
+   * child that landed or a failure from a batch that already ended. */
+  private visibleBlock(row: StoredBatch): BatchState['blocked'] {
+    const block = row.blocked
+    if (!block || !['errored', 'failed', 'stopped', 'interrupted'].includes(block.why)) return block
+    const at = row.blockedAt ?? 0
+    if (row.finishedAt != null && at <= row.finishedAt) return null
+    if (row.landed.includes(block.sessionId) && at <= (row.landedAt?.[block.sessionId] ?? Infinity)) return null
+    return block
+  }
+
+  private landingTimes(row: StoredBatch, ids: string[]): Pick<BatchState, 'landedAt'> {
+    return ids.length ? { landedAt: Object.fromEntries(ids.map(id => [id, row.landedAt?.[id] ?? 0])) } : {}
+  }
+
   /** The live state: the persisted steps and landings, the pending children from the sessions table. */
   get(masterId: string): BatchState {
     const row = this.row(masterId)
+    resolveSteps(row.steps, row.finishedAt)
     const members = this.members(masterId)
     const ids = members.map((m) => m.id)
     this.listed.set(masterId, new Set(ids))
     const known = (id: string): boolean => ids.includes(id) || (!isRemoteAgentId(id) && !!this.deps.registry.get(id))
+    const landed = row.landed.filter(known)
     return {
       masterId,
       rules: { ...row.rules, steps: row.rules.steps.map((s) => ({ ...s })) },
       steps: row.steps.map((s) => ({ ...s, log: [...s.log], ...(s.progress ? { progress: { ...s.progress } } : {}) })),
-      landed: row.landed.filter(known),
+      landed,
+      ...this.landingTimes(row, landed),
       landedCount: row.landed.length,
       pending: ids.filter((id) => !row.landed.includes(id)),
       held: row.held.filter(known),
-      blocked: row.blocked,
+      blocked: this.visibleBlock(row),
       done: members.filter((m) => this.archivable(m)).map((m) => m.id),
       finishedAt: row.finishedAt,
       needs: this.openNeeds(row),
@@ -910,10 +941,10 @@ export class Batches {
    * and decorating a watching master loads its batch), so the stall watch and the pushes are what they were before
    * the read. For a reader that must change nothing (the menu bar's brief, mastersBrief.ts).
    */
-  peek(masterId: string): Pick<BatchState, 'steps' | 'needs' | 'landed' | 'landedCount' | 'finishedAt' | 'blocked'> {
+  peek(masterId: string): Pick<BatchState, 'steps' | 'needs' | 'landed' | 'landedAt' | 'landedCount' | 'finishedAt' | 'blocked'> {
     const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? freshRow(masterId)
     // `landed` as stored, in landing order: the reader names the threads it still knows (mastersMenu.ts `landedOf`).
-    return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: row.blocked }
+    return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, ...this.landingTimes(row, row.landed), landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: this.visibleBlock(row) }
   }
 
   /** The batch's children here and on other hosts, oldest first by what this host knows. */
@@ -1503,6 +1534,7 @@ export class Batches {
    *  and what the row last said (a step still running) is what the next boot reads (resumeAfterBoot). */
   private save(row: StoredBatch): void {
     if (this.disposed) return
+    resolveSteps(row.steps, row.finishedAt)
     this.rows.set(row.masterId, row)
     this.deps.store.setSetting(`${ROW_PREFIX}${row.masterId}`, JSON.stringify(row))
     this.touch(row)
@@ -1595,6 +1627,7 @@ export class Batches {
     step.at = this.now()
     step.startedAt = this.now()
     this.timesMoved(row.masterId)
+    delete step.resolved
     delete step.endedAt
     if (step.kind !== 'land') {
       delete step.progress
@@ -1614,6 +1647,7 @@ export class Batches {
     // that runs on each landing is no step of the end's.
     if (status === 'failed' && (auto || row.phase?.at === 'steps') && this.specs(row).find((s) => s.id === id)?.when !== 'each-landing') delete row.phase
     const step = this.step(row, id)
+    delete step.resolved
     step.status = status
     step.detail = detail
     step.at = this.now()
@@ -2419,6 +2453,7 @@ export class Batches {
   private sayBlocked(master: SessionMeta, row: StoredBatch, blocked: BatchState['blocked'], who: BatchMember | null): void {
     if (JSON.stringify(blocked) !== JSON.stringify(row.blocked)) {
       row.blocked = blocked
+      row.blockedAt = who?.local?.failure?.at ?? this.now()
       this.save(row)
     }
     if (!blocked || !who) return
@@ -3386,6 +3421,7 @@ export class Batches {
       : null
     if (JSON.stringify(blocked) !== JSON.stringify(before)) {
       row.blocked = blocked
+      row.blockedAt = first?.m.local?.failure?.at ?? this.now()
       changed = true
     }
     if (changed) this.save(row)
@@ -3594,6 +3630,7 @@ export class Batches {
     const late = notDone()
     if (late.length) return this.owe(master, row, late, downBefore)
     row.finishedAt = this.now()
+    this.pruneNeeds(row, master)
     delete row.phase
     row.blocked = null
     this.save(row)
@@ -3639,20 +3676,123 @@ export class Batches {
     return null
   }
 
-  /** The items still open: none past its expiry. */
+  private readonly checking = new Map<NeedsYou, AbortController>()
+
+  private owner(id: string): SessionMeta | null {
+    const reg = this.deps.registry
+    return reg.rowOf ? reg.rowOf(id) : reg.get(id)
+  }
+
+  /** The command stays on this host. Even a copied batch cannot run it on
+   * another machine or in a new checkout. Never revive a revoked grant. */
+  private allowed(master: SessionMeta, check: NeedCheck): boolean {
+    return canCheck(master, this.deps.environmentId) && check.host === this.deps.environmentId &&
+      check.cwd === master.cwd && typeof check.command === 'string' && check.command.length <= 1024 && !!check.command.trim()
+  }
+
   private openNeeds(row: StoredBatch, now = this.now()): NeedsYou[] {
-    return row.needs.filter((n) => n.expiresAt === undefined || n.expiresAt > now).map((n) => ({ ...n }))
+    return row.needs.filter(n => !needEnds.item(n, now, true, row.finishedAt)).map(({ check: _, ...item }) => item)
+  }
+
+  private dropNeed(row: StoredBatch, item: NeedsYou): void {
+    this.checking.get(item)?.abort()
+    row.needs = row.needs.filter(n => n !== item)
+    this.deps.needCleared?.(row.masterId, item.id)
+  }
+
+  /** Called on a pin, archive, permission change, batch finish and the
+   * minute tick. No process is started by a registry event. */
+  private pruneNeeds(row: StoredBatch, master: SessionMeta | null): boolean {
+    const owner = !!master?.isMaster && !master.archived && !master.parentId
+    let changed = false
+    for (const item of row.needs) {
+      if (needEnds.item(item, this.now(), owner, row.finishedAt)) {
+        this.dropNeed(row, item)
+        changed = true
+      } else if (item.check && (!master || !this.allowed(master, item.check))) {
+        this.checking.get(item)?.abort()
+        delete item.check
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  /** The stall watch supplies the clock. One pass at a time, one process at
+   * a time. No model wake, including when the command succeeds. */
+  private checkingNeeds = false
+  async checkNeeds(): Promise<void> {
+    if (this.disposed || this.checkingNeeds) return
+    this.checkingNeeds = true
+    try {
+      for (const row of this.rows.values()) {
+        if (!row.needs.length || this.disposed) continue
+        if (this.pruneNeeds(row, this.owner(row.masterId))) this.save(row)
+        for (const item of row.needs) {
+          if (this.disposed) return
+          const check = item.check
+          if (!check || !row.needs.includes(item)) continue
+          const master = this.owner(row.masterId)
+          if (!master || !this.allowed(master, check) || needEnds.item(item, this.now(), true, row.finishedAt)) continue
+          const controller = new AbortController()
+          this.checking.set(item, controller)
+          let met = false
+          try {
+            met = await runNeedCheck(master.id, check, controller.signal)
+          } catch {
+            // Unavailable shell or folder: the item still needs checking.
+          } finally {
+            this.checking.delete(item)
+          }
+          if (this.disposed || controller.signal.aborted || !row.needs.includes(item)) continue
+          if (this.pruneNeeds(row, this.owner(row.masterId))) this.save(row)
+          if (!met || !row.needs.includes(item) || item.check !== check) continue
+          this.dropNeed(row, item)
+          const line = `Needs you cleared after its check passed: ${item.title}`
+          row.needNews = [...(row.needNews ?? []), { id: item.id, line }].slice(-NEEDS_YOU_OPEN_MAX)
+          this.save(row)
+          this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: line })
+        }
+      }
+    } finally {
+      this.checkingNeeds = false
+    }
+  }
+
+  /** Add the current list to every real wake. Only a successful send
+   * acknowledges results. A check that finishes during that send stays. */
+  needNews(id: string, news: { text: string; heard(): void } | null = null): typeof news {
+    const row = this.rows.get(id)
+    if (!row || (!row.needs.length && !row.needNews?.length)) return news
+    const master = this.owner(id)
+    if (!master?.isMaster || master.archived || master.parentId) return news
+    const now = this.now()
+    const items = this.openNeeds(row, now).map(n => `${n.id} "${n.title}" (${Math.max(0, Math.floor((now - n.at) / 60_000))}m)`)
+    const results = row.needNews ?? []
+    const reminder = items.length ? `Needs you: check each and clear with needs_you as soon as met or irrelevant: ${items.join(', ')}` : ''
+    if (!results.length && !reminder) return news
+    return {
+      text: [news?.text, ...results.map(r => r.line), reminder].filter(Boolean).join('\n'),
+      heard: () => {
+        news?.heard()
+        if (!results.length || this.disposed) return
+        row.needNews = row.needNews?.filter(r => !results.includes(r))
+        this.save(row)
+      }
+    }
   }
 
   /** `needs_you`: raise a thing only he can do (five open at most), clear one, or list them. Never throws. */
-  needsYouTool(master: SessionMeta, args: { title?: string; detail?: string; expiresInMinutes?: number; clear?: string } = {}): string {
-    if (!master.isMaster || master.parentId) return `refused: ${NEEDS_YOU_TOOL_NAME} is for a master thread; this thread is not pinned as one`
+  needsYouTool(master: SessionMeta, args: { title?: string; detail?: string; expiresInMinutes?: number; check?: string; clear?: string } = {}): string {
+    const live = this.owner(master.id)
+    if (!live?.isMaster || live.parentId || live.archived) return `refused: ${NEEDS_YOU_TOOL_NAME} is for a master thread; this thread is not pinned as one`
     const row = this.row(master.id)
     const now = this.now()
+    if (this.pruneNeeds(row, live)) this.save(row)
     const open = this.openNeeds(row, now)
     if (args.clear) {
       if (!open.some((n) => n.id === args.clear)) return `no open item ${args.clear}`
-      row.needs = open.filter((n) => n.id !== args.clear)
+      this.dropNeed(row, row.needs.find(n => n.id === args.clear)!)
       this.save(row)
       return `cleared ${args.clear}`
     }
@@ -3662,8 +3802,10 @@ export class Batches {
     if (title.length > NEEDS_TITLE_MAX) return `refused: the title is ${title.length} characters; at most ${NEEDS_TITLE_MAX}, starting with what he must do`
     if (detail && detail.length > NEEDS_DETAIL_MAX) return `refused: the detail is ${detail.length} characters; at most ${NEEDS_DETAIL_MAX}`
     if (open.length >= NEEDS_YOU_OPEN_MAX) return `refused: ${NEEDS_YOU_OPEN_MAX} items are open; clear one first`
-    let id = `n${now.toString(36)}`
-    while (row.needs.some((n) => n.id === id)) id = `${id}x`
+    const id = 'n' + randomUUID()
+    const host = this.deps.environmentId
+    if (args.check !== undefined && (!host || !canCheck(live, host) || !args.check.trim() || args.check.length > 1024 || args.check.includes('\0')))
+      return 'refused: a check needs an unfenced full-access code master and a command of 1–1024 characters. Raise without a check and review it at each wake.'
     const minutes = args.expiresInMinutes
     const item: NeedsYou = {
       id,
@@ -3672,10 +3814,10 @@ export class Batches {
       at: now,
       ...(minutes && minutes > 0 ? { expiresAt: now + Math.round(minutes * 60_000) } : {})
     }
-    row.needs = [...open, item]
+    row.needs.push(args.check && host ? { ...item, check: { host, cwd: live.cwd, command: args.check } } : item)
     this.save(row)
     this.deps.needsYou?.(master.id, item)
-    return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} once it is done.`
+    return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} as soon as met or irrelevant.`
   }
 
   /** `batch.clearNeed`: he clears an item himself (the board's Dismiss). An id that is not open changes nothing. */
@@ -3683,7 +3825,7 @@ export class Batches {
     const row = this.row(masterId)
     const open = this.openNeeds(row)
     if (open.some((n) => n.id === id)) {
-      row.needs = open.filter((n) => n.id !== id)
+      this.dropNeed(row, row.needs.find(n => n.id === id)!)
       this.save(row)
     }
     return this.get(masterId)
@@ -4462,6 +4604,7 @@ export class Batches {
   startStallWatch(everyMs = STALL_CHECK_MS): void {
     if (this.stallTimer) clearInterval(this.stallTimer)
     this.stallTimer = setInterval(() => {
+      void this.checkNeeds().catch(err => console.warn('[batch] need check failed', err))
       this.checkStalls()
       this.checkHosts()
       void this.deps.remote?.retry?.()
@@ -4572,6 +4715,7 @@ export class Batches {
   dispose(): void {
     this.disposed = true
     this.closing.abort()
+    for (const controller of this.checking.values()) controller.abort()
     this.detach?.()
     if (this.pushTimer) clearTimeout(this.pushTimer)
     this.pushTimer = null
@@ -4630,6 +4774,7 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       landed: v.landed ?? [],
       held: v.held ?? [],
       blocked: v.blocked ?? null,
+      blockedAt: v.blockedAt,
       finishedAt: v.finishedAt ?? null,
       armed: v.armed ?? true,
       ranChildren: Array.isArray(v.ranChildren) ? v.ranChildren : null,
@@ -4646,6 +4791,7 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       deployWatch: v.deployWatch ?? null,
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,
+      needNews: Array.isArray(v.needNews) ? v.needNews : undefined,
       needs: Array.isArray(v.needs) ? v.needs : [],
       stated: v.stated ?? true,
       below: v.below ?? {},

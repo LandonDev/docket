@@ -270,6 +270,8 @@ export const FailureKindSchema = z.enum([
 export type FailureKind = z.infer<typeof FailureKindSchema>
 
 export const FailureSchema = z.object({
+  /** The failed turn, independent of later edits to the thread. */
+  at: z.number().int().optional(),
   kind: FailureKindSchema,
   /** The Aliax account the turn was routed to, when known. */
   account: z.string().nullable(),

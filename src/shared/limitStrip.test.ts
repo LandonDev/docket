@@ -28,6 +28,14 @@ const stop = (id: string, limit: Partial<Limit> = {}, patch: Partial<Failure> = 
 const spent = { resume: { made: 3, state: 'spent' as const } }
 
 describe('limitLinesOf', () => {
+  it('lets go of the need at reset or resume without taking away a manual resume', () => {
+    const held = stop('a', {}, spent)
+    expect(limitLinesOf([held], clock, AT - 1)[0].needsHim).toBe(true)
+    expect(limitLinesOf([held], clock, AT)[0].needsHim).toBe(false)
+    expect(limitLinesOf([{ ...held, status: 'running' }], clock, NOW)[0].needsHim).toBe(false)
+    expect(limitLinesOf([stop('a', { room: true }, spent)], clock, NOW)[0]).toMatchObject({ needsHim: false, presses: { resume: ['a'] } })
+  })
+
   it('shows nothing while no thread is stopped on a limit', () => {
     expect(limitLinesOf([], clock, NOW)).toEqual([])
     expect(limitLinesOf([{ id: 'ok', provider: 'claude', failure: null }], clock, NOW)).toEqual([])

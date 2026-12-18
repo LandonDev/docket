@@ -505,6 +505,16 @@ describe("the host's verdict, a gone harness, a queued thread", () => {
 })
 
 describe("a master's batch", () => {
+  it('withdraws just the cleared item while its notice awaits the digest', async () => {
+    reg.add('m', { title: 'Release', isMaster: true, status: 'running' })
+    notifier.start()
+    notifier.setGate(async () => false)
+    notifier.needsYou('m', 'Sign in', 'a')
+    notifier.needsYou('m', 'Publish', 'b')
+    notifier.clearNeed('m', 'a')
+    await Promise.resolve()
+    expect(notices.map(n => n.need)).toEqual(['b'])
+  })
   it('a needs-you item the master raised is one notice at once, whatever the master is doing', () => {
     reg.add('m', { title: 'Release 40', isMaster: true, status: 'running' })
     notifier.start()
@@ -548,6 +558,14 @@ describe("a master's batch", () => {
     settle()
     expect(notices.map((n) => n.threadId)).toEqual(['m', 'm', 'c'])
     expect(notices.at(-1)).toMatchObject({ kind: 'finished', body: 'Done' })
+  })
+  it('drops a pending failure if a retry passes before the notice goes', () => {
+    reg.add('m', { threadType: 'chat', isMaster: true, status: 'watching' })
+    notifier.start()
+    reg.row('m', { type: 'notice', kind: 'gate', message: 'Failed', gate: gate(false) })
+    reg.row('m', { type: 'notice', kind: 'gate', message: 'Passed', gate: gate(true) })
+    settle()
+    expect(notices).toEqual([])
   })
   it('a failing gate or release step stops the batch; a passing one says nothing', () => {
     reg.add('m', { threadType: 'chat', isMaster: true, status: 'watching' })

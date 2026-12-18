@@ -168,7 +168,7 @@ interface ThreadState {
   pending: Pending | null
   lastError: { message: string; stopped: boolean; seq: number; failure: Failure | null } | null
   /** A master's batch ended (kind `batch`) or a batch step failed (kind `gate`): told once the master is idle or watching. */
-  lastBatch: { body: string; failed: boolean; seq: number } | null
+  lastBatch: { body: string; failed: boolean; seq: number; step?: string } | null
   lastRowAt: number
   lastRowSeq: number
   /** When the current stretch of work began, for "Done in 12m". */
@@ -279,6 +279,7 @@ export class Notifier {
     this.sweeper = null
     for (const state of this.threads.values()) if (state.timer) clearTimeout(state.timer)
     this.threads.clear()
+    this.pendingNeeds.clear()
   }
 
   private stateOf(id: string, status: SessionMeta['status']): ThreadState {
@@ -390,9 +391,10 @@ export class Notifier {
       case 'notice': {
         // The batch engine's rows on a master (batch.ts): its end, or a gate or release step that failed.
         if (!own) return
+        if (event.gate?.ok && (event.gate.step === 'release' || state.lastBatch?.step === event.gate.step) && state.lastBatch?.failed) state.lastBatch = null
         const batch = batchBody(event)
         if (!batch) return
-        state.lastBatch = { ...batch, seq: row.seq }
+        state.lastBatch = { ...batch, seq: row.seq, step: event.gate?.step }
         this.arm(rootId)
         return
       }
@@ -545,6 +547,15 @@ export class Notifier {
     this.emit(threadId, 'finished', 'batch', body, this.threads.get(threadId)?.lastRowSeq ?? 0, {}, undefined, undefined, this.options.quietPost?.(threadId))
   }
 
+  /** A notice can still be withdrawn while the digest decides. Once
+   * handed to a sink it is beyond the notifier's reach. */
+  private readonly pendingNeeds = new Set<Notice>()
+  clearNeed(threadId: string, need: string): void {
+    for (const notice of this.pendingNeeds) {
+      if (notice.threadId === threadId && notice.need === need) this.pendingNeeds.delete(notice)
+    }
+  }
+
   /** A master raised a thing only he can do (batch.ts needs_you): one notice, whatever the thread is doing. */
   needsYou(threadId: string, title: string, need?: string): void {
     this.emit(threadId, 'needs_you', 'waiting', cut(title, BODY_CHARS), this.threads.get(threadId)?.lastRowSeq ?? 0, {}, undefined, need)
@@ -680,11 +691,16 @@ export class Notifier {
       ...(held ? { held } : {}),
       ...(need ? { need } : {})
     }
+    if (need) this.pendingNeeds.add(notice)
     const go = (): void => {
+      if (need && !this.pendingNeeds.delete(notice)) return
       this.log(`${event} ${id} "${notice.title}": ${body}${notice.onScreen ? ' (on screen)' : ''}`)
       this.send(notice)
     }
-    const keep = (): void => this.log(`${event} ${id} "${notice.title}": ${body} (waits for the digest)`)
+    const keep = (): void => {
+      this.pendingNeeds.delete(notice)
+      this.log(`${event} ${id} "${notice.title}": ${body} (waits for the digest)`)
+    }
     const failed = (err: unknown): void => this.log(`gate failed: ${err instanceof Error ? err.message : String(err)}`)
     if (!this.gate) return go()
     let kept: boolean | Promise<boolean> = false

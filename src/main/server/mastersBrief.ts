@@ -28,7 +28,7 @@ export interface MastersBriefDeps {
   /** a thread's trailing failed turn while it shows (the stored fold's, as a decorated meta carries it) */
   failure(sessionId: string): SessionMeta['failure']
   /** the batch's steps, needs and landings, read without loading it into the engine (batch.ts `peek`) */
-  batch(masterId: string): Pick<BatchState, 'steps' | 'needs'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>>
+  batch(masterId: string): Pick<BatchState, 'steps' | 'needs'> & Partial<Pick<BatchState, 'landed' | 'landedAt' | 'landedCount' | 'finishedAt' | 'blocked'>>
   /** the batch's threads on other hosts, as this host last recorded them */
   farThreads(masterId: string): readonly { sessionId: string; environmentId: string; title: string; status: string }[]
   /** the master's status line and when it wrote it (boardDigest.ts `lineOf`); one the reader cannot give now is no
@@ -72,7 +72,7 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     const blocked = blockedOf(batch.blocked, named)
     const finish = deps.finish?.(meta.id) ?? null
     const { seen: _seen, ...brief } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
-    masters.push({ ...brief, needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
+    masters.push({ ...brief, ...(batch.landedAt ? { landedAt: batch.landedAt } : {}), needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
   })
   // With a finish to give, this host also pushes its moves (`master-eta`, index.ts): a reader may show it as current.
   return { masters, out, ...(deps.finish ? { etaLive: true as const } : {}) }

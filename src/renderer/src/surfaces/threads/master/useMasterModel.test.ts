@@ -255,6 +255,18 @@ describe("a plan and its build are one row", () => {
     expect(boardLayout("m", [proto], of, [], [], undefined, undefined, undefined, showing(false)).rows.map((r) => r.group)).toEqual(["landed"]);
   });
 
+  it("retires a failed row on landing or a later finish, and ignores a stale block after resume", () => {
+    const m = meta("error", { updatedAt: 25 });
+    const group = (facts: LayoutFacts) => boardLayout("m", [m], () => m, [], [], undefined, undefined, undefined, facts).rows[0].group;
+    expect(group({ finishedAt: 20 })).toBe("needs");
+    expect(group({ finishedAt: 30 })).toBe("landed");
+    expect(group({ landed: [m.id] })).toBe("landed");
+    expect(group({ landed: [m.id], landedAt: { [m.id]: 24 } })).toBe("needs");
+    expect(group({ landed: [m.id], landedAt: { [m.id]: 26 } })).toBe("landed");
+    m.status = "running";
+    expect(group({ blocked: { sessionId: m.id, why: "errored" }, digestOf: () => ({ wait: { kind: "limit" } }) })).toBe("working");
+  });
+
   it("the layout of a plan with several builds is the same object when read again: the board's snapshot settles", () => {
     const plans = [0, 1, 2].map((i) => meta("idle", { threadType: "planning", title: `Plan ${i}` }));
     const builds = [3, 2, 1].flatMap((count, i) =>

@@ -3595,7 +3595,6 @@ export async function startServer(
   const batchTimeline = hostBatchTimeline(registry, store, (masterId, sessionId) => crossHostAgents.fenceOf(masterId, sessionId))
   batchTimeline.attach()
   // A master reads what its threads said and did since its last wake, as one block at its next; it starts no turn but the fresh-status wake (statusWake.ts).
-  registry.setBatchNews((id) => batchTimeline.news(id))
   // Summarize: his press is an order to the master, whose answer archives the updates it covers (statusSummary.ts).
   const statusSummaries = new StatusSummaries({
     store,
@@ -3634,6 +3633,7 @@ export async function startServer(
     store,
     timeline: batchTimeline,
     // The notifier comes up later in the boot; a needs-you raised before it reaches the board alone.
+    needCleared: (masterId, id) => needsNotifier.current?.clearNeed(masterId, id),
     needsYou: (masterId, item) => needsNotifier.current?.needsYou(masterId, item.title, item.id),
     checkPick: recipePickProblem,
     deploy: onMac && !hostJobs.deploy.installed() ? peerDeploy : hostJobs.deploy,
@@ -3663,6 +3663,7 @@ export async function startServer(
     move: (p) => sessionMover.move(p)
   })
 
+  registry.setBatchNews((id) => batchRuns.needNews(id, batchTimeline.news(id)))
   batchRuns.attach()
   batchRuns.startStallWatch()
   setBatches(batchRuns)
@@ -4851,9 +4852,21 @@ export async function startServer(
     // A master's batch moved a step, or one child's digest moved: the
     // sockets watching that master's board hear the delta (boardWatch.ts);
     // a socket that never asked for a board (the phone) gets the whole state.
+    // A phone that left one board for Masters still needs to refresh on
+    // changes to needs. Never stream that board's console while it is away.
+    const lastNeeds = new Map<string, string>()
     const offBatch = batchRuns.onChange((state, push) => {
+      let changed = false
+      if (askedMasters && boardWatch.asksBoards(connection)) {
+        const key = JSON.stringify([
+          state.needs, state.finishedAt, state.landedAt, state.blocked,
+          state.steps.filter((s) => s.status === 'failed' && !s.resolved).map((s) => [s.id, s.endedAt ?? s.at])
+        ])
+        changed = lastNeeds.get(state.masterId) !== key
+        lastNeeds.set(state.masterId, key)
+      }
       if (boardWatch.isWatching(connection, state.masterId)) emitPush({ push: 'batch-delta', state: push })
-      else if (!boardWatch.asksBoards(connection)) emitPush({ push: 'batch', state })
+      else if (changed || !boardWatch.asksBoards(connection)) emitPush({ push: 'batch', state })
     })
     const offBoard = boardDigests.onPush((p) => {
       if (boardWatch.isWatching(connection, p.masterId)) emitPush({ push: 'board', ...p })

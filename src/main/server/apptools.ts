@@ -1741,6 +1741,7 @@ export const NEEDS_YOU_SHAPE = {
   title: z.string().max(200).optional().describe(NEEDS_YOU_PARAMS.title),
   detail: z.string().max(2_000).optional().describe(NEEDS_YOU_PARAMS.detail),
   expiresInMinutes: z.number().positive().max(10_080).optional().describe(NEEDS_YOU_PARAMS.expiresInMinutes),
+  check: z.string().min(1).max(1024).optional().describe(NEEDS_YOU_PARAMS.check),
   clear: z.string().optional().describe(NEEDS_YOU_PARAMS.clear)
 }
 
