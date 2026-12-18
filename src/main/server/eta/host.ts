@@ -40,6 +40,7 @@ import { Observations } from './observations'
 import jobSeed from './jobSeed.json'
 import { jobCause } from './job'
 import { jobLength, masterEstimate, PlanJudgments, ratioKey, recipeFor, stepKey, stepLength, stepWorkspace } from './jobSchedule'
+import { betweenTurns, reviewHistory, type BranchState } from './between'
 import { JobHost } from './jobHost'
 import { jobsFor, type JobRow, recordJob } from './jobs'
 import type { ReviewRule } from '@shared/standingRules'
@@ -230,6 +231,8 @@ export interface EtasDeps {
   mergeOwed?(masterId: string): number | null
   /** Whether a thread works toward a branch the batch lands (batch.ts `canLand`); absent, an implementation thread does. */
   landable?(thread: { threadType?: string | null; scope?: string | null }): boolean
+  /** Local Git evidence for a completed turn. No network or checkout changes. */
+  branchState?(thread: SessionMeta): Promise<Exclude<BranchState, 'pending'>>
   /** His timezone, as his desktop last reported it (zone.ts). */
   zone?(): string
   /** A line for the stall log (stalls.ts): a forecast stopped, a chain of looks cut, a slow look. */
@@ -519,10 +522,12 @@ export class Etas {
         }
       }
     this.offs = [
+      roundsFor(this.deps.db).onReading(ids => this.touch(ids)),
       this.deps.onEvent?.(guard((row) => this.onRow(row))),
       this.deps.onMeta?.(guard((meta) => this.onMeta(meta))),
       this.deps.onRemoved?.(guard((ids) => this.forget(ids)))
     ]
+    setImmediate(guard(() => { if (!this.closed) this.settleResting() })).unref()
     this.timer = setInterval(guard(() => this.tickSliced()), ETA_TICK_MS)
     this.timer.unref?.()
     return () => this.detach()
@@ -548,6 +553,7 @@ export class Etas {
       this.shown.delete(meta.id)
       this.shots.delete(meta.id)
       this.jobHost.forget(meta.id)
+      this.branches.delete(meta.id)
       // What rested on it is looked at again, once: a thread that waited for it waits no more, and a batch it
       // held open with no time has one now. A batch's own thread is known to it whether or not its state was ever
       // pushed here (one stopped since before the host started); any other counts only if it was heard of.
@@ -847,6 +853,7 @@ export class Etas {
     for (const id of sessionIds) {
       this.observations.forget(id)
       this.jobHost.forget(id)
+      this.branches.delete(id)
       this.tracks.delete(id)
       this.loading.delete(id)
       this.startShown.delete(id)
@@ -1223,6 +1230,7 @@ export class Etas {
   private jobEnded(j: JobRow): void {
     if (j.scope !== 'lands' || !j.ended_at) return
     const id = j.session_id
+    this.branches.delete(id)
     this.history.finish(id, j.ended_at)
     this.observations.finishJob(id, j.started_at, j.ended_at, j.worked)
     this.told.delete(`${j.master_id}:${id}`)
@@ -1655,6 +1663,92 @@ export class Etas {
     this.touch([sessionId])
   }
 
+  private readonly branches = new Map<string, { rest: number; at: number; state: BranchState; checking: boolean }>()
+
+  /** Git never runs on the board's clock. A result belongs to one rest
+   * only. Recheck an outstanding branch on the next half-minute look. */
+  private branchAtRest(meta: SessionMeta, rest: number, now: number): BranchState {
+    if (!this.deps.branchState) return 'unknown'
+    const id = meta.id
+    const last = this.branches.get(id)
+    const same = last?.rest === rest
+    if (same && (last.checking || now - last.at < ETA_TICK_MS)) return last.state
+    const check = { rest, at: now, checking: true, state: same ? last.state : 'pending' as const }
+    this.branches.set(id, check)
+    void this.deps.branchState(meta).catch(() => 'unknown' as const).then(state => {
+      if (this.closed || this.branches.get(id) !== check) return
+      check.state = state
+      check.checking = false
+      check.at = this.now()
+      try {
+        const current = this.deps.meta(id)
+        if (current) this.between(current, jobsFor(this.deps.db).open(id), this.now())
+        if (!same || state !== last.state) this.touch([id])
+      } catch (err) { this.failed(err) }
+    })
+    return check.state
+  }
+
+  /** Sweep on boot and on the existing timer, including closed batches no
+   * board visits. A recorded landing turn needs the child's own turn count. */
+  private settleResting(): void {
+    const jobs = jobsFor(this.deps.db)
+    for (const id of jobs.restingCandidates()) {
+      const meta = (this.deps.summaryMeta ?? this.deps.meta)(id)
+      if (!meta || meta.archived || (meta.status !== 'idle' && meta.status !== 'done')) continue
+      if (this.landedTurn.has(id) && !this.tracks.has(id)) {
+        void this.ensure(id).then(() => {
+          if (!this.closed && this.tracks.has(id)) {
+            const current = this.deps.meta(id)
+            if (current) this.between(current, jobs.open(id), this.now())
+          }
+        }).catch(err => this.failed(err))
+      } else this.between(meta, jobs.open(id), this.now())
+    }
+  }
+
+  private between(meta: SessionMeta, job: JobRow | null, now: number): boolean {
+    const id = meta.id
+    const track = this.tracks.get(id)
+    if (job?.scope !== 'lands' || !meta.masterId || meta.archived || meta.failure ||
+      (track?.run && (!track.rest?.turned || track.run.startedAt > track.rest.at)) ||
+      (meta.status !== 'idle' && meta.status !== 'done') || this.agentsOut(meta) || this.deps.landingLive?.(id)) return false
+    const rest = track?.rest?.turned ? track.rest.at : job.completed
+    if (rest == null || rest < job.started_at || (track?.rest && !track.rest.turned && !job.backfilled)) return false
+    const landed = this.landedTurn.get(id)
+    if (landed !== undefined && !track) return false
+    const branch = track && landed !== undefined && landed >= track.turn ? 'landed' : this.branchAtRest(meta, rest, now)
+    if (branch === 'pending') return false
+    const master = (this.deps.summaryMeta ?? this.deps.meta)(meta.masterId)
+    const active = !!master && (master.status === 'running' || master.status === 'starting' || this.agentsOut(master) ||
+      this.deps.children(master.id).some(c => c.id !== id && !c.archived && (isWorking(c.status) || this.agentsOut(c))))
+    const db = this.deps.db
+    const result = betweenTurns({
+      branch, master: !!master?.isMaster && !master.archived, active,
+      reviewing: roundsFor(db).reading(meta.masterId, id, rest),
+      ...reviewHistory(db, meta.masterId, id, job.started_at, now), elapsed: now - rest
+    })
+    // A fast-forward may have happened since the previous look. Let Git
+    // answer before writing a permanent expiry.
+    if (result === 'given-up' && this.branches.get(id)?.checking) return false
+    if (result === 'landed' || result === 'given-up') {
+      this.branches.delete(id)
+      recordJob(db, jobs => {
+        if (result === 'landed') jobs.landed(id, now)
+        else {
+          jobs.closed(id, 'expired', now)
+          this.jobHost.forget(id)
+          this.ended(meta, rest)
+          this.shown.delete(id)
+          this.progress.delete(id)
+          this.percents.delete(id)
+          this.touch([id])
+        }
+      })
+    }
+    return result === 'between'
+  }
+
   /** Where each thread of a batch stands on this host, for the host that runs the batch (`eta.board`'s `states`). */
   states(masterId: string): Record<string, FarState> {
     const out: Record<string, FarState> = {}
@@ -1671,7 +1765,7 @@ export class Etas {
       const behind = c.status === 'idle' && !c.failure && !!this.shown.get(c.id)?.eta.basis.agents && this.agentsOut(c)
       const status = (open && (c.status === 'idle' || c.status === 'done')) || behind ? 'watching' : c.status === 'idle' && this.deps.done && !this.deps.done(c) ? 'stopped' : c.status
       const job = jobsFor(this.deps.db).open(c.id)
-      out[c.id] = { status, ...(job?.scope === 'lands' ? { open: true } : {}), ...(turn !== undefined ? { turn } : {}), ...(landed !== undefined ? { landed } : {}) }
+      out[c.id] = { status, ...(this.between(c, job, this.now()) ? { open: true } : {}), ...(turn !== undefined ? { turn } : {}), ...(landed !== undefined ? { landed } : {}) }
     }
     return out
   }
@@ -1738,7 +1832,7 @@ export class Etas {
       return null
     }
     const limit = this.limitOf(meta, now)
-    const between = open?.scope === 'lands' && !!track.rest?.turned && !behind && !meta.failure && (meta.status === 'idle' || meta.status === 'done')
+    const between = !behind && !!track.rest?.turned && this.between(meta, open, now)
     if (!isWorking(meta.status) && !limit && !behind && !between) {
       if (track.run && !meta.isMaster && !queued && !track.rest?.turned) {
         this.observations.sample(meta.id, track.run.startedAt, now, null, meta.status, this.facts(meta, track, now))
@@ -2265,7 +2359,7 @@ export class Etas {
       // batch is open for it yet): at rest after its turn, it is not done while that plan stands.
       const plans = !!c.isMaster && (this.planned.get(c.id)?.length ?? 0) > 0
       // The scheduler may start a sibling while the master still owes this job a review.
-      const waiting = open && (c.status === 'idle' || c.status === 'done') && jobs.open(c.id)?.scope === 'lands'
+      const waiting = open && !!own?.job?.between
       const done = !waiting && (c.threadType === 'prototype' ? atRest && engine : engine) && !plans
       // A master of its own with a batch still open is not done until that batch is (batch.ts `done`), whatever
       // its own turn has left: its time is its batch's finish where that is later, and none while that batch has none.
@@ -2540,7 +2634,7 @@ export class Etas {
     const facts = this.facts(meta, track, now)
     const open = jobsFor(this.deps.db).open(meta.id)
     const turn = track.run ? this.workOf(meta.id, facts) : null
-    const between = !track.run && !!track.rest?.turned && open?.scope === 'lands'
+    const between = !!track.rest?.turned && this.between(meta, open, now)
     const job = track.run || between ? this.jobHost.forecast(meta, track, facts, now, open, between, turn?.left) : null
     const work = job?.work ?? turn
     if (work) return { median: work.left, sd: Math.max(Math.log(Math.max(work.high, work.left) / Math.max(work.left, 1)) / RANGE_UP_Z, 0.15), n: work.samples }
@@ -2892,6 +2986,7 @@ export class Etas {
 
   /** What the half-minute look clears first; the open batches, in turn. */
   private tickBegin(now: number): string[] {
+    this.settleResting()
     // A master that has named threads and started none yet has a batch too.
     const open = new Set([...(this.deps.openMasters?.() ?? []), ...this.planned.keys()])
     // A look kept past its second is dropped, and with it whatever a batch that has closed left behind.

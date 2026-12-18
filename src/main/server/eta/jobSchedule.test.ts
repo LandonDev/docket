@@ -106,6 +106,8 @@ function rig() {
 
 it('counts the job between turns, freezes its percent and learns its full worked time once', () => {
   const { db, host, master, start, rest, row } = rig()
+  db.exec(`INSERT INTO eta_rounds(session_id,run_started,"by",how,began_at,ended_at,scores,master_id,type,family,backfilled)
+    VALUES ('prior',1,'master','order',2,4,'[]','m','implementation','opus',0)`)
   host.planThreads(master, { threads: [{ title: 'Compile', minutes: 10 }] })
   start()
   host.board('m')
@@ -127,7 +129,9 @@ it('counts the job between turns, freezes its percent and learns its full worked
 })
 
 it('does not keep a closed batch open on an idle child', () => {
-  const { host, start, rest, close } = rig()
+  const { db, host, start, rest, close } = rig()
+  db.exec(`INSERT INTO eta_rounds(session_id,run_started,"by",how,began_at,ended_at,scores,master_id,type,family,backfilled)
+    VALUES ('prior',1,'master','reviewer',2,4,'[]','m','implementation','opus',0)`)
   start()
   rest()
   expect(host.batch('m').finish).toBeDefined()

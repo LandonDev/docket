@@ -36,6 +36,7 @@ export interface JobRow extends Identity {
   last_eta: number | null
   silent: number
   backfilled: number
+  completed?: number | null
   recent?: number
   contribution?: number
   quarter_eta?: number | null
@@ -53,7 +54,7 @@ export interface Landing {
 export interface Close {
   session_id: string
   at: number
-  why: 'archive' | 'build' | 'batch'
+  why: 'archive' | 'build' | 'batch' | 'expired'
 }
 type Meta = Parameters<typeof whoOf>[0] & { id: string; scope?: string | null; landable?: boolean; failure?: unknown; planThreadId?: string | null }
 type Fact = { startedAt: number; at: number; took: number; turned: boolean }
@@ -404,6 +405,11 @@ export class Jobs {
       this.save(j)
     }
     return j
+  }
+
+  restingCandidates(): string[] {
+    return this.db.prepare("SELECT session_id FROM eta_jobs WHERE scope='lands' AND closed=0")
+      .all().map(r => String(r.session_id))
   }
 
   open(id: string): JobRow | null {

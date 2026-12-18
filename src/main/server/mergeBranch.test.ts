@@ -13,6 +13,7 @@ import {
   fastForwardFromOrigin,
   fastForwardMerge,
   fetchFastForward,
+  landingState,
   missingFrom,
   originHolds,
   rebaseOnto,
@@ -60,6 +61,19 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
+})
+
+it('checks a child branch before and after a manual fast-forward and removal', async () => {
+  expect(await landingState(repo, 'master', repo, ['absent'])).toBe('missing')
+  expect(await landingState(repo, 'master', repo, ['feature'])).toBe('ahead')
+  const tree = join(root, 'wt')
+  git(repo, 'worktree', 'add', tree, 'feature')
+  expect(await landingState(repo, 'master', tree, [])).toBe('ahead')
+  git(repo, 'merge', '--ff-only', 'feature')
+  expect(await landingState(repo, 'master', tree, [])).toBe('landed')
+  git(repo, 'worktree', 'remove', tree)
+  git(repo, 'branch', '-d', 'feature')
+  expect(await landingState(repo, 'master', tree, ['feature'])).toBe('missing')
 })
 
 describe('the bundle', () => {

@@ -60,6 +60,18 @@ export async function branchOf(cwd: string): Promise<string | null> {
   }
 }
 
+/** Read local refs only. A shared project checkout is not a child's branch.
+ * A worktree may be gone while its branch still has commits to land. */
+export async function landingState(repo: string, target: string, tree: string, names: string[]): Promise<'ahead' | 'landed' | 'missing'> {
+  const own = tree !== repo ? await branchOf(tree) : null
+  const branches = [...new Set([own, ...names].filter((b): b is string => !!b && b !== target))]
+  const refs = await git(repo, ['for-each-ref', '--format=%(refname:strip=2)', '--', ...branches.map(b => 'refs/heads/' + b)])
+  const found = new Set(refs.split('\n'))
+  const branch = branches.find(b => found.has(b))
+  if (!branch) return 'missing'
+  return await holds(repo, 'refs/heads/' + branch, 'refs/heads/' + target) ? 'landed' : 'ahead'
+}
+
 /** The repo's default branch: origin/HEAD's target, else master or main,
  *  whichever exists locally. */
 export async function defaultBranchOf(cwd: string): Promise<string | null> {

@@ -1025,8 +1025,8 @@ fresh batches before drawing conclusions about a model or effort.
   shown.
 
 - **The batch** (`eta/outlook.ts` `outlook`, pure). Each child counts through
-  the end of its job. A build between turns still owes a result until it
-  lands or the batch closes. A remote host says so with `open`. A job
+  the end of its job. At rest, only a [live or likely review](etas-forecast.md)
+  keeps a build waiting. A remote host says so with `open`. A job
   without a time holds the finish open. Batch progress counts work through
   acceptance and excludes slot and merge waits. A new turn keeps the work
   from the earlier turns of that job. The scheduler still decides who may start.

@@ -15,6 +15,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_STANDING, passMark, type ReviewRule } from '@shared/standingRules'
+import { worktreeSlug } from '@shared/preamble'
 import type { EtasDeps } from './host'
 import { familyOf, whoOf } from './kinds'
 import { capIn, isReviewer, reviewFacts, tail, type Score } from './scores'
@@ -98,7 +99,8 @@ export function messageFacts(text: string, candidates: readonly SessionMeta[] = 
   const lower = last.toLowerCase()
   const targets = candidates.filter((child) => {
     const branch = child.cwd?.match(/\/worktrees\/([^/]+)\/?$/)?.[1]
-    return [branch, child.title].some((s) => s && lower.includes(s.toLowerCase()))
+    const slug = child.title && worktreeSlug(child.title)
+    return [branch, child.title, slug && slug.includes('-') ? slug : null].some((s) => s && lower.includes(s.toLowerCase()))
   }).map((m) => m.id)
   return {
     ...reviewFacts(last), targets, cap: capIn(last),
@@ -192,7 +194,8 @@ const schema = `CREATE TABLE IF NOT EXISTS eta_rounds (
   master_id TEXT, type TEXT NOT NULL, family TEXT NOT NULL, tier TEXT, harness TEXT, backfilled INTEGER NOT NULL,
   UNIQUE(session_id, began_at, "by")
 );
-CREATE INDEX IF NOT EXISTS eta_rounds_end ON eta_rounds(ended_at);`
+CREATE INDEX IF NOT EXISTS eta_rounds_end ON eta_rounds(ended_at);
+CREATE INDEX IF NOT EXISTS eta_rounds_master ON eta_rounds(master_id, began_at) WHERE "by"='master';`
 
 function decode(value: unknown): RoundRow {
   const row = value as Omit<RoundRow, 'scores'> & { scores: string }
@@ -206,10 +209,16 @@ export class Rounds {
   private spawns = new Map<string, Spawn>()
   private reads = new Map<string, Reviewer[]>()
   private listeners = new Set<(round: RoundRow) => void>()
+  private readingListeners = new Set<(ids: string[]) => void>()
   private writes = 0
   private upsert?: ReturnType<DatabaseSync['prepare']>
   constructor(private db: DatabaseSync, private deps?: Deps, private backfill = false) {
     db.exec(schema)
+  }
+
+  onReading(listener: (ids: string[]) => void): () => void {
+    this.readingListeners.add(listener)
+    return () => this.readingListeners.delete(listener)
   }
 
   onRound(listener: (row: RoundRow) => void): () => void {
@@ -236,6 +245,19 @@ export class Rounds {
   live(sessionId: string): RoundRow | null {
     const value = this.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND ended_at IS NULL ORDER BY began_at DESC LIMIT 1').get(sessionId)
     return value ? decode(value) : null
+  }
+
+  /** A master round is written on return or landing. While its readers
+   * are out, only one that named this child is evidence for the board. */
+  reading(master: string, id: string, rest: number): boolean {
+    const live = this.live(id)
+    if (live?.by === 'master' && live.master_id === master && live.began_at >= rest) return true
+    return this.reads.get(master)?.some(r => {
+      if (r.ended || r.at < rest || !r.targets.includes(id)) return false
+      // A stop or removal can skip the normal turn-complete event.
+      const reader = this.meta(r.id)
+      return !!reader && !reader.archived && isWorking(reader.status)
+    }) ?? false
   }
 
   private save(row: RoundRow, notify = true): void {
@@ -364,7 +386,10 @@ export class Rounds {
         const s = this.spawns.get(meta.id)!
         if (!s.first && !s.reviewer && msg.review && !s.merge) this.assign(parent, meta, s, s.at)
         if (s.first && s.reviewer?.ended) this.assign(parent, meta, s, ts)
-        if (!s.first && s.reviewer) s.reviewer.targets = msg.targets
+        if (s.reviewer && (!s.first || msg.targets.length)) {
+          s.reviewer.targets = msg.targets
+          if (msg.targets.length) for (const fn of this.readingListeners) fn(msg.targets)
+        }
         s.first = true
       }
       if (!e.steerId && t.rest !== undefined) {
@@ -431,6 +456,7 @@ export class Rounds {
     const r = s.reviewer
     if (!r || r.ended) return
     r.ended = ts
+    if (r.targets.length) for (const fn of this.readingListeners) fn(r.targets)
     const p = s.pass
     const t = this.threads.get(s.parent)
     if (!p || !t || p.row.fixed_at !== null) return

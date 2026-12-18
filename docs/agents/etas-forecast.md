@@ -19,8 +19,13 @@ already include reviews, so the host leaves them out of this sum. It
 adds the likely time for each read and its fixes, weighted by the chance
 of reaching it, then adds landing once. The current read or fix uses its
 elapsed time. A master reads on the wall clock. The thread works on its
-own reads and on fixes. When a turn ends and the job still awaits a
-master, the host can report `review` even with no active runner.
+own reads and on fixes.
+
+At rest, `between.ts` keeps a build under Working while the master reviews
+it. A named reviewer counts before the master replies. If this batch or job
+has seen a master review or return, an active batch also gets a short wait.
+The host uses the 90th percentile of up to 100 recent return times, with a
+two-minute floor and a 15-minute cap. Desktop and phone read `job.between`.
 
 `Rounds.onRound` teaches read and fix lengths. `Jobs.onEnd` teaches the
 host how often a job has a review, who reviews it and how often another

@@ -8,7 +8,8 @@ The related guides are [etas.md](etas.md) for the host and turns, [ios-client.md
 
 `src/main/server/eta/jobs.ts` owns `eta_jobs`. The key pairs a session with the opening run’s start. A stop and continuation reuse that key and replace the run’s worked time. A message after acceptance starts the next job. `jobsFor(db).jobAt(id, at)` finds the job for a review or plan. `open(id)` includes provisional jobs. `onEnd` hears a live acceptance once.
 
-- A batch build ends when the merge service reports a landing or the batch agrees to hold the branch for its final pass. A failed review never counts as a hold. Archiving the thread or closing its batch without a landing gives up the job. The report skips it.
+- A batch build ends when the merge service reports a landing or the batch agrees to hold the branch for its final pass. A failed review never counts as a hold. The host also checks whether the project branch already contains the child’s branch.
+- At boot and on each half-minute check, the host closes idle jobs as `given-up` if the branch or master is gone or the [review window](etas-forecast.md) expired without a live review. Archive and batch close still give up unfinished jobs. The report skips them. A later message starts fresh. Run `scripts/eta-between.ts` with vite-node for the read-only replay.
 - Other batch work ends at its last completed turn. The end stays provisional until archive, batch close, the planner’s build or a full day without a later turn. Reads check the day rule.
 - A solo thread ends at its landing within the run or at turn completion. A subagent ends when its turn reports. A master ends when the batch closes.
 
