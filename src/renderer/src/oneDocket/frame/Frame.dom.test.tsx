@@ -129,6 +129,24 @@ it("keeps the origin badge and pending project out of Chats before activity load
   expect(badge("Chats")).toBeUndefined();
 });
 
+it("marks a resting master for its batch and combines loose Code and Work runs in Chats before Activity loads", () => {
+  const base = sessionStore.metaOf("linked")!;
+  const loose = { ...base, workspaceId: null, cwd: "~", status: "running" as const };
+  sessionStore.reset();
+  sessionStore.hydrate([{ environmentId: "box", sessions: [
+    { ...base, isMaster: true },
+    { ...loose, id: "member", masterId: base.id },
+    { ...loose, id: "work", scope: "work" },
+    { ...loose, id: "chat", scope: "code" },
+    { ...loose, id: "queued", status: "queued" },
+  ] }]);
+  render(<Frame {...props} />);
+  const running = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-description");
+  expect(running("Operations")).toBe("1 running");
+  expect(running("Chats")).toBe("2 running");
+  expect(document.querySelectorAll(".one-chats [data-state=working]")).toHaveLength(1);
+});
+
 it("puts the drawer toast above its controls and returns it to the focused pane on close", () => {
   const pane = document.createElement("div");
   const release = registerToastAnchor(pane);

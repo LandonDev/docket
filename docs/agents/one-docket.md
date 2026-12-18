@@ -72,6 +72,18 @@ but no workspace yet waits for its row. `unreadByTab` counts each unread
 root once by wire host and session ID. Children and housed rows add no
 second badge.
 
+`runningByTab` uses the same owner and wire key. It counts a root once
+when its turn or a batch member’s turn starts or runs. This includes a
+remote child that only the master’s brief lists so far. A queued, waiting
+or finished thread adds nothing. A question on one member does not hide
+work on another. A forecast alone cannot light the mark.
+
+Hover over a tab to see how many roots are running. Chats combines both
+chat homes. Activity and Pages mark each home separately. **More workspaces**
+includes overflow and hidden tabs, with a mark on each matching row.
+To preview the row with sample names, run
+`bun run ui:preview src/renderer/src/oneDocket/frame/WorkspaceRow.preview.tsx#WorkspaceRowPreview --fresh --shot`.
+
 `navigation/routes.ts` defines version 2. A workspace or page carries
 `workspaceKey`. A workspace can also name a code project by `projectId`.
 A `repoKey` on a job must still belong to that job. A thread keeps its

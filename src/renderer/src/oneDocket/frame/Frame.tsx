@@ -1,6 +1,6 @@
 import { coverFrame, frameCovered, onCoverChange } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
-import { unreadByTab, type WorkspaceKey } from "../identity";
+import { runningByTab, unreadByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
 import { shell, useShell } from "../../stores/shell";
@@ -23,7 +23,7 @@ import { registerToastAnchor } from "../../lib/toastAnchor";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
 import { useSessionMetas } from "../../lib/tcserver/store";
 import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
-import { housedIds, threadRow } from "../../lib/workspaceSessions";
+import { batchHome, housedIds, railMasters, threadRow } from "../../lib/workspaceSessions";
 import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workPlaceRows } from "../../lib/workPlaces";
 import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
@@ -43,6 +43,7 @@ import type { FramePorts, SlotName } from "../ports";
 import { useFeatures } from "../ports/useFeatures";
 import { Boundary, type FrameProps } from "./Mount";
 import { inWorkspaceOrder, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
+import { RunningMark } from "../RunningMark";
 import { WorkspaceRow } from "./WorkspaceRow";
 import "./frame.css";
 
@@ -139,7 +140,18 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const floor = useSeenFloor();
   const labels = useTabGroupLabels();
   const threads = useMemo(() => {
-    const housed = housedIds(metas);
+    const masters = railMasters(metas);
+    const housed = housedIds(metas, masters);
+    // Before Activity connects, fold the native batch rows under the same roots.
+    type Child = { row: { status: string }; children?: Child[] };
+    const batches = new Map<string, Child[]>();
+    if (!activity) {
+      for (const id of masters) batches.set(id, []);
+      for (const m of metas) {
+        const owner = batchHome(m, masters);
+        if (owner) batches.get(owner)!.push({ row: m, children: batches.get(m.id) });
+      }
+    }
     const byThread = new Map(activity?.rows.map(row => [threadKey(row.ref), row]));
     return metas
       .filter((m) => !m.archived && !m.parentId && !housed.has(m.id))
@@ -155,8 +167,9 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           ...native,
           ref,
           label: tab?.label ?? "Chats",
+          children: batches.get(m.id),
           row: {
-            ref, workspace, linkFrom: m.linkFrom, projectId: m.projectId,
+            ref, workspace, status: m.status, linkFrom: m.linkFrom, projectId: m.projectId,
             scope: m.scope === "work" ? "work" as const : "code" as const, housed: false,
           },
           needsYou: native.needsYou || match?.needsYou === true,
@@ -169,27 +182,28 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       running = 0;
     // A resting master can have a running child. Count the same roots as
     // Overview once its provider and slot register, retaining the native fallback.
-    if (slots.overview && !(overview && fallbackVisit) && activity) {
-      const roots = activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
+    const roots = activity && activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
+    const working = runningByTab(identity, roots ? roots.values() : threads);
+    if (slots.overview && !(overview && fallbackVisit) && roots) {
       for (const item of roots.values()) {
         const group = activitySection(item);
         if (item.unread) unread++;
         if (group === "Running") running++;
       }
-      return { byKey: unreadByTab(identity, roots.values()), unread, running };
+      return { working, byKey: unreadByTab(identity, roots.values()), unread, running };
     }
     for (const t of threads) {
       if (t.unread) unread++;
       if (t.running) running++;
     }
-    return { byKey: unreadByTab(identity, threads), unread, running };
+    return { working, byKey: unreadByTab(identity, threads), unread, running };
   }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
   const recents = useRailRecents();
   const candidates = useMemo(() => {
     const visible = new Set(recents.map(row => row.path));
     const online = new Set([...statuses].filter(([env, s]) => s.transport === "open" && registry.holds(env)).map(([env]) => env));
-    return workspaceRows(identity, visible, online, counts.byKey, labels);
-  }, [identity, recents, statuses, counts.byKey, labels]);
+    return workspaceRows(identity, visible, online, counts.byKey, labels, counts.working);
+  }, [identity, recents, statuses, counts.byKey, counts.working, labels]);
   const [order, setOrder] = useState<readonly WorkspaceKey[]>([]);
   const nextOrder = workspaceOrder(order, candidates, identity, threads);
   if (nextOrder !== order) setOrder(nextOrder);
@@ -446,6 +460,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     titleActions,
     identity,
     workspaceOrder: ordered,
+    running: counts.working,
     workspaceLinks,
     member: target,
     hasList,
@@ -487,7 +502,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       items.push({ kind: "label", label: "Across Work" });
       for (const page of workPlaceRows())
         items.push({ kind: "item", id: page.id, label: page.id === "projects" ? "All projects" : page.label, icon: page.icon });
-      items.push({ kind: "item", id: "workChats", label: "Work Chats" }, { kind: "item", id: "outbox", label: "Outbox" });
+      items.push({ kind: "item", id: "workChats", label: "Work Chats", icon: counts.working.has("workChats") ? RunningMark : undefined }, { kind: "item", id: "outbox", label: "Outbox" });
     }
     items.push(
       { kind: "sep" },
@@ -556,6 +571,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             covered={covered || paneCovered || route.kind === "utility"}
             home={cwd === "~" || cwd === WORK_CHATS}
             chatCount={(counts.byKey.get("chats") ?? 0) + (counts.byKey.get("workChats") ?? 0)}
+            chatRunning={(counts.working.get("chats") ?? 0) + (counts.working.get("workChats") ?? 0)}
             onChats={() => navigate(chats)}
             onSelect={select}
             empty={

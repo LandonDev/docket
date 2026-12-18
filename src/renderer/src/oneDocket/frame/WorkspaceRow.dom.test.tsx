@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { saveMotionPreference } from "../../lib/motion";
 import { saveTabGroupColor } from "../../lib/tabGroups";
 import { workspaceIdentity, type WorkspaceKey } from "../identity";
 import { tabAppearance } from "../features/layout/appearance";
@@ -9,15 +10,17 @@ import { workspaceLayout } from "../features/layout";
 import { inWorkspaceOrder, reorderSlots, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
 import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
 
+const renders = vi.hoisted(() => vi.fn());
 vi.mock("../../components/tip", async importOriginal => ({
   ...await importOriginal<typeof import("../../components/tip")>(),
   Tip: ({ disabled, label, children }: { disabled?: boolean; label: string; children: ReactNode }) => (
-    <div data-tip={disabled ? undefined : label}>{children}</div>
+    <div data-tip={disabled ? undefined : label}>{renders(label)}{children}</div>
   ),
 }));
 
 afterEach(() => {
   cleanup();
+  saveMotionPreference("system");
   vi.restoreAllMocks();
   saveTabGroupColor("first", null);
   saveTabGroupColor("job:one", null);
@@ -104,12 +107,12 @@ it("keeps one glyph across a home change and prefers an explicit tab look over a
 
 it("keeps fragments in More until about four letters fit beside the glyph and count", () => {
   const tabs = rows();
-  const fit = (key: string, width: number) => visibleRows(tabs, key, width, [100, 100, 100, 100], 44);
-  expect(fit(tabs[0].key, 340)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
-  expect(fit(tabs[3].key, 340)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
-  expect(fit(tabs[0].key, 312).visible).toEqual(tabs.slice(0, 2));
+  const fit = (key: string, width: number) => visibleRows(tabs, key, width, [120, 120, 120, 120], 44);
+  expect(fit(tabs[0].key, 398)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
+  expect(fit(tabs[3].key, 398)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
+  expect(fit(tabs[0].key, 397).visible).toEqual(tabs.slice(0, 2));
   tabs[2].count = 15;
-  expect(fit(tabs[0].key, 340).extra).toBeUndefined();
+  expect(fit(tabs[0].key, 398).extra).toBeUndefined();
 });
 
 it("keeps the start of a single-word name at 88px and caps its unread badge", () => {
@@ -155,6 +158,68 @@ function renderRow(tabs: Row[], hidden: WorkspaceKey[] = [], follow = false, wid
   const view = render(row());
   return { view, onSelect, ports, model, row };
 }
+
+it("updates just the changed tab, keeps the title and unread count, and stops its spinner under reduced motion", () => {
+  const tabs = rows();
+  tabs[0] = { ...tabs[0], count: 4, detail: "team/site" };
+  const { view, row } = renderRow(tabs);
+  const button = screen.getByRole("button", { name: "First, team/site" });
+  const name = button.querySelector("[data-tab-name]");
+  const space = button.lastElementChild;
+  renders.mockClear();
+  tabs[0] = { ...tabs[0], running: 3 };
+  view.rerender(row());
+  expect(renders.mock.calls).toEqual([["First, team/site, 3 running"]]);
+  expect(button.parentElement?.dataset.tip).toBe("First, team/site, 3 running");
+  expect(button.getAttribute("aria-description")).toBe("3 running");
+  expect(button.querySelector("[data-tab-name]")).toBe(name);
+  expect(button.querySelector(".one-count")?.textContent).toBe("4");
+  expect(button.lastElementChild).toBe(space);
+  expect(view.container.querySelectorAll('[data-slot="spinner"]')).toHaveLength(1);
+  act(() => saveMotionPreference("reduced"));
+  expect(button.querySelector('[data-slot="spinner"]')).toBeNull();
+  expect(button.querySelector('[data-slot="working-dot"]')).toBeTruthy();
+  tabs[0] = { ...tabs[0], running: 0 };
+  view.rerender(row());
+  expect(button.lastElementChild).toBe(space);
+  expect(button.querySelector("[data-state=working]")).toBeNull();
+  expect(button.parentElement?.dataset.tip).toBe("First, team/site");
+});
+
+it("keeps keyboard focus on More as the last hidden run starts and stops", () => {
+  const tabs = rows();
+  const { view, row } = renderRow(tabs, [tabs[3].key]);
+  const button = screen.getByRole("button", { name: "More workspaces" });
+  button.focus();
+  for (const running of [1, 0]) {
+    tabs[3] = { ...tabs[3], running };
+    view.rerender(row());
+    expect(document.activeElement).toBe(button);
+    expect(button.querySelectorAll("[data-state=working]")).toHaveLength(running);
+  }
+});
+
+it("keeps overflow and hidden work visible on More and on the matching picker rows", async () => {
+  const tabs = rows();
+  tabs[1].running = 2;
+  tabs[3].running = 1;
+  const { view, row, onSelect } = renderRow(tabs, [tabs[3].key], false, 210);
+  const more = screen.getByLabelText("More workspaces");
+  expect(more.getAttribute("aria-description")).toBe("3 running");
+  expect(more.querySelectorAll("[data-state=working]")).toHaveLength(1);
+  fireEvent.click(more);
+  const second = await screen.findByRole("menuitem", { name: /Second/ });
+  const hidden = screen.getByRole("menuitem", { name: /Show Older/ });
+  expect(second.querySelector("[data-state=working]")).toBeTruthy();
+  expect(hidden.querySelector("[data-state=working]")).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Recent" }).querySelector("[data-state=working]")).toBeNull();
+  tabs[1] = { ...tabs[1], running: 0 };
+  view.rerender(row());
+  expect(second.querySelector("[data-state=working]")).toBeNull();
+  expect(view.container.querySelector(".one-more")?.getAttribute("aria-description")).toBe("1 running");
+  fireEvent.click(second);
+  expect(onSelect).toHaveBeenCalledWith(tabs[1]);
+});
 
 it.each([["", "Chats"], ["job:two", "Second"]])("keeps the tab stop for %s under Overview without selection", (active, label) => {
   const { view, row } = renderRow(rows());

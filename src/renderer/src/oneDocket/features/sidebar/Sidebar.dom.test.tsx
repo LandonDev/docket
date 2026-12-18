@@ -144,6 +144,8 @@ it("keeps loose Chats before Work Chats with no native member or unfiled project
   const { container } = render(<Sidebar ports={{ ...ports, getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />);
   expect(container.querySelector("[data-native-navigation]")).toBeNull();
   expect([...container.querySelectorAll(".local-title")].map(el => el.textContent)).toEqual(["Loose", "Personal"]);
+  expect(screen.getByText("Work Chats").closest("button")?.querySelector("[data-state=working]")).toBeTruthy();
+  expect(screen.getByText("Chats").closest("button")?.querySelector("[data-state=working]")).toBeNull();
   fireEvent.click(screen.getByText("Work Chats"));
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "chats", workspaceKey: "workChats" });
   fireEvent.click(screen.getByText("Personal"));

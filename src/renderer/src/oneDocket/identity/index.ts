@@ -103,9 +103,7 @@ export function threadWorkspace(identity: WorkspaceIdentity, row: ThreadHome, se
   }
 }
 
-/** Only the master carries its batch's unread. */
-export type UnreadItem = {
-  unread: boolean;
+type TabItem = {
   sector?: string | null;
   row: ThreadHome & {
     ref: { host: string; sessionId: string };
@@ -114,11 +112,36 @@ export type UnreadItem = {
   };
 };
 
-export function unreadByTab(identity: WorkspaceIdentity, items: Iterable<UnreadItem>): Map<WorkspaceKey, number> {
+export type UnreadItem = TabItem & { unread: boolean };
+
+type BatchMember = {
+  row: { status: string; wait?: unknown };
+  children?: readonly BatchMember[];
+  pending?: readonly { status: string }[];
+};
+
+const working = ({ status }: { status: string }) => status === "starting" || status === "running";
+
+// A master can need an answer for one child while another still works.
+// Neither the family's section nor a forecast tells us a turn is running.
+export function batchRunning(item: BatchMember): boolean {
+  return (!item.row.wait && working(item.row)) || !!item.pending?.some(working) || !!item.children?.some(batchRunning);
+}
+
+export function runningByTab(identity: WorkspaceIdentity, items: Iterable<TabItem & BatchMember>) {
+  return countByTab(identity, items, batchRunning);
+}
+
+export function unreadByTab(identity: WorkspaceIdentity, items: Iterable<UnreadItem>) {
+  return countByTab(identity, items, item => item.unread);
+}
+
+function countByTab<T extends TabItem>(identity: WorkspaceIdentity, items: Iterable<T>, include: (item: T) => boolean) {
   const counts = new Map<WorkspaceKey, number>();
   const seen = new Set<string>();
-  for (const { unread, row, sector } of items) {
-    if (!unread || row.housed || row.parentId) continue;
+  for (const item of items) {
+    const { row, sector } = item;
+    if (row.housed || row.parentId || !include(item)) continue;
     const id = JSON.stringify([identity.wireHost(row.ref.host), row.ref.sessionId]);
     if (seen.has(id)) continue;
     const key = threadWorkspace(identity, row, sector);

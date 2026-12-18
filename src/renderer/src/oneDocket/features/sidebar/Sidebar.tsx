@@ -11,7 +11,8 @@ import { linkMay } from "../../../lib/linkMay";
 import { cn } from "../../../lib/cn";
 import { Region } from "../../../components/bones";
 import { useWorkOn } from "../../../lib/workSwitch";
-import { threadWorkspace } from "../../identity";
+import { RunningMark } from "../../RunningMark";
+import { batchRunning, threadWorkspace } from "../../identity";
 import { awaySentence } from "@shared/hostState";
 import { spansHosts } from "../../../lib/hostSpan";
 import { Input } from "../../../components/ui/input";
@@ -210,6 +211,7 @@ function List({
           {items.length ? (
             <>
               <span className="font-semibold">{name}</span>
+              {home && roots.some(batchRunning) && <RunningMark />}
               <span className="text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
             </>
           ) : (

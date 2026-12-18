@@ -59,6 +59,7 @@ export interface FramePorts extends Providers {
   version: 1;
   identity: WorkspaceIdentity;
   workspaceOrder: readonly WorkspaceKey[];
+  running?: ReadonlyMap<WorkspaceKey, number>;
   workspaceLinks: WorkspaceLinks;
   /** Native row shown in the pane, for slots that still list a single copy. */
   member?: WorkspaceRef;

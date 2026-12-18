@@ -13,6 +13,7 @@ export type Row = {
   detail?: string;
   offline: boolean;
   count: number;
+  running: number;
 };
 
 /** Identity already folded linked copies and put each repo in its jobs.
@@ -23,6 +24,7 @@ export function workspaceRows(
   online: ReadonlySet<string>,
   counts: ReadonlyMap<WorkspaceKey, number>,
   labels: Record<string, string>,
+  running?: ReadonlyMap<WorkspaceKey, number>,
 ): Row[] {
   const customized = new Set([
     ...Object.keys(loadTabGroupLogos()), ...Object.keys(loadTabGroupMascots()),
@@ -47,6 +49,7 @@ export function workspaceRows(
       detail: repos.join(", ") || row.sector || projectName(row.path),
       offline: group.kind === "job" ? !group.home : !group.copies.some(copy => online.has(copy.environmentId)),
       count: counts.get(tab.key) ?? 0,
+      running: running?.get(tab.key) ?? 0,
     });
   }
   for (const row of rows) if (!repeated.has(row.label)) delete row.detail;

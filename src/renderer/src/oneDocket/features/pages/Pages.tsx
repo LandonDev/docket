@@ -11,6 +11,7 @@ import { workspaceLayout } from "../layout";
 import { tabAppearance } from "../layout/appearance";
 import { WorkspaceGlyph } from "../../../chrome/WorkspaceGlyph";
 import { normalizeProjectPath } from "../../../lib/recents";
+import { RunningMark } from "../../RunningMark";
 import { workspaceRows } from "../../frame/rows";
 import { keyHint } from "../../../lib/keys";
 import { usePageMarks } from "../doors/pageMarks";
@@ -193,6 +194,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                             <EntryButton item={item} visit={visit} unavailable={model.unavailable(item)}
                               description={marks.description(item.id)} current={selected(item, model.route)}>
                               {marks.label(item.id, item.label)}
+                              {typeof item.to !== "string" && item.to.kind === "chats" && ports.running?.has(item.to.workspaceKey) && <RunningMark />}
                             </EntryButton>
                             {item.favorite && <FavoriteStar stars={stars} id={item.favorite} label={item.label} />}
                           </div>

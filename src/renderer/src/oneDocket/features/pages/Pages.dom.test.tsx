@@ -99,6 +99,13 @@ async function show() {
   return screen.findByRole("textbox", { name: "Find a page" });
 }
 
+it("marks only the chat home with a running loose thread", async () => {
+  render(<Pages ports={{ ...ports(), running: new Map([["workChats", 1]]) }} />);
+  await show();
+  expect(button("Open Work Chats").querySelector("[data-state=working]")).toBeTruthy();
+  expect(button("Open Chats").querySelector("[data-state=working]")).toBeNull();
+});
+
 it.each(workViewRows())("opens the native $label view without a project or a thread", async (view) => {
   render(<Pages ports={ports()} />);
   await show();

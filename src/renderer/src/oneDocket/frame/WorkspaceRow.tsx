@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { shallow } from "zustand/vanilla/shallow";
+import { memo, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, MessageMultiple, Minus, MoveVertical, PanelLeft, PanelRight, Plus } from "../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../chrome/menuRows";
 import { tabAppearance } from "../features/layout/appearance";
@@ -16,15 +17,21 @@ import { hasWorkspaceActions, runWorkspaceAction, workspaceMenu, type Intent } f
 import { WorkspaceDialog } from "../features/workspaceMenu/WorkspaceDialog";
 import { AddToJobItem } from "../features/combine";
 import type { CodeKey, JobKey } from "../identity";
+import { RunningMark, runningLabel } from "../RunningMark";
 import { reorderSlots, type Row } from "./rows";
 
 function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...tabAppearance(row.key, row.glyph, row.look).glyph} projectKey={row.key} workspaceId={row.repoId} className={size} />;
 }
 
-function menuRow(row: Row): Extract<MenuRow, { kind: "item" }> {
+function MarkSpace({ running }: { running: number }) {
+  return <span className="grid size-3.5 shrink-0 place-items-center">{running > 0 && <RunningMark />}</span>;
+}
+
+function menuRow(row: Row, show = false): Extract<MenuRow, { kind: "item" }> {
   return {
-    kind: "item", id: row.key, label: row.label, icon: () => glyph(row, "size-3.5"),
+    kind: "item", id: show ? "show:" + row.key : row.key, label: show ? "Show " + row.label : row.label,
+    icon: () => <>{glyph(row, "size-3.5")}<MarkSpace running={row.running} /></>,
     description: row.detail, hint: row.count ? String(row.count) : undefined,
   };
 }
@@ -40,7 +47,8 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
   );
   const { first, length } = interval(index, room, widths, more, reserve);
   // Only the extra neighbour can shrink. Reserve its gap, padding and
-  // glyph, then about four letters and an ellipsis before any count.
+  // glyph, about four letters and an ellipsis, plus the 14px working
+  // slot and its 4px gap even when nothing runs.
   const used = widths.slice(first, first + length).reduce((sum, w) => sum + w + 4, more);
   const spare = room - used;
   const visible = rows.slice(first, first + Math.max(1, length));
@@ -49,7 +57,7 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
       const extra = rows[i];
       if (!extra) continue;
       const countWidth = extra.count ? 12 + 8 * unreadCount(extra.count).length : 0;
-      if (spare < 88 + countWidth) continue;
+      if (spare < 88 + 14 + 4 + countWidth) continue;
       return { visible: i < first ? [extra, ...visible] : [...visible, extra], extra };
     }
   }
@@ -128,7 +136,7 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
   return { rail, measure, ...fit };
 }
 
-function TabContents({ row, titleRef }: {
+const TabContents = memo(function TabContents({ row, titleRef }: {
   row: Row;
   titleRef?: (node: HTMLElement | null) => void;
 }) {
@@ -139,14 +147,19 @@ function TabContents({ row, titleRef }: {
         {titleRef && <TabName name={row.label} titleRef={titleRef} />}
       </span>
       {row.count > 0 && <span className="one-count shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(row.count)}</span>}
+      <MarkSpace running={titleRef ? row.running : 0} />
     </>
   );
-}
+}, (a, b) => {
+  // The measuring rack needs only the name and unread width. It never
+  // mounts a working mark or redraws a sample for a status update.
+  return !a.titleRef && !b.titleRef && a.row.label === b.row.label && a.row.count === b.row.count;
+});
 
 type Sortable = ReturnType<typeof useSortable>;
 type TabMenu = { row: Row; fromMore: boolean; left: number; top: number; open: boolean };
 
-function WorkspaceButton({ row, selected, focusable, extra, onSelect, sortable, index, options }: {
+const WorkspaceButton = memo(function WorkspaceButton({ row, selected, focusable, extra, onSelect, sortable, index, options }: {
   sortable?: Sortable;
   index: number;
   options?: (row: Row, origin: HTMLElement) => void;
@@ -160,7 +173,7 @@ function WorkspaceButton({ row, selected, focusable, extra, onSelect, sortable, 
   const drop = sortable?.toIndex === index && sortable.fromIndex !== null ? sortable.fromIndex - index : 0;
   const label = row.detail ? row.label + ", " + row.detail : row.label;
   return (
-    <Tip label={label} disabled={!!sortable?.draggingId || (!cut && !row.detail)} side="bottom">
+    <Tip label={runningLabel(label, row.running)} disabled={!!sortable?.draggingId || (!cut && !row.detail && !row.running)} side="bottom">
       <Button
         variant="ghost"
         size="sm"
@@ -171,6 +184,7 @@ function WorkspaceButton({ row, selected, focusable, extra, onSelect, sortable, 
         tabIndex={focusable ? 0 : -1}
         aria-current={selected || undefined}
         aria-label={label}
+        aria-description={row.running ? row.running + " running" : undefined}
         onPointerDown={event => sortable?.onItemPointerDown(row.key, event)}
         onClick={event => {
           if (!event.detail || !sortable?.consumeClick()) onSelect(row);
@@ -190,7 +204,29 @@ function WorkspaceButton({ row, selected, focusable, extra, onSelect, sortable, 
       </Button>
     </Tip>
   );
-}
+}, ({ row: a, sortable: dragA, ...before }, { row: b, sortable: dragB, ...after }) => {
+  // Layout and the drag hook return fresh objects even on a session push.
+  const { look: lookA, ...tabA } = a;
+  const { look: lookB, ...tabB } = b;
+  return shallow(before, after) && shallow(tabA, tabB) && shallow(lookA, lookB) && shallow(dragA, dragB);
+});
+
+const ChatsButton = memo(function ChatsButton({ count, running, current, focusable, onClick }: {
+  count: number; running: number; current: boolean; focusable: boolean; onClick(): void;
+}) {
+  return (
+    <Tip label={runningLabel("Chats", running)} side="bottom">
+      <Button variant="ghost" size="sm" aria-label="Chats" className="one-choice one-chats"
+        aria-description={running ? running + " running" : undefined}
+        tabIndex={focusable ? 0 : -1} aria-current={current || undefined} onClick={onClick}>
+        <MessageMultiple aria-hidden />
+        <span className="one-name" data-label="Chats">Chats</span>
+        {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(count)}</span>}
+        <MarkSpace running={running} />
+      </Button>
+    </Tip>
+  );
+});
 
 export function WorkspaceRow({
   rows: source,
@@ -200,6 +236,7 @@ export function WorkspaceRow({
   covered = false,
   home,
   chatCount,
+  chatRunning = 0,
   onChats,
   onSelect,
   empty,
@@ -211,10 +248,17 @@ export function WorkspaceRow({
   covered?: boolean;
   home: boolean;
   chatCount: number;
+  chatRunning?: number;
   onChats(): void;
   onSelect(row: Row): void;
   empty: ReactNode;
 }) {
+  // Let a memoized tab reach the current navigation handlers even when
+  // nothing about that particular tab changed.
+  const actions = useRef({ onSelect, onChats });
+  useLayoutEffect(() => { actions.current = { onSelect, onChats }; }, [onSelect, onChats]);
+  const select = useCallback((row: Row) => actions.current.onSelect(row), []);
+  const chats = useCallback(() => actions.current.onChats(), []);
   const railActions = ports.rail;
   const [creating, setCreating] = useState(false);
   const [intent, setIntent] = useState<Intent | null>(null);
@@ -268,6 +312,7 @@ export function WorkspaceRow({
   const ids = rows.map(row => row.key);
   const index = menu ? ids.indexOf(menu.row.key) : -1;
   const count = more.length + hidden.length;
+  const overflowRunning = [...more, ...hidden].reduce((sum, row) => sum + row.running, 0);
   const canAdd = ports.workspaceLinks.identity.tabs.some(tab =>
     tab.job && ports.workspaceLinks.state(tab.job) !== "readonly");
   const canManage = (row: Row) => {
@@ -275,11 +320,11 @@ export function WorkspaceRow({
     const tab = railActions && ports.workspaceLinks.identity.tabs.find(t => t.key === row.key);
     return !!tab && hasWorkspaceActions(tab, ports.workspaceLinks);
   };
-  function options(row: Row, origin: HTMLElement, fromMore = false) {
+  const options = useCallback((row: Row, origin: HTMLElement, fromMore = false) => {
     const { left, bottom } = origin.getBoundingClientRect();
     optionOrigin.current = origin;
     setMenu({ row, left, top: bottom, open: true, fromMore });
-  }
+  }, []);
   // RowsMenu portals the items. Capture the same gestures as on a tab
   // before the menu handles them, leaving a plain press for navigation.
   function overflowOptions(event: MouseEvent | KeyboardEvent) {
@@ -348,23 +393,7 @@ export function WorkspaceRow({
   return (
     <>
       <nav aria-label="Workspaces" onKeyDown={move} className="flex min-w-0 flex-1 items-center gap-1">
-        <Tip label="Chats" side="bottom">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Chats"
-            tabIndex={current ? -1 : 0}
-            aria-current={(!covered && home) || undefined}
-            onClick={onChats}
-            className="one-choice one-chats"
-          >
-            <MessageMultiple aria-hidden />
-            <span className="one-name" data-label="Chats">
-              Chats
-            </span>
-            {chatCount > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(chatCount)}</span>}
-          </Button>
-        </Tip>
+        <ChatsButton count={chatCount} running={chatRunning} current={!covered && home} focusable={!current} onClick={chats} />
         <div ref={rail} onKeyDownCapture={overflowOptions} onContextMenuCapture={overflowOptions} className="flex min-w-0 flex-1 items-center gap-1">
           <div aria-hidden className="one-probe">
             <div ref={measure} className="flex w-max gap-1">
@@ -389,26 +418,22 @@ export function WorkspaceRow({
               sortable={readOnly || visible.length < 2 ? undefined : sortable}
               options={canManage(row) ? options : undefined}
               focusable={current && active === row.key}
-              onSelect={item => pick(item.key)}
+              onSelect={select}
             />
           ))}
           {count > 0 && (
             <RowsMenu
               label="More workspaces"
+              tip={{ label: runningLabel("More workspaces", overflowRunning), side: "bottom" }}
               open={moreOpen}
               onOpenChange={setMoreOpen}
               finalFocus={menu?.open ? false : undefined}
               align="start"
               rows={() => {
-                const items: MenuRow[] = more.map(menuRow);
+                const items: MenuRow[] = more.map(row => menuRow(row));
                 if (hidden.length) {
                   items.push({ kind: "label", label: "Hidden" });
-                  for (const row of hidden) {
-                    items.push(readOnly ? menuRow(row) : {
-                      kind: "item", id: "show:" + row.key, label: "Show " + row.label, description: row.detail,
-                      icon: () => glyph(row, "size-3.5"),
-                    });
-                  }
+                  for (const row of hidden) items.push(menuRow(row, !readOnly));
                 }
                 if (railActions?.onOpenProject) items.push({ kind: "sep" }, { kind: "item", id: "new-workspace", label: "New…", icon: Plus });
                 return items;
@@ -421,8 +446,9 @@ export function WorkspaceRow({
                   size="sm"
                   className="one-more text-muted-foreground tabular-nums"
                   aria-label="More workspaces"
+                  aria-description={overflowRunning ? overflowRunning + " running" : undefined}
                 >
-                  +{count}<ChevronDown aria-hidden />
+                  +{count}{overflowRunning ? <RunningMark /> : <ChevronDown aria-hidden />}
                 </Button>
               }
             />

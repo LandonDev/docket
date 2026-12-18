@@ -127,7 +127,7 @@
   }
 }
 .one-top[data-fit="dense"] .one-chats .one-name,
-.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-count,.one-more svg,.one-sample-more svg) {
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-count) {
   display: none;
 }
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {

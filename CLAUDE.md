@@ -401,7 +401,8 @@ Read the file a task touches before changing that subject.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
 - [One Docket](docs/agents/one-docket.md) — restart selects a layout for `AppShell`.
   Classic is the default. Turn on One Docket in Settings and restart.
-  One tab per job with its repos, one per standalone repo.
+  Each job with its repos and each standalone repo gets a tab.
+  Tabs, Chats and More mark running roots (`runningByTab`).
   Workspace lists and Overview start with Active (features/activity/membership.ts).
   Tab actions and New… share the workspace menu. Order, visibility, colour, mascot and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
