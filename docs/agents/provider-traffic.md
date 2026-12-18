@@ -1982,7 +1982,10 @@ Later lanes (updates from afar, Update all) read only this.
   `cursor-agent/versions/` and agy's own place (`~/.local/bin/agy`,
   `%LOCALAPPDATA%\agy\bin\agy.exe`) are the vendor's; a folder holding
   `.muse-version` is Muse's launcher. Anything else is unknown. With no
-  standalone Claude the CLI is the bundled one, which moves with Docket.
+  standalone Claude the CLI is the bundled one (installer `bundled`), its
+  version read from the manifest beside the SDK's entry
+  (`readBundledClaudeVersion`; the package exports neither manifest.json nor
+  package.json, so the row once read "bundled Agent SDK" with no version).
 - **The newest version** (`newestVersion`), read with no sign-in and kept an
   hour, a failed read five minutes: Claude
   `downloads.claude.ai/claude-code-releases/latest` (plain text), Codex the npm
@@ -2000,7 +2003,20 @@ Later lanes (updates from afar, Update all) read only this.
   `agy update` with its switch lifted; Cursor `cursor-agent update`. An app
   with a ceiling (Muse below 1.5, agy below 2) is not updated when the newest
   is past it or could not be read ("Docket does not support Muse Code 1.5
-  yet"). Unknown and bundled installs get no press, only the reason.
+  yet"). Unknown installs get no press, only the reason. Claude's bundled
+  CLI moves only with Docket, so its update is the vendor's installer
+  (`installPlan`, its updater's switch lifted): it puts a standalone Claude
+  Code in `~/.local/bin`, `forgetBinaries` forgets the login PATH and every
+  lookup, and the next thread runs it (`resolveClaude` takes a standalone
+  newer than the bundled CLI), with no restart. The row reads "2.1.280
+  (bundled) → 2.1.352" with Update, from afar and in Update all as any
+  other. This is the way out for a computer set up from nothing whose bundled
+  CLI the API refuses for a newer model: "Claude Code 2.1.280 does not
+  support this model; version 2.1.290 or newer is required" (the mini,
+  2026-12-17; proven on the box in a scratch HOME, 2.1.280 → 2.1.352). The
+  card reads that refusal as `model_unavailable` (failureKind.ts
+  `CLI_TOO_OLD`): "Claude Code 2.1.280 on this computer is too old for Fable
+  5.2", with the version it needs and the way out, and nothing retries it.
 - **The Doctor row** asked with `updates` carries it as `update`: `installer`, `newest`, `behind`,
   `canUpdate`, `command` and `why` (`DoctorReport`, contract.ts).
   `providers.update` runs the plan's command through the login shell or the

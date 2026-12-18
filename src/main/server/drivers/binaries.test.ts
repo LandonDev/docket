@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -18,7 +18,7 @@ vi.mock('./warm', async () => ({
   retireWarm: vi.fn()
 }))
 
-const { bundledClaudeExe, checkProvider, claudeExecutable, harnessEnv, installOwner, installPlan, installProvider, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
+const { bundledClaudeExe, readBundledClaudeVersion, checkProvider, claudeExecutable, harnessEnv, installOwner, installPlan, installProvider, newestVersion, runDoctor, threadCaps, updatePlan, updateProvider, withoutHostKeys } = await import('./binaries')
 const { installingNow, launchGate } = await import('./installGate')
 const { retireWarm } = await import('./warm')
 const { AGENT_APPS } = await import('@shared/agentApps')
@@ -302,8 +302,25 @@ describe('the update for an agent app', () => {
     expect(plan('antigravity', { installer: 'vendor' }, '/h/.local/bin/agy', '1.5.26', null)).toMatchObject({ canUpdate: false, why: 'Docket could not read the newest Antigravity version' })
   })
 
+  it("offers the vendor's installer for Claude's bundled CLI: the standalone it puts beside it wins while newer", () => {
+    expect(plan('claude', { installer: 'bundled' }, '', '2.1.280', '2.1.341')).toEqual({
+      installer: 'bundled',
+      newest: '2.1.341',
+      behind: true,
+      canUpdate: true,
+      command: 'curl -fsSL https://claude.ai/install.sh | bash',
+      run: { shell: 'curl -fsSL https://claude.ai/install.sh | bash', lift: ['DISABLE_AUTOUPDATER'] }
+    })
+    expect(plan('claude', { installer: 'bundled' }, '', '2.1.280', '2.1.341', 'win32')).toMatchObject({
+      canUpdate: true,
+      command: 'irm https://claude.ai/install.ps1 | iex',
+      run: { argv: ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], lift: ['DISABLE_AUTOUPDATER'] }
+    })
+    // A bundled CLI already the newest is not behind: the row shows no control (AgentApps.tsx `offer`), Update all skips it.
+    expect(plan('claude', { installer: 'bundled' }, '', '2.1.341', '2.1.341')).toMatchObject({ behind: false })
+  })
+
   it('names what it cannot update, and an app already newest', () => {
-    expect(plan('claude', { installer: 'bundled' }, '', '2.1.300', '2.1.341')).toMatchObject({ canUpdate: false, why: 'Claude Code updates with Docket' })
     expect(plan('codex', { installer: 'unknown' }, '/h/bin/codex', '0.170.0', '0.171.0')).toMatchObject({ canUpdate: false, why: "Docket can't tell how /h/bin/codex was installed" })
     expect(plan('codex', { installer: 'npm', prefix: '/h' }, '/h/bin/codex', '0.171.0', '0.171.0')).toMatchObject({ behind: false, canUpdate: true })
   })
@@ -477,6 +494,13 @@ describe("the SDK's own Claude in a packed app", () => {
   it('is left to the SDK in a loose app, or when the package is not there', () => {
     expect(bundledClaudeExe(((id: string) => `/app/node_modules/${id}`) as NodeJS.RequireResolve, 'darwin', 'arm64')).toBeNull()
     expect(bundledClaudeExe((() => { throw new Error('missing') }) as unknown as NodeJS.RequireResolve, 'win32', 'x64')).toBeNull()
+  })
+
+  it("reads the bundled CLI's version from the manifest beside the SDK, which the package does not export", () => {
+    const sdk = join(process.cwd(), 'node_modules/@anthropic-ai/claude-agent-sdk')
+    const pkg = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8')) as { claudeCodeVersion: string }
+    expect(readBundledClaudeVersion()).toBe(pkg.claudeCodeVersion)
+    expect(readBundledClaudeVersion(() => '/nowhere/sdk.mjs')).toBeNull()
   })
 
   it('a CLI on the PATH wins over the bundled one', () => {

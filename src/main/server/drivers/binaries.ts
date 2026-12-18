@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { access, constants, readdir, readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -414,17 +415,22 @@ async function portedResolver(provider: ProviderId): Promise<(() => Promise<{ pa
 // whenever it's newer than the bundled one (pathToClaudeCodeExecutable);
 // the bundled CLI remains the fallback and updates with app releases.
 
+/**
+ * The bundled CLI's version, from the manifest beside the SDK's entry. The package exports neither manifest.json nor
+ * package.json, so a require of either throws, and the row read "bundled Agent SDK" with no version to compare.
+ */
+export function readBundledClaudeVersion(resolve: (id: string) => string = createRequire(import.meta.url).resolve): string | null {
+  try {
+    const manifest = JSON.parse(readFileSync(join(dirname(resolve('@anthropic-ai/claude-agent-sdk')), 'manifest.json'), 'utf8')) as { version?: unknown }
+    return typeof manifest.version === 'string' && manifest.version ? manifest.version : null
+  } catch {
+    return null
+  }
+}
+
 let bundledClaudeV: string | null | undefined
 function bundledClaudeVersion(): string | null {
-  if (bundledClaudeV === undefined) {
-    try {
-      const req = createRequire(import.meta.url)
-      const manifest = req('@anthropic-ai/claude-agent-sdk/manifest.json') as { version?: string }
-      bundledClaudeV = manifest.version ?? null
-    } catch {
-      bundledClaudeV = null
-    }
-  }
+  if (bundledClaudeV === undefined) bundledClaudeV = readBundledClaudeVersion()
   return bundledClaudeV
 }
 
@@ -683,8 +689,13 @@ function howToUpdate(app: AgentApp, owner: Owner, path: string, newest: string |
     return { command, run: { shell: command } }
   }
   switch (owner.installer) {
-    case 'bundled':
-      return { why: `${app.name} updates with Docket` }
+    case 'bundled': {
+      // The bundled CLI moves only with Docket. The vendor's installer puts a standalone one beside it, which
+      // resolveClaude takes while it is newer: how a computer set up from nothing reaches a model its bundled CLI
+      // is too old for. Nothing of that install runs yet, so it goes without the updater's switch.
+      const plan = installPlan(app, { newest, platform })
+      return 'why' in plan ? { why: `${app.name} updates with Docket` } : { command: plan.command, run: { ...plan.run, lift: off } }
+    }
     case 'npm':
       // Claude's own update knows its npm install; Codex's goes back to the prefix that holds it.
       if (app.id === 'claude') return { command: 'claude update', run: { argv: [path, 'update'] } }
@@ -813,6 +824,8 @@ export function updateProvider(provider: ProviderId, opts: { before?: () => Prom
 
 /** Paths and versions may have moved: every cached lookup is read again. */
 function forgetBinaries(): void {
+  // An installer may have made a per-user bin folder the PATH skipped as missing (~/.local/bin on a fresh computer).
+  forgetLoginPath()
   binCache.clear()
   agyP = null
   claudeChoiceP = null
