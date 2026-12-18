@@ -418,8 +418,8 @@ the set the computer last confirmed on a refusal.
   down, since the first rule that fits decides (a lone rule's row ends in its chevron). Last on the page, while a set is
   stored, Docket's defaults with Use…, asking first (it deletes every rule). A code workspace's own set is the same
   editor whose last row is its own set with Use Subagents….
-- **Away** (`Away.tsx`, page `away`). All workspaces (on only while every one is; `away.all`) and, under it, the
-  workspaces that are away, each with a switch that turns that one off (the list `away.spaces`); each on the one store
+- **Away** (`Away.tsx`, page `away`). All workspaces (on only while every one is; `away.all`) and, while only some are away, the
+  workspaces that are, each with a switch that turns that one off (the list `away.spaces`); each on the one store
   the rail reads (`lib/away.ts`), so a flip on the page is what the rail shows, with one `away.set`, sent by the page
   itself (`flipAway`) so a refusal's reason is the row's red line. The page asks
   `away.get` itself, so it shows bones before an answer and the one line with Retry after a failure, never Off; a key

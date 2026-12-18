@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AwaySnapshot } from "@server/shared/contract-away";
 import { awayStateFrom, type AwayState } from "@server/shared/away";
 import { AWAY_SPACE_HELD } from "@server/shared/awayKinds";
-import { AWAY_NO_WORKSPACE, attachAwayLink, awayOn, awayParams, awayStore, awayViewOf, onAwayPush, resetAwayForTest, sendAway, setAway, toggleAway, toggleAwayIn } from "./away";
+import { AWAY_NO_WORKSPACE, attachAwayLink, awayOn, awayView, awayParams, awayStore, awayViewOf, onAwayPush, resetAwayForTest, sendAway, setAway, toggleAway, toggleAwayIn } from "./away";
 import { showAwayPlaces } from "./awayPlace";
 import { registry } from "./connection/registry";
 import * as toaster from "../components/ui/toaster";
@@ -103,6 +103,20 @@ describe("the away store", () => {
     expect(view(spaces({}, { code: true, work: true }), null).here).toBe(false);
     // a record of a workspace the window lists no more is still shown, so he can turn it off
     expect(view(spaces({ "job:gone": true, "code:env_x:w9": true }), REPO).away).toEqual(["gone", "w9"]);
+  });
+
+  it("reads this machine's hold on one-workspace presses from its host's word, at open and from a push", () => {
+    expect(awayView().held).toBe(false);
+    const local = fakeLink(registry.primaryEnvironmentId, { state: spaces({}), decided: { since: 0, threads: [] } });
+    attachAwayLink(local.link);
+    local.push({ state: spaces({ [REPO]: true }), decided: { since: 0, threads: [] }, spacesHeld: true });
+    expect(awayView().held).toBe(true);
+    // another computer's hold is its own
+    const box = fakeLink("env_box", { state: spaces({}), decided: { since: 0, threads: [] } });
+    attachAwayLink(box.link);
+    local.push({ state: spaces({ [REPO]: true }), decided: { since: 0, threads: [] } });
+    box.push({ state: spaces({}), decided: { since: 0, threads: [] }, spacesHeld: true });
+    expect(awayView().held).toBe(false);
   });
 
   it("says since when all went on, and nothing while only some are", () => {

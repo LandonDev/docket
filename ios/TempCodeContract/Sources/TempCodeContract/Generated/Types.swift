@@ -8974,10 +8974,12 @@ public struct LifeosStatus: Codable, Hashable, Sendable {
 public struct AwaySnapshot: Codable, Hashable, Sendable {
     public let state: AwayState
     public let decided: AwayDecided
+    public let spacesHeld: Bool?
 
-    public init(state: AwayState, decided: AwayDecided) {
+    public init(state: AwayState, decided: AwayDecided, spacesHeld: Bool? = nil) {
         self.state = state
         self.decided = decided
+        self.spacesHeld = spacesHeld
     }
 }
 

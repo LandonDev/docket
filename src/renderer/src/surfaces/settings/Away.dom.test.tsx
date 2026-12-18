@@ -119,6 +119,25 @@ describe("Away", () => {
     expect(screen.getByRole("switch", { name: "Away in Atlas" }).getAttribute("aria-checked")).toBe("true");
   });
 
+  it("shows the list only while some workspaces are away: with all away the all switch already says it", () => {
+    awayStore.setState({ hosts: { local: { state: spaces({}, { code: true, work: true }, 5), decided: { since: 0, threads: [] } } } });
+    render(<AwayPage />);
+    expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector("[data-setting='away.spaces']")).toBeNull();
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    // one turned off under all: some again, and the list is back with the rest
+    act(() => awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: false }, { code: true, work: true }, 9), decided: { since: 0, threads: [] } } } }));
+    expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("false");
+    expect([...document.querySelectorAll("[data-away-space]")].map((el) => el.getAttribute("data-away-space"))).toEqual(["job:studio"]);
+  });
+
+  it("holds each listed switch while the host refuses one workspace alone; all workspaces is not held", () => {
+    awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true }), decided: { since: 0, threads: [] }, spacesHeld: true } } });
+    render(<AwayPage />);
+    expect((screen.getByRole("switch", { name: "Away in Atlas" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("switch", { name: "All workspaces" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("a press on a listed workspace turns that one off and no other", async () => {
     awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true, "job:studio": true }), decided: { since: 0, threads: [] } } } });
     host.set.mockImplementation(async () => ({ state: spaces({ [REPO]: false, "job:studio": true }, {}, 9) }));

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { awayStateFrom, type AwayState } from "@server/shared/away";
+import { AWAY_SPACE_HELD } from "@server/shared/awayKinds";
 import { awayStore, resetAwayForTest } from "../lib/away";
 import { showAwayPlaces } from "../lib/awayPlace";
 import { registry } from "../lib/connection/registry";
@@ -176,8 +177,8 @@ describe("AwayRow", () => {
   });
 
   it("its menu lists the workspaces that are away, each ticked, and a pick turns that one off and no other", async () => {
-    expect(awayMenuRows({ away: [] })).toEqual([]);
-    expect(awayMenuRows({ away: SPACES.slice(1, 3) })).toEqual([
+    expect(awayMenuRows({ away: [], held: false })).toEqual([]);
+    expect(awayMenuRows({ away: SPACES.slice(1, 3), held: false })).toEqual([
       { kind: "item", id: REPO, label: "Atlas", checked: true },
       { kind: "item", id: OTHER, label: "Studio", checked: true },
     ]);
@@ -190,6 +191,20 @@ describe("AwayRow", () => {
     pickAway("job:gone");
     expect(request).toHaveBeenLastCalledWith("away.set", { space: { key: "job:gone", on: false } });
     await act(async () => {});
+  });
+
+  it("while the host holds one-workspace presses, lists each workspace away as not available, with the reason, and sends nothing", () => {
+    expect(awayMenuRows({ away: SPACES.slice(1, 3), held: true })).toEqual([
+      { kind: "item", id: REPO, label: "Atlas", checked: true, disabled: true, reason: AWAY_SPACE_HELD },
+      { kind: "item", id: OTHER, label: "Studio", checked: true, disabled: true, reason: AWAY_SPACE_HELD },
+    ]);
+    // the foot's own press is all workspaces, which the host still takes
+    const request = primaryLink(async () => ({ state: spaces({}, ALL, Date.now() + 5) }));
+    awayStore.setState({ hosts: { [registry.primaryEnvironmentId]: { state: spaces({ [OTHER]: true }), decided: { since: 1_000, threads: [] }, spacesHeld: true } } });
+    render(<AwayRow />);
+    expect((switchRow() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(switchRow());
+    expect(request).toHaveBeenCalledWith("away.set", { enabled: true });
   });
 
   it("has no menu while it can list no workspace: none away, or away only where the window can name none", () => {

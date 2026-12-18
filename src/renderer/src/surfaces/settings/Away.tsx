@@ -25,9 +25,9 @@ import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 
 /**
- * Settings → Away (docs/agents/away-from-computer.md): the foot's switch as a page, all workspaces at once, with
- * the workspaces that are away under it, each with its own switch to turn that one off, and the last stretch away
- * with what was decided in it. One store (lib/away.ts: `away.get`, `away.set`), so the page and the foot never
+ * Settings → Away (docs/agents/away-from-computer.md): the foot's switch as a page, all workspaces at once; while
+ * only some are away, the ones that are, each with its own switch to turn that one off (held while the host refuses
+ * one workspace alone, `spacesHeld`); and the last stretch away with what was decided in it. One store (lib/away.ts: `away.get`, `away.set`), so the page and the foot never
  * disagree; a flip shows at once with its row's Saved, and a refusal puts it back with its reason on the row
  * (`flipAway`). The page never reads Off before this window's computer has said: it asks `away.get` itself, shows
  * the rows' bones until an answer, and on a failure the one line with Retry. A key that may not approve sees the
@@ -44,7 +44,7 @@ export function AwayPage({ onOpenSession }: { onOpenSession?: (sessionId: string
   const read = useHostRead<AwaySnapshot>(link, () => link.request<AwaySnapshot>("away.get", {}));
   const heard = useStore(awayStore, (s) => s["hosts"][environmentId] !== undefined);
   const stored = useAway();
-  const answered = heard ? stored : read.value ? awayViewOf(read.value.state, stored, spaces, workOn) : null;
+  const answered = heard ? stored : read.value ? awayViewOf(read.value.state, stored, spaces, workOn, read.value.spacesHeld === true) : null;
   const may = useLinkMay(environmentId, "away.set", { enabled: true });
   const computer = useComputerName(environmentId);
   const saved = useSaved();
@@ -57,7 +57,7 @@ export function AwayPage({ onOpenSession }: { onOpenSession?: (sessionId: string
       </PageSection>
     );
   }
-  const { all, at, away } = answered;
+  const { all, at, away, held } = answered;
   // Away is mostly overnight: a start that was another day names its day ("On since Tue 10:12 PM"), as Ended does below.
   const since = all && at > 0 ? `On since ${dayTime(at)}` : undefined;
   // The page sends the flip itself, so a refusal's reason is the row's red line (the foot keeps the store's toast).
@@ -70,11 +70,11 @@ export function AwayPage({ onOpenSession }: { onOpenSession?: (sessionId: string
         </SettingRow>
         {may ? null : <ManagedLine computer={computer.name} />}
       </PageSection>
-      {away.length ? (
+      {away.length && !all ? (
         <SettingSection of="away.spaces">
           {away.map((space) => (
             <PageRow key={space.key} title={space.label} data-away-space={space.key}>
-              {may ? <SettingSwitch label={`Away in ${space.label}`} on onChange={() => flip({ space: { key: space.key, on: false } })} /> : <span className="text-xs text-muted-foreground">On</span>}
+              {may ? <SettingSwitch label={`Away in ${space.label}`} on disabled={held} onChange={() => flip({ space: { key: space.key, on: false } })} /> : <span className="text-xs text-muted-foreground">On</span>}
             </PageRow>
           ))}
         </SettingSection>

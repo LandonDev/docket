@@ -98,7 +98,12 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   press on one workspace with `AWAY_SPACE_HELD` ("A linked computer runs
   an older Docket. Until it is updated, Away is set for all workspaces at
   once."), so his computers do not come to read differently. All
-  workspaces at once is a plain kind record and still works. Proof:
+  workspaces at once is a plain kind record and still works. The host
+  says the hold in its snapshot (`spacesHeld`, on `away.get` and the
+  `away` push), so a window offers no row that would be refused: the
+  foot's list, a workspace's own Away row, the Settings list and the menu
+  bar's "Away in This Workspace" are shown not available, with the
+  sentence on hover. Proof:
   awaySpaces.test.ts "two current computers with an older one between
   them", awaySync.test.ts "a host this one sends to runs the older build".
 - **A workspace removed.** When the one host a workspace lived on removes
@@ -245,7 +250,8 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   (features/workspaceMenu/actions.ts; a repo inside a job has none of its
   own, since its threads are the job's), and in the original layout's
   workspace menu after Workspace settings and Appearance
-  (chrome/WorkspaceMenu.tsx, for the workspace in front). The top row
+  (chrome/WorkspaceMenu.tsx, for the workspace in front; in a repo linked
+  to a job the row reads "Away in <job>", since it sets the job). The top row
   carries no Away mark.
 - **Naming a workspace** (lib/awayPlace.ts, outside `oneDocket/`). One
   Docket names its workspaces by its tabs' keys, with Chats and Work
@@ -263,8 +269,8 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
 - **Where else it shows.** Threads → "Away in All Workspaces" and "Away
   in This Workspace", two checkbox rows (menuTree.ts ids `away_all` and
   `away`, `MenuState.checked`; the second held with no workspace to name).
-  Settings → Away has "All workspaces" and, under it, the workspaces that
-  are away, each with a switch that turns that one off
+  Settings → Away has "All workspaces" and, while only some are away, the
+  workspaces that are, each with a switch that turns that one off
   (surfaces/settings/Away.tsx, rows `away.all` and the list
   `away.spaces`). Work's page says where the jobs stand and opens Away.
   The Mac's menu bar item has no Away switch.

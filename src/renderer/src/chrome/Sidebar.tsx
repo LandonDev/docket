@@ -339,6 +339,7 @@ function SidebarComponent({
               canNewProject={!!workspace && !isWork}
               schemeKey={workspace ? workspaceKeyOf(workspace) : null}
               awayKey={awayFront.key}
+              awayName={workspace && awayFront.label && awayFront.label !== workspace.name ? awayFront.label : null}
               onNewProject={isWork ? undefined : () => setNewProjectOpen(true)}
               onNewChat={() => onNewChat?.(null)}
               dormant={() => {

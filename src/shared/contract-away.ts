@@ -39,6 +39,8 @@ export const AwayRequestSchemas = [
 export interface AwaySnapshot {
   state: AwayState
   decided: AwayDecided
+  /** True while this host refuses a press on one workspace (a host it sends to runs the older build): a window offers none. */
+  spacesHeld?: boolean
 }
 
 /** One workspace of a host as Away names it: the key its threads read now, and the name of the workspace that key names. */

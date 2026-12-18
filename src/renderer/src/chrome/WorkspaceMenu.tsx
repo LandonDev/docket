@@ -29,6 +29,8 @@ type Props = {
   schemeKey?: string | null;
   /** The key Away knows the workspace by (lib/awayPlace.ts, the one in front): its Away row. */
   awayKey?: string | null;
+  /** The name of the workspace that key names, when it is not this one (a repo linked to a job): the row says it. */
+  awayName?: string | null;
 };
 
 /** The menu's rows, read when it opens. */
@@ -43,6 +45,7 @@ export function workspaceMenuRows({
   canNewProject,
   schemeKey,
   awayKey,
+  awayName,
 }: Omit<Props, "trigger" | "onNewChat" | "onArchiveDormant" | "onArchiveDormantType">): MenuRow[] {
   const { count: dormantCount, groups: dormantGroups } = dormant();
   return tidy([
@@ -68,7 +71,7 @@ export function workspaceMenuRows({
     ...(onPreamble ? [{ kind: "item", id: "preamble", label: "Preamble…", icon: FileText } as const] : []),
     ...(onWorkspaceSettings ? [{ kind: "item", id: "settings", label: "Workspace settings", icon: Settings } as const] : []),
     ...schemeRows(schemeKey),
-    ...awayRows(awayKey),
+    ...awayRows(awayKey, awayName),
     { kind: "sep" },
     ...(onRemoveWorkspace ? [{ kind: "item", id: "remove", label: "Remove workspace", icon: X, danger: true } as const] : []),
   ]);
@@ -90,9 +93,10 @@ export function WorkspaceMenu({
   canNewProject,
   schemeKey,
   awayKey,
+  awayName,
 }: Props) {
   const rows = (): MenuRow[] =>
-    workspaceMenuRows({ onNewProject, dormant, onWorkspaceSettings, onThreadDefaults, onOrchestration, onPreamble, onRemoveWorkspace, canNewProject, schemeKey, awayKey });
+    workspaceMenuRows({ onNewProject, dormant, onWorkspaceSettings, onThreadDefaults, onOrchestration, onPreamble, onRemoveWorkspace, canNewProject, schemeKey, awayKey, awayName });
   const pick = (id: string) => {
     if (pickScheme(id, schemeKey)) return;
     if (pickAwayRow(id, awayKey)) return;

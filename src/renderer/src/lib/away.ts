@@ -79,7 +79,7 @@ export function attachAwayLink(link: EnvLink): () => void {
   const offPush = link.onPush((push) => {
     if (push.push !== "away") return;
     const before = awayStore.getState().hosts[link.environmentId];
-    const after = { state: push.state, decided: push.decided };
+    const after = { state: push.state, decided: push.decided, ...(push.spacesHeld ? { spacesHeld: true } : {}) };
     setHost(link.environmentId, after);
     for (const listener of pushListeners) listener(link.environmentId, before, after);
   });
@@ -169,13 +169,15 @@ export interface AwayView {
   label: string;
   /** Whether the workspace in front is away. */
   here: boolean;
+  /** This machine's host refuses a press on one workspace for now (a linked computer runs the older build): none is offered. */
+  held: boolean;
 }
 
 /** A key the window lists no workspace for (one since removed, or of a computer not linked now), as words: what follows its kind. */
 const unnamed = (key: string): string => key.slice(key.lastIndexOf(":") + 1) || key;
 
 /** A state as the controls draw it; `work` is whether some computer has Work. */
-export function awayViewOf(state: AwayState, { key, label }: AwayPlace, spaces: readonly AwaySpace[], work: boolean): AwayView {
+export function awayViewOf(state: AwayState, { key, label }: AwayPlace, spaces: readonly AwaySpace[], work: boolean, held = false): AwayView {
   const records = recordsOf(state);
   const counts = (space: string): boolean => work || kindOfKey(space) !== "work";
   const away = spaces.filter((space) => counts(space.key) && markOf(state, space.key).on);
@@ -183,11 +185,14 @@ export function awayViewOf(state: AwayState, { key, label }: AwayPlace, spaces: 
   for (const own of Object.keys(records.spaces)) if (!named.has(own) && counts(own) && records.spaces[own].on) away.push({ key: own, label: unnamed(own) });
   const all = everywhere(state, work);
   const since = Math.max(records.all.code.at, work ? records.all.work.at : 0);
-  return { all, any: anywhere(state, work), at: all ? since : 0, away, key, label, here: markOf(state, key).on };
+  return { all, any: anywhere(state, work), at: all ? since : 0, away, key, label, here: markOf(state, key).on, held };
 }
 
 /** Read now, outside React (the menu, a command). */
-export const awayView = (): AwayView => awayViewOf(shown(awayStore.getState()), awayPlace(), awaySpaces(), workSwitch.anyOn());
+export const awayView = (): AwayView => awayViewOf(shown(awayStore.getState()), awayPlace(), awaySpaces(), workSwitch.anyOn(), awayHeld());
+
+/** Whether this machine's host holds one-workspace presses, read now. */
+export const awayHeld = (): boolean => awayStore.getState().hosts[registry.primaryEnvironmentId]?.spacesHeld === true;
 
 /** This machine's Away (the page's host at /ui). */
 export function useAway(): AwayView {
@@ -195,7 +200,8 @@ export function useAway(): AwayView {
   const spaces = useAwaySpaces();
   const work = useWorkOn();
   const state = useStore(awayStore, shown);
-  return useMemo(() => awayViewOf(state, place, spaces, work), [state, place, spaces, work]);
+  const held = useStore(awayStore, (s) => s.hosts[registry.primaryEnvironmentId]?.spacesHeld === true);
+  return useMemo(() => awayViewOf(state, place, spaces, work, held), [state, place, spaces, work, held]);
 }
 
 /** What a press on a workspace the window cannot name is refused with, before anything is sent. */
@@ -244,7 +250,7 @@ export async function sendAway(ask: AwayAsk): Promise<void> {
     const { hosts } = awayStore.getState();
     const heard = hosts[environmentId];
     const joined = heard ? awayStateFrom(mergeAwayRecords(awayRecordsOf(heard.state), awayRecordsOf(state))) : state;
-    awayStore.setState({ hosts: { ...hosts, [environmentId]: { decided: heard?.decided ?? { since: 0, threads: [] }, state: joined } } });
+    awayStore.setState({ hosts: { ...hosts, [environmentId]: { ...heard, decided: heard?.decided ?? { since: 0, threads: [] }, state: joined } } });
   } catch (err) {
     settle();
     throw err;

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { SWITCH_THUMB, SWITCH_TRACK } from "../components/ui/switch-track";
+import { AWAY_SPACE_HELD } from "@server/shared/awayKinds";
 import { awayView, setAway, startAway, toggleAway, useAway, type AwayView } from "../lib/away";
 import { cn } from "../lib/cn";
 import { clockTime } from "../lib/duration";
@@ -25,9 +26,9 @@ export function awayTooltip({ all, at, away }: Pick<AwayView, "all" | "at" | "aw
   return `${AWAY_LABEL}: when on, threads decide without asking you`;
 }
 
-/** The row's menu: the workspaces that are away, each ticked and pressed to turn that one off. */
-export function awayMenuRows({ away }: Pick<AwayView, "away">): MenuRow[] {
-  return away.map((space) => ({ kind: "item", id: space.key, label: space.label, checked: true }));
+/** The row's menu: the workspaces that are away, each ticked and pressed to turn that one off. While the host holds one-workspace presses each is shown not available, with the reason on hover: a row that would be refused is not offered. */
+export function awayMenuRows({ away, held }: Pick<AwayView, "away" | "held">): MenuRow[] {
+  return away.map((space) => ({ kind: "item", id: space.key, label: space.label, checked: true, ...(held ? { disabled: true, reason: AWAY_SPACE_HELD } : {}) }));
 }
 
 /** A pick from the row's menu: that workspace off, and no other. */

@@ -203,7 +203,7 @@ export class AwayService {
   }
 
   get(): AwaySnapshot {
-    return { state: this.state, decided: this.decided }
+    return { state: this.state, decided: this.decided, ...(this.spacesHeld ? { spacesHeld: true } : {}) }
   }
 
   /**
@@ -230,7 +230,10 @@ export class AwayService {
    * (awaySpaces.ts `joinKind` keeps them from ever reading MORE away; this keeps them from reading differently).
    */
   holdSpaces(reason: string | null): void {
+    if (this.spacesHeld === reason) return
     this.spacesHeld = reason
+    // No record moved: the windows hear it so they stop, or start again, offering one workspace alone.
+    this.emit(NO_AWAY_CHANGE)
   }
 
   /** The person's flip. A flip that leaves every workspace it names as it was changes nothing. Throws while one workspace alone is held. */

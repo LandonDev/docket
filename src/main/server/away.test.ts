@@ -582,6 +582,23 @@ describe('a switch per workspace', () => {
     expect(away.get().state.spaces).toEqual({})
   })
 
+  it('says in its snapshot while one workspace cannot be set alone, and tells its listeners when that changes', () => {
+    const { away } = make()
+    const heard: (boolean | undefined)[] = []
+    away.onChange((snapshot, change) => {
+      // no record moved: no thread is told, no peer is sent anything
+      expect([change.any, change.moved]).toEqual([false, false])
+      heard.push(snapshot.spacesHeld)
+    })
+    expect(away.get().spacesHeld).toBeUndefined()
+    away.holdSpaces('held')
+    away.holdSpaces('held')
+    expect(away.get().spacesHeld).toBe(true)
+    away.holdSpaces(null)
+    expect(away.get().spacesHeld).toBeUndefined()
+    expect(heard).toEqual([true, undefined])
+  })
+
   it('one stretch runs while any workspace is away', () => {
     let t = 1_000
     const { away } = make(() => t)

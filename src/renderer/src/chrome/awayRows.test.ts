@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { awayStateFrom } from "@server/shared/away";
+import { AWAY_SPACE_HELD } from "@server/shared/awayKinds";
 import { awayStore, resetAwayForTest } from "../lib/away";
 import { showAwayPlaces } from "../lib/awayPlace";
 import { registry } from "../lib/connection/registry";
@@ -22,6 +23,24 @@ describe("a workspace's own Away row, in its menu", () => {
     hold({ [JOB]: true });
     expect(awayRows(JOB)).toEqual([{ kind: "item", id: "away", label: "Away", icon: Moon, checked: true }]);
     expect(awayRows("code:link-a")).toEqual([{ kind: "item", id: "away", label: "Away", icon: Moon, checked: false }]);
+  });
+
+  it("names the workspace the key names when that is another one: a repo linked to a job reads Away in the job", () => {
+    hold({ [JOB]: true });
+    expect(awayRows(JOB, "Studio")).toEqual([{ kind: "item", id: "away", label: "Away in Studio", icon: Moon, checked: true }]);
+    expect(awayRows(JOB, null)[0]).toMatchObject({ label: "Away" });
+    const rows = workspaceMenuRows({ dormant: () => ({ count: 0, groups: [] }), canNewProject: false, awayKey: JOB, awayName: "Studio" });
+    expect(rows.find((row) => row.kind === "item" && row.id === "away")).toMatchObject({ label: "Away in Studio", checked: true });
+  });
+
+  it("is shown not available, with the reason, while the host holds one-workspace presses, and a pick sends nothing", () => {
+    const request = vi.fn(async () => ({ state: state({}) }));
+    vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
+    showAwayPlaces({ front: null, spaces: [{ key: JOB, label: "Studio" }] });
+    awayStore.setState({ hosts: { [registry.primaryEnvironmentId]: { state: state({ [JOB]: true }), decided: { since: 0, threads: [] }, spacesHeld: true } } });
+    expect(awayRows(JOB)).toEqual([{ kind: "item", id: "away", label: "Away", icon: Moon, checked: true, disabled: true, reason: AWAY_SPACE_HELD }]);
+    expect(pickAwayRow("away", JOB)).toBe(true);
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("is absent where the workspace has no key a host knows it by", () => {

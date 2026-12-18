@@ -1410,7 +1410,7 @@ export const OutboxDecideAnswerSchema = z.object({ results: z.array(DecisionResu
 /** `work.outbox.undoSend`'s answer: whether it came back, and the item as it stands. */
 export const OutboxUndoSendSchema = z.object({ back: z.boolean(), item: OutboxItemSchema.optional() })
 export const LifeosStatusSchema = z.object({ lifeos: LifeosStateSchema, keys: z.array(LifeosKeyStateSchema), sectorGeneration: z.number().optional() })
-export const AwaySnapshotSchema = z.object({ state: AwayStateSchema, decided: AwayDecidedSchema })
+export const AwaySnapshotSchema = z.object({ state: AwayStateSchema, decided: AwayDecidedSchema, spacesHeld: z.boolean().optional() })
 /** Something in the Outbox changed: how many wait, and the item that changed (no picture). To keys that can approve. */
 export const WorkOutboxPushSchema = push('work.outbox', { waiting: z.number().int(), unreviewed: z.number().int(), failed: z.number().int().optional(), item: OutboxItemSchema.optional() })
 /** A Result was made or undone. */
@@ -1460,7 +1460,7 @@ export const MoneyReceivedSchema = z.object({
   suggested: z.boolean().optional()
 })
 /** Away from computer: the state and the stretch's tally, on each change. */
-export const AwayPushSchema = push('away', { state: AwayStateSchema, decided: AwayDecidedSchema })
+export const AwayPushSchema = push('away', { state: AwayStateSchema, decided: AwayDecidedSchema, spacesHeld: z.boolean().optional() })
 
 // ── house rules (contract-work-rules.ts, milestone 39) on the phone ──
 export const HouseRuleSchema = z.object({

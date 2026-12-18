@@ -22,7 +22,7 @@ const facts = (over: Partial<MenuFacts> = {}): MenuFacts => ({
   dockUsable: true,
   unread: 1,
   counts: { pause: 1, resume: 1, stop: 1, archiveDone: 1 },
-  away: { key: "code:link-a", here: false, all: false },
+  away: { key: "code:link-a", here: false, all: false, held: false },
   workFile: true,
   workOn: true,
   print: true,
@@ -71,7 +71,7 @@ describe("menuStateOf", () => {
   });
 
   it("ticks Away for all workspaces and for the workspace in front, each by itself, and holds the second with no workspace to name", () => {
-    const away = (over: Partial<MenuFacts["away"]>) => menuStateOf(facts({ away: { key: "code:link-a", here: false, all: false, ...over } }));
+    const away = (over: Partial<MenuFacts["away"]>) => menuStateOf(facts({ away: { key: "code:link-a", here: false, all: false, held: false, ...over } }));
     expect(away({ here: true }).checked).toEqual({ away_all: false, away: true });
     expect(away({ here: true, all: true }).checked).toEqual({ away_all: true, away: true });
     // another workspace's switch ticks nothing here
@@ -79,6 +79,8 @@ describe("menuStateOf", () => {
     expect(away({}).disabled).toEqual([]);
     // a workspace the window cannot name: its tick is held, never set by a guess; all workspaces is not
     expect(away({ key: null }).disabled).toEqual(["away"]);
+    // its host refuses one workspace alone for now: the same hold, and all workspaces stays live
+    expect(away({ held: true }).disabled).toEqual(["away"]);
   });
 
   it("a Work thread in front draws no Terminal row and neither of Go's symbol rows; a code thread keeps them all", () => {

@@ -213,7 +213,7 @@ function panelIds(kind: Kind): string[] {
 function nativeMenuIds(kind: Kind): string[] {
   const facts: MenuFacts = {
     sidebarOpen: false, panel: "closed", dockOpen: false, messageList: false, split: false, dockUsable: true, unread: 1,
-    counts: { pause: 1, resume: 1, stop: 1, archiveDone: 1 }, away: { key: "code:link-a", here: false, all: false }, workFile: true, workOn: true, print: true, export: true, saveWord: true,
+    counts: { pause: 1, resume: 1, stop: 1, archiveDone: 1 }, away: { key: "code:link-a", here: false, all: false, held: false }, workFile: true, workOn: true, print: true, export: true, saveWord: true,
     workThread: workOf(kind),
   };
   const hidden = new Set(menuStateOf(facts).hidden ?? []);
