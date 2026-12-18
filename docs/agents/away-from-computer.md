@@ -46,51 +46,84 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
 
 ## Switches and defaults
 
-- The state is the person's, one copy per host, and has two switches: Code
-  threads and Work threads, each on or off by itself (none, Code only, Work
-  only, both). It is `{ enabled, code, work, at, by }` and the stretch's
-  tally of decisions per thread in the settings table (`away`,
-  `away:decided`; src/main/server/away.ts `AwayService`, src/shared/away.ts).
-  `enabled` is true only while both kinds are away: it is what a window, a
-  phone or a peer one release behind reads. `away.get` (read), `away.set`
-  (approve: `{ code?, work? }` sets each kind named and leaves the other;
-  `{ enabled }` alone, an older client's, sets both), `away.apply` (admin,
-  the peer leg) and the `away` push (src/shared/contract-away.ts). A row an
-  older build wrote, or an older peer's state, has `enabled` alone and reads
-  as both kinds at that value: a host that was away is away for both, off is
-  off for both. Each kind keeps its own stamp (`codeAt`, `workAt`) and a
-  peer's state merges kind by kind, newest wins (`mergeAway`), so a flip of
-  one kind on one host never brings back a stale value of the other. The
-  tally's stretch runs while any kind is away: the first kind on starts it,
-  the last one off ends it. No home host: a computer that holds a link (a
-  Mac or a PC) sends a flip to every link, applies the box's push when
-  newer and never sends it back, and link-up settles both ways, newest wins;
-  the box pushes each change to every computer registered there, so a flip
-  on one Mac reaches his other Macs through it
-  (remote/awaySync.ts; docs/box.md "Away from computer: one state on every
-  host"). Only a person turns it off.
-- **Each thread by its own kind.** A thread's kind is its row's scope
-  (`sessions.scope`, stamped once at create: a Work workspace's thread, a
-  Work Chat and anything a Work thread starts are `work`; every other thread
-  is Code; `awayKindOf` in src/shared/away.ts). A code thread a job's thread
-  started across a workspace link is Code here too, though it is fenced as a
-  Work thread is (`awayKindOfSession` reads the scope alone;
-  [workspace-links.md](workspace-links.md)). Everything below asks "is
-  THIS thread away", its kind's switch alone: `SessionRegistry.awayFor`
-  (sessions.ts), `awayNow(session)` (orchestration.ts, the spawn's
-  mechanics), the Mac bridge by the calling box thread's `scope`
-  (macBridge.ts `awayOn(thread)`, macJobs.ts, macComputer.ts `st.kind`), the
-  computer session tier per thread (`SessionScheduler` `awayOn(threadId)`),
-  and a Work scope's `away` (work/scope.ts: the Work switch). A flip tells
-  only threads of the kind that changed, and answers only that kind's
-  waiting cards (`awayChanged(kinds)` on the registry and the Mac bridge).
-  Away for Code never makes a Work thread's ask go unasked, nor the reverse.
-- Readers with no thread in hand take "both must be on", the reading that
-  never answers for him where one kind still asks: `awayFor` of an id this
-  host holds no row for; `MacComputer.awayFor` of a key with no call yet; a
-  Mac card that names no kind at the flip. An old client's `away.get` reads
-  `enabled`, the same "both". In the original layout, the toast and review read the
-  stretch: they come when the last kind turns off.
+- The state is the person's, one copy per host, with **one switch for each
+  workspace**: a repo, a job, Chats and Work chats, each on or off by
+  itself. A workspace is named by its key, the same on every computer
+  (src/shared/workspaceKey.ts: `code:<linkId>`, `code:<host>:<id>`,
+  `job:<sector>`, `job:<host>:<id>`, `chats`, `workChats`). The state is
+  two layers of records, each with its own stamp and writer
+  (src/shared/awaySpaces.ts `AwayRecords`): `all.code` and `all.work`,
+  every workspace of that kind at once, and `spaces[key]`, one workspace's
+  own switch. A workspace reads its own record while that is newer than
+  its kind's, else its kind's (`awayRecordFor`, `awayOnFor`). No key, or a
+  key that names no workspace, is never away. It is saved with the
+  stretch's tally of decisions per thread in the settings table (`away`,
+  `away:decided`; src/main/server/away.ts `AwayService`). More than 512
+  workspace records turn every workspace off (`MAX_AWAY_SPACES`).
+- **The verbs** (src/shared/contract-away.ts). `away.get` (read) answers
+  the state and the tally; with `workspaceId` it also answers `key`, that
+  workspace's key as its threads read it now, or null for a row the host
+  does not hold (`placeKeyOf`, server/workspaceKeys.ts). `away.set`
+  (approve) takes `space: { key, on }` for one workspace, `enabled` for
+  all workspaces, and `code` or `work` (a client one release behind) for
+  every workspace of that kind; `space` wins over `code`/`work`, which win
+  over `enabled`, so a stale window's extra fields never widen a press.
+  `away.apply` (admin) is the peer leg, and the `away` push follows every
+  change.
+- **The update and older readers.** A state saved or sent before
+  workspaces had switches holds `code` and `work` alone: each is its
+  kind's record, so every workspace starts from its kind's value and no
+  thread changes at the update (`awayRecordsOf`). The state still carries
+  `enabled`, `code` and `work` for a window, a phone or a peer one release
+  behind (`awayStateFrom`, `awayKindSeen`): a kind reads on only while
+  every workspace of it is away, and `enabled` only while both kinds do.
+  A kind worked out this way carries the writer `derived`
+  (`AWAY_DERIVED_WRITER`), and a current host takes nothing from it when
+  an older peer sends it back. An older client's Code or Work press sets
+  every workspace of that kind and clears their own records.
+- **Between computers.** Two hosts' records join one by one, newest wins,
+  off at a tie (`mergeAwayRecords`), so a flip of one workspace on one
+  computer never brings back a stale value of another. A press here is
+  stamped past everything this host holds for the kind. The tally's
+  stretch runs while any workspace is away: the first on starts it, the
+  last off ends it. No home host: a computer that holds a link (a Mac or a
+  PC) sends every change of a record to every link, applies the box's
+  push when newer and never sends it back, and link-up settles both ways;
+  the box pushes each change to every computer registered there, so a
+  flip on one Mac reaches his other Macs through it (remote/awaySync.ts;
+  docs/box.md "Away from computer: one state on every host"). Only a
+  person turns it off.
+- **Each thread by its own workspace.** A host names a thread's workspace
+  from its own rows and the link rows it holds, read at each ask
+  (`threadWorkspaceKey`; `storeWorkspaceKeys` in server/workspaceKeys.ts,
+  wired as `registry.awayKeyOf`): a job's thread is its job's; a thread in
+  a repo linked to a job follows the job, the one it started from while
+  that link stands, else the repo's oldest link's; a repo with no link is
+  its own; a thread outside every workspace is Chats', or Work chats'
+  when it is a Work thread. A link made or removed moves the answer at
+  the next ask. The window computes the same keys for its tabs
+  (oneDocket/identity; `hostKeyParity.test.ts` holds the two equal).
+  Everything below asks "is THIS thread away", its workspace's switch
+  alone: `SessionRegistry.awayFor` and `awayKey` (sessions.ts),
+  `awayNow(session)` (orchestration.ts, the spawn's mechanics), the Mac
+  bridge by the workspace the calling box thread names (`thread.space`,
+  `away.forCaller`; macBridge.ts, macJobs.ts, macComputer.ts), the
+  computer session tier per thread, and a Work scope's `away`
+  (work/scope.ts, through `registry.awayFor`). A flip tells only the
+  threads of the workspaces that moved, and answers only their waiting
+  cards (`awayChanged(change)` with `AwayChange { any, moved, has(key) }`).
+  One workspace's switch never makes a thread of another workspace go
+  unasked. What Away may answer is still judged by the thread's scope,
+  the fence, never by the switch (`awayVerdict(ask, scope)`).
+- Readers with no workspace in hand take the reading that never answers
+  for him where one workspace still asks. A thread this host holds no row
+  for, or whose workspace is gone, is never away. A box one release
+  behind names no workspace for its thread on the Mac bridge: that thread
+  is away only while every workspace of its kind is (`away.every(kind)`).
+  The night's screen proofs run only while every Code workspace is away
+  (`away.every('code')`; scripts/lib/choreBench.ts `awayCodeOf` reads the
+  same from the saved row). In the original layout, the toast and review
+  read the stretch: they come when the last workspace turns off.
 - The words (src/main/server/awayPrompts.ts): `AWAY_MECHANICS` rides every
   prompt beside the steer rule (claude's system prompt through
   `mechanicsFor`, other harnesses' first message through threads.ts), with
@@ -111,8 +144,9 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   a `drainReports` wake with no reports), so it plans the night then. On
   the flip off, each such master holds `STATUS_BACK_LINE` (notesPrompts.ts;
   a running one hears it now) and rewrites its status at its next wake, so
-  the first line he reads is current. Each flip is an `away` entry in every
-  master's timeline of that kind, and `batch.timeline` answers `away`
+  the first line he reads is current. Each flip is an `away` entry in the
+  timeline of every master whose workspace moved (a flip of Code or Work
+  recorded before workspaces had switches still shows), and `batch.timeline` answers `away`
   (`AwayStretch { since, until }`, his newest stretch away) for the board to
   mark everything since he left (docs/master-threads.md "The status, the
   timeline and what waits on him"). No summary page: the timeline is it.
@@ -160,42 +194,78 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   the ask as its muted detail, with no colon and no question mark
   (NoticeRow.tsx `awayParts`); a decision, or an older row with no `away`
   part, is the message as one sentence.
-- The app: the rail foot's Away row above Settings (chrome/AwayRow.tsx, a
-  switch on lib/away.ts, its track from components/ui/switch-track.ts). Its
-  press flips the kind of the place the window is on (Code in a code place,
-  Work in a Work place, lib/placeScheme.ts `onPlaceKind`), its track shows
-  that kind, and its label names the kinds away in words ("Away for Code",
-  "Away for Work", "Away for both", or "Away" while none is: the switch
-  keeps the name "Away from computer", cut at the rail's default width). Its context menu (right-click, the menu key) holds "Code
-  threads" and "Work threads" with their ticks, then Both and Off. While no
-  host has Work on, the row is Code's alone and has no menu: nothing sets
-  Work by implication, since a Work thread keeps its scope when Work goes
-  off. A flip names only the kinds it changes (`setAway`), so a window that
-  missed another's flip never sets the other kind back; `enabled` rides
-  along for an older host and a current one reads it only when no kind is
-  named (`flipKinds`). `setAway` answers whether the host saved the flip;
-  a refusal puts the row back with the toast "Couldn't change Away", which
-  `{ quiet: true }` leaves to a page that shows its own line. Every Mac call a Work thread makes says `scope:
-  'work'`, its background jobs' too (macTools.ts). Threads → Away for Code Threads and Away for
-  Work Threads (checkbox rows, `MenuState.checked`; the Work row is
-  `workOnly`). The original layout folds the notice into the run and shows
-  one toast on return, "Decided without you in N threads" with Review
-  (chrome/AwayReturn.tsx, AwayReviewDialog in the dialogs chunk). The phone
-  has Away for Code and Away for Work in its host menu, each with its
-  tally by the thread's scope (`AwayKinds`, `away.set {code}` or
-  `{work}`); a host one release behind gets one switch that sets both
-  (`{enabled}`). Its stretch runs while any kind is on.
+- **The desktop: one control.** The foot's Away row (chrome/AwayRow.tsx,
+  above Settings in the original layout's rail, at the foot of One
+  Docket's side column; a switch on lib/away.ts, its track from
+  components/ui/switch-track.ts) acts on **the workspace in front**. Its
+  press flips that workspace by its key (`away.set { space }`) and its
+  track is that workspace's. Its label is "Away", "Away elsewhere" while
+  only other workspaces are away, and "Away everywhere" while all are;
+  the moon takes the warning tone while any is. The switch keeps the name
+  "Away from computer", cut at the rail's default width. Its context menu
+  (right-click, the menu key) holds "On in all workspaces" and "Off in
+  all workspaces", each greyed once it would change nothing. While no
+  computer has Work on, "all" is Code's workspaces alone
+  (`away.set { code }`, else `{ enabled }`; `awayParams`): it never
+  speaks for a Work thread left from when Work was on.
+- **The workspace in front** (lib/awayPlace.ts, outside `oneDocket/`).
+  One Docket names it by the shown tab's key (`showAwayPlace`, from
+  frame/Frame.tsx; a utility page such as Settings is over the workspace
+  it was opened from). The original layout takes the place selected in
+  the rail: Chats and Work chats by their own keys, and a workspace by
+  the key its own computer answers (`away.get` with `workspaceId`), since
+  only a host reads the links, asked again when that computer's
+  `work.links` push arrives. With no key (the computer has not answered,
+  it is one release behind, or the window knows the workspace only by its
+  own name for this computer, `code:local:…`) the row is held: nothing is
+  set by a guess.
+- **Where else it shows.** A workspace tab's menu in One Docket has a
+  ticked "Away" row for that workspace (features/workspaceMenu/actions.ts);
+  a repo inside a job has none of its own, since its threads are the
+  job's. The top row carries no Away mark. Threads → "Away in This
+  Workspace" (a checkbox row, `MenuState.checked.away`), "Away in All
+  Workspaces" and "End Away in All Workspaces" (menuTree.ts ids `away`,
+  `away_all`, `away_end`; greyed by lib/nativeMenuState.ts). Settings →
+  Away has "This workspace", which names it, and "All workspaces", on only
+  while every one is (surfaces/settings/Away.tsx, rows `away.here` and
+  `away.all`). Work's page says where the jobs stand and opens Away. The
+  Mac's menu bar item has no Away switch.
+- **A flip in the window** (`sendAway`, `setAway`): shown at once by the
+  hosts' own rules (`setAwaySpace`, `setAwayKinds`) until the host
+  answers, then the host's stamped state joined record by record with
+  what its pushes said meanwhile. A refusal puts the row back with the
+  toast "Couldn't change Away"; the Settings page shows the host's reason
+  on its row instead (`flipAway`). Every Mac call a Work thread makes says
+  `scope: 'work'` and its workspace, its background jobs' too
+  (macTools.ts). The original layout folds the notice into the run and
+  shows one toast on return, "Decided without you in N threads" with
+  Review (chrome/AwayReturn.tsx, AwayReviewDialog in the dialogs chunk).
+- **The phone today.** The phone still has two switches in its host menu
+  and Settings, "Away for Code" and "Away for Work", each with its tally
+  by the thread's scope (`AwayKinds`, `away.set {code}` or `{work}`). It
+  reads the fields kept for older readers: a switch shows on only while
+  every workspace of that kind is away, so one workspace away on the
+  desktop shows as off on the phone, and the phone counts no stretch for
+  it. Its press sets every workspace of that kind and clears their own
+  records. A phone follow-up must read `all` and `spaces`, show a switch
+  for each workspace (keys by `away.get { workspaceId }` or the shared
+  rule) and one for all, and count a stretch while any record is on. The
+  generated contract already carries the new fields (`bun run gen:swift`).
 - Proof: `bun run script:e2e-away` (a haiku thread asks a question while
   away and finishes without a card; `script:e2e-question-waits` is the
   questions' own; a safe-mode haiku thread's Bash write
   is allowed with no card; a flip off reaches a running turn); unit tests
   away, awaySync, sessions-away, macBridge, macBridgeWrite, macJobs,
   macTools, peerCalls, macComputer, computer/bridge, approval, schedule,
-  the drivers' allows and denials, AwayRow.dom, AwayReturn.dom; by kind,
-  each direction: away (four states, migration, the old wire),
-  sessions-away "Away by kind", macBridge, macComputer, schedule, lib/away,
-  nativeMenuState, menuTree. The window proof: `bun scripts/e2e-away-by-kind.ts`
-  (.temp-code/plans/landed/F-away-by-kind.md).
+  the drivers' allows and denials, AwayRow.dom, AwayReturn.dom; by
+  workspace: awaySpaces (records, the update, older readers, two
+  computers), away "a switch per workspace", workspaceKeys, sessions-away
+  "Away by workspace" (the stubbed switch, and the real service wired as
+  the server wires it: isolation, a key of no workspace, a link's move,
+  the update from Code alone and Work alone), lib/away, lib/awayPlace,
+  nativeMenuState, menuTree, Away.dom, workspaceMenu/actions.dom. The
+  window proof: `bun scripts/e2e-away-by-workspace.ts` (two repos and a
+  job: one press, one workspace's thread decides and the others ask).
 - **A Work thread** (docs/agents/work-outbox.md) decides and carries on,
   and nothing it does leaves. `awayVerdict(ask, scope)` (src/shared/away.ts)
   answers by the scope of the thread that asks: a code thread as above; a
@@ -204,8 +274,8 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   the flip's `answerWaitingCards`), its computer act the host reads as
   outward or the model flagged is held for the owner's press and asks no
   card, and text into a password field is denied. Away never releases a
-  held act and never makes a grant: neither is a card. Away, by whichever
-  kind is on, never answers an Outbox request (a thread's `outbox_request`,
+  held act and never makes a grant: neither is a card. Away, for whichever
+  workspace it is on, never answers an Outbox request (a thread's `outbox_request`,
   docs/agents/work-outbox.md "A thread asks for his press"): it is his
   press, not a card, so `interceptAway`, `answerWaitingCards` and
   `awayVerdict` never see it, and it stays open until he answers it or its
@@ -276,12 +346,12 @@ in sessions.ts.
   ones it kept once its resume is done (`answerAwayWaiting`). A saved "on"
   may be one he turned off on another host while this one was down, so a
   boot doubts it (`AwayService.on`, which every decision Away makes reads:
-  questions, approvals, the computer). Each kind is judged by its own writer
-  (`codeBy`, `workBy` beside each kind's stamp, `awayWritersOf`; a state saved
-  before them has one `by` for both), since he turns Code on at one computer
-  and Work off at another. One another host last set is not away
-  until a peer's state is applied or he sets that kind here, the same value
-  again included; a host whose peers are gone for good leaves that wait by
+  questions, approvals, the computer). Each record, a kind's or a
+  workspace's, is judged by its own writer (the `by` beside its stamp),
+  since he turns one workspace on at one computer and another off at
+  another. One another host last set is not away until a peer's state is
+  applied or he sets that same record here, the same value again included
+  (his press on one workspace confirms that workspace, not its kind); a host whose peers are gone for good leaves that wait by
   his own press. One this host set, on a host with a linked peer (one has
   synced its state here, `away:synced`, or this is the first boot of the
   build that keeps these marks, `away:marks`, and cannot tell), is in doubt

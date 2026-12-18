@@ -263,8 +263,9 @@ thread inside the fence asks it:
 - add-ons: the managed `lifeos` row of its repo (its job for a project thread) and global rows marked for Work (`LINKED_SCOPE`,
   addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
 - no Mac bridge tools and no computer use, here or carried to a Mac;
-- Away treats it as a code thread: it follows the Away switch for Code on the host it runs on, for questions and
-  approvals, as his own code threads do (`awayKindOfSession` reads the scope alone; the owner's ruling, 2026-11-29).
+- Away takes it by its workspace: it follows the switch of the job its repo is linked to (the one it started from
+  while that link stands, else the repo's oldest link's), for questions and approvals, as his own threads in that repo
+  do (`registry.awayKey`, server/workspaceKeys.ts; before Away had a switch for each workspace it followed Code's).
   Away releases no held item for it, as for any thread;
 - in a project it runs in its own git worktree (`~/.temp-code/worktrees/link-<id>`), cut from the project branch,
   origin's copy when the checkout knows one (orchestration.ts `linkWorktreeFor`), never from what his checkout has

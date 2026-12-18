@@ -545,7 +545,7 @@ The service uses physical pixels for window geometry and input at every Windows 
   Contacts; a slow report) three ways: our tools from a Mac thread, from a
   box thread over the bridge, and Codex's `cua_repl`. Every outcome is read
   from the disk (scripts/lib/choreServer.ts, the scratch apps' state files).
-  It refuses unless the installed app's Away for Code is on and the Mac has
+  It refuses unless the installed app has Away on for every Code workspace and the Mac has
   been idle 2 minutes, counts front takes and pointer moves per run, and
   writes `chores.json` and `chores.md`. Run it on the Mac at night, never
   with him at it. `bun scripts/chores-bench-proof.ts` proves the harness on

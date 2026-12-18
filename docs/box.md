@@ -1569,31 +1569,38 @@ and held the loop about 80 s).
 ### Away from computer: one state on every host
 
 Away from computer is the person's state, not a project's, so every host
-keeps its own copy and they agree by time. Each host stores
-`{ enabled, code, work, at, by }` in its settings table (`away`,
-src/main/server/away.ts): one switch for Code threads, one for Work threads,
-and `enabled` true only while both are on, for a peer one release behind. A
-peer's state with `enabled` alone reads as both kinds at that value. Beside
-it sits the stretch's tally of decisions per thread (`away:decided`, reset
-when the first kind turns on). There is no home host: a flip must work while the box is
-out of reach.
+keeps its own copy and they agree by time. Each host stores its records in
+its settings table (`away`, src/main/server/away.ts; src/shared/awaySpaces.ts):
+one switch for each workspace by its key (`spaces`), over one record for all
+Code workspaces and one for all Work workspaces (`all`), which "all
+workspaces" and an older client's Code or Work switch write. A workspace
+reads its own record while that is newer than its kind's. Beside them the
+state keeps `enabled`, `code` and `work` for a peer one release behind: a
+kind reads on only while every workspace of it is away. A peer's state with
+those alone reads as its two kind records. Beside it sits the stretch's
+tally of decisions per thread (`away:decided`, reset when the first
+workspace turns on). There is no home host: a flip must work while the box
+is out of reach.
 
 The Mac drives it over the links it holds (`src/main/server/remote/awaySync.ts`):
 
-- A flip on the Mac goes to every open link as `away.apply` (admin). The box
-  takes a state only when its `at` is newer.
+- A flip on the Mac, one workspace's too, goes to every open link as
+  `away.apply` (admin). The box takes each record only when it is newer.
 - The box pushes `away` to every socket on each change, so a flip at the
   box's /ui reaches every Mac's link. The Mac applies it when newer and never
   sends it back.
 - On link-up each side reads the other's `away.get`, and the older side takes
   the newer state. A flip made while the box was down reaches it here.
 
-Newest wins kind by kind: each switch keeps its own stamp (`codeAt`,
-`workAt`; `mergeAway` in src/shared/away.ts), and a link-up merges both ways,
-so a Code flip made on the Mac before it heard the box's Work flip never
-undoes it. Wall clocks decide, so a skew of seconds matters only for flips
+Newest wins record by record: each kind and each workspace keeps its own
+stamp and writer (`mergeAwayRecords` in src/shared/awaySpaces.ts; off wins a
+tie), and a link-up merges both ways, so a flip of one workspace made on the
+Mac before it heard the box's flip of another never undoes it. A box thread
+that calls the Mac names its workspace's key, and the Mac answers by that
+key's switch; a box one release behind names none, and its thread is away
+only while every workspace of its kind is. Wall clocks decide, so a skew of seconds matters only for flips
 seconds apart; the next link-up settles it. `away.set` needs approve, since it
-answers approvals for every thread. Proof: `remote/awaySync.test.ts` (a flip
+answers approvals for a workspace's threads. Proof: `remote/awaySync.test.ts` (a flip
 with the box down then up, the box's flip reaching two Macs, no echo).
 
 What Away does to a card. Since 2026-11-10 the host allows, where it used to

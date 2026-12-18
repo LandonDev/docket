@@ -418,7 +418,8 @@ the set the computer last confirmed on a refusal.
   down, since the first rule that fits decides (a lone rule's row ends in its chevron). Last on the page, while a set is
   stored, Docket's defaults with Use…, asking first (it deletes every rule). A code workspace's own set is the same
   editor whose last row is its own set with Use Subagents….
-- **Away** (`Away.tsx`, page `away`). Code threads; Work threads while some computer has Work on; each on the one store
+- **Away** (`Away.tsx`, page `away`). This workspace (the one in front, named under the row; `away.here`) and All
+  workspaces (on only while every one is; `away.all`); each on the one store
   the rail reads (`lib/away.ts`), so a flip on the page is what the rail shows, with one `away.set`, sent by the page
   itself (`flipAway`) so a refusal's reason is the row's red line. The page asks
   `away.get` itself, so it shows bones before an answer and the one line with Retry after a failure, never Off; a key
@@ -478,7 +479,7 @@ each page in `GUARDED_PAGES` and each file in `WORDED_FILES`.
   item's More ways to send." in its footer, beside Open the Outbox); What each add-on's tools may do, a sheet of each computer's `work.outbox.rules`
   with Runs, Waits for you or Off per tool (a tool not chosen for shows Waits for you, which is what the host does
   with it, and says "Not chosen yet"), each written to its own computer by `work.outbox.setRules` (the phone had
-  this alone); While you are away, an open row to Away at `away.work`. Travel: Start addresses, a dialog listing Home
+  this alone); While you are away, an open row to Away at `away.all` that says where the jobs stand. Travel: Start addresses, a dialog listing Home
   and each job (`work/clashes/StartPlaces.tsx`), each place opening its own. On this Mac: New jobs are made on, with
   two or more computers on (`work.home.v1`, this window's). The read-only Sectors list is gone.
 - **Digest** (`work/digest/SettingsSection.tsx`). One set for every computer with Work on, by design, as the page's
