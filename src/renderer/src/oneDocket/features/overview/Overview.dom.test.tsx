@@ -677,13 +677,13 @@ it('releases the master feed when the Overview row is hidden', () => {
   expect(subscribe).toHaveBeenCalledTimes(2)
 })
 
-it('peeks from a tile, keeps a single list stop before the header and restores the original tile', () => {
+it('peeks from a tile, keeps a single list stop before the header and restores the current tile', () => {
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(900)
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(720)
   const { openThread } = setup()
   const list = screen.getByLabelText('Overview results')
   const first = list.querySelector<HTMLElement>('.ov-hit')!
-  const origin = first.dataset.overviewKey
+  const next = list.querySelectorAll<HTMLElement>('.ov-hit')[1].dataset.overviewKey
   list.scrollTop = 63
   fireEvent.click(first, { detail: 1 })
   const pane = screen.getByLabelText('Thread peek')
@@ -699,7 +699,7 @@ it('peeks from a tile, keeps a single list stop before the header and restores t
   list.scrollTop = 7
   fireEvent.keyDown(document.activeElement!, { key: ' ' })
   expect(screen.queryByLabelText('Thread peek')).toBeNull()
-  expect((document.activeElement as HTMLElement).dataset.overviewKey).toBe(origin)
+  expect((document.activeElement as HTMLElement).dataset.overviewKey).toBe(next)
   expect(list.scrollTop).toBe(63)
   expect(openThread).not.toHaveBeenCalled()
 })

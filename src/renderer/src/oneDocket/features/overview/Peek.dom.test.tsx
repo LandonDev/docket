@@ -10,6 +10,7 @@ import { draftField, saveComposerDraft, takeComposerDraft } from '../../../lib/c
 import { newSession } from '../../../lib/session'
 import * as marks from '../../../lib/sessionSeen'
 import * as jumps from '../../../lib/transcriptJump'
+import { transcriptTailCache } from '../../../lib/tcserver/tailCache'
 import { sessionStore } from '../../../lib/tcserver/store'
 import { SessionActionsContext, type SessionActions } from '../../../surfaces/threadChat'
 import { useRef, useState } from 'react'
@@ -61,7 +62,7 @@ function mount(props: Partial<React.ComponentProps<typeof Peek>> = {}, loaded = 
   const hold = vi.spyOn(sessionStore, 'showApart').mockImplementation(() => {})
   const meta = vi.spyOn(sessionStore, 'metaOf').mockReturnValue({ ...row, id: ref.sessionId } as never)
   const session = { ...newSession(ref.host), id: ref.sessionId, loaded: true,
-    blocks: [{ id: 'note', role: 'assistant' as const, text: 'The proof is ready.' }] }
+    blocks: [{ id: 'note', role: 'assistant' as const, text: 'The proof is ready.', seq: 57 }] }
   if (loaded) vi.spyOn(sessionStore, 'get').mockImplementation(id => id === ref.sessionId ? session : undefined)
   const actions = { onSubmit } as unknown as SessionActions
   function scene(next: typeof props) {
@@ -70,7 +71,7 @@ function mount(props: Partial<React.ComponentProps<typeof Peek>> = {}, loaded = 
     </SessionActionsContext.Provider>
   }
   const view = render(scene({}))
-  return { ...view, refresh: (next: typeof props) => view.rerender(scene(next)), save, open, close, gone, focusRow, request, meta, hold, onSubmit }
+  return { ...view, session, refresh: (next: typeof props) => view.rerender(scene(next)), save, open, close, gone, focusRow, request, meta, hold, onSubmit }
 }
 
 async function menu() {
@@ -95,7 +96,7 @@ it('pins only the durable event and marks read only on request', async () => {
 
 it('rejects a stale owner before marking or offering a result', async () => {
   const { meta, save, refresh } = mount({ item: { ...item, pins: [], state: 'Running' } })
-  meta.mockReturnValue({ ...row, updatedAt: 9999 } as never)
+  meta.mockReturnValue({ ...row, environmentId: 'elsewhere' } as never)
   refresh({ item: { ...item, pins: [] } })
   fireEvent.click(screen.getByLabelText('Mark read'))
   expect(screen.getByText(/This thread changed/)).toBeTruthy()
@@ -251,7 +252,7 @@ function listHarness() {
   return { list, start, button, open, press, update: (rows: Item[], all = rows) => view.rerender(<Layout {...{ rows, all }} />) }
 }
 
-it('follows arrows in the side list, opens with Enter and restores the origin on Escape', () => {
+it('follows arrows in the side list, opens with Enter and restores the current row on Escape', () => {
   const { list, button, press, open, start } = listHarness()
   list.scrollTop = 77
   act(() => button('Second').focus())
@@ -272,7 +273,7 @@ it('follows arrows in the side list, opens with Enter and restores the origin on
   expect(document.activeElement).toBe(button('Third'))
   press('Escape')
   expect(screen.queryByRole('complementary')).toBeNull()
-  expect(document.activeElement).toBe(button('Second'))
+  expect(document.activeElement).toBe(button('Third'))
   expect(list.scrollTop).toBe(77)
 })
 
@@ -299,25 +300,29 @@ it('holds the filtered thread until moving and falls forward, back, then to the 
 
 it('returns edits to a composer already mounted under Overview', () => {
   const noop = vi.fn()
-  saveComposerDraft(ref.sessionId, { segments: [{ text: 'First draft' }], attachments: [] })
-  const parked = render(<div data-parked><div data-session-drop={ref.sessionId}>
+  const file = { id: 'proof', name: 'proof.pdf', mimeType: 'application/pdf', kind: 'file' as const, size: 10 }
+  saveComposerDraft(ref.sessionId, { segments: [{ text: 'First draft' }], attachments: [file] })
+  const parked = render(
     <Composer sessionId={ref.sessionId} focused={false} harness="claude" model="claude-opus-5-5"
       runtimeMode="supervised" cwd="/work" executionCwd="/work" onFocus={noop} onCwdChange={noop}
       onModelChange={noop} onRuntimeModeChange={noop} onSubmit={noop} />
-  </div></div>)
+  )
   const input = parked.container.querySelector<HTMLElement>('[data-composer-input]')!
   const owner = draftField(ref.sessionId)
   expect(owner).toBeTruthy()
   const { container, unmount } = mount({ results: undefined }, true)
   const field = container.querySelector<HTMLElement>('[data-composer-input]')!
   expect(field.textContent).toBe('First draft')
+  expect(draftField(ref.sessionId)?.hasChips()).toBe(true)
+  expect(owner?.hasChips()).toBe(false)
+  expect(input.textContent).toBe('')
   field.textContent = 'Changed draft'
   fireEvent.input(field)
   unmount()
   expect(draftField(ref.sessionId)).toBe(owner)
   expect(input.textContent).toBe('Changed draft')
   parked.unmount()
-  expect(takeComposerDraft(ref.sessionId)?.segments).toEqual([{ text: 'Changed draft' }])
+  expect(takeComposerDraft(ref.sessionId)).toEqual({ segments: [{ text: 'Changed draft' }], attachments: [file] })
 })
 
 it('requests the saved event once and leaves no pending jump after closing', () => {
@@ -383,4 +388,68 @@ it('stops at the list when every session is gone before activity catches up', ()
   fireEvent.click(button('Second'))
   expect(screen.queryByLabelText('Thread peek')).toBeNull()
   expect(document.activeElement).toBe(list)
+})
+
+it.each([644000, undefined])('shows the reason a master has no finish only once with elapsed %s', activeElapsed => {
+  const master: Item = { ...item, state: 'Running', row: {
+    ...item.row, isMaster: true, status: 'running', activeElapsed,
+    heldBy: { title: 'Proofs', why: 'no-time', more: 0 }
+  } }
+  render(<SideList rows={[master]} current={master.key} now={1000} inspect={vi.fn()} />)
+  const summary = screen.getByRole('button').textContent!
+  expect(summary).toContain('No finish yet: Proofs has no estimate')
+  expect(summary.match(/no estimate/gi)).toHaveLength(1)
+  if (activeElapsed) expect(summary).toContain('10m 44s')
+})
+
+it('marks the current owner’s timestamp even when the row lags and pin writes are unavailable', () => {
+  const readOnly = { ...results, hosts: [{ ...results.hosts[0], writable: false }] }
+  const { meta, request, refresh } = mount({ results: readOnly }, true)
+  meta.mockReturnValue({ ...row, id: ref.sessionId, updatedAt: 9999 } as never)
+  fireEvent.click(screen.getByLabelText('Mark read'))
+  expect(marks.markSessionsSeen).toHaveBeenCalledWith([ref.sessionId], 9999)
+  expect(request).not.toHaveBeenCalled()
+  refresh({ item: { ...item, host: { ...host, state: 'offline' } } })
+  expect(screen.queryByLabelText('Mark read')).toBeNull()
+})
+
+it('pins the latest loaded reply without another event read', async () => {
+  const { request, save } = mount({ item: { ...item, pins: [] } }, true)
+  await act(async () => fireEvent.click(screen.getByLabelText('Review later')))
+  expect(save).toHaveBeenCalledWith({ ...ref, seq: 57 }, true, 7, expect.any(String))
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('uses the cached completion when a loaded turn has no final text', async () => {
+  vi.spyOn(transcriptTailCache, 'getSync').mockReturnValue({ rows: [
+    { sessionId: ref.sessionId, seq: 59, event: { type: 'turn-complete' } }
+  ] } as never)
+  const { request, save, session, refresh } = mount({ item: { ...item, pins: [] } }, true)
+  session.blocks = []
+  refresh({ item: { ...item, pins: [], unread: false } })
+  await act(async () => fireEvent.click(screen.getByLabelText('Review later')))
+  expect(save).toHaveBeenCalledWith({ ...ref, seq: 59 }, true, 7, expect.any(String))
+  expect(request).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('restores the starting offset only if the last peeked row fits there (%s)', visible => {
+  const { list, button, press } = listHarness()
+  list.scrollTop = 100
+  fireEvent.click(button('First'))
+  press('End')
+  const row = button('Third')
+  const nearest = vi.fn()
+  row.scrollIntoView = nearest
+  list.scrollTop = 250
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 320, 300))
+  vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, visible ? 100 : 260, 320, 40))
+  press('Escape')
+  expect(document.activeElement).toBe(row)
+  if (visible) {
+    expect(list.scrollTop).toBe(100)
+    expect(nearest).not.toHaveBeenCalled()
+  } else {
+    expect(list.scrollTop).toBe(250)
+    expect(nearest).toHaveBeenCalledWith({ block: 'nearest' })
+  }
 })

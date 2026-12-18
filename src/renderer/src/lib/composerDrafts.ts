@@ -21,18 +21,29 @@ export function takeComposerDraft(sessionId: string): ComposerDraft | undefined 
   return draft
 }
 
-const takers = new Map<string, (files: Attachment[]) => void>()
-
-/** Work's "Add to the thread as a file" (work/canvas/openOutside.tsx). */
-export function takeComposerFiles(sessionId: string, take: (files: Attachment[]) => void): () => void {
-  takers.set(sessionId, take)
+// A covered composer can remain mounted while another one edits the
+// same thread. On close, resume the previous owner only if still mounted.
+function register<T>(owners: Map<string, T[]>, id: string, owner: T) {
+  const stack = owners.get(id) ?? []
+  stack.push(owner)
+  owners.set(id, stack)
   return () => {
-    if (takers.get(sessionId) === take) takers.delete(sessionId)
+    const index = stack.indexOf(owner)
+    if (index < 0) return
+    stack.splice(index, 1)
+    if (!stack.length) owners.delete(id)
   }
 }
 
+const takers = new Map<string, ((files: Attachment[]) => void)[]>()
+
+/** Work's "Add to the thread as a file" (work/canvas/openOutside.tsx). */
+export function takeComposerFiles(sessionId: string, take: (files: Attachment[]) => void): () => void {
+  return register(takers, sessionId, take)
+}
+
 export function giveComposerFiles(sessionId: string, files: Attachment[]): void {
-  const take = takers.get(sessionId)
+  const take = takers.get(sessionId)?.at(-1)
   if (take) return take(files)
   const draft = drafts.get(sessionId)
   drafts.set(sessionId, { segments: draft?.segments ?? [], attachments: [...(draft?.attachments ?? []), ...files] })
@@ -42,17 +53,28 @@ export function giveComposerFiles(sessionId: string, files: Attachment[]): void 
 // belongs to that field even after focus moves to another split.
 type DraftField = {
   hasChips: () => boolean
+  take?: () => ComposerDraft
   restore: (draft: ComposerDraft, reason: string) => void
 }
-const fields = new Map<string, DraftField>()
+const fields = new Map<string, DraftField[]>()
 
 export function registerDraftField(id: string, field: DraftField): () => void {
-  fields.set(id, field)
-  return () => {
-    if (fields.get(id) === field) fields.delete(id)
-  }
+  return register(fields, id, field)
 }
 
 export function draftField(id: string): DraftField | undefined {
-  return fields.get(id)
+  return fields.get(id)?.at(-1)
+}
+
+// Run before the new field mounts and release after its layout cleanup
+// saves the edited draft. A send leaves no draft to restore.
+export function borrowComposerDraft(id: string) {
+  const owner = draftField(id)
+  if (!owner?.take) return
+  saveComposerDraft(id, owner.take())
+  return () => {
+    if (draftField(id) !== owner) return
+    const edited = takeComposerDraft(id)
+    if (edited) owner.restore(edited, '')
+  }
 }

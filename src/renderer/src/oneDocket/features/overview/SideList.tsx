@@ -8,7 +8,8 @@ import type { FramePorts, ThreadRef } from '../../ports'
 import { PendingStatus } from '../PendingStatus'
 import { liveForecast, type Item } from './model'
 import { capturePlace } from './navigation'
-import { attention, detail, Timing, Title } from './Thread'
+import { detail, facts, useMasterNeed } from './facts'
+import { Timing, Title } from './Thread'
 
 export type SideRow = Item | Item['pending'][number]
 export function refOf(row: SideRow) {
@@ -59,16 +60,17 @@ export function keepPlace(rows: SideRow[], place: PeekPlace, current: SideRow) {
 
 function Summary({ item, now }: { item: Item; now: number }) {
   const { row } = item
-  const mark = attention(item)
-  const line = mark ? detail(item) : row.busyWith?.line || detail(item)
+  const { mark, reason, busy, status } = facts(item, useMasterNeed(item, now, true))
+  const explained = !!(row.heldBy || row.wait)
+  const line = explained ? detail(item) : busy || status || item.state
   const percent = liveForecast(item) && row.estimatedPercent
   return (
     <>
       <Title item={item} />
       <span className="ov-side-detail">
-        {mark ? <StatusMark state={mark} detail={line === item.state || line === row.title ? undefined : line} /> :
-          <span className="truncate">{line === row.title ? item.state : line}</span>}
-        {!mark && <Timing item={item} now={now} />}
+        {mark ? <StatusMark state={mark} detail={reason} /> :
+          <span className="truncate">{line}</span>}
+        {!mark && <Timing item={item} now={now} compact showNoEstimate={!explained} />}
       </span>
       {percent != null && <span className="ov-side-bar" aria-hidden><span style={{ width: percent + '%' }} /></span>}
     </>
@@ -227,11 +229,17 @@ export function usePeekList({
     origin.current = null
     if (place) remember(undefined)
     const target = (id: string) => missing.current.has(id) ? undefined : button(id)
-    const row = (previous && target(previous.key)) ?? (place && target(keyOf(place.row))) ?? list.current
+    const row = (place && target(keyOf(place.row))) ?? (previous && target(previous.key)) ?? list.current
     missing.current.clear()
     if (!visible || !previous || !list.current || !row) return
-    list.current.scrollTop = previous.scroll
+    const container = list.current
+    const viewport = container.getBoundingClientRect()
+    const bounds = row.getBoundingClientRect()
+    const shift = container.scrollTop - previous.scroll
+    const inView = bounds.top + shift >= viewport.top && bounds.bottom + shift <= viewport.bottom
     row.focus({ preventScroll: true })
+    if (row === container || !viewport.height || inView) container.scrollTop = previous.scroll
+    else row.scrollIntoView?.({ block: 'nearest' })
   }, [key, visible])
 
   function onKeyDown(event: React.KeyboardEvent) {

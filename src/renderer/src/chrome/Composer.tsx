@@ -727,6 +727,13 @@ export function Composer({
     }
     const stop = sessionId && registerDraftField(sessionId, {
       hasChips: () => !!(chipsRef.current.length || attachmentsRef.current.length),
+      take: () => {
+        const held = { segments: el.snapshot(), attachments: attachmentsRef.current }
+        attachmentsRef.current = []
+        setAttachments([])
+        el.clear()
+        return held
+      },
       restore: (refused, reason) => {
         const later = el.snapshot()
         if (segmentsText(refused.segments)) {

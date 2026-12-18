@@ -6,16 +6,16 @@ import { Check, ChevronLeft, Pin, X } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { Kbd } from '../../../components/ui/kbd'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuGroup } from '../../../components/ui/lazy-menus'
-import { draftField, registerDraftField, saveComposerDraft, takeComposerDraft } from '../../../lib/composerDrafts'
-import { snapshotSegments } from '../../../lib/composerText'
+import { borrowComposerDraft } from '../../../lib/composerDrafts'
 import { clockTime } from '../../../lib/duration'
 import { DUR } from '../../../lib/ease'
 import { bareKey, keyHint } from '../../../lib/keys'
 import type { Session } from '../../../lib/session'
 import { markSessionsSeen } from '../../../lib/sessionSeen'
 import { sessionStore } from '../../../lib/tcserver/store'
+import { transcriptTailCache } from '../../../lib/tcserver/tailCache'
 import type { EventRow } from '../../../lib/tcserver/types'
-import { useMetaById, useSessionById } from '../../../lib/threads/agents'
+import { useMetaById, useSessionById, useSessionIfLoaded } from '../../../lib/threads/agents'
 import { pendingTranscriptJump, requestTranscriptJump, takeTranscriptJump } from '../../../lib/transcriptJump'
 import { workDockPort, workOpenPort } from '../../../lib/workSwitch'
 import { LoadLine } from '../../../surfaces/SessionPane'
@@ -35,19 +35,13 @@ import './peek.css'
 function owner({ row }: Item) {
   const { sessionId, host } = row.ref
   const meta = sessionStore.metaOf(sessionId)
-  if (meta?.environmentId !== row.environmentId || sessionStore.hostIdOf(row.environmentId) !== host || meta.updatedAt !== row.updatedAt)
-    return
-  return sessionStore.linkFor(sessionId)
+  const current = sessionStore.get(sessionId)
+  if (meta?.environmentId !== row.environmentId || sessionStore.hostIdOf(row.environmentId) !== host ||
+    (current && (current.id !== sessionId || current.environmentId !== row.environmentId))) return
+  return meta
 }
 
-// Only pin a durable event observed on this revision of this computer’s thread.
-async function observe(item: Item) {
-  const link = owner(item)
-  if (!link) return
-  const { sessionId } = item.row.ref
-  const page = await link.request<EventRow[] | EventsPage>('session.events', { sessionId, afterSeq: 0, tail: 8 }, { retry: false })
-  if (owner(item) !== link) return
-  const rows = Array.isArray(page) ? page : page.rows
+function durableResult(rows: readonly EventRow[], sessionId: string) {
   let completion: number | undefined
   for (let i = rows.length - 1; i >= 0; i--) {
     const { seq, event, ephemeral, sessionId: id } = rows[i]
@@ -60,6 +54,35 @@ async function observe(item: Item) {
     }
   }
   return completion
+}
+
+// The fold keeps the durable assistant sequence on the block. A turn
+// without text can still have a completion row in the cached remote tail.
+function loadedResult(session: Session) {
+  const { blocks, environmentId, id } = session
+  let after = 0
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]
+    if (block.role === 'user') {
+      if (!block.seq) return
+      after = block.seq
+      break
+    }
+    if (block.role === 'assistant' && !block.streaming && block.text.trim() &&
+      block.seq && block.seq > 0 && Number.isSafeInteger(block.seq)) return block.seq
+  }
+  const cached = transcriptTailCache.getSync(environmentId, id)
+  const seq = cached && durableResult(cached.rows, id)
+  return seq && seq > after ? seq : undefined
+}
+
+async function observe(item: Item) {
+  const { sessionId } = item.row.ref
+  const link = sessionStore.linkFor(sessionId)
+  if (!link || !owner(item)) return
+  const page = await link.request<EventRow[] | EventsPage>('session.events', { sessionId, afterSeq: 0, tail: 8 }, { retry: false })
+  if (owner(item) && sessionStore.linkFor(sessionId) === link)
+    return durableResult(Array.isArray(page) ? page : page.rows, sessionId)
 }
 
 async function updatePin(results: NonNullable<FramePorts['results']>, ref: ResultRef, saved: boolean, revision: number) {
@@ -85,14 +108,18 @@ function ResultActions({
   open: (seq?: number) => void
 }) {
   const { row, pins } = item
-  const [latest, show] = useState<Awaited<ReturnType<typeof observe>>>()
+  const [observed, show] = useState<number>()
+  const session = useSessionIfLoaded(row.ref.sessionId)
+  const loaded = session?.loaded || session?.load?.phase === 'loaded'
   const [message, say] = useState('')
   const [pending, setPending] = useState(false)
   const host = results?.hosts.find((h) => h.host === row.ref.host)
   const canEdit = host?.state === 'online' && host.writable && host.revision != null
+  const eligible = canEdit && item.state === 'Finished' && item.host?.state === 'online'
+  const latest = !eligible || !owner(item) ? undefined : loaded ? loadedResult(session) : observed
   useEffect(() => {
     let active = true
-    if (canEdit && item.state === 'Finished' && item.host?.state === 'online')
+    if (eligible && !loaded)
       void observe(item)
         .then((result) => {
           if (active) show(result)
@@ -103,7 +130,7 @@ function ResultActions({
     return () => {
       active = false
     }
-  }, [canEdit, item.key, row.updatedAt, item.state, item.host?.state])
+  }, [eligible, loaded, item.key, row.updatedAt])
   async function save(ref: ResultRef, saved: boolean) {
     if (!canEdit || !ports.results || pending) return
     say('')
@@ -116,9 +143,10 @@ function ResultActions({
   const label = <><Pin /><span className="ov-action-label">Review later</span></>
   return (
     <>
-      {item.unread && host?.writable !== false && item.host?.state === 'online' && (
+      {item.unread && item.host?.state === 'online' && (
         <Button size="sm" variant="ghost" aria-label="Mark read" onClick={() => {
-          if (owner(item)) markSessionsSeen([row.ref.sessionId], row.updatedAt)
+          const meta = owner(item)
+          if (meta) markSessionsSeen([row.ref.sessionId], meta.updatedAt)
           else say('This thread changed. Check the latest update.')
         }}>
           <Check /><span className="ov-action-label">Mark read</span>
@@ -162,28 +190,7 @@ function ResultActions({
 function CoveredDraft({ id }: { id: string }) {
   const release = useRef<() => void>(undefined)
   useLayoutEffect(() => {
-    const owner = draftField(id)
-    if (!owner) return
-    const pane = Array.from(document.querySelectorAll<HTMLElement>('[data-parked] [data-session-drop]'))
-      .find(node => node.dataset.sessionDrop === id)
-    const input = pane?.querySelector<HTMLElement>('[data-composer-input]')
-    if (!input || input.closest('[data-child-pane]')) return
-    const original = snapshotSegments(input)
-    saveComposerDraft(id, { segments: original, attachments: [] })
-    release.current = () => {
-      if (!input.isConnected || draftField(id)) return
-      registerDraftField(id, owner)
-      const draft = takeComposerDraft(id) ?? { segments: [], attachments: [] }
-      const before = JSON.stringify(original)
-      const changed = before !== JSON.stringify(draft.segments)
-      if (!changed && !draft.attachments.length) return
-      // Never erase a concurrent edit or a refusal restored by the host.
-      if (changed && original.length && JSON.stringify(snapshotSegments(input)) === before) {
-        input.replaceChildren()
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      }
-      owner.restore(changed ? draft : { ...draft, segments: [] }, '')
-    }
+    release.current = borrowComposerDraft(id)
   }, [id])
   useEffect(() => () => {
     release.current?.()

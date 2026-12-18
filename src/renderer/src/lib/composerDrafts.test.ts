@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { giveComposerFiles, takeComposerDraft, takeComposerFiles } from "./composerDrafts";
+import { borrowComposerDraft, draftField, giveComposerFiles, registerDraftField, saveComposerDraft, takeComposerDraft, takeComposerFiles } from "./composerDrafts";
 import type { Attachment } from "./session";
 
 const zip: Attachment = { id: "z", name: "site.zip", kind: "file", size: 1 };
@@ -16,4 +16,36 @@ describe("files handed to a thread's composer", () => {
     expect(took).toHaveLength(1);
     expect(takeComposerDraft("s1")).toEqual({ segments: [], attachments: [zip] });
   });
+});
+
+it("routes files back to a covered field and never revives a field that has closed", () => {
+  const seen: string[] = [];
+  const stop = takeComposerFiles("stack", () => seen.push("first"));
+  const dismiss = takeComposerFiles("stack", () => seen.push("second"));
+  giveComposerFiles("stack", [zip]);
+  dismiss();
+  giveComposerFiles("stack", [zip]);
+  const close = takeComposerFiles("stack", () => seen.push("third"));
+  stop();
+  close();
+  giveComposerFiles("stack", [zip]);
+  expect(seen).toEqual(["second", "first"]);
+  expect(takeComposerDraft("stack")?.attachments).toEqual([zip]);
+});
+
+it("keeps edits for the next mount when the covered owner closes during a handoff", () => {
+  const draft = { segments: [{ text: "first" }], attachments: [zip] };
+  const close = registerDraftField("handoff", {
+    take: () => draft,
+    hasChips: () => true,
+    restore: () => { throw Error("The owner closed"); },
+  });
+  const release = borrowComposerDraft("handoff")!;
+  expect(takeComposerDraft("handoff")).toEqual(draft);
+  close();
+  const edited = { ...draft, segments: [{ text: "edited" }] };
+  saveComposerDraft("handoff", edited);
+  release();
+  expect(draftField("handoff")).toBeUndefined();
+  expect(takeComposerDraft("handoff")).toEqual(edited);
 });

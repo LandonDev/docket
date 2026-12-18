@@ -368,8 +368,9 @@ its status until it starts. Offline threads keep their loaded text.
 Focus stays in the list. Up and Down move the peek, as do Left and
 Right in tile layouts. Home and End jump to the ends. Tab moves into
 the header, transcript and composer. Escape there returns focus to the
-list. Escape or Space in the list closes Peek and restores the original
-row and scroll position.
+list. Escape or Space in the list closes Peek on the last row you viewed.
+If that row fits at the original scroll position, Overview restores it.
+Otherwise it scrolls just far enough to show the row.
 
 Enter in the list, a double-click or **Open** opens the full thread.
 Back returns to the row with Peek closed. **Mark read** marks just the

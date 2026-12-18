@@ -28,7 +28,13 @@ export function Title({ item }: { item: Item }) {
   )
 }
 
-export function Timing({ item, now, grouped = false, compact = false }: { item: Item; now: number; grouped?: boolean; compact?: boolean }) {
+export function Timing({ item, now, grouped = false, compact = false, showNoEstimate = true }: {
+  item: Item
+  now: number
+  grouped?: boolean
+  compact?: boolean
+  showNoEstimate?: boolean
+}) {
   const { row, state } = item
   const eta = liveForecast(item)
   const mark = attention(item)
@@ -36,8 +42,8 @@ export function Timing({ item, now, grouped = false, compact = false }: { item: 
     return <span className="ov-time">{detail(item)}</span>
   }
   const status = timingStatus(item)
-  const noEstimate = !eta && !status && !mark && state === 'Running'
   const showElapsed = !compact || (!status && !eta && state !== 'Finished')
+  const noEstimate = showNoEstimate && !eta && !status && !mark && state === 'Running'
   const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
   return (
     <span className="ov-time" data-held={item.held || undefined}>
