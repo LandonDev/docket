@@ -111,8 +111,11 @@ export function openRoute(
     if (route.utility === "masters" && isWebMode()) return missing;
     if (!workSwitch.anyOn() && ["outbox", "today", "projects", "review"].includes(route.utility)) return missing;
     choose();
-    shell.closeOverlays();
-    utilities[route.utility]();
+    // A page of no workspace is dark: the page and its theme land in one picture.
+    changePlace("dark", () => {
+      shell.closeOverlays();
+      utilities[route.utility]();
+    });
     return null;
   }
   if (route.kind === "thread") {

@@ -17,7 +17,7 @@ import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
 import { registry } from "../../lib/connection";
 import { bareKey } from "../../lib/keys";
 import { isWebMode } from "../../lib/native";
-import { placeState, showWorkspace } from "../../lib/placeScheme";
+import { changePlace, placeState, schemeOf, showWorkspace } from "../../lib/placeScheme";
 import { leaveParked } from "../../lib/parked";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
@@ -101,10 +101,13 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   // The window wears the shown workspace's light or dark; Overview, a utility and Chats are in none. Until the
   // catalog loads, the theme boot.js painted stays.
   const catalogLoaded = useSyncExternalStore(workspaceStore.subscribe, () => workspaceStore.getSnapshot().loaded);
-  const shownKey = overview || route.kind === "utility" ? null : active ?? (catalogLoaded ? null : undefined);
+  const tabKey = active ?? (catalogLoaded ? null : undefined);
+  const shownKey = overview || route.kind === "utility" ? null : tabKey;
   useLayoutEffect(() => {
     if (shownKey !== undefined) showWorkspace(shownKey);
   }, [shownKey]);
+  // Overview's doors change the place in one picture, as a tab's do (resolve.ts).
+  const overviewDoor = (shown: boolean, run: () => void) => changePlace(shown ? "dark" : schemeOf(tabKey), run);
   // A late slot must not replace a focused fallback row during a retry
   // or a thread round trip. Upgrade on the next fresh Overview visit.
   const [fallbackVisit, keepFallback] = useState(false);
@@ -358,9 +361,11 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
         keepFallback(!slots.overview || !activity);
         focus.current = null;
       }
-      visit(true);
-      showOverview(true);
-      remember(null);
+      overviewDoor(true, () => {
+        visit(true);
+        showOverview(true);
+        remember(null);
+      });
       return;
     }
     pending.current = pendingVisit(next, mode);
@@ -440,11 +445,15 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
         } else navigate(origin.route, "restore");
         return true;
       }
-      showOverview(false);
-      remember(null);
+      overviewDoor(false, () => {
+        showOverview(false);
+        remember(null);
+      });
     } else if (returnTo && route.kind !== "utility") {
-      showOverview(true);
-      remember(null);
+      overviewDoor(true, () => {
+        showOverview(true);
+        remember(null);
+      });
     } else return false;
     return true;
   };
@@ -613,8 +622,10 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
                 clearFailure();
                 pending.current = null;
                 preview(null);
-                showOverview(false);
-                setActivityOpen(!activityOpen);
+                overviewDoor(false, () => {
+                  showOverview(false);
+                  setActivityOpen(!activityOpen);
+                });
               }}
             >
               <Activity />

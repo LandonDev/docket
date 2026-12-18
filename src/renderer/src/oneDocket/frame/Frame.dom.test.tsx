@@ -289,6 +289,17 @@ it("keeps the real workspace label on an Overview thread after a local archive",
   expect(screen.getByRole("button", { name: /Review schedule/ }).textContent).toContain(job.name);
 });
 
+it("opens and leaves Overview in one change of place", () => {
+  const change = vi.spyOn(scheme, "changePlace");
+  render(<Frame {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  expect(change).toHaveBeenLastCalledWith("dark", expect.any(Function));
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(change.mock.calls.length).toBeGreaterThan(1);
+  expect(screen.queryByRole("region", { name: "Overview" })).toBeNull();
+});
+
 it("drops a pending workspace change when the frame unmounts on switch-off", () => {
   vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
   const frame = render(<Frame {...props} />);
@@ -641,9 +652,9 @@ it("keeps a pending lookup through passive catalog discovery", async () => {
 it("keeps Overview covered through passive discovery and cancels its deferred workspace on switch-off", async () => {
   const { frameCovered } = await import("../../lib/paneCover");
   project.setProjectCwd("/discovered");
-  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
   const frame = render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));
+  vi.spyOn(scheme, "changePlace").mockImplementation((_, run) => { placeState.pending = run; });
   fireEvent.click(screen.getByRole("button", { name: "Operations" }));
   expect(placeState.pending).toBeTruthy();
   act(() => workspaceStore.hydrate([{ environmentId: "box", projects: [], workspaces: [job, { ...repo, path: "/discovered" }] }]));
