@@ -20,6 +20,7 @@ struct ShareLinkSheet: View {
     /// The host that keeps this item's links: the one asked, or the one it named (`served elsewhere`).
     @State private var home: EnvironmentClient?
     @State private var draft = GuestLinkDraft()
+    @State private var ruleStarted = false
     @State private var days = ShareRules.defaultDays
     @State private var made: ShareRules.Made?
     /// An address the host made for this item or one of its links that no screen showed yet (`GuestAttempts.unseen`):
@@ -50,6 +51,9 @@ struct ShareLinkSheet: View {
 
     /// The serving host has answered the item's links: only then is Create offered (a redirect may still come).
     private var settled: Bool { links != nil }
+
+    /// A Purdue job's link starts on anyone at purdue.edu; every other on anyone with the link.
+    private var startRule: GuestRule { purdue ? .purdue : GuestRule() }
 
     var body: some View {
         NavigationStack {
@@ -140,14 +144,17 @@ struct ShareLinkSheet: View {
                 } else if let error {
                     Text(error).textStep(.meta, tint: Tint.destructiveText)
                 } else if purdue {
-                    Text(ShareRules.purdueLine).textStep(.meta)
+                    Text(ShareRules.purdueLine(draft.rule)).textStep(.meta)
                 }
             }
             .tcRow()
         }
         // While a lost Create is read back, the form keeps what that press sent: a change now would be dropped.
         .disabled(phase == .checking || saving)
-        .onAppear { if !source.roles.contains(draft.role) { draft.role = source.roles[0] } }
+        .onAppear {
+            if !source.roles.contains(draft.role) { draft.role = source.roles[0] }
+            if !ruleStarted { ruleStarted = true; draft.rule = startRule }
+        }
     }
 
     /// The item's live links: nothing at all while there are none.
@@ -235,7 +242,7 @@ struct ShareLinkSheet: View {
             if refused == nil {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("New Link") {
-                        draft.rule = GuestRule()
+                        draft.rule = startRule
                         made = nil
                         late = nil
                         attempts.newLink(host: host.environment.id, ref: source.ref)

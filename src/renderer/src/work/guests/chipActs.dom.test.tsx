@@ -99,11 +99,19 @@ describe("a draft's guest link chip", () => {
     calls.links = [link()];
     render(<ManageLinkHost />);
     await act(async () => chipLinkActs(() => undefined).manage("kenlink01"));
-    await waitFor(() => expect(manageAsk.get()).toMatchObject({ env: "box", source: { at: "lifeos", table: "sheets", id: "s1" }, title: "Q3 budget", linkId: "kenlink01" }));
+    await waitFor(() => expect(manageAsk.get()).toMatchObject({ env: "box", source: { at: "lifeos", table: "sheets", id: "s1" }, title: "Q3 budget", linkId: "kenlink01", purdue: false }));
     // The sheet is its own chunk, loaded on the press.
     const excel = await screen.findByRole("menuitemcheckbox", { name: "Excel" }, { timeout: 8000 });
     expect(excel.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(excel);
     await waitFor(() => expect(calls.asked.find((c) => c.method === "work.guests.setDownloads")?.params).toEqual({ linkId: "kenlink01", downloads: ["pdf"] }));
+  });
+
+  it("Manage… on a Purdue job's link opens the sheet as Purdue's: purdue.edu first, and the line beside Create link", async () => {
+    calls.links = [link({ sector: "purdue" })];
+    render(<ManageLinkHost />);
+    await act(async () => chipLinkActs(() => undefined).manage("kenlink01"));
+    await waitFor(() => expect(manageAsk.get()).toMatchObject({ linkId: "kenlink01", purdue: true }));
+    expect(await screen.findByText(/^Purdue's data: anyone who can read a purdue\.edu mailbox can open this\./, undefined, { timeout: 8000 })).toBeTruthy();
   });
 });

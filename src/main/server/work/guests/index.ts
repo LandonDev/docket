@@ -4,7 +4,7 @@ import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, Gues
 import { chipOf } from '@shared/work/guestChip'
 import { defaultDownloads, downloadKindOf, downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from '@shared/work/guestDownloads'
 import { guestTableOf } from '@shared/work/guestRoles'
-import { accessWords, gated, THREAD_EMAILS_MAX, type GuestAccess } from '@shared/work/guestAccess'
+import { accessWords, gated, PURDUE_SECTOR, purdueLine, THREAD_EMAILS_MAX, type GuestAccess } from '@shared/work/guestAccess'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modules'
@@ -78,8 +78,6 @@ const NO_SUCH = "LifeOS has no document, sheet or project of this job with that 
 export const CHIP_USE =
   'Put the chip, exactly as written, wherever the link should go: your reply to him, a mail draft, a chat reply draft or a document. He sees it as the link, and its address goes in only when he sends. You never see the address: never ask him for it, and never say there is no link.'
 
-/** Said with a Purdue job's link, as the Share sheet says it beside Create link. */
-export const PURDUE_SHARE_LINE = "Purdue's data: this shares it outside Purdue."
 
 const FORMAT_WORDS: Record<GuestDownload, string> = { docx: 'Word', pdf: 'PDF', md: 'Markdown', xlsx: 'Excel', csv: 'CSV' }
 
@@ -117,7 +115,7 @@ export const guestsTools: WorkTool[] = [
         .optional()
         .describe('What the guest may download from the page: a document docx, pdf, md; a sheet xlsx, csv, pdf; [] for none. Leave it out for the default: every format, none in a Purdue job.'),
       emails: z.array(z.string().max(254)).max(THREAD_EMAILS_MAX).optional().describe(`Only these addresses may open it (${THREAD_EMAILS_MAX} at most), each after a mailed code. Give emails or domain, not both; neither means anyone with the address.`),
-      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after a mailed code.")
+      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after a mailed code. In a Purdue job, prefer purdue.edu when he names no one.")
     }),
     readOnly: false,
     run: async (args, ctx) => {
@@ -166,7 +164,8 @@ export const guestsTools: WorkTool[] = [
         // Its own tree's old request for this same link, still held from before threads made links, is withdrawn.
         const withdrawn = requestsOf(ctx)?.supersede(ctx.sessionId, 'share.guestLink', (p) => sameAsk(p, link)) ?? 0
         const gone = withdrawn ? ` ${withdrawn === 1 ? 'Its earlier request in his Outbox is' : `Its ${withdrawn} earlier requests in his Outbox are`} withdrawn.` : ''
-        const purdue = ctx.scope.sector === 'purdue' ? ` ${PURDUE_SHARE_LINE} Say so to him.` : ''
+        // Said with a Purdue job's link, as the Share sheet says it beside Create link: what the rule lets out.
+        const purdue = ctx.scope.sector === PURDUE_SECTOR ? ` ${purdueLine(link.access)} Say so to him.` : ''
         const takes = kind ? (downloads.length ? ` ${link.name} can download it as ${downloads.map((f) => FORMAT_WORDS[f]).join(', ')}.` : ' It allows no download.') : ''
         // A rule's codes are mailed only once his Send carries the address (fill.ts): said, so the thread does not promise a code sooner.
         const opens = gated(link.access) ? ` It opens for ${accessWords(link.access)}, each after a code mailed to their address; no code is mailed until he sends the link.` : ''

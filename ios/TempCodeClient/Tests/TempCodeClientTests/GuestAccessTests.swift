@@ -73,4 +73,19 @@ import TempCodeContract
         #expect(seen(0, nil, nil) == "Not opened yet")
         #expect(seen(1, 2, 3).hasPrefix("Removed "))
     }
+
+    @Test func purdueStartsOnItsDomainAndSaysWhatACodeProves() {
+        let inside = "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in."
+        let outside = "Purdue's data: this shares it outside Purdue."
+        #expect(GuestRule.purdue == GuestRule(.domain(.init(domains: ["purdue.edu"]))))
+        #expect(GuestRule.purdue.refusal == nil)
+        #expect(ShareRules.purdueLine(.purdue) == inside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "@Purdue.edu")) == inside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .emails, text: "ana@purdue.edu, ken@purdue.edu")) == inside)
+        #expect(ShareRules.purdueLine(GuestRule()) == outside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "purdue.edu, acme.com")) == outside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "mail.purdue.edu")) == outside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .emails, text: "ana@purdue.edu, nope")) == outside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "")) == outside)
+    }
 }

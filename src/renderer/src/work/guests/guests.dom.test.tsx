@@ -422,13 +422,31 @@ describe("Share", () => {
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
   });
 
-  it("says once, beside Create link, that a Purdue workspace's file is university data", async () => {
+  it("starts a Purdue job's link on anyone at purdue.edu, and says beside Create link what the rule as chosen lets out", async () => {
     const { ShareButton } = await import("./Share");
-    const { PURDUE_LINE } = await import("./ShareSheet");
+    const { purdueLine } = await import("@shared/work/guestAccess");
     render(<ShareButton env="box" source={{ at: "file", host: "box", path: "/w/Plan.tcdoc" }} kind="document" title="Plan" purdue />);
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
     await screen.findByRole("textbox", { name: "For" });
-    expect(screen.getByText(PURDUE_LINE).closest("[data-slot=dialog-footer]")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Who can open" }).textContent).toBe("Anyone at");
+    expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
+    const inside = purdueLine({ kind: "domain", domains: ["purdue.edu"] });
+    expect(inside).toContain("A mailed code is not Purdue's sign-in.");
+    expect(screen.getByText(inside).closest("[data-slot=dialog-footer]")).toBeTruthy();
+    // Another domain beside it shares outside Purdue, and the line says so at once.
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu, acme.com" } });
+    expect(screen.getByText("Purdue's data: this shares it outside Purdue.").closest("[data-slot=dialog-footer]")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    const made = calls.list.filter((c) => c.method === "work.guests.create").at(-1)!.params;
+    expect(made.access).toEqual({ kind: "domain", domains: ["purdue.edu"] });
+    // Downloads stay off in a Purdue job under every rule.
+    expect(made.downloads).toEqual([]);
+    // New link starts on purdue.edu again.
+    fireEvent.click(screen.getByRole("button", { name: "New link" }));
+    expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone at");
   });
 
   it("opens from File → Share… or More through the item's own button", async () => {
@@ -964,6 +982,16 @@ describe("a project's Share", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create link" }));
     await screen.findByText(/shown only now/);
     expect(calls.list.find((c) => c.method === "work.guests.create")?.params).toMatchObject({ source: { at: "lifeos", table: "projects", id: "kp1" }, title: "Spring LAN", name: "Marcus Reed", role: "view" });
+  });
+
+  it("in a Purdue job starts on anyone at purdue.edu and says Purdue's line, as a file's sheet does", async () => {
+    const { ProjectShare } = await import("./Share");
+    calls.links = [];
+    render(<ProjectShare env="box" project={{ id: "kp1", name: "Spring LAN" }} purdue />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone at");
+    expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
+    expect(screen.getByText(/^Purdue's data: anyone who can read a purdue\.edu mailbox can open this\./)).toBeTruthy();
   });
 
   it("is named as a project in the held request and in the list of every link", async () => {

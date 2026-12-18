@@ -43,7 +43,7 @@ import {
   type GuestSource,
 } from "./api";
 import { downloadKindOfSource, keepDownloads, keptDownloads } from "./downloads";
-import { gated } from "@shared/work/guestAccess";
+import { gated, PURDUE_DOMAIN, purdueLine } from "@shared/work/guestAccess";
 import { PeopleDialog } from "./PeopleDialog";
 import { ANYONE, ruleOf, WhoCanOpen, WhoCanOpenDialog, whoRefusal, type Who } from "./WhoCanOpen";
 
@@ -57,11 +57,12 @@ export type ShareTarget = { source: GuestSource } | { why: string };
  * once, with Copy. Under it, the item's live links, each with what they can do, who can open it, when it was made,
  * last opened and ends, and its menu: Replace address…, Who can open…, People… (a link with a rule: who proved an
  * email under it, PeopleDialog.tsx), the role, Revoke. Where no link can be made, one line says what to do
- * instead, in the form's place. A Purdue workspace's file is university data: one line says so over Create link.
+ * instead, in the form's place. A Purdue workspace's file is university data: a new link starts on anyone at
+ * purdue.edu, and one line over Create link says what the rule as chosen lets out (`purdueLine`).
  * Making or widening a link is his press here; a thread only asks (`guest_link`, held in the Outbox). `focus` names the
  * link it opened for (a draft's chip, Manage…): that row's menu is open on it, where its access and downloads change.
  */
-export default function ShareSheet({ env, target, title, purdue = false, focus, who = ANYONE, onClose }: { env: string; target: ShareTarget; title: string; purdue?: boolean; focus?: string; /** the rule a new link starts on; anyone with the link unless given */ who?: Who; onClose(): void }) {
+export default function ShareSheet({ env, target, title, purdue = false, focus, who, onClose }: { env: string; target: ShareTarget; title: string; purdue?: boolean; focus?: string; /** the rule a new link starts on; anyone at purdue.edu in a Purdue job, else anyone with the link, unless given */ who?: Who; onClose(): void }) {
   const source = "source" in target ? target.source : null;
   // The host's own refusal of this file, read with its links: said as the sheet's line, not as a failure.
   const [refused, setRefused] = useState<string | null>("why" in target ? target.why : null);
@@ -80,7 +81,7 @@ export default function ShareSheet({ env, target, title, purdue = false, focus, 
             <DialogFooter confirmLabel="Done" onConfirm={close} />
           </>
         ) : source ? (
-          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} startWho={who} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
+          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} startWho={who ?? (purdue ? PURDUE_WHO : ANYONE)} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
         ) : null}
       </ModalPanel>
     </Dialog>
@@ -197,8 +198,8 @@ function Sharing({
       {made ? (
         <DialogFooter start={<Button variant="ghost" size="sm" onClick={() => onMade(null)}>New link</Button>} confirmLabel="Done" onConfirm={onClose} />
       ) : (
-        // A Purdue workspace's file is university data: said once, beside the press that shares it.
-        <DialogFooter note={purdue ? PURDUE_LINE : undefined} onCancel={onClose} confirmLabel="Create link" pending={pending} disabled={loading || !name.trim()} onConfirm={() => void submit()} />
+        // A Purdue workspace's file is university data: what the rule as chosen lets out, said once beside the press that shares it.
+        <DialogFooter note={purdue ? purdueLine(ruleOf(who)) : undefined} onCancel={onClose} confirmLabel="Create link" pending={pending} disabled={loading || !name.trim()} onConfirm={() => void submit()} />
       )}
     </>
   );
@@ -441,8 +442,8 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
   );
 }
 
-/** The line a Purdue workspace's Share sheet holds beside Create link (Purdue's rules on its data; the owner's call). */
-export const PURDUE_LINE = "Purdue's data: this shares it outside Purdue.";
+/** A Purdue job's new link: anyone with a purdue.edu mailbox, by a mailed code. */
+const PURDUE_WHO: Who = { ...ANYONE, kind: "domain", domains: PURDUE_DOMAIN };
 
 /** The refusal line a host's answer holds, whatever the window put before it. */
 const refusalIn = (text: string): string | null => (isShareRefusal(text) ? (Object.values(SHARE_REFUSALS) as string[]).find((line) => text.includes(line))! : null);

@@ -9,6 +9,8 @@ import { isLive, type GuestStore, type StoredLink, type StoredPerson } from './s
 
 /** A device's proof lasts this long from the proof, never past its link's end, and does not slide. */
 export const GUEST_PASS_MS = 30 * 24 * 60 * 60_000
+/** A Purdue job's link holds a device's proof a week: Purdue's data asks the mailbox again sooner. */
+export const PURDUE_PASS_MS = 7 * 24 * 60 * 60_000
 
 export type Admitted =
   | { ok: true; person: StoredPerson; pass: string }
@@ -21,9 +23,10 @@ export type Admitted =
 
 /**
  * Lets a proven visitor in under a link, or says why not: the rule as it stands now, the block list, the seats,
- * the name; then the person (made, or found by mailbox) and a new proof for this device.
+ * the name; then the person (made, or found by mailbox) and a new proof for this device, lasting `passMs`
+ * (`GUEST_PASS_MS`, or `PURDUE_PASS_MS` under a Purdue job's link).
  */
-export function admit(store: GuestStore, link: StoredLink, visitor: ProvenVisitor, o: { typedName?: string; owner: string; now?: number }): Admitted {
+export function admit(store: GuestStore, link: StoredLink, visitor: ProvenVisitor, o: { typedName?: string; owner: string; now?: number; passMs?: number }): Admitted {
   const now = o.now ?? Date.now()
   if (!isLive(link, now) || !link.access) return { ok: false, why: 'gone' }
   const email = readEmail(visitor.email)
@@ -44,7 +47,7 @@ export function admit(store: GuestStore, link: StoredLink, visitor: ProvenVisito
     if (folded === foldName(o.owner) || store.people(link.id).some((p) => foldName(p.name) === folded)) return { ok: false, why: 'name' }
     person = store.addPerson(link.id, proven, key, name, now)
   }
-  const pass = store.addSession(link.id, person.id, Math.min(now + GUEST_PASS_MS, link.expiresAt), now)
+  const pass = store.addSession(link.id, person.id, Math.min(now + (o.passMs ?? GUEST_PASS_MS), link.expiresAt), now)
   return { ok: true, person, pass }
 }
 

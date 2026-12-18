@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
-import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, PEOPLE_MAX, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
+import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, PEOPLE_MAX, PURDUE_SECTOR, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
 import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
 import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestPersonRow, type GuestWho, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
 import { guestProjectionOf, projectionItems, type GuestProjection } from '@shared/work/guestProjection'
@@ -24,7 +24,7 @@ import { askCode, checkCode, codeState, pruneCodes, type CodeDeps, type CodeMail
 import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
-import { admit, type Admitted } from './people'
+import { admit, GUEST_PASS_MS, PURDUE_PASS_MS, type Admitted } from './people'
 import { fileLinkId, GuestStore, hashSecret, isLive, peopleNames, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
 import type { AddressKey } from './addressKey'
 import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
@@ -72,6 +72,10 @@ export const ALLOW_OUTSIDE = "Their address is outside who can open this link no
 export const ALLOW_FULL = "This link is full. Remove someone first."
 /** How long the list sent to the service may go on an earlier answer of whether a job's account can mail a code; an ask for a code reads it anew. */
 const READY_KEPT_MS = 60_000
+/** how long an item's job, read for its links' rows, serves (`sectorKept`) */
+const SECTOR_KEPT_MS = 10 * 60_000
+const SECTOR_WAIT_MS = 1_500
+const withSector = (row: GuestLinkRow, sector: string | null | undefined): GuestLinkRow => (sector ? { ...row, sector } : row)
 /** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
 const cutEdge = (now = Date.now()): number => (Math.floor(now / 1000) + 1) * 1000
 
@@ -193,6 +197,8 @@ export class GuestRuntime {
   private lifeosDownSince: number | null = null
   private viewWaiters: (() => void)[] = []
   readonly store: GuestStore
+  /** each item's job, as last read, until when it serves (`sectorKept`) */
+  private readonly sectorAt = new Map<string, { until: number; sector: string | null }>()
   /** whether each item's job could mail a code, as last read (`READY_KEPT_MS`) */
   private readonly readyAt = new Map<string, { at: number; got: { sector: string } | { why: NoCodeWhy } }>()
   /** LifeOS's part of a mailed code (`guestPublic:*`); a test's own */
@@ -245,6 +251,29 @@ export class GuestRuntime {
     const rows = this.ctx.db.prepare("SELECT path, sector FROM workspaces WHERE kind = 'work'").all() as { path: string | null; sector: string | null }[]
     const real = canonicalPath(source.path)
     return rows.find((w) => w.path && w.sector && within(real, canonicalPath(w.path)))?.sector ?? null
+  }
+
+  /**
+   * An item's job for a row ("purdue" starts the Share sheet on Purdue's rule): kept a while, since rows are read at
+   * every push. A list waits on LifeOS no more than `SECTOR_WAIT_MS`; an item it could not read is asked again in a
+   * minute, and its rows carry no job meanwhile.
+   */
+  private async sectorKept(source: GuestLinkSource): Promise<string | null> {
+    const key = sourceKey(source)
+    const kept = this.sectorAt.get(key)
+    if (kept && Date.now() < kept.until) return kept.sector
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), SECTOR_WAIT_MS)))
+    const read = this.sectorOf(source).catch(() => null)
+    const sector = await Promise.race([read, late])
+    clearTimeout(timer)
+    if (sector === undefined) {
+      // Too slow for this answer: kept for the next once it lands.
+      void read.then((got) => this.sectorAt.set(key, { until: Date.now() + (got ? SECTOR_KEPT_MS : READY_KEPT_MS), sector: got }))
+      return null
+    }
+    this.sectorAt.set(key, { until: Date.now() + (sector ? SECTOR_KEPT_MS : READY_KEPT_MS), sector })
+    return sector
   }
 
   /**
@@ -550,9 +579,15 @@ export class GuestRuntime {
 
   async list(source?: GuestLinkSource): Promise<GuestLinkRow[]> {
     const rows = source ? this.store.forSource(source) : this.store.listed()
-    const seen = await this.seen()
+    const [seen, sectors] = await Promise.all([this.seen(), this.sectorsOf(rows)])
     const now = Date.now()
-    return rows.map((l) => this.rowOf(l, seen)).sort((a, b) => Number(isLive(b, now)) - Number(isLive(a, now)) || b.createdAt - a.createdAt)
+    return rows.map((l) => withSector(this.rowOf(l, seen), sectors.get(sourceKey(l.source)))).sort((a, b) => Number(isLive(b, now)) - Number(isLive(a, now)) || b.createdAt - a.createdAt)
+  }
+
+  private async sectorsOf(rows: StoredLink[]): Promise<Map<string, string | null>> {
+    const sources = new Map(rows.map((l) => [sourceKey(l.source), l.source]))
+    const got = await Promise.all([...sources].map(async ([key, source]) => [key, await this.sectorKept(source)] as const))
+    return new Map(got)
   }
 
   private rowOf(l: StoredLink, seen: Seen | null): GuestLinkRow {
@@ -659,7 +694,9 @@ export class GuestRuntime {
   async admit(linkId: string, visitor: ProvenVisitor, typedName?: string): Promise<Admitted> {
     const link = this.store.get(linkId)
     if (!link) return { ok: false, why: 'gone' }
-    const got = admit(this.store, link, visitor, { typedName, owner: this.ownerName() })
+    // A Purdue job's link proves for a week; a job LifeOS did not name now counts as Purdue's, the shorter pass.
+    const sector = await this.sectorOf(link.source).catch(() => PURDUE_SECTOR)
+    const got = admit(this.store, link, visitor, { typedName, owner: this.ownerName(), passMs: sector === PURDUE_SECTOR ? PURDUE_PASS_MS : GUEST_PASS_MS })
     if (got.ok) {
       await this.sync()
       this.ctx.push({ push: 'work.guests' })

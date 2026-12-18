@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GuestGate } from '@shared/work/guestAccess'
 import type { ProvenVisitor } from '@shared/work/guestProof'
 import { memoryAddressKey } from './addressKey'
-import { admit, askerOf, GUEST_PASS_MS } from './people'
+import { admit, askerOf, GUEST_PASS_MS, PURDUE_PASS_MS } from './people'
 import { ensureGuestTables, guestNameOf, GuestStore, hashSecret } from './store'
 
 /*
@@ -137,6 +137,19 @@ describe('admit', () => {
     store.touch(store.session(long.person.linkId, long.pass, now + 29 * DAY)!, now + 29 * DAY)
     expect(store.session(long.person.linkId, long.pass, now + GUEST_PASS_MS + 1000)).toBeNull()
     expect(store.session(short.id, brief.pass, now + 3 * DAY - 1000)).not.toBeNull()
+    expect(store.session(short.id, brief.pass, now + 3 * DAY + 1000)).toBeNull()
+  })
+
+  it("a Purdue job's link holds a proof a week, never past the link's end", () => {
+    const { store } = fresh()
+    const now = Date.now()
+    const week = admit(store, make(store), by('pete@purdue.edu', 'Pete'), { owner, now, passMs: PURDUE_PASS_MS })
+    const short = make(store, purdue, now + 3 * DAY)
+    const brief = admit(store, short, by('pete@purdue.edu', 'Pete'), { owner, now, passMs: PURDUE_PASS_MS })
+    if (!week.ok || !brief.ok) throw new Error('refused')
+    expect(PURDUE_PASS_MS).toBe(7 * DAY)
+    expect(store.session(week.person.linkId, week.pass, now + 7 * DAY - 1000)).not.toBeNull()
+    expect(store.session(week.person.linkId, week.pass, now + 7 * DAY + 1000)).toBeNull()
     expect(store.session(short.id, brief.pass, now + 3 * DAY + 1000)).toBeNull()
   })
 })

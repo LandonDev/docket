@@ -1,6 +1,6 @@
 import type { GuestAddress } from "@shared/contract-work-guests";
 import { DOWNLOAD_NAMES } from "@shared/work/guestDownloads";
-import { accessWords, gated } from "@shared/work/guestAccess";
+import { accessWords, gated, PURDUE_SECTOR } from "@shared/work/guestAccess";
 import type { GuestLinkActs, GuestLinkInfo } from "work-kit/mail";
 import { loadToast } from "../../components/ui/toaster";
 import { copyText } from "../../lib/clipboard";
@@ -30,7 +30,8 @@ export async function withAddress(home: string, id: string, use: (url: string) =
 }
 
 /** The Share sheet Manage… asked for: the link's thing on the host that holds it, open on that link. */
-export type ManageAsk = { n: number; env: string; source: GuestSource; title: string; linkId: string };
+/** `purdue`: the item is in Purdue's job, as the host read it (`GuestLinkRow.sector`). */
+export type ManageAsk = { n: number; env: string; source: GuestSource; title: string; linkId: string; purdue: boolean };
 export const manageAsk = shared<ManageAsk | null>(null);
 let asks = 0;
 
@@ -88,7 +89,7 @@ export function chipLinkActs(forget: (id?: string) => void): GuestLinkActs {
     },
     manage: (id) =>
       void holding(id).then((got) => {
-        if (got) manageAsk.set({ n: ++asks, env: got.home, source: sourceOfRow(got.link.source), title: linkItem(got.link), linkId: id });
+        if (got) manageAsk.set({ n: ++asks, env: got.home, source: sourceOfRow(got.link.source), title: linkItem(got.link), linkId: id, purdue: got.link.sector === PURDUE_SECTOR });
       }),
     revoke: async (id) => {
       const got = await holding(id);

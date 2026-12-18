@@ -103,6 +103,8 @@ export interface GuestLinkRow {
   people?: GuestPersonRow[]
   /** how many people it holds now, removed ones aside; absent for a link with no rule */
   peopleCount?: number
+  /** the job the item is in, as LifeOS names it ("purdue"); absent when no job holds it or LifeOS did not answer */
+  sector?: string
 }
 
 const linkId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/)

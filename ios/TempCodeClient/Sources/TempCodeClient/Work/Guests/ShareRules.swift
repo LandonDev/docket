@@ -78,8 +78,13 @@ public enum ShareRules {
     public static let ends = [1, 7, 30, 90]
     public static let defaultDays = 30
 
-    /// Beside Create link in a Purdue workspace: its file is university data.
-    public static let purdueLine = "Purdue's data: this shares it outside Purdue."
+    /// Beside Create link in a Purdue workspace: what the rule as chosen lets out (`purdueLine`, guestAccess.ts).
+    /// Only a rule that names purdue.edu alone stays inside, and a mailed code proves a mailbox, not Purdue's sign-in.
+    public static func purdueLine(_ rule: GuestRule) -> String {
+        rule.onlyAt(GuestRule.purdueDomain)
+            ? "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in."
+            : "Purdue's data: this shares it outside Purdue."
+    }
 
     /// Why a file is not shared by link (`SHARE_REFUSALS`), each saying what to do instead; held to the host's by
     /// scripts/ios-share-fixture.test.ts.
@@ -211,6 +216,22 @@ public struct GuestRule: Equatable, Sendable {
         case .unknown: kind = .emails; text = ""
         case .anyone, nil: kind = .anyone; text = ""
         }
+    }
+
+    public init(kind: Kind, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+
+    static let purdueDomain = "purdue.edu"
+    /// A Purdue job's new link starts on its own domain.
+    public static let purdue = GuestRule(kind: .domain, text: purdueDomain)
+
+    /// Whether every name in the rule sits at `domain`, and it names at least one: an email's part after its `@`.
+    func onlyAt(_ domain: String) -> Bool {
+        guard kind != .anyone, refusal == nil else { return false }
+        let list = entries
+        return !list.isEmpty && list.allSatisfy { kind == .domain ? $0 == domain : $0.split(separator: "@").last.map(String.init) == domain }
     }
 
     static let publicDomains: Set<String> = [

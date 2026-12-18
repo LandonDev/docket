@@ -114,9 +114,9 @@ function ShareInHome({ url, itemId }: { url: string; itemId?: string | undefined
 }
 
 /** Share on a project's settings (its Sharing row): the same sheet, for a link that can only view. The row's one press, secondary, as Rules' Edit beside it. */
-export function ProjectShare({ env, project }: { env: string; project: { id: string; name: string } }) {
+export function ProjectShare({ env, project, purdue = false }: { env: string; project: { id: string; name: string }; purdue?: boolean }) {
   const target = useMemo<ShareTarget>(() => ({ source: { at: "lifeos", table: "projects", id: project.id } }), [project.id]);
-  return <ShareOpener env={env} target={target} title={project.name} size="sm" variant="secondary" />;
+  return <ShareOpener env={env} target={target} title={project.name} purdue={purdue} size="sm" variant="secondary" />;
 }
 
 /**

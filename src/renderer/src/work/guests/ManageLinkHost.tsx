@@ -10,7 +10,7 @@ export function ManageLinkHost() {
   if (!ask) return null;
   return (
     <Suspense fallback={null}>
-      <ShareSheet key={ask.n} env={ask.env} target={{ source: ask.source }} title={ask.title} focus={ask.linkId} onClose={() => manageAsk.set(null)} />
+      <ShareSheet key={ask.n} env={ask.env} target={{ source: ask.source }} title={ask.title} focus={ask.linkId} purdue={ask.purdue} onClose={() => manageAsk.set(null)} />
     </Suspense>
   );
 }

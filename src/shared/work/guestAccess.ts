@@ -236,3 +236,20 @@ export const GATE_WORDS = {
   noWay: 'This computer cannot mail a code yet.',
   removed: 'You no longer have access to this'
 } as const
+
+/** Purdue's job, as LifeOS names its sector. */
+export const PURDUE_SECTOR = 'purdue'
+/** Purdue's own domain: a Purdue job's new link starts on it. */
+export const PURDUE_DOMAIN = 'purdue.edu'
+
+/**
+ * The line a Purdue job's link carries (docs/agents/work-guests.md "Purdue"), beside Create link, on the phone and
+ * in a thread's answer. A rule that keeps to purdue.edu mailboxes says what a mailed code proves and what it does
+ * not; any other rule shares Purdue's data outside Purdue. It gets no softer until a link can require Purdue's own
+ * sign-in.
+ */
+export function purdueLine(access: GuestAccess | null | undefined): string {
+  const rule = tidyAccess(access)
+  const domains = !rule ? [] : rule.kind === 'domain' ? rule.domains : rule.emails.map((e) => (readEmail(e) ? domainOf(e) : ''))
+  return domains.length && domains.every((d) => d === PURDUE_DOMAIN) ? "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in." : "Purdue's data: this shares it outside Purdue."
+}

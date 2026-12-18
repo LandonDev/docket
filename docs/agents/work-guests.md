@@ -119,6 +119,38 @@ A thread reads a link's rule and how many people proved an email
 address, and it changes no rule: `setAccess`, `removePerson`, `allowPerson`
 and `who` are refused to a thread like every other change.
 
+### Purdue
+
+A Purdue job (LifeOS sector `purdue`, `PURDUE_SECTOR` in
+src/shared/work/guestAccess.ts) gets four things no other job does:
+
+- **The rule starts on purdue.edu.** His Share sheet, a project's Share and
+  the phone's form start a new link on "Anyone at purdue.edu"
+  (`PURDUE_DOMAIN`), and New link starts there again. He may pick anyone
+  else; nothing stops him.
+- **The line says what a code proves.** Beside Create link,
+  `purdueLine(rule)` reads the rule as chosen. A rule that names purdue.edu
+  alone, as a domain or as addresses at it, says "Purdue's data: anyone who
+  can read a purdue.edu mailbox can open this. A mailed code is not
+  Purdue's sign-in." Any other rule, anyone with the link included, says
+  "Purdue's data: this shares it outside Purdue." A mailed code proves the
+  guest can read that mailbox now: not that they are who the university
+  says, nor that they still work there, nor that no one else reads the
+  box. The line does not soften until a sign-in Purdue runs exists.
+- **A proof lasts a week**, not 30 days (`PURDUE_PASS_MS`), so a person who
+  leaves the university loses the link within a week of their mailbox.
+  `links.admit` asks LifeOS for the link's job at each proof; a job it
+  cannot read then counts as Purdue, since the shorter pass is the safer
+  one.
+- **Downloads start off** (`defaultDownloads`, "Downloads" below). The
+  phone sends no downloads, so its links allow none.
+
+How the window knows: each row of `work.guests.list` carries `sector`, the
+job LifeOS names for its item (`GuestLinkRow.sector`, read through
+`sectorOf`, kept ten minutes, at most 1.5 s of waiting, a miss kept a
+minute). Absent means no job holds it or LifeOS did not answer; Manage then
+shows no Purdue line. A thread's answer reads the sector of its own scope.
+
 ## A person under a link
 
 A visitor who proved an email that fits becomes a **person** under the
@@ -147,7 +179,8 @@ message to the Work service carries it.
 - **The pass** is a device's proof: 32 random bytes the page keeps
   (`localStorage['tc-guest-pass:<link>']`), its hash in
   `work_guest_sessions`. It lasts 30 days from the proof
-  (`GUEST_PASS_MS`), never past the link's end, and does not slide. It
+  (`GUEST_PASS_MS`), a week for a Purdue job's link (`PURDUE_PASS_MS`,
+  "Purdue" below), never past the link's end, and does not slide. It
   opens nothing without the link's secret, and only its own link. It ends
   at Remove, at a rule that leaves its person out, at Replace address and
   at Revoke. A role change keeps it.
@@ -613,7 +646,9 @@ Now:
   its reach as `resolve` rules), and answers its chip, `[[guest:<id>]]`, with
   what to do: put the chip, as written, where the link should go (its reply,
   a mail draft, a chat reply, a document); he sees the link and its address
-  goes in when he sends. A Purdue job's answer adds the Share sheet's line.
+  goes in when he sends. A Purdue job's answer adds the Share sheet's line
+  for the rule it made (`purdueLine`), and its `domain` field asks for
+  purdue.edu when he names no one; the tool's own default stays anyone.
   `emails` (20 at most, `THREAD_EMAILS_MAX`) or one `domain`, never both,
   makes it a gated link ("Who can open"); the answer then says who it opens
   for and that no code is mailed until he sends it. A thread sets a rule only
@@ -1401,7 +1436,9 @@ not (`work.guests.setAccess`, `.removePerson`, `.allowPerson` in the
 generated contract, each through `PressGates`); Settings keeps People… read
 only for an ended link. A key the host sends no `people` to (not `admin`)
 sees the count alone. A host's refusal takes the form's place; Purdue's
-line sits under the form. It takes a LifeOS document or sheet and a `.tcdoc` or
+line for the rule as chosen sits under the form (`ShareRules.purdueLine`),
+and a Purdue item's form starts, and New Link starts again, on anyone at
+purdue.edu (`GuestRule.purdue`). It takes a LifeOS document or sheet and a `.tcdoc` or
 `.tcsheet` kept as a file, sent as `{at: 'file', host, path}` ("A file's
 link" above; the phone's Swift reads the wire's own source union), and a
 sheet's link views or edits (`ShareSource.of`). It asks the host that `served elsewhere`
@@ -1545,9 +1582,9 @@ main frame alone (ios HostedItemView.swift).
   instead (`shareTargetOf`, guests/api.ts, and the host's `SHARE_REFUSALS`):
   a Word file or a workbook says "Share this file from where it lives", never
   a Save As that offers no Docket kind;
-  a mail's attachment draws no Share. A Purdue workspace's sheet says beside
-  Create link that the link shares university data (`PURDUE_LINE`); it does
-  not stop him. A project has the same sheet from its page's bar
+  a mail's attachment draws no Share. A Purdue workspace's sheet starts on
+  anyone at purdue.edu and says beside Create link what that rule lets out
+  (`purdueLine`, "Purdue" under "Who can open"); it does not stop him. A project has the same sheet from its page's bar
   (`ProjectShare`) and from the Sharing row of its settings sheet (the same `ProjectShare`,
   one row, never a second list of links); its sheet has no Can row.
 - **People…** (`guests/PeopleDialog.tsx`) is in the menu of a link with a

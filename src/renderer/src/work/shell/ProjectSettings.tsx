@@ -466,7 +466,7 @@ export function WorkProjectSettings({ project: opened, workspace, onClose }: { p
                 rules={rulesLine(project)}
                 onEditRules={() => setEditingRules(true)}
                 accounts={accountRows}
-                sharing={lifeosId ? <ProjectShare env={workspace.environmentId} project={{ id: lifeosId, name: savedName }} /> : null}
+                sharing={lifeosId ? <ProjectShare env={workspace.environmentId} project={{ id: lifeosId, name: savedName }} purdue={workspace.sector === "purdue"} /> : null}
               />
             </fieldset>
           </div>

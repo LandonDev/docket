@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accessOf, accessRefusal, accessWords, fits, foldName, gateFacts, gated, guestOf, guestPrincipal, NOBODY, personKey, readDomain, readEmail, sameAccess, tidyAccess, type GuestAccess } from './guestAccess'
+import { accessOf, accessRefusal, accessWords, fits, foldName, gateFacts, gated, guestOf, guestPrincipal, NOBODY, personKey, purdueLine, readDomain, readEmail, sameAccess, tidyAccess, type GuestAccess } from './guestAccess'
 
 describe('reading an email', () => {
   it('takes a plain address, lower-cased', () => {
@@ -180,5 +180,27 @@ describe('words', () => {
     expect(accessWords({ kind: 'emails', emails: ['ken@acme.com'] })).toBe('ken@acme.com')
     expect(accessWords({ kind: 'emails', emails: ['ken@acme.com', 'ana@acme.com'] })).toBe('2 people')
     expect(accessWords({ kind: 'domain', domains: ['purdue.edu', 'acme.com'] })).toBe('anyone at purdue.edu or acme.com')
+  })
+})
+
+describe("Purdue's line", () => {
+  const OUTSIDE = "Purdue's data: this shares it outside Purdue."
+  const INSIDE = "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in."
+  it('says a link for anyone, or for any mailbox outside purdue.edu, shares outside Purdue', () => {
+    expect(purdueLine(null)).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'anyone' })).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'domain', domains: ['purdue.edu', 'acme.com'] })).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'domain', domains: ['mail.purdue.edu'] })).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'emails', emails: ['pete@purdue.edu', 'ken@gmail.com'] })).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'emails', emails: ['pete@purdue.edu.evil.com'] })).toBe(OUTSIDE)
+  })
+  it('says what a mailed code proves for purdue.edu alone or named purdue.edu mailboxes', () => {
+    expect(purdueLine({ kind: 'domain', domains: ['Purdue.EDU'] })).toBe(INSIDE)
+    expect(purdueLine({ kind: 'emails', emails: ['pete@purdue.edu', 'Ana@Purdue.edu'] })).toBe(INSIDE)
+  })
+  it('never calls a rule that names nobody, or cannot be read, inside Purdue', () => {
+    expect(purdueLine({ kind: 'emails', emails: [] })).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'domain', domains: [] })).toBe(OUTSIDE)
+    expect(purdueLine({ kind: 'emails', emails: ['not an email'] })).toBe(OUTSIDE)
   })
 })

@@ -5079,8 +5079,9 @@ sheet's More: a form sheet titled Share. On top: For, Who Can Open
 a field of emails or domains, its refusal under it), Can (segmented, only
 where the item has more than one role) and Ends (a day, a week, thirty days,
 ninety, named by their dates); Create in the bar. A link made under a rule
-says under its address "Opens for <who>, by a mailed code." Under the form, Purdue's
-line for a Purdue workspace's file, or the host's refusal in the destructive
+says under its address "Opens for <who>, by a mailed code." A Purdue workspace's file
+starts on Anyone At purdue.edu, and under the form its line says what the rule as
+chosen lets out (`ShareRules.purdueLine`); else the host's refusal in the destructive
 text ink. Create shows the address once in its own section with Copy and
 Share, and New Link in the bar's leading place. Under it, Links: each live
 link's name, then one meta line ("Edit · anyone at purdue.edu · made Nov 20

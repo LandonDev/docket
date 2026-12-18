@@ -40,6 +40,7 @@ const THREAD = { kind: 'model', caps: [], sessionId: 't1' } as Caller
 const DOC = 'kdoc1'
 const OTHER = 'kdoc2'
 const KEN = 'ken@acme.com'
+const DAY = 24 * 60 * 60_000
 const ANA = 'ana@acme.com'
 const open: { dirs: string[]; services: RunningService[]; clients: CollaborationClient[]; convex: FakeConvex[]; sockets: WsSocket[] } = { dirs: [], services: [], clients: [], convex: [], sockets: [] }
 
@@ -557,6 +558,42 @@ describe('a person under a link', () => {
     // The person the link holds, and the plain link's one guest, are read as themselves.
     expect((await threads(r, gatedLink.id, await forged(gatedLink.id, DOC, ken.me))).status).toBe(200)
     expect((await threads(r, plain.id, await forged(plain.id, OTHER, `guest:${plain.id}`))).status).toBe(200)
+  })
+
+  it("a Purdue job's link holds a proof a week, and its rows name the job", async () => {
+    const r = await rig()
+    r.convex.docs.set(OTHER, { _id: OTHER, sector: 'purdue', seq: 0, title: OTHER, shared: false, markdown: '', plain: '' })
+    const pu = await make(r, 'view', { kind: 'domain', domains: ['purdue.edu'] }, doc(OTHER))
+    const life = await make(r, 'view', acme)
+    const before = Date.now()
+    const ana = await proved(r, pu.id, 'ana@purdue.edu', 'Ana')
+    const ken = await proved(r, life.id, KEN, 'Ken')
+    const ends = (linkId: string, pass: string, at: number) => r.rt.store.session(linkId, pass, at)
+    expect(ends(pu.id, ana.pass, before + 7 * DAY - 60_000)).not.toBeNull()
+    expect(ends(pu.id, ana.pass, Date.now() + 7 * DAY + 60_000)).toBeNull()
+    expect(ends(life.id, ken.pass, Date.now() + 29 * DAY)).not.toBeNull()
+    const rows = await r.rt.list()
+    expect(rows.find((l) => l.id === pu.id)?.sector).toBe('purdue')
+    expect(rows.find((l) => l.id === life.id)?.sector).toBe('life')
+  })
+
+  it("a Purdue job's thread hears what its link's rule lets out, and the tool says to prefer purdue.edu there", async () => {
+    const r = await rig()
+    r.convex.docs.set(OTHER, { _id: OTHER, sector: 'purdue', seq: 0, title: OTHER, shared: false, markdown: '', plain: '' })
+    const tool = guestsTools.find((t) => t.name === 'guest_link')!
+    expect((tool.input as unknown as { shape: { domain: { description?: string } } }).shape.domain.description).toContain('In a Purdue job, prefer purdue.edu')
+    const ctx = { ...r.ctx, sessionId: 't1', scope: { sector: 'purdue', workspaceId: null }, canvas: { paneOf: (id: string) => id } } as never
+    const say = async (args: Record<string, unknown>) => ((await tool.run({ docId: OTHER, name: 'Purdue staff', role: 'view', days: 7, ...args }, ctx)).content as { text: string }[])[0]!.text
+    expect(await say({ domain: 'purdue.edu' })).toContain("Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in. Say so to him.")
+    expect(await say({})).toContain("Purdue's data: this shares it outside Purdue. Say so to him.")
+  })
+
+  it("a job LifeOS cannot name at the proof gets the week, the shorter pass", async () => {
+    const r = await rig()
+    const pu = await make(r, 'view', acme)
+    r.convex.docs.delete(DOC)
+    const ken = await proved(r, pu.id, KEN, 'Ken')
+    expect(r.rt.store.session(pu.id, ken.pass, Date.now() + 7 * DAY + 60_000)).toBeNull()
   })
 
   it('a link with no rule takes no pass and makes no person', async () => {
