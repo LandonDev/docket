@@ -1,10 +1,8 @@
 // Fixtures for `bun run ui:preview src/renderer/src/chrome/AwayRow.preview.tsx#AwayFootPreview`:
-// the foot with a workspace in front, in each of Away's states.
+// the foot in each of Away's three states.
 const at = Date.UTC(2026, 10, 5, 14, 14);
 export default [
   { name: "Off: muted like the foot's other rows", props: {} },
-  { name: "This workspace: the track on", props: { here: true, at } },
-  { name: "Another workspace: the moon and the label say so, this one's track stays off", props: { any: true } },
-  { name: "Every workspace: the label says all", props: { here: true, all: true, at } },
-  { name: "Held: the workspace's key is not known yet", props: { held: true } },
+  { name: "All workspaces away: the track on", props: { all: true, at } },
+  { name: "Some away: the moon and the label say so, the track stays off", props: { some: true } },
 ];

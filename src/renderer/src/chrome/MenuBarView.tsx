@@ -251,7 +251,7 @@ export function MenuBar({ onCommand, disabled, place = "web" }: Props) {
               </Button>
             }
             // Open File… is a Work file page's: greyed while none is on screen, as the native row is.
-            rows={() => rowsOf(menu, new Set([...off, ...(workFilePort.get()?.can() ? [] : ["open_file"]), ...(away.key ? [] : ["away"]), ...(away.all ? ["away_all"] : []), ...(away.any ? [] : ["away_end"])]), { away: away.here })}
+            rows={() => rowsOf(menu, new Set([...off, ...(workFilePort.get()?.can() ? [] : ["open_file"]), ...(away.key ? [] : ["away"])]), { away_all: away.all, away: away.here })}
             onPick={handlePick}
             onOpenChange={(next) => {
               if (next) setActiveMenu(key);

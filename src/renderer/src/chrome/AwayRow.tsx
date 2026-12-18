@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { andList } from "@shared/addons";
 import { SWITCH_THUMB, SWITCH_TRACK } from "../components/ui/switch-track";
 import { awayView, setAway, startAway, toggleAway, useAway, type AwayView } from "../lib/away";
 import { cn } from "../lib/cn";
@@ -10,45 +11,41 @@ import { RailRow } from "./RailRow";
 /** The switch's name and its tooltip's word; the row draws the short word, since the long one is cut at the rail's default width. */
 export const AWAY_LABEL = "Away from computer";
 
-/** The row's label: the short name, and where Away is on when the track beside it cannot say (it speaks for the workspace in front alone). Each fits the rail's default width whole. */
-export function awayLabel({ here, any, all }: Pick<AwayView, "here" | "any" | "all">): string {
-  if (all) return "All away";
-  if (any && !here) return "Others away";
-  return "Away";
+/** The row's label: the short name, or "Some away" while only some workspaces are, when the track beside it reads off. Each fits the rail's default width whole. */
+export function awayLabel({ any, all }: Pick<AwayView, "any" | "all">): string {
+  return any && !all ? "Some away" : "Away";
 }
 
-/** The row's hover line: the switch's whole name and what it does to the workspace in front while off, since when while on. */
-export function awayTooltip({ key, label, here, at }: Pick<AwayView, "key" | "label" | "here" | "at">): string | undefined {
-  if (!key) return label ? `${label} is out of reach` : undefined;
-  return here && at > 0 ? `${label} away since ${clockTime(at)}` : `${AWAY_LABEL}: when on, threads in ${label} decide without asking you`;
+/** The row's hover line: since when while all are away, which ones while some are, and what the switch does while none is. */
+export function awayTooltip({ all, at, away }: Pick<AwayView, "all" | "at" | "away">): string {
+  if (all) return at > 0 ? `Away since ${clockTime(at)}` : "Away";
+  if (away.length) return away.length > 3 ? `Away in ${away.length} workspaces` : `Away in ${andList(away.map((space) => space.label))}`;
+  return `${AWAY_LABEL}: when on, threads decide without asking you`;
 }
 
-/** The row's menu: every workspace at once, on or off. */
-export function awayMenuRows({ any, all }: Pick<AwayView, "any" | "all">): MenuRow[] {
-  return [
-    { kind: "item", id: "all", label: "On in all workspaces", disabled: all },
-    { kind: "item", id: "none", label: "Off in all workspaces", disabled: !any },
-  ];
+/** The row's menu: the workspaces that are away, each ticked and pressed to turn that one off. */
+export function awayMenuRows({ away }: Pick<AwayView, "away">): MenuRow[] {
+  return away.map((space) => ({ kind: "item", id: space.key, label: space.label, checked: true }));
 }
 
-/** A pick from the row's menu, as the flip it asks for. */
-export function pickAway(pick: string): void {
-  if (pick === "all") void setAway({ all: true });
-  else if (pick === "none") void setAway({ all: false });
+/** A pick from the row's menu: that workspace off, and no other. */
+export function pickAway(key: string): void {
+  void setAway({ space: { key, on: false } });
 }
 
 /**
- * The foot's Away switch: one row, a moon, the label and a still track at its end. The press flips the workspace
- * in front (lib/awayPlace.ts) and the track is that workspace's; the label says when Away is on elsewhere or
- * everywhere; the context menu (right-click, the menu key) sets every workspace at once. A workspace whose key
- * the window cannot name yet holds the row. The flip shows at once (lib/away.ts `setAway`) and rolls back with a
+ * The foot's Away switch: one row, a moon, the label and a still track at its end. It is every workspace at once:
+ * on while all are away, and its press turns all on, or all off once they are. While only some are away it reads
+ * "Some away" with the track off and the moon in the warning tone, and its context menu (right-click, the menu
+ * key) lists the ones that are, each pressed to turn that one off. One workspace's own switch is in that
+ * workspace's menu (chrome/awayRows.ts). The flip shows at once (lib/away.ts `setAway`) and rolls back with a
  * toast when the host refuses it.
  */
 export function AwayRow() {
   const view = useAway();
   useEffect(() => startAway(), []);
   return (
-    <RowsContextMenu label={AWAY_LABEL} lazyMount rowsFor={() => awayMenuRows(awayView())} onPick={(pick) => pickAway(pick)}>
+    <RowsContextMenu label="Workspaces away" lazyMount disabled={!view.any} rowsFor={() => awayMenuRows(awayView())} onPick={(pick) => pickAway(pick)}>
       <div data-menu-id="away">
         <AwayRowView view={view} onToggle={toggleAway} />
       </div>
@@ -57,15 +54,14 @@ export function AwayRow() {
 }
 
 /** The row as it draws, for a state: the store's (AwayRow) or a fixture's. */
-export function AwayRowView({ view, onToggle }: { view: AwayView; onToggle: () => void }) {
-  const on = view.here ? "true" : "false";
+export function AwayRowView({ view, onToggle }: { view: Pick<AwayView, "all" | "any" | "at" | "away">; onToggle: () => void }) {
+  const on = view.all ? "true" : "false";
   return (
     <RailRow
       icon={Moon}
       label={awayLabel(view)}
       ariaLabel={AWAY_LABEL}
-      checked={view.here}
-      disabled={!view.key}
+      checked={view.all}
       glyphClassName={view.any ? "text-warning" : undefined}
       className={view.any ? "text-foreground" : undefined}
       tooltip={awayTooltip(view)}

@@ -1,19 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { awayPlace, onAwayPlace, resetAwayPlaceForTest, showAwayPlace, watchAwayPlace } from "./awayPlace";
+import type { AwayPlaceRow } from "@shared/contract-away";
+import { awayPlace, awaySpaces, onAwayPlace, resetAwayPlaceForTest, showAwayPlaces, watchAwayPlace } from "./awayPlace";
 import { registry } from "./connection/registry";
 import type { ServerPush } from "./tcserver/types";
 import { WORK_CHATS, workspaceStore } from "./tcserver/workspaces";
+import { setWorkOn, workSwitch } from "./workSwitch";
 import { projectStore } from "../stores/project";
 
 const row = (id: string, path: string, environmentId = "env_mac", name = id) => ({ id, path, environmentId, name, createdAt: 1 });
 
-/** A host that answers `away.get` for a workspace with the key `keys` holds, and lets the test push and open. */
-function host(environmentId: string, keys: Record<string, string | null | undefined>) {
+/** A host that answers `away.get` with `places` as `places` holds, and lets the test push and open. */
+function host(environmentId: string, places: AwayPlaceRow[] | undefined) {
   let push: (p: ServerPush) => void = () => {};
   let open: () => void = () => {};
-  const request = vi.fn(async (_method: string, params: { workspaceId: string }) => ({ state: { enabled: false, at: 0, by: "" }, decided: { since: 0, threads: [] }, key: keys[params.workspaceId] }));
+  const held = { places };
+  const request = vi.fn(async (_method: string, _params: { places: true }) => ({ state: { enabled: false, at: 0, by: "" }, decided: { since: 0, threads: [] }, places: held.places }));
   const link = { environmentId, connected: true, request, onPush: (l: (p: ServerPush) => void) => ((push = l), () => {}), onOpen: (l: () => void) => ((open = l), () => {}) };
-  return { link, request, keys, push: (p: unknown) => push(p as ServerPush), open: () => open() };
+  return { link, request, held, push: (p: unknown) => push(p as ServerPush), open: () => open() };
 }
 
 function wire(...hosts: ReturnType<typeof host>[]) {
@@ -31,93 +34,116 @@ const at = (projectCwd: string) => projectStore.setState({ projectCwd });
 
 beforeEach(() => {
   resetAwayPlaceForTest();
+  workSwitch.reset();
   at("~");
 });
 afterEach(() => {
   vi.restoreAllMocks();
   resetAwayPlaceForTest();
+  workSwitch.reset();
 });
 
-describe("the workspace in front", () => {
-  it("is Chats or Work chats by their own keys, with no host asked", () => {
-    const mac = host("env_mac", {});
-    wire(mac);
+describe("the workspaces Away can name, and the one in front", () => {
+  it("is Chats or Work chats by their own keys; Work chats is listed only where some computer has Work", () => {
+    wire();
     catalog([]);
     watchAwayPlace();
     expect(awayPlace()).toEqual({ key: "chats", label: "Chats" });
+    expect(awaySpaces()).toEqual([{ key: "chats", label: "Chats" }]);
+    setWorkOn(registry.primaryEnvironmentId, true);
+    expect(awaySpaces()).toEqual([{ key: "chats", label: "Chats" }, { key: "workChats", label: "Work chats" }]);
     at(WORK_CHATS);
     expect(awayPlace()).toEqual({ key: "workChats", label: "Work chats" });
-    expect(mac.request).not.toHaveBeenCalled();
   });
 
-  it("is the selected workspace by the key its own computer answers, held until it has", async () => {
-    const mac = host("env_mac", { w1: "code:env_mac:w1" });
-    const box = host("env_box", { w9: "job:studio" });
-    wire(mac, box);
-    catalog([row("w1", "/repos/atlas", "env_mac", "Atlas"), row("w9", "/repos/site", "env_box", "Site")]);
-    watchAwayPlace();
+  it("names a workspace by the key its own computer answers, with no switch until it has", async () => {
+    const mac = host("env_mac", [{ workspaceId: "w1", key: "code:env_mac:w1", name: "Atlas" }]);
+    wire(mac);
+    catalog([row("w1", "/repos/atlas", "env_mac", "Atlas")]);
     at("/repos/atlas");
+    watchAwayPlace();
     expect(awayPlace()).toEqual({ key: null, label: "Atlas" });
     await vi.waitFor(() => expect(awayPlace()).toEqual({ key: "code:env_mac:w1", label: "Atlas" }));
-    expect(mac.request).toHaveBeenLastCalledWith("away.get", { workspaceId: "w1" });
-    // a repo on another computer, linked to a job there: that computer says the job's key
-    at("/repos/site");
-    await vi.waitFor(() => expect(awayPlace()).toEqual({ key: "job:studio", label: "Site" }));
-    expect(box.request).toHaveBeenLastCalledWith("away.get", { workspaceId: "w9" });
+    expect(mac.request).toHaveBeenLastCalledWith("away.get", { places: true });
+    expect(awaySpaces()).toEqual([{ key: "code:env_mac:w1", label: "Atlas" }, { key: "chats", label: "Chats" }]);
   });
 
-  it("asks again when its computer's links change, and moves to the new key at once", async () => {
-    const mac = host("env_mac", { w1: "code:env_mac:w1" });
-    wire(mac);
-    catalog([row("w1", "/repos/atlas")]);
+  it("says the JOB for a repo linked to one: the key and the name are the job's, never the repo's", async () => {
+    const box = host("env_box", [
+      { workspaceId: "w9", key: "job:studio", name: "Studio" },
+      { workspaceId: "w8", key: "job:studio", name: "Studio" },
+      { workspaceId: "j1", key: "job:studio", name: "Studio" },
+    ]);
+    wire(box);
+    catalog([row("w9", "/repos/site", "env_box", "Site"), row("w8", "/repos/cart", "env_box", "Cart"), row("j1", "/work/studio", "env_box", "Studio")]);
+    at("/repos/site");
     watchAwayPlace();
+    await vi.waitFor(() => expect(awayPlace()).toEqual({ key: "job:studio", label: "Studio" }));
+    // The job and its two repos are one workspace to Away: one row in the list.
+    expect(awaySpaces()).toEqual([{ key: "job:studio", label: "Studio" }, { key: "chats", label: "Chats" }]);
+    at("/repos/cart");
+    expect(awayPlace()).toEqual({ key: "job:studio", label: "Studio" });
+  });
+
+  it("asks a computer again when its links or its workspaces change, and moves to the new key at once", async () => {
+    const mac = host("env_mac", [{ workspaceId: "w1", key: "code:env_mac:w1", name: "Atlas" }]);
+    wire(mac);
+    catalog([row("w1", "/repos/atlas", "env_mac", "Atlas")]);
     at("/repos/atlas");
+    watchAwayPlace();
     await vi.waitFor(() => expect(awayPlace().key).toBe("code:env_mac:w1"));
     const heard = vi.fn();
     onAwayPlace(heard);
-    mac.keys.w1 = "job:studio";
+    mac.held.places = [{ workspaceId: "w1", key: "job:studio", name: "Studio" }];
     mac.push({ push: "work.links", links: [] });
-    await vi.waitFor(() => expect(awayPlace().key).toBe("job:studio"));
+    await vi.waitFor(() => expect(awayPlace()).toEqual({ key: "job:studio", label: "Studio" }));
     expect(heard).toHaveBeenCalled();
-    // another push is no reason to ask
     const asked = mac.request.mock.calls.length;
+    mac.push({ push: "workspaces", workspaces: [] });
+    await vi.waitFor(() => expect(mac.request.mock.calls.length).toBe(asked + 1));
+    // another push is no reason to ask
     mac.push({ push: "away" });
-    expect(mac.request.mock.calls.length).toBe(asked);
+    expect(mac.request.mock.calls.length).toBe(asked + 1);
   });
 
-  it("holds the control for a folder no row names, a computer that answers no key, and one that refuses", async () => {
-    const old = host("env_old", { w1: undefined });
-    const down = host("env_down", {});
+  it("gives no switch to a folder no row names, a computer one release behind, one that refuses, and a window's own name for this computer", async () => {
+    const old = host("env_old", undefined);
+    const down = host("env_down", []);
     down.request.mockRejectedValue(new Error("link down"));
-    wire(old, down);
-    catalog([row("w1", "/repos/atlas", "env_old", "Atlas"), row("w2", "/repos/site", "env_down", "Site")]);
+    const odd = host("env_odd", [{ workspaceId: "w3", key: "code:local:w3", name: "Odd" }]);
+    wire(old, down, odd);
+    catalog([row("w1", "/repos/atlas", "env_old", "Atlas"), row("w2", "/repos/site", "env_down", "Site"), row("w3", "/repos/odd", "env_odd", "Odd")]);
     watchAwayPlace();
+    await vi.waitFor(() => expect(odd.request).toHaveBeenCalled());
+    await Promise.resolve();
     at("/nowhere");
     expect(awayPlace()).toEqual({ key: null, label: "" });
-    at("/repos/atlas");
-    await vi.waitFor(() => expect(old.request).toHaveBeenCalled());
-    await Promise.resolve();
-    expect(awayPlace()).toEqual({ key: null, label: "Atlas" });
-    at("/repos/site");
-    await vi.waitFor(() => expect(down.request).toHaveBeenCalled());
-    await Promise.resolve();
-    expect(awayPlace()).toEqual({ key: null, label: "Site" });
+    for (const [path, label] of [["/repos/atlas", "Atlas"], ["/repos/site", "Site"], ["/repos/odd", "Odd"]]) {
+      at(path);
+      expect(awayPlace()).toEqual({ key: null, label });
+    }
+    expect(awaySpaces()).toEqual([{ key: "chats", label: "Chats" }]);
   });
 
-  it("takes a layout's word over the rail's place, never a window's own name for this computer", () => {
-    wire(host("env_mac", {}));
+  it("takes a layout's word over the rail's, never a window's own name for this computer", () => {
+    wire();
     catalog([]);
     watchAwayPlace();
     const heard = vi.fn();
     onAwayPlace(heard);
-    showAwayPlace({ key: "job:studio", label: "Studio" });
+    const spaces = [{ key: "chats", label: "Chats" }, { key: "job:studio", label: "Studio" }, { key: "code:local:w1", label: "Atlas" }];
+    showAwayPlaces({ front: spaces[1], spaces });
     expect(awayPlace()).toEqual({ key: "job:studio", label: "Studio" });
+    expect(awaySpaces()).toEqual(spaces.slice(0, 2));
     expect(heard).toHaveBeenCalledTimes(1);
-    showAwayPlace({ key: "job:studio", label: "Studio" });
+    // the same again is no change: the list keeps its identity, so nothing re-renders
+    const before = awaySpaces();
+    showAwayPlaces({ front: { ...spaces[1] }, spaces: spaces.map((space) => ({ ...space })) });
     expect(heard).toHaveBeenCalledTimes(1);
-    showAwayPlace({ key: "code:local:w1", label: "Atlas" });
+    expect(awaySpaces()).toBe(before);
+    showAwayPlaces({ front: spaces[2], spaces });
     expect(awayPlace()).toEqual({ key: null, label: "Atlas" });
-    showAwayPlace(null);
+    showAwayPlaces(null);
     expect(awayPlace()).toEqual({ key: "chats", label: "Chats" });
   });
 });

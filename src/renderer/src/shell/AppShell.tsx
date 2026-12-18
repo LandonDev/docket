@@ -57,7 +57,8 @@ const HiddenQuestionToast = threadBannersChunk.surface("HiddenQuestionToast");
 const EVERYWHERE: BatchScope = { kind: "all" };
 import { ThreadBatchToasts } from "../chrome/ThreadBatchToasts";
 import { GoalDialogHost } from "../chrome/GoalDialog";
-import { setAway, toggleAway } from "../lib/away";
+import { toggleAway, toggleAwayIn } from "../lib/away";
+import { awayPlace } from "../lib/awayPlace";
 import { FarAskToasts, MacBridgeToasts } from "../chrome/MacBridgeCards";
 import { ComputerAskToasts } from "../chrome/ComputerAskToasts";
 import { environment, environmentAt, environmentStore, stepEnvironment } from "../stores/environment";
@@ -3545,9 +3546,8 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
         case "resume_all_threads": return go(() => void requestThreadBatch("resume", EVERYWHERE, () => selectionFor(EVERYWHERE)));
         case "stop_all_threads": return go(() => void requestThreadBatch("stop", EVERYWHERE, () => selectionFor(EVERYWHERE)));
         case "archive_done_threads": return go(() => void requestThreadBatch("archiveDone", EVERYWHERE, () => selectionFor(EVERYWHERE)));
-        case "away": return go(() => toggleAway());
-        case "away_all": return go(() => void setAway({ all: true }));
-        case "away_end": return go(() => void setAway({ all: false }));
+        case "away_all": return go(() => toggleAway());
+        case "away": return go(() => toggleAwayIn(awayPlace().key));
         case "open_notes": return go(a.onOpenNotes);
         // Work's digest, the list of all it told him (work/digest): with Work off there is none.
         case "open_digest": return go(() => void (workSwitch.anyOn() ? workDigestChunk.load().then((m) => m.openDigestSheet()) : null));

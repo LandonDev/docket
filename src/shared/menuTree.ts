@@ -216,10 +216,9 @@ export const MENU_TREE: MenuSection[] = [
       sep,
       cmd('mark_all_read', 'Mark All Read'),
       sep,
-      // Away from computer: the workspace in front's switch, then every workspace at once (docs/agents/away-from-computer.md).
+      // Away from computer: every workspace at once (the foot's switch), then the workspace in front's own (docs/agents/away-from-computer.md).
+      cmd('away_all', 'Away in All Workspaces', undefined, { checkbox: true }),
       cmd('away', 'Away in This Workspace', undefined, { checkbox: true }),
-      cmd('away_all', 'Away in All Workspaces'),
-      cmd('away_end', 'End Away in All Workspaces'),
       sep,
       cmd('pause_all_threads', 'Pause All…'),
       cmd('resume_all_threads', 'Resume All'),

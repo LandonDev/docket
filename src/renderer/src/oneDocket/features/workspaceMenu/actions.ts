@@ -2,8 +2,7 @@ import { Archive, Folder, FolderOpen, ListChecks, Palette, Pencil, Plus, Trash2,
 import type { MenuRow } from "../../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../../chrome/hostOffline";
 import { pickScheme, schemeRows } from "../../../chrome/schemeRows";
-import { awayOn, setAway } from "../../../lib/away";
-import { isWindowKey } from "@shared/workspaceLayoutMerge";
+import { awayRows, pickAwayRow } from "../../../chrome/awayRows";
 import { registry } from "../../../lib/connection";
 import { revealPath } from "../../../lib/fs";
 import { linkMay } from "../../../lib/linkMay";
@@ -84,15 +83,11 @@ export async function removeWorkspace(group: WorkspaceGroup, rail: WorkspaceActi
   }
 }
 
-/** The workspace's own Away switch, ticked while on. None for a key the hosts do not know it by yet. */
-const awayRows = (tab: WorkspaceTab): MenuRow[] =>
-  isWindowKey(tab.key) ? [] : [{ kind: "item", id: "away", label: "Away", checked: awayOn(tab.key) }];
-
 // Read the heavy thread counts only when someone opens the menu.
 export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
   const main = tab.job ?? tab.code[0];
   const { edit, operate } = access(main);
-  return edit || operate || !!localCopy(main) || schemeRows(tab.key).length > 0 || awayRows(tab).length > 0 ||
+  return edit || operate || !!localCopy(main) || schemeRows(tab.key).length > 0 || awayRows(tab.key).length > 0 ||
     !!(tab.job && (tab.code.length || model.state(tab.job) !== "readonly"));
 }
 
@@ -111,7 +106,7 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
       { kind: "item", id: "customize", label: "Customize…", icon: Palette },
     ], held));
     // The workspace's own settings sit together: its look, its light or dark, its Away.
-    if (!nested) rows.push(...schemeRows(tab.key), ...awayRows(tab));
+    if (!nested) rows.push(...schemeRows(tab.key), ...awayRows(tab.key));
     if (localCopy(group)) rows.push({ kind: "item", id: "reveal", label: revealLabel, icon: FolderOpen });
     if (!nested && order.length) rows.push({ kind: "sep" }, ...order);
     if (operate) {
@@ -187,10 +182,7 @@ function dormantRoots(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: W
 
 export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: WorkspaceIdentity, open: (intent: Intent) => void, active?: string) {
   if (pickScheme(id, tab.key)) return;
-  if (id === "away") {
-    if (!isWindowKey(tab.key)) void setAway({ space: { key: tab.key, on: !awayOn(tab.key) } });
-    return;
-  }
+  if (pickAwayRow(id, tab.key)) return;
   const split = id.indexOf("/");
   const action = split === -1 ? id : id.slice(0, split);
   const group = split === -1 ? tab.job ?? tab.code[0] : tab.code.find(code => code.key === id.slice(split + 1));

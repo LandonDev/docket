@@ -43,7 +43,7 @@ export type MenuFacts = {
   unread: number;
   counts: BatchCounts;
   /** This machine's Away for the workspace in front, and whether it is on anywhere or everywhere (lib/away.ts). */
-  away: Pick<AwayView, "key" | "here" | "any" | "all">;
+  away: Pick<AwayView, "key" | "here" | "all">;
   workFile: boolean;
   /** Some host has Work on: Search Work… has somewhere to look, the digest a list to open, and Work's own rows (Go → Today) are drawn. */
   workOn?: boolean;
@@ -120,13 +120,11 @@ export function menuStateOf(f: MenuFacts): MenuState {
   for (const action of Object.keys(FLEET_IDS) as BatchAction[]) {
     if (f.counts[action] === 0) disabled.push(FLEET_IDS[action]);
   }
-  // Away's rows: this workspace's tick held while the window cannot name it; all on greyed once all are, the end once none is.
+  // Away's rows: this workspace's tick is held while the window cannot name the workspace.
   if (!f.away.key) disabled.push("away");
-  if (f.away.all) disabled.push("away_all");
-  if (!f.away.any) disabled.push("away_end");
   // Work's own rows (Go → Today) are drawn only while some host has Work on; code's only while a Work thread is not in front.
   const hidden = [...(f.workOn ? [] : WORK_ONLY_IDS), ...(f.workThread ? CODE_ONLY_IDS : [])];
-  return { open, disabled, checked: { away: f.away.here }, ...(f.editing?.length ? { editing: f.editing } : {}), ...(f.live ? { live: true } : {}), ...(hidden.length ? { hidden } : {}) };
+  return { open, disabled, checked: { away_all: f.away.all, away: f.away.here }, ...(f.editing?.length ? { editing: f.editing } : {}), ...(f.live ? { live: true } : {}), ...(hidden.length ? { hidden } : {}) };
 }
 
 const EVERYWHERE = { kind: "all" } as const;

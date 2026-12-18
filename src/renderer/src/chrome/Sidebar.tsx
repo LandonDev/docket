@@ -56,6 +56,7 @@ import type { OpenFileFn } from "../lib/search";
 import { dialogsChunk, workShellChunk } from "../surfaces/chunks";
 import { WORK_CHATS } from "../lib/tcserver/workspaces";
 import { useWorkOn } from "../lib/workSwitch";
+import { useAwayPlace } from "../lib/awayPlace";
 import { workspaceKeyOf } from "../lib/workspaceScheme";
 import { useRailFold } from "../lib/railFold";
 import { RailRowBones } from "./railBones";
@@ -144,6 +145,8 @@ function SidebarComponent({
   const { active, sidebarCwd: cwd, gitCwd } = useProjectCwds();
   const activeSessionId = active?.id;
   const { canGoBack, canGoForward } = useVisitNav();
+  // The workspace in front as Away names it: its menu carries its own Away row.
+  const awayFront = useAwayPlace();
   const recents = useRailRecents();
   const selectedProjectId = useProject((s) => s.selectedProjectId);
   /** The workspace folder the app is in: the rail highlights this row, not
@@ -335,6 +338,7 @@ function SidebarComponent({
               }
               canNewProject={!!workspace && !isWork}
               schemeKey={workspace ? workspaceKeyOf(workspace) : null}
+              awayKey={awayFront.key}
               onNewProject={isWork ? undefined : () => setNewProjectOpen(true)}
               onNewChat={() => onNewChat?.(null)}
               dormant={() => {

@@ -116,7 +116,6 @@ export const APP_COMMANDS = [
   "archive_done_threads",
   "away",
   "away_all",
-  "away_end",
   "print",
   "export",
   "save_word",

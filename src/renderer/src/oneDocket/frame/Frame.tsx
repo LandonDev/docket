@@ -14,7 +14,7 @@ import { StatusMark } from "../../components/ui/status";
 import { Spinner } from "../../components/ui/spinner";
 import { Button } from "../../components/ui/button";
 import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
-import { showAwayPlace } from "../../lib/awayPlace";
+import { showAwayPlaces } from "../../lib/awayPlace";
 import { registry } from "../../lib/connection";
 import { bareKey } from "../../lib/keys";
 import { isWebMode } from "../../lib/native";
@@ -96,13 +96,21 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   }
   const [retrying, setRetrying] = useState<number | null>(null);
   const [failure, fail] = useState<(Failure & { route: Route; mode: Mode }) | null>(null);
-  // Away's control acts on the workspace shown; a utility page (Settings) is over the one it was opened from.
+  // Away names workspaces by the tabs' keys: every tab with Chats (and Work chats where Work is on), and the one
+  // shown as the workspace in front. A utility page (Settings) is over the one it was opened from.
   const awayKey = route.kind === "utility" ? undefined : route.workspaceKey;
-  const awayLabel = awayKey === "chats" ? "Chats" : awayKey === "workChats" ? "Work chats" : identity.tabs.find(tab => tab.key === awayKey)?.label;
+  const awaySpaces = JSON.stringify([
+    { key: "chats", label: "Chats" },
+    ...(workHosts.size ? [{ key: "workChats", label: "Work chats" }] : []),
+    ...identity.tabs.map(tab => ({ key: tab.key, label: tab.label })),
+  ]);
+  const awayFront = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (awayKey) showAwayPlace({ key: awayKey, label: awayLabel ?? "" });
-  }, [awayKey, awayLabel]);
-  useEffect(() => () => showAwayPlace(null), []);
+    if (awayKey) awayFront.current = awayKey;
+    const spaces = JSON.parse(awaySpaces) as { key: string; label: string }[];
+    showAwayPlaces({ front: spaces.find(space => space.key === awayFront.current) ?? null, spaces });
+  }, [awayKey, awaySpaces]);
+  useEffect(() => () => showAwayPlaces(null), []);
   const caller = useRef<(ReturnType<typeof overviewCaller> & { location: string }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);

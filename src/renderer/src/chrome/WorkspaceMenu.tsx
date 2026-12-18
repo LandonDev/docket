@@ -3,6 +3,7 @@ import type { ThreadType } from "../lib/tcserver/types";
 import { THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 import { Archive, FileText, FolderPlus, MessageSquarePlus, Settings, SlidersHorizontal, Workflow, X } from "./icons";
 import { RowsMenu, tidy, type MenuRow } from "./menuRows";
+import { awayRows, pickAwayRow } from "./awayRows";
 import { pickScheme, schemeRows } from "./schemeRows";
 
 type Props = {
@@ -26,6 +27,8 @@ type Props = {
   canNewProject: boolean;
   /** The workspace's key (lib/workspaceScheme.ts `workspaceKeyOf`): its Appearance row. */
   schemeKey?: string | null;
+  /** The key Away knows the workspace by (lib/awayPlace.ts, the one in front): its Away row. */
+  awayKey?: string | null;
 };
 
 /** The menu's rows, read when it opens. */
@@ -39,6 +42,7 @@ export function workspaceMenuRows({
   onRemoveWorkspace,
   canNewProject,
   schemeKey,
+  awayKey,
 }: Omit<Props, "trigger" | "onNewChat" | "onArchiveDormant" | "onArchiveDormantType">): MenuRow[] {
   const { count: dormantCount, groups: dormantGroups } = dormant();
   return tidy([
@@ -64,6 +68,7 @@ export function workspaceMenuRows({
     ...(onPreamble ? [{ kind: "item", id: "preamble", label: "Preamble…", icon: FileText } as const] : []),
     ...(onWorkspaceSettings ? [{ kind: "item", id: "settings", label: "Workspace settings", icon: Settings } as const] : []),
     ...schemeRows(schemeKey),
+    ...awayRows(awayKey),
     { kind: "sep" },
     ...(onRemoveWorkspace ? [{ kind: "item", id: "remove", label: "Remove workspace", icon: X, danger: true } as const] : []),
   ]);
@@ -84,11 +89,13 @@ export function WorkspaceMenu({
   onRemoveWorkspace,
   canNewProject,
   schemeKey,
+  awayKey,
 }: Props) {
   const rows = (): MenuRow[] =>
-    workspaceMenuRows({ onNewProject, dormant, onWorkspaceSettings, onThreadDefaults, onOrchestration, onPreamble, onRemoveWorkspace, canNewProject, schemeKey });
+    workspaceMenuRows({ onNewProject, dormant, onWorkspaceSettings, onThreadDefaults, onOrchestration, onPreamble, onRemoveWorkspace, canNewProject, schemeKey, awayKey });
   const pick = (id: string) => {
     if (pickScheme(id, schemeKey)) return;
+    if (pickAwayRow(id, awayKey)) return;
     if (id === "new-project") onNewProject?.();
     else if (id === "new-chat") onNewChat();
     else if (id === "archive-dormant") onArchiveDormant();

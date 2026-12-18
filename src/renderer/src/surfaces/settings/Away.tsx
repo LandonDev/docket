@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { anyAway, decidedTotal, type AwayDecided } from "@server/shared/away";
+import { AWAY_SPACE_HELD } from "@server/shared/awayKinds";
 import { useStore } from "zustand";
 import { AwayReviewDialog } from "../../chrome/AwayReviewDialog";
 import { decidedThreadsOf, decisionsLabel } from "../../chrome/awayReturnModel";
-import { PageRowsSkeleton, PageSection } from "../../components/page";
+import { PageRow, PageRowsSkeleton, PageSection } from "../../components/page";
 import { SettingSwitch } from "../../components/setting-switch";
 import { registry, useEnvironments } from "../../lib/connection";
 import { useHostRead } from "../../lib/connection/hostRead";
@@ -16,61 +17,68 @@ import { thisDesktopInLine, thisDesktopName } from "../../lib/native";
 import { dialogErrorWords } from "../../lib/dialogErrorWords";
 import { isWebMode } from "../../lib/nativeWeb";
 import { ReadFailure } from "./parts/ReadFailure";
-import { awayStore, awayViewOf, sendAway, startAway, useAway, type AwayAsk, type HostAway } from "../../lib/away";
+import { awayRefusalWords, awayStore, awayViewOf, sendAway, startAway, useAway, type AwayAsk, type HostAway } from "../../lib/away";
+import { useAwaySpaces } from "../../lib/awayPlace";
 import { dayTime } from "../../lib/duration";
 import { useWorkOn } from "../../lib/workSwitch";
-import { SettingRow } from "./parts/SettingRow";
+import { SettingRow, SettingSection } from "./parts/SettingRow";
 import { useSaved } from "./parts/useSaved";
 
 /**
- * Settings → Away (docs/agents/away-from-computer.md): the foot's switch as a page, for the workspace in front and
- * for all workspaces at once, and the last stretch away with what was decided in it. One store (lib/away.ts:
- * `away.get`, `away.set`), so the page and the foot never disagree; a flip shows at once with its row's Saved, and a
- * refusal puts it back with its reason on the row (`flipAway`). The page never reads Off before this window's
- * computer has said: it asks `away.get` itself, shows the rows' bones until an answer, and on a failure the one line
- * with Retry. A key that may not approve sees the state as words.
+ * Settings → Away (docs/agents/away-from-computer.md): the foot's switch as a page, all workspaces at once, with
+ * the workspaces that are away under it, each with its own switch to turn that one off, and the last stretch away
+ * with what was decided in it. One store (lib/away.ts: `away.get`, `away.set`), so the page and the foot never
+ * disagree; a flip shows at once with its row's Saved, and a refusal puts it back with its reason on the row
+ * (`flipAway`). The page never reads Off before this window's computer has said: it asks `away.get` itself, shows
+ * the rows' bones until an answer, and on a failure the one line with Retry. A key that may not approve sees the
+ * state as words.
  */
 export function AwayPage({ onOpenSession }: { onOpenSession?: (sessionId: string) => void }) {
   const environmentId = registry.primaryEnvironmentId;
   const link = registry.linkOf(environmentId);
   const workOn = useWorkOn();
   const environments = useEnvironments();
+  const spaces = useAwaySpaces();
   useEffect(() => startAway(), []);
   // The store says nothing of a read it could not make: the page's own read knows waiting from failed.
   const read = useHostRead<AwaySnapshot>(link, () => link.request<AwaySnapshot>("away.get", {}));
   const heard = useStore(awayStore, (s) => s["hosts"][environmentId] !== undefined);
   const stored = useAway();
-  const answered = heard ? stored : read.value ? awayViewOf(read.value.state, stored, workOn) : null;
+  const answered = heard ? stored : read.value ? awayViewOf(read.value.state, stored, spaces, workOn) : null;
   const may = useLinkMay(environmentId, "away.set", { enabled: true });
   const computer = useComputerName(environmentId);
-  const saved = { here: useSaved(), all: useSaved() };
+  const saved = useSaved();
   if (!answered) {
     return read.error ? (
       <ReadFailure computer={environmentId} error={read.error} retry={read.retry} />
     ) : (
       <PageSection>
-        <PageRowsSkeleton rows={2} control="switch" />
+        <PageRowsSkeleton rows={1} control="switch" />
       </PageSection>
     );
   }
-  const { key, label, here, all, at } = answered;
-  // Away is mostly overnight: a start that was another day names its day ("on since Tue 10:12 PM"), as Ended does below.
-  const hereLine = here && at > 0 ? `${label}, on since ${dayTime(at)}` : label || undefined;
+  const { all, at, away } = answered;
+  // Away is mostly overnight: a start that was another day names its day ("On since Tue 10:12 PM"), as Ended does below.
+  const since = all && at > 0 ? `On since ${dayTime(at)}` : undefined;
   // The page sends the flip itself, so a refusal's reason is the row's red line (the foot keeps the store's toast).
-  const flip = (row: "here" | "all", ask: (on: boolean) => AwayAsk) => (on: boolean) => saved[row].run(() => flipAway(ask(on), computer.own ? thisDesktopName() : computer.name));
-  const control = (on: boolean, name: string, onChange: (on: boolean) => void, held = false) =>
-    may ? <SettingSwitch label={name} on={on} onChange={onChange} disabled={held} /> : <span className="text-xs text-muted-foreground">{on ? "On" : "Off"}</span>;
+  const flip = (ask: AwayAsk) => saved.run(() => flipAway(ask, computer.own ? thisDesktopName() : computer.name));
   return (
     <>
       <PageSection description={environments.length > 1 ? <AwayScope /> : undefined}>
-        <SettingRow id="away.here" description={hereLine} saved={may ? saved.here : undefined}>
-          {control(here, "This workspace", flip("here", (on) => ({ space: { key: key ?? "", on } })), !key)}
-        </SettingRow>
-        <SettingRow id="away.all" saved={may ? saved.all : undefined}>
-          {control(all, "All workspaces", flip("all", (on) => ({ all: on })))}
+        <SettingRow id="away.all" description={since} saved={may ? saved : undefined}>
+          {may ? <SettingSwitch label="All workspaces" on={all} onChange={(on) => flip({ all: on })} /> : <span className="text-xs text-muted-foreground">{all ? "On" : "Off"}</span>}
         </SettingRow>
         {may ? null : <ManagedLine computer={computer.name} />}
       </PageSection>
+      {away.length ? (
+        <SettingSection of="away.spaces">
+          {away.map((space) => (
+            <PageRow key={space.key} title={space.label} data-away-space={space.key}>
+              {may ? <SettingSwitch label={`Away in ${space.label}`} on onChange={() => flip({ space: { key: space.key, on: false } })} /> : <span className="text-xs text-muted-foreground">On</span>}
+            </PageRow>
+          ))}
+        </SettingSection>
+      ) : null}
       <LastTimeAway onOpenSession={onOpenSession} />
     </>
   );
@@ -84,8 +92,10 @@ export async function flipAway(ask: AwayAsk, computer = "This Mac"): Promise<voi
   try {
     await sendAway(ask);
   } catch (err) {
-    // The host's refusal in a person's words ("This computer's key may not do that on the box."), never its raw text.
-    throw new Error(dialogErrorWords(err, computer) || "This did not save.");
+    // One workspace alone behind an older computer is said as the host says it; any other refusal in a person's words
+    // ("This computer's key may not do that on the box."), never its raw text.
+    const held = awayRefusalWords(err);
+    throw new Error(held === AWAY_SPACE_HELD ? held : dialogErrorWords(err, computer) || "This did not save.");
   }
 }
 

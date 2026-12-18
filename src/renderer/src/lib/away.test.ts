@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AwaySnapshot } from "@server/shared/contract-away";
 import { awayStateFrom, type AwayState } from "@server/shared/away";
-import { attachAwayLink, awayOn, awayParams, awayStore, awayViewOf, onAwayPush, resetAwayForTest, sendAway, setAway, toggleAway } from "./away";
-import { showAwayPlace } from "./awayPlace";
+import { AWAY_SPACE_HELD } from "@server/shared/awayKinds";
+import { AWAY_NO_WORKSPACE, attachAwayLink, awayOn, awayParams, awayStore, awayViewOf, onAwayPush, resetAwayForTest, sendAway, setAway, toggleAway, toggleAwayIn } from "./away";
+import { showAwayPlaces } from "./awayPlace";
 import { registry } from "./connection/registry";
 import * as toaster from "../components/ui/toaster";
 import type { ServerPush } from "./tcserver/types";
@@ -35,13 +36,17 @@ const REPO = "code:link-a";
 const OTHER = "code:env_mac:w2";
 const JOB = "job:studio";
 
-/** A state with these workspaces' own switches over the kinds' (off unless named), every record stamped `at`. */
+/** A state with these workspaces' own switches over the kinds' (off unless named); a workspace's record and a kind that is on are stamped `at`. */
 const spaces = (own: Record<string, boolean>, all: { code?: boolean; work?: boolean } = {}, at = 2): AwayState =>
   awayStateFrom({
-    all: { code: { on: !!all.code, at: 1, by: "env_mac" }, work: { on: !!all.work, at: 1, by: "env_mac" } },
+    all: { code: { on: !!all.code, at: all.code ? at : 1, by: "env_mac" }, work: { on: !!all.work, at: all.work ? at : 1, by: "env_mac" } },
     spaces: Object.fromEntries(Object.entries(own).map(([key, on]) => [key, { on, at, by: "env_mac" }])),
   });
 
+/** The window names the test's workspaces, as a layout would. */
+const named = (): void => showAwayPlaces({ front: null, spaces: [{ key: REPO, label: "Atlas" }, { key: OTHER, label: "Notes" }, { key: JOB, label: "Studio" }] });
+
+beforeEach(() => named());
 afterEach(() => resetAwayForTest());
 
 describe("the away store", () => {
@@ -79,22 +84,32 @@ describe("the away store", () => {
     expect([awayOn(null), awayOn(undefined), awayOn(""), awayOn("repo"), awayOn("code:")]).toEqual([false, false, false, false, false]);
   });
 
-  it("draws the workspace in front: its own switch, and whether Away is on anywhere or everywhere", () => {
+  it("draws every workspace at once, the ones away by name, and the workspace in front", () => {
+    const SPACES = [{ key: "chats", label: "Chats" }, { key: REPO, label: "Atlas" }, { key: OTHER, label: "Notes" }, { key: JOB, label: "Studio" }, { key: "workChats", label: "Work chats" }];
     const view = (state: AwayState, key: string | null, work = true) => {
-      const { here, any, all } = awayViewOf(state, { key, label: "Atlas" }, work);
-      return { here, any, all };
+      const { here, any, all, away } = awayViewOf(state, { key, label: "Atlas" }, SPACES, work);
+      return { here, any, all, away: away.map((space) => space.label) };
     };
-    expect(view(spaces({}), REPO)).toEqual({ here: false, any: false, all: false });
-    expect(view(spaces({ [REPO]: true }), REPO)).toEqual({ here: true, any: true, all: false });
-    expect(view(spaces({ [REPO]: true }), OTHER)).toEqual({ here: false, any: true, all: false });
-    // every workspace: both kinds on, and no workspace's own record off
-    expect(view(spaces({}, { code: true, work: true }), JOB)).toEqual({ here: true, any: true, all: true });
-    expect(view(spaces({ [REPO]: false }, { code: true, work: true }, 5), JOB)).toEqual({ here: true, any: true, all: false });
-    // while no computer has Work, Work's switches count for nothing: Code's alone are "all" and "any"
-    expect(view(spaces({}, { code: true, work: false }), REPO, false)).toEqual({ here: true, any: true, all: true });
-    expect(view(spaces({ [JOB]: true }), REPO, false)).toEqual({ here: false, any: false, all: false });
+    expect(view(spaces({}), REPO)).toEqual({ here: false, any: false, all: false, away: [] });
+    expect(view(spaces({ [REPO]: true }), REPO)).toEqual({ here: true, any: true, all: false, away: ["Atlas"] });
+    expect(view(spaces({ [REPO]: true, [JOB]: true }), OTHER)).toEqual({ here: false, any: true, all: false, away: ["Atlas", "Studio"] });
+    // every workspace: both kinds on, and no workspace's own record off; the list is every workspace, in the window's order
+    expect(view(spaces({}, { code: true, work: true }), JOB)).toEqual({ here: true, any: true, all: true, away: ["Chats", "Atlas", "Notes", "Studio", "Work chats"] });
+    expect(view(spaces({ [REPO]: false }, { code: true, work: true }, 5), JOB)).toEqual({ here: true, any: true, all: false, away: ["Chats", "Notes", "Studio", "Work chats"] });
+    // while no computer has Work, Work's switches count for nothing: Code's alone are "all", "any" and the list
+    expect(view(spaces({}, { code: true, work: false }), REPO, false)).toEqual({ here: true, any: true, all: true, away: ["Chats", "Atlas", "Notes"] });
+    expect(view(spaces({ [JOB]: true }), REPO, false)).toEqual({ here: false, any: false, all: false, away: [] });
     // no key: never on here
-    expect(view(spaces({}, { code: true, work: true }), null)).toEqual({ here: false, any: true, all: true });
+    expect(view(spaces({}, { code: true, work: true }), null).here).toBe(false);
+    // a record of a workspace the window lists no more is still shown, so he can turn it off
+    expect(view(spaces({ "job:gone": true, "code:env_x:w9": true }), REPO).away).toEqual(["gone", "w9"]);
+  });
+
+  it("says since when all went on, and nothing while only some are", () => {
+    const at = (state: AwayState, work = true) => awayViewOf(state, { key: null, label: "" }, [], work).at;
+    expect(at(spaces({}, { code: true, work: true }, 7))).toBe(7);
+    expect(at(spaces({ [REPO]: true }, {}, 9))).toBe(0);
+    expect(at(spaces({}))).toBe(0);
   });
 
   it("sets one workspace by its key and nothing else, shown at once", async () => {
@@ -144,17 +159,40 @@ describe("the away store", () => {
     vi.restoreAllMocks();
   });
 
-  it("flips the workspace in front, and nothing while it has no key", async () => {
+  it("the foot's press is all workspaces: on from none or some, off once every one is", async () => {
+    let state = spaces({ [JOB]: true });
+    const request = vi.fn(async (_m: string, p: { enabled?: boolean; code?: boolean }) => {
+      const on = !!(p.enabled ?? p.code);
+      state = spaces({}, { code: on, work: on }, Date.now() + 5);
+      return { state };
+    });
+    vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
+    awayStore.setState({ hosts: { [registry.primaryEnvironmentId]: { state, decided: { since: 1, threads: [] } } } });
+    toggleAway();
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("away.set", { code: true }));
+    await vi.waitFor(() => expect(awayOn(REPO)).toBe(true));
+    toggleAway();
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("away.set", { code: false }));
+    vi.restoreAllMocks();
+  });
+
+  it("flips one workspace by its key; turns on only a workspace the window can name; nothing for no key", async () => {
     const request = vi.fn(async () => ({ state: spaces({ [JOB]: true }, {}, 9) }));
     vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
-    toggleAway();
+    toggleAwayIn(null);
+    toggleAwayIn(undefined);
     expect(request).not.toHaveBeenCalled();
-    showAwayPlace({ key: "code:local:w1", label: "Atlas" });
-    toggleAway();
+    // a key no layout and no computer named: refused here, before anything is sent
+    await expect(sendAway({ space: { key: "job:unnamed", on: true } })).rejects.toThrow(AWAY_NO_WORKSPACE);
+    showAwayPlaces({ front: null, spaces: [{ key: "code:local:w1", label: "Atlas" }] });
+    await expect(sendAway({ space: { key: "code:local:w1", on: true } })).rejects.toThrow(AWAY_NO_WORKSPACE);
     expect(request).not.toHaveBeenCalled();
-    showAwayPlace({ key: JOB, label: "Studio" });
-    toggleAway();
+    showAwayPlaces({ front: null, spaces: [{ key: JOB, label: "Studio" }] });
+    toggleAwayIn(JOB);
     await vi.waitFor(() => expect(request).toHaveBeenCalledWith("away.set", { space: { key: JOB, on: true } }));
+    // turning OFF needs no name: a record of a workspace since removed can still be cleared
+    await sendAway({ space: { key: "job:gone", on: false } });
+    expect(request).toHaveBeenLastCalledWith("away.set", { space: { key: "job:gone", on: false } });
     vi.restoreAllMocks();
   });
 
@@ -169,6 +207,11 @@ describe("the away store", () => {
     expect(awayStore.getState().pending).toBeNull();
     expect(awayOn(REPO)).toBe(true);
     await vi.waitFor(() => expect(error).toHaveBeenCalledWith("Couldn't change Away"));
+    // one workspace alone behind an older computer: the host's reason is one he can act on, so it is said whole
+    request.mockRejectedValue(new Error(`away.set: ${AWAY_SPACE_HELD}`));
+    expect(await setAway({ space: { key: REPO, on: false } })).toBe(false);
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(AWAY_SPACE_HELD));
+    request.mockRejectedValue(new Error("refused"));
     // the page's send rejects with the host's refusal and leaves no toast
     error.mockClear();
     await expect(sendAway({ all: false })).rejects.toThrow("refused");
