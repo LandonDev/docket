@@ -117,11 +117,11 @@ describe("main's answer to a download", () => {
 
 describe('what main makes each format from', () => {
   /** LifeOS's own rows (`docs:threads`): another guest's comment, then this guest's with a reaction. */
-  const lifeosThreads = (me: string) => [
+  const lifeosThreads = (me: string, other = 'guest:OTHER') => [
     {
       thread: { _id: 't1', resolved: false, at: 1, editedAt: 1 },
       comments: [
-        { _id: 'c1', author: 'guest:OTHER', body: '[]', at: 1, editedAt: 1 },
+        { _id: 'c1', author: other, body: '[]', at: 1, editedAt: 1 },
         { _id: 'c2', author: me, body: '[]', at: 2, editedAt: 2, reactions: [{ emoji: 'x', at: 2, by: ['owner'] }] }
       ]
     }
@@ -130,6 +130,7 @@ describe('what main makes each format from', () => {
     const calls: { route: string; body: Record<string, unknown> }[] = []
     const converted: Record<string, unknown>[] = []
     let me = ''
+    let other: string | undefined
     const r = mainRig({
       service: {
         internal: async (route: string, body: Record<string, unknown>) => {
@@ -137,7 +138,7 @@ describe('what main makes each format from', () => {
           return body.format === 'md' ? { text: '# Run of show\n' } : { data: Buffer.from('PK-word').toString('base64') }
         }
       },
-      lifeos: { owner: () => ({ query: async () => lifeosThreads(me) }) },
+      lifeos: { owner: () => ({ query: async () => lifeosThreads(me, other) }) },
       convert: async (job: { from: string; to: string; input: string; shared?: boolean }) => {
         converted.push({ ...job })
         const output = join(dirOf(), 'out.pdf')
@@ -145,7 +146,7 @@ describe('what main makes each format from', () => {
         return { output, ranOn: 'env_box', warnings: [] }
       }
     })
-    return { ...r, calls, converted, setMe: (id: string) => (me = id) }
+    return { ...r, calls, converted, setMe: (id: string) => (me = id), setOther: (id: string) => (other = id) }
   }
 
   it("writes Word with no suggestion in it, and the comments only for a link that reads them, named as the page names them", async () => {
@@ -167,6 +168,27 @@ describe('what main makes each format from', () => {
     const viewer = r.doc(['docx'], { role: 'view' })
     await makeFile(r.ctx, viewer, 'docx', { owner: 'Landon Hale' })
     expect(r.calls[1]!.body).toMatchObject({ threads: [], names: {}, suggestions: false })
+  })
+
+  it('names a person of the same gated link in the Word file by the name they gave, and a removed one as "A guest"', async () => {
+    const r = exportRig()
+    const link = r.store.create({ name: 'Purdue staff', source: { at: 'lifeos', table: 'docs', id: 'kdoc1' }, title: 'Run of show', role: 'comment', expiresAt: Date.now() + HOUR, bySession: null, downloads: ['docx'], access: { kind: 'domain', domains: ['purdue.edu'] }, covered: true }).link
+    const proof = (email: string) => ({ email, via: 'code' as const, issuer: { iss: 'docket:code', sub: email } })
+    const ana = r.store.addPerson(link.id, proof('ana@purdue.edu'), 'ana@purdue.edu', 'Ana Ruiz')
+    const ben = r.store.addPerson(link.id, proof('ben@purdue.edu'), 'ben@purdue.edu', 'Ben Cole')
+    r.setMe(`guest:${link.id}.${ben.id}`)
+    r.setOther(`guest:${link.id}.${ana.id}`)
+    await makeFile(r.ctx, link, 'docx', { owner: 'Landon Hale', me: { principal: `guest:${link.id}.${ben.id}`, name: 'Ben Cole' } })
+    const named = (n: number) => {
+      const body = r.calls[n]!.body
+      const names = body.names as Record<string, string>
+      return (body.threads as { comments: { authorMemberId: string }[] }[])[0]!.comments.map((c) => names[c.authorMemberId])
+    }
+    expect(named(0)).toEqual(['Ana Ruiz', 'Ben Cole'])
+    expect(JSON.stringify(r.calls[0]!.body)).not.toContain('@')
+    r.store.removePerson(link.id, ana.id, 'him', Date.now())
+    await makeFile(r.ctx, link, 'docx', { owner: 'Landon Hale', me: { principal: `guest:${link.id}.${ben.id}`, name: 'Ben Cole' } })
+    expect(named(1)).toEqual(['A guest', 'Ben Cole'])
   })
 
   it('writes Markdown with no comments, and PDF from Word without comments, through LibreOffice on this host alone', async () => {

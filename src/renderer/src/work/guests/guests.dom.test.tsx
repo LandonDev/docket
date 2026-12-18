@@ -9,11 +9,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const NOW = Date.UTC(2026, 10, 23, 17);
 import { DocumentEditor, EditorAdaptersProvider, EditorKitProvider, type AnyEditor } from "work-kit/editor";
-import type { GuestLinkRow } from "@shared/contract-work-guests";
+import type { GuestLinkRow, GuestPersonRow } from "@shared/contract-work-guests";
 import type { HeldItem } from "@shared/work";
 
 const NAMES: Record<string, string> = { box: "The box", win: "Windows PC" };
-const calls = vi.hoisted(() => ({ list: [] as { env: string; method: string; params: Record<string, unknown> }[], links: [] as unknown[], failOnce: false, down: new Set<string>(), downWords: {} as Record<string, string>, revokeGate: null as Promise<void> | null, revokeRefusal: null as string | null, listGate: null as Promise<void> | null, itemGate: null as Promise<void> | null, pages: {} as Record<string, string>, homes: {} as Record<string, string>, addressDown: 0, opened: [] as string[], addressGate: null as Promise<void> | null, createRefusal: null as string | null, accessRefusal: null as string | null, accessGate: null as Promise<void> | null }));
+const calls = vi.hoisted(() => ({ list: [] as { env: string; method: string; params: Record<string, unknown> }[], links: [] as unknown[], failOnce: false, down: new Set<string>(), downWords: {} as Record<string, string>, revokeGate: null as Promise<void> | null, revokeRefusal: null as string | null, listGate: null as Promise<void> | null, itemGate: null as Promise<void> | null, pages: {} as Record<string, string>, homes: {} as Record<string, string>, addressDown: 0, opened: [] as string[], addressGate: null as Promise<void> | null, createRefusal: null as string | null, accessRefusal: null as string | null, accessGate: null as Promise<void> | null, personGate: null as Promise<void> | null, personRefusal: null as string | null }));
 vi.mock("../../lib/connection", async (original) => {
   const linkOf = (env: string) => ({
     environmentId: env,
@@ -44,6 +44,11 @@ vi.mock("../../lib/connection", async (original) => {
       if (method === "work.guests.setAccess") {
         if (calls.accessGate) await calls.accessGate;
         if (calls.accessRefusal) throw new Error(calls.accessRefusal);
+        return { ok: true };
+      }
+      if (method === "work.guests.removePerson" || method === "work.guests.allowPerson") {
+        if (calls.personGate) await calls.personGate;
+        if (calls.personRefusal) throw new Error(calls.personRefusal);
         return { ok: true };
       }
       if (method === "work.guests.create")
@@ -108,6 +113,8 @@ afterEach(() => {
   calls.createRefusal = null;
   calls.accessRefusal = null;
   calls.accessGate = null;
+  calls.personGate = null;
+  calls.personRefusal = null;
   calls.itemGate = null;
   calls.pages = {};
   calls.homes = {};
@@ -728,6 +735,131 @@ describe("Share: who can open", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.list.filter((c) => c.method === "work.guests.setAccess").at(-1)?.params).toEqual({ linkId: "abc", access: { kind: "anyone" } }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Who can open" })).toBeNull());
+  });
+});
+
+describe("People", () => {
+  const person = (id: string, name: string, more: Partial<GuestPersonRow> = {}): GuestPersonRow => ({ id, name, email: `${name.split(" ")[0]!.toLowerCase()}@acme.com`, via: "code", provedAt: NOW - 3 * 86_400_000, lastSeenAt: null, open: 0, removedAt: null, ...more });
+  const PEOPLE = [person("p0", "Rae Diaz", { removedAt: NOW - 86_400_000 }), person("p1", "Ken Adams", { lastSeenAt: NOW - 2 * 86_400_000 }), person("p2", "Dana Lee", { open: 1, lastSeenAt: NOW }), person("p3", "Pat Moss")];
+  const GATED: GuestLinkRow = { ...LINK, access: { kind: "domain", domains: ["acme.com"] }, people: PEOPLE, peopleCount: 3 };
+  const openPeople = async (links: GuestLinkRow[] = [GATED]) => {
+    const { ShareButton } = await import("./Share");
+    calls.links = links;
+    render(<ShareButton env="box" source={{ at: "lifeos", table: "docs", id: "kd1" }} kind="document" title="Run of show" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sam Ortiz's link" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "People…" }));
+    return screen.findByRole("dialog", { name: "People" });
+  };
+  const asked = (method: string) => calls.list.filter((c) => c.method === method);
+
+  it("draws a row a person: the name, then the email and when they were last in it; the removed last", async () => {
+    const dialog = await openPeople();
+    expect(within(dialog).getByText("Link for Sam Ortiz")).toBeTruthy();
+    // Those who may open it in the host's order, then the removed.
+    expect([...dialog.querySelectorAll("[data-person]")].map((row) => row.getAttribute("data-person"))).toEqual(["p1", "p2", "p3", "p0"]);
+    expect(within(dialog).getByText("Ken Adams")).toBeTruthy();
+    expect(within(dialog).getByText(/^ken@acme\.com, last seen \w{3} \d+:\d\d [AP]M$/)).toBeTruthy();
+    expect(within(dialog).getByText("dana@acme.com, in it now")).toBeTruthy();
+    expect(within(dialog).getByText("pat@acme.com, not opened yet")).toBeTruthy();
+    expect(within(dialog).getByText(/^rae@acme\.com, removed \w{3} \d+$/)).toBeTruthy();
+    // Each press is the row's own: Remove for one who may open it, Allow again for a removed one.
+    expect(within(dialog).getAllByRole("button", { name: /^Remove / })).toHaveLength(3);
+    expect(within(dialog).getByRole("button", { name: "Allow Rae Diaz again" }).textContent).toBe("Allow again");
+    const { seenWords } = await import("./PeopleDialog");
+    expect(seenWords({ open: 0, lastSeenAt: NOW - 60_000 }, NOW)).toMatch(/^last seen \d+:\d\d [AP]M$/);
+  });
+
+  it("stands after Who can open… in a gated link's menu, and a link with no rule has none", async () => {
+    const { ShareButton } = await import("./Share");
+    calls.links = [GATED, { ...LINK, id: "open", name: "Maya Chen" }];
+    render(<ShareButton env="box" source={{ at: "lifeos", table: "docs", id: "kd1" }} kind="document" title="Run of show" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sam Ortiz's link" }));
+    await screen.findByRole("menuitem", { name: "People…" });
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Replace address…", "Who can open…", "People…", "Revoke…"]);
+    cleanup();
+    calls.links = [{ ...LINK, id: "open", name: "Maya Chen" }];
+    render(<ShareButton env="box" source={{ at: "lifeos", table: "docs", id: "kd1" }} kind="document" title="Run of show" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Maya Chen's link" }));
+    await screen.findByRole("menuitem", { name: "Who can open…" });
+    expect(screen.queryByRole("menuitem", { name: "People…" })).toBeNull();
+  });
+
+  it("Remove asks first, then asks the host with the ids, busy on that button, and the list reads again", async () => {
+    const dialog = await openPeople();
+    confirm.answer = false;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Ken Adams" }));
+    await waitFor(() => expect(confirm.asked.at(-1)).toMatchObject({ title: "Remove Ken Adams?", body: "Ken Adams's pages close now, and ken@acme.com cannot open this link until you allow it again.", action: "Remove" }));
+    expect(asked("work.guests.removePerson")).toHaveLength(0);
+    confirm.answer = true;
+    let open!: () => void;
+    calls.personGate = new Promise<void>((resolve) => (open = resolve));
+    const reads = asked("work.guests.forItem").length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Ken Adams" }));
+    await waitFor(() => expect(asked("work.guests.removePerson")[0]).toMatchObject({ env: "box", params: { linkId: "abc", personId: "p1" } }));
+    // While the host is asked no second press is taken, on this row or another, and Done waits.
+    expect(within(dialog).getByRole("button", { name: "Remove Ken Adams" }).hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "Remove Dana Lee" }).hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "Done" }).hasAttribute("disabled")).toBe(true);
+    // The host's answer is the row as it now stands: removed, under the others.
+    calls.links = [{ ...GATED, people: PEOPLE.map((p) => (p.id === "p1" ? { ...p, removedAt: NOW } : p)) }];
+    await act(async () => open());
+    await waitFor(() => expect(asked("work.guests.forItem").length).toBeGreaterThan(reads));
+    expect(await within(dialog).findByRole("button", { name: "Allow Ken Adams again" })).toBeTruthy();
+    expect([...dialog.querySelectorAll("[data-person]")].map((row) => row.getAttribute("data-person"))).toEqual(["p2", "p3", "p0", "p1"]);
+  });
+
+  it("says the host's refusal on that person's row, the row and its button still there", async () => {
+    const dialog = await openPeople();
+    calls.personRefusal = "That link no longer opens anything.";
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Dana Lee" }));
+    expect(await within(dialog).findByText("That link no longer opens anything.")).toBeTruthy();
+    expect(dialog.querySelector('[data-person="p2"]')!.textContent).toContain("That link no longer opens anything.");
+    expect(within(dialog).getByRole("button", { name: "Remove Dana Lee" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("Allow again asks nothing first and calls allowPerson with the ids", async () => {
+    const dialog = await openPeople();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow Rae Diaz again" }));
+    await waitFor(() => expect(asked("work.guests.allowPerson")[0]).toMatchObject({ env: "box", params: { linkId: "abc", personId: "p0" } }));
+    expect(confirm.asked).toHaveLength(0);
+    expect(asked("work.guests.removePerson")).toHaveLength(0);
+  });
+
+  it("says in one line that nobody has proved an email yet", async () => {
+    const dialog = await openPeople([{ ...GATED, people: [], peopleCount: 0 }]);
+    expect(within(dialog).getByText("Nobody has proved an email yet.")).toBeTruthy();
+    expect(dialog.querySelector("[data-person]")).toBeNull();
+  });
+
+  it("in the list of every link: People… first for a link with a rule, none without; an ended link shows its people with no buttons", async () => {
+    const { GuestLinksSection } = await import("./GuestLinksSection");
+    calls.links = [GATED, { ...LINK, id: "plain", name: "Maya Chen" }, { ...GATED, id: "old", name: "Events office", revokedAt: NOW - 1000 }, { ...LINK, id: "gone", name: "Old Link", revokedAt: NOW - 1000 }];
+    render(<GuestLinksSection hosts={["box"]} />);
+    await screen.findByText("Sam Ortiz");
+    // An ended link with no rule has no menu at all.
+    expect(screen.getAllByRole("button", { name: /'s link$/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Sam Ortiz's link", "Maya Chen's link", "Events office's link"]);
+    const menu = async (name: string) => {
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: `${name}'s link` })));
+      await screen.findAllByRole("menuitem");
+      return screen.getAllByRole("menuitem").map((item) => item.textContent);
+    };
+    expect(await menu("Maya Chen")).toEqual(["Replace address…", "Revoke…"]);
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    expect(await menu("Sam Ortiz")).toEqual(["People…", "Replace address…", "Revoke…"]);
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    // An ended one: People… alone, and its people to read, with nothing to press but Done.
+    expect(await menu("Events office")).toEqual(["People…"]);
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "People…" })));
+    const dialog = await screen.findByRole("dialog", { name: "People" });
+    expect(within(dialog).getByText("Link for Events office")).toBeTruthy();
+    expect(dialog.querySelectorAll("[data-person]")).toHaveLength(4);
+    expect(within(dialog).queryByRole("button", { name: /^Remove |^Allow / })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Done" })).toBeTruthy();
   });
 });
 

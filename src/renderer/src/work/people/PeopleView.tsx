@@ -450,21 +450,23 @@ function GoneToList({ workspace }: Pick<WorkViewProps, "workspace">) {
 
 function PersonPageView(props: WorkViewProps & { person: string; faces: ReadonlyMap<string, string> }) {
   const directory = useDirectory(props.lifeos, props.sector);
-  const name = directory.status === "ready" ? directory.value.find((p) => p._id === props.person)?.name : undefined;
+  const row = directory.status === "ready" ? directory.value.find((p) => p._id === props.person) : undefined;
+  const name = row?.name;
   const links = useGuestLinks(props.env, props.person);
   // The page is asked of LifeOS once, with the links in hand: asked before them, it was asked twice (no links, then the links).
   // Read anew (its live read too) once a Retry's own read has answered.
   const [round, setRound] = useState(0);
   if (links === null) return <PageBones workspace={props.workspace} />;
-  return <PersonPageRead key={round} {...props} directory={directory} name={name} links={links} again={() => setRound((n) => n + 1)} />;
+  return <PersonPageRead key={round} {...props} directory={directory} name={name} emails={row?.emails} links={links} again={() => setRound((n) => n + 1)} />;
 }
 
 function PersonPageRead(
-  props: WorkViewProps & { person: string; faces: ReadonlyMap<string, string>; directory: ReturnType<typeof useDirectory>; name: string | undefined; links: GuestLinkRow[]; again(): void },
+  props: WorkViewProps & { person: string; faces: ReadonlyMap<string, string>; directory: ReturnType<typeof useDirectory>; name: string | undefined; emails: readonly string[] | undefined; links: GuestLinkRow[]; again(): void },
 ) {
   const { directory, name, links } = props;
-  // The links made for them, by the name the list knows; LifeOS keeps those of this sector and says their titles now.
-  const mine = useMemo(() => (name ? linksFor(links, name, Date.now()) : []), [links, name]);
+  // The links made for them, by the addresses and name the list knows; LifeOS keeps those of this sector and says their titles now.
+  const known = props.emails?.join("\n") ?? "";
+  const mine = useMemo(() => (name ? linksFor(links, name, Date.now(), known ? known.split("\n") : []) : []), [links, name, known]);
   // LifeOS takes at most 50.
   const shared = useMemo(() => mine.slice(0, 50).map((l) => ({ table: l.source.table, id: l.source.id })), [mine]);
   const page = useLifeosQuery<PersonPage | null>(props.lifeos, "people:page", { id: props.person, sector: props.sector, shared });

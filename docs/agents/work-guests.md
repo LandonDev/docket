@@ -179,8 +179,10 @@ message to the Work service carries it.
   callers alone; any other gets the rule and `peopleCount`.
 - **Limits.** A person who reads their proof out to someone else has let
   them in under their own name: the other shows as them, and Remove ends
-  it. Other people on one link read each other's comments as "A guest"
-  until milestone 3 names them.
+  it. Other people on one link read each other's comments under the name
+  each typed at their proof, never an email (`guestAuthorName`, wire.ts,
+  from the link's `people` names in its facts); a person he removed, and
+  any guest of another link, is "A guest".
 
 ## The code
 
@@ -929,7 +931,7 @@ file as a certain format depending on what the file is. This should be a setting
   the format allowed, a file's link still the file it was made for, `fileUid`), then from the item as it stands now:
   a document's Word and Markdown by the service's own writer (`/internal/formats/export` with `suggestions: false`: no
   suggestion, an agent's or anyone's, and none read); Word carries the comments only for a Comment or Edit link, as
-  the page shows them (`guestRows`: another guest is "A guest", no reactions, the guest's own under their name);
+  the page shows them (`guestRows`: another guest is "A guest" but a person of the same gated link, by the name they typed; no reactions, the guest's own under their name);
   PDF is that Word file without comments through LibreOffice. A sheet's Excel is the model writer's
   (`writeXlsxWhole` of the service's snapshot, whose suggestions wait beside the cells), CSV the sheet the page
   shows (its id from the grid, `writeCsv`; named "Budget - Q1.csv" when the workbook has several), PDF that Excel
@@ -985,6 +987,17 @@ thread, and with no deadline, so each waits for the day's digest
 - `guests.edited`: once a day for each link whose guest changed the item,
   "Dana Lee edited Spring LAN run of show", key `guest-edit:<link>:<day>`
   (the day in his zone).
+- A link with a rule tells by person, not by link: the first time each
+  person opens it, "dana@purdue.edu opened Spring LAN run of show", key
+  `guest-open:<link>:<person>`, and once a day each person edits it, key
+  `guest-edit:<link>:<person>:<day>`. The address is the one they proved,
+  never the name they typed. Past three people a link a day for each kind,
+  the rest roll into one line, "4 more people opened Spring LAN run of
+  show", key `guest-open-more:<link>:<day>` (`guest-edit-more:`), which
+  replaces itself as the count grows. The service's seen map keeps `by`, per
+  person (`noteOpened`, `noteWrote` with the person from the token), and
+  what he was told is kept in the person's row (`first_opened_at`,
+  `last_wrote_at`; `setPersonSeen`).
 - `guests.codes`: once a day for a job whose gated links could mail no
   code when a guest asked, "Guests cannot get codes for Purdue: its
   Outlook cannot send right now", key `guest-codes:<workspace>:<day>`
@@ -1202,11 +1215,19 @@ open is a new pass. Share… in the item's More opens the phone's Share sheet
 The phone's sheet is the desktop's one Share sheet (`ShareLinkSheet`,
 ios Work/Items/GuestLinkSheet.swift; rules in the client's
 Work/Guests/ShareRules.swift, held to `SHARE_REFUSALS` and `guestRolesOf` by
-scripts/ios-share-fixture.test.ts): For, Can, Ends (a day, a week, thirty
-days, ninety); Create shows the address once with Copy and Share; the item's
-live links under it, each with its line of facts and a menu of Replace
-Address…, the role and Revoke; a host's refusal in the form's place; Purdue's
-line under the form. It takes a LifeOS document or sheet and a `.tcdoc` or
+scripts/ios-share-fixture.test.ts): For, Who Can Open (Anyone With the
+Link, These People, Anyone At, the emails or domains in one field split by
+commas or lines, checked by the same rule before Create), Can, Ends (a day,
+a week, thirty days, ninety); Create shows the address once with Copy and
+Share, and under a rule says who may open it by a mailed code; the item's
+live links under it, each with its line of facts and a menu of Who Can
+Open…, People…, Replace Address…, the role and Revoke; People lists each
+person's name, email and last visit, Remove asks first, Allow Again does
+not (`work.guests.setAccess`, `.removePerson`, `.allowPerson` in the
+generated contract, each through `PressGates`); Settings keeps People… read
+only for an ended link. A key the host sends no `people` to (not `admin`)
+sees the count alone. A host's refusal takes the form's place; Purdue's
+line sits under the form. It takes a LifeOS document or sheet and a `.tcdoc` or
 `.tcsheet` kept as a file, sent as `{at: 'file', host, path}` ("A file's
 link" above; the phone's Swift reads the wire's own source union), and a
 sheet's link views or edits (`ShareSource.of`). It asks the host that `served elsewhere`
@@ -1340,7 +1361,7 @@ main frame alone (ios HostedItemView.swift).
   and a menu: Replace address… (asked first; the new address shows once, in
   the form's place, with Copy), Who can open… (a small dialog with the same
   control; Save calls `work.guests.setAccess`, and a rule left as it was
-  asks nothing), Can view / comment / edit, Revoke… (asked
+  asks nothing), People… (below), Can view / comment / edit, Revoke… (asked
   first, `confirmRevoke` in Share.tsx; no Undo, since an old address must
   never open again: decision 21 of the files pass). Until
   `work.guests.forItem` answers the sheet is its bones: the form itself
@@ -1355,6 +1376,21 @@ main frame alone (ios HostedItemView.swift).
   not stop him. A project has the same sheet from its page's bar
   (`ProjectShare`) and from the Sharing row of its settings sheet (the same `ProjectShare`,
   one row, never a second list of links); its sheet has no Can row.
+- **People…** (`guests/PeopleDialog.tsx`) is in the menu of a link with a
+  rule, after Who can open… in the sheet and first in Settings; a link for
+  anyone has none. It is a small dialog, "People" over "Link for {name}",
+  with a row for each person who proved an email: the name, then the email
+  and "in it now", "last seen Mon 2:02 PM" or "not opened yet"
+  (`personFacts`, `seenWords`). Remove asks first (`confirmRemovePerson`)
+  and calls `work.guests.removePerson`. The removed stand under the others,
+  muted, with the day they were removed and Allow again
+  (`work.guests.allowPerson`, not asked). One press is out at a time: its
+  button spins, the others and Done wait, and the host's refusal is said on
+  that row. The dialog reads nothing itself. Its rows are the `people` of
+  the link row its caller holds, and the caller reads its list again after
+  a press and on the `work.guests` push. In Settings an ended link with a
+  rule keeps People… as its whole menu, and its people have no buttons. No
+  face is drawn yet: the row's first slot is left for one.
 - **The held request** in the Outbox (`ShareActView.tsx`), from before
   threads made links themselves: To (the item by its glyph and title, a
   file's with its folder's name alone: "Field trip plan in Trips", never a
@@ -1366,7 +1402,7 @@ main frame alone (ios HostedItemView.swift).
   yet", until when, or for an ended one when it ended or was revoked.
   Replace address… (`work.guests.rekey`, asked first) shows the new address
   once in the link-made dialog with Copy; Revoke… asks first. Ended ones
-  muted.
+  muted. A link with a rule has People… first in its menu, live or ended.
 
 ## Proofs
 

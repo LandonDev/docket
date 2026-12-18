@@ -144,6 +144,10 @@ export interface StoredPerson {
   tenant: string | null
   provedAt: number
   lastSeenAt: number | null
+  /** when he was told of this person's first open; null until he is */
+  firstOpenedAt: number | null
+  /** when this person last changed the item, as last told; null until they do */
+  lastWroteAt: number | null
   removedAt: number | null
   /** his Remove, or a rule he tightened past them */
   removedWhy: 'him' | 'rule' | null
@@ -151,9 +155,9 @@ export interface StoredPerson {
   cutAt: number | null
 }
 
-type RawPerson = { id: string; link_id: string; email: string; key: string; name: string; via: string; tenant: string | null; proved_at: number; last_seen_at: number | null; removed_at: number | null; removed_why: string | null; cut_at: number | null }
+type RawPerson = { id: string; link_id: string; email: string; key: string; name: string; via: string; tenant: string | null; proved_at: number; last_seen_at: number | null; first_opened_at: number | null; last_wrote_at: number | null; removed_at: number | null; removed_why: string | null; cut_at: number | null }
 
-const PERSON_COLUMNS = 'id, link_id, email, key, name, via, tenant, proved_at, last_seen_at, removed_at, removed_why, cut_at'
+const PERSON_COLUMNS = 'id, link_id, email, key, name, via, tenant, proved_at, last_seen_at, first_opened_at, last_wrote_at, removed_at, removed_why, cut_at'
 
 const personOf = (r: RawPerson): StoredPerson => ({
   id: r.id,
@@ -165,6 +169,8 @@ const personOf = (r: RawPerson): StoredPerson => ({
   tenant: r.tenant,
   provedAt: r.proved_at,
   lastSeenAt: r.last_seen_at,
+  firstOpenedAt: r.first_opened_at,
+  lastWroteAt: r.last_wrote_at,
   removedAt: r.removed_at,
   removedWhy: r.removed_at === null ? null : r.removed_why === 'rule' ? 'rule' : 'him',
   cutAt: r.cut_at
@@ -274,6 +280,12 @@ export class GuestStore {
   setSeen(id: string, o: { firstOpenedAt?: number; lastWroteAt?: number }): void {
     if (o.firstOpenedAt !== undefined) this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET first_opened_at = ? WHERE id = ? AND first_opened_at IS NULL`).run(o.firstOpenedAt, id)
     if (o.lastWroteAt !== undefined) this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET last_wrote_at = ? WHERE id = ?`).run(o.lastWroteAt, id)
+  }
+
+  /** What the owner has been told of one person under a link: their first open, their last change (tells.ts). */
+  setPersonSeen(linkId: string, personId: string, o: { firstOpenedAt?: number; lastWroteAt?: number }): void {
+    if (o.firstOpenedAt !== undefined) this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET first_opened_at = ? WHERE link_id = ? AND id = ? AND first_opened_at IS NULL`).run(o.firstOpenedAt, linkId, personId)
+    if (o.lastWroteAt !== undefined) this.db.prepare(`UPDATE ${GUEST_PEOPLE_TABLE} SET last_wrote_at = ? WHERE link_id = ? AND id = ?`).run(o.lastWroteAt, linkId, personId)
   }
 
   /** A file link made before links knew their file by its id: the id its file carries now is taken as its own, once. */
@@ -516,6 +528,10 @@ export function guestLinkedFile(db: DatabaseSync | undefined, source: { at: stri
 }
 
 /** A guest principal's name for a list of authors: a link's (`guest:<link>`), or a person's under it (`guest:<link>.<person>`); null when no row names it. */
+/** The standing people under a link, by id, with the name each gave there: what other guests of the link may read. Never an email. */
+export const peopleNames = (store: GuestStore, linkId: string): Record<string, { name: string }> =>
+  Object.fromEntries(store.people(linkId).filter((p) => p.removedAt === null).map((p) => [p.id, { name: p.name }]))
+
 export function guestNameOf(db: DatabaseSync, principal: string): string | null {
   const guest = guestOf(principal)
   if (!guest) return null

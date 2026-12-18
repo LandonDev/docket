@@ -1822,6 +1822,60 @@
       "relayedLocked": true
     },
     {
+      "method": "work.guests.setAccess",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": false,
+        "operate": false,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
+      "method": "work.guests.removePerson",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": false,
+        "operate": true,
+        "approve": false,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
+      "method": "work.guests.allowPerson",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": false,
+        "operate": false,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
       "method": "work.guests.attempt",
       "word": null,
       "relay": "link",

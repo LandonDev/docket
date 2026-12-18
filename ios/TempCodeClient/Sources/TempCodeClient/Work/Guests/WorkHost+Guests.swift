@@ -14,7 +14,7 @@ extension WorkHost {
     /// answer throws `PressLedger.Unknown` and is read back by the key on the next link; pressed again with the same
     /// key, the host makes no second link and answers it with no address.
     public func makeLink(_ draft: GuestLinkDraft, source: ShareSource, title: String, attempt: String, key: String? = nil) async throws -> ShareRules.Made {
-        let params = Methods.WorkGuestsCreate.Params(source: source.createSource, title: title, name: draft.trimmedName, role: draft.role.wire, expiresAt: draft.expiresAtMs, attempt: attempt)
+        let params = Methods.WorkGuestsCreate.Params(source: source.createSource, title: title, name: draft.trimmedName, role: draft.role.wire, expiresAt: draft.expiresAtMs, access: draft.rule.createAccess, attempt: attempt)
         let host = environment.id, ref = source.ref, name = draft.trimmedName
         let answer = try await presses.run(.guestLink, host: host, hostName: environment.name, ref: ref, rev: nil, attempt: attempt, linked: linked, key: key) { [socket] in
             let out = try await socket.request(Methods.WorkGuestsCreate.self, params)
@@ -100,5 +100,24 @@ extension WorkHost {
     public func mayReplace(_ linkId: String) -> Bool {
         may(.guestsRekey) && GuestAttempts.shared.phase(host: environment.id, ref: ShareRules.rekeyRef(linkId)) != .checking
             && !presses.busy(host: environment.id, ref: ShareRules.rekeyRef(linkId))
+    }
+}
+
+extension WorkHost {
+    public func setAccess(_ link: GuestLinkRow, rule: GuestRule, key: String) async throws {
+        _ = try await presses.guarded(host: environment.id, key: key, method: .guestsSetAccess) { [socket] in
+            try await socket.request(Methods.WorkGuestsSetAccess.self, .init(linkId: link.id, access: rule.setAccess))
+        }
+    }
+
+    public func changePerson(_ link: GuestLinkRow, person: GuestLinkRow.People, key: String) async throws {
+        let remove = person.removedAt == nil
+        try await presses.guarded(host: environment.id, key: key, method: remove ? .guestsRemovePerson : .guestsAllowPerson) { [socket] in
+            if remove {
+                _ = try await socket.request(Methods.WorkGuestsRemovePerson.self, .init(linkId: link.id, personId: person.id))
+            } else {
+                _ = try await socket.request(Methods.WorkGuestsAllowPerson.self, .init(linkId: link.id, personId: person.id))
+            }
+        }
     }
 }

@@ -360,7 +360,7 @@ export const sheetRoute: PublicRoute = {
           }
           if ('conflict' in got) return ws.send(JSON.stringify({ t: 'refused', id, reason: 'the sheet changed under that edit: reload and make it again' }))
           // A guest's batch landed: main tells the owner of a day's edits (guests/tells.ts).
-          if (claims.link && guest) noteWrote(claims.link)
+          if (claims.link && guest) noteWrote(claims.link, guestOf(claims.principal)?.person)
           if (who !== null && typeof id === 'number') noteAnswered(key, who, id, got.rev)
           ws.send(JSON.stringify({ t: 'ack', id, rev: got.rev }))
         }).finally(() => waiting--).catch((err: Error) => {

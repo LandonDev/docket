@@ -12480,6 +12480,127 @@ public enum Methods {
         public typealias Output = GuestAttempt
     }
 
+    public enum WorkGuestsSetAccess: ContractMethod {
+        public static let name = "work.guests.setAccess"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Access: Codable, Hashable, Sendable {
+                public struct Case0: Codable, Hashable, Sendable {
+                    public init() {}
+                }
+                public struct Case1: Codable, Hashable, Sendable {
+                    public let emails: [String]
+
+                    public init(emails: [String]) {
+                        self.emails = emails
+                    }
+                }
+                public struct Case2: Codable, Hashable, Sendable {
+                    public let domains: [String]
+
+                    public init(domains: [String]) {
+                        self.domains = domains
+                    }
+                }
+
+                case anyone(Case0)
+                case emails(Case1)
+                case domain(Case2)
+                /// A `kind` this build does not know: the whole object, untouched.
+                case unknown(JSONValue)
+
+                private enum Tag: String, CodingKey {
+                    case kind
+                }
+
+                public init(from decoder: any Decoder) throws {
+                    let tag = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .kind)
+                    switch tag {
+                    case "anyone": self = .anyone(try Case0(from: decoder))
+                    case "emails": self = .emails(try Case1(from: decoder))
+                    case "domain": self = .domain(try Case2(from: decoder))
+                    default: self = .unknown(try JSONValue(from: decoder))
+                    }
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    switch self {
+                    case .anyone(let value): try Self.encode(tag: "anyone", value, to: encoder)
+                    case .emails(let value): try Self.encode(tag: "emails", value, to: encoder)
+                    case .domain(let value): try Self.encode(tag: "domain", value, to: encoder)
+                    case .unknown(let value): try value.encode(to: encoder)
+                    }
+                }
+
+                private static func encode(tag: String, _ value: some Encodable, to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: Tag.self)
+                    try container.encode(tag, forKey: .kind)
+                    try value.encode(to: encoder)
+                }
+            }
+
+            public let linkId: String
+            public let access: Access
+
+            public init(linkId: String, access: Access) {
+                self.linkId = linkId
+                self.access = access
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let ok: Bool
+
+            public init(ok: Bool) {
+                self.ok = ok
+            }
+        }
+    }
+
+    public enum WorkGuestsRemovePerson: ContractMethod {
+        public static let name = "work.guests.removePerson"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let linkId: String
+            public let personId: String
+
+            public init(linkId: String, personId: String) {
+                self.linkId = linkId
+                self.personId = personId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let ok: Bool
+
+            public init(ok: Bool) {
+                self.ok = ok
+            }
+        }
+    }
+
+    public enum WorkGuestsAllowPerson: ContractMethod {
+        public static let name = "work.guests.allowPerson"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let linkId: String
+            public let personId: String
+
+            public init(linkId: String, personId: String) {
+                self.linkId = linkId
+                self.personId = personId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let ok: Bool
+
+            public init(ok: Bool) {
+                self.ok = ok
+            }
+        }
+    }
+
     public enum WorkSlidesShowState: ContractMethod {
         public static let name = "work.slides.show.state"
 

@@ -13,6 +13,7 @@ import { servicePaths } from '../service/config'
 import { startFakeConvex, type FakeConvex } from '../service/fakeConvex'
 import { startWorkService, type RunningService } from '../service/serve'
 import type { ServiceConfig } from '../service/wire'
+import { ensureGuestTables, GuestStore } from '../guests/store'
 import { history, namesFor, NEEDS_REVISION } from './index'
 import { NEEDS_PRESS } from '../files/policy'
 import { BRANCH_MOVED } from './serviceRoutes'
@@ -228,6 +229,15 @@ describe('who may ask', () => {
   it('leaves methods that are not its own to the rest of the chain', async () => {
     const r = await rig()
     expect(await history.handle!({ id: '1', method: 'work.history.list', params: {} } as unknown as ClientRequest, r.ctx, { kind: 'local', caps: [] })).toEqual({ handled: false })
+  })
+
+  it("names a person under a gated link by the name they gave, in his own window", async () => {
+    const r = await rig()
+    ensureGuestTables(r.ctx.db)
+    const store = new GuestStore(r.ctx.db)
+    const link = store.create({ name: 'Purdue staff', source: { at: 'lifeos', table: 'docs', id: 'kdoc1' }, title: 'Run of show', role: 'edit', expiresAt: Date.now() + 3_600_000, bySession: null, access: { kind: 'domain', domains: ['purdue.edu'] } }).link
+    const ana = store.addPerson(link.id, { email: 'ana@purdue.edu', via: 'code', issuer: { iss: 'docket:code', sub: 'ana@purdue.edu' } }, 'ana@purdue.edu', 'Ana Ruiz')
+    expect(namesFor(r.ctx, [`guest:${link.id}.${ana.id}`, `guest:${link.id}.nobody`])).toEqual({ [`guest:${link.id}.${ana.id}`]: 'Ana Ruiz', [`guest:${link.id}.nobody`]: 'A guest' })
   })
 
   it('names each principal as a screen shows it', async () => {

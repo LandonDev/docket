@@ -9,7 +9,7 @@ import type { GuestAsk, GuestDownloadFile } from '../service/wire'
 import { guestRows } from './comments'
 import { fileUid } from './fileIdent'
 import { askerOf } from './people'
-import { isLive, type GuestStore, type StoredLink } from './store'
+import { GuestStore, isLive, peopleNames, type StoredLink } from './store'
 
 /**
  * A guest's download of a link's item (docs/agents/work-guests.md "Downloads"). The Work service, which faces the
@@ -66,7 +66,7 @@ function docTargetOf(ctx: WorkCtx, link: StoredLink): DocTarget {
 /** The comments a link's guest may read, for a Word file: Comment and Edit links read them on the page, a View link none. */
 async function guestThreadsOf(ctx: WorkCtx, t: DocTarget, link: StoredLink, owner: string, me: { principal: string; name: string }): Promise<{ threads: unknown[]; names: Record<string, string> }> {
   if (link.role === 'view') return { threads: [], names: {} }
-  const { rows, names } = guestRows(await readThreads(ctx, t), me.principal, owner)
+  const { rows, names } = guestRows(await readThreads(ctx, t), me.principal, owner, peopleNames(new GuestStore(ctx.db), link.id))
   // In a file of their own the guest's comments carry their name, not "You".
   return { threads: rows, names: { ...names, [me.principal]: me.name } }
 }

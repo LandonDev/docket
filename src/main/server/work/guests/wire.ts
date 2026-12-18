@@ -63,6 +63,16 @@ export function guestNameIn(facts: Pick<GuestLinkFacts, 'name' | 'people'>, prin
   return person ? (facts.people?.[person]?.name ?? 'A guest') : facts.name
 }
 
+/**
+ * How a guest's page, or a file it downloads, names a guest who wrote a comment: a person of the same gated link by the
+ * name they gave there, and every other guest "A guest". A guest learns no email from here, and no one of another link.
+ */
+export function guestAuthorName(author: string, me: string, people: GuestLinkFacts['people']): string {
+  const them = guestOf(author)
+  const mine = guestOf(me)
+  return them?.person && mine && them.link === mine.link ? (people?.[them.person]?.name ?? 'A guest') : 'A guest'
+}
+
 /** The owner's hosted editor: a ticket that opens once, then a session renewed by a key the service makes. */
 export interface OpenPassFacts {
   ticketHash: string

@@ -64,6 +64,7 @@ private struct WorkHostSection: View {
     /// The new address the sheet shows, fixed for the sheet's life: its link, the attempt it answered and the address.
     /// Done acknowledges that attempt alone; a second address that came meanwhile shows next, in its own sheet.
     @State private var showing: ShownAddress?
+    @State private var guestPanel: GuestPanel?
     /// A link he chose Revoke on, asked once before it goes.
     @State private var revoking: GuestLinkRow?
     /// A link he chose New Address on, asked once before its address changes (the plan's section 5).
@@ -143,6 +144,9 @@ private struct WorkHostSection: View {
                 // during New Address, or an answer after the fifteen seconds, shows it on return.
                 .sheet(item: Binding(get: { showing }, set: { if $0 == nil { acknowledge() } })) { shown in
                     NewAddressSheet(address: shown.address, name: shown.name, title: shown.title)
+                }
+                .sheet(item: $guestPanel) { panel in
+                    GuestAccessSheet(host: client, link: guests.value?.first { $0.id == panel.id }, panel: panel, reload: loadGuests)
                 }
                 .onChange(of: nextAddress(guests.value)?.id, initial: true) { if showing == nil { showing = nextAddress(guests.value) } }
                 .confirmationDialog("Revoke this link?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible, presenting: revoking) { link in
@@ -247,7 +251,8 @@ private struct WorkHostSection: View {
 
     /// A link: who it is for and what, the role and when it ends (or that it ended), and its actions.
     private func guestRow(_ link: GuestLinkRow, work: WorkHost) -> some View {
-        let ended = link.revokedAt != nil || Double(link.expiresAt) < Date.now.timeIntervalSince1970 * 1000
+        let ended = !ShareRules.isLive(link)
+        let clause = ShareRules.ruleClause(link.access)
         let ends = Date(timeIntervalSince1970: Double(link.expiresAt) / 1000).formatted(.dateTime.month(.abbreviated).day())
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -263,6 +268,7 @@ private struct WorkHostSection: View {
                         .lineLimit(1)
                     if !ended, link.open > 0 { Text("Open now").textStep(.meta, weight: .medium) }
                 }
+                if let clause { Text(clause).textStep(.meta) }
                 // His last New Address on this link, while it has words: Checking, then what came of it; or why it did not
                 // start.
                 if let replaced = work.rekeyLine(link.id) ?? stopped[link.id] {
@@ -276,13 +282,19 @@ private struct WorkHostSection: View {
                 ProgressView()
                     .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
                     .accessibilityLabel("Making a new address for \(link.name)")
-            // New Address needs approve and Revoke operate (contract-work-guests.ts): a key with neither has no menu.
-            } else if !ended, work.may(.guestsRekey) || work.may(.guestsRevoke) {
+            // People stays readable after the link ends.
+            } else if clause != nil || (!ended && (work.may(.guestsRekey) || work.may(.guestsRevoke) || work.may(.guestsSetAccess))) {
                 Menu {
-                    if work.mayReplace(link.id) {
+                    if !ended, work.may(.guestsSetAccess) {
+                        Button("Who Can Open…") { guestPanel = GuestPanel(id: link.id, people: false) }
+                    }
+                    if clause != nil {
+                        Button("People…") { guestPanel = GuestPanel(id: link.id, people: true) }
+                    }
+                    if !ended, work.mayReplace(link.id) {
                         Button("New Address…", icon: .arrowTriangle2Circlepath) { replacing = link }
                     }
-                    if work.may(.guestsRevoke) {
+                    if !ended, work.may(.guestsRevoke) {
                         Button("Revoke…", icon: .xmarkCircle, role: .destructive) { revoking = link }
                     }
                 } label: {

@@ -1,4 +1,5 @@
 import type { GuestLinkRow, GuestRole } from "@shared/contract-work-guests";
+import { personKey } from "@shared/work/guestAccess";
 
 /**
  * The People view's data (docs/agents/work-people.md), from LifeOS's
@@ -98,14 +99,22 @@ export function personFor(rows: readonly DirectoryPerson[], ask: string): Direct
 }
 
 /**
- * The guest links made for this person: live, and named for them. A link names its guest by the
- * words he typed, so a link is theirs when those words are the person's name, folded for case,
- * accents and spacing. One item shared twice is listed once, by its newest link.
+ * The guest links made for this person: live, and theirs. A link with a rule is theirs when it names
+ * one of their addresses (exactly, as the rule matches), or when they proved one under it (the key
+ * without a +tag, as the link keeps people) and were not since removed. A link with no rule names its guest by the words he typed, so it is theirs
+ * when those words are the person's name, folded for case, accents and spacing. One item shared
+ * twice is listed once, by its newest link.
  */
-export function linksFor(links: readonly GuestLinkRow[], name: string, now: number): GuestLinkRow[] {
+export function linksFor(links: readonly GuestLinkRow[], name: string, now: number, emails: readonly string[] = []): GuestLinkRow[] {
   const who = fold(name);
-  if (!who) return [];
-  const mine = links.filter((l) => l.revokedAt === null && l.expiresAt > now && fold(l.name) === who).sort((a, b) => b.createdAt - a.createdAt);
+  const addresses = new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@")));
+  const keys = new Set([...addresses].map(personKey));
+  const theirs = (l: GuestLinkRow) => {
+    if (!l.access) return !!who && fold(l.name) === who;
+    if (l.access.kind === "emails" && l.access.emails.some((e) => addresses.has(e))) return true;
+    return (l.people ?? []).some((p) => p.removedAt === null && keys.has(personKey(p.email.toLowerCase())));
+  };
+  const mine = links.filter((l) => l.revokedAt === null && l.expiresAt > now && theirs(l)).sort((a, b) => b.createdAt - a.createdAt);
   const seen = new Set<string>();
   return mine.filter((l) => {
     const key = `${l.source.table}:${l.source.id}`;

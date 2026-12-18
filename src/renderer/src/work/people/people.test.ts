@@ -64,6 +64,22 @@ describe("a person's guest links", () => {
     expect(linksFor(links, "", 50)).toEqual([]);
   });
 
+  it("counts a link with a rule as theirs when it names their address, or they proved one under it and stand there still", () => {
+    const person = (email: string, removedAt: number | null = null) => ({ id: email, email, name: "Somebody", via: "code" as const, provedAt: 1, lastSeenAt: null, open: 0, removedAt });
+    const links = [
+      // the words he typed name nobody: the proof decides
+      link("g1", "Front desk", { access: { kind: "domain", domains: ["school.edu"] }, people: [person("maya+share@school.edu")], createdAt: 4, source: { at: "lifeos", table: "docs", id: "d-1" } }),
+      link("g2", "Maya Chen", { access: { kind: "emails", emails: ["maya@school.edu"] }, people: [], createdAt: 2, source: { at: "lifeos", table: "docs", id: "d-2" } }),
+      link("g5", "Maya Chen", { access: { kind: "emails", emails: ["maya+x@school.edu"] }, people: [], source: { at: "lifeos", table: "docs", id: "d-5" } }),
+      link("g3", "Anyone", { access: { kind: "domain", domains: ["school.edu"] }, people: [person("maya@school.edu", 3)], source: { at: "lifeos", table: "docs", id: "d-3" } }),
+      link("g4", "Anyone", { access: { kind: "domain", domains: ["home.net"] }, people: [person("TB@home.net")], source: { at: "lifeos", table: "docs", id: "d-4" } }),
+    ];
+    // named by the rule before any proof, exactly as typed; proved under a domain; removed, not theirs
+    expect(linksFor(links, "Maya Chén", 50, maya.emails).map((l) => l.id)).toEqual(["g1", "g2"]);
+    expect(linksFor(links, "Tom Beck", 50, tom.emails).map((l) => l.id)).toEqual(["g4"]);
+    expect(linksFor(links, "Maya Chén", 50)).toEqual([]);
+  });
+
   it("says what a link lets them do, and until when", () => {
     expect(linkWords("comment", new Date(2026, 11, 3).getTime())).toMatch(/^Can comment until Dec 3$/);
   });

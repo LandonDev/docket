@@ -10,7 +10,7 @@ import { projectionLists } from '../../../../../shared/work/guestProjection'
 import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
 import type { GuestDownloadFile, GuestWhoOpened } from '../wire'
 import { ensureDocUid, fileUid } from '../../guests/fileIdent'
-import type { GuestServiceLink } from '../../guests/wire'
+import { guestAuthorName, type GuestLinkFacts, type GuestServiceLink } from '../../guests/wire'
 import { encodeStateAsUpdate } from 'yjs'
 import { BUDGET, Bucket, Buckets, CLOSE_FULL, CLOSE_TOO_MUCH, GATED, tooMuchWords } from './budget'
 import { guestSocket, type GuestSocket } from './guestSocket'
@@ -229,7 +229,7 @@ interface LifeosThread {
   thread: { _id: string; quote?: string; resolved: boolean; resolvedAt?: number; at: number; editedAt: number; deletedAt?: number }
   comments: Array<{ _id: string; author?: string; externalAuthor?: { name: string }; body: string; at: number; editedAt: number; deletedAt?: number }>
 }
-export function guestThreads(rows: readonly LifeosThread[], me: string, owner: string) {
+export function guestThreads(rows: readonly LifeosThread[], me: string, owner: string, people?: GuestLinkFacts['people']) {
   const names: Record<string, string> = { owner, [me]: 'You' }
   const ids = new Map<string, string>([
     ['owner', 'owner'],
@@ -240,8 +240,8 @@ export function guestThreads(rows: readonly LifeosThread[], me: string, owner: s
     if (!id) {
       id = `p${ids.size}`
       ids.set(author, id)
-      // Another guest is "A guest": a guest learns nobody else's name from here.
-      names[id] = author.startsWith('guest:') ? 'A guest' : author.startsWith('external:') ? author.slice(9).slice(0, 80) || 'Someone' : author.startsWith('agent:') ? `${owner}'s assistant` : owner
+      // Another guest is "A guest", but for a person of the same gated link, named as they named themselves there.
+      names[id] = author.startsWith('guest:') ? guestAuthorName(author, me, people) : author.startsWith('external:') ? author.slice(9).slice(0, 80) || 'Someone' : author.startsWith('agent:') ? `${owner}'s assistant` : owner
     }
     return id
   }
@@ -373,7 +373,7 @@ async function open(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
   if (link.guest.gate && !who) return
   const me = guestPrincipal(id, who?.person)
   const name = who?.name ?? link.guest.name
-  noteOpened(id)
+  noteOpened(id, who?.person)
   if ('project' in link.item) {
     // The projection is main's last read of LifeOS's cut; until it lands (a service just started) the page tries again.
     const shown = ctx.projects().get(id)
@@ -545,7 +545,7 @@ async function threads(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx,
   }
   const docId = got.link.item.doc
   const rows = (await ctx.convex('query', 'docs:threads', { docId })) as LifeosThread[]
-  json(res, 200, guestThreads(rows, got.claims.principal, got.link.guest.owner))
+  json(res, 200, guestThreads(rows, got.claims.principal, got.link.guest.owner, got.link.guest.people))
 }
 
 async function comment(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id: string): Promise<void> {
@@ -773,7 +773,7 @@ function upgrade(req: IncomingMessage, socket: import('node:stream').Duplex, hea
       // A guest adds nothing to a document that is as large as a guest may make it; reading it, and the owner's own edits, go on.
       const adds = link.role === 'edit' && addsContent(frame)
       if (adds && docBytes(ctx, doc) > BUDGET.docBytes) return ws.close(CLOSE_FULL, 'the document is as large as a guest can make it')
-      if (adds) noteWrote(id)
+      if (adds) noteWrote(id, at.principal ? guestOf(at.principal)?.person : undefined)
       guestSocket.run(at, () => accepted.message(frame))
     })
     ws.on('close', (code: number, reason: Buffer) => {

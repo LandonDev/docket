@@ -76,6 +76,7 @@ public struct GuestLinkDraft: Equatable, Sendable {
 
     public var name = ""
     public var role: Role = .comment
+    public var rule = GuestRule()
     public var ends: Date
 
     public init(now: Date = Date()) {
@@ -91,6 +92,6 @@ public struct GuestLinkDraft: Equatable, Sendable {
     }
 
     public func canCreate(now: Date = Date()) -> Bool {
-        !trimmedName.isEmpty && trimmedName.count <= 80 && Self.range(now: now).contains(ends)
+        rule.refusal == nil && !trimmedName.isEmpty && trimmedName.count <= 80 && Self.range(now: now).contains(ends)
     }
 }

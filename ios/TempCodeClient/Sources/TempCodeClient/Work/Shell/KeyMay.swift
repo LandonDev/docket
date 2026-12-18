@@ -241,6 +241,9 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case guestsTicket = "work.guests.ticket"
     case guestsForItem = "work.guests.forItem"
     case guestsSetRole = "work.guests.setRole"
+    case guestsSetAccess = "work.guests.setAccess"
+    case guestsRemovePerson = "work.guests.removePerson"
+    case guestsAllowPerson = "work.guests.allowPerson"
     case guestsAttempt = "work.guests.attempt"
     // the clicker: a running show, and his press on it
     case slidesShowState = "work.slides.show.state"
@@ -382,7 +385,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.admin, word: .admin)
         case .workSet, .workspaceSet, .digestSet:
             KeyRule(.admin)
-        case .guestsCreate, .guestsRekey, .guestsSetRole, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
+        case .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAllowPerson, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
             KeyRule(.approve)
         // Review's every call asks the person's own approve (review/settle.ts `mustBePerson`): admin does not stand in.
         case .reviewWeek, .reviewList, .reviewSettle, .reviewUndo, .reviewSeen:
@@ -412,7 +415,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
         case .filesRead, .filesPreview, .filesThumbs:
             KeyRule(.read, relay: .screen)
         case .workspaceCreate, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
-             .guestsRevoke, .guestsTicket, .digestSeen, .routinesPause,
+             .guestsRevoke, .guestsRemovePerson, .guestsTicket, .digestSeen, .routinesPause,
              .canvasOpen, .canvasClose, .canvasKeep, .canvasReorder, .browserDrive, .docsThread, .historyDecide,
              .sheetsReview, .slidesReview, .mediaNote, .formatsPreview,
              .filesOpen, .filesSeen, .filesStar,

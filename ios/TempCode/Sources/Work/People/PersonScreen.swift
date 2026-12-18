@@ -62,8 +62,10 @@ private struct PersonPageView: View {
         let directory = store.map { PeopleReads.directory($0, sector: sector) }
         // The directory names the person when it holds them; else the page's own answer does. The page is asked as
         // soon as the guest links are known, never waiting on the directory (which reads only the first thousand).
-        let name = Self.name(directory, personId: personId) ?? knownName
-        let mine = name.map { PeopleRules.links(links ?? [], name: $0, now: Date().timeIntervalSince1970 * 1000) } ?? []
+        let contact = Self.contact(directory, personId: personId)
+        let name = contact?.name ?? knownName
+        let emails = shown?.person.emails ?? contact?.emails ?? []
+        let mine = name.map { PeopleRules.links(links ?? [], name: $0, emails: emails, now: Date().timeIntervalSince1970 * 1000) } ?? []
         // Asked as soon as LifeOS is up, with the guest links known so far (none until the host lists them): the links
         // join the next ask, and the page shown stays meanwhile.
         let query = store.map { PeopleReads.page($0, personId: personId, sector: sector, shared: mine) }
@@ -272,11 +274,11 @@ private struct PersonPageView: View {
         if let rows = try? await client.work.formsAnswered(workspaceId: workspaceId, emails: emails) { answered = PeopleRules.answered(rows) }
     }
 
-    static func name(_ directory: LiveQuery<[DirectoryPerson]>?, personId: String) -> String? {
+    static func contact(_ directory: LiveQuery<[DirectoryPerson]>?, personId: String) -> DirectoryPerson? {
         #if DEBUG
-        if PeopleFixtures.on { return PeopleFixtures.people.first { $0.id == personId }?.name }
+        if PeopleFixtures.on { return PeopleFixtures.people.first { $0.id == personId } }
         #endif
-        return directory?.value?.first { $0.id == personId }?.name
+        return directory?.value?.first { $0.id == personId }
     }
 
     /// Before a page: LifeOS out of reach (the host's own words, as the list says them), a read that failed, LifeOS

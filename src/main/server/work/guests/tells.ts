@@ -4,7 +4,7 @@ import type { WorkCtx } from '../modules'
 import { canonicalPath } from '../service/ctx'
 import type { LinkSeen } from '../service/routes/seen'
 import type { NoCodeWhy } from './codes'
-import type { StoredLink } from './store'
+import type { StoredLink, StoredPerson } from './store'
 
 /**
  * What the owner is told of a guest link (docs/agents/work-guests.md "Tells"), through the digest and never a
@@ -12,6 +12,10 @@ import type { StoredLink } from './store'
  * deadline, so both wait for the day's digest. A title holds the name he gave the link and the item's title as it
  * was when he made it: never a word a guest typed. And once a day for a job whose gated links could mail no code when
  * a guest asked for one: the gate stays shut for everyone until he mends it, so he hears of it.
+ *
+ * A link that asks who its guest is tells a person at a time, by the address they proved (an address his rule
+ * let in, never a name they typed): the first three people a link a day each get their own line, and the rest of
+ * that day one line that counts them.
  */
 
 export const OPENED_TELL: TellKind = { kind: 'guests.opened', group: 'people', name: 'A guest opened a link' }
@@ -29,30 +33,91 @@ const NO_CODE_WORDS: Record<NoCodeWhy, string> = {
 }
 export const codesTitle = (job: string, why: NoCodeWhy): string => `Guests cannot get codes for ${job}: ${NO_CODE_WORDS[why]}`
 
-export const openedKey = (linkId: string): string => `guest-open:${linkId}`
-export const editedKey = (linkId: string, day: string): string => `guest-edit:${linkId}:${day}`
+export const openedKey = (linkId: string, person?: string): string => (person ? `guest-open:${linkId}:${person}` : `guest-open:${linkId}`)
+export const editedKey = (linkId: string, day: string, person?: string): string => (person ? `guest-edit:${linkId}:${person}:${day}` : `guest-edit:${linkId}:${day}`)
+/** The one line a link's day holds for the people past the first three. */
+export const moreKey = (what: 'opened' | 'edited', linkId: string, day: string): string => `guest-${what === 'opened' ? 'open' : 'edit'}-more:${linkId}:${day}`
+/** People a link a day who are told of one by one; the rest share one line. */
+export const OWN_LINES = 3
 
 /** A moment's day in his zone, as a digest's is named ('2026-11-24'). */
 export const dayOf = (at: number, zone: string): string => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
 
 export interface SeenTells {
-  /** links opened for the first time, with when */
-  opened: { link: StoredLink; at: number }[]
-  /** links whose guest changed the item since he was last told; `tell`: on a day he has not been told of yet */
+  /** links opened for the first time, with when; `tell`: a link with no rule (a gated one tells by person) */
+  opened: { link: StoredLink; at: number; tell: boolean }[]
+  /** links whose guest changed the item since he was last told; `tell`: on a day he has not been told of yet, under no rule */
   wrote: { link: StoredLink; at: number; day: string; tell: boolean }[]
+  /** under a gated link: each person's first open and a day's first change, and the line it is told in */
+  people: PersonSeen[]
+}
+
+export interface PersonSeen {
+  link: StoredLink
+  person: StoredPerson
+  what: 'opened' | 'edited'
+  at: number
+  day: string
+  /** the line he is told it in; null: a change on a day he was told of already */
+  tell: { title: string; key: string } | null
 }
 
 /** The rule, with no clock and no store: what the service saw, against what he has been told. */
-export function seenTells(links: readonly StoredLink[], seen: Readonly<Record<string, LinkSeen>>, zone: string): SeenTells {
-  const out: SeenTells = { opened: [], wrote: [] }
+export function seenTells(links: readonly StoredLink[], seen: Readonly<Record<string, LinkSeen>>, zone: string, peopleOf: (linkId: string) => readonly StoredPerson[] = () => []): SeenTells {
+  const out: SeenTells = { opened: [], wrote: [], people: [] }
   for (const link of links) {
     const s = seen[link.id]
     if (!s) continue
-    if (link.firstOpenedAt === null && s.at > 0) out.opened.push({ link, at: s.at })
+    const gated = link.access !== null
+    if (link.firstOpenedAt === null && s.at > 0) out.opened.push({ link, at: s.at, tell: !gated })
     if (s.wrote !== undefined && s.wrote > (link.lastWroteAt ?? 0)) {
       const day = dayOf(s.wrote, zone)
-      out.wrote.push({ link, at: s.wrote, day, tell: link.lastWroteAt === null || dayOf(link.lastWroteAt, zone) !== day })
+      out.wrote.push({ link, at: s.wrote, day, tell: !gated && (link.lastWroteAt === null || dayOf(link.lastWroteAt, zone) !== day) })
     }
+    if (gated && s.by) out.people.push(...peopleSeen(link, s.by, peopleOf(link.id), zone))
+  }
+  return out
+}
+
+/** One link's people: who opened it first and who changed it first on a day, told one by one up to `OWN_LINES` a day. */
+function peopleSeen(link: StoredLink, by: NonNullable<LinkSeen['by']>, people: readonly StoredPerson[], zone: string): PersonSeen[] {
+  const out: PersonSeen[] = []
+  // The people told of a day already, by kind: each of them counts toward the day's own lines.
+  const told = new Map<string, number>()
+  const count = (what: PersonSeen['what'], day: string): number => {
+    const k = `${what}|${day}`
+    const n = (told.get(k) ?? 0) + 1
+    told.set(k, n)
+    return n
+  }
+  for (const p of people) {
+    if (p.firstOpenedAt !== null) count('opened', dayOf(p.firstOpenedAt, zone))
+    if (p.lastWroteAt !== null) count('edited', dayOf(p.lastWroteAt, zone))
+  }
+  // `told`: a change on a day he was told of already, which moves the mark and tells nothing.
+  const due: (Omit<PersonSeen, 'tell'> & { told?: true })[] = []
+  for (const p of people) {
+    const s = by[p.id]
+    if (!s) continue
+    if (p.firstOpenedAt === null) due.push({ link, person: p, what: 'opened', at: s.at, day: dayOf(s.at, zone) })
+    if (s.wrote !== undefined && s.wrote > (p.lastWroteAt ?? 0)) {
+      const day = dayOf(s.wrote, zone)
+      const told = p.lastWroteAt !== null && dayOf(p.lastWroteAt, zone) === day
+      due.push({ link, person: p, what: 'edited', at: s.wrote, day, ...(told ? { told } : {}) })
+    }
+  }
+  for (const { told: again, ...d } of due.sort((a, b) => a.at - b.at)) {
+    if (again) {
+      out.push({ ...d, tell: null })
+      continue
+    }
+    const n = count(d.what, d.day)
+    const more = n - OWN_LINES
+    const tell =
+      more <= 0
+        ? { title: `${d.person.email} ${d.what} ${link.title}`, key: d.what === 'opened' ? openedKey(link.id, d.person.id) : editedKey(link.id, d.day, d.person.id) }
+        : { title: `${more} more ${more === 1 ? 'person' : 'people'} ${d.what} ${link.title}`, key: moreKey(d.what, link.id, d.day) }
+    out.push({ ...d, tell })
   }
   return out
 }

@@ -25,7 +25,7 @@ import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
 import { admit, type Admitted } from './people'
-import { fileLinkId, GuestStore, hashSecret, isLive, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
+import { fileLinkId, GuestStore, hashSecret, isLive, peopleNames, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
 import type { AddressKey } from './addressKey'
 import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
 import { PASS_PREFIX, type GuestServiceLink } from './wire'
@@ -1019,7 +1019,7 @@ export class GuestRuntime {
             gate: gateFacts(l.access),
             ways: await this.ways(l.source).catch((): GuestWay[] => []),
             cuts: this.store.cuts(l.id, now - CUT_KEPT_MS),
-            people: Object.fromEntries(this.store.people(l.id).filter((p) => p.removedAt === null).map((p) => [p.id, { name: p.name }]))
+            people: peopleNames(this.store, l.id)
           }
         : null
       if (gate) for (const key of this.tokens.keys()) if (key.startsWith(`${l.id}|@`)) keep.add(key)
@@ -1162,11 +1162,13 @@ export class GuestRuntime {
   async tellSeen(): Promise<void> {
     const seen = await this.seen()
     if (!seen || !this.ctx.tell) return
-    const due = seenTells(this.store.live(), seen, hisZone(this.ctx))
+    const due = seenTells(this.store.live(), seen, hisZone(this.ctx), (id) => this.store.people(id))
     const job = (link: StoredLink): Promise<string | null> => workspaceOfLink(this.ctx, link, async (l) => (l.source.at === 'lifeos' ? (await this.itemRow(l.source)).sector : null))
-    for (const { link, at } of due.opened) {
-      const workspaceId = await job(link)
-      this.ctx.tell({ kind: OPENED_TELL.kind, workspaceId, title: openedTitle(link), key: openedKey(link.id), open: openOf(link, workspaceId) })
+    for (const { link, at, tell } of due.opened) {
+      if (tell) {
+        const workspaceId = await job(link)
+        this.ctx.tell({ kind: OPENED_TELL.kind, workspaceId, title: openedTitle(link), key: openedKey(link.id), open: openOf(link, workspaceId) })
+      }
       this.store.setSeen(link.id, { firstOpenedAt: at })
     }
     for (const { link, at, day, tell } of due.wrote) {
@@ -1175,6 +1177,13 @@ export class GuestRuntime {
         this.ctx.tell({ kind: EDITED_TELL.kind, workspaceId, title: editedTitle(link), key: editedKey(link.id, day), open: openOf(link, workspaceId) })
       }
       this.store.setSeen(link.id, { lastWroteAt: at })
+    }
+    for (const { link, person, what, at, tell } of due.people) {
+      if (tell) {
+        const workspaceId = await job(link)
+        this.ctx.tell({ kind: what === 'opened' ? OPENED_TELL.kind : EDITED_TELL.kind, workspaceId, title: tell.title, key: tell.key, open: openOf(link, workspaceId) })
+      }
+      this.store.setPersonSeen(link.id, person.id, what === 'opened' ? { firstOpenedAt: at } : { lastWroteAt: at })
     }
   }
 }

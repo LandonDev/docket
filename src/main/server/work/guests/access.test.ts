@@ -380,7 +380,7 @@ describe('a person under a link', () => {
     expect(before.role).toBe('comment')
     const made = await post(r, `/g/${a.id}/comment`, { quote: 'north doors', text: 'Which doors?' }, bearer(before.token!))
     expect(made.status).toBe(200)
-    // The comment is the person's own, by their principal; the other person on the link reads it as a guest's.
+    // The comment is the person's own, by their principal; the other person on the link reads it under the name they gave.
     expect(r.convex.threads.at(-1)).toMatchObject({ docId: DOC, quote: 'north doors', author: ken.me })
     const mine = (await (await threads(r, a.id, before.token!)).json()) as { names: Record<string, string>; rows: { comments: { authorMemberId: string }[] }[] }
     expect(mine.names[ken.me]).toBe('You')
@@ -388,7 +388,8 @@ describe('a person under a link', () => {
     const theirs = (await (await threads(r, a.id, anas)).json()) as typeof mine
     expect(theirs.names[ana.me]).toBe('You')
     expect(JSON.stringify(theirs)).not.toContain(ken.me)
-    expect(Object.values(theirs.names)).toContain('A guest')
+    expect(Object.values(theirs.names)).toContain('Ken Ito')
+    expect(JSON.stringify(theirs)).not.toContain('@')
     // He turns the link to view. A role change keeps every pass: nobody proves again.
     expect(await r.rt.setRole(a.id, 'view')).toBe(true)
     expect((await post(r, `/g/${a.id}/comment`, { quote: 'north doors', text: 'Old token' }, bearer(before.token!))).status).toBe(403)

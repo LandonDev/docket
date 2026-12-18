@@ -88,7 +88,7 @@ public enum ScreenMachines {
         switch reason?.rawValue {
         case "permission": nil
         case "unsupported": "\(name) can’t show its screen. Update Docket there."
-        default: "\(name) doesn’t let this phone watch its screen."
+        default: "\(name) doesn’t let \(ThisDevice.thisPhone) watch its screen."
         }
     }
 

@@ -2,7 +2,7 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// Share (docs/IOS-DESIGN.md "Share"; the desktop's one Share sheet, fb35a39d8): a new link on top (For, Can,
+/// Share (docs/IOS-DESIGN.md "Share"; the desktop's one Share sheet, fb35a39d8): a new link on top (For, Who Can Open, Can,
 /// Ends; Create shows the address once, with Copy and Share), the item's live links under it, each with its line
 /// of facts and its menu (Replace Address…, the role, Revoke). Where no link can be made, the host's one line says
 /// what to do instead, in the form's place. A Purdue workspace's file is university data: one line says so under
@@ -32,6 +32,7 @@ struct ShareLinkSheet: View {
     @State private var pressError: String?
     @State private var saving = false
     @State private var error: String?
+    @State private var panel: GuestPanel?
     @State private var replacing: GuestLinkRow?
     @State private var revoking: GuestLinkRow?
     @State private var busy: String?
@@ -57,7 +58,9 @@ struct ShareLinkSheet: View {
                     Section { GuestNote(words: refused) }
                 } else if let made {
                     switch made {
-                    case .address(let url, _): GuestAddressSection(address: url)
+                    case .address(let url, let link):
+                        let current = live.first { $0.id == link.id } ?? link
+                        GuestAddressSection(address: url, footer: ShareRules.addressFooter(current.access))
                     case .again: Section { GuestNote(words: ShareRules.againWords) }
                     }
                 } else if let late {
@@ -93,6 +96,9 @@ struct ShareLinkSheet: View {
         } message: { link in
             Text("\(link.name)’s current address stops opening. The new one shows here for you to copy.")
         }
+        .sheet(item: $panel) { panel in
+            GuestAccessSheet(host: host, link: live.first { $0.id == panel.id }, panel: panel, reload: load)
+        }
         .tcSheet(.form)
         .accessibilityIdentifier("share-sheet")
     }
@@ -108,6 +114,7 @@ struct ShareLinkSheet: View {
                 .padding(.top, Layout.headingBelow)
                 .padding(.bottom, Layout.rowVertical)
                 .tcRow()
+            GuestRuleFields(rule: $draft.rule)
             if source.roles.count > 1 {
                 TCSegmented("Can", selection: $draft.role, options: source.roles.map { ($0, $0.title) })
                     .padding(.vertical, Layout.rowVertical)
@@ -139,7 +146,7 @@ struct ShareLinkSheet: View {
             .tcRow()
         }
         // While a lost Create is read back, the form keeps what that press sent: a change now would be dropped.
-        .disabled(phase == .checking)
+        .disabled(phase == .checking || saving)
         .onAppear { if !source.roles.contains(draft.role) { draft.role = source.roles[0] } }
     }
 
@@ -183,9 +190,15 @@ struct ShareLinkSheet: View {
             Spacer(minLength: 8)
             if busy == link.id {
                 ProgressView()
-            } else if offersMore {
+            } else if offersMore(link) {
                 // One press on the sheet at a time: a second link's More waits until the first's answer has landed.
                 Menu {
+                    if host.work.may(.guestsSetAccess) {
+                        Button("Who Can Open…") { panel = GuestPanel(id: link.id, people: false) }
+                    }
+                    if ShareRules.gated(link.access) {
+                        Button("People…") { panel = GuestPanel(id: link.id, people: true) }
+                    }
                     if host.work.mayReplace(link.id) {
                         Button("Replace Address…", icon: .arrowTriangle2Circlepath) { replacing = link }
                     }
@@ -211,8 +224,9 @@ struct ShareLinkSheet: View {
         .accessibilityIdentifier("share-link")
     }
 
-    /// A link's More holds Replace Address…, the role and Revoke: drawn only when this key may do one of them.
-    private var offersMore: Bool {
+    /// A read-only key can still see the people on a gated link.
+    private func offersMore(_ link: GuestLinkRow) -> Bool {
+        ShareRules.gated(link.access) || host.work.may(.guestsSetAccess) ||
         host.work.may(.guestsRekey) || source.roles.count > 1 && host.work.may(.guestsSetRole) || host.work.may(.guestsRevoke)
     }
 
@@ -221,6 +235,7 @@ struct ShareLinkSheet: View {
             if refused == nil {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("New Link") {
+                        draft.rule = GuestRule()
                         made = nil
                         late = nil
                         attempts.newLink(host: host.environment.id, ref: source.ref)
@@ -278,7 +293,7 @@ struct ShareLinkSheet: View {
     }
 
     private func create() async {
-        guard settled, mayClose else { return }
+        guard settled, mayClose, draft.rule.refusal == nil else { return }
         saving = true
         defer { saving = false }
         error = nil
@@ -440,5 +455,169 @@ struct NewAddressSheet: View {
         }
         .tcSheet(.form)
         .accessibilityIdentifier("guest-new-address")
+    }
+}
+
+private struct GuestRuleFields: View {
+    @Binding var rule: GuestRule
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        PageRow("Who Can Open") {
+            Picker("Who Can Open", selection: $rule.kind) {
+                ForEach(GuestRule.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden()
+            .onChange(of: rule.kind) { rule.text = "" }
+        }
+        .tcRow()
+        if rule.kind != .anyone {
+            let refusal = rule.refusal
+            TextField(rule.kind == .emails ? "Emails, separated by commas" : "Domains, separated by commas",
+                      text: $rule.text, axis: .vertical)
+                .lineLimit(1...5)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focused)
+                .tcField(focused: focused, invalid: refusal != nil)
+                .padding(.vertical, Layout.rowVertical)
+                .tcRow()
+            if let refusal { Text(refusal).textStep(.meta, tint: Tint.destructiveText).tcRow() }
+        }
+    }
+}
+
+struct GuestPanel: Identifiable {
+    let id: String
+    let people: Bool
+}
+
+struct GuestAccessSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let host: EnvironmentClient
+    let link: GuestLinkRow?
+    let panel: GuestPanel
+    let reload: @MainActor () async -> Void
+    @State private var rule: GuestRule
+    @State private var removing: GuestLinkRow.People?
+    @State private var busy = false
+    @State private var error: String?
+
+    init(host: EnvironmentClient, link: GuestLinkRow?, panel: GuestPanel, reload: @escaping @MainActor () async -> Void) {
+        self.host = host
+        self.link = link
+        self.panel = panel
+        self.reload = reload
+        _rule = State(initialValue: GuestRule(link?.access))
+    }
+
+    private var title: String { panel.people ? "People" : "Who Can Open" }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error { Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow() }
+                if let link, panel.people || ShareRules.isLive(link) {
+                    Section {
+                        if panel.people {
+                            let people = ShareRules.people(link.people ?? [])
+                            if !people.isEmpty {
+                                ForEach(people, id: \.id) { personRow($0, link: link).tcRow(.ruled) }
+                            } else {
+                                GuestNote(words: ShareRules.emptyPeople(link.peopleCount))
+                            }
+                        } else {
+                            GuestRuleFields(rule: $rule)
+                        }
+                    } header: { SectionHeader(link.name) }
+                } else {
+                    GuestNote(words: "This link no longer opens.")
+                }
+            }
+            .tcList()
+            .disabled(busy)
+            .navigationTitle(title)
+            .tcTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(panel.people ? "Done" : "Cancel") { dismiss() }.disabled(busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else if !panel.people, let link, ShareRules.isLive(link) {
+                        Button("Save") { Task { await change(link, person: nil) } }
+                            .disabled(rule.refusal != nil || rule == GuestRule(link.access) || !host.work.may(.guestsSetAccess))
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(busy)
+        .tcSheet(.form)
+    }
+
+    private func personRow(_ person: GuestLinkRow.People, link: GuestLinkRow) -> some View {
+        let removed = person.removedAt != nil
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(person.name).textStep(.title, tint: removed ? Ink.muted : Ink.foreground)
+                Text(person.email).textStep(.meta)
+                Text(ShareRules.seen(person)).textStep(.meta).monospacedDigit()
+                if removed { Text("Removed").textStep(.meta) }
+            }
+            Spacer()
+            if ShareRules.isLive(link), removed, host.work.may(.guestsAllowPerson) {
+                Button("Allow Again") { Task { await change(link, person: person) } }
+                    .tcButton(.ghost, size: .small)
+                    .accessibilityLabel("Allow \(person.name) again")
+            } else if ShareRules.isLive(link), !removed, host.work.may(.guestsRemovePerson) {
+                Button("Remove", role: .destructive) { removing = person }
+                    .tcButton(.ghost, size: .small)
+                    .accessibilityLabel("Remove \(person.name)")
+                    .confirmationDialog("Remove \(person.name)?", isPresented: Binding(
+                        get: { removing?.id == person.id }, set: { if !$0 { removing = nil } }
+                    ), titleVisibility: .visible) {
+                        Button("Remove", role: .destructive) { Task { await change(link, person: person) } }
+                    } message: {
+                        Text("\(person.email) loses access to this link.")
+                    }
+            }
+        }
+        .padding(.vertical, Layout.rowVertical)
+    }
+
+    private func change(_ link: GuestLinkRow, person: GuestLinkRow.People?) async {
+        guard !busy, ShareRules.isLive(link) else { return }
+        busy = true
+        defer { busy = false }
+        let frozen = rule
+        let key = PressGates.key(host.environment, revoked: host.work.keyRevoked)
+        let action: KeyMethod
+        let reason: String
+        if let person {
+            action = person.removedAt == nil ? .guestsRemovePerson : .guestsAllowPerson
+            reason = person.removedAt == nil ? "Remove \(person.name) from \(link.name)" : "Allow \(person.name) to open \(link.name) again"
+        } else {
+            action = .guestsSetAccess
+            reason = "Change who can open \(link.name)"
+        }
+        if let line = await PressGates.shared.pass(host, action, ref: ShareRules.rekeyRef(link.id),
+                                                   rev: person?.id ?? frozen.kind.rawValue + frozen.text, reason: reason) {
+            error = line
+            return
+        }
+        do {
+            if let person {
+                try await host.work.changePerson(link, person: person, key: key)
+            } else {
+                try await host.work.setAccess(link, rule: frozen, key: key)
+            }
+            error = nil
+            await reload()
+            if person == nil { dismiss() }
+        } catch {
+            self.error = ActionError.wrap(error).message
+        }
     }
 }

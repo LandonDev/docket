@@ -2059,7 +2059,17 @@ thread; nothing answers inside the canvas.
   address…, Who can open… (the small dialog "Who can open" over "Link for
   {name}": the same select at the dialog's width and its field, Cancel and
   Save; Save spins while the host is asked, its refusal stays in the dialog,
-  and a rule left as it was asks nothing), the roles as radio rows, "Guest can download" with a check
+  and a rule left as it was asks nothing), People… (only on a link with a
+  rule: the small dialog "People" over "Link for {name}", 44px rows with no
+  face yet: the name at 13px, under it one 12px muted line, "ken@acme.com,
+  last seen Mon 2:02 PM", "in it now" or "not opened yet", and a ghost
+  extra-small Remove at the row's end, which asks first, "Remove Ken
+  Adams?"; the removed stand under the others, the name muted, the line
+  "ken@acme.com, removed Nov 22", the press Allow again, not asked; a press
+  spins on its own button while the rest wait, and the host's refusal takes
+  that row's muted line; nobody yet is one 13px muted line, "Nobody has
+  proved an email yet."; the footer is Done alone; an ended link's people,
+  reached from Settings, have no press), the roles as radio rows, "Guest can download" with a check
   row per format, Revoke…. Replace address… and Revoke…
   each ask first; Replace shows the new address once, with Copy, in the
   form's place (in Settings, in the link-made dialog); Revoke has no Undo,

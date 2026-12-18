@@ -206,16 +206,31 @@ public enum PeopleRules {
     /// A row's second line: their first address.
     public static func rowLine(_ person: DirectoryPerson) -> String? { person.emails.first }
 
-    /// The guest links made for them: live and named for them (a link names its guest by the words he typed, folded
-    /// for case, accents and spacing). One item shared twice is listed once, by its newest link.
-    public static func links(_ links: [GuestLinkRow], name: String, now: Double) -> [GuestLinkRow] {
+    /// A gate names them or holds their proof. Only a plain link uses the folded label.
+    public static func links(_ links: [GuestLinkRow], name: String, emails: [String] = [], now: Double) -> [GuestLinkRow] {
         let who = fold(name)
-        guard !who.isEmpty else { return [] }
+        let addresses = Set(emails.compactMap(GuestRule.email))
+        func matches(_ email: String) -> Bool { GuestRule.email(email).map(addresses.contains) ?? false }
+        let keys = Set(addresses.map(personKey))
         var seen = Set<String>()
         return links
-            .filter { $0.revokedAt == nil && Double($0.expiresAt) > now && fold($0.name) == who }
+            .filter { link in
+                guard link.revokedAt == nil, Double(link.expiresAt) > now else { return false }
+                guard ShareRules.gated(link.access) else { return !who.isEmpty && fold(link.name) == who }
+                if case .emails(let list) = link.access, list.emails.contains(where: matches) { return true }
+                return link.people?.contains { person in
+                    person.removedAt == nil && keys.contains(personKey(person.email.lowercased()))
+                } == true
+            }
             .sorted { $0.createdAt > $1.createdAt }
             .filter { seen.insert("\($0.source.table.rawValue):\($0.source.id)").inserted }
+    }
+
+    /// Proof belongs to a mailbox, even when its owner used a plus tag. Invitations stay exact.
+    private static func personKey(_ email: String) -> String {
+        guard let at = email.firstIndex(of: "@"), let plus = email[..<at].firstIndex(of: "+"),
+              plus != email.startIndex else { return email }
+        return String(email[..<plus]) + email[at...]
     }
 
     /// What a link lets them do, and until when: "Can comment until Dec 3".

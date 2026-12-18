@@ -6,7 +6,8 @@ import { canonicalPath } from '../service/ctx'
 import type { GuestAsk } from '../service/wire'
 import { fileUid } from './fileIdent'
 import { askerOf } from './people'
-import { isLive, type GuestStore, type StoredLink } from './store'
+import { isLive, peopleNames, type GuestStore, type StoredLink } from './store'
+import { guestAuthorName, type GuestLinkFacts } from './wire'
 
 /**
  * A guest's comments on a document kept as a file (docs/agents/work-guests.md "Comments on a file's link"). A
@@ -37,7 +38,7 @@ const docOf = (link: FileDocLink): { doc: string; path: string } => {
  * A document's threads as one guest may read them: the owner by name, the guest as "You", every other guest "A
  * guest", an agent as the owner's assistant. Ids are stand-ins made here, so no principal leaves the host.
  */
-export function guestRows(rows: readonly DocThreadRow[], me: string, owner: string): { rows: DocThreadRow[]; names: Record<string, string> } {
+export function guestRows(rows: readonly DocThreadRow[], me: string, owner: string, people?: GuestLinkFacts['people']): { rows: DocThreadRow[]; names: Record<string, string> } {
   const names: Record<string, string> = { owner, [me]: 'You' }
   const ids = new Map<string, string>([
     ['owner', 'owner'],
@@ -48,7 +49,7 @@ export function guestRows(rows: readonly DocThreadRow[], me: string, owner: stri
     if (!id) {
       id = `p${ids.size}`
       ids.set(author, id)
-      names[id] = author.startsWith('guest:') ? 'A guest' : author.startsWith('external:') ? author.slice(9).slice(0, 80) || 'Someone' : author.startsWith('agent:') ? `${owner}'s assistant` : owner
+      names[id] = author.startsWith('guest:') ? guestAuthorName(author, me, people) : author.startsWith('external:') ? author.slice(9).slice(0, 80) || 'Someone' : author.startsWith('agent:') ? `${owner}'s assistant` : owner
     }
     return id
   }
@@ -67,7 +68,7 @@ export async function answerGuestAsk(ctx: WorkCtx, store: GuestStore, owner: str
   const link = linkOf(store, ask.linkId)
   const { doc, path } = docOf(link)
   const me = askerOf(store, link, ask.person).principal
-  if (ask.what === 'threads') return guestRows(fileRows(ctx.db, doc), me, owner)
+  if (ask.what === 'threads') return guestRows(fileRows(ctx.db, doc), me, owner, peopleNames(store, link.id))
   // A view link writes nothing at all, comments included (the service refuses it first; held here too).
   if (link.role === 'view') throw new Error('This link can view, not comment.')
   const target = { at: 'file' as const, doc, path, source: { at: 'file' as const, host: ctx.host, path } }

@@ -912,6 +912,10 @@ export const SUBSET: SubsetEntry[] = [
   method('work.guests.forItem', z.array(W.GuestLinkRowSchema)),
   method('work.guests.setRole', z.object({ ok: z.literal(true) })),
   method('work.guests.attempt', W.GuestAttemptSchema),
+  // Who can open a link and the people under it (docs/agents/work-guests.md "Who can open"): the rule, Remove, Allow again.
+  method('work.guests.setAccess', z.object({ ok: z.literal(true) })),
+  method('work.guests.removePerson', z.object({ ok: z.literal(true) })),
+  method('work.guests.allowPerson', z.object({ ok: z.literal(true) })),
   type('ShowLive', W.ShowLivePhoneSchema),
   method('work.slides.show.state', W.ShowStatePhoneSchema),
   method('work.slides.show.press', W.ShowPressAnswerPhoneSchema),

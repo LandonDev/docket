@@ -5,7 +5,8 @@
 // link's address), `section` (Settings → Work's Guest links with live, ended and revoked links) and `held` (an
 // agent's held link request for a file, as the Outbox shows it), `who` (the sheet's form on "Anyone at" a domain, over
 // links that hold rules), `people` (the form on "These people"), `rule` (a made link's "Who can open" dialog),
-// `ruleError` (that dialog on a rule that cannot stand, said under its field) and `madeRule` (a new gated link's address). Rendered by nothing
+// `ruleError` (that dialog on a rule that cannot stand, said under its field), `madeRule` (a new gated link's address)
+// and `peopleList` (a gated link's People dialog: two people, one in it now, and one removed). Rendered by nothing
 // in the app.
 import type { CanvasSource, HeldItem } from "@shared/work";
 import { Page } from "../../components/page";
@@ -15,9 +16,10 @@ import { GuestLinksSection } from "./GuestLinksSection";
 import { MadeLinkDialog, ShareButton } from "./Share";
 import { View as HeldLink } from "./ShareActView";
 import ShareSheet from "./ShareSheet";
+import { PeopleDialog } from "./PeopleDialog";
 import { ANYONE, WhoCanOpenDialog } from "./WhoCanOpen";
 
-type State = "open" | "none" | "purdue" | "why" | "made" | "section" | "held" | "who" | "people" | "rule" | "ruleError" | "madeRule";
+type State = "open" | "none" | "purdue" | "why" | "made" | "section" | "held" | "who" | "people" | "rule" | "ruleError" | "madeRule" | "peopleList";
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -81,6 +83,16 @@ export function SharePreview({ state = "open" }: { state?: State }) {
         <Unsettled />
       </OverFrame>
     );
+  if (state === "peopleList") {
+    const person = (id: string, name: string, email: string, over: Partial<NonNullable<GuestLinkRow["people"]>[number]> = {}) => ({ id, name, email, via: "code" as const, provedAt: NOW - 2 * DAY, lastSeenAt: null, open: 0, removedAt: null, ...over });
+    const people = [person("p1", "Maya Chen", "mchen@purdue.edu", { open: 1, lastSeenAt: NOW }), person("p2", "Sam Ortiz", "sortiz@purdue.edu", { lastSeenAt: NOW - DAY }), person("p3", "Dana Lee", "dlee@purdue.edu", { removedAt: NOW - 3 * DAY })];
+    return (
+      <OverFrame maxWidth={720} height={420} place={{ top: 44, right: 8 }}>
+        <PeopleDialog env="local" link={{ ...GATED[0]!, people }} onChanged={() => undefined} onClose={() => undefined} />
+        <Unsettled />
+      </OverFrame>
+    );
+  }
   if (state === "rule" || state === "ruleError")
     return (
       <OverFrame maxWidth={720} height={360} place={{ top: 44, right: 8 }}>

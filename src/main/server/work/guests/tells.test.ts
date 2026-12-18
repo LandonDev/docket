@@ -6,7 +6,7 @@ import type { LinkSeen } from '../service/routes/seen'
 import { guests } from '.'
 import { GuestRuntime } from './links'
 import { ensureGuestTables, GuestStore, type StoredLink } from './store'
-import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, OPENED_TELL, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
+import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, moreKey, OPENED_TELL, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
 
 const ZONE = 'America/Chicago'
 /** 9:00 PM Central on Nov 24, 2026, and the same evening an hour and a day later. */
@@ -110,6 +110,50 @@ describe('what he is told of a guest link', () => {
     expect(due.opened.map((o) => o.link.id)).toEqual([r.doc.id])
     expect(due.wrote).toEqual([{ link: expect.objectContaining({ id: r.doc.id }), at: T, day: '2026-11-24', tell: true }])
     expect(dayOf(T, 'UTC')).toBe('2026-11-25')
+  })
+
+  it('a gated link tells a person at a time, by the address they proved; past three people a day, one line counts the rest', async () => {
+    const r = rig()
+    const link = r.store.create({ name: 'Purdue staff', source: { at: 'lifeos', table: 'docs', id: 'kdoc4' }, title: 'Budget notes', role: 'edit', expiresAt: T + 30 * 24 * HOUR, bySession: null, access: { kind: 'domain', domains: ['purdue.edu'] }, covered: true }, T - HOUR).link
+    const people = ['ana', 'ben', 'cy', 'dee', 'eli'].map((n) => r.store.addPerson(link.id, { email: `${n}@purdue.edu`, name: 'Typed Name', via: 'code', issuer: { iss: 'docket:code', sub: `${n}@purdue.edu` } }, `${n}@purdue.edu`, `${n} typed`, T - HOUR))
+    const open = { view: 'docs', workspaceId: 'ws-purdue', at: 'lifeos:docs:kdoc4' }
+    const by = (n: number, wrote?: number) => Object.fromEntries(people.slice(0, n).map((p, i) => [p.id, { at: T + i, ...(wrote ? { wrote: wrote + i } : {}) }]))
+    r.seen[link.id] = { at: T, open: 2, by: by(2) }
+    await r.rt.tellSeen()
+    // The link's own first open tells nothing under a rule: the people's do, by address, never by the name they typed.
+    expect(r.told).toEqual([
+      { kind: 'guests.opened', workspaceId: 'ws-purdue', title: 'ana@purdue.edu opened Budget notes', key: openedKey(link.id, people[0].id), open },
+      { kind: 'guests.opened', workspaceId: 'ws-purdue', title: 'ben@purdue.edu opened Budget notes', key: openedKey(link.id, people[1].id), open }
+    ])
+    expect(r.store.get(link.id)!.firstOpenedAt).toBe(T)
+    expect(r.store.person(link.id, people[0].id)!.firstOpenedAt).toBe(T)
+    // Three more the same evening: the third person's own line, then one line for the rest, kept under one key.
+    r.seen[link.id] = { at: T, open: 5, by: by(5) }
+    await r.rt.tellSeen()
+    expect(r.told.slice(2).map((t) => [t.title, t.key])).toEqual([
+      ['cy@purdue.edu opened Budget notes', openedKey(link.id, people[2].id)],
+      ['1 more person opened Budget notes', moreKey('opened', link.id, '2026-11-24')],
+      ['2 more people opened Budget notes', moreKey('opened', link.id, '2026-11-24')]
+    ])
+    // Read again, and after main restarts: nothing new.
+    await new GuestRuntime(r.ctx, () => undefined).tellSeen()
+    expect(r.told).toHaveLength(5)
+    // Edits: one line a person a day, under the same three.
+    r.seen[link.id] = { at: T, open: 5, by: by(1, T + 60_000) }
+    await r.rt.tellSeen()
+    expect(r.told.slice(5).map((t) => [t.kind, t.title, t.key])).toEqual([['guests.edited', 'ana@purdue.edu edited Budget notes', editedKey(link.id, '2026-11-24', people[0].id)]])
+    r.seen[link.id] = { at: T, open: 5, by: by(1, T + 120_000) }
+    await r.rt.tellSeen()
+    expect(r.told).toHaveLength(6)
+    expect(r.store.person(link.id, people[0].id)!.lastWroteAt).toBe(T + 120_000)
+    expect(r.told.every((t) => !t.title.includes('typed') && !t.title.includes('Typed'))).toBe(true)
+  })
+
+  it('a plain link keeps its one line a link however many people the service saw', () => {
+    const r = rig()
+    const due = seenTells(r.store.live(), { [r.doc.id]: { at: T, open: 1, wrote: T, by: { someone: { at: T, wrote: T } } } }, ZONE, () => [])
+    expect(due.opened).toEqual([{ link: expect.objectContaining({ id: r.doc.id }), at: T, tell: true }])
+    expect(due.people).toEqual([])
   })
 
   it("names the job a link's item is in: a file's by its folder, a LifeOS row's by its sector; with no job, the press goes to the list of links", async () => {

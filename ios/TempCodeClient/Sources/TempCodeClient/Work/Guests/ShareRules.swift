@@ -140,7 +140,7 @@ public enum ShareRules {
         func time(_ ms: Int) -> String { date(ms).formatted(style.hour().minute()).replacingOccurrences(of: "\u{202F}", with: " ") }
         let seen = link.open > 0 ? "in it now" : link.lastOpenedAt.map { "opened \(day($0)), \(time($0))" } ?? "not opened yet"
         let role = GuestLinkDraft.Role(rawValue: link.role.rawValue)?.title
-        return [roles > 1 ? role : nil, "made \(day(link.createdAt))", seen, "until \(day(link.expiresAt))"].compactMap { $0 }.joined(separator: " · ")
+        return [roles > 1 ? role : nil, ruleClause(link.access), "made \(day(link.createdAt))", seen, "until \(day(link.expiresAt))"].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// A fresh key for one press of Create link: the host answers a repeat of it once, never making a second link.
@@ -190,5 +190,150 @@ extension PressTruth {
         case .refused: return .failed(answer.words ?? "")
         case .unknown, .unrecognized: return .mayHaveGone
         }
+    }
+}
+
+/// The same field edits a new link and a kept rule. Never read an empty or unknown gate as public.
+public struct GuestRule: Equatable, Sendable {
+    public enum Kind: String, CaseIterable, Sendable {
+        case anyone = "Anyone With the Link"
+        case emails = "These People"
+        case domain = "Anyone At"
+    }
+
+    public var kind: Kind
+    public var text: String
+
+    public init(_ access: GuestLinkRow.Access? = nil) {
+        switch access {
+        case .emails(let list): kind = .emails; text = list.emails.joined(separator: ", ")
+        case .domain(let list): kind = .domain; text = list.domains.joined(separator: ", ")
+        case .unknown: kind = .emails; text = ""
+        case .anyone, nil: kind = .anyone; text = ""
+        }
+    }
+
+    static let publicDomains: Set<String> = [
+        "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+        "yahoo.com", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
+        "protonmail.com", "pm.me", "gmx.com", "gmx.net", "mail.com", "zoho.com", "yandex.com",
+        "fastmail.com", "hey.com", "qq.com", "163.com",
+    ]
+
+    private static func domain(_ raw: String) -> String? {
+        let value = String(raw.dropFirst(raw.hasPrefix("@") ? 1 : 0)).lowercased()
+        let labels = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard value.utf8.count <= 253, labels.count > 1, labels.allSatisfy({
+            (1...63).contains($0.utf8.count) && $0.first != "-" && $0.last != "-" &&
+                $0.utf8.allSatisfy { asciiLetterOrDigit($0) || $0 == 45 }
+        }) else { return nil }
+        return value
+    }
+
+    private static func asciiLetterOrDigit(_ byte: UInt8) -> Bool {
+        (97...122).contains(byte) || (48...57).contains(byte)
+    }
+
+    static func email(_ raw: String) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parts = value.split(separator: "@", omittingEmptySubsequences: false)
+        guard value.utf8.count <= 254, parts.count == 2, (1...64).contains(parts[0].utf8.count),
+              parts[0].utf8.allSatisfy({ asciiLetterOrDigit($0) || "._%+-".utf8.contains($0) }),
+              domain(String(parts[1])) == String(parts[1]) else { return nil }
+        return value
+    }
+
+    private var entries: [String] {
+        var seen = Set<String>()
+        return text.split { $0 == "," || $0.isNewline }.compactMap {
+            let raw = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = (kind == .domain ? Self.domain(raw) : Self.email(raw)) ?? raw
+            return !value.isEmpty && seen.insert(value).inserted ? value : nil
+        }
+    }
+
+    public var refusal: String? {
+        let list = entries
+        switch kind {
+        case .anyone: return nil
+        case .emails:
+            if list.isEmpty { return "Name at least one email." }
+            if let bad = list.first(where: { Self.email($0) == nil }) { return "\(bad.prefix(80)) is not an email address." }
+            return list.count > 50 ? "A link names 50 addresses at most." : nil
+        case .domain:
+            if list.isEmpty { return "Name a domain." }
+            if let bad = list.first(where: { Self.domain($0) == nil }) { return "\(bad.prefix(80)) is not a domain." }
+            if !Self.publicDomains.isDisjoint(with: list) { return "A domain rule needs an organisation’s domain." }
+            return list.count > 5 ? "A link names 5 domains at most." : nil
+        }
+    }
+
+    public var createAccess: Methods.WorkGuestsCreate.Params.Access? {
+        kind == .anyone ? nil : access
+    }
+
+    public var access: Methods.WorkGuestsCreate.Params.Access {
+        switch kind {
+        case .anyone: .anyone(.init())
+        case .emails: .emails(.init(emails: entries))
+        case .domain: .domain(.init(domains: entries))
+        }
+    }
+
+    /// The same rule as `work.guests.setAccess` takes it.
+    public var setAccess: Methods.WorkGuestsSetAccess.Params.Access {
+        switch kind {
+        case .anyone: .anyone(.init())
+        case .emails: .emails(.init(emails: entries))
+        case .domain: .domain(.init(domains: entries))
+        }
+    }
+}
+
+extension ShareRules {
+    public static func accessWords(_ access: GuestLinkRow.Access?) -> String {
+        switch access {
+        case nil, .anyone: return "anyone with the link"
+        case .unknown: return "nobody"
+        case .emails(let list):
+            let emails = list.emails
+            return emails.count > 1 ? "\(emails.count) people" : emails.first ?? "nobody"
+        case .domain(let list):
+            let domains = list.domains
+            guard let last = domains.last else { return "nobody" }
+            let prefix = domains.count > 1 ? domains.dropLast().joined(separator: ", ") + " or " : ""
+            return "anyone at \(prefix)\(last)"
+        }
+    }
+
+    public static func gated(_ access: GuestLinkRow.Access?) -> Bool {
+        switch access {
+        case nil, .anyone: false
+        default: true
+        }
+    }
+
+    public static func ruleClause(_ access: GuestLinkRow.Access?) -> String? {
+        gated(access) ? accessWords(access) : nil
+    }
+
+    public static func addressFooter(_ access: GuestLinkRow.Access?) -> String {
+        (ruleClause(access).map { "Opens for \($0), by a mailed code. " } ?? "") + "This address shows once."
+    }
+
+    public static func people(_ rows: [GuestLinkRow.People]) -> [GuestLinkRow.People] {
+        rows.filter { $0.removedAt == nil } + rows.filter { $0.removedAt != nil }
+    }
+
+    public static func emptyPeople(_ count: Int?) -> String {
+        guard let count, count > 0 else { return "No one has proved an email yet." }
+        let who = count == 1 ? "1 person" : "\(count) people"
+        return "\(who) proved an email. This key can’t show their details."
+    }
+
+    public static func seen(_ person: GuestLinkRow.People) -> String {
+        if person.open > 0 && person.removedAt == nil { return "In it now" }
+        guard let ms = person.lastSeenAt else { return "Not opened yet" }
+        return "Last seen " + Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened)
     }
 }

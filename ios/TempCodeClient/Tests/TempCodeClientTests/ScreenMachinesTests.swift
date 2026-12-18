@@ -45,6 +45,9 @@ import TempCodeContract
 
     @Test func `a screen the computer will not show says why in his words`() {
         #expect(ScreenMachines.refusedLine(.init(rawValue: "refused"), name: "Mac mini") == "Mac mini doesn’t let this phone watch its screen.")
+        ThisDevice.$forced.withValue(.pad) {
+            #expect(ScreenMachines.refusedLine(.init(rawValue: "refused"), name: "Mac mini") == "Mac mini doesn’t let this iPad watch its screen.")
+        }
         #expect(ScreenMachines.refusedLine(.init(rawValue: "unsupported"), name: "Mac mini") == "Mac mini can’t show its screen. Update Docket there.")
         #expect(ScreenMachines.refusedLine(.init(rawValue: "permission"), name: "Mac mini") == nil)
     }

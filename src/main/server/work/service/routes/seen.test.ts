@@ -1,0 +1,19 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { noteOpened, noteWrote, seen } from './seen'
+
+describe('what the service saw of a link', () => {
+  beforeEach(() => seen.clear())
+
+  it('keeps each person under a gate apart: when they last opened it and last changed it', () => {
+    noteOpened('l1', 'p1', 100)
+    noteOpened('l1', 'p2', 200)
+    noteWrote('l1', 'p1', 300)
+    expect(seen.get('l1')).toEqual({ at: 200, open: 0, wrote: 300, by: { p1: { at: 100, wrote: 300 }, p2: { at: 200 } } })
+  })
+
+  it('a plain link holds no one by name', () => {
+    noteOpened('l2', undefined, 100)
+    noteWrote('l2', undefined, 150)
+    expect(seen.get('l2')).toEqual({ at: 100, open: 0, wrote: 150 })
+  })
+})

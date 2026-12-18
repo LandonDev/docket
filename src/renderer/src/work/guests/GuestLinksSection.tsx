@@ -6,6 +6,8 @@ import { registry } from "../../lib/connection";
 import { hostFailure } from "../../lib/hostFailure";
 import { Face } from "../mail/face";
 import { confirmReplace, confirmRevoke, MadeLinkDialog } from "./Share";
+import { gated } from "@shared/work/guestAccess";
+import { PeopleDialog } from "./PeopleDialog";
 import { guestsCall, isLive, linkFacts, shortDay, type GuestLinkRow } from "./api";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
 import { NO_ANSWER } from "../../lib/connection/openRead";
@@ -23,7 +25,8 @@ import { SettingRow } from "../../surfaces/settings/parts/SettingRow";
  * that says another serves them is asked there, once. One that does not answer is its own red line with Retry, and
  * the others' links stay. A live row's Replace address… (asked first: the old address stops opening; the new one
  * shows once, to copy) and Revoke… (asked first, never undone) show on hover. Each row's facts are `linkFacts`, as
- * the Share sheet's. Past eight links a find field narrows them.
+ * the Share sheet's. A link with a rule has People… first in its menu (PeopleDialog.tsx), an ended one too, there to
+ * read alone. Past eight links a find field narrows them.
  */
 export function GuestLinksRow({ hosts, open: startOpen = false }: { hosts: readonly string[]; /** The sheet open from the first paint: the preview's seam. */ open?: boolean }) {
   const guests = useGuestLinks(hosts);
@@ -83,7 +86,13 @@ export function GuestLinksSection({ hosts }: { hosts: readonly string[] }) {
 
 type GuestLinks = ReturnType<typeof useGuestLinks>;
 
-const LINK_MENU: MenuRow[] = [{ kind: "item", id: "replace", label: "Replace address…" }, { kind: "sep" }, { kind: "item", id: "revoke", label: "Revoke…", danger: true }];
+const PEOPLE: MenuRow = { kind: "item", id: "people", label: "People…" };
+const LIVE_MENU: MenuRow[] = [{ kind: "item", id: "replace", label: "Replace address…" }, { kind: "sep" }, { kind: "item", id: "revoke", label: "Revoke…", danger: true }];
+
+/** A link's menu: People… under a rule, a live link's two acts; an ended link with no rule has none. */
+function menuOf(link: GuestLinkRow): MenuRow[] {
+  return [...(gated(link.access) ? [PEOPLE] : []), ...(isLive(link) ? LIVE_MENU : [])];
+}
 
 function useGuestLinks(computers: readonly string[]) {
   const [rows, setRows] = useState<{ env: string; link: GuestLinkRow }[] | null>(null);
@@ -142,6 +151,9 @@ const NO_ROWS: { env: string; link: GuestLinkRow }[] = [];
 function GuestLinksList({ guests }: { guests: GuestLinks }) {
   const { rows, failed, error, setError, retrying, retry, load, made, setMade, revoking, setRevoking } = guests;
   const filter = useListFilter(rows ?? NO_ROWS, linkWords);
+  // The link whose people are open, by id: its row is read from the list, so it reads again as the list does.
+  const [peopleOf, setPeopleOf] = useState<string | null>(null);
+  const people = peopleOf ? rows?.find((r) => r.link.id === peopleOf) : undefined;
   // The address is never kept: a new one is made and shown once to copy, and the one before stops opening, so he is asked first.
   const replace = async (env: string, link: GuestLinkRow): Promise<void> => {
     if (!(await confirmReplace(link.name))) return;
@@ -191,9 +203,10 @@ function GuestLinksList({ guests }: { guests: GuestLinks }) {
       {error ? <PageError>{error}</PageError> : null}
       <Region loading={rows === null} label="Loading guest links" bones={() => <LinkRows rows={SAMPLE_LINKS} revoking={null} onPick={NO_PICK} />}>
         {rows?.length === 0 && failed.length === 0 ? <PageEmpty>No guest links</PageEmpty> : null}
-        <LinkRows rows={filter.shown} revoking={revoking} onPick={(id, env, link) => void (id === "replace" ? replace(env, link) : revoke(env, link))} />
+        <LinkRows rows={filter.shown} revoking={revoking} onPick={(id, env, link) => void (id === "people" ? setPeopleOf(link.id) : id === "replace" ? replace(env, link) : revoke(env, link))} />
       </Region>
       {made ? <MadeLinkDialog url={made.url} link={made.link} title={made.link.title} onClose={() => setMade(null)} /> : null}
+      {people ? <PeopleDialog env={people.env} link={people.link} onChanged={() => void load()} onClose={() => setPeopleOf(null)} /> : null}
     </>
   );
 }
@@ -201,12 +214,12 @@ function GuestLinksList({ guests }: { guests: GuestLinks }) {
 type LinkPick = (id: string, env: string, link: GuestLinkRow) => void;
 const NO_PICK: LinkPick = () => undefined;
 
-/** Every link a row: who, to what, its facts, and a live one's menu. Given the sample, it is the list's bones. */
+/** Every link a row: who, to what, its facts, and its menu where it has one. Given the sample, it is the list's bones. */
 function LinkRows({ rows, revoking, onPick }: { rows: readonly { env: string; link: GuestLinkRow }[]; revoking: string | null; onPick: LinkPick }) {
   return rows.map(({ env, link }) => (
     <PageRow key={link.id} data-guest-link={link.id} media={<Face name={link.name} size="row" />} title={link.name} description={linkFacts(link, { item: true })}>
-      {isLive(link) ? (
-        // Both acts ask first and sit in the row's menu, there at rest, never on hover alone.
+      {menuOf(link).length > 0 ? (
+        // Replace and Revoke ask first and sit in the row's menu, there at rest, never on hover alone.
         <RowsMenu
           label={`${link.name}'s link`}
           trigger={
@@ -214,7 +227,7 @@ function LinkRows({ rows, revoking, onPick }: { rows: readonly { env: string; li
               {revoking?.endsWith(link.id) ? <BusyLabel busy label="" /> : <MoreHorizontal />}
             </Button>
           }
-          rows={LINK_MENU}
+          rows={menuOf(link)}
           onPick={(id) => onPick(id, env, link)}
           align="end"
         />

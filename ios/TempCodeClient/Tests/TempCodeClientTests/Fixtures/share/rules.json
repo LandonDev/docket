@@ -1,4 +1,703 @@
 {
+  "publicDomains": [
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "msn.com",
+    "yahoo.com",
+    "ymail.com",
+    "icloud.com",
+    "me.com",
+    "mac.com",
+    "aol.com",
+    "proton.me",
+    "protonmail.com",
+    "pm.me",
+    "gmx.com",
+    "gmx.net",
+    "mail.com",
+    "zoho.com",
+    "yandex.com",
+    "fastmail.com",
+    "hey.com",
+    "qq.com",
+    "163.com"
+  ],
+  "rules": [
+    {
+      "raw": {
+        "kind": "anyone"
+      },
+      "refusal": null,
+      "normalized": {
+        "kind": "anyone"
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": []
+      },
+      "refusal": "Name at least one email.",
+      "normalized": {
+        "kind": "emails",
+        "emails": []
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          " Ana@PURDUE.edu ",
+          "ana@purdue.edu"
+        ]
+      },
+      "refusal": null,
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "ana@purdue.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "ana@purdue.edu",
+          "ana+tag@purdue.edu"
+        ]
+      },
+      "refusal": null,
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "ana@purdue.edu",
+          "ana+tag@purdue.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "ana+tag@purdue.edu"
+        ]
+      },
+      "refusal": null,
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "ana+tag@purdue.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "purdue.edu"
+        ]
+      },
+      "refusal": null,
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "purdue.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "@PURDUE.edu",
+          "lab.edu",
+          "work.edu"
+        ]
+      },
+      "refusal": null,
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "purdue.edu",
+          "lab.edu",
+          "work.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": []
+      },
+      "refusal": "Name a domain.",
+      "normalized": {
+        "kind": "domain",
+        "domains": []
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "gmail.com"
+        ]
+      },
+      "refusal": "A domain rule needs an organisation’s domain.",
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "gmail.com"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "a..edu"
+        ]
+      },
+      "refusal": "a..edu is not a domain.",
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "a..edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "bad-.edu"
+        ]
+      },
+      "refusal": "bad-.edu is not a domain.",
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "bad-.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "purdúe.edu"
+        ]
+      },
+      "refusal": "purdúe.edu is not a domain.",
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "purdúe.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.edu"
+        ]
+      },
+      "refusal": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.edu is not a domain.",
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "a@@b.edu"
+        ]
+      },
+      "refusal": "a@@b.edu is not an email address.",
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "a@@b.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "a@ b.edu"
+        ]
+      },
+      "refusal": "a@ b.edu is not an email address.",
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "a@ b.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "\"a\"@b.edu"
+        ]
+      },
+      "refusal": "\"a\"@b.edu is not an email address.",
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "\"a\"@b.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.edu"
+        ]
+      },
+      "refusal": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.edu is not an email address.",
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "domain",
+        "domains": [
+          "0.edu",
+          "1.edu",
+          "2.edu",
+          "3.edu",
+          "4.edu",
+          "5.edu"
+        ]
+      },
+      "refusal": "A link names 5 domains at most.",
+      "normalized": {
+        "kind": "domain",
+        "domains": [
+          "0.edu",
+          "1.edu",
+          "2.edu",
+          "3.edu",
+          "4.edu",
+          "5.edu"
+        ]
+      }
+    },
+    {
+      "raw": {
+        "kind": "emails",
+        "emails": [
+          "0@a.edu",
+          "1@a.edu",
+          "2@a.edu",
+          "3@a.edu",
+          "4@a.edu",
+          "5@a.edu",
+          "6@a.edu",
+          "7@a.edu",
+          "8@a.edu",
+          "9@a.edu",
+          "10@a.edu",
+          "11@a.edu",
+          "12@a.edu",
+          "13@a.edu",
+          "14@a.edu",
+          "15@a.edu",
+          "16@a.edu",
+          "17@a.edu",
+          "18@a.edu",
+          "19@a.edu",
+          "20@a.edu",
+          "21@a.edu",
+          "22@a.edu",
+          "23@a.edu",
+          "24@a.edu",
+          "25@a.edu",
+          "26@a.edu",
+          "27@a.edu",
+          "28@a.edu",
+          "29@a.edu",
+          "30@a.edu",
+          "31@a.edu",
+          "32@a.edu",
+          "33@a.edu",
+          "34@a.edu",
+          "35@a.edu",
+          "36@a.edu",
+          "37@a.edu",
+          "38@a.edu",
+          "39@a.edu",
+          "40@a.edu",
+          "41@a.edu",
+          "42@a.edu",
+          "43@a.edu",
+          "44@a.edu",
+          "45@a.edu",
+          "46@a.edu",
+          "47@a.edu",
+          "48@a.edu",
+          "49@a.edu",
+          "50@a.edu"
+        ]
+      },
+      "refusal": "A link names 50 addresses at most.",
+      "normalized": {
+        "kind": "emails",
+        "emails": [
+          "0@a.edu",
+          "1@a.edu",
+          "2@a.edu",
+          "3@a.edu",
+          "4@a.edu",
+          "5@a.edu",
+          "6@a.edu",
+          "7@a.edu",
+          "8@a.edu",
+          "9@a.edu",
+          "10@a.edu",
+          "11@a.edu",
+          "12@a.edu",
+          "13@a.edu",
+          "14@a.edu",
+          "15@a.edu",
+          "16@a.edu",
+          "17@a.edu",
+          "18@a.edu",
+          "19@a.edu",
+          "20@a.edu",
+          "21@a.edu",
+          "22@a.edu",
+          "23@a.edu",
+          "24@a.edu",
+          "25@a.edu",
+          "26@a.edu",
+          "27@a.edu",
+          "28@a.edu",
+          "29@a.edu",
+          "30@a.edu",
+          "31@a.edu",
+          "32@a.edu",
+          "33@a.edu",
+          "34@a.edu",
+          "35@a.edu",
+          "36@a.edu",
+          "37@a.edu",
+          "38@a.edu",
+          "39@a.edu",
+          "40@a.edu",
+          "41@a.edu",
+          "42@a.edu",
+          "43@a.edu",
+          "44@a.edu",
+          "45@a.edu",
+          "46@a.edu",
+          "47@a.edu",
+          "48@a.edu",
+          "49@a.edu",
+          "50@a.edu"
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "anyone"
+        },
+        "people": []
+      },
+      "words": "anyone with the link",
+      "facts": "Edit",
+      "matches": true
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "emails",
+          "emails": []
+        },
+        "people": []
+      },
+      "words": "nobody",
+      "facts": "Edit, nobody",
+      "matches": false
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "emails",
+          "emails": [
+            "ana@purdue.edu"
+          ]
+        },
+        "people": []
+      },
+      "words": "ana@purdue.edu",
+      "facts": "Edit, ana@purdue.edu",
+      "matches": true
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "emails",
+          "emails": [
+            "ana@purdue.edu",
+            "ana+tag@purdue.edu"
+          ]
+        },
+        "people": []
+      },
+      "words": "2 people",
+      "facts": "Edit, 2 people",
+      "matches": true
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "emails",
+          "emails": [
+            "ana+tag@purdue.edu"
+          ]
+        },
+        "people": []
+      },
+      "words": "ana+tag@purdue.edu",
+      "facts": "Edit, ana+tag@purdue.edu",
+      "matches": false
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "domain",
+          "domains": [
+            "purdue.edu"
+          ]
+        },
+        "people": []
+      },
+      "words": "anyone at purdue.edu",
+      "facts": "Edit, anyone at purdue.edu",
+      "matches": false
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "domain",
+          "domains": [
+            "purdue.edu",
+            "lab.edu",
+            "work.edu"
+          ]
+        },
+        "people": []
+      },
+      "words": "anyone at purdue.edu, lab.edu or work.edu",
+      "facts": "Edit, anyone at purdue.edu, lab.edu or work.edu",
+      "matches": false
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "domain",
+          "domains": [
+            "purdue.edu"
+          ]
+        },
+        "people": [
+          {
+            "id": "p",
+            "name": "Ana",
+            "email": "ana+tag@purdue.edu",
+            "via": "code",
+            "provedAt": 2,
+            "lastSeenAt": null,
+            "open": 0,
+            "removedAt": null
+          }
+        ]
+      },
+      "words": "anyone at purdue.edu",
+      "facts": "Edit, anyone at purdue.edu",
+      "matches": true
+    },
+    {
+      "row": {
+        "id": "l",
+        "name": "Ana",
+        "source": {
+          "at": "lifeos",
+          "table": "docs",
+          "id": "d"
+        },
+        "title": "Notes",
+        "role": "edit",
+        "createdAt": 1,
+        "expiresAt": 10,
+        "revokedAt": null,
+        "by": "owner",
+        "lastOpenedAt": null,
+        "open": 0,
+        "access": {
+          "kind": "domain",
+          "domains": [
+            "purdue.edu"
+          ]
+        },
+        "people": [
+          {
+            "id": "p",
+            "name": "Ana",
+            "email": "ana@purdue.edu",
+            "via": "code",
+            "provedAt": 2,
+            "lastSeenAt": null,
+            "open": 0,
+            "removedAt": 3
+          }
+        ]
+      },
+      "words": "anyone at purdue.edu",
+      "facts": "Edit, anyone at purdue.edu",
+      "matches": false
+    }
+  ],
   "refusals": [
     "Guest links open Docket documents. Share this file from where it lives.",
     "Guest links open Docket sheets. Share this file from where it lives.",

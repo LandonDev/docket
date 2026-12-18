@@ -44,6 +44,7 @@ import {
 } from "./api";
 import { downloadKindOfSource, keepDownloads, keptDownloads } from "./downloads";
 import { gated } from "@shared/work/guestAccess";
+import { PeopleDialog } from "./PeopleDialog";
 import { ANYONE, ruleOf, WhoCanOpen, WhoCanOpenDialog, whoRefusal, type Who } from "./WhoCanOpen";
 
 /** What a Share sheet is for: a source a link can take, or the one line that says what to do instead. */
@@ -54,7 +55,8 @@ export type ShareTarget = { source: GuestSource } | { why: string };
  * Files row's menu and More. On top, a new link: who it is for, who can open it (anyone with the link, named emails or
  * a domain's mailboxes, proved by a mailed code), what they can do, the day it ends; Create link shows the address
  * once, with Copy. Under it, the item's live links, each with what they can do, who can open it, when it was made,
- * last opened and ends, and its menu: Replace address…, Who can open…, the role, Revoke. Where no link can be made, one line says what to do
+ * last opened and ends, and its menu: Replace address…, Who can open…, People… (a link with a rule: who proved an
+ * email under it, PeopleDialog.tsx), the role, Revoke. Where no link can be made, one line says what to do
  * instead, in the form's place. A Purdue workspace's file is university data: one line says so over Create link.
  * Making or widening a link is his press here; a thread only asks (`guest_link`, held in the Outbox). `focus` names the
  * link it opened for (a draft's chip, Manage…): that row's menu is open on it, where its access and downloads change.
@@ -336,6 +338,7 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [people, setPeople] = useState(false);
   const act = async (run: () => Promise<void>, failed: string): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -379,6 +382,8 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuItem onClick={() => void replace()}>Replace address…</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setAsking(true)}>Who can open…</DropdownMenuItem>
+          {/* Only a rule makes people: a link for anyone has none to show. */}
+          {gated(link.access) ? <DropdownMenuItem onClick={() => setPeople(true)}>People…</DropdownMenuItem> : null}
           {roles.length > 1 ? (
             <>
               <DropdownMenuSeparator />
@@ -423,6 +428,7 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
         </DropdownMenuContent>
       </DropdownMenu>
       {asking ? <WhoCanOpenDialog env={env} link={link} onSaved={onChanged} onClose={() => setAsking(false)} /> : null}
+      {people ? <PeopleDialog env={env} link={link} onChanged={onChanged} onClose={() => setPeople(false)} /> : null}
     </div>
   );
 }
