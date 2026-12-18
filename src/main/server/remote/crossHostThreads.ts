@@ -75,7 +75,7 @@ import {
 import type { FleetThreads } from '../fleet/threads'
 import type { FleetClaims } from '../fleet/claims'
 import type { WorkspaceMeta } from '@shared/domain'
-import { fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { fencedSession, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { EventRow, PermissionPolicy, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
 import { ForwardAskerSchema, type ForwardAsker } from '@shared/forwarding'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
@@ -1151,6 +1151,8 @@ export class CrossHostThreads {
                 ? 'it is archived'
                 : sessionScopeOf(meta) === 'work'
                   ? 'it is a Work thread, and a batch on another host takes none'
+                : protectedBatchThread(meta)
+                  ? 'a master on another computer cannot adopt a protected thread'
                 : meta.masterId && meta.masterId !== a.masterId
                   ? `it is in the batch of ${meta.masterId}`
                   : owner && owner !== caller.environmentId
@@ -1819,6 +1821,7 @@ export class CrossHostThreads {
       // As stamped here: its owner confirms a record that holds none (one registered by an older host).
       scope: sessionScopeOf(m),
       fenced: fencedSession(m),
+      projectPress: protectedBatchThread(m),
       idleForSeconds: Math.max(0, Math.round((Date.now() - this.deps.registry.lastActivityAt(m.id)) / 1000)),
       parentSessionId: m.parentId,
       at: Date.now(),

@@ -181,6 +181,10 @@ export function workAdmissionFor(
 export const projectPressRequired = (session: { openedRepo?: unknown; projectPress?: true; linkFrom?: { by: string; projectSector?: string; projectPress?: true } | null }): boolean =>
   !!session.openedRepo || !!session.projectPress || projectThread(session) || session.linkFrom?.projectPress === true
 
+/** A plain batch cannot take or copy this thread, even when only a message put it under the press rule. */
+export const protectedBatchThread = (session: Parameters<typeof projectPressRequired>[0] & { scope?: SessionScope | null; farStarter?: string }): boolean =>
+  (session.scope !== 'work' && session.linkFrom?.by === 'thread') || projectPressRequired(session) || session.farStarter === 'project'
+
 /**
  * Whether a thread's words may reach a reader's model, or its state alone (docs/agents/workspace-links.md "Reach
  * between threads"): a reader inside the fence reads them; one that loads his own servers reads a code thread's, and

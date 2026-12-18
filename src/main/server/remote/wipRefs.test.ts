@@ -232,6 +232,32 @@ describe('WipRefs', () => {
     await expect.poll(refOf).toBeNull()
   })
 
+  it('keeps protected batch members out of the mirror even when the batch predates the mark', async () => {
+    const link = { by: 'thread' as const, host: 'box', workspaceId: 'job' }
+    for (const m of [meta({ linkFrom: link }), meta({ linkFrom: { ...link, projectSector: 'purdue' } }), meta({ projectPress: true }), meta({ farStarter: 'project' })]) {
+      const h = harness(m)
+      await h.refs.send(m.id)
+      expect(h.calls).toEqual([])
+    }
+    expect(refOf()).toBeNull()
+  })
+
+  it('checks again if a message marks the member while the box answers', async () => {
+    const m = meta()
+    const asks: string[] = []
+    const refs = new WipRefs({
+      environmentId: 'mac', projectOf: () => 'proj', get: () => m, getSetting: () => null, setSetting: () => {},
+      notesOf: () => 'private notes',
+      box: () => ({ request: async p => {
+        asks.push(p.ask)
+        m.projectPress = true
+        return { have: [] }
+      } })
+    })
+    await refs.send(m.id)
+    expect(asks).toEqual(['have'])
+  })
+
   it('sends nothing for a thread outside a batch, a master, a Work thread, or one on the default branch', async () => {
     write(join(work, 'a.txt'), 'two\n')
     for (const m of [meta({ masterId: null }), meta({ isMaster: true }), meta({ scope: 'work' })]) {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { WIP_CANDIDATES_MAX, WIP_CHUNK_BYTES, WIP_NOTES_MAX, WIP_PACK_CAP, WIP_THREAD, type WipGot, type WipPutParams, type WipReplaced } from '@shared/contract-wip'
 import type { SessionMeta, SessionStatus } from '@shared/events'
+import { protectedBatchThread } from '@shared/work/ids'
 import { isSecretPath } from '@shared/secretPaths'
 import { execFileChildBudgeted } from '../spawnBudget'
 
@@ -465,8 +466,8 @@ interface Sent {
 const SENT_PREFIX = 'wip.sent.'
 const DROPS_KEY = 'wip.drops'
 
-/** A batch thread with work of its own: not a master, not a Work thread (the fence keeps a job's files off the code side). */
-const isBatchThread = (m: SessionMeta): boolean => !!m.masterId && !m.isMaster && m.scope !== 'work'
+/** Only ordinary code members may send their work and notes to the batch mirror. */
+const isBatchThread = (m: SessionMeta): boolean => !!m.masterId && !m.isMaster && m.scope !== 'work' && !protectedBatchThread(m)
 
 export class WipRefs {
   private readonly last = new Map<string, SessionStatus>()
@@ -541,14 +542,19 @@ export class WipRefs {
   }
 
   private async sendNow(id: string): Promise<void> {
-    const meta = this.deps.get(id)
-    if (!meta || meta.archived || !isBatchThread(meta) || this.deps.isRetired?.(id)) return
+    // A protected message can arrive while Git runs or while the box answers.
+    const eligible = () => {
+      const row = this.deps.get(id)
+      return row && !row.archived && isBatchThread(row) && !this.deps.isRetired?.(id) ? row : null
+    }
+    const meta = eligible()
+    if (!meta) return
     const project = this.deps.projectOf(meta)
     if (!project) return
     const box = this.deps.box()
     if (!box) return
     const snap = await snapshot(meta.cwd, this.git)
-    if (!snap) return
+    if (!snap || !eligible()) return
     const sent = this.sentOf(id)
     const notes = this.deps.notesOf?.(id)?.slice(0, WIP_NOTES_MAX) ?? null
     // Nothing changed since the last send: nothing goes.
@@ -561,8 +567,10 @@ export class WipRefs {
     let have = box.local ? await ask([snap.commit]) : []
     if (!have.includes(snap.commit)) {
       const candidates = [...new Set([snap.commit, ...(await candidatesOf(meta.cwd, snap.head, sent?.project === project ? sent.commit : null, this.git))])].slice(0, WIP_CANDIDATES_MAX)
+      if (!eligible()) return
       have = await ask(candidates)
     }
+    if (!eligible()) return
     const sendId = randomUUID()
     const side = { head: snap.head, branch: snap.branch, ...(notes !== null ? { notes } : {}) }
     let answer: { replaced?: WipReplaced } | undefined
@@ -573,6 +581,7 @@ export class WipRefs {
       if (pack.length > WIP_PACK_CAP) return this.log(`${id}: ${Math.round(pack.length / 1048576)} MiB is over what a snapshot carries; not sent`)
       const parts = Math.max(1, Math.ceil(pack.length / WIP_CHUNK_BYTES))
       for (let part = 0; part < parts; part++) {
+        if (!eligible()) return
         const data = pack.subarray(part * WIP_CHUNK_BYTES, (part + 1) * WIP_CHUNK_BYTES).toString('base64')
         answer = (await box.request({ ask: 'put', from, project, thread: id, commit: snap.commit, base: have, sendId, part, parts, data, ...side })) as typeof answer
         if (answer?.replaced) break

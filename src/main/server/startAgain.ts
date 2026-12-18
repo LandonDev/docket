@@ -5,6 +5,7 @@ import type { WipGot, WipPutParams, WipReplaced } from '@shared/contract-wip'
 import { START_AGAIN, encodeAgentId } from '@shared/contract-crosshost'
 import { RESTART_ELSEWHERE_TOOL_NAME } from '@shared/gate'
 import type { SessionMeta, AgentEvent } from '@shared/events'
+import { fencedSession, protectedBatchThread } from '@shared/work/ids'
 import type { HostsAnswer } from '@shared/hostFacts'
 import { START_AGAIN_AFTER_MS, mayStartAgain, offlineFor, startAgainAt } from '@shared/startAgain'
 import type { RemoteChildRecord, StartOnHostArgs } from './crossHostAgents'
@@ -274,6 +275,11 @@ export class StartAgain {
     if (!rec) return 'not a thread of your batch on another computer'
     const id = encodeAgentId(rec.environmentId, rec.sessionId)
     if (rec.work) return 'a Work thread keeps no work on the box'
+    // A restart makes a fresh, ordinary code thread. A saved batch can predate the adoption and snapshot checks.
+    if (rec.linkCode || rec.fenced || rec.projectPress || fencedSession(master) || protectedBatchThread(master))
+      return 'a protected thread cannot start again from the batch copy'
+    if (rec.fenced !== false || rec.projectPress !== false)
+      return `Docket on ${this.nameOf(rec.environmentId)} has not confirmed that this thread can restart without protection`
     if (rec.status === 'done' || this.deps.settled(master.id, id)) return 'it already landed or holds its landing'
     if (rec.pending || rec.placing) return 'its start is still out: its computer has not taken it yet'
     const link = this.linkOf(rec.environmentId)

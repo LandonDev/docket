@@ -9155,7 +9155,7 @@ function matrixFile(): string | null {
 
 describe('Batches: move_thread (lane N5)', () => {
   const PC = `env_${'p'.repeat(22)}`
-  it('refuses an adopted project thread and other protected members before calling the mover', async () => {
+  it('refuses protected adoptions and refuses to move members of a saved batch', async () => {
     const link = { by: 'thread' as const, host: 'local', workspaceId: 'job' }
     const members = [
       meta('project', { linkFrom: { ...link, projectSector: 'purdue' } }),
@@ -9167,7 +9167,10 @@ describe('Batches: move_thread (lane N5)', () => {
     const move = vi.fn()
     const b = w.make({ move })
     for (const member of members) {
-      expect((await b.adoptAll('m', [member.id])).adopted).toContain(member.id)
+      expect(await b.adoptTool(w.sessions.get('m')!, { threadId: member.id })).toMatch(/^refused: .*protected thread/)
+      expect(w.sessions.get(member.id)?.masterId).toBeFalsy()
+      // A batch saved before this check may still contain the member.
+      w.sessions.set(member.id, { ...member, masterId: 'm' })
       expect(await b.moveTool(w.sessions.get('m')!, { threadId: member.id, to: PC })).toMatch(/only the person/)
     }
     expect(move).not.toHaveBeenCalled()

@@ -97,13 +97,15 @@ The host names the computer to update if it cannot verify support for
 A direct push must name the computer bound to the sending socket.
 On a relay, the box checks the source against the connection it chose.
 Only the registered box can pass that source to the destination.
+Update the box first. A newer Mac refuses every move through an older
+box that omits `relaySource`, including an ordinary code move.
 The person who asked for the move may be on a third computer.
 A direct probe asks the destination for the job. The destination asks
 the home for the exact grant again at import. It finds or creates the
 stand-in and resolves the checkout by `linkId`. It can fetch a linked
 checkout with `project.ensureLinked`. A sender cannot choose a local path.
 
-The source saves the thread’s work in `refs/docket/wip/<thread>` and
+The source saves the thread’s work in its local `refs/docket/wip/<thread>` and
 sends a Git bundle over the move connection. It does not push to origin.
 A message that passes the press rule also makes a move use a bundle.
 The source refuses a private child under an ordinary root before it can push.
@@ -117,6 +119,21 @@ tree in place under a different branch name. Work keeps its job folder
 and a separate checkout for `repo_open`. A project thread runs in its
 private tree. Each computer’s other full-access threads can still read
 that tree. The [Outbox](work-outbox.md) keeps pending acts waiting.
+
+The move ref points to the branch tip or a snapshot of the tree with
+uncommitted edits. It lives in the repo on the two computers. If the box
+is one of them, anyone who can read that checkout’s Git objects can read
+the snapshot, including another thread with full shell access. The ref
+does not include Docket’s separate notes. A relay does not add the snapshot
+to the box’s batch mirror.
+
+Protected threads skip the automatic batch copy. A mirror from an older
+version or from before a message marked the thread can still hold the
+tree and, beside the ref, the branch name, tip and up to 64,000 characters
+of notes. Anyone with read access to the mirror can read them. A registered
+peer with `admin` and the project and thread ids can also ask the box for
+them through `wip.put`. The box checks the socket but has no job check on
+that read. See [the box guide](../box.md#work-in-progress-on-the-box).
 
 ## Project threads
 
@@ -388,7 +405,7 @@ supervising tool (orchestration.ts `supervisedBy`); what a read gives is the one
   its code threads did; it takes its orders from him.
 - Words from inside the Work fence reach a thread that loads his own servers only as its state, on every path into a
   wake. THE FENCE IS THE SOURCE'S, NOT ITS SCOPE: a Work thread, and a code thread a job's thread started (marked,
-  `linkFrom.by === 'thread'`), run inside it (`fencedSession`), so a marked code build in a code master's batch posts and
+  `linkFrom.by === 'thread'`), run inside it (`fencedSession`), so a marked code build in an old plain batch posts and
   settles to that master as state alone. One rule, `wordsReach(reader, sourceFenced)` (src/shared/work/ids.ts), asked by
   the settle report here (orchestration.ts `notifyParentOfSettle`; a plan's report, planFlow.ts), the settle from another
   host whatever reply its host sent (crossHostAgents.ts `settled`, by the record's `fenced`), and a master's news
@@ -645,10 +662,10 @@ LifeOS writes through the draft-only sector key. Since it lands:
   process-guard mark; at full access that is no more than the thread's shell, and nothing sweeps what it leaves.
 - **A far landing's first push.** A batch thread of another host's master pushes its branch to origin before that
   host is asked, held or not, whatever `push` it was called with (as every far batch thread does).
-- **His own code master.** It may hold a marked thread (`batchMayHold`). The thread's reply and posts reach that
-  master as its state alone (above), but the batch engine's own messages still name it: its branch name, its commit
-  subjects (a landing's and a release's notes) and its title in batch.ts's lines to the master (a landing, a held
-  land, a gate, a release) reach that master in full.
+- **His own code master.** A plain code master cannot adopt a marked thread or a thread that needs a press
+  after a message. This holds here and on another computer. A batch saved before this check may still name one.
+  The batch engine can still name its title, branch and commit subjects. It cannot copy its work to the mirror
+  or use `restart_elsewhere` to start a new thread from an old copy.
 
 The Purdue note and the stricter and looser choices are in the landing note,
 `.temp-code/plans/landed/F-workspace-links.md`.

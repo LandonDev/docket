@@ -36,7 +36,7 @@ import { DEPLOY_HELPERS_HINT, type DeployStatus, type HostJobStatus, type HostLo
 import { StandingPatchSchema } from '@shared/rules'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
 import type { SessionMeta } from '@shared/events'
-import { fencedSession, projectPressRequired, sessionScopeOf } from '@shared/work/ids'
+import { fencedSession, projectPressRequired, protectedBatchThread, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
@@ -1161,7 +1161,9 @@ export class Batches {
                 ? 'it is archived'
                 : s.masterId && s.masterId !== masterId
                   ? `it is in the batch of ${s.masterId}`
-                  : null
+                  : !fencedSession(master) && protectedBatchThread(s)
+                    ? 'a plain code master cannot adopt a protected thread'
+                    : null
       if (why) {
         refused.push({ sessionId: id, why })
         continue

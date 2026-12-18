@@ -495,7 +495,9 @@ describe('the fence a marked code thread runs inside', () => {
     const facts = scopeFactsOf(registry)
     expect(batchMayHold(facts, registry.get(workThread.id)!, m)).toBe(true)
     expect(batchMayHold(facts, m, registry.get(codeThread.id)!)).toBe(false)
-    expect(batchMayHold(facts, registry.get(codeThread.id)!, m)).toBe(true)
+    expect(batchMayHold(facts, registry.get(codeThread.id)!, m)).toBe(false)
+    expect(batchMayHold(facts, codeThread, { ...codeThread, id: 'recipient', projectPress: true })).toBe(false)
+    expect(batchMayHold(facts, codeThread, { ...m, linkFrom: { ...m.linkFrom!, projectSector: 'purdue' } })).toBe(false)
     expect(batchMayHold(facts, registry.get(workThread.id)!, registry.get(codeThread.id)!)).toBe(false)
     emits.get(m.id)?.({ type: 'turn-complete' } as AgentEvent)
     emits.get(m.id)?.({ type: 'status', status: 'idle' })
@@ -757,7 +759,9 @@ describe('the name is a word too (A R9-S4)', () => {
     await new Promise((r) => setTimeout(r, 0))
     const title = registry.get(build)!.title
     expect(title).toContain('Acme')
-    registry.setBatchMembership(build, master.id)
+    expect(() => registry.setBatchMembership(build, master.id)).toThrow(/a batch holds threads of one scope/)
+    // A batch saved before the refusal still has to hide the title at settle.
+    store.updateSession(build, { masterId: master.id })
     registry.setBatchMembership(codeThread.id, master.id)
     const plainTitle = registry.get(codeThread.id)!.title
     emits.get(build)?.({ type: 'assistant-text', text: 'invoice 99k is ready' } as AgentEvent)

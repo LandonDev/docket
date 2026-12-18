@@ -420,6 +420,8 @@ Read the file a task touches before changing that subject.
   A job thread can open a linked repo with `repo_open`. Each diff needs review.
   Project moves need `threads.projectMove`, his own computers and a live home link.
   Only he may move a protected thread. The batch tool checks every row at the source.
+  Plain masters cannot adopt protected threads. Protected members skip the
+  batch mirror and `restart_elsewhere`. Update the box before relayed moves.
   Restore skips hooks and filters. The Outbox checks each arriving act by kind.
   Each held project act needs his press. The rule follows children and messages
   on every computer ([work-scope.md](docs/agents/work-scope.md)).

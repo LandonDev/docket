@@ -6911,10 +6911,17 @@ src/shared/contract-wip.ts). Nothing goes to origin. A thread whose
 computer has dropped is started again on another from that ref ("Starting
 the work again", below).
 
-Which threads: a batch thread (`masterId` set), not a master and not a
-Work thread, whose cwd is on a branch of its own (checked out, and not the
-repository's default branch). A thread on main, or on a detached head,
-sends nothing.
+Only ordinary code members of a batch send their work, on a branch of
+their own. Masters, Work threads, marked code threads and threads that
+need a press skip this copy. A thread on the default branch or a detached
+head also skips it. A message can protect a member after it joined.
+
+An older mirror may still contain its work and notes. Anyone who can
+read the mirror on disk can read both. A peer with `admin` on its
+registered socket can use `wip.put` with `ask: 'get'` and the project and
+thread ids. The box does not check the job on this read. A protected
+[move](agents/workspace-links.md#moving-a-project-thread) uses a local
+ref in the checkout and a bundle over the move connection.
 
 The thread's checkout is never touched. The host copies the worktree's
 index (keeping the index's own time, a second early, so git still reads

@@ -1240,10 +1240,17 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     Object.assign(registry, { setBatchMembership: (id: string, masterId: string) => void members.push(`${id}→${masterId}`) })
     const loose = await registry.create({ provider: 'codex', cwd: '/x', title: 'Loose' })
     const r = (await svc.handle('thread.adopt', { caller, args: { sessionId: loose.id, masterId: 'box-master' } }, ctx)) as { ok: true; sessionId: string; title: string }
-    expect(r).toMatchObject({ ok: true, sessionId: loose.id, title: 'Loose', provider: 'codex' })
+    expect(r).toMatchObject({ ok: true, sessionId: loose.id, title: 'Loose', provider: 'codex', fenced: false, projectPress: false })
     expect(members).toEqual([`${loose.id}→box-master`])
     expect(settings.get(`${OWNER_PREFIX}${loose.id}`)).toBe(BOX)
-    expect(await svc.handle('thread.check', { caller, args: { sessionId: loose.id } }, ctx)).toMatchObject({ sessionId: loose.id })
+    for (const mark of [{ projectPress: true }, { linkFrom: { by: 'thread', host: BOX, workspaceId: 'job', projectSector: 'purdue' } }]) {
+      const member = await registry.create({ provider: 'codex', cwd: '/x' })
+      Object.assign(member, mark)
+      await expect(svc.handle('thread.adopt', { caller, args: { sessionId: member.id, masterId: 'box-master' } }, ctx)).rejects.toThrow('cannot adopt a protected thread')
+      expect(settings.has(`${OWNER_PREFIX}${member.id}`)).toBe(false)
+    }
+    expect(members).toEqual([`${loose.id}→box-master`])
+    expect(await svc.handle('thread.check', { caller, args: { sessionId: loose.id } }, ctx)).toMatchObject({ sessionId: loose.id, fenced: false, projectPress: false })
     const sub = await registry.create({ provider: 'claude', cwd: '/x', parentId: loose.id })
     await expect(svc.handle('thread.adopt', { caller, args: { sessionId: sub.id, masterId: 'box-master' } }, ctx)).rejects.toThrow('it is a subagent')
     const taken = await registry.create({ provider: 'claude', cwd: '/x', masterId: 'other-master' })
@@ -1251,6 +1258,9 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     await expect(svc.handle('thread.adopt', { caller, args: { sessionId: 'nope', masterId: 'box-master' } }, ctx)).rejects.toThrow('unknown thread')
     settings.set(`${OWNER_PREFIX}${loose.id}`, MAC)
     await expect(svc.handle('thread.adopt', { caller, args: { sessionId: loose.id, masterId: 'box-master' } }, ctx)).rejects.toThrow('belongs to a thread on')
+    settings.set(`${OWNER_PREFIX}${loose.id}`, BOX)
+    loose.projectPress = true
+    expect(await svc.handle('thread.check', { caller, args: { sessionId: loose.id } }, ctx)).toMatchObject({ fenced: false, projectPress: true })
   })
   it('thread.events names the files under the attachments directories', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-att-'))

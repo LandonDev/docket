@@ -968,6 +968,32 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     const refused = setup({ linked: { [BOX2]: linkedBox({ refuseAdopt: 'it is a subagent' }).request }, parent: master })
     expect((await refused.agents.adopt(master, [encodeAgentId(BOX2, 'sub')])).refused).toEqual([{ sessionId: encodeAgentId(BOX2, 'sub'), why: 'it is a subagent' }])
   })
+  it('takes the press rule from the running computer and never clears it on a later batch read', async () => {
+    const box = linkedBox()
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
+    await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    const member = () => agents.batchChildren('master-1')[0]
+    expect(member().projectPress).toBeUndefined()
+    const state = box.states.get('loose')!
+    Object.assign(state, { fenced: false, projectPress: false })
+    await agents.refreshBatch('master-1')
+    expect(member()).toMatchObject({ fenced: false, projectPress: false })
+    Object.assign(state, { projectPress: true })
+    await agents.refreshBatch('master-1')
+    expect(member().projectPress).toBe(true)
+    Object.assign(state, { projectPress: false })
+    await agents.refreshBatch('master-1')
+    expect(member().projectPress).toBe(true)
+  })
+  it('a protected settle blocks restart even before a full read of the far member', async () => {
+    const box = linkedBox()
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
+    await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
+    agents.settled(BOX2, { from: BOX2, sessionId: 'loose', parentSessionId: master.id, title: 't', status: 'idle', reply: '', pending: null, projectPress: true })
+    expect(agents.batchChildren(master.id)[0].projectPress).toBe(true)
+    await agents.refreshBatch(master.id)
+    expect(agents.batchChildren(master.id)[0].projectPress).toBe(true)
+  })
   it('a thread adopted before its brief (a board add) is recorded with its first turn owed, and a read after that turn clears it (R3-S1)', async () => {
     let owed = true
     const box = linkedBox({ kickoff: () => owed })

@@ -1052,7 +1052,8 @@ needs), `promptBudget.test.ts`.
 
 ## A computer that drops mid-batch
 
-A batch thread whose computer has been offline ten minutes is started again on another of his computers from the
+Only an ordinary code member can start again from the batch copy. The host must have confirmed its fence and
+press status. After ten minutes offline, the master can start it again on another of his computers from the
 work the box keeps for it, by his press on the board, the master's `restart_elsewhere`, or a batch rule that is off by
 default. The new computer is picked as above (`any`, or one he names); the dropped one, back, stops the old thread and
 saves what it had not sent as a patch beside its notes. The asks ride `wip.put`, so no peer method is added.

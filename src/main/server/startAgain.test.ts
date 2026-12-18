@@ -220,7 +220,7 @@ describe('StartAgain, on the master', () => {
   const T0 = 1_000_000_000
   const master = { id: 'm1', isMaster: true, projectId: 'p', cwd: '/box/proj', permission: 'safe' } as SessionMeta
   const rec = (over: Partial<RemoteChildRecord> = {}): RemoteChildRecord =>
-    ({ environmentId: 'mac', sessionId: 't1', title: 'Parser', kind: 'started', status: 'running', cwd: '/w', provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', agentType: 'implementer', threadType: 'implementation', masterId: 'm1', seenAt: 0, ...over }) as RemoteChildRecord
+    ({ environmentId: 'mac', sessionId: 't1', title: 'Parser', kind: 'started', status: 'running', cwd: '/w', provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', agentType: 'implementer', threadType: 'implementation', masterId: 'm1', seenAt: 0, work: false, fenced: false, projectPress: false, ...over }) as RemoteChildRecord
 
   function fleet(opts: { since?: number; up?: boolean; records?: RemoteChildRecord[]; here?: boolean; startFails?: boolean; settled?: boolean } = {}) {
     let now = T0
@@ -275,6 +275,19 @@ describe('StartAgain, on the master', () => {
     }
     return { engine: new StartAgain(deps), asks, starts, heres, forgot, told, setNow: (t: number) => (now = t), comeBack }
   }
+
+  it('refuses protected members of saved batches and unconfirmed records before claiming a copy, by tool or rule', async () => {
+    for (const member of [rec({ fenced: true }), rec({ projectPress: true }), rec({ linkCode: true }), rec({ work: true }),
+      rec({ projectPress: undefined }), rec({ fenced: undefined })]) {
+      const f = fleet({ records: [member] })
+      expect(await f.engine.restart(master, 'mac:t1')).toMatch(/^refused: .*Nothing was started/)
+      await f.engine.tick(master, 1)
+      expect([f.asks, f.starts, f.heres]).toEqual([[], [], []])
+    }
+    const f = fleet({ here: true })
+    expect(await f.engine.restart({ ...master, projectPress: true }, 'mac:t1')).toContain('protected thread')
+    expect(f.asks).toEqual([])
+  })
 
   it('waits ten minutes from the drop and says when', async () => {
     const f = fleet({ since: T0 - 4 * 60_000 })

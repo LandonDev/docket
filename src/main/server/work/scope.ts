@@ -5,7 +5,7 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
@@ -443,7 +443,7 @@ function everyThreadJob(facts: ScopeFacts, thread: SessionMeta): { name: string;
 /**
  * Whether a master's batch may hold a thread (SessionRegistry.assertBatchScope): one scope, or across a link a Work
  * master's marked code threads of its own link and a code master's Work threads of a linked job. A marked master
- * holds no unmarked code thread; his own code master may hold a marked one. A Work master never holds a code
+ * holds only marked code of its job. A plain code master takes no protected thread. A Work master never holds a code
  * thread that is not marked from its own job, on this host: one of his own would lend it his servers.
  */
 export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: SessionMeta): boolean {
@@ -454,6 +454,7 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
     const home = workHomeOfSession(facts, master)
     return typeof home !== 'string' && marked(thread) && thread.linkFrom!.workspaceId === home.id && thread.linkFrom!.host === hostOf(facts)
   }
+  if (!marked(master) && protectedBatchThread(thread)) return false
   if (workThread) return acrossLink(facts, master, thread, 'write')
   // A marked master holds only its own job's marked threads (R2-S8).
   return !marked(master) || (marked(thread) && oneJob(master, thread))

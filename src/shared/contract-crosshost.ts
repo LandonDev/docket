@@ -729,6 +729,8 @@ export interface CrossHostThreadState {
   /** Whether it runs inside the Work fence as this host stamped it (Work scope, or marked): its owner's record takes it
    *  from a read. Absent from an older host, which says nothing either way. */
   fenced?: boolean
+  /** A message can require a press without changing the fence. An older host cannot clear this check for restart. */
+  projectPress?: boolean
   /** A root prototype's looks as its own host reads them (looks.ts): absent from a host that holds none, or an older one. */
   prototype?: FarPrototype
 }

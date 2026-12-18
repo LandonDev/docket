@@ -252,7 +252,9 @@ this is the short one.
   master's `adopt_thread { threadId }` tool (codex `app.adoptThread`) bring
   an existing unarchived root of this host in (`masterId`, and `startedBy`
   when it had none); a master, a subagent or a thread of another batch is
-  refused with its reason. `batch.archive { masterId, which: 'done' |
+  refused with its reason. A plain code master cannot adopt a protected
+  thread, even if only a message marked it. This also holds for a far adoption.
+  `batch.archive { masterId, which: 'done' |
   'all' }` (operate; it never deletes anything, and an older client's
   `removeResources` is ignored) archives the children through the
   fleet's `session.batch` (done = done, or idle after a turn; all = every
@@ -1651,13 +1653,15 @@ this is the short one.
   WorkspaceSessions.dom.
 ## Work in progress on the box
 
-At each settle of a batch thread on a branch of its own, its host sends
+When an ordinary code member settles on its own branch, its host sends
 the box the thread's tree as it stands, uncommitted work included, as
 `refs/docket/wip/<thread>` in the box's bare mirror of the project
 (remote/wipRefs.ts, `wip.put`). It never goes to origin, never touches the
 thread's checkout, leaves ignored and secret-named files out, sends
 nothing when nothing changed, and is dropped when the thread lands or is
-archived. Masters and Work threads send nothing. What rides, what stays
+archived. Masters, Work threads and protected members send nothing, even
+in old batches. The host checks again before each upload in case a message
+marked the thread while Git ran. What rides, what stays
 behind and what it costs: docs/box.md "Work in progress on the box".
 
 ## Start again on another computer
@@ -1665,7 +1669,13 @@ behind and what it costs: docs/box.md "Work in progress on the box".
 A batch thread on another computer that has been offline ten minutes (the
 box saw it drop, `START_AGAIN_AFTER_MS`, src/shared/startAgain.ts) can be
 started again elsewhere from the box's copy of its work. Three ways in, one
-engine on the master's host (`StartAgain`, src/main/server/startAgain.ts):
+engine on the master's host (`StartAgain`, src/main/server/startAgain.ts).
+
+All three paths refuse a protected master or member before claiming the
+copy. A full read from the member’s computer must confirm both that it
+runs outside the Work fence and that no message requires a press. A
+protected report also blocks restart. Older records cannot confirm this,
+so update that computer and let the master read it again.
 
 - **His press.** The board's thread menu offers "Start again on" on such a
   row (not a landed one): Any computer, then his other computers, one that

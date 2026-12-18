@@ -146,6 +146,8 @@ export interface RemoteChildRecord {
    *  state alone (`wordsReach`). Known from the start, the spawn, its registration or a full read (`fenced`); absent
    *  not known, and then state alone too. A record that knows only its scope does not know its fence. */
   fenced?: boolean
+  /** Only a full read can confirm false. A protected settle can close restart before the next read. */
+  projectPress?: boolean
   /** A prototype's looks as its host last told them: its pins, whether it still works, how many it shows him. */
   prototype?: Omit<FarPrototype, 'builds'>
   /** Archived on its host by his own hand (`CrossHostThreadState.archivedByHand`): still the batch's member, its
@@ -579,7 +581,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'fenced'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'fenced' | 'projectPress'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -629,6 +631,8 @@ export class CrossHostAgents {
       ...(full && state.scope ? { work: state.scope === 'work' } : {}),
       // Its fence as its host says it on a full read; an older host's scope alone confirms only a Work thread's.
       ...(full && state.fenced !== undefined ? { fenced: state.fenced } : full && state.scope === 'work' ? { fenced: true } : {}),
+      // A partial report never clears protection. An older full read cannot vouch for a clean thread.
+      ...(full || state.projectPress ? { projectPress: before.projectPress || state.projectPress } : {}),
       ...(read ? { landing: !!state.landing, resumes: !!state.resumes, kickoff: !!state.kickoff, briefIn: !!state.briefIn, handoff: !!state.handoff, failed: !!state.failed, stopped: !!state.stopped, ...(state.stop !== undefined ? { stop: state.stop } : {}) } : {}),
       // Any read says what its host knows: an older host's says nothing, which is 0.
       ...('parentSessionId' in state ? { hostProtocol: state.protocol ?? 0 } : {}),
@@ -658,7 +662,7 @@ export class CrossHostAgents {
    * One far thread started from a thread held here, recorded once under that thread's holder in its master's batch,
    * with the holder kept by its id for the reports that name its starter there; whether it is new.
    */
-  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope' | 'fenced'> & { status: string }): boolean {
+  private recordBuild(parentId: string, envId: string, masterId: string, b: Pick<CrossHostThreadState, 'sessionId' | 'title' | 'cwd' | 'provider' | 'model' | 'agentType' | 'threadType' | 'scope' | 'fenced' | 'projectPress'> & { status: string }): boolean {
     // A RECORDED REMOVAL BINDS (I R6-S1): a thread the master took out of the batch (`leftBatch`) is not written a
     // member or a holder by any implicit path — a far read's recovery (`joinBuilds`) or a repeated registration.
     // Only an explicit readoption, a new pick's build or a start or adoption naming the batch, adds one again.
@@ -681,6 +685,7 @@ export class CrossHostAgents {
       ...(b.scope ? { work: b.scope === 'work' } : {}),
       // And its fence (a marked code build is inside it); a registration with scope alone confirms only Work.
       ...(b.fenced !== undefined ? { fenced: b.fenced } : b.scope === 'work' ? { fenced: true } : {}),
+      projectPress: b.projectPress,
       seenAt: this.now()
     })
     return true
@@ -1060,6 +1065,7 @@ export class CrossHostAgents {
           // A host adopts no Work thread into a batch on another (thread.adopt): code, as its answer says when it says.
           work: r.scope === 'work',
           ...(r.fenced !== undefined ? { fenced: r.fenced } : {}),
+          projectPress: r.projectPress,
           seenAt: this.now(),
           ...(r.at !== undefined ? { hostAt: r.at } : {}),
           hostProtocol: r.protocol ?? 0,
@@ -1900,7 +1906,7 @@ export class CrossHostAgents {
     const rec = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
     // A settle its host made before the state kept here (a read crossed it on the way) is dropped, and the parent is
     // not told a state the record no longer holds.
-    const touched = this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title, ...(params.at !== undefined ? { at: params.at } : {}) })
+    const touched = this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title, projectPress: params.projectPress, ...(params.at !== undefined ? { at: params.at } : {}) })
     // A give-up is told once for its stop, even when a newer read of the same state won the race to the record: the
     // read carries no failure, and the parent would never hear what stopped it.
     if (params.gaveUp) {
