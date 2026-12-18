@@ -117,6 +117,11 @@ const NETWORK =
  *  (…)" as agy passes it on. */
 const CONTEXT_OVERFLOW =
   /prompt is too long|outgrew its context window|context_length_exceeded|maximum context length|ran out of room in the model's context window|exceeds the context window|input token count\b[^\n]*?\bexceeds the maximum number of tokens allowed/i
+/** The API's refusal of a Claude Code build too old for the model: "Claude Code 2.1.280 does not support this model;
+ *  version 2.1.290 or newer is required", and the older "version 2.1.251 or newer is required". Asking again cannot
+ *  work until the CLI on that computer is newer (binaries.ts resolveClaude). */
+const CLI_TOO_OLD = /version (\d+(?:\.\d+)+) or newer is required/i
+const CLI_VERSION = /Claude Code (\d+(?:\.\d+)+) does not support/i
 const HARNESS_CRASHED =
   /harness stream ended mid-turn|exited unexpectedly|never reported the turn done|process exited|exited with code|exit code|\benoent\b|closed before|crashed|killed|sigkill|sigterm|out of memory|heap out of memory|the harness is gone|harness (was )?lost/i
 /** The claude driver's row for a result the CLI ended itself: the subtype,
@@ -164,6 +169,8 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
   if (parseContextThrashRow(text) || CLI_THRASH.test(text)) return 'context_thrash'
   // Ahead of the CLI's turn-ended row it often rides in.
   if (CONTEXT_OVERFLOW.test(text)) return 'context_overflow'
+  // The CLI's version, not the account or the model: ahead of every account rule.
+  if (ctx.provider === 'claude' && CLI_TOO_OLD.test(text)) return 'model_unavailable'
   // The host knows more than the words: an account gone from the vault
   // explains every 401 and every "no account" the harness reported.
   if (ctx.account && ctx.accountKnown === false) return 'account_unknown'
@@ -358,6 +365,16 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
     case 'model_unavailable':
       if (ctx.provider === 'antigravity' && ctx.message.includes(AGY_PROTOCOL_UNKNOWN)) {
         return { summary: 'The installed agy speaks a protocol Docket does not know', cause: 'Update Docket, or install an agy version it was proven with. Another model can take the thread.' }
+      }
+      if (ctx.provider === 'claude' && CLI_TOO_OLD.test(ctx.message)) {
+        const needs = CLI_TOO_OLD.exec(ctx.message)?.[1]
+        const has = CLI_VERSION.exec(ctx.message)?.[1]
+        const id = ctx.model?.replace(/\[1m\]$/i, '') ?? null
+        const name = (id && modelInfo('claude', id)?.label) || id || 'this model'
+        return {
+          summary: `Claude Code${has ? ` ${has}` : ''} on this computer is too old for ${name}`,
+          cause: `${name} needs Claude Code ${needs} or newer. Update Claude Code in this computer's Agent apps, or continue on another model.`
+        }
       }
       return {
         summary: `${model} is not available on this host`,

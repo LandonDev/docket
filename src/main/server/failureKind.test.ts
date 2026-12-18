@@ -95,6 +95,25 @@ describe('failureKindOf on captured messages', () => {
     expect(failure.cause).toMatch(/0\.162\.1/)
   })
 
+  it("the mini's Fable threads of 2026-12-17: a Claude Code too old for the model says which, what it needs and what to do", () => {
+    const message =
+      "API Error: 400 Claude Code 2.1.280 does not support this model; version 2.1.290 or newer is required. Run 'claude update', or update the Claude desktop app, then try again."
+    const failure = classifyFailure(ctx({ message, model: 'claude-fable-5-2' }))
+    expect(failure.kind).toBe('model_unavailable')
+    expect(failure.summary).toBe('Claude Code 2.1.280 on this computer is too old for Fable 5.2')
+    expect(failure.cause).toBe("Fable 5.2 needs Claude Code 2.1.290 or newer. Update Claude Code in this computer's Agent apps, or continue on another model.")
+    // The 1M variant names the same model; an account gone from the vault does not hide the real cause.
+    expect(classifyFailure(ctx({ message, model: 'claude-fable-5-2[1m]', accountKnown: false })).summary).toBe('Claude Code 2.1.280 on this computer is too old for Fable 5.2')
+    // The older wording names no version of its own.
+    const older = classifyFailure(ctx({ message: 'API Error: 400 version 2.1.251 or newer is required', model: 'claude-fable-5-1' }))
+    expect(older.kind).toBe('model_unavailable')
+    expect(older.summary).toBe('Claude Code on this computer is too old for Fable 5.1')
+    expect(older.cause).toMatch(/^Fable 5\.1 needs Claude Code 2\.1\.251 or newer\./)
+    // Asking again cannot work: no limit, no reset, nothing the board resumes.
+    expect(failure.limit).toBeUndefined()
+    expect(stopWhyOf(failure)).toBeNull()
+  })
+
   it('the provider out of reach', () => {
     for (const message of [
       'fetch failed',
