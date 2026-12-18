@@ -34,6 +34,38 @@ export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads' | 'runni
   return LIVE_STATUSES.has(brief.status as SessionMeta['status']) || brief.status === 'paused' || brief.threads.some((t) => threadOut(t.status)) || !!brief.runningStep
 }
 
+/** A batch thread at work: a turn on, watching, or queued for a turn. Not done by the batch's own test, and asking
+ *  nobody: a waiting one is Needs you, a paused one is his pause, a failed or stopped one is what the board says. */
+export const threadAtWork = (status: string): boolean =>
+  status === 'starting' || status === 'running' || status === 'watching' || status === 'queued'
+
+type BatchBrief = Pick<HeldMaster, 'id' | 'threads' | 'runningStep'>
+
+/** Is anything of this batch at work, at any depth: a thread of it (`threadAtWork`), a step of its end, or the batch
+ *  of a sub-master in it (`subs`: the briefs whose `parent` is a master's id). */
+export function batchAtWork(brief: BatchBrief, subs?: (masterId: string) => Iterable<BatchBrief>, depth = 0): boolean {
+  if (brief.runningStep || brief.threads.some((t) => threadAtWork(t.status))) return true
+  if (!subs || depth > 8) return false
+  for (const sub of subs(brief.id)) if (batchAtWork(sub, subs, depth + 1)) return true
+  return false
+}
+
+/** `batchAtWork`'s `subs` over every brief held, on any host. */
+export function subsOf(briefs: Iterable<BatchBrief & Pick<HeldMaster, 'parent'>>): (masterId: string) => BatchBrief[] {
+  const by = new Map<string, BatchBrief[]>()
+  for (const b of briefs) if (b.parent) (by.get(b.parent) ?? by.set(b.parent, []).get(b.parent)!).push(b)
+  return (id) => by.get(id) ?? []
+}
+
+/**
+ * The one rule for a master's shown state: one whose own turn is over (watching, or idle) counts as running while
+ * its batch is at work (`batchAtWork`), and falls back the moment the last thread of it is done. Needs you is the
+ * reader's to put first.
+ */
+export function masterRunning(status: string, brief: BatchBrief | undefined, subs?: (masterId: string) => Iterable<BatchBrief>): boolean {
+  return (status === 'watching' || status === 'idle') && !!brief && batchAtWork(brief, subs)
+}
+
 /**
  * When a master's batch is expected done, for a row that follows it with no board open (the menu bar, the Masters
  * page): the host's finish while the master is at work and its own turn has not failed. None otherwise: a batch at

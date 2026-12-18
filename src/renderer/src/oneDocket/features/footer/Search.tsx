@@ -18,7 +18,7 @@ import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import type { Chat, FooterPorts } from "./chats";
 import { StatusMark } from "../../../components/ui/status";
 import { reveal } from "../../../components/ui/reveal";
-import { details, chatStatus } from "./details";
+import { details, chatStatus, shownStatus } from "./details";
 
 function ChatDetails({ chat, place, host }: { chat: Chat; place: boolean; host: boolean }) {
   const mark = chatStatus(chat);
@@ -76,7 +76,8 @@ export default function Search({
       const m = chat.meta;
       if (filter === "Here" && chat.scope.key !== active.scope.key) return false;
       if (filter === "Masters" && !m?.isMaster) return false;
-      if (filter === "Running" && m?.status !== "running" && m?.status !== "starting") return false;
+      const status = shownStatus(chat);
+      if (filter === "Running" && status !== "running" && status !== "starting") return false;
       if (filter === "Waiting" && m?.status !== "waiting") return false;
       if (filter === "Unread" && (!m || !threadRow(m, seen, floor, housed.has(chat.id)).unread)) return false;
       return !text || [chat.title, chat.scope.place, m?.threadType, m?.model, details(chat)].join(" ").toLowerCase().includes(text);

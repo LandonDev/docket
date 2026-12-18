@@ -1,13 +1,24 @@
+import { masterRunning, subsOf } from "@shared/mastersRules";
 import { statusText } from "../../../components/ui/status";
 import { displayStatus } from "../displayStatus";
 import { duration } from "../../../lib/format";
+import { masterFeed } from "../../../lib/masters";
 import { modelLabel } from "../../../lib/threads/agents";
 import { turnElapsed } from "../../../lib/turnClock";
 import { THREAD_LABELS } from "../../../surfaces/threads/threadTypes";
 import type { Chat } from "./chats";
 
-export function chatStatus({ meta }: Chat) {
-  return meta && displayStatus({ ...meta, failure: meta.failure?.summary });
+// A master at rest over a batch at work reads running, as its row does (`masterRunning`).
+export function shownStatus({ meta, ref }: Pick<Chat, "meta" | "ref">): NonNullable<Chat["meta"]>["status"] | undefined {
+  if (!meta?.isMaster) return meta?.status;
+  const { masters } = masterFeed.getSnapshot();
+  const brief = masters.find((m) => m.hostId === ref.host && m.brief.id === meta.id)?.brief;
+  return masterRunning(meta.status, brief, subsOf(masters.map((m) => m.brief))) ? "running" : meta.status;
+}
+
+export function chatStatus(chat: Chat) {
+  const { meta } = chat;
+  return meta && displayStatus({ ...meta, status: shownStatus(chat)!, failure: meta.failure?.summary });
 }
 
 export function details(chat: Chat) {

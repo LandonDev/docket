@@ -1,4 +1,5 @@
 import type { WorkspaceLink } from "@shared/contract-work-links";
+import { threadAtWork } from "@shared/mastersRules";
 import {
   workspaceGroups, type CodeGroup, type GroupInput, type JobGroup, type MemberRef,
   type WorkspaceGroup, type WorkspaceGroups, type WorkspaceKey,
@@ -124,8 +125,11 @@ const working = ({ status }: { status: string }) => status === "starting" || sta
 
 // A master can need an answer for one child while another still works.
 // Neither the family's section nor a forecast tells us a turn is running.
+// A batch thread counts while it is at work by the batch's rule (threadAtWork):
+// its master is running then, whatever its own turn says.
 function batchRunning(item: BatchMember): boolean {
-  return (!item.row.wait && working(item.row)) || !!item.pending?.some(working) || !!item.children?.some(batchRunning);
+  const atWork = (member: BatchMember) => threadAtWork(member.row.status) || batchRunning(member);
+  return (!item.row.wait && working(item.row)) || !!item.pending?.some(({ status }) => threadAtWork(status)) || !!item.children?.some(atWork);
 }
 
 export function runningByTab(identity: WorkspaceIdentity, items: Iterable<TabItem & BatchMember>) {
