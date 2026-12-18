@@ -19,7 +19,7 @@ import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewa
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
 import { AwayService } from './away'
-import { storeWorkspaceKeys } from './workspaceKeys'
+import { placeKeyOf, storeWorkspaceKeys } from './workspaceKeys'
 import { allLinks } from './work/links/rows'
 import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
@@ -6784,7 +6784,7 @@ export async function startServer(
             break
           case 'away.get': {
             const workspaceId = req.params?.workspaceId
-            sendFrame({ id: req.id, ok: true, result: workspaceId ? { ...away.get(), key: registry.awayKeyOf?.({ workspaceId }) ?? null } : away.get() })
+            sendFrame({ id: req.id, ok: true, result: workspaceId ? { ...away.get(), key: placeKeyOf(registry.awayKeyOf, workspaceId) } : away.get() })
             break
           }
           case 'away.set':

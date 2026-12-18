@@ -281,8 +281,8 @@ export interface Rig {
   tells: Tell[]
   told: { done: string[] }
   logs: string[]
-  /** Away as the rig's tests flip it: `enabled` is both kinds (a Work thread reads `on('work')`). */
-  away: { enabled: boolean; on(kind: 'code' | 'work'): boolean }
+  /** Away as the rig's tests flip it: `enabled` is every workspace, so each thread's own workspace reads away (the scope asks the registry's `awayFor`). */
+  away: { enabled: boolean; on(key?: string | null): boolean }
   sessions: Map<string, SessionMeta>
   workspaces: Map<string, WorkspaceMeta>
   cards: { sessionId: string; toolName: string; decide: (allow: boolean) => void }[]
@@ -342,7 +342,7 @@ export async function makeRig(opts: { modules?: WorkModule[]; reuse?: { dir: str
   const logs: string[] = []
   const pushes: WorkPush[] = []
   const cards: Rig['cards'] = []
-  const away = { enabled: false, on: (_kind: 'code' | 'work') => away.enabled }
+  const away = { enabled: false, on: (_key?: string | null) => away.enabled }
   const removed: ((ids: string[]) => void)[] = []
   /** each thread's `user-text` rows, oldest first (`say`) */
   const said = new Map<string, { sessionId: string; seq: number; ts: number; event: { type: 'user-text'; text: string; by?: unknown } }[]>()
@@ -350,6 +350,8 @@ export async function makeRig(opts: { modules?: WorkModule[]; reuse?: { dir: str
   const gone: ((id: string) => void)[] = []
   const registry = {
     get: (id: string) => sessions.get(id) ?? null,
+    // As sessions.ts `awayFor`: the switch of the thread's own workspace. The rig has one switch for all of them.
+    awayFor: (_sessionId: string) => away.enabled,
     getProject: () => null,
     listWorkspaces: () => [...workspaces.values()],
     eventsAfter: () => [],

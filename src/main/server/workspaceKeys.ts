@@ -53,3 +53,10 @@ export const storeWorkspaceKeys = (
   links: () => readonly KeyLink[]
 ): WorkspaceKeys =>
   workspaceKeysOf({ environmentId, workspaces: () => store.listWorkspaces(), links, projectWorkspace: (id) => store.getProject(id)?.workspaceId ?? null })
+
+/**
+ * The key of one of this host's workspaces as its threads read it now: what `away.get` answers a window that
+ * names a workspace, so the window sets the record the threads ask. A repo linked to a job answers the job's (its
+ * oldest link's); null for a row this host does not hold, and before the keys are wired.
+ */
+export const placeKeyOf = (keys: ((thread: KeyThread) => string | undefined) | null, workspaceId: string): string | null => keys?.({ workspaceId }) ?? null

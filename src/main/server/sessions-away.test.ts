@@ -8,7 +8,8 @@ import { WORK_SETTING_KEY } from '@shared/work'
 import { openDb, Store } from './db'
 import type { ApprovalRequest } from './drivers/types'
 import { SessionRegistry } from './sessions'
-import type { AwayChange } from './away'
+import { AWAY_MARKS_SETTING, AWAY_SETTING, AwayService, type AwayChange } from './away'
+import type { AwayState } from '@shared/away'
 import { storeWorkspaceKeys } from './workspaceKeys'
 import type { KeyLink } from '@shared/workspaceKey'
 import { AWAY_MECHANICS, AWAY_OFF, AWAY_ON, AWAY_QUESTION_REPLY } from './awayPrompts'
@@ -740,6 +741,118 @@ describe('Away by workspace', () => {
     away.spaces = null
     away.enabled = true
     expect(registry.awayFor('nobody')).toBe(false)
+  })
+
+  describe("with the host's own service, wired as the server wires it", () => {
+    /** The real AwayService over this test's store, heard by the registry as server/index.ts has it. `saved` is the row an older build left. */
+    const wire = (saved?: AwayState): AwayService => {
+      store.setSetting(AWAY_MARKS_SETTING, '1')
+      if (saved) store.setSetting(AWAY_SETTING, JSON.stringify(saved))
+      const service = new AwayService({ getSetting: (key) => store.getSetting(key), setSetting: (key, value) => store.setSetting(key, value), environmentId: HOST })
+      registry.away = service
+      service.onChange((_snapshot, change) => {
+        if (change.any) registry.awayChanged(change)
+      })
+      return service
+    }
+    const heard = (id: string): string[] => sent(id).filter((text) => text.includes('<away'))
+    const ask = (id: string, requestId: string): Promise<boolean> => ctx(id).requestApproval({ requestId, toolName: 'Bash', title: 'Run ls?', input: {} })
+    async function second(): Promise<string> {
+      const other = join(root, 'other')
+      await mkdir(other)
+      store.insertWorkspace({ id: 'ws2', name: 'other', path: other, git: false, createdAt: 2 })
+      store.insertProject({ id: 'p2', workspaceId: 'ws2', name: 'site', mode: 'local', branch: null, cwd: other, archived: false, createdAt: 2 })
+      const thread = await registry.create({ projectId: 'p2', threadType: 'implementation', provider: 'claude' })
+      await registry.send(thread.id, 'build it')
+      await flush()
+      return thread.id
+    }
+
+    it("his press on one workspace reaches its threads alone: another repo's and the job's hear nothing and still ask him", async () => {
+      const service = wire()
+      const mine = await startThread()
+      const theirs = await second()
+      const work = await startWork()
+      for (const id of [mine, theirs, work]) running(id)
+      const waiting = { theirs: ask(theirs, 'o1'), work: ask(work, 'w1') }
+      await flush()
+      service.set({ space: { key: REPO, on: true } })
+      await flush()
+      expect([registry.awayFor(mine), registry.awayFor(theirs), registry.awayFor(work)]).toEqual([true, false, false])
+      expect(heard(mine)).toEqual([AWAY_ON])
+      expect([heard(theirs), heard(work)]).toEqual([[], []])
+      await expect(ask(mine, 'c1')).resolves.toBe(true)
+      expect([cards(mine), cards(theirs), cards(work)]).toEqual([0, 1, 1])
+      // The stretch's tally counts the one thread that decided.
+      expect(service.get().decided.threads.map((t) => t.sessionId)).toEqual([mine])
+      // Off again, by the same key: it alone hears, and asks again.
+      service.set({ space: { key: REPO, on: false } })
+      await flush()
+      expect(heard(mine)).toEqual([AWAY_ON, AWAY_OFF])
+      expect([heard(theirs), heard(work)]).toEqual([[], []])
+      await registry.approve(theirs, 'o1', false)
+      await registry.approve(work, 'w1', false)
+      await expect(waiting.theirs).resolves.toBe(false)
+      await expect(waiting.work).resolves.toBe(false)
+    })
+
+    it('a key that names no workspace sets nothing: no thread is away and none hears', async () => {
+      const service = wire()
+      const mine = await startThread()
+      const work = await startWork()
+      for (const key of ['repo', 'code:', 'job:', '__proto__', 'constructor', `job:${HOST}`.slice(0, 4)]) service.set({ space: { key, on: true } })
+      await flush()
+      expect([registry.awayFor(mine), registry.awayFor(work)]).toEqual([false, false])
+      expect([heard(mine), heard(work)]).toEqual([[], []])
+      expect(service.get().state.spaces).toEqual({})
+    })
+
+    it("a link made moves a repo thread under the job's switch at once, and a link removed moves it back", async () => {
+      const service = wire()
+      const work = await startWork()
+      const repo = await startThread()
+      const purdue = registry.listWorkspaces().find((w) => w.kind === 'work')!
+      service.set({ space: { key: JOB, on: true } })
+      expect([registry.awayFor(work), registry.awayFor(repo)]).toEqual([true, false])
+      links = [{ id: 'l1', workHost: HOST, workWorkspaceId: purdue.id, workSector: 'purdue', codeHost: HOST, codeWorkspaceId: 'ws1', madeAt: 5 }]
+      expect(registry.awayFor(repo)).toBe(true)
+      await expect(ask(repo, 'r1')).resolves.toBe(true)
+      links = []
+      expect(registry.awayFor(repo)).toBe(false)
+      const asked = ask(repo, 'r2')
+      await flush()
+      expect(cards(repo)).toBe(1)
+      await registry.approve(repo, 'r2', false)
+      await expect(asked).resolves.toBe(false)
+    })
+
+    it.each([
+      ['Code alone', { enabled: false, code: true, work: false, at: 9, codeAt: 9, workAt: 5, by: HOST, codeBy: HOST, workBy: HOST }, [true, false]],
+      ['Work alone', { enabled: false, code: false, work: true, at: 9, codeAt: 5, workAt: 9, by: HOST, codeBy: HOST, workBy: HOST }, [false, true]]
+    ] as const)('the update, from %s: each running thread reads what it read before, hears nothing, and the saved row is untouched', async (_name, saved, want) => {
+      const before = JSON.stringify(saved)
+      // The threads run under the old build's reading of the row: Code's switch for the repo, Work's for the job.
+      away.spaces = [...(saved.code ? [REPO, OTHER, 'chats'] : []), ...(saved.work ? [JOB, 'workChats'] : [])]
+      const repo = await startThread()
+      const work = await startWork()
+      for (const id of [repo, work]) running(id)
+      const told = [sent(repo).length, sent(work).length]
+      expect([registry.awayFor(repo), registry.awayFor(work)]).toEqual(want)
+      // The new build boots on the same row.
+      wire(saved as AwayState)
+      await flush()
+      expect([registry.awayFor(repo), registry.awayFor(work)]).toEqual(want)
+      expect([sent(repo).length, sent(work).length]).toEqual(told)
+      expect(store.getSetting(AWAY_SETTING)).toBe(before)
+      // And each still decides or asks as it did.
+      const [decides, asks] = want[0] ? [repo, work] : [work, repo]
+      await expect(ask(decides, 'd1')).resolves.toBe(true)
+      const asked = ask(asks, 'a1')
+      await flush()
+      expect([cards(decides), cards(asks)]).toEqual([0, 1])
+      await registry.approve(asks, 'a1', false)
+      await expect(asked).resolves.toBe(false)
+    })
   })
 })
 

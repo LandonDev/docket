@@ -236,6 +236,8 @@ describe('two jobs share a repo', () => {
     WORK_MODULES.push(office)
     try {
       const t = thread('codex')
+      // Away on for every workspace, the job's and the repo's: it sends nothing for him.
+      rig.away.enabled = true
       const result = await rig.work.tools.call(t, 'office_mail_send', {
         to: ['no-recipient@example.invalid'], subject: 'Test', html: '<p>Hold this</p>'
       }, new AbortController().signal)
@@ -417,6 +419,8 @@ describe('two jobs share a repo', () => {
     const { rig, thread } = await linkedRig()
     try {
       const t = thread('codex')
+      // Away on for every workspace: a project thread's write and its mail still wait for his press.
+      rig.away.enabled = true
       await rig.addon('slack', null, { forWork: true })
       await rig.bridgeCall(t.id, 'slack__echo', { text: 'hold this' })
       expect(rig.downstream).toEqual([])

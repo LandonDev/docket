@@ -125,6 +125,8 @@ describe("a Work thread's add-on call", () => {
   it('stays held while he is away, and no part of Away releases it', async () => {
     const slack = await rig.addon('slack', 'ws-purdue')
     rig.away.enabled = true
+    // the thread's own workspace is away, as its scope reads it: the hold below is under Away, not beside it
+    expect(rig.work.ctx.scopeOf('t-work')?.away).toBe(true)
     expect(text(await rig.claudeCall('t-work', slack.id, 'echo', { text: 'x' }))).toMatch(/^Held as item 1:/)
     expect(text(await rig.bridgeCall('t-work', 'slack__echo', { text: 'y' }))).toMatch(/^Held as item 2:/)
     // time passes with nobody there: nothing leaves, and nothing denies it either
