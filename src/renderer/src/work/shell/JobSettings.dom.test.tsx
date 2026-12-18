@@ -58,7 +58,7 @@ vi.mock("./actions", async (original) => ({
 const requestSettings = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/monaco/debugTab", async (original) => ({ ...(await original<object>()), requestSettings }));
 vi.mock("../../lib/linkMay", async (original) => (await import("../../lib/linkMay.testkit")).linkMayMock(await original()));
-const { GIVEN_KEY, OWNER_KEY, resetTestKey, testKey } = await import("../../lib/linkMay.testkit");
+const { GIVEN_KEY, OWNER_KEY, READ_KEY, resetTestKey, testKey } = await import("../../lib/linkMay.testkit");
 const { CodeWorkspaceSector, WorkWorkspacePage } = await import("./JobSettings");
 
 /** A host whose LifeOS is signed out; the outbox's reads (the page's "Approve everything automatically") answer empty. */
@@ -294,13 +294,21 @@ describe("a code workspace's Read every Work thread", () => {
     expect(presses(request)).toEqual([{ host: "env_box", workspaceId: "code", linkId: null, on: false }]);
   });
 
-  it("a key that may not press on the box reads it as words", async () => {
-    testKey.current = GIVEN_KEY;
+  it("a key that may not press on the box reads it as words; a given computer's key, which may not read it, shows no row", async () => {
+    testKey.current = READ_KEY;
     box(async () => ({ on: true, box: "env_box" }));
     render(<CodeWorkspaceSector workspaceId="code" />);
     await tick();
     expect(screen.queryByRole("switch", { name: "Read every Work thread" })).toBeNull();
     expect(screen.getByText("Read every Work thread").closest("[data-slot=page-row]")?.textContent).toContain("On");
+    cleanup();
+    testKey.current = GIVEN_KEY;
+    const request = box(async () => ({ on: true, box: "env_box" }));
+    render(<CodeWorkspaceSector workspaceId="code" />);
+    await tick();
+    expect(request.mock.calls.filter((c) => c[0] === "work.links.everyThread")).toEqual([]);
+    expect(screen.queryByText("Read every Work thread")).toBeNull();
+    expect(screen.queryByText("The box did not answer.")).toBeNull();
   });
 
   it("shows no row where there is no box, or none this window is linked to", async () => {

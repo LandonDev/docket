@@ -60,10 +60,21 @@ describe('Read every Work thread: the list on the box', () => {
     expect(every.get({ host: 'mac', workspaceId: 'x', linkId: 'L-someone-else' })).toBe(false)
     every.set({ host: 'box', workspaceId: 'solo', linkId: 'L-docket' }, true)
     expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toContainEqual({ host: 'box', workspaceId: 'solo', linkId: null })
-    // A workspace the box does not hold, or one of another computer's, keeps the word it came with.
-    every.set({ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }, true)
+    // One of its own it does not hold (gone while the confirm was open) is never turned on; off still takes it away.
+    expect(() => every.set({ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }, true)).toThrow(/holds no such workspace/)
+    store.setSetting(EVERY_THREAD_KEY, JSON.stringify([{ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }]))
+    every.set({ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }, false)
+    expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toEqual([])
+    // Another computer's workspace keeps the word it came with: the box keeps no record of it.
     every.set({ host: 'mac', workspaceId: 'mac-solo', linkId: 'L-mac' }, true)
-    expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toEqual(expect.arrayContaining([{ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }, { host: 'mac', workspaceId: 'mac-solo', linkId: 'L-mac' }]))
+    expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toEqual([{ host: 'mac', workspaceId: 'mac-solo', linkId: 'L-mac' }])
+  })
+
+  it("his page's read on the box names its own workspace as the press does", async () => {
+    const { every } = onBox(undefined, { ownLinkId: (id) => ({ docket: 'L-docket' })[id] })
+    every.set(docket, true)
+    expect(await every.read({ ...docket, linkId: 'L-stale' })).toEqual({ on: true, box: 'box' })
+    expect(await every.read({ host: 'box', workspaceId: 'gone', linkId: 'L-docket' })).toEqual({ on: false, box: 'box' })
   })
 
   it('a stored list that is not a list reads as off', () => {

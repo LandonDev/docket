@@ -537,25 +537,34 @@ work/links/LinkSections.tsx `EveryThreadRow`; it asks once before it turns on, a
   box's link. No box, or a given or managed computer the box will not answer (`NOT_HIS`): no row. A given or managed
   computer's key may not make that read on the box either (`GIVEN_REFUSED`, capabilities.ts). A workspace of the
   box's own is stored under the link id the box records for it (`ownLinkId`), not the one the window sent.
-- **Which box.** A computer asks, and answers `thread.fleet` for, the box by its binding (index.ts `boundBox`: the
-  giver's admin link, else the box a given or own computer was set up with), never merely a connected Linux host. A
-  `thread.fleet` call from any other host is refused (fleet/threads.ts `serve`).
+- **Which box.** A computer asks, and answers `thread.fleet` for, the box by its binding (fleet/threads.ts
+  `boundBoxOf`): on a given or own computer the box it was set up with alone, on the giver its full key to a headless
+  host. Never merely a Linux or admin link, and two that both qualify are none. A `thread.fleet` call from any other
+  host is refused (fleet/threads.ts `serve`).
+- **Older computers.** A computer says it walks a reader's line (`lineKept` on its ask); the box answers no to one that
+  does not. A computer on an older build grants nothing, and his page there reads Off, until it updates.
 - **Who it grants.** A reader on the box, the giver or an own computer, by the box's bindings; the box answers only
   his own computers' asks. Never a fenced reader: a Work thread, a code thread a job started (marked), or their
   subagents and starts (`everyThreadGrant`, work/scope.ts).
-- **Only the workspace's own line.** The grant follows a thread's parent and `startedBy` up to the top
-  (`ownLine`): one thread on the way outside the workspace, or one this host does not know, and there is no grant.
-  His own starts there, and threads the workspace's own threads start there, keep it. A thread another workspace's
-  thread started in it does not: the workspace that builds the app sees everything, not every code thread he has.
-  A far reader carries the answer as its host stamps it (`ownLine`); a host that stamps nothing grants nothing. A
-  thread started into the workspace from another computer fails closed: its starter is a far id this host cannot
-  walk, even when it sat in the same linked workspace there.
+- **Only the workspace's own line.** The grant follows a thread's parent, `startedBy` and master up to the top
+  (`ownLine`): one thread on the way outside the workspace, one this host does not know, or a loop, and there is no
+  grant. His own starts there, and threads the workspace's own threads start there, keep it. A thread another
+  workspace's thread started in it does not, nor one another workspace's master adopted: the workspace that builds the
+  app sees everything, not every code thread he has. A far reader carries the answer as its host stamps it
+  (`ownLine`); a host that stamps nothing grants nothing. A thread started into the workspace from another computer
+  fails closed: its starter is a far id this host cannot walk, even when it sat in the same linked workspace there,
+  until that starter moves here and its row is walked like any other.
+- **Whose word.** The box knows a reader's computer by the link and its kind by the bindings. The rest of a far
+  reader (its workspace, fence, routine and line) is its computer's word: one of his own computers that lied would
+  be granted. A thread cannot set them.
 - **What it reaches.** `readReach` asks it after the links say no (`reachConfirmed`, which keeps to the links), and
   only the reads call `readReach` (everyThreadReach.test.ts pins its callers): `app_list_threads`,
   `app_read_thread`, search, here and across his computers (`fleetSees`; a far thread the reader did not start is
   read through the box, `thread.fleet` op `read`, never `crossHost.events`). A Work thread is in no code project, so
   a list shows it with `allProjects`. A read is the thread's digest, as a link read is: its notes and its closing
-  words at the head, then the newest dialogue; it names the plan's path but does not carry the plan. Each read opens
+  words at the head, then the newest dialogue; it names the plan's path but does not carry the plan. A digest past
+  `INLINE_DIGEST_MAX_CHARS` keeps its newest part, so a long thread's head can fall away. A far thread asked at one
+  message (`<id>@<seq>`) goes by `crossHost.events`, which the switch does not open. Each read opens
   with the line naming its job (`materialLineOf`). The sync `reach` and `withinFence` are unchanged, so writes,
   starts, holds and automatic input stay where they were; so are a parent's wait and check of its own children,
   and a successor's `from`. No job's files, mail, LifeOS sectors or add-ons: those keep the link. A seed is not a
@@ -602,6 +611,10 @@ the thread that read them, so every way its words leave it carries them, with no
 - **A master's reports.** A batch thread's settle report reaches its master, and through it the board and the
   master's own report.
 - **A move.** The giver may move a thread to a given computer (shared/moving.ts); the reader's history goes with it.
+
+- **Its files.** Any unfenced code thread on that computer may write the workspace's PROJECT.md, CLAUDE.md or
+  `.temp-code/` files, which its next thread reads: one that holds the grant does the asking. The switch trusts those
+  threads as far as the files go, as every code thread already is.
 
 No cheap check closes any of these. A move check that refused a switched workspace's threads would still let pass a
 thread of another workspace that read one of them; refusing the right threads needs every thread that ever read

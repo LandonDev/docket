@@ -505,9 +505,10 @@ export const FleetArgsSchema = z.discriminatedUnion('op', [
   }),
   /**
    * One of his computers asks the box whether a reader's workspace reads every Work thread (fleet/everyThread.ts):
-   * `host` is the reader's computer, which the box judges by its own bindings.
+   * `host` is the reader's computer, which the box judges by its own bindings. `lineKept`: the asker walks a reader's
+   * line (`ownLine`) before it grants; the box answers no to a computer that does not say so (an older build).
    */
-  z.object({ op: z.literal('everyThread'), host: z.string().min(1).max(200), workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable() }) })
+  z.object({ op: z.literal('everyThread'), host: z.string().min(1).max(200), workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable() }), lineKept: z.literal(true).optional() })
 ])
 export type FleetArgs = z.infer<typeof FleetArgsSchema>
 /** The reads a thread asks for: every op but the box's `everyThread` answer. */

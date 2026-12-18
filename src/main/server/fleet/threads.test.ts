@@ -5,7 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ScopeFacts } from '../work/scope'
 import type { HostKind } from '@shared/computerKind'
 import { EveryThread, KEPT_ON_THE_BOX, setEveryThread } from './everyThread'
-import { FleetThreads, fleetSees, mayRead, type FleetDeps, type FleetPeer } from './threads'
+import { FleetThreads, boundBoxOf, fleetSees, mayRead, type FleetDeps, type FleetPeer } from './threads'
 
 const ws = (id: string, extra: Partial<WorkspaceMeta> = {}): WorkspaceMeta => ({ id, name: id, path: `/w/${id}`, createdAt: 0, ...extra }) as WorkspaceMeta
 const WORKSPACES = [ws('code', { linkId: 'wl_code' }), ws('purdue', { kind: 'work', sector: 'purdue' }), ws('hypixel', { kind: 'work', sector: 'hypixel' })]
@@ -238,7 +238,7 @@ describe('thread.fleet everyThread: a computer asks the box', () => {
   const kinds: Record<string, HostKind> = { env_mac: 'own', env_pc: 'managed' }
   const every = (isBox: boolean) =>
     new EveryThread({ environmentId: 'env_box', settings: { getSetting: () => JSON.stringify([{ host: 'env_mac', workspaceId: 'code', linkId: 'wl_code' }]), setSetting: () => {} }, isBox: () => isBox, kindOf: (h) => kinds[h] ?? null, box: () => null, ask: async () => false })
-  const ask: FleetArgs = { op: 'everyThread', host: 'env_mac', workspace: { id: 'code', linkId: 'wl_code' } }
+  const ask: FleetArgs = { op: 'everyThread', host: 'env_mac', workspace: { id: 'code', linkId: 'wl_code' }, lineKept: true }
 
   it('the box answers only his own computers, and grants a reader on a given or managed computer nothing', async () => {
     setEveryThread(every(true))
@@ -255,6 +255,16 @@ describe('thread.fleet everyThread: a computer asks the box', () => {
     }
   })
 
+  it('answers no to a computer that does not say it walks the line (an older build), even for a listed workspace', async () => {
+    setEveryThread(every(true))
+    try {
+      const { lineKept: _, ...old } = ask as Extract<FleetArgs, { op: 'everyThread' }>
+      expect(await fleet({ peers: () => PEERS }).fleet.serve(caller(), old, 'env_mac')).toEqual({ op: 'everyThread', on: false })
+    } finally {
+      setEveryThread(null)
+    }
+  })
+
   it('a computer that is not the box answers no such ask', async () => {
     setEveryThread(every(false))
     try {
@@ -262,6 +272,25 @@ describe('thread.fleet everyThread: a computer asks the box', () => {
     } finally {
       setEveryThread(null)
     }
+  })
+})
+
+describe('boundBoxOf: the box by its binding', () => {
+  const link = (id: string, headless = false) => ({ id, connected: true, headless })
+  const giver = { isBox: false, given: false, setUpWith: () => false, givesOn: (id: string) => id !== 'env_pc' }
+  it('the giver: its full key to a headless host, never a desktop it also holds a full key to', () => {
+    expect(boundBoxOf([link('env_desk'), link('env_box', true)], giver)).toBe('env_box')
+    expect(boundBoxOf([link('env_pc', true), link('env_box', true)], giver)).toBe('env_box')
+    expect(boundBoxOf([link('env_desk')], giver)).toBeNull()
+  })
+  it('a given or own computer: the box it was set up with alone, whatever links come first', () => {
+    const given = { isBox: false, given: true, setUpWith: (id: string) => id === 'env_box', givesOn: () => true }
+    expect(boundBoxOf([link('env_desk'), link('env_other', true), link('env_box', true)], given)).toBe('env_box')
+    expect(boundBoxOf([link('env_other', true), { ...link('env_box', true), connected: false }], given)).toBeNull()
+  })
+  it('two that qualify are none, and the box itself has none', () => {
+    expect(boundBoxOf([link('env_box', true), link('env_box2', true)], giver)).toBeNull()
+    expect(boundBoxOf([link('env_box', true)], { ...giver, isBox: true })).toBeNull()
   })
 })
 

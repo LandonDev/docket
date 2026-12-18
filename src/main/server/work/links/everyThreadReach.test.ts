@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostKind } from '@shared/computerKind'
-import type { AgentEvent } from '@shared/events'
+import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { materialLineOf } from '@shared/forward'
 import { encodeAgentId } from '@shared/contract-crosshost'
@@ -17,7 +17,7 @@ import { cancelMirrors } from '../../mirror'
 import { orchSpawnAgent, setOrchestrationRegistry } from '../../orchestration'
 import { SessionRegistry } from '../../sessions'
 import { MEET_UNATTENDED_WITHHELD } from '../meet/withhold'
-import { batchMayHold, EVERY_THREAD_UNATTENDED_WITHHELD, everyThreadGrant, OUTSIDE_READ, reach, reachConfirmed, readReach, scopeFactsOf, setLinkSource, withinFence, workspaceOfSession } from '../scope'
+import { batchMayHold, EVERY_THREAD_UNATTENDED_WITHHELD, everyThreadGrant, OUTSIDE_READ, ownLine, reach, reachConfirmed, readReach, scopeFactsOf, setLinkSource, withinFence, workspaceOfSession } from '../scope'
 import { allLinks, ensureLinksRows } from './store'
 
 /**
@@ -183,7 +183,8 @@ describe('Read every Work thread: the reach', () => {
     turnOn(docket.id)
     // A routine starts Work threads, and what they start is marked; here a code reader of Docket carries a run's id.
     const routine = await registry.startWith({ threadType: 'chat', workspaceId: docket.id }, 'nightly')
-    store.updateSession(routine.id, { routineRunId: 'run-1' })
+    // A code thread is never stamped with a run (only Work starts are), so the row and the cache are set by hand.
+    store.updateSession(routine.id, { routineRunId: 'run-1' } as Parameters<typeof store.updateSession>[1])
     db.prepare(`UPDATE sessions SET routine_run_id = 'run-1' WHERE id = ?`).run(routine.id)
     expect(await everyThreadGrant(facts(), { session: registry.get(routine.id)! })).toEqual({ routine: true })
     expect(await registry.readReachOf(registry.get(routine.id)!, registry.get(purdueThread.id)!)).toBe('state')
@@ -252,6 +253,24 @@ describe('Read every Work thread: the reach', () => {
     // The other way: Docket's thread starting a child in Other gives Other nothing.
     const out = await registry.startWith({ threadType: 'chat', workspaceId: other.id, startedBy: reader.id }, 'over there')
     expect(await grant(out.id)).toBeNull()
+    // A master in Other that adopts Docket's thread takes its grant away: the master is above it now.
+    registry.setBatchMembership(built.id, outsider.id)
+    expect(await grant(built.id)).toBeNull()
+  })
+
+  it('a loop above a thread is no line, and two ways up to one thread are', () => {
+    const rows = new Map<string, Partial<SessionMeta>>()
+    const get = (id: string) => (rows.get(id) as SessionMeta | undefined) ?? null
+    const inDocket = () => 'docket'
+    rows.set('self', { id: 'self', startedBy: 'self' })
+    expect(ownLine(get, inDocket, 'self')).toBe(false)
+    rows.set('a', { id: 'a', parentId: 'b' }).set('b', { id: 'b', startedBy: 'a' })
+    expect(ownLine(get, inDocket, 'a')).toBe(false)
+    rows.set('top', { id: 'top' }).set('left', { id: 'left', startedBy: 'top' }).set('child', { id: 'child', parentId: 'left', startedBy: 'top', masterId: 'top' })
+    expect(ownLine(get, inDocket, 'child')).toBe(true)
+    for (let i = 0; i < 40; i++) rows.set(`n${i}`, { id: `n${i}`, ...(i ? { startedBy: `n${i - 1}` } : {}) })
+    expect(ownLine(get, inDocket, 'n31')).toBe(true)
+    expect(ownLine(get, inDocket, 'n32')).toBe(false)
   })
 })
 
@@ -308,6 +327,7 @@ describe('Read every Work thread: reads only', () => {
     const root = join(__dirname, '../../../../..')
     const asks: string[] = []
     const reads: Record<string, number> = {}
+    const grants: Record<string, number> = {}
     const walk = (dir: string): void => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const at = join(dir, e.name)
@@ -317,6 +337,8 @@ describe('Read every Work thread: reads only', () => {
           if (/\beveryThread(Grant|Sees|Of)\b/.test(text)) asks.push(relative(root, at))
           const calls = text.match(/\breadReach(Of)?\(/g)?.length ?? 0
           if (calls) reads[relative(root, at)] = calls
+          const direct = text.match(/\beveryThreadGrant\(/g)?.length ?? 0
+          if (direct) grants[relative(root, at)] = direct
         }
       }
     }
@@ -325,6 +347,9 @@ describe('Read every Work thread: reads only', () => {
     // hit and app_read_thread's digest (apptools.ts), and thread.fleet's read for another computer. A new caller fails
     // here: a write, start, seed, hold or a parent's wait asks `reachConfirmed`, the links alone.
     expect(reads).toEqual({ 'src/main/server/work/scope.ts': 1, 'src/main/server/sessions.ts': 2, 'src/main/server/apptools.ts': 2, 'src/main/server/fleet/threads.ts': 1 })
+    // The grant asked straight, by file: its definition and `readReach`'s ask (scope.ts), and the local list's two
+    // (apptools.ts: which Work threads it shows, and whether to show any).
+    expect(grants).toEqual({ 'src/main/server/work/scope.ts': 2, 'src/main/server/apptools.ts': 2 })
     // The rule (scope.ts), the local list and search (apptools.ts), the far reads (fleet/threads.ts), his press and its
     // read (links/index.ts), and the re-export orchestration.ts makes for apptools: no pillar's tools, no add-on scope.
     expect(asks.sort()).toEqual(['src/main/server/apptools.ts', 'src/main/server/fleet/everyThread.ts', 'src/main/server/fleet/threads.ts', 'src/main/server/orchestration.ts', 'src/main/server/work/links/index.ts', 'src/main/server/work/scope.ts'])

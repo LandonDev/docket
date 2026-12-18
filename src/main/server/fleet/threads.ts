@@ -66,6 +66,23 @@ export function mayRead(reader: Pick<FleetReader, 'kind'>, target: Target): bool
   return mayAct(columnCaller(reader.kind), target, 'threads')
 }
 
+/** A link as `boundBoxOf` reads it. */
+export interface BoxCandidate {
+  id: string
+  connected: boolean
+  headless: boolean
+}
+
+/**
+ * The box by its binding (index.ts `boundBox`): on a given or own computer the box it was set up with; on the giver its
+ * full key to a headless host. Never just a Linux or admin link, and two that both qualify are none. The box has none.
+ */
+export function boundBoxOf(links: readonly BoxCandidate[], here: { isBox: boolean; given: boolean; setUpWith(id: string): boolean; givesOn(id: string): boolean }): string | null {
+  if (here.isBox) return null
+  const bound = links.filter((l) => l.connected && (here.given ? here.setUpWith(l.id) : here.givesOn(l.id) && l.headless))
+  return bound.length === 1 ? bound[0].id : null
+}
+
 /** A peer as the box knows it: its kind on the bindings and whether its link is up. */
 export interface FleetPeer {
   id: string
@@ -155,7 +172,8 @@ export class FleetThreads {
       const every = this.deps.peers ? everyThreadOf() : null
       if (!every) throw new Error(KEPT_ON_THE_BOX)
       if (caller.environmentId !== from) throw new Error('refused: the ask names another computer as its caller')
-      return { op: 'everyThread', on: every.answer(from, { host: args.host, workspace: args.workspace }) }
+      const on = every.answer(from, { host: args.host, workspace: args.workspace })
+      return { op: 'everyThread', on: on && args.lineKept === true }
     }
     if (this.deps.peers) {
       const peer = this.deps.peers().find((p) => p.id === from)

@@ -1038,27 +1038,29 @@ export function writerNeedsPress(get: (id: string) => SessionMeta | null | undef
 }
 
 /**
- * Whether a thread and every thread above it, by parent and by starter, sit in one workspace (Read every Work thread:
- * the workspace he turned it on for reads, not a thread another workspace's thread started there). A thread he started
- * himself has no one above it. A line this host cannot follow to its end (a starter on another host, a row gone, more
- * than 32 threads) is not its own.
+ * Whether a thread and every thread above it, by parent, starter and master, sit in one workspace (Read every Work
+ * thread: the workspace he turned it on for reads, not a thread another workspace's thread started or adopted there).
+ * A thread he started himself has no one above it. A line this host cannot follow to its end (a starter on another
+ * host, a row gone, a loop, more than 32 threads) is not its own.
  */
 export function ownLine(get: (sessionId: string) => SessionMeta | null | undefined, workspaceOf: (s: SessionMeta) => string | null | undefined, sessionId: string): boolean {
   const first = get(sessionId)
   const home = first && workspaceOf(first)
   if (!home) return false
-  const pending = [sessionId]
-  const seen = new Set<string>()
-  while (pending.length) {
-    const id = pending.pop()!
-    if (seen.has(id)) continue
-    if (seen.size >= 32) return false
-    seen.add(id)
+  const done = new Set<string>()
+  const walking = new Set<string>()
+  const up = (id: string): boolean => {
+    if (done.has(id)) return true
+    if (walking.has(id) || walking.size + done.size >= 32) return false
     const at = get(id)
     if (!at || at.farStarter || workspaceOf(at) !== home) return false
-    for (const up of [at.parentId, at.startedBy]) if (up) pending.push(up)
+    walking.add(id)
+    const own = [at.parentId, at.startedBy, at.masterId].every((above) => !above || up(above))
+    walking.delete(id)
+    done.add(id)
+    return own
   }
-  return true
+  return up(sessionId)
 }
 
 /** `get` reads a thread's row on this host. Null: no routine above it. `ROUTINE_UNKNOWN`: its line could not be followed. */

@@ -872,8 +872,11 @@ of them may hold the words.
 other computers, under each job's line. Each computer asks the box whether it is on at the read; the box keeps the
 one list and grants only a reader on itself, the giver or an own computer. The asking thread's host stamps whether
 a routine may sit above it (`routine`), and the box passes the mark on; a reader that does not say reads Purdue as
-state. The box passes a workspace on only beside the host's fence stamp, and a far thread the reader did not start
-is read through the box, never `crossHost.events` ([workspace-links.md](workspace-links.md) "Read every Work thread").
+state. It stamps too whether the reader's line of starters and masters stays in that workspace (`ownLine`); a reader
+that does not say is granted nothing, and the box answers no to a computer that does not say it walks the line. A
+computer asks, and answers the fleet for, only the box it is bound to (`boundBoxOf`). The box passes a workspace on
+only beside the host's fence stamp, and a far thread the reader did not start is read through the box, never
+`crossHost.events` ([workspace-links.md](workspace-links.md) "Read every Work thread").
 
 **Branch claims.** The box keeps one claim per linked project and branch (fleet/claims.ts, the setting `fleet.claims`).
 When a thread's command makes a worktree branch in a linked project (the thread resources ledger,

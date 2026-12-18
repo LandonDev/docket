@@ -214,7 +214,7 @@ import { MacPortForwards, forwardSettingKey } from './remote/macPorts'
 import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
-import { FleetThreads, type FleetPeer } from './fleet/threads'
+import { FleetThreads, boundBoxOf, type FleetPeer } from './fleet/threads'
 import { EveryThread, setEveryThread } from './fleet/everyThread'
 import { BranchClaimer, FleetClaims } from './fleet/claims'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
@@ -1905,11 +1905,15 @@ export async function startServer(
   // through the box, each judged on its own host by the reader's fence; the box keeps one claim per linked project
   // and branch (fleet/claims.ts).
   const fleetBox = (): string | null => peers.all().find((l) => l.connected && l.build?.platform === 'linux')?.id ?? null
-  // The box by its binding: the giver's admin link to it, else the box a given or own computer was set up with (as
-  // policyHome). Whose thread.fleet a computer answers, and where it asks Read every Work thread: never just a Linux link.
-  // The box itself has none.
+  // The box by its binding (fleet/threads.ts `boundBoxOf`, as layoutSync's `accepts`): whose thread.fleet a computer
+  // answers, and where it asks Read every Work thread.
   const boundBox = (): string | null =>
-    isHeadless() ? null : (peers.all().find((l) => l.connected && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => l.connected && !!given?.isBox(l.id)))?.id ?? null
+    boundBoxOf(peers.all().map((l) => ({ id: l.id, connected: l.connected, headless: !!l.build?.headless })), {
+      isBox: isHeadless(),
+      given: !!givenHost.current(),
+      setUpWith: (id) => !!given?.isBox(id),
+      givesOn
+    })
   const fleetPeers = (): FleetPeer[] =>
     hostsTable
       .answer()
@@ -1951,7 +1955,7 @@ export async function startServer(
       },
       ask: async (box, reader, ms) => {
         const caller = { environmentId, sessionId: 'reach', title: 'Read every Work thread', permission: 'safe' } as const
-        const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null } } }, ms)
+        const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null }, lineKept: true } }, ms)
         if (answer?.op !== 'everyThread' || typeof answer.on !== 'boolean') throw new Error('the box answered something else')
         return answer.on
       }

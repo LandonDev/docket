@@ -87,17 +87,25 @@ export class EveryThread {
     return this.list().some((e) => same(e, side))
   }
 
+  /** A workspace as the box names it: one of its own by the link id it records; null for one of its own it does not hold. */
+  private resolve(said: EveryThreadSide): EveryThreadSide | null {
+    if (said.host !== this.deps.environmentId || !this.deps.ownLinkId) return said
+    const recorded = this.deps.ownLinkId(said.workspaceId)
+    return recorded === undefined ? null : { ...said, linkId: recorded }
+  }
+
   /**
    * His press, on the box (the caller checked it is his: links/index.ts `mustBeHim`). Off is never refused. A workspace
-   * of the box's own is named by the link id the box records for it, never the window's word.
+   * of the box's own is named by the link id the box records for it, never the window's word, and one it does not hold
+   * is never turned on.
    */
   set(said: EveryThreadSide, on: boolean): void {
-    const recorded = said.host === this.deps.environmentId ? this.deps.ownLinkId?.(said.workspaceId) : undefined
-    const side = recorded === undefined ? said : { ...said, linkId: recorded }
-    const rest = this.list().filter((e) => !same(e, side))
-    if (on && side.host !== this.deps.environmentId && !his(this.deps.kindOf(side.host)))
+    const side = this.resolve(said)
+    if (!side && on) throw new Error('refused: the box holds no such workspace')
+    const rest = this.list().filter((e) => !same(e, side ?? said))
+    if (on && side && side.host !== this.deps.environmentId && !his(this.deps.kindOf(side.host)))
       throw new Error('refused: a given or managed computer never reads every Work thread')
-    this.deps.settings.setSetting(EVERY_THREAD_KEY, JSON.stringify(on ? [...rest, side] : rest))
+    this.deps.settings.setSetting(EVERY_THREAD_KEY, JSON.stringify(on && side ? [...rest, side] : rest))
     this.asked.clear()
   }
 
@@ -121,7 +129,10 @@ export class EveryThread {
    * to press on.
    */
   async read(side: EveryThreadSide): Promise<{ on: boolean; box: string | null }> {
-    if (this.deps.isBox()) return { on: this.get(side), box: this.deps.environmentId }
+    if (this.deps.isBox()) {
+      const named = this.resolve(side)
+      return { on: !!named && this.get(named), box: this.deps.environmentId }
+    }
     const box = this.deps.box()
     if (!box) return { on: false, box: null }
     try {

@@ -246,8 +246,8 @@ export const everyThreadAsk = (name: string) => ({
 /**
  * Read every Work thread (docs/agents/workspace-links.md "Read every Work thread"): his switch, last in the section.
  * The workspace's computer reads it from the box and names the box, and his press goes to the box over the window's
- * own link: a computer with no box shows no row, and a key that may not press on the box reads On or Off. Turning it
- * on asks first; off acts at once.
+ * own link: a computer with no box, or a key that may not read it (a given or managed computer's), shows no row, and a
+ * key that may not press on the box reads On or Off. Turning it on asks first; off acts at once.
  */
 function EveryThreadRow({ environmentId, place }: { environmentId: string; place: LinkPlace }) {
   const local = useLocalHost();
@@ -257,7 +257,9 @@ function EveryThreadRow({ environmentId, place }: { environmentId: string; place
   // Only the newest read or press may set the row: an older answer arriving late is dropped.
   const latest = useRef(0);
   const { host, workspaceId, linkId = null } = place;
+  const mayRead = useLinkMay(environmentId, "work.links.everyThread");
   useEffect(() => {
+    if (!mayRead) return;
     const mine = ++latest.current;
     setRead(null);
     ask<EveryThreadAnswer>(environmentId, "work.links.everyThread", { host, workspaceId, linkId }).then(
@@ -267,9 +269,10 @@ function EveryThreadRow({ environmentId, place }: { environmentId: string; place
     return () => {
       latest.current++;
     };
-  }, [environmentId, host, workspaceId, linkId, asked]);
+  }, [environmentId, host, workspaceId, linkId, asked, mayRead]);
   const box = read && read !== "failed" && read.box ? linkIdOfHost(read.box, local ?? null) : null;
   const may = useLinkMay(box ?? environmentId, "work.links.setEveryThread") && !!box;
+  if (!mayRead) return null;
   if (read === null) return <PageRowsSkeleton rows={1} control="switch" />;
   if (read === "failed")
     return (
