@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Failure } from './events'
-import { foldContinuableError, foldFailure } from './session-lifecycle'
+import type { Failure, SessionMeta } from './events'
+import { foldContinuableError, foldFailure, indexByParent, summarizeRootTree } from './session-lifecycle'
 
 const failure: Failure = { kind: 'network', account: null, summary: 'Could not reach Anthropic', cause: 'The connection dropped.' }
 const ended: Failure = { kind: 'turn_ended', account: null, summary: 'The turn ended before it finished', cause: "The CLI's turn limit was reached." }
@@ -34,4 +34,17 @@ describe('foldFailure', () => {
     expect(foldFailure(failure, { type: 'status', status: 'error' })).toBe(failure)
     expect(foldFailure(failure, { type: 'status', status: 'idle' })).toBe(failure)
   })
+})
+
+it('reports a waiting descendant, but neither the root nor an archived or answered agent', () => {
+  const root = { id: 'm', status: 'waiting' } as SessionMeta
+  const child = { id: 'c', parentId: 'm', status: 'running' } as SessionMeta
+  const agent = { id: 'a', parentId: 'c', status: 'waiting' } as SessionMeta
+  const asks = () => !!summarizeRootTree(root, indexByParent([root, child, agent]), () => false).agentAsks
+  expect(asks()).toBe(true)
+  agent.archived = true
+  expect(asks()).toBe(false)
+  agent.archived = false
+  agent.status = 'running'
+  expect(asks()).toBe(false)
 })

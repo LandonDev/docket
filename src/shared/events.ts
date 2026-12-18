@@ -838,6 +838,8 @@ export interface SessionMeta {
   /** Root-tree summaries. These count one visible root even when several
    *  descendants need recovery or carry live/paused work. */
   treeCanContinue?: boolean
+  /** An unarchived subagent in this root’s tree awaits a question or approval. */
+  agentAsks?: boolean
   treeHasLiveWork?: boolean
   treeHasPaused?: boolean
   treeFrozenActiveElapsed?: number | null

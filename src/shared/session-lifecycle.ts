@@ -62,6 +62,7 @@ export function foldGoal(prev: GoalState, event: AgentEvent, ts: number): GoalSt
 export interface RootTreeSummary {
   canContinueError: boolean
   hasLiveWork: boolean
+  agentAsks?: boolean
   hasPaused: boolean
   frozenActiveElapsed: number | null
 }
@@ -130,6 +131,7 @@ export function summarizeRootTree(
   return {
     canContinueError: !hasLiveWork && canContinue(root.id),
     hasLiveWork,
+    ...(tree.some(s => s !== root && !s.archived && s.status === 'waiting') ? { agentAsks: true } : {}),
     hasPaused: tree.some((session) => session.status === 'paused'),
     frozenActiveElapsed: root.frozenActiveElapsed
   }

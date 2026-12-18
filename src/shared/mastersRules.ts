@@ -90,8 +90,8 @@ export type MasterNeed =
 /** Every thing only he can do for a master, in the order `needsHim` says them: the menu says the first, the Masters page lists them all. */
 export function needsOf(brief: HeldMaster, now: number): MasterNeed[] {
   const needs: MasterNeed[] = openNeeds(brief.needs, now).map((n) => ({ kind: 'item', id: n.id, title: n.title, ...(n.detail ? { detail: n.detail } : {}), at: n.at }))
-  if (!needEnds.question(brief.status)) needs.push({ kind: 'ask' })
-  for (const t of brief.threads) if (!needEnds.question(t.status)) needs.push({ kind: 'thread', id: t.id, host: t.host, title: t.title })
+  if (!needEnds.question(brief.status, brief.asks)) needs.push({ kind: 'ask' })
+  for (const t of brief.threads) if (!needEnds.question(t.status, t.asks)) needs.push({ kind: 'thread', id: t.id, host: t.host, title: t.title })
   if (brief.failedStep && brief.seen?.step !== stepToken(brief)) needs.push({ kind: 'step', name: brief.failedStep.name, at: brief.failedStep.at })
   if (brief.failure && !brief.failure.cap && brief.seen?.turn !== turnToken(brief)) needs.push({ kind: 'failure', summary: brief.failure.summary, ...(brief.failure.at !== undefined ? { at: brief.failure.at } : {}) })
   return needs

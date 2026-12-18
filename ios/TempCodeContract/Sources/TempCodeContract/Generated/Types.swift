@@ -1611,6 +1611,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     public let canContinue: Bool?
     public let failure: Failure?
     public let treeCanContinue: Bool?
+    public let agentAsks: Bool?
     public let treeHasLiveWork: Bool?
     public let treeHasPaused: Bool?
     public let treeFrozenActiveElapsed: Int?
@@ -1635,7 +1636,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     public let createdAt: Int
     public let updatedAt: Int
 
-    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, busyWith: BusyWith? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, treeHasLiveWork: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, unreadVersion: Int? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, projectPress: Bool? = nil, openedRepo: OpenedRepo? = nil, farStarter: FarStarter? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, busyWith: BusyWith? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, agentAsks: Bool? = nil, treeHasLiveWork: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, unreadVersion: Int? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, projectPress: Bool? = nil, openedRepo: OpenedRepo? = nil, farStarter: FarStarter? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.parentId = parentId
         self.projectId = projectId
@@ -1673,6 +1674,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         self.canContinue = canContinue
         self.failure = failure
         self.treeCanContinue = treeCanContinue
+        self.agentAsks = agentAsks
         self.treeHasLiveWork = treeHasLiveWork
         self.treeHasPaused = treeHasPaused
         self.treeFrozenActiveElapsed = treeFrozenActiveElapsed
@@ -1699,7 +1701,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, busyWith, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, treeHasLiveWork, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, unreadVersion, scope, routineRunId, projectPress, openedRepo, farStarter, linkFrom, workOutcome, working, createdAt, updatedAt
+        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, busyWith, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, agentAsks, treeHasLiveWork, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, unreadVersion, scope, routineRunId, projectPress, openedRepo, farStarter, linkFrom, workOutcome, working, createdAt, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1741,6 +1743,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         try container.encodeIfPresent(canContinue, forKey: .canContinue)
         try container.encodeIfPresent(failure, forKey: .failure)
         try container.encodeIfPresent(treeCanContinue, forKey: .treeCanContinue)
+        try container.encodeIfPresent(agentAsks, forKey: .agentAsks)
         try container.encodeIfPresent(treeHasLiveWork, forKey: .treeHasLiveWork)
         try container.encodeIfPresent(treeHasPaused, forKey: .treeHasPaused)
         try container.encodeIfPresent(treeFrozenActiveElapsed, forKey: .treeFrozenActiveElapsed)
@@ -2674,6 +2677,7 @@ public struct BatchRules: Codable, Hashable, Sendable {
 }
 
 public struct BatchChild: Codable, Hashable, Sendable {
+    public let asks: Bool?
     public let sessionId: String
     public let environmentId: String
     public let title: String
@@ -2685,7 +2689,8 @@ public struct BatchChild: Codable, Hashable, Sendable {
     public let seenAt: Double?
     public let linkDown: Bool?
 
-    public init(sessionId: String, environmentId: String, title: String, status: String, threadType: String?, provider: String, model: String, reasoning: String? = nil, seenAt: Double? = nil, linkDown: Bool? = nil) {
+    public init(asks: Bool? = nil, sessionId: String, environmentId: String, title: String, status: String, threadType: String?, provider: String, model: String, reasoning: String? = nil, seenAt: Double? = nil, linkDown: Bool? = nil) {
+        self.asks = asks
         self.sessionId = sessionId
         self.environmentId = environmentId
         self.title = title
@@ -2699,11 +2704,12 @@ public struct BatchChild: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sessionId, environmentId, title, status, threadType, provider, model, reasoning, seenAt, linkDown
+        case asks, sessionId, environmentId, title, status, threadType, provider, model, reasoning, seenAt, linkDown
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(asks, forKey: .asks)
         try container.encode(sessionId, forKey: .sessionId)
         try container.encode(environmentId, forKey: .environmentId)
         try container.encode(title, forKey: .title)
@@ -3953,12 +3959,14 @@ public struct MasterBrief: Codable, Hashable, Sendable {
         public let title: String
         public let status: String
         public let host: String
+        public let asks: Bool?
 
-        public init(id: String, title: String, status: String, host: String) {
+        public init(id: String, title: String, status: String, host: String, asks: Bool? = nil) {
             self.id = id
             self.title = title
             self.status = status
             self.host = host
+            self.asks = asks
         }
     }
     public struct Failure: Codable, Hashable, Sendable {
@@ -4010,6 +4018,7 @@ public struct MasterBrief: Codable, Hashable, Sendable {
 
     public let id: String
     public let title: String
+    public let asks: Bool?
     public let status: String
     public let line: String?
     public let lineAt: Int?
@@ -4026,9 +4035,10 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     public let blocked: Blocked?
     public let landed: Landed?
 
-    public init(id: String, title: String, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, runningStep: RunningStep? = nil, threads: [Thread], failure: Failure?, landedAt: [String: Int]? = nil, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
+    public init(id: String, title: String, asks: Bool? = nil, status: String, line: String?, lineAt: Int?, needs: [NeedsYou], failedStep: FailedStep?, runningStep: RunningStep? = nil, threads: [Thread], failure: Failure?, landedAt: [String: Int]? = nil, updatedAt: Int, readAt: Int? = nil, parent: String? = nil, eta: Eta? = nil, blocked: Blocked? = nil, landed: Landed? = nil) {
         self.id = id
         self.title = title
+        self.asks = asks
         self.status = status
         self.line = line
         self.lineAt = lineAt
@@ -4047,13 +4057,14 @@ public struct MasterBrief: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, status, line, lineAt, needs, failedStep, runningStep, threads, failure, landedAt, updatedAt, readAt, parent, eta, blocked, landed
+        case id, title, asks, status, line, lineAt, needs, failedStep, runningStep, threads, failure, landedAt, updatedAt, readAt, parent, eta, blocked, landed
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(asks, forKey: .asks)
         try container.encode(status, forKey: .status)
         try container.encode(line, forKey: .line)
         try container.encode(lineAt, forKey: .lineAt)
@@ -4078,12 +4089,14 @@ public struct MasterBriefs: Codable, Hashable, Sendable {
         public let title: String
         public let status: String
         public let masterId: String
+        public let asks: Bool?
 
-        public init(id: String, title: String, status: String, masterId: String) {
+        public init(id: String, title: String, status: String, masterId: String, asks: Bool? = nil) {
             self.id = id
             self.title = title
             self.status = status
             self.masterId = masterId
+            self.asks = asks
         }
     }
 

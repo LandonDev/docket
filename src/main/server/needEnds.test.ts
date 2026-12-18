@@ -13,9 +13,20 @@ it('ends a failed step on a later pass, release or finish only, even across anot
   expect(active([fail, { ...pass, id: 'other' }, { ...release, at: 15 }])).toEqual({ name: 'Test', at: 20 })
   expect(active([fail, pass])).toBeNull()
   expect(active([fail], 21)).toBeNull()
-  resolveSteps([fail, release])
+  resolveSteps([fail, release], null, [fail, release])
   expect(active([fail])).toBeNull()
   expect(fail.status).toBe('failed')
+})
+it('uses the written step order and leaves each-landing and later failures open after a release', () => {
+  const ship: BatchStep = { ...failed, id: 'ship', kind: 'release', status: 'passed', at: 30 }
+  const before = { ...failed, id: 'before' }
+  const each = { ...failed, id: 'each' }
+  const after = { ...failed, id: 'after' }
+  const steps = [after, ship, each, before]
+  resolveSteps(steps, null, [before, { ...each, when: 'each-landing' }, ship, after])
+  expect(steps.filter(s => s.resolved).map(s => s.id)).toEqual(['before'])
+  expect(needEnds.step(each, steps, 32)).toBe(true)
+  expect(needEnds.step(after, [...steps, { ...after, status: 'passed', at: 31 }])).toBe(true)
 })
 it('ends an item at expiry, batch finish or loss of its master', () => {
   const item = { id: 'a', title: 'Sign in', at: 1, expiresAt: 3 }
@@ -30,6 +41,8 @@ it.each(['error', 'stopped'])('ends a %s on resume, archive, landing or later ba
   expect(needEnds.thread(status, true, undefined, 2)).toBe(true)
   expect(needEnds.thread(status, false, 3, 2)).toBe(true)
   expect(needEnds.thread(status, false, 1, 2)).toBe(false)
+  expect(needEnds.thread(status, false, 0, 2)).toBe(false)
+  expect(needEnds.thread(status, false, 0, 2, 3)).toBe(true)
   expect(needEnds.thread(status, false, undefined, 2, 3)).toBe(true)
 })
 it('ends the failed turn on a new turn even before the stored verdict goes', () => {

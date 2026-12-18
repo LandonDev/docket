@@ -470,6 +470,7 @@ export const SessionMetaSchema = z.object({
   canContinue: z.boolean().optional(),
   failure: FailureSchema.nullable().optional(),
   treeCanContinue: z.boolean().optional(),
+  agentAsks: z.boolean().optional(),
   treeHasLiveWork: z.boolean().optional(),
   treeHasPaused: z.boolean().optional(),
   treeFrozenActiveElapsed: z.number().int().nullable().optional(),

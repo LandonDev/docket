@@ -200,6 +200,7 @@ export const NEEDS_YOU_OPEN_MAX = 5
 
 /** One thread of the batch as the board draws it: on this host or another (`environmentId`), with the state the host last saw. */
 export const BatchChildSchema = z.object({
+  asks: z.boolean().optional(),
   /** the host's own session id; a child on another host is keyed `<environmentId>:<sessionId>` in `landed`, `pending` and `held` */
   sessionId: z.string(),
   environmentId: z.string(),
@@ -365,6 +366,8 @@ export function statusStale(at: number, movedAt: number | null, now: number): bo
 export const MasterBriefSchema = z.object({
   id: z.string(),
   title: z.string(),
+  /** A subagent is waiting even if its root is still running. */
+  asks: z.boolean().optional(),
   /** the master's own SessionStatus */
   status: z.string(),
   /** its status line in its own words and when it wrote it; null with none */
@@ -379,7 +382,7 @@ export const MasterBriefSchema = z.object({
   runningStep: z.object({ name: z.string(), at: z.number().int() }).optional(),
   /** its batch's threads still out (a turn on, queued or paused), each with the state its host last said and the
    *  host it lives on; one that is `waiting` waits on his answer */
-  threads: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), host: z.string() })),
+  threads: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), host: z.string(), asks: z.boolean().optional() })),
   /** its trailing failed turn while it still shows; `cap` a usage cap, which is not his to fix */
   failure: z.object({ summary: z.string(), cap: z.boolean(), at: z.number().int().optional() }).nullable(),
   landedAt: z.record(z.string(), z.number().int()).optional(),
@@ -410,7 +413,7 @@ export type MasterBrief = z.infer<typeof MasterBriefSchema>
  */
 export const MasterBriefsSchema = z.object({
   masters: z.array(MasterBriefSchema),
-  out: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), masterId: z.string() })),
+  out: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), masterId: z.string(), asks: z.boolean().optional() })),
   /** this host keeps each brief's `eta` current with the `master-eta` push. Absent from a host that sent `eta` in
    *  this answer alone (the build before the push): its finish is as of the ask and is not shown as current */
   etaLive: z.literal(true).optional()

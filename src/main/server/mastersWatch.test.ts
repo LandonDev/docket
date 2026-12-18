@@ -561,3 +561,25 @@ describe('MastersWatch: the order two hosts answer in at a start (R1-S3)', () =>
     expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', says: 'Build it needs you', needsHim: true }])
   })
 })
+
+it('the initial brief includes nested questions under a master, an idle batch child and a far master’s child', async () => {
+  const metas = [
+    meta({ id: 'm' }),
+    meta({ id: 'c', isMaster: false, masterId: 'm', status: 'idle' }),
+    meta({ id: 'other', isMaster: false, masterId: 'far', status: 'running' }),
+    meta({ id: 'nested', parentId: 'm' }),
+    ...['nested', 'c', 'other'].map(parentId => meta({ id: 'agent-' + parentId, parentId, status: 'waiting' }))
+  ]
+  const read = () => mastersBrief({
+    hostId: 'box', listRaw: () => metas, failure: () => null, batch: () => ({ steps: [] }),
+    farThreads: () => [], line: async () => null
+  })
+  const { masters, out } = await read()
+  expect(masters[0]).toMatchObject({ asks: true, threads: [{ id: 'c', asks: true }] })
+  expect(out).toMatchObject([{ id: 'other', asks: true }])
+  for (const m of metas) if (m.parentId) m.status = 'running'
+  const clear = await read()
+  expect(clear.masters[0].asks).toBeFalsy()
+  expect(clear.masters[0].threads).toHaveLength(0)
+  expect(clear.out[0].asks).toBeFalsy()
+})

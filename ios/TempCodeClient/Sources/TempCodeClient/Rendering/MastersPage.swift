@@ -108,8 +108,8 @@ public enum MastersPage {
     public static func needsOf(_ held: HeldMaster, now: Int) -> [Need] {
         let brief = held.brief
         var needs: [Need] = openNeeds(brief.needs, now: now).map { .item(id: $0.id, title: $0.title, detail: $0.detail.flatMap { $0.isEmpty ? nil : $0 }, at: $0.at) }
-        if brief.status == "waiting" { needs.append(.ask) }
-        for thread in brief.threads where thread.status == "waiting" { needs.append(.thread(id: thread.id, host: thread.host, title: thread.title)) }
+        if brief.status == "waiting" || brief.asks == true { needs.append(.ask) }
+        for thread in brief.threads where thread.status == "waiting" || thread.asks == true { needs.append(.thread(id: thread.id, host: thread.host, title: thread.title)) }
         if let step = brief.failedStep, held.seen.step != stepToken(brief) { needs.append(.step(name: step.name, at: step.at)) }
         if let failure = brief.failure, !failure.cap, held.seen.turn != turnToken(brief) { needs.append(.failure(summary: failure.summary)) }
         return needs
@@ -133,9 +133,10 @@ public enum MastersPage {
                     let mine = out.filter { $0.masterId == held.id }
                     guard !mine.isEmpty || threads.contains(where: { $0.host == from }) else { continue }
                     let named = Set(out.map(\.id))
-                    threads = threads.filter { $0.host != from }
+                    let arrived = Set(mine.map(\.id))
+                    threads = threads.filter { $0.host != from && !arrived.contains($0.id) }
                         + threads.filter { $0.host == from && !named.contains($0.id) }.map { .init(id: $0.id, title: $0.title, status: "done", host: from) }
-                        + mine.map { .init(id: $0.id, title: $0.title, status: $0.status, host: from) }
+                        + mine.map { .init(id: $0.id, title: $0.title, status: $0.status, host: from, asks: $0.asks) }
                 }
                 guard threads != held.brief.threads else { return held }
                 var next = held
@@ -470,6 +471,6 @@ public enum MastersPage {
 extension MasterBrief {
     /// The brief with other threads out.
     func with(threads: [Thread]) -> MasterBrief {
-        MasterBrief(id: id, title: title, status: status, line: line, lineAt: lineAt, needs: needs, failedStep: failedStep, threads: threads, failure: failure, updatedAt: updatedAt, readAt: readAt, parent: parent, eta: eta, blocked: blocked, landed: landed)
+        MasterBrief(id: id, title: title, asks: asks, status: status, line: line, lineAt: lineAt, needs: needs, failedStep: failedStep, threads: threads, failure: failure, landedAt: landedAt, updatedAt: updatedAt, readAt: readAt, parent: parent, eta: eta, blocked: blocked, landed: landed)
     }
 }

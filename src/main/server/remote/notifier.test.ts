@@ -567,6 +567,19 @@ describe("a master's batch", () => {
     settle()
     expect(notices).toEqual([])
   })
+  it.each(['before', 'after', 'each-landing'])('a later release only covers an earlier end gate (%s)', (order) => {
+    notifier.stop()
+    const check = { id: 'check', name: 'Check', kind: 'gate' as const, when: order === 'each-landing' ? 'each-landing' as const : undefined }
+    const ship = { id: 'ship', name: 'Ship', kind: 'release' as const }
+    notifier = new Notifier({ registry: reg, stuckMinutes: () => 10, batchSpecs: () => order === 'after' ? [ship, check] : [check, ship] })
+    notifier.onNotice(n => { notices.push(n) })
+    reg.add('m', { threadType: 'chat', isMaster: true, status: 'watching' })
+    notifier.start()
+    reg.row('m', { type: 'notice', kind: 'gate', message: 'Failed', gate: gate(false) })
+    reg.row('m', { type: 'notice', kind: 'gate', message: 'Shipped', gate: { ...gate(true, 'release'), at: 2 } })
+    settle()
+    expect(notices.map(n => n.event)).toEqual(order === 'before' ? [] : ['failed'])
+  })
   it('a failing gate or release step stops the batch; a passing one says nothing', () => {
     reg.add('m', { threadType: 'chat', isMaster: true, status: 'watching' })
     notifier.start()

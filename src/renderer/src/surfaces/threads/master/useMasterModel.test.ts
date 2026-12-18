@@ -260,7 +260,7 @@ describe("a plan and its build are one row", () => {
     const group = (facts: LayoutFacts) => boardLayout("m", [m], () => m, [], [], undefined, undefined, undefined, facts).rows[0].group;
     expect(group({ finishedAt: 20 })).toBe("needs");
     expect(group({ finishedAt: 30 })).toBe("landed");
-    expect(group({ landed: [m.id] })).toBe("landed");
+    expect(group({ landed: [m.id] })).toBe("needs");
     expect(group({ landed: [m.id], landedAt: { [m.id]: 24 } })).toBe("needs");
     expect(group({ landed: [m.id], landedAt: { [m.id]: 26 } })).toBe("landed");
     m.status = "running";

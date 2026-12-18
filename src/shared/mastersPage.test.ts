@@ -338,3 +338,9 @@ describe('a step of the batch’s end that runs on after the master’s harness 
     expect(rows[0].needs).toMatchObject([{ kind: 'step', title: 'Tests failed', step: 'Gate' }])
   })
 })
+
+it('the menu mark and Masters page agree when agents await a reply under running roots', () => {
+  const hosts = box(brief({ status: 'running', asks: true, threads: [{ id: 'c', title: 'Build', host: 'box', status: 'running', asks: true }] }))
+  expect(masterRows(hosts, NOW)[0].needsHim).toBe(true)
+  expect(pageRows(hosts, NOW)[0].needs.map(n => n.kind)).toEqual(['ask', 'thread'])
+})

@@ -2799,7 +2799,7 @@ describe('a child the person stopped', () => {
 
 it('clears a checked need and a retried shell step on the live board and menu', async () => {
   batches.dispose()
-  batches = new Batches({ registry, store, environmentId: 'proof', pushEveryMs: 0 })
+  batches = new Batches({ registry, store, environmentId: 'proof', hardware: 'this-machine', pushEveryMs: 0 })
   batches.attach()
   setBatches(batches)
   registry.setBatchNews(id => batches.needNews(id))

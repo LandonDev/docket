@@ -1,3 +1,5 @@
+import { releaseCovers } from '@shared/needEnds'
+import type { BatchStepSpec } from '@shared/contract-batch'
 import { CODE_CARD_TOOL } from '@shared/computer/codeCard'
 import type { EventRow, Failure, SessionMeta } from '@shared/events'
 import type { TurnBy } from '../quietWakes'
@@ -102,6 +104,7 @@ export interface NotifierRegistry {
 }
 
 export interface NotifierOptions {
+  batchSpecs?: (masterId: string) => readonly BatchStepSpec[]
   registry: NotifierRegistry
   /** Minutes a working thread may stay silent; read at every sweep so a setting change applies at once. */
   stuckMinutes: () => number
@@ -168,7 +171,7 @@ interface ThreadState {
   pending: Pending | null
   lastError: { message: string; stopped: boolean; seq: number; failure: Failure | null } | null
   /** A master's batch ended (kind `batch`) or a batch step failed (kind `gate`): told once the master is idle or watching. */
-  lastBatch: { body: string; failed: boolean; seq: number; step?: string } | null
+  lastBatch: { body: string; failed: boolean; seq: number; step?: string; failedAt?: number } | null
   lastRowAt: number
   lastRowSeq: number
   /** When the current stretch of work began, for "Done in 12m". */
@@ -391,10 +394,19 @@ export class Notifier {
       case 'notice': {
         // The batch engine's rows on a master (batch.ts): its end, or a gate or release step that failed.
         if (!own) return
-        if (event.gate?.ok && (event.gate.step === 'release' || state.lastBatch?.step === event.gate.step) && state.lastBatch?.failed) state.lastBatch = null
+        const last = state.lastBatch
+        if (event.gate?.ok && last?.failed) {
+          if (last.step === event.gate.step) state.lastBatch = null
+          else if (event.gate.step === 'release' && event.gate.at > (last.failedAt ?? 0)) {
+            const specs = this.options.batchSpecs?.(rootId) ?? []
+            const failed = specs.find(s => s.kind === last.step)
+            const release = specs.find(s => s.kind === 'release')
+            if (failed && release && releaseCovers(specs, failed.id, release.id)) state.lastBatch = null
+          }
+        }
         const batch = batchBody(event)
         if (!batch) return
-        state.lastBatch = { ...batch, seq: row.seq, step: event.gate?.step }
+        state.lastBatch = { ...batch, seq: row.seq, step: event.gate?.step, failedAt: event.gate?.at }
         this.arm(rootId)
         return
       }

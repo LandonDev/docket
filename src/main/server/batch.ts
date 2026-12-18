@@ -1,5 +1,5 @@
 import { needEnds, resolveSteps } from '@shared/needEnds'
-import { canCheck, runNeedCheck, type NeedCheck } from './needCheck'
+import { canCheck, checkUntil, runNeedCheck, type NeedCheck, type CheckResult } from './needCheck'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -416,6 +416,8 @@ export interface ShellRun {
 }
 
 export interface BatchesDeps {
+  /** A verified stamp of the machine running this host. Never the fallback from a copied environment. */
+  hardware?: string
   /** this host's environment id, stamped on the local children of `batch.get` */
   environmentId?: string
   registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf'>> & {
@@ -890,7 +892,8 @@ export class Batches {
     if (!block || !['errored', 'failed', 'stopped', 'interrupted'].includes(block.why)) return block
     const at = row.blockedAt ?? 0
     if (row.finishedAt != null && at <= row.finishedAt) return null
-    if (row.landed.includes(block.sessionId) && at <= (row.landedAt?.[block.sessionId] ?? Infinity)) return null
+    const landing = row.landedAt?.[block.sessionId]
+    if (landing && row.landed.includes(block.sessionId) && at <= landing) return null
     return block
   }
 
@@ -901,7 +904,7 @@ export class Batches {
   /** The live state: the persisted steps and landings, the pending children from the sessions table. */
   get(masterId: string): BatchState {
     const row = this.row(masterId)
-    resolveSteps(row.steps, row.finishedAt)
+    resolveSteps(row.steps, row.finishedAt, this.specs(row))
     const members = this.members(masterId)
     const ids = members.map((m) => m.id)
     this.listed.set(masterId, new Set(ids))
@@ -926,6 +929,7 @@ export class Batches {
         environmentId: m.environmentId ?? this.deps.environmentId ?? 'local',
         title: m.title,
         status: m.status,
+        ...(m.local?.agentAsks ? { asks: true } : {}),
         threadType: m.local?.threadType ?? m.remote?.threadType ?? null,
         provider: m.local?.provider ?? m.remote?.provider ?? '',
         model: m.local?.model ?? m.remote?.model ?? '',
@@ -943,6 +947,7 @@ export class Batches {
    */
   peek(masterId: string): Pick<BatchState, 'steps' | 'needs' | 'landed' | 'landedAt' | 'landedCount' | 'finishedAt' | 'blocked'> {
     const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? freshRow(masterId)
+    resolveSteps(row.steps, row.finishedAt, this.specs(row))
     // `landed` as stored, in landing order: the reader names the threads it still knows (mastersMenu.ts `landedOf`).
     return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, ...this.landingTimes(row, row.landed), landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: this.visibleBlock(row) }
   }
@@ -1534,7 +1539,7 @@ export class Batches {
    *  and what the row last said (a step still running) is what the next boot reads (resumeAfterBoot). */
   private save(row: StoredBatch): void {
     if (this.disposed) return
-    resolveSteps(row.steps, row.finishedAt)
+    resolveSteps(row.steps, row.finishedAt, this.specs(row))
     this.rows.set(row.masterId, row)
     this.deps.store.setSetting(`${ROW_PREFIX}${row.masterId}`, JSON.stringify(row))
     this.touch(row)
@@ -1595,6 +1600,12 @@ export class Batches {
   /** The rules' steps with a land step first. */
   private specs(row: StoredBatch): BatchStepSpec[] {
     return withLandStep(row.rules.steps)
+  }
+
+  /** Gate notices name the built-in kind. Resolve it against this batch's current end order. */
+  noticeSpecs(masterId: string): BatchStepSpec[] {
+    const row = this.rows.get(masterId)
+    return row ? this.specs(row) : []
   }
 
   /** The one step of a built-in kind, when the list has it. */
@@ -3687,6 +3698,7 @@ export class Batches {
    * another machine or in a new checkout. Never revive a revoked grant. */
   private allowed(master: SessionMeta, check: NeedCheck): boolean {
     return canCheck(master, this.deps.environmentId) && check.host === this.deps.environmentId &&
+      !!this.deps.hardware && check.hardware === this.deps.hardware &&
       check.cwd === master.cwd && typeof check.command === 'string' && check.command.length <= 1024 && !!check.command.trim()
   }
 
@@ -3694,9 +3706,26 @@ export class Batches {
     return row.needs.filter(n => !needEnds.item(n, now, true, row.finishedAt)).map(({ check: _, ...item }) => item)
   }
 
+  /** Only the local desktop's board socket calls this. Never mutate the
+   * shared state or the delta which other sockets will send. */
+  desktopBoard<T extends BatchState | BatchPushState>(state: T): T {
+    if (!state.needs?.length) return state
+    const row = this.rows.get(state.masterId)
+    const master = row && this.owner(state.masterId)
+    if (!row || !master) return state
+    const needs = state.needs.map(need => {
+      const check = row.needs.find(item => item.id === need.id)?.check
+      if (!check || this.now() >= checkUntil(need) || !this.allowed(master, check)) return need
+      const detail = [need.detail, `Check runs ${check.command}`].filter(Boolean).join(' — ')
+      return { ...need, detail }
+    })
+    return { ...state, needs }
+  }
+
   private dropNeed(row: StoredBatch, item: NeedsYou): void {
     this.checking.get(item)?.abort()
     row.needs = row.needs.filter(n => n !== item)
+    if (row.needNews) row.needNews = row.needNews.filter(r => r.id !== item.id)
     this.deps.needCleared?.(row.masterId, item.id)
   }
 
@@ -3709,7 +3738,7 @@ export class Batches {
       if (needEnds.item(item, this.now(), owner, row.finishedAt)) {
         this.dropNeed(row, item)
         changed = true
-      } else if (item.check && (!master || !this.allowed(master, item.check))) {
+      } else if (item.check && (this.now() >= checkUntil(item) || !master || !this.allowed(master, item.check))) {
         this.checking.get(item)?.abort()
         delete item.check
         changed = true
@@ -3733,20 +3762,37 @@ export class Batches {
           const check = item.check
           if (!check || !row.needs.includes(item)) continue
           const master = this.owner(row.masterId)
-          if (!master || !this.allowed(master, check) || needEnds.item(item, this.now(), true, row.finishedAt)) continue
+          const remaining = checkUntil(item) - this.now()
+          if (!master || remaining <= 0 || !this.allowed(master, check) || needEnds.item(item, this.now(), true, row.finishedAt)) continue
           const controller = new AbortController()
           this.checking.set(item, controller)
-          let met = false
+          const start = performance.now()
+          let result: CheckResult = 'launch error'
           try {
-            met = await runNeedCheck(master.id, check, controller.signal)
+            result = await runNeedCheck(master.id, check, controller.signal, Math.min(5_000, remaining))
           } catch {
-            // Unavailable shell or folder: the item still needs checking.
+            // A synchronous spawn failure counts like the child's error event.
           } finally {
             this.checking.delete(item)
+            const command = JSON.stringify(Array.from(check.command).slice(0, 80).join('').replace(/[\u0085\u2028\u2029]/g, ' '))
+            const outcome = typeof result === 'number' ? `exit ${result}` : result
+            console.log(`[need-check] thread=${master.id} item=${item.id} command=${command} ${outcome} ${Math.round(performance.now() - start)}ms`)
           }
           if (this.disposed || controller.signal.aborted || !row.needs.includes(item)) continue
           if (this.pruneNeeds(row, this.owner(row.masterId))) this.save(row)
-          if (!met || !row.needs.includes(item) || item.check !== check) continue
+          if (!row.needs.includes(item) || item.check !== check) continue
+          if (result === 'timeout' || result === 'launch error') {
+            check.errors = (check.errors ?? 0) + 1
+            if (check.errors >= 3) {
+              delete item.check
+              const why = result === 'timeout' ? 'timed out' : 'could not start'
+              const line = `Needs you still open: "${item.title}". Its check ${why} and stopped after three errors. Check it yourself.`
+              row.needNews = [...(row.needNews ?? []), { id: item.id, line }].slice(-NEEDS_YOU_OPEN_MAX)
+            }
+            this.save(row)
+            continue
+          }
+          if (result !== 0) continue
           this.dropNeed(row, item)
           const line = `Needs you cleared after its check passed: ${item.title}`
           row.needNews = [...(row.needNews ?? []), { id: item.id, line }].slice(-NEEDS_YOU_OPEN_MAX)
@@ -3804,8 +3850,9 @@ export class Batches {
     if (open.length >= NEEDS_YOU_OPEN_MAX) return `refused: ${NEEDS_YOU_OPEN_MAX} items are open; clear one first`
     const id = 'n' + randomUUID()
     const host = this.deps.environmentId
-    if (args.check !== undefined && (!host || !canCheck(live, host) || !args.check.trim() || args.check.length > 1024 || args.check.includes('\0')))
-      return 'refused: a check needs an unfenced full-access code master and a command of 1–1024 characters. Raise without a check and review it at each wake.'
+    const hardware = this.deps.hardware
+    if (args.check !== undefined && (!host || !hardware || !canCheck(live, host) || !args.check.trim() || args.check.length > 1024 || args.check.includes('\0')))
+      return 'refused: a check needs a verified machine, an unfenced full-access code master and a command of 1–1024 characters. Raise without a check and review it at each wake.'
     const minutes = args.expiresInMinutes
     const item: NeedsYou = {
       id,
@@ -3814,7 +3861,7 @@ export class Batches {
       at: now,
       ...(minutes && minutes > 0 ? { expiresAt: now + Math.round(minutes * 60_000) } : {})
     }
-    row.needs.push(args.check && host ? { ...item, check: { host, cwd: live.cwd, command: args.check } } : item)
+    row.needs.push(args.check && host && hardware ? { ...item, check: { host, hardware, cwd: live.cwd, command: args.check } } : item)
     this.save(row)
     this.deps.needsYou?.(master.id, item)
     return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} as soon as met or irrelevant.`
@@ -4974,7 +5021,8 @@ export async function handleBatch(
   registry: Pick<SessionRegistry, 'batchChildren'>,
   board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> },
   timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> } & Partial<{ seenOf(masterId: string): FeedSeen; markSeen(masterId: string, at: number, also?: readonly number[]): FeedSeen; hasPast(masterId: string): boolean }>,
-  masters?: () => Promise<MasterBriefs>
+  masters?: () => Promise<MasterBriefs>,
+  desktopBoard?: (state: BatchState) => BatchState
 ): Promise<{ handled: true; result: unknown } | { handled: false }> {
   switch (req.method) {
     case 'batch.masters':
@@ -4989,11 +5037,15 @@ export async function handleBatch(
       // What he has seen of the account rides the board's answer, so the head and the rows draw the split at once.
       // Read after the board's one wait, so the answer never lays an older mark over a `board-seen` push sent meanwhile.
       const seen = (): Pick<BatchBoard, 'seen' | 'past'> => ({ ...(timeline?.seenOf ? { seen: timeline.seenOf(masterId) } : {}), ...(timeline?.hasPast ? { past: timeline.hasPast(masterId) } : {}) })
+      const state = () => {
+        const value = batches.get(masterId)
+        return desktopBoard ? desktopBoard(value) : value
+      }
       if (board) {
-        const answer = await board.board(masterId, () => batches.get(masterId))
+        const answer = await board.board(masterId, state)
         return { handled: true, result: { ...answer, ...seen() } satisfies BatchBoard }
       }
-      return { handled: true, result: { children: batchChildren(registry, masterId), digests: {}, state: batches.get(masterId), ...seen() } satisfies BatchBoard }
+      return { handled: true, result: { children: batchChildren(registry, masterId), digests: {}, state: state(), ...seen() } satisfies BatchBoard }
     }
     case 'batch.seen':
       if (!timeline?.markSeen) throw new Error('this host keeps no seen mark')

@@ -8,9 +8,14 @@ import { rulesFor } from './orchestration'
 import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { CALL_MARK, guardInstanceEnv, THREAD_MARK } from './processGuard'
 
-/** A private part of the local batch row. Neither the command nor the
- * folder belongs on a board push, a phone notice or a master's prompt. */
-export type NeedCheck = { host: string; cwd: string; command: string }
+/** Private to the local batch row. Only the host's own desktop board
+ * receives a copy of the command in its detail text. */
+export type NeedCheck = { host: string; hardware: string; cwd: string; command: string; errors?: number }
+export type CheckResult = number | 'timeout' | 'launch error' | 'cancelled' | 'signal'
+
+export function checkUntil(item: { at: number; expiresAt?: number }): number {
+  return Math.min(item.at + 24 * 60 * 60_000, item.expiresAt ?? Infinity)
+}
 
 export function canCheck(master: SessionMeta, host?: string): boolean {
   return (
@@ -32,8 +37,8 @@ export function canCheck(master: SessionMeta, host?: string): boolean {
 
 /** Same shell, priority, descriptor and process-tree rules as a batch
  * command. No input or captured output. Pass only login and OS basics. */
-export async function runNeedCheck(id: string, check: NeedCheck, signal: AbortSignal, timeout = 5_000): Promise<boolean> {
-  if (signal.aborted) return false
+export async function runNeedCheck(id: string, check: NeedCheck, signal: AbortSignal, timeout = 5_000): Promise<CheckResult> {
+  if (signal.aborted) return 'cancelled'
   const shell = commandShell()
   const env: NodeJS.ProcessEnv = { ...guardInstanceEnv(), [THREAD_MARK]: id, [CALL_MARK]: 'need-' + randomUUID() }
   for (const key of [
@@ -73,14 +78,14 @@ export async function runNeedCheck(id: string, check: NeedCheck, signal: AbortSi
     }
     const timer = setTimeout(kill, timeout)
     signal.addEventListener('abort', kill, { once: true })
-    const finish = (ok: boolean) => {
+    const finish = (result: CheckResult) => {
       clearTimeout(timer)
       signal.removeEventListener('abort', kill)
       // A shell that has already returned can still have background jobs.
       if (child.pid && process.platform !== 'win32') killTree(child.pid, 'SIGKILL')
-      resolve(ok && !stopped && !signal.aborted)
+      resolve(signal.aborted ? 'cancelled' : stopped ? 'timeout' : result)
     }
-    child.once('error', () => finish(false))
-    child.once('exit', (code) => finish(code === 0))
+    child.once('error', () => finish('launch error'))
+    child.once('exit', (code) => finish(code ?? 'signal'))
   })
 }

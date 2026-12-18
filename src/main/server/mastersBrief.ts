@@ -43,28 +43,41 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
   const now = (deps.now ?? Date.now)()
   const raw = deps.listRaw()
   const masters: MasterBrief[] = []
+  // This read uses undecorated rows. Follow only waiting agents to their
+  // roots, including agents nested under other agents.
+  const byId = new Map(raw.map(s => [s.id, s]))
+  const asks = new Set<string>()
+  for (const agent of raw) {
+    if (agent.archived || agent.status !== 'waiting') continue
+    let id: string | null | undefined = agent.parentId
+    while (id && !asks.has(id)) {
+      asks.add(id)
+      id = byId.get(id)?.parentId
+    }
+  }
+  const flag = (id: string) => asks.has(id) ? { asks: true } : {}
   const mine = new Set(raw.filter((s) => s.isMaster && !s.archived && !s.parentId).map((s) => s.id))
   // This host's threads still out of a batch whose master lives elsewhere: its own word of them, whole.
   const out = raw
-    .filter((s) => s.masterId && !mine.has(s.masterId) && !s.parentId && !s.archived && threadOut(s.status))
-    .map((s) => ({ id: s.id, title: s.title, status: s.status as string, masterId: s.masterId! }))
+    .filter((s) => s.masterId && !mine.has(s.masterId) && !s.parentId && !s.archived && (threadOut(s.status) || asks.has(s.id)))
+    .map((s) => ({ id: s.id, title: s.title, status: s.status as string, masterId: s.masterId!, ...flag(s.id) }))
   const metas = raw.filter((s) => mine.has(s.id))
   // Every line asked at once: each may wait on the reader worker, and one after another they added up to seconds.
   const lines = await Promise.all(metas.map((meta) => deps.line(meta.id).catch(() => null)))
-  const own = new Map<string, { id: string; title: string; status: string; host: string }[]>()
+  const own = new Map<string, { id: string; title: string; status: string; host: string; asks?: boolean }[]>()
   for (const s of raw) {
     if (!s.masterId || !mine.has(s.masterId) || s.parentId || s.archived) continue
     let list = own.get(s.masterId)
     if (!list) own.set(s.masterId, (list = []))
-    list.push({ id: s.id, title: s.title, status: s.status as string, host: deps.hostId })
+    list.push({ id: s.id, title: s.title, status: s.status as string, host: deps.hostId, ...flag(s.id) })
   }
   metas.forEach((meta, i) => {
     const line = lines[i]
-    const all = [
+    const all: MasterBrief['threads'] = [
       ...(own.get(meta.id) ?? []),
       ...deps.farThreads(meta.id).map((r) => ({ id: r.sessionId, title: r.title, status: r.status, host: r.environmentId }))
     ]
-    const threads = all.filter((t) => threadOut(t.status))
+    const threads = all.filter((t) => t.asks || threadOut(t.status))
     const batch = deps.batch(meta.id)
     const { needs, failedStep, runningStep } = briefOfBatch(batch, now)
     const named = all.map((t) => ({ sessionId: t.id, environmentId: t.host, title: t.title }))
@@ -72,7 +85,7 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
     const blocked = blockedOf(batch.blocked, named)
     const finish = deps.finish?.(meta.id) ?? null
     const { seen: _seen, ...brief } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
-    masters.push({ ...brief, ...(batch.landedAt ? { landedAt: batch.landedAt } : {}), needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
+    masters.push({ ...brief, ...flag(meta.id), ...(batch.landedAt ? { landedAt: batch.landedAt } : {}), needs, failedStep, ...(runningStep ? { runningStep } : {}), threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}), ...(finish ? { eta: finish } : {}) })
   })
   // With a finish to give, this host also pushes its moves (`master-eta`, index.ts): a reader may show it as current.
   return { masters, out, ...(deps.finish ? { etaLive: true as const } : {}) }

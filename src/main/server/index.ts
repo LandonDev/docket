@@ -3629,6 +3629,7 @@ export async function startServer(
   gateQueue().keepIn(store)
   const batchRuns = new Batches({
     environmentId,
+    hardware: options.machine?.copied || options.machine?.said?.hardwareUnverified ? undefined : options.machine?.said?.hardware,
     registry,
     store,
     timeline: batchTimeline,
@@ -4854,6 +4855,7 @@ export async function startServer(
     // a socket that never asked for a board (the phone) gets the whole state.
     // A phone that left one board for Masters still needs to refresh on
     // changes to needs. Never stream that board's console while it is away.
+    const ownBoard = principal.kind === 'local' && !principal.thread && !peerEndpointSocket && hasDesktop()
     const lastNeeds = new Map<string, string>()
     const offBatch = batchRuns.onChange((state, push) => {
       let changed = false
@@ -4865,7 +4867,7 @@ export async function startServer(
         changed = lastNeeds.get(state.masterId) !== key
         lastNeeds.set(state.masterId, key)
       }
-      if (boardWatch.isWatching(connection, state.masterId)) emitPush({ push: 'batch-delta', state: push })
+      if (boardWatch.isWatching(connection, state.masterId)) emitPush({ push: 'batch-delta', state: ownBoard ? batchRuns.desktopBoard(push) : push })
       else if (changed || !boardWatch.asksBoards(connection)) emitPush({ push: 'batch', state })
     })
     const offBoard = boardDigests.onPush((p) => {
@@ -5654,7 +5656,7 @@ export async function startServer(
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
         // Marked as the ask comes, before its answer: a line that lands meanwhile is pushed, and folded over it.
         if (req.method === 'batch.masters') askedMasters = true
-        const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters)
+        const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters, ownBoard ? (state) => batchRuns.desktopBoard(state) : undefined)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
         if (macBridged.handled) return sendFrame({ id: req.id, ok: true, result: macBridged.result })
@@ -7816,6 +7818,7 @@ export async function startServer(
   // both payloads so a receiver sees one id whichever way a notice came.
   const notifier = new Notifier({
     registry,
+    batchSpecs: (id) => batchRuns.noticeSpecs(id),
     stuckMinutes: () => readRemoteSettings(store).stuckMinutes,
     origin: () => pairingOrigin(readRemoteSettings(store), remote?.port ?? 0),
     // The notification's subtitle: the project's name, else the workspace's.

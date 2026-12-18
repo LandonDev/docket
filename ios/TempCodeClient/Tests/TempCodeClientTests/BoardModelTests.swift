@@ -58,7 +58,8 @@ private let evening = 1_796_614_260_000
 @Suite struct BoardGroupTests {
     @Test("a landed failure, a resolved step and a reset limit no longer ask for action") func resolvedNeeds() {
         let failed = BatchStep(id: "smoke", name: "Smoke", kind: .shell, status: .failed, resolved: true, detail: "Exit 1", at: 1, log: [])
-        let batch = state(landed: ["a"], steps: [failed])
+        let batch = state(landed: ["a"], landedAt: ["a": 2], steps: [failed])
+        #expect(one(thread("a", status: .error), state: state(landed: ["a"])).group == .needs)
         #expect(MasterBoard.stepRows(BatchSteps.liveSteps(batch)).needs.isEmpty)
         #expect(one(thread("a", status: .error), state: batch).group == .landed)
         let prior = state(landed: ["a"], landedAt: ["a": 4])

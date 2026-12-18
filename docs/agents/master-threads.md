@@ -1333,8 +1333,8 @@ this is the short one.
   | Need | When it ends |
   | --- | --- |
   | A raised item | The check exits 0, someone clears it, it expires, the batch ends, or its master leaves, loses its pin or goes into the archive. |
-  | A failed step | That step passes, a later release passes in the same batch, or the batch ends. The console keeps the result. |
-  | A stopped or failed thread | It starts again, resumes, goes into the archive, lands or its batch finishes. An older landing or finish cannot clear a new failure. |
+  | A failed step | That step passes or the batch ends. A later successful release also clears earlier steps in the same end sequence. It leaves `each-landing` and later steps alone. The console keeps the result. |
+  | A stopped or failed thread | It starts again, resumes, goes into the archive, lands or its batch finishes. An earlier landing or finish cannot clear a new failure. A landing with no recorded time proves nothing. |
   | A master's failed turn | It takes another turn. The failure time tells two identical verdicts apart. |
   | A question or approval | The card closes on any host. A subagent's open card still counts. |
   | A usage limit | The thread resumes, the reset arrives or the account has room. Resume can stay under Waiting. |
@@ -1342,7 +1342,11 @@ this is the short one.
   The host checks the current facts on reads and pushes. `Batches.checkNeeds`
   also runs once a minute on the stall watch. It runs one command at a
   time, for up to five seconds, with no input and no output saved. A
-  timeout, launch error or nonzero exit leaves the item open. A check
+  timeout, launch error or nonzero exit leaves the item open. The check
+  expires at 24 hours or the item's expiry, whichever comes first. The
+  24-hour cap stops only the command. Three timeouts or launch errors
+  combined also stop the command and tell the master why on its next
+  wake. A normal nonzero exit does not count as a launch error. A check
   that passes writes a batch notice and a line for the next wake. It
   starts no model turn. At each wake `needNews` adds the open titles,
   ids and ages to the master's news, including after a message, sign-in,
@@ -1353,8 +1357,14 @@ this is the short one.
   (including the effective `conduct.selfShell` rule) can set a check. Work,
   linked project threads, read-only roles and restricted modes use the
   wake reminder. The host stores the command on its private batch
-  row with its computer and folder. It drops the command if either or
-  the grant changes. `needCheck.ts` uses the host command shell with a
+  row with its environment id, verified hardware stamp and folder.
+  A missing or unverified stamp or a copied environment cannot run a
+  check. A change to the host, folder or grant revokes the command.
+  Only the local desktop's board answer and its subscribed board updates
+  show the command in the detail line. The phone and peers get the
+  original detail. Each run logs the thread and item ids, first 80 command
+  characters, result and elapsed milliseconds. It logs no command output.
+  `needCheck.ts` uses the host command shell with a
   small OS and login environment and a process group or Windows job.
   Read-only is an instruction to the master. The shell has the account's
   full file and network access, including its login scripts. Keep secrets
@@ -1827,6 +1837,8 @@ stuck. It is no second board.
   order, one line each: what the master raised (`needs_you`, title then
   detail), its own question, each batch thread that waits on his answer
   ("Needs your answer"), an unseen failed step, its own unseen failed turn.
+  The `asks` flag on a brief or thread includes questions and approvals
+  from its live subagents. The host updates it even while the root runs.
   Each line has one press: it opens the master, or the batch thread that
   asks, on that thread's own host. A failed step's line is Run again and
   nothing else: it sends the master the board's own words (`runAgainWords`,

@@ -181,7 +181,7 @@ extension MasterBoard {
             }
             let at = row.meta?.failure?.at ?? digest?.since ?? row.meta?.updatedAt ?? row.createdAt
             let when = state.landedAt?[row.batchKey] ?? 0
-            let sinceFailure = landed.contains(row.batchKey) && (when == 0 || at <= when)
+            let sinceFailure = landed.contains(row.batchKey) && when > 0 && at <= when
             let resolved = (row.status == .error || row.status == .stopped) && (sinceFailure || state.finishedAt.map { at <= $0 } == true)
             if resolved && digest?.looks?.showing != true {
                 return Placed(row: row, group: .landed, wait: nil, digest: digest, blocked: nil, landed: landed.contains(row.batchKey), at: at)

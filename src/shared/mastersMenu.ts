@@ -65,6 +65,7 @@ export function briefOfMeta(meta: SessionMeta, prev?: HeldMaster): HeldMaster {
     id: meta.id,
     title: meta.title,
     status: meta.status,
+    asks: meta.agentAsks,
     failure: masterFailure(meta),
     updatedAt: meta.updatedAt,
     ...(meta.readAt !== undefined ? { readAt: meta.readAt } : {}),
@@ -101,7 +102,7 @@ export function ackMaster(hosts: MastersByHost, hostId: string, id: string, only
  */
 export function mergeThreads(record: readonly HeldThread[], prior: readonly HeldThread[]): HeldThread[] {
   const out = new Set(record.map((t) => t.id))
-  const direct = prior.filter((t) => t.direct && (threadOut(t.status) || out.has(t.id)))
+  const direct = prior.filter((t) => t.direct && (t.asks || threadOut(t.status) || out.has(t.id)))
   const said = new Set(direct.map((t) => t.id))
   return [...record.filter((t) => !said.has(t.id)), ...direct]
 }
@@ -132,7 +133,7 @@ export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, '
     needs: openNeeds(state.needs ?? [], now),
     failedStep: failed ? { name: failed.name, at: failedAt(failed) } : null,
     ...(running ? { runningStep: { name: running.name, at: running.startedAt ?? running.at ?? 0 } } : {}),
-    threads: (state.children ?? []).filter((c) => threadOut(c.status)).map((c) => ({ id: c.sessionId, title: c.title, status: c.status, host: c.environmentId })),
+    threads: (state.children ?? []).filter((c) => c.asks || threadOut(c.status)).map((c) => ({ id: c.sessionId, title: c.title, status: c.status, host: c.environmentId, ...(c.asks ? { asks: true } : {}) })),
     landed: landedOf(state.landed, state.children, state.finishedAt, state.landedCount),
     blocked: blockedOf(state.blocked, state.children)
   }
@@ -194,9 +195,9 @@ function foldThread(hosts: MastersByHost, from: string, meta: SessionMeta): Fold
       const was = master.threads.find((t) => t.id === meta.id)
       if (!mine && !was) continue
       const direct = masterHost !== from
-      const out = mine && !meta.archived && threadOut(meta.status)
-      const next: HeldThread | null = mine && (out || direct) ? { id: meta.id, title: meta.title, status: out ? meta.status : 'done', host: from, ...(direct ? { direct } : {}) } : null
-      if (was?.status === next?.status && was?.title === next?.title && !!was?.direct === !!next?.direct) continue
+      const out = mine && !meta.archived && (meta.agentAsks || threadOut(meta.status))
+      const next: HeldThread | null = mine && (out || direct) ? { id: meta.id, title: meta.title, status: out ? meta.status : 'done', host: from, ...(out && meta.agentAsks ? { asks: true } : {}), ...(direct ? { direct } : {}) } : null
+      if (was?.status === next?.status && was?.asks === next?.asks && was?.title === next?.title && !!was?.direct === !!next?.direct) continue
       const rest = master.threads.filter((t) => t.id !== meta.id)
       masters.set(master.id, { ...master, threads: next ? [...rest, next] : rest })
       result = 'changed'
@@ -233,10 +234,12 @@ export function reconcileThreads(hosts: MastersByHost, from: string, out: Master
     for (const master of masters.values()) {
       const mine = out.filter((t) => t.masterId === master.id)
       if (!mine.length && !master.threads.some((t) => t.host === from)) continue
+      // A move can leave the same root in the previous host's record until its next push.
+      const arrived = new Set(mine.map(t => t.id))
       const threads: HeldThread[] = [
-        ...master.threads.filter((t) => t.host !== from),
-        ...master.threads.filter((t) => t.host === from && !named.has(t.id)).map((t) => ({ ...t, status: 'done', direct: true })),
-        ...mine.map((t) => ({ id: t.id, title: t.title, status: t.status, host: from, direct: true }))
+        ...master.threads.filter((t) => t.host !== from && !arrived.has(t.id)),
+        ...master.threads.filter((t) => t.host === from && !named.has(t.id)).map((t) => ({ ...t, status: 'done', asks: undefined, direct: true })),
+        ...mine.map((t) => ({ id: t.id, title: t.title, status: t.status, host: from, ...(t.asks ? { asks: true } : {}), direct: true }))
       ]
       masters.set(master.id, { ...master, threads })
     }
@@ -255,7 +258,7 @@ export function foldOut(out: MasterBriefs['out'], push: MasterPush): MasterBrief
   for (const meta of metas) {
     if (meta.parentId) continue
     const rest = next.filter((t) => t.id !== meta.id)
-    next = meta.masterId && !meta.archived && threadOut(meta.status) ? [...rest, { id: meta.id, title: meta.title, status: meta.status, masterId: meta.masterId }] : rest
+    next = meta.masterId && !meta.archived && (meta.agentAsks || threadOut(meta.status)) ? [...rest, { id: meta.id, title: meta.title, status: meta.status, masterId: meta.masterId, ...(meta.agentAsks ? { asks: true } : {}) }] : rest
   }
   return next
 }

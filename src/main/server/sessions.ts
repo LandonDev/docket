@@ -12302,6 +12302,7 @@ export class SessionRegistry {
       canContinue: this.canContinueError(session),
       failure: this.folds.get(session.id)?.failure ?? null,
       treeCanContinue: tree.canContinueError,
+      agentAsks: session.parentId ? undefined : tree.agentAsks,
       // A host resume on its way is live work too: no row says running before its text is in.
       treeHasLiveWork: tree.hasLiveWork || this.nudgingUnder(root.id),
       treeHasPaused: tree.hasPaused,

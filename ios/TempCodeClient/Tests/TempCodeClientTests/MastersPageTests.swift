@@ -15,6 +15,7 @@ private func brief(
     id: String = "m1",
     title: String = "Docket Philosophy",
     status: String = "watching",
+    asks: Bool? = nil,
     line: String? = "Landing the last three lanes, then the gate",
     lineAt: Int? = NOW - 4 * MIN,
     needs: [NeedsYou] = [],
@@ -28,7 +29,7 @@ private func brief(
     landed: MasterBrief.Landed? = nil,
     seen: HeldMaster.Seen = .init()
 ) -> HeldMaster {
-    HeldMaster(MasterBrief(id: id, title: title, status: status, line: line, lineAt: lineAt, needs: needs, failedStep: failedStep, threads: threads, failure: failure, updatedAt: updatedAt, readAt: readAt, parent: parent, blocked: blocked, landed: landed), seen: seen)
+    HeldMaster(MasterBrief(id: id, title: title, asks: asks, status: status, line: line, lineAt: lineAt, needs: needs, failedStep: failedStep, threads: threads, failure: failure, updatedAt: updatedAt, readAt: readAt, parent: parent, blocked: blocked, landed: landed), seen: seen)
 }
 
 private func thread(_ id: String, _ title: String, _ status: String, host: String = "box") -> MasterBrief.Thread {
@@ -109,6 +110,13 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
 }
 
 @Suite struct MastersPageRowTests {
+    @Test("a subagent can ask while the master or a batch thread runs") func subagentAsks() {
+        let child = MasterBrief.Thread(id: "c", title: "Build", status: "running", host: "box", asks: true)
+        let held = brief(status: "running", asks: true, threads: [child])
+        #expect(Page.needsOf(held, now: NOW) == [.ask, .thread(id: "c", host: "box", title: "Build")])
+        #expect(Page.needsOf(brief(status: "running"), now: NOW).isEmpty)
+    }
+
     @Test("a master with nothing for him is its title and its status, with when it wrote it") func plainRow() throws {
         let row = try #require(rows(box(brief())).first)
         #expect(row.title == "Docket Philosophy")
