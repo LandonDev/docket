@@ -1,11 +1,13 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { query } from '@anthropic-ai/claude-agent-sdk'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { gateway, startGateway, type Gateway } from '../gateway'
+import { withoutHostKeys } from './binaries'
 import { metaClaudeEnv } from './claude'
-import { CLAUDE_ROUTE_ENV, claudeWarm, pinClaudeRoute, spawnOrAdoptClaude } from './claudeWarm'
-import type { WarmSpec } from './warm'
+import { CLAUDE_REBIND, CLAUDE_ROUTE_ENV, claudeWarm, pinClaudeRoute, spawnOrAdoptClaude } from './claudeWarm'
+import { envDiff, warmKey, type WarmSpec } from './warm'
 
 /** A stand-in CLI: stays up reading stdin until killed, like a CLI waiting for `initialize`. */
 const spec = (over: Partial<WarmSpec> = {}): WarmSpec => ({
@@ -19,6 +21,51 @@ const spec = (over: Partial<WarmSpec> = {}): WarmSpec => ({
 
 const exited = (proc: { once: (ev: 'exit', fn: () => void) => unknown; exitCode: number | null }): Promise<void> =>
   proc.exitCode !== null ? Promise.resolve() : new Promise((ok) => proc.once('exit', () => ok()))
+
+/** The spec the real SDK hands `spawnClaudeCodeProcess` for a thread whose env is built now, the way the driver builds it. */
+const sdkSpec = (): Promise<WarmSpec> =>
+  new Promise((ok, fail) => {
+    const abort = new AbortController()
+    const timer = setTimeout(() => fail(new Error('the SDK never spawned')), 20_000)
+    const q = query({
+      prompt: (async function* () {})(),
+      options: {
+        abortController: abort,
+        pathToClaudeCodeExecutable: process.execPath,
+        cwd: tmpdir(),
+        env: { ...withoutHostKeys(process.env), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
+        spawnClaudeCodeProcess: (o) => {
+          clearTimeout(timer)
+          ok({ command: o.command, args: o.args, cwd: o.cwd, env: { ...o.env } })
+          throw new Error('no spawn in a test')
+        }
+      }
+    })
+    void (async () => {
+      try {
+        for await (const _ of q) void _
+      } catch {
+        // the refused spawn
+      } finally {
+        abort.abort()
+      }
+    })()
+  })
+
+describe('the spec the Agent SDK computes', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('is one shape for two starts though this process inherited another SDK\'s version', async () => {
+    // The shell or older app that started us ran another SDK; ours writes its own version into process.env at its first query.
+    vi.stubEnv('CLAUDE_AGENT_SDK_VERSION', '0.0.1')
+    const first = await sdkSpec()
+    expect(process.env.CLAUDE_AGENT_SDK_VERSION).not.toBe('0.0.1')
+    const second = await sdkSpec()
+    expect(first.env.CLAUDE_AGENT_SDK_VERSION).toBe(process.env.CLAUDE_AGENT_SDK_VERSION)
+    expect(envDiff(first, second, CLAUDE_REBIND)).toEqual([])
+    expect(warmKey(second, CLAUDE_REBIND)).toBe(warmKey(first, CLAUDE_REBIND))
+  }, 60_000)
+})
 
 describe('the warm Claude process', () => {
   let gw: Gateway
@@ -151,17 +198,6 @@ describe('pinClaudeRoute', () => {
     expect(out[0]).toBe('-p')
     // an Anthropic thread leaves the person's model aliases alone
     expect(settingsOf(pinClaudeRoute([], routed)).env).not.toHaveProperty('ANTHROPIC_DEFAULT_HAIKU_MODEL')
-  })
-
-  it('never writes a real token into argv: a secret is pinned only as a placeholder, else as unset', () => {
-    const secrets = { ANTHROPIC_API_KEY: 'sk-ant-api03-REALKEY', ANTHROPIC_AUTH_TOKEN: 'sk-ant-oat01-REALAUTH', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-REALOAUTH' }
-    const out = pinClaudeRoute(['--settings', '{}'], { ANTHROPIC_BASE_URL: routed.ANTHROPIC_BASE_URL, ...secrets })
-    expect(out.join(' ')).not.toMatch(/REAL/)
-    const env = settingsOf(out).env as Record<string, string>
-    for (const key of Object.keys(secrets)) expect(env[key]).toBe('')
-    // the placeholders still pin: the skills store's login and a Meta row's token
-    const meta = settingsOf(pinClaudeRoute([], { ...routed, ANTHROPIC_AUTH_TOKEN: 'routed' })).env as Record<string, string>
-    expect([meta.CLAUDE_CODE_OAUTH_TOKEN, meta.ANTHROPIC_AUTH_TOKEN]).toEqual(['routed', 'routed'])
   })
 
   it('reads the --settings=<json> form, and leaves a spawn with no route as it was', () => {

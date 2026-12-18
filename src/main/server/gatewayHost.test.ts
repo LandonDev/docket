@@ -83,7 +83,6 @@ function testControl(out: { marks: OutMark[] }) {
       unauthorized.push(info)
       return next
     },
-    onNoCredential: async () => null,
     observeLimit: () => {},
     pin: async () => {},
     onResponse: (info) => responses.push(info),

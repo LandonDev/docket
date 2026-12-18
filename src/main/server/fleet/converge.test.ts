@@ -17,7 +17,7 @@ const row = (over: Partial<DoctorReport> & { behind?: boolean; canUpdate?: boole
   update: { installer: 'npm', newest: over.newest ?? '1.1.0', behind: over.behind ?? true, canUpdate: over.canUpdate ?? true, ...over.update }
 })
 
-function rig(want: Partial<Want> | null, opts: { holds?: Hold[]; docket?: Partial<DocketPort> | null; rows?: Partial<Record<AgentAppId, DoctorReport>>; after?: Partial<Record<AgentAppId, DoctorReport>>; boot?: string; store?: ReturnType<typeof memStore> } = {}) {
+function rig(want: Partial<Want> | null, opts: { holds?: Hold[]; docket?: Partial<DocketPort> | null; rows?: Partial<Record<AgentAppId, DoctorReport>>; boot?: string; store?: ReturnType<typeof memStore> } = {}) {
   const reports: WantReport[] = []
   const started: string[] = []
   const updated: string[] = []
@@ -54,7 +54,7 @@ function rig(want: Partial<Want> | null, opts: { holds?: Hold[]; docket?: Partia
         row: async (id) => rows[id] ?? { found: false },
         update: async (id) => {
           updated.push(id)
-          return opts.after?.[id] ?? (rows[id]!.error ? rows[id]! : row({ behind: false }))
+          return rows[id]!.error ? rows[id]! : row({ behind: false })
         }
       },
       log: () => {}
@@ -145,7 +145,7 @@ describe('Converge', () => {
   it('updates each agent app that is behind and reports each', async () => {
     const r = rig(
       { apps: ['claude', 'codex', 'muse', 'cursor', 'antigravity'] },
-      { rows: { claude: row(), codex: row({ behind: false }), muse: row({ canUpdate: false, update: { installer: 'unknown', behind: true, canUpdate: false, why: 'Installed by hand' } }), cursor: row({ error: 'npm ERR! 404' }) }, after: { cursor: { found: false, error: 'npm ERR! 404' } } }
+      { rows: { claude: row(), codex: row({ behind: false }), muse: row({ canUpdate: false, update: { installer: 'unknown', behind: true, canUpdate: false, why: 'Installed by hand' } }), cursor: row({ error: 'npm ERR! 404' }) } }
     )
     await r.c.kick()
     expect(r.updated).toEqual(['claude', 'cursor'])
@@ -157,20 +157,6 @@ describe('Converge', () => {
       { wantId: 'w1', item: 'antigravity', outcome: 'skipped', why: 'Not installed' }
     ])
     r.done()
-  })
-
-  it("an updated app whose row keeps a standing note (managed settings) is met, not failed", async () => {
-    const note = "This computer's managed Claude Code settings set ANTHROPIC_BASE_URL"
-    const r = rig({ apps: ['claude'] }, { rows: { claude: row({ error: note }) }, after: { claude: row({ behind: false, error: note }) } })
-    await r.c.kick()
-    expect(r.updated).toEqual(['claude'])
-    expect(r.reports).toEqual([{ wantId: 'w1', item: 'claude', outcome: 'met' }])
-    r.done()
-    // still behind: the note is no reason for that
-    const s = rig({ apps: ['claude'] }, { rows: { claude: row({ error: note }) }, after: { claude: row({ error: note }) } })
-    await s.c.kick()
-    expect(s.reports).toEqual([{ wantId: 'w1', item: 'claude', outcome: 'failed', version: '1.1.0', why: 'It is still behind' }])
-    s.done()
   })
 
   it("waits on Windows for an app's threads, asking once", async () => {

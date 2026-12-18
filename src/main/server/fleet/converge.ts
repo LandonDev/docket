@@ -236,10 +236,8 @@ export class Converge {
         continue
       }
       const after = await this.deps.apps.update(id, when)
-      // Judged on the app and its version: a found row's `error` may be a standing note (managed settings, the Codex
-      // bridge), so it is the reason only for an app the update lost.
-      if (!after.found) {
-        await this.report(want, id, 'failed', { ...(u.newest ? { version: u.newest } : {}), why: after.error ?? 'It is gone after the update' })
+      if (after.error) {
+        await this.report(want, id, 'failed', { ...(u.newest ? { version: u.newest } : {}), why: after.error })
         out.push(false)
       } else if (after.update?.waitingOn) {
         this.waiting.add(key)

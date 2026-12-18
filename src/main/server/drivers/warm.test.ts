@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WARM_SHAPES, WarmPool, closeWarmPools, retireWarm, missField, setWarmMemoryFloor, shapeDiff, touchWarm, warmKey, warmStatuses, type WarmSpec } from './warm'
+import { WARM_SHAPES, WarmPool, closeWarmPools, envDiff, retireWarm, missField, setWarmMemoryFloor, shapeDiff, touchWarm, warmKey, warmStatuses, type WarmSpec } from './warm'
 
 interface Fake {
   id: string
@@ -234,6 +234,23 @@ describe('WarmPool', () => {
     far.cwd = '/x'
     expect(missField(flag('--effort', 'max'), [far, base])).toBe('effort')
     expect(shapeDiff({ ...base, cwd: '/x' }, flag('--model', 'z'))).toEqual(['model', 'cwd'])
+  })
+
+  it('an env miss names the keys that differ, never a value', async () => {
+    const lines: string[] = []
+    pool.close()
+    pool = make({ log: (l) => lines.push(l) })
+    const base = spec({ env: { ...spec().env, SDK_VERSION: '1', TOKEN: 'secret-a' } })
+    const other = spec({ env: { ...spec().env, SDK_VERSION: '2', TOKEN: 'secret-b', CLAUDE_CONFIG_DIR: '/roots/b' } })
+    // The rebound keys and the skills key are not the env's to name.
+    expect(envDiff(base, other, ['TOKEN'])).toEqual(['SDK_VERSION'])
+    expect(envDiff(base, { ...base, env: { ...base.env, ABSENT: undefined } })).toEqual([])
+    pool.noteStart(base)
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(pool.adopt(spec({ env: { ...base.env, SDK_VERSION: '2', TOKEN: 'secret-b' } }))).toBeNull()
+    expect(lines).toContain('[warm] claude: miss (env: SDK_VERSION, TOKEN) 1 warm')
+    expect(lines.join('\n')).not.toContain('secret')
+    expect(pool.status().misses).toEqual({ env: 1 })
   })
 
   it('a spec differing only in its skills scope (CLAUDE_CONFIG_DIR) misses as skills, never as env', () => {

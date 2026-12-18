@@ -11,7 +11,6 @@ import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { INSTALL_LIMIT_MS, whileInstalling } from './installGate'
 import { retireWarm } from './warm'
-import { managedRouteNote } from './claudeManaged'
 import { unpacked } from '../appRoot'
 import { afterLaunch, readLaunchFact, writeLaunchFact } from '../launchFacts'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
@@ -95,11 +94,18 @@ export function threadCaps(harness: 'claude' | 'antigravity', platform: NodeJS.P
   return platform === 'linux' ? LINUX_THREAD_CAPS[harness] : {}
 }
 
-/** `env` less the host's own push keys and Node flags: the server's, never a child's. */
+/**
+ * `env` less the host's own push keys and Node flags: the server's, never a child's.
+ * Less the Agent SDK's version too: the SDK stamps its own on a child whose env has none, and writes it into
+ * this process's env at its first query. One inherited from whatever started us (a shell under another app's
+ * SDK, the older app an update relaunched) would reach the first thread alone, and the next would miss its
+ * warm process on that key (warm.ts).
+ */
 export function withoutHostKeys(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out = { ...env }
   for (const key of Object.keys(out)) if (key.startsWith('TEMP_CODE_HUB_') || key.startsWith('TEMP_CODE_APNS_')) delete out[key]
   delete out.NODE_OPTIONS
+  delete out.CLAUDE_AGENT_SDK_VERSION
   return out
 }
 
@@ -500,14 +506,10 @@ export function resolveClaude(): Promise<ClaudeChoice> {
 export async function checkProvider(provider: ProviderId): Promise<DoctorReport> {
   if (provider === 'claude') {
     const choice = await resolveClaude()
-    // Managed settings that move a thread off its route are the row's warning (claudeManaged.ts).
-    const managed = managedRouteNote()
-    const note = managed ? { error: managed } : {}
-    if (choice.path) return { found: true, path: choice.path, version: choice.version ?? undefined, ...note }
+    if (choice.path) return { found: true, path: choice.path, version: choice.version ?? undefined }
     return {
       found: true,
-      version: choice.version ? `${choice.version} (bundled)` : 'bundled Agent SDK',
-      ...note
+      version: choice.version ? `${choice.version} (bundled)` : 'bundled Agent SDK'
     }
   }
   if (provider === 'antigravity') return agyDoctorRow()

@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import type { RouteScope } from 'aliax-core'
 import { gateway } from '../gateway'
-import { ROUTED_OAUTH, claudeGenerationOfRoot } from '../skills/claudeRoots'
+import { claudeGenerationOfRoot } from '../skills/claudeRoots'
 import { WarmPool, type WarmSpec } from './warm'
 
 /**
@@ -53,19 +53,12 @@ export const CLAUDE_ROUTE_ENV = [
   'CLAUDE_CODE_USE_ANTHROPIC_AWS',
   'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD'
 ] as const
-/**
- * The route's secrets. The flag rides in argv, which `ps` shows anyone on the computer, so one is pinned only as
- * Docket's own placeholder (claude.ts: `ROUTED_OAUTH`, a Meta row's 'routed'), which the gateway replaces with the
- * thread's account; any other value, a real token in Docket's own env, is pinned as '' and never written.
- */
-const CLAUDE_ROUTE_SECRETS: ReadonlySet<string> = new Set(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'])
-const ROUTE_PLACEHOLDERS: ReadonlySet<string> = new Set([ROUTED_OAUTH, 'routed'])
 /** A Meta row's model pins (metaClaudeEnv), repeated only when the env carries them: an Anthropic thread keeps the person's. */
 const CLAUDE_META_ENV = ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL'] as const
 
 /**
  * `args` with the route of `env` pinned in the `--settings` JSON (added when
- * there is none): the keys above (a secret only as a placeholder), and `apiKeyHelper` off, which the CLI
+ * there is none): the keys above, and `apiKeyHelper` off, which the CLI
  * would ask for a key ahead of the thread's sign-in. A spawn with no
  * `ANTHROPIC_BASE_URL` is no routed thread and keeps the person's settings.
  * Applied at the spawn itself, after the pool keyed the spec: a warm process
@@ -74,10 +67,7 @@ const CLAUDE_META_ENV = ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SON
 export function pinClaudeRoute(args: string[], env: Record<string, string | undefined>): string[] {
   if (!env.ANTHROPIC_BASE_URL) return args
   const pinned: Record<string, string> = {}
-  for (const key of CLAUDE_ROUTE_ENV) {
-    const value = env[key] ?? ''
-    pinned[key] = CLAUDE_ROUTE_SECRETS.has(key) && !ROUTE_PLACEHOLDERS.has(value) ? '' : value
-  }
+  for (const key of CLAUDE_ROUTE_ENV) pinned[key] = env[key] ?? ''
   for (const key of CLAUDE_META_ENV) if (env[key] !== undefined) pinned[key] = env[key]
   const out = [...args]
   const at = out.findIndex((a) => a === '--settings' || a.startsWith('--settings='))

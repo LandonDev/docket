@@ -25,7 +25,8 @@ import { randomBytes } from 'node:crypto'
  *
  * A start that finds no warm process of its shape logs the first field it
  * differs on from the nearest warm one (`[warm] claude: miss (tools) 2
- * warm`), counted per field in the status.
+ * warm`), counted per field in the status; an env miss names the keys
+ * (`miss (env: CLAUDE_AGENT_SDK_VERSION)`), never a value.
  *
  * The one thing a spec cannot fix before the thread exists is who it is:
  * `rebind` names the env keys a driver sets per thread (the gateway's scoped
@@ -143,6 +144,12 @@ function flagsOf(args: string[]): Map<string, string> {
   return flags
 }
 
+/** The env keys `a` and `b` differ on, past the rebound keys and the skills': names only, since a value may be a secret. */
+export function envDiff(a: WarmSpec, b: WarmSpec, rebind: string[] = []): string[] {
+  const skip = new Set([...rebind, ...SKILLS_ENV])
+  return [...new Set([...Object.keys(a.env), ...Object.keys(b.env)])].filter((k) => !skip.has(k) && a.env[k] !== b.env[k]).sort()
+}
+
 /** Every field `a` and `b` differ on, the miss log's order first. */
 export function shapeDiff(a: WarmSpec, b: WarmSpec, rebind: string[] = []): string[] {
   const fields = new Set<string>()
@@ -153,7 +160,7 @@ export function shapeDiff(a: WarmSpec, b: WarmSpec, rebind: string[] = []): stri
   }
   if ((a.cwd ?? null) !== (b.cwd ?? null)) fields.add('cwd')
   for (const k of SKILLS_ENV) if (a.env[k] !== b.env[k]) fields.add('skills')
-  if (JSON.stringify(shapeEnv(a, [...rebind, ...SKILLS_ENV])) !== JSON.stringify(shapeEnv(b, [...rebind, ...SKILLS_ENV]))) fields.add('env')
+  if (envDiff(a, b, rebind).length) fields.add('env')
   if (a.command !== b.command) fields.add('command')
   const rank = (f: string): number => {
     const i = FIELD_ORDER.indexOf(f)
@@ -169,12 +176,18 @@ export function shapeDiff(a: WarmSpec, b: WarmSpec, rebind: string[] = []): stri
  */
 export function missField(spec: WarmSpec, warm: WarmSpec[], rebind: string[] = []): string {
   if (flagsOf(spec.args).has('resume')) return 'resume'
-  let best: string[] | null = null
+  const near = nearest(spec, warm, rebind)
+  return near ? (shapeDiff(spec, near, rebind)[0] ?? 'empty') : 'empty'
+}
+
+/** The warm spec `spec` differs from least. */
+function nearest(spec: WarmSpec, warm: WarmSpec[], rebind: string[]): WarmSpec | null {
+  let best: { spec: WarmSpec; fields: number } | null = null
   for (const w of warm) {
-    const diff = shapeDiff(spec, w, rebind)
-    if (!best || diff.length < best.length) best = diff
+    const fields = shapeDiff(spec, w, rebind).length
+    if (!best || fields < best.fields) best = { spec: w, fields }
   }
-  return best?.[0] ?? 'empty'
+  return best?.spec ?? null
 }
 
 let memoryLow: () => boolean = () => false
@@ -294,7 +307,10 @@ export class WarmPool<T> {
             ? 'refilling'
             : missField(spec, warm, this.rebind)
     this.misses[field] = (this.misses[field] ?? 0) + 1
-    this.log(`[warm] ${this.options.driver}: miss (${field}) ${warm.length} warm`)
+    // An env miss names the keys that differ, never a value.
+    const near = field === 'env' ? nearest(spec, warm, this.rebind) : null
+    const keys = near ? `: ${envDiff(spec, near, this.rebind).join(', ')}` : ''
+    this.log(`[warm] ${this.options.driver}: miss (${field}${keys}) ${warm.length} warm`)
     return field
   }
 

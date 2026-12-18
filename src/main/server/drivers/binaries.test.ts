@@ -68,6 +68,8 @@ describe('the environment a harness child gets', () => {
       expect(env.GOMAXPROCS).toBe(process.env.GOMAXPROCS)
       expect(env.BUN_JSC_numberOfGCMarkers).toBe(process.env.BUN_JSC_numberOfGCMarkers)
       expect(withoutHostKeys({ TEMP_CODE_HUB_URL: 'x', NODE_OPTIONS: 'y', PATH: '/bin' })).toEqual({ PATH: '/bin' })
+      // The SDK's version is the SDK's to stamp: an inherited one never rides to a child.
+      expect(withoutHostKeys({ CLAUDE_AGENT_SDK_VERSION: '0.0.1', PATH: '/bin' })).toEqual({ PATH: '/bin' })
     } finally {
       vi.unstubAllEnvs()
     }
