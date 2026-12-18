@@ -2090,8 +2090,8 @@ thread; nothing answers inside the canvas.
   the header's Share busy meanwhile: its glyph turns to the spinner in place;
   a press answered so, and File → Share… or More on the greyed button, says
   "Share it from Teams." in one toast).
-  A Purdue workspace's sheet holds one 12px muted line at
-  the footer's start, beside Create link. A gated link's chip says its rule
+  A Purdue workspace's sheet holds one 12px muted line,
+  wrapping, under the form, saying what the rule as chosen lets out. A gated link's chip says its rule
   between the role and the end ("Edit, anyone at purdue.edu, until Dec 29"),
   and a held mail's line for it ends ", opens for ken@acme.com by mailed
   code" (`shareLine`). **History** on a document or a sheet opens the item's history as a tab of its own

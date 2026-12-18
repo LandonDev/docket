@@ -612,6 +612,18 @@ describe('a person under a link', () => {
     r.rt.store.setAccess(b.id, { kind: 'emails', emails: [KEN] })
     expect(await waiting).toEqual({ ok: false, why: 'rule' })
     expect(r.rt.store.people(b.id)).toEqual([])
+    // A new address meanwhile holds: everyone proves again at it, so this proof makes no person and no pass.
+    const c = await make(r, 'view', acme)
+    const rekeyed = r.rt.admit(c.id, proof(ANA), 'Ana')
+    expect(await r.rt.rekey(c.id)).not.toBeNull()
+    expect(await rekeyed).toEqual({ ok: false, why: 'gone' })
+    expect(r.rt.store.people(c.id)).toEqual([])
+    // As does a revoke.
+    const d = await make(r, 'view', acme)
+    const revoked = r.rt.admit(d.id, proof(ANA), 'Ana')
+    await r.rt.revoke(d.id)
+    expect(await revoked).toEqual({ ok: false, why: 'gone' })
+    expect(r.rt.store.people(d.id)).toEqual([])
   })
 
   it("a link's row carries its item's job from one read shared by every list, kept when a read fails or is slow", async () => {
@@ -639,11 +651,28 @@ describe('a person under a link', () => {
     expect(await Promise.all([sectorOfRow(), sectorOfRow(), sectorOfRow()])).toEqual(['purdue', 'purdue', 'purdue'])
     expect(Date.now() - started).toBeLessThan(3_000)
     expect(calls).toBe(3)
-    // Once it lands, the next list has it; LifeOS's own answer of no job takes the job away.
+    // Once it lands, the next list has it; LifeOS's own answer of no job takes the job away, and an open sheet hears it.
+    const pushes: unknown[] = []
+    ;(r.rt as unknown as { ctx: { push: (p: unknown) => void } }).ctx.push = (p) => void pushes.push(p)
     land(null)
     await sleep(0)
+    expect(pushes).toEqual([{ push: 'work.guests' }])
     expect(await sectorOfRow()).toBeUndefined()
     expect(calls).toBe(3)
+    // A read that never answers is asked again after a minute, and its late answer changes nothing.
+    expire()
+    let stuck: (sector: string | null) => void = () => {}
+    answer = () => new Promise((resolve) => (stuck = resolve))
+    expect(await sectorOfRow()).toBeUndefined()
+    const late = stuck
+    ;(r.rt as unknown as { sectorAt: Map<string, { readSince?: number }> }).sectorAt.forEach((e) => (e.readSince = Date.now() - 61_000))
+    answer = async () => 'purdue'
+    expect(await sectorOfRow()).toBe('purdue')
+    expect(calls).toBe(5)
+    late(null)
+    await sleep(0)
+    expect(await sectorOfRow()).toBe('purdue')
+    expect(pushes).toEqual([{ push: 'work.guests' }, { push: 'work.guests' }])
   })
 
   it('a link with no rule takes no pass and makes no person', async () => {

@@ -139,12 +139,15 @@ src/shared/work/guestAccess.ts) gets four things no other job does:
   guest can read that mailbox now: not that they are who the university
   says, nor that they still work there, nor that no one else reads the
   box. The line does not soften until a sign-in Purdue runs exists.
-- **A proof lasts a week**, not 30 days (`PURDUE_PASS_MS`), so a person who
-  leaves the university loses the link within a week of their mailbox.
-  `links.admit` asks LifeOS for the link's job at each proof and waits
-  1.5 s at most; a job it cannot read in that time counts as Purdue, since
-  the shorter pass is the safer one. It then reads the link again, so a
-  rule tightened or a revoke during the wait holds.
+- **A new proof lasts a week**, not 30 days (`PURDUE_PASS_MS`), so a person
+  who leaves the university loses the link within a week of their mailbox
+  once their pass was made in the Purdue job; a pass made before a file
+  moved into Purdue keeps its own end. `links.admit` asks LifeOS for the
+  link's job at each proof and waits 1.5 s at most; a job it cannot read in
+  that time counts as Purdue, since the shorter pass is the safer one. It
+  then reads the link again, so a rule tightened, a revoke or a new address
+  (Replace address) during the wait holds: the proof makes no person and no
+  pass.
 - **Downloads start off** (`defaultDownloads`, "Downloads" below). The
   phone sends no downloads, so its links allow none.
 
@@ -153,12 +156,16 @@ job LifeOS names for its item (`GuestLinkRow.sector`, `sectorKept` in
 links.ts). A job read serves ten minutes. One read per item runs at a time,
 and every list shares it; a list waits on it 1.5 s at most and is answered
 meanwhile with the job last read. A read that fails keeps that job and is
-tried again in a minute; only LifeOS's answer of no job takes it away.
+tried again in a minute, as is one still unanswered after a minute, whose
+late answer is dropped; only LifeOS's answer of no job takes it away. A job
+that changes pushes `work.guests`, so an open sheet reads its rows again.
 Absent means no job holds the item or LifeOS has never answered. The
 sheet reads `work.guests.forItem` too, whose rows carry the same `sector`:
 a sheet opened without the word (Manage… from a chip whose list timed
-out) becomes Purdue's when its rows say so, and starts its draft on
-purdue.edu with downloads off unless he has changed them. At a proof, a
+out) becomes Purdue's when its rows say so, or when its caller's word comes
+late. The rule and the downloads each follow the job until he picks them
+(`whoPicked`, `downloadsPicked` in ShareSheet.tsx); New link, after Create
+or after Replace address, clears both picks. At a proof, a
 file LifeOS answers is in no job gets 30 days: that is an answer, not a
 failure. A thread's rows and a key that is not his carry
 no `sector` (`forThread`); a thread's answer reads the sector of its own
@@ -467,6 +474,18 @@ email, a token for another app) belong to milestone 5.
 - The time a code takes to reach a purdue.edu mailbox from the box's
   Outlook is not measured: no real mail is sent in a proof. If it is often
   past three minutes, a Purdue code should live longer than ten.
+- A Share sheet opened on an item whose job LifeOS has not yet named in
+  1.5 s, from a cold cache, starts as an ordinary job's; it moves to
+  purdue.edu when the read lands and pushes, but a Create pressed before
+  that makes the link on the ordinary default, which the line under the
+  form does not flag. The phone reads a workspace still loading as no job,
+  and its draft is fixed when Create is pressed, so a job learned during
+  the owner check does not change the request.
+- A proof's sync to the service asks LifeOS again whether each gated
+  link's job can mail a code once that answer is over a minute old, one
+  link at a time. A stalled LifeOS can hold that past the service's 15 s
+  check, so the guest sees a timeout after their code was spent and must
+  ask again.
 
 ## Budgets by person
 

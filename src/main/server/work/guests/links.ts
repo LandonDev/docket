@@ -74,6 +74,8 @@ export const ALLOW_FULL = "This link is full. Remove someone first."
 const READY_KEPT_MS = 60_000
 /** how long an item's job, read for its links' rows, serves (`sectorKept`) */
 const SECTOR_KEPT_MS = 10 * 60_000
+/** how long a failed or unfinished read of an item's job waits before the next list asks LifeOS again */
+const SECTOR_RETRY_MS = 60_000
 const SECTOR_WAIT_MS = 1_500
 const withSector = (row: GuestLinkRow, sector: string | null | undefined): GuestLinkRow => (sector ? { ...row, sector } : row)
 /** `read`'s answer, or `fallback` once `ms` pass first; `read` must not reject. */
@@ -207,7 +209,7 @@ export class GuestRuntime {
   private viewWaiters: (() => void)[] = []
   readonly store: GuestStore
   /** each item's job, as last read, until when it serves (`sectorKept`) */
-  private readonly sectorAt = new Map<string, { until: number; sector: string | null; reading?: Promise<string | null> }>()
+  private readonly sectorAt = new Map<string, { until: number; sector: string | null; reading?: Promise<string | null>; readSince?: number }>()
   /** whether each item's job could mail a code, as last read (`READY_KEPT_MS`) */
   private readonly readyAt = new Map<string, { at: number; got: { sector: string } | { why: NoCodeWhy } }>()
   /** LifeOS's part of a mailed code (`guestPublic:*`); a test's own */
@@ -266,25 +268,31 @@ export class GuestRuntime {
    * An item's job for a row ("purdue" starts the Share sheet on Purdue's rule): kept a while, since rows are read at
    * every push. One read per item at a time, which every list waiting on it shares; a list waits on it no more than
    * `SECTOR_WAIT_MS`, and is answered meanwhile with the job last read. A read that fails keeps that job and is tried
-   * again in a minute: only LifeOS's own answer of no job takes a job away.
+   * again in a minute, as is one still unanswered after a minute (its late answer is dropped): only LifeOS's own answer
+   * of no job takes a job away. A job that changes pushes `work.guests`, so an open sheet reads its rows again.
    */
   private sectorKept(source: GuestLinkSource): Promise<string | null> {
     const key = sourceKey(source)
     const kept = this.sectorAt.get(key)
     if (kept && Date.now() < kept.until) return Promise.resolve(kept.sector)
-    return orAfter(kept?.reading ?? this.readSector(key, source), SECTOR_WAIT_MS, kept?.sector ?? null)
+    const live = kept?.reading && Date.now() - (kept.readSince ?? 0) < SECTOR_RETRY_MS ? kept.reading : undefined
+    return orAfter(live ?? this.readSector(key, source), SECTOR_WAIT_MS, kept?.sector ?? null)
   }
 
   private readSector(key: string, source: GuestLinkSource): Promise<string | null> {
     const keep = (sector: string | null, ms: number): string | null => {
+      const was = this.sectorAt.get(key)
+      // A read that a newer one replaced answers its own callers and changes nothing.
+      if (was?.reading !== reading) return sector
       this.sectorAt.set(key, { until: Date.now() + ms, sector })
+      if ((was.sector ?? null) !== sector) this.ctx.push({ push: 'work.guests' })
       return sector
     }
-    const reading = this.sectorOf(source).then(
-      (sector) => keep(sector, sector ? SECTOR_KEPT_MS : READY_KEPT_MS),
-      () => keep(this.sectorAt.get(key)?.sector ?? null, READY_KEPT_MS)
+    const reading: Promise<string | null> = this.sectorOf(source).then(
+      (sector) => keep(sector, sector ? SECTOR_KEPT_MS : SECTOR_RETRY_MS),
+      () => keep(this.sectorAt.get(key)?.sector ?? null, SECTOR_RETRY_MS)
     )
-    this.sectorAt.set(key, { until: 0, sector: null, ...this.sectorAt.get(key), reading })
+    this.sectorAt.set(key, { until: 0, sector: null, ...this.sectorAt.get(key), reading, readSince: Date.now() })
     return reading
   }
 
@@ -708,9 +716,9 @@ export class GuestRuntime {
     if (!asked) return { ok: false, why: 'gone' }
     // A Purdue job's link proves for a week; a job LifeOS cannot read in time counts as Purdue's, the shorter pass.
     const sector = await orAfter(this.sectorOf(asked.source).catch(() => PURDUE_SECTOR), SECTOR_WAIT_MS, PURDUE_SECTOR)
-    // The link as it is now, not as it was before the wait: a rule tightened or a revoke meanwhile holds.
+    // The link as it is now, not as it was before the wait: a rule tightened, a revoke or a new address meanwhile holds.
     const link = this.store.get(linkId)
-    if (!link) return { ok: false, why: 'gone' }
+    if (!link || link.secretHash !== asked.secretHash) return { ok: false, why: 'gone' }
     const got = admit(this.store, link, visitor, { typedName, owner: this.ownerName(), passMs: sector === PURDUE_SECTOR ? PURDUE_PASS_MS : GUEST_PASS_MS })
     if (got.ok) {
       await this.sync()

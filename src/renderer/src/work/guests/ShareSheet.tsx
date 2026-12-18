@@ -119,18 +119,17 @@ function Sharing({
   // (Manage… from a chip whose list timed out).
   const [hostPurdue, setHostPurdue] = useState(false);
   const purdue = told || hostPurdue;
-  const startWho = given ?? (purdue ? PURDUE_WHO : ANYONE);
-  // He changed the rule or the downloads: a late word from the host leaves his draft as it is.
-  const touched = useRef(false);
   const roles = guestRolesOf(source);
   // What the guest may download: a document's or a sheet's formats (a project's link takes none), his last choice for the kind.
   const kind = downloadKindOfSource(source);
-  const [downloads, setDownloads] = useState<GuestDownload[]>(() => (kind ? keptDownloads(kind, purdue) : []));
+  // The rule and the downloads follow the job until he picks each: a late word of Purdue's job moves only what he left.
+  const [whoPicked, setWhoPicked] = useState<Who | null>(null);
+  const [downloadsPicked, setDownloadsPicked] = useState<GuestDownload[] | null>(null);
+  const who = whoPicked ?? given ?? (purdue ? PURDUE_WHO : ANYONE);
+  const downloads = downloadsPicked ?? (kind ? keptDownloads(kind, purdue) : []);
   const [name, setName] = useState("");
   const [role, setRole] = useState<GuestRole>("view");
   const [days, setDays] = useState<string>("30");
-  const [who, setWho] = useState<Who>(startWho);
-  const hasGiven = given !== undefined;
   // Create pressed: what is wrong with the rule is said from then on.
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,13 +147,7 @@ function Sharing({
         if (n !== reads.current) return true;
         setListError(null);
         setHome(got.env);
-        if (!told && (got.value ?? []).some((l) => l.sector === PURDUE_SECTOR)) {
-          setHostPurdue(true);
-          if (!touched.current) {
-            if (!hasGiven) setWho(PURDUE_WHO);
-            if (kind) setDownloads(keptDownloads(kind, true));
-          }
-        }
+        if ((got.value ?? []).some((l) => l.sector === PURDUE_SECTOR)) setHostPurdue(true);
         setRows((got.value ?? []).filter((l) => isLive(l)));
         return true;
       },
@@ -166,10 +159,19 @@ function Sharing({
         return false;
       },
     );
-  }, [env, source, onRefused, told, hasGiven, kind]);
+  }, [env, source, onRefused]);
   useEffect(() => void load(), [load]);
   // A link made, changed or revoked anywhere (a held request he created in the Outbox): the host says so.
   useEffect(() => registry.linkOf(home).onPush((push) => push.push === "work.guests" && void load()), [home, load]);
+
+  // A new draft: where this sheet starts, the rule and the downloads (none in a Purdue job) following the job again.
+  const fresh = (): void => {
+    setName("");
+    setWhoPicked(null);
+    setDownloadsPicked(null);
+    setTried(false);
+    setError(null);
+  };
 
   const submit = async (event?: FormEvent): Promise<void> => {
     event?.preventDefault();
@@ -186,12 +188,7 @@ function Sharing({
       const got = await guestsCall<GuestCreated>(env, "work.guests.create", { source, title, name: name.trim(), role, expiresAt: at(Number(days)), ...(kind ? { downloads } : {}), ...(gated(access) ? { access } : {}) });
       if (kind) keepDownloads(kind, downloads, purdue);
       onMade({ url: got.value.url, link: got.value.link });
-      // New link starts where this sheet started: the rule, and the downloads (none again in a Purdue job).
-      setName("");
-      setWho(startWho);
-      if (kind) setDownloads(keptDownloads(kind, purdue));
-      touched.current = false;
-      setTried(false);
+      fresh();
       void load();
     } catch (err) {
       setError(hostFailure(env, err, "did not make the link", true));
@@ -209,12 +206,12 @@ function Sharing({
           // The row as last read, so a rule changed below shows here at once.
           <MadeAddress url={made.url} link={rows?.find((r) => r.id === made.link.id) ?? made.link} />
         ) : (
-          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={(d) => { touched.current = true; setDownloads(d); }} name={name} onName={setName} who={who} onWho={(w) => { touched.current = true; setWho(w); }} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} note={purdue ? purdueLine(ruleOf(who)) : null} onSubmit={(event) => void submit(event)} />
+          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloadsPicked} name={name} onName={setName} who={who} onWho={setWhoPicked} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} note={purdue ? purdueLine(ruleOf(who)) : null} onSubmit={(event) => void submit(event)} />
         )}
         <LiveLinks env={home} rows={rows} focus={focus} error={listError} onRetry={() => load()} onChanged={() => load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
       </Region>
       {made ? (
-        <DialogFooter start={<Button variant="ghost" size="sm" onClick={() => onMade(null)}>New link</Button>} confirmLabel="Done" onConfirm={onClose} />
+        <DialogFooter start={<Button variant="ghost" size="sm" onClick={() => { fresh(); onMade(null); }}>New link</Button>} confirmLabel="Done" onConfirm={onClose} />
       ) : (
         <DialogFooter onCancel={onClose} confirmLabel="Create link" pending={pending} disabled={loading || !name.trim()} onConfirm={() => void submit()} />
       )}

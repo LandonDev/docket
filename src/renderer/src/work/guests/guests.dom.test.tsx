@@ -467,6 +467,45 @@ describe("Share", () => {
     expect(screen.getByText(/^Purdue's data: anyone who can read a purdue\.edu mailbox can open this\./).closest("form")).toBeTruthy();
   });
 
+  it("moves only what he left when the job turns out Purdue's after the sheet opened", async () => {
+    const { ShareButton } = await import("./Share");
+    const source = { at: "file", host: "box", path: "/w/Plan.tcdoc" } as const;
+    const shown = render(<ShareButton env="box" source={source} kind="document" title="Plan" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await screen.findByRole("textbox", { name: "For" });
+    const pressed = () => ["Word", "PDF", "Markdown"].filter((f) => screen.getByRole("button", { name: f }).getAttribute("aria-pressed") === "true");
+    // He picks the downloads alone; the rule he leaves.
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+    const picked = pressed();
+    shown.rerender(<ShareButton env="box" source={source} kind="document" title="Plan" purdue />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Who can open" }).textContent).toBe("Anyone at"));
+    expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
+    expect(pressed()).toEqual(picked);
+    fireEvent.change(screen.getByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    const made = calls.list.filter((c) => c.method === "work.guests.create").at(-1)!.params;
+    expect(made.access).toEqual({ kind: "domain", domains: ["purdue.edu"] });
+  });
+
+  it("starts New link fresh after Replace address too, not on the draft he left", async () => {
+    const { ShareButton } = await import("./Share");
+    calls.links = [LINK];
+    render(<ShareButton env="box" source={{ at: "lifeos", table: "docs", id: "kd1" }} kind="document" title="Run of show" purdue />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await screen.findByText("Sam Ortiz");
+    const pressed = () => ["Word", "PDF", "Markdown"].filter((f) => screen.getByRole("button", { name: f }).getAttribute("aria-pressed") === "true");
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "acme.com" } });
+    confirm.answer = true;
+    await pickLink("Replace address…");
+    await screen.findByText("https://tempcode.landonhale.com/g/new#k=secret");
+    fireEvent.click(screen.getByRole("button", { name: "New link" }));
+    expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone at");
+    expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
+    expect(pressed()).toEqual([]);
+  });
+
   it("opens from File → Share… or More through the item's own button", async () => {
     const { ShareButton } = await import("./Share");
     const { openShare } = await import("./sharePort");
