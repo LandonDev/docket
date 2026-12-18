@@ -2,8 +2,9 @@
 
 One named person outside lets themselves into one LifeOS document or sheet,
 or one TempCode document or sheet kept as a file (`.tcdoc`, `.tcsheet`), on
-a web page, with no sign-in, to view, comment or edit, until the link ends
-or the owner revokes it; or into one LifeOS project, to view ("A project's
+a web page, by its address alone or after proving an email ("Who can
+open", "The code"), to view, comment or edit, until the link ends or the
+owner revokes it; or into one LifeOS project, to view ("A project's
 link" below; "A file's link"). Milestone 31 built it; the approved page is
 `.temp-code/prototypes/work-workspaces-2/guest.html`, and docs/DESIGN.md
 ("History and Share", "The guest's page") holds the look. This is the one
@@ -88,15 +89,19 @@ A thread's own rule names 20 emails at most (`THREAD_EMAILS_MAX`;
 the link opens for (`guestLinkKind.words`).
 
 **The press that covers a link** (`work_guest_links.covered_at`, stamped
-once): his own Create of a gated link, and his own rule put on one. A link
-a thread asked for is not covered by its making: milestone 2 stamps it when
-its address goes out by his press, and mails no code before.
+once): his own Create of a gated link, his own rule put on one, his Send of
+a mail or message that carries its chip (`chipAddresses`, guests/fill.ts),
+and Copy address in his own window (`work.guests.address`,
+`GuestRuntime.cover`). A link a thread asked for is not covered by its
+making, nor by his press on the thread's card: until one of the four, no
+code is mailed for it ("The code").
 
 A rule needs a way of proving ready on this computer
 (`GuestRuntime.ways`): with none, `create` and `setAccess` refuse in
-`GATE_WORDS.noWay` and the link stays as it was. The mailed code is the
-first way ("The code", milestone 2); until it lands no rule can be set
-outside a test.
+`GATE_WORDS.noWay` ("This computer cannot mail a code yet.") and the link
+stays as it was. The mailed code is the one way now: it is ready when the
+item's job has a mail account that can send one that minute
+(`codeReady`, below).
 
 **Changing the rule** (`work.guests.setAccess`, approve; `GuestRuntime.setAccess`):
 
@@ -176,6 +181,184 @@ message to the Work service carries it.
   them in under their own name: the other shows as them, and Remove ends
   it. Other people on one link read each other's comments as "A guest"
   until milestone 3 names them.
+
+## The code
+
+A guest proves an address by six digits mailed to it. Docket owns the
+code: main makes it, keeps its hash and judges a typed one
+(guests/codes.ts; the shapes all three sides read are
+src/shared/work/guestCode.ts). LifeOS only carries the mail. The Work
+service checks the secret and a caller's limits and passes the rest to
+main (`guest-ask` `who-code`, `who-code-check`, `who-code-state`): it
+knows no rule's addresses, so it cannot tell a named one from another.
+
+- **The ask** (`askCode`). The page sends an email, a name and a handle:
+  32 random bytes it made and keeps in `sessionStorage`. What is no address
+  answers `email`; no name `noname`; the owner's own name `name`
+  (`foldName`, below). Then one row in `work_guest_codes` for the link and
+  the mailbox (`personKey`, so a `+tag` is the same mailbox): the hash of
+  link, mailbox and digits, the hash of link and handle, ten minutes
+  (`CODE_MS`). A new ask for the same mailbox replaces the row: the code
+  before it is dead, and the window that asked for it says "A newer code
+  was asked for in another window."
+- **The check** (`checkCode`). The digits open only with the handle of the
+  browser that asked; any other handle answers `replaced` and spends no
+  try. Five wrong tries (`CODE_TRIES`) and the code is dead. The compare
+  is constant-time. A right code is deleted and then goes through the one
+  door (`admit`, "A person under a link"): it works once, and of two
+  checks sent at the same moment one finds no code. If the name is in
+  use on the link, or none was given, the answer is `name` or `noname` and
+  the code is put back (unless a newer ask took its place), so the page
+  asks for another name and checks again with the same digits. `full` and
+  `removed` are said only here, after the mailbox is proven.
+- **The state** (`codeState`), by the handle alone: `live` or `none`, and
+  under a domain rule where the mail is (`queued`, `sent`, `failed`). The
+  page reads it every two seconds while it waits.
+- **The mail** is LifeOS's `guestPublic:sendCode`
+  ([work-lifeos.md](work-lifeos.md) "The code mail of a guest link"): from
+  the job's own account, in fixed words ("123456 is your code to open a
+  file Landon Hale shared"), with no word a guest or a thread chose and no
+  title. It skips the Outbox by rule ([work-outbox.md](work-outbox.md)
+  "Guest links: made at once, sent on his press"): no person can press for a stranger's code in
+  time, and the press that counts is the one that covered the link.
+- **Ready** (`GuestRuntime.codeReady`): the item's job (a LifeOS row's
+  sector, a file's by the Work workspace whose folder holds it) must have
+  an account that sends: Gmail, or Outlook with its carrier up
+  (`guestPublic:ready`). The answer is read fresh at every ask for a code
+  and kept a minute for `ways`. Why not is one of `account`, `outlook`,
+  `lifeos` (out of reach), `job` (a file in no job with mail), `capped`.
+- **No mail, no entry.** A code that cannot be mailed answers
+  `unavailable` (the page: "We can’t send a code right now. Try again
+  later, or ask Landon Hale.") and nothing opens. There is no way round on
+  the page: no skip, no "continue without". Meet's own skip stayed in
+  Meet's wrapper (hosted/meet/gate/CodeStep.tsx). He is told once a day a
+  job ("Tells").
+- **A link he has not covered mails nobody**: `unavailable`, with no tell.
+- **A person he removed is mailed nothing** until he allows them again. A
+  domain rule still fits their address, so the ask is answered as any
+  other at the domain is: `sent`, a row no digits open, a state of `sent`.
+  Anyone can type an address, so only a proven mailbox is told `removed`:
+  an open under the pass it holds, or a code asked before he removed them.
+- **What is over is dropped** (`pruneCodes`): a code past its ten minutes,
+  with the address in its row, and a count past its day. At every ask and
+  at the guests' pass every 30 seconds (`tick`), so an address nobody
+  proved is kept ten minutes and no longer.
+
+**One answer under a named rule.** Under `{kind: 'emails'}` every address
+that is an address gets `sent` ("If this address can open the link, a code
+is on its way."), in the same work: an address the rule does not name gets
+a row no digits open and no mail; its asks and its wrong tries count as a
+named one's do; its state is `live` for the ten minutes and its typed code
+answers `wrong` with the tries counting down. A named address's mail goes
+without being waited for, and a mail that failed or met a cap still
+answers `sent` (the row stays, opened by no digits a guest holds). So
+nothing a holder of the address can ask says who is named. A domain rule
+is said on the gate itself ("An address at purdue.edu."), so its answers
+are plain: `domain` for an address at none of them, and the mail's true
+state.
+
+**The caps.** Main's are rows in `work_guest_code_log` (a day is the last
+24 hours), so a restart forgets none (`CODE_CAPS`):
+
+| What | The line | Past it |
+|---|---|---|
+| asks for one mailbox on one link | 3 in 15 minutes, 6 a day | `capped` |
+| wrong codes for one mailbox on one link | 20 a day | every code for it answers `locked`, and a new ask `capped` |
+| code mails one link sends | 30 an hour, 60 a day | `capped` under a domain rule, `sent` and no mail under a named one; he is told |
+| asks a caller makes (the service, `LIMITS.codes`) | 6 in ten minutes | 429 |
+| wrong codes a caller types | each counts as a failed secret does (`LIMITS.failures`: ten in ten minutes) | 429 on every guest call from there |
+| LifeOS's own (a fault on the box cannot pass them) | 60 mails a link a day, 200 for all links, 5 to one address across links | `capped`; the address cap tells him nothing |
+
+A field no person sees (`website`, off screen, out of the tab order) is
+sent with the ask; an ask that filled it is answered `sent` and dropped,
+with nothing asked of main.
+
+**A typed name** is compared folded (`foldName`): case, spacing, Unicode
+forms, accents and marks no eye sees are put aside, and the common
+look-alikes are one letter (Cyrillic and Greek twins of Latin letters; `l`,
+`I`, `1` and `|`; `0` and `o`). "Lаndon Hale" with a Cyrillic `а` is the
+owner's name.
+
+**A thread's gated link.** `guest_link` takes `emails` (20 at most) or one
+`domain`; its answer says who the link opens for and that no code is
+mailed until he sends the link. The chip in his draft and the held mail's
+line say the rule ("opens for 2 people by mailed code").
+
+## The gate, attacked
+
+Each row is a check and a test. The tests are in
+`guests/access.test.ts` unless named.
+
+| Found | Now | Test |
+|---|---|---|
+| A forwarded address opens the link for whoever holds it | Under a rule the address shows only the gate: his name, the rule's kind, no title. No token is signed without a pass | "a right secret with no pass gets the gate and no token" |
+| A probe without the secret learns a gate stands | A wrong secret answers the uniform 403 `gone`, on `/open` and on the three code routes | "a wrong secret never shows the gate"; "the code routes ask main for nothing a caller has no right to, and hold a caller to its limits" |
+| A forwarded code is typed in another browser | A code works only with the handle of the browser that asked, once, for ten minutes | `codes.test.ts` "a code is refused without its asker’s handle", "proves the mailbox it was mailed to and is used once", "works for ten minutes" |
+| A guessed code | Five tries a code, three codes in 15 minutes, 20 wrong a day a mailbox, ten wrong a caller in ten minutes; constant-time compare | `codes.test.ts` "the sixth guess finds no code", "the day’s wrong codes lock the address" |
+| A reused pass | Bound to its link and person by hash; useless without the secret; ends at Remove, a tightened rule, Replace address, Revoke, 30 days | "a pass opens only its own link", "an ended pass gets the gate" |
+| A look-alike domain | Exact match on an ASCII domain; a non-ASCII one is no address | `guestAccess.test.ts`, the table of look-alikes |
+| A plus-address | A named rule matches the address as typed; a person's key drops the `+tag` | `guestAccess.test.ts` "a plus-address is its mailbox"; "the 51st person is refused" |
+| A mail that never arrives | The gate stays shut; resend after 30 seconds within the caps; "Use another address"; a failed mail says so; one tell a day | `codes.test.ts` "no mail, no entry"; `hosted/guest/gate/gate.dom.test.tsx` "the gate offers no way round" |
+| A flood of code asks | The caps above, main's in its database | `codes.test.ts` "the caps hold across a restart", "a link mails thirty codes an hour and sixty a day", "an unnamed address is never mailed" |
+| A named rule's list read by trying addresses | One answer for every address | "a named rule answers every address alike" |
+| A code mail before any press of his | No code is sent for a link with no `covered_at` | "a thread’s link mails no code until its address is sent"; `codes.test.ts` "a link he has not covered mails nobody" |
+| A link with no rule asked for a code | 403 `gone`, as an unknown link | `codes.test.ts` "a link with no rule, an ended one and a revoked one have no code" |
+| Two tabs | One pass, shared; the newest code wins and the older tab says so; a pass written in one tab opens the other | `hosted/guest/session.test.ts` "a second tab takes the first tab's pass"; `codes.test.ts` "a new code replaces the one before it" |
+| A role change mid-session | The person's tokens die with the link's `keyedAt`; `stands()` re-checks before each write | "a view person cannot comment after the change" |
+| A removed person's live token | `cuts` in the link facts; `claimLive` refuses a token older than the cut; sockets close by principal; a code they hold opens nothing, and no new one is mailed | "a removed person’s socket closes and their token is refused"; `codes.test.ts` "a removed person’s code opens nothing, and a full link says so", "a person he removed is mailed no code, and is answered as anyone at the domain is" |
+| One code checked twice at once | The row is deleted before the door is asked: one session | `codes.test.ts` "two checks of one code at once make one session" |
+| An address nobody proved, kept | Dropped ten minutes after its ask, whoever asks next | `codes.test.ts` "a code nobody typed is dropped at the next pass, with its address" |
+| A thread reads a code from his Sent mail and proves as a named guest | A code mail is a code to LifeOS's one rule for what a bot reads (`isCodeMail`, convex/functions.ts): no key reads the outbox row it went from (`system: 'guest-code'`), nor the thread, the message or the raw message his Sent folder brings, known by the mail's fixed words. His own window shows them | LifeOS `test/behaviour/guestPublic.test.ts` "gives a key no code: not the row it went from, nor the copy in his Sent mail" |
+| A person's token handed to another | Ten minutes, renewed only with the secret and the pass | "a token renews only with its pass" |
+| A typed name that copies his or another person's | Refused when it folds to the owner's name (before any mail) or a person's on that link (after the proof, the code kept) | "a typed name cannot be the owner’s"; `codes.test.ts` "a name in use is asked for again and the code still stands" |
+| A client-sent picture or name | `guardPresence` writes only the host's name and image | work-kit `server.test.ts` |
+| A guest reads another guest's email | Presence carries no email; `work.guests.who` answers his own windows only | "who is refused to a thread and to the service’s routes" |
+| Main out of reach | The gate stays shut and nothing counts against the caller. A service with no main answers 503 `starting`, and the page asks again. An ask or a check main took and did not answer is 504: main may have mailed or used the code, so the page asks once and says "cannot be reached" | "main out of reach leaves the gate shut and counts nothing"; `hosted/guest/gate/api.test.ts` "an ask or a check the host may have done is never sent twice" |
+
+The sign-in rows of the plan (a reused sign-in answer, an unverified
+email, a token for another app) belong to milestone 5.
+
+**Not stopped, and known:**
+
+- A person who reads their code to someone else has let them in under
+  their own name. The other shows as them, and Remove ends it.
+- **His Sent mail holds every code mail, and he reads it.** LifeOS gives
+  no key a code mail (the row above), so a thread's mail tools read
+  neither the digits nor the mail. Two things remain. An address a code
+  went to is counted among the job's mail contacts as anyone he wrote to
+  is, with nothing that says a code went there; under a domain rule a
+  thread that lists contacts can so see an address that asked. And a
+  reader outside LifeOS's keys still reads the mail: his own window, his
+  mail provider's own site, a thread driving his mail client on his
+  screen. Such a reader that also holds the link's address can ask for a
+  code to an address the rule fits, read it, and open the link as that
+  person; a code somebody else asked for opens nothing for it, since a
+  code works only with the handle that asked. He sees the person in the
+  link's people, and Remove ends it.
+- Under a domain rule, someone who holds the link can make his account
+  mail codes to made-up addresses at the domain: 60 a link a day at most,
+  200 across links. The cost is bounced mail from his account, and real
+  guests of that link wait out the day.
+- Under a domain rule, a removed person's ask answers at once and a
+  standing person's waits for LifeOS to take the mail. Someone who holds
+  the link and times the two learns that an address they typed was
+  removed, and nothing else.
+- LifeOS mails one address five codes a day across links; main lets a
+  mailbox ask six times on a link. Under a domain rule the sixth ask of a
+  day answers `capped` from LifeOS's count, not main's.
+- Under a named rule, the link's send cap is shared: someone who drives a
+  named address's mails to the cap could, by what then arrives, learn
+  that an address is named. It costs 30 mails to mailboxes they must hold
+  or know.
+- Someone who holds the link and knows a named address can use up its six
+  asks a day and replace its code as it arrives. The named person waits a
+  day or asks him; nothing opens.
+- The look-alike fold covers the common letters, not every script.
+- A send of his that fails after its chips were filled leaves the link
+  covered.
+- The time a code takes to reach a purdue.edu mailbox from the box's
+  Outlook is not measured: no real mail is sent in a proof. If it is often
+  past three minutes, a Purdue code should live longer than ten.
 
 ## Budgets by person
 
@@ -362,13 +545,18 @@ His Unify job of 2026-11-30: asked to share two sheets and put the links in a
 draft, the thread could only ask for held links and told him Docket had none.
 Now:
 
-- **`guest_link {docId | sheetId | projectId | path, name, role, days}`**
+- **`guest_link {docId | sheetId | projectId | path, name, role, days, emails? | domain?}`**
   makes the link at once, as his own Share would, for an item of the thread's
   sector (a file: one in its own workspace's folder, `threadFile`, and within
   its reach as `resolve` rules), and answers its chip, `[[guest:<id>]]`, with
   what to do: put the chip, as written, where the link should go (its reply,
   a mail draft, a chat reply, a document); he sees the link and its address
   goes in when he sends. A Purdue job's answer adds the Share sheet's line.
+  `emails` (20 at most, `THREAD_EMAILS_MAX`) or one `domain`, never both,
+  makes it a gated link ("Who can open"); the answer then says who it opens
+  for and that no code is mailed until he sends it. A thread sets a rule only
+  here, at the making: it has no `setAccess`, reads no person, and its link
+  mails nobody until his Send or his Copy address covers it ("The code").
   The chip (src/shared/work/guestChip.ts) is plain text on purpose: it
   survives a mail's html and text, a chat, markdown and a model's copying,
   and names only the link's id, which opens nothing.
@@ -643,6 +831,9 @@ told apart by `CF-Connecting-IP`, else the peer address.
 |---|---|
 | `GET /g/<id>` | the page, the same bytes for any well-formed id |
 | `POST /g/<id>/open {secret, pass?}` | the link's facts and its current token (a project's link: its projection and no token, above); a wrong secret, an unknown, ended or revoked link all answer 403 `gone`, gated or not, before anything says a gate stands; a gated link with the right secret and no pass that stands answers 401 `{error: 'who', gate, ways, owner}` (the rule's kind, a domain rule's domains, never a named email, no title), with one answers that person's facts and token (`me`, `name`), and for a removed person 403 `removed`; a plain link ignores `pass`; 503 `starting` until main has named its links ("A start is not an end") |
+| `POST /g/<id>/who/code {secret, email, name, handle, website}` | asks for a mailed code ("The code"): 200 `GuestCodeAsked`; six asks a caller in ten minutes, then 429 |
+| `POST /g/<id>/who/code/check {secret, email, code, handle, name?}` | a typed code: 200 `GuestCodeChecked`, the pass when it is right; a wrong one counts against the caller as a failed secret does |
+| `POST /g/<id>/who/code/state {secret, handle}` | where the asked code stands: 200 `GuestCodeState`. On all three a wrong secret, a link that is over and a link with no rule answer 403 `gone`; a handle or code of the wrong shape 400; a service with no main 503 `starting`, and an ask or a check main did not answer 504 (the page does not send those twice) |
 | `GET /g/ws/<id>` | a document's or a sheet's link: the item's socket, bound to the link's item whatever the client names (a project's link has none: 404); the token is still checked inside (Hocuspocus for a document, the sheet route's hello for a sheet), and must be this link's own: another link's token for the same item opens nothing here, and a link's token opens nothing on `/w/doc/*` or `/w/sheet/*` reached directly |
 | `GET /g/<id>/threads` | a document's comments, `Authorization: Bearer <token>`; authors other than the owner and this guest are named, not identified |
 | `POST /g/<id>/comment` | `{quote, text}` or `{threadId, text}`, bearer; plain words only, 4,000 at most, built into the comment by the service; a reply only on a thread of this document |
@@ -786,7 +977,7 @@ LifeOS document.
 ## Tells
 
 Through the digest (`ctx.tell`, [work-digest.md](work-digest.md)), never a
-thread, and with no deadline, so both wait for the day's digest
+thread, and with no deadline, so each waits for the day's digest
 (guests/tells.ts):
 
 - `guests.opened`: the first time a link is opened, "Dana Lee opened Spring
@@ -794,6 +985,13 @@ thread, and with no deadline, so both wait for the day's digest
 - `guests.edited`: once a day for each link whose guest changed the item,
   "Dana Lee edited Spring LAN run of show", key `guest-edit:<link>:<day>`
   (the day in his zone).
+- `guests.codes`: once a day for a job whose gated links could mail no
+  code when a guest asked, "Guests cannot get codes for Purdue: its
+  Outlook cannot send right now", key `guest-codes:<workspace>:<day>`
+  (`tellNoCodes`; the whys: no account, Outlook down, LifeOS out of reach,
+  a file in no job with mail, too many asked for). The gate stays shut for
+  everyone until he mends it. One mailbox at LifeOS's own day cap, and a
+  link he has not covered, tell nothing.
 
 A title holds the name he gave the link and the item's title as it was when
 he made it: never a word a guest typed. A press opens the document or sheet
@@ -925,6 +1123,47 @@ most), wiped with the document copies when the link ends. A refusal says
 said once ("3 edits made offline could not be kept. The sheet changed under
 them."). Others' selections are drawn on the grid in their hue with the
 service's name for them, and their faces in the line.
+
+**The gate.** A link that asks who its guest is answers `/open` with
+`401 {error: 'who', ways, owner}` and the page draws the gate in the item's
+place (`gate/Gate.tsx`, a chunk of its own, loaded only then): "{owner}
+shared this with certain people." and nothing of the item, not its name, its
+kind or its rule's addresses. Three steps. **Ask**: Name, Email, Continue
+(and the unseen `website` field); a domain rule says which addresses fit
+("An address at purdue.edu."), a named rule says nothing. **Code**: six
+digits, sent as the sixth is typed; under a named rule the line is "If this
+address can open the link, a code is on its way." for every address, and the
+page says nothing of a mail; under a domain rule it says the mail's state
+from `/who/code/state`, asked every 2 s, and a mail that failed gets "The
+mail with your code could not be sent." with Try again. A wrong code says
+how many tries are left; a dead one (expired, locked, asked for in another
+window) offers a new one after 30 s (`CODE_RESEND_MS`) or another address.
+**Name**: only when the right code came with a name in use; the same code
+and handle are checked again with the new name. With no way ready (`ways`
+empty) the gate has no form: "We can’t send a code right now. Try again
+later, or ask {owner}." There is no way round on any step. The code step's
+field, its lines and its resend wait are shared with Meet's gate
+(`src/hosted/shared/code/`); Meet's skip and its own words stayed in
+`meet/gate/CodeStep.tsx`.
+
+What the browser keeps: the **pass** in `localStorage`
+(`tc-guest-pass:<link>`, `passKey` in session.ts), sent with the secret on
+every `/open` and `/item`, renewals too; and the **ask** in `sessionStorage`
+(`tc-guest-code:<link>`: the handle, the address, the name, when), so a
+reload of the tab that asked lands on the code step and no other tab or
+browser holds the handle. A second tab at the gate opens when the first
+earns the pass (the `storage` event). `403 {error: 'removed'}` wipes the
+pass and says "You no longer have access to this" with "Ask {owner} if you
+still need it."; a link that is over wipes it too; a pass the host no longer
+takes (`401 who` again) is the gate, never an end. A full link says "This
+link is full". A child part's `gone` under a pass (a removed person's dead
+token on a comment or a download) asks `/open` again, since only it can say
+which end this is. The offline copy of a gated link is kept by link and
+person (`copyKey`, offline.ts: `tempcode-guest:<link>.<person>`), so one
+person's unsent words never open under another's name on a shared computer;
+`keepOnly` drops every copy but this visitor's at each open, and an end or
+a removal wipes every person's. A link with no rule keeps the key and the
+copies it always had.
 
 ## The owner's hosted editor
 
@@ -1083,13 +1322,25 @@ main frame alone (ios HostedItemView.swift).
   (`ShareButton`, guests/Share.tsx, mounted from each kind's `Bar`), More's
   Share… and File → Share… (the `share` work command, through `openShare`,
   guests/sharePort.ts), and a Files row's Share… (`actsFor`'s `share`,
-  FilesView). On top For, Can, Ends; Create link shows the address once with
-  Copy and New link. Under it the item's live links: who, then what they can
+  FilesView). On top For, Who can open, Can, Ends; Create link shows the
+  address once with Copy and New link. **Who can open**
+  (`guests/WhoCanOpen.tsx`) is a select, "Anyone with the link", "These
+  people", "Anyone at", with one field under a rule for the emails or the
+  domains, tidied as kept when he leaves it; what is wrong with a rule is
+  `accessRefusal`'s line under the field, once he leaves it or presses
+  Create link; the host's own refusal ("This computer cannot mail a code
+  yet.") is the form's error line. A link for anyone sends no `access`, as a
+  link always was made. Under a rule the made address adds one sentence,
+  "Opens for anyone at purdue.edu, by a mailed code." (`madeClause`), and a
+  link's facts one clause after the role, "Edit, anyone at purdue.edu, made
+  Nov 20". Under it the item's live links: who, then what they can
   do, made, last opened and until when in one muted comma line, wrapped in a
   narrow sheet so the end date stays (`linkFacts`,
   guests/api.ts: the one way a link's facts are said, never a run of dots),
   and a menu: Replace address… (asked first; the new address shows once, in
-  the form's place, with Copy), Can view / comment / edit, Revoke… (asked
+  the form's place, with Copy), Who can open… (a small dialog with the same
+  control; Save calls `work.guests.setAccess`, and a rule left as it was
+  asks nothing), Can view / comment / edit, Revoke… (asked
   first, `confirmRevoke` in Share.tsx; no Undo, since an old address must
   never open again: decision 21 of the files pass). Until
   `work.guests.forItem` answers the sheet is its bones: the form itself
@@ -1134,7 +1385,28 @@ main frame alone (ios HostedItemView.swift).
   second, renewal only by pass, the owner's name, `who`), the principal
   cases of `claimLive`, a rule tightened and loosened, the budgets by
   person. `guests/people.test.ts`: `admit` and the store.
-  `src/shared/work/guestAccess.test.ts`: the rule.
+  `src/shared/work/guestAccess.test.ts`: the rule and the look-alike fold of
+  a typed name.
+- `guests/codes.test.ts`: the mailed code on its own tables with a clock and
+  a mailer of the test's: the rows of "The gate, attacked" by name (one
+  answer under a named rule, the caps, a code typed from another browser, a
+  resend that kills the old code, the tries, the day's lock, the name kept
+  with the code, no mail when none can go). `guests/access.test.ts` "the
+  mailed code": the same through the real service's three routes (a code
+  opens the gate for that person, a named rule answers every address alike,
+  a thread's link mails nobody until its address is sent, the caller's
+  limits and the honeypot). `guests/tells.test.ts`: the `guests.codes` tell.
+  `hosted/guest/gate/gate.dom.test.tsx` and `api.test.ts`: the gate's steps
+  and words; `hosted/guest/session.test.ts`, `offline.test.ts` and
+  `GuestApp.dom.test.tsx`: the pass, the copies by person, the ends.
+  `renderer/work/guests/guests.dom.test.tsx` "Share: who can open".
+- `guests/gate.live.proof.test.ts` (opt-in; its header gives the command):
+  a gated link end to end with nothing real mailed: main's runtime and the
+  real service, LifeOS's stand-in (`bun run standin` in a LifeOS checkout,
+  scripts/lib/meetProof.ts) with its scratch outbox as the mail, and the
+  built page in headless Chromium. The code is read from the scratch
+  outbox's last row, as Meet's proof reads its own. Not measured: how long a
+  code takes to reach a real purdue.edu mailbox; no proof mails a real one.
 - `guests/guests.test.ts`: the rows, the refusals, every secret case, the
   rate limit by CF-Connecting-IP, expiry, revoke within a second, the view
   and comment roles, every other route with a guest's token, a sheet link's

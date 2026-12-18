@@ -3,17 +3,31 @@ import { within } from '../files/policy'
 import type { WorkCtx } from '../modules'
 import { canonicalPath } from '../service/ctx'
 import type { LinkSeen } from '../service/routes/seen'
+import type { NoCodeWhy } from './codes'
 import type { StoredLink } from './store'
 
 /**
  * What the owner is told of a guest link (docs/agents/work-guests.md "Tells"), through the digest and never a
  * thread: the first time it is opened, and once a day for each link whose guest changed the item. Neither has a
  * deadline, so both wait for the day's digest. A title holds the name he gave the link and the item's title as it
- * was when he made it: never a word a guest typed.
+ * was when he made it: never a word a guest typed. And once a day for a job whose gated links could mail no code when
+ * a guest asked for one: the gate stays shut for everyone until he mends it, so he hears of it.
  */
 
 export const OPENED_TELL: TellKind = { kind: 'guests.opened', group: 'people', name: 'A guest opened a link' }
 export const EDITED_TELL: TellKind = { kind: 'guests.edited', group: 'people', name: 'A guest edited a document or sheet' }
+
+export const CODES_TELL: TellKind = { kind: 'guests.codes', group: 'people', name: 'Guests cannot get codes' }
+
+export const codesKey = (job: string, day: string): string => `guest-codes:${job}:${day}`
+const NO_CODE_WORDS: Record<NoCodeWhy, string> = {
+  account: 'no mail account of the job can send one',
+  outlook: 'its Outlook cannot send right now',
+  lifeos: 'LifeOS could not be reached',
+  job: 'the shared file is in no job that has mail',
+  capped: 'too many were asked for'
+}
+export const codesTitle = (job: string, why: NoCodeWhy): string => `Guests cannot get codes for ${job}: ${NO_CODE_WORDS[why]}`
 
 export const openedKey = (linkId: string): string => `guest-open:${linkId}`
 export const editedKey = (linkId: string, day: string): string => `guest-edit:${linkId}:${day}`

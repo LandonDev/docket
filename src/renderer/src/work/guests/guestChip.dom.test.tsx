@@ -79,6 +79,24 @@ describe("a chip in an answer", () => {
     expect(calls.asked.filter((c) => c.method === "work.guests.address")).toHaveLength(2);
   });
 
+  it("says a gated link's rule between what they can do and until when; a link with no rule reads as before", async () => {
+    const { chipWords, shareLine } = await import("./chipLinks");
+    const now = Date.now();
+    expect(chipWords(link({ access: { kind: "domain", domains: ["purdue.edu"] } }), now).facts).toMatch(/^Edit, anyone at purdue\.edu, until \w{3} \d+$/);
+    expect(chipWords(link({ access: { kind: "emails", emails: ["ken@acme.com", "dana@acme.com"] } }), now).facts).toMatch(/^Edit, 2 people, until /);
+    expect(chipWords(link(), now).facts).toMatch(/^Edit, until \w{3} \d+$/);
+    expect(chipWords(link({ access: { kind: "anyone" } }), now)).toEqual(chipWords(link(), now));
+    // The held mail's line, above the Send that covers the link's codes.
+    expect(shareLine(link({ access: { kind: "emails", emails: ["ken@acme.com"] } }), now)).toMatch(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com by mailed code$/);
+    expect(shareLine(link({ access: { kind: "domain", domains: ["purdue.edu"] } }), now)).toMatch(/, opens for anyone at purdue\.edu by mailed code$/);
+    expect(shareLine(link(), now)).toMatch(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+$/);
+    // A link that no longer opens says that alone.
+    expect(shareLine(link({ revokedAt: now - 1, access: { kind: "domain", domains: ["purdue.edu"] } }), now)).toBe("Q3 budget with Ken Ito: no longer opens, so this mail cannot go");
+    calls.links = [link({ access: { kind: "domain", domains: ["purdue.edu"] } })];
+    inTranscript(<GuestChip id="kenlink01" />);
+    expect((await screen.findByRole("button", { name: /Q3 budget for Ken Ito/ })).textContent).toContain("Edit, anyone at purdue.edu, until");
+  });
+
   it("is no button once its link no longer opens, and says so; an id no host lists is said too", async () => {
     calls.links = [link({ revokedAt: Date.now() - 1000 })];
     inTranscript(<GuestChip id="kenlink01" />);
@@ -107,5 +125,12 @@ describe("the Outbox", () => {
     expect(await screen.findByText(/^Q3 budget with Ken Ito: Edit, ends/)).toBeTruthy();
     const gone = await screen.findByText("Roster with Dana Lee: no longer opens, so this mail cannot go");
     expect(gone.className).toContain("text-warning");
+  });
+
+  it("names a gated link's rule in the held mail's line, before the Send that carries it", async () => {
+    calls.links = [link({ access: { kind: "emails", emails: ["ken@acme.com"] } })];
+    const item = { kind: "mail.send", payload: { id: "ob1", message: { kind: "mail", accountId: "a", to: [{ address: "ken@acme.com" }], cc: [], bcc: [], subject: "Budget", text: "Budget: [[guest:kenlink01]]", html: "<p>Budget: [[guest:kenlink01]]</p>" } } };
+    render(<MailAct item={item as never} env="box" />);
+    expect(await screen.findByText(/^Q3 budget with Ken Ito: Edit, ends \w{3} \d+, opens for ken@acme\.com by mailed code$/)).toBeTruthy();
   });
 });

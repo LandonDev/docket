@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { registry } from "../../lib/connection";
+import { accessWords, gated } from "@shared/work/guestAccess";
 import { guestsCall, isLive, linkItem, ROLE_WORDS, shortDay, type GuestLinkRow } from "./api";
 
 /**
@@ -48,17 +49,20 @@ export function useChipLinks(env: string | null | undefined, ids: readonly strin
   return got;
 }
 
-/** A chip's words: what and for whom, then what they can do and until when, as the Share sheet's facts say them. */
+/** A chip's words: what and for whom, then what they can do, who can open it (under a rule) and until when, as the Share sheet's facts say them. */
 export function chipWords(l: GuestLinkRow, now = Date.now()): { what: string; facts: string; live: boolean } {
   const what = `${linkItem(l)} for ${l.name}`;
   if (!isLive(l, now)) return { what, facts: "no longer opens", live: false };
-  return { what, facts: `${ROLE_WORDS[l.role]}, until ${shortDay(l.expiresAt)}`, live: true };
+  return { what, facts: [ROLE_WORDS[l.role], gated(l.access) ? accessWords(l.access) : null, `until ${shortDay(l.expiresAt)}`].filter(Boolean).join(", "), live: true };
 }
 
-/** A held mail's line for one link it carries, above the Send that carries it: "Q3 budget with Ken Ito: Edit, ends Dec 29". */
+/**
+ * A held mail's line for one link it carries, above the Send that carries it: "Q3 budget with Ken Ito: Edit, ends Dec 29",
+ * and under a rule ", opens for ken@acme.com by mailed code": his Send is the press that covers the link's codes.
+ */
 export function shareLine(l: GuestLinkRow, now = Date.now()): string {
   if (!isLive(l, now)) return `${linkItem(l)} with ${l.name}: no longer opens, so this mail cannot go`;
-  return `${linkItem(l)} with ${l.name}: ${ROLE_WORDS[l.role]}, ends ${shortDay(l.expiresAt)}`;
+  return `${linkItem(l)} with ${l.name}: ${ROLE_WORDS[l.role]}, ends ${shortDay(l.expiresAt)}${gated(l.access) ? `, opens for ${accessWords(l.access)} by mailed code` : ""}`;
 }
 
 /**

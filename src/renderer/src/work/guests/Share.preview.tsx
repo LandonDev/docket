@@ -3,7 +3,10 @@
 // item's links), `none` (the sheet with no link yet), `purdue` (a Purdue workspace's sheet, its line beside Create
 // link), `why` (a Word file's sheet: the line that says how to share it instead), `made` (Settings' dialog with a new
 // link's address), `section` (Settings → Work's Guest links with live, ended and revoked links) and `held` (an
-// agent's held link request for a file, as the Outbox shows it). Rendered by nothing in the app.
+// agent's held link request for a file, as the Outbox shows it), `who` (the sheet's form on "Anyone at" a domain, over
+// links that hold rules), `people` (the form on "These people"), `rule` (a made link's "Who can open" dialog),
+// `ruleError` (that dialog on a rule that cannot stand, said under its field) and `madeRule` (a new gated link's address). Rendered by nothing
+// in the app.
 import type { CanvasSource, HeldItem } from "@shared/work";
 import { Page } from "../../components/page";
 import { answerAs, OverFrame, usePressNamed, Unsettled } from "../kit.preview";
@@ -11,8 +14,10 @@ import type { GuestLinkRow, GuestSource } from "./api";
 import { GuestLinksSection } from "./GuestLinksSection";
 import { MadeLinkDialog, ShareButton } from "./Share";
 import { View as HeldLink } from "./ShareActView";
+import ShareSheet from "./ShareSheet";
+import { ANYONE, WhoCanOpenDialog } from "./WhoCanOpen";
 
-type State = "open" | "none" | "purdue" | "why" | "made" | "section" | "held";
+type State = "open" | "none" | "purdue" | "why" | "made" | "section" | "held" | "who" | "people" | "rule" | "ruleError" | "madeRule";
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -25,6 +30,12 @@ const LINKS: GuestLinkRow[] = [
   link("g4", "Priya Raman", "view", { revokedAt: NOW - 4 * DAY, title: "Budget request" }),
 ];
 
+/** The same item's links under rules: a domain's mailboxes, and three named people. */
+const GATED: GuestLinkRow[] = [
+  link("g5", "Esports staff", "edit", { access: { kind: "domain", domains: ["purdue.edu"] }, peopleCount: 4, lastOpenedAt: NOW - 3 * 3_600_000 }),
+  link("g6", "Venue team", "comment", { access: { kind: "emails", emails: ["maya@union.example", "sam@union.example", "priya@union.example"] }, peopleCount: 1 }),
+];
+
 const WORD = { at: "file", host: "local", path: "/home/work/Spring LAN run of show.docx" } as const satisfies CanvasSource;
 
 let ready = false;
@@ -33,7 +44,7 @@ export function SharePreview({ state = "open" }: { state?: State }) {
   if (!ready) {
     ready = true;
     answerAs((method) => {
-      if (method === "work.guests.forItem") return state === "none" ? [] : LINKS.slice(0, 2);
+      if (method === "work.guests.forItem") return state === "none" ? [] : state === "who" ? GATED : LINKS.slice(0, 2);
       if (method === "work.guests.list") return LINKS;
       throw new Error(`no ${method}`);
     });
@@ -57,6 +68,26 @@ export function SharePreview({ state = "open" }: { state?: State }) {
         <Unsettled />
       </div>
     );
+  if (state === "who" || state === "people")
+    return (
+      <OverFrame maxWidth={720} height={state === "who" ? 600 : 480} place={{ top: 44, right: 8 }}>
+        <ShareSheet
+          env="local"
+          target={{ source: SOURCE }}
+          title="Spring LAN run of show"
+          who={state === "who" ? { ...ANYONE, kind: "domain", domains: "purdue.edu" } : { ...ANYONE, kind: "emails", emails: "maya@union.example, sam@union.example" }}
+          onClose={() => undefined}
+        />
+        <Unsettled />
+      </OverFrame>
+    );
+  if (state === "rule" || state === "ruleError")
+    return (
+      <OverFrame maxWidth={720} height={360} place={{ top: 44, right: 8 }}>
+        <WhoCanOpenDialog env="local" link={state === "rule" ? GATED[1]! : { ...GATED[0]!, access: { kind: "domain", domains: ["gmail.com"] } }} onSaved={() => undefined} onClose={() => undefined} />
+        <Unsettled />
+      </OverFrame>
+    );
   return (
     <OverFrame maxWidth={720} height={state === "open" ? 520 : 400} place={{ top: 44, right: 8 }}>
       <div className="flex h-10 items-center gap-2 border-b border-border px-3 text-sm font-medium">
@@ -64,6 +95,7 @@ export function SharePreview({ state = "open" }: { state?: State }) {
         <ShareButton env="local" source={state === "why" ? WORD : SOURCE} kind="document" title="Spring LAN run of show" purdue={state === "purdue"} />
       </div>
       {state === "made" ? <MadeLinkDialog url="https://tempcode.example.com/g/AbCdEfGhIjKl" link={{ name: "Maya Chen", role: "comment", expiresAt: NOW + 14 * DAY }} title="Spring LAN run of show" onClose={() => undefined} /> : null}
+      {state === "madeRule" ? <MadeLinkDialog url="https://tempcode.example.com/g/AbCdEfGhIjKl" link={{ name: "Esports staff", role: "edit", expiresAt: NOW + 14 * DAY, access: { kind: "domain", domains: ["purdue.edu"] } }} title="Spring LAN run of show" onClose={() => undefined} /> : null}
       <Unsettled />
     </OverFrame>
   );

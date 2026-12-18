@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path'
 import { createCollabVerifier, type VerifiedClaims } from 'work-kit/collab-server'
 import { DOCUMENT_FRAGMENT, findQuote, knownSchema, SCHEMA_PARAM, setThreadMark } from 'work-kit/collab'
 import { guestOf, guestPrincipal } from '../../../../../shared/work/guestAccess'
+import { CODE_HANDLE, type GuestCodeChecked } from '../../../../../shared/work/guestCode'
 import { projectionLists } from '../../../../../shared/work/guestProjection'
 import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
 import type { GuestDownloadFile, GuestWhoOpened } from '../wire'
@@ -32,6 +33,10 @@ import { sheetRoute } from './sheet'
  *   POST /g/<id>/open       {secret} → who and what, and a token for the item; failed secrets are counted per caller
  *                           under a link that asks who its guest is ("Who can open"): {secret, pass}; with no pass that
  *                           stands, 401 {error: 'who', gate, ways, owner} and nothing of the item; 403 {error: 'removed'}
+ *   POST /g/<id>/who/code   {secret, email, name, handle, website} → a code is mailed (shared/work/guestCode.ts); six asks
+ *                           a caller in ten minutes; a filled `website` (no person sees that field) is answered and dropped
+ *   POST /g/<id>/who/code/check   {secret, email, code, handle, name?} → the pass, or why not; a wrong code counts as a failed secret does
+ *   POST /g/<id>/who/code/state   {secret, handle} → whether the asked code still stands
  *   GET  /g/ws/<id>         the item's socket, bound to the link's item whatever the client names
  *   GET  /g/<id>/threads    a document's comments (Bearer: the token)
  *   POST /g/<id>/comment    {quote, text} or {threadId, text}: plain words; the service builds the comment and marks the words
@@ -63,6 +68,7 @@ import { sheetRoute } from './sheet'
 const ID = '([A-Za-z0-9_-]{1,40})'
 const PAGE = new RegExp(`^/g/${ID}$`)
 const ACTION = new RegExp(`^/g/${ID}/(open|item|threads|comment|download)$`)
+const CODE = new RegExp(`^/g/${ID}/who/code(/check|/state)?$`)
 const SOCKET = new RegExp(`^/g/ws/${ID}(?:/sheets/([A-Za-z0-9]{1,64}))?$`)
 const MAX_BODY = 16 * 1024
 export const COMMENT_MAX = 4000
@@ -73,7 +79,14 @@ export const COMMENT_MAX = 4000
 export { Window, callerOf, callerKey }
 
 /** Requests per caller per minute, failed secrets per caller per ten minutes, comments and downloads per link per minute (comments per person under a link that asks who its guest is). */
-export const LIMITS = { requests: new Window(240, 60_000), failures: new Window(10, 10 * 60_000), comments: new Window(20, 60_000), downloads: new Window(GUEST_DOWNLOADS_PER_MINUTE, 60_000) }
+export const LIMITS = {
+  requests: new Window(240, 60_000),
+  failures: new Window(10, 10 * 60_000),
+  comments: new Window(20, 60_000),
+  downloads: new Window(GUEST_DOWNLOADS_PER_MINUTE, 60_000),
+  /** asks for a mailed code, a caller: main holds the caps by address and by link (guests/codes.ts) */
+  codes: new Window(6, 10 * 60_000)
+}
 
 /** Bytes each link's document sockets may send (budget.ts): one bucket a link, whatever sockets it holds; under a link that asks who its guest is, one a person. */
 export const DOC_BYTES = new Buckets((now) => new Bucket(BUDGET.bytes, BUDGET.bytesPerMinute / 60_000, now))
@@ -384,6 +397,65 @@ async function open(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
     // What the page offers to download; none drawn when empty.
     downloads: link.guest.downloads ?? []
   })
+}
+
+const TOO_MANY_TRIES = { error: 'Too many tries from here. Try again in a few minutes.' } as const
+
+/**
+ * The mailed code of a gated link ("The code"): an ask for one, a typed one, and where an asked one stands. The
+ * secret is checked as `open` checks it, and a link with no rule answers as an unknown one: there is no code to ask
+ * for. This process holds a caller to its limits and passes the rest to main, which makes, keeps and judges the code;
+ * nothing here knows a rule's addresses, so nothing here can tell a named one from another.
+ */
+async function code(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id: string, step: '' | '/check' | '/state'): Promise<void> {
+  const caller = callerOf(req)
+  if (LIMITS.failures.over(caller)) return json(res, 429, TOO_MANY_TRIES)
+  const body = await readJson(req)
+  const secret = typeof body?.secret === 'string' && body.secret.length <= 100 ? body.secret : ''
+  const link = guestLink(ctx, id)
+  if (!link || !body || !secret || !sameHash(secret, link.guest.secretHash)) {
+    LIMITS.failures.take(caller)
+    return json(res, 403, { error: 'gone' })
+  }
+  if (!link.guest.gate) return json(res, 403, { error: 'gone' })
+  const text = (key: string, max: number): string | null => (typeof body[key] === 'string' && (body[key] as string).length <= max ? (body[key] as string) : null)
+  const bad = (): void => json(res, 400, { error: 'bad request' })
+  const handle = text('handle', 64)
+  if (!handle || !CODE_HANDLE.test(handle)) return bad()
+  const ask = async (what: Parameters<NonNullable<RouteCtx['guestAsk']>>[0]): Promise<unknown | undefined> => {
+    if (!ctx.guestAsk) return void json(res, 503, STARTING)
+    try {
+      return await ctx.guestAsk(what)
+    } catch (err) {
+      if (err instanceof Error && err.message === 'gone') return void json(res, 403, { error: 'gone' })
+      // Main was asked and did not answer: it may have mailed the code or used it. The page asks again by itself only
+      // where asking twice is safe (the state); an ask and a check are the person's to press again.
+      return void (step === '/state' ? json(res, 503, STARTING) : json(res, 504, { error: 'This page cannot be reached right now.' }))
+    }
+  }
+  if (step === '/state') {
+    const got = await ask({ what: 'who-code-state', linkId: id, handle })
+    return got === undefined ? undefined : json(res, 200, got)
+  }
+  const email = text('email', 254)
+  if (email === null) return bad()
+  if (step === '') {
+    const name = text('name', 200)
+    if (name === null) return bad()
+    if (!LIMITS.codes.take(caller)) return json(res, 429, { error: 'Too many codes asked for from here. Try again in a few minutes.' })
+    // A field no person sees or fills: what fills it is no person, and is answered as one would be with nothing asked of main.
+    if (body.website !== undefined && body.website !== '') return json(res, 200, { state: 'sent' })
+    const got = await ask({ what: 'who-code', linkId: id, email, name, handle })
+    return got === undefined ? undefined : json(res, 200, got)
+  }
+  const digits = text('code', 6)
+  const name = body.name === undefined ? undefined : text('name', 200)
+  if (!digits || !/^\d{6}$/.test(digits) || name === null) return bad()
+  const got = (await ask({ what: 'who-code-check', linkId: id, email, code: digits, handle, ...(name ? { name } : {}) })) as GuestCodeChecked | undefined
+  if (got === undefined) return
+  // A wrong code is a failed try from here, as a wrong secret is: ten in ten minutes and this caller waits.
+  if (got.state === 'wrong') LIMITS.failures.take(caller)
+  json(res, 200, got)
 }
 
 /** A project link's document or sheet, while the projection lists it: a document's text now, a sheet's view token. Anything else answers as an unknown link does. */
@@ -728,6 +800,14 @@ export const guestsRoute: PublicRoute = {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'read only')
       if (other) return sendOn(res, other, path)
       return sendPage(req, res, ctx)
+    }
+    const c = other ? null : CODE.exec(path)
+    if (c) {
+      if (req.method !== 'POST') return sendText(res, 405, 'POST only')
+      if (!ctx.settled()) return json(res, 503, STARTING)
+      const from = req.headers.origin
+      if (typeof from === 'string' && from !== 'null' && hostOf(from) !== req.headers.host) return json(res, 403, { error: 'refused' })
+      return code(req, res, ctx, c[1], (c[2] ?? '') as '' | '/check' | '/state')
     }
     const m = ACTION.exec(path)
     if (!m || other) return sendText(res, 404, 'not found')

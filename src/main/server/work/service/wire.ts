@@ -133,6 +133,14 @@ export type GuestAsk =
    * view token; a project link asked with none gets no token.
    */
   | { what: 'who-open'; linkId: string; pass: string; sheet?: string }
+  /**
+   * The mailed code of a gated link (src/shared/work/guestCode.ts, docs/agents/work-guests.md "The code"): a guest asks
+   * for one, types one, or asks where theirs stands. Main makes, keeps and judges the code and answers
+   * `GuestCodeAsked`, `GuestCodeChecked` or `GuestCodeState`; this process checks the secret and a caller's limits.
+   */
+  | { what: 'who-code'; linkId: string; email: string; name: string; handle: string }
+  | { what: 'who-code-check'; linkId: string; email: string; code: string; handle: string; name?: string }
+  | { what: 'who-code-state'; linkId: string; handle: string }
 
 /** Main's answer to `who-open`: the gate again, a person he removed, or the person and their token. */
 export type GuestWhoOpened = { state: 'who' } | { state: 'removed' } | { state: 'ok'; person: string; name: string; token: string; exp: number }
@@ -145,7 +153,7 @@ export interface GuestDownloadFile {
 }
 
 /** How long the service waits on main for each kind of ask: a download may be a LibreOffice run. */
-export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000 } as const satisfies Record<GuestAsk['what'], number>
+export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000, 'who-code': 20_000, 'who-code-check': 15_000, 'who-code-state': 15_000 } as const satisfies Record<GuestAsk['what'], number>
 
 /** Service → main. */
 export type FromService =

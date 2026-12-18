@@ -2036,16 +2036,30 @@ thread; nothing answers inside the canvas.
 - **Share** is a ghost extra-small verb in the bar of every document and
   sheet, and Share… in More, in File and in a Files row's menu; each opens
   one sheet, the medium modal: "Share" over the item's name, then For (a
-  field), Can (a toggle row, only where there is a choice), Download (a
+  field, the link's label), Who can open (a select: "Anyone with the link",
+  "These people", "Anyone at"; under a rule one field 8px below it for the
+  emails or the domains, parted by commas or spaces and tidied as kept when
+  he leaves it; what is wrong with the rule is a 12px red line under the
+  field in `accessRefusal`'s words, once he leaves the field or presses
+  Create link, never while he is choosing; the host's own refusal, "This
+  computer cannot mail a code yet.", is the form's error line), Can (a
+  toggle row, only where there is a choice), Download (a
   toggle per format of the kind, a document's or a sheet's, none pressed
   meaning no download; no row for a project) and Ends (a
   select); Create link puts the address in the form's place, once, with Copy,
-  and the footer's start holds New link. Under a hairline, the item's live
+  and the footer's start holds New link. Under a rule the line below the
+  address gains one sentence: "Opens for anyone at purdue.edu, by a mailed
+  code." ("ken@acme.com", "3 people" for named emails). Under a hairline, the item's live
   links, 44px rows: the 24px face, the name, one 12px muted line ("Edit,
   made Nov 20, opened Nov 22 3:10 PM, until Dec 20", no role where there
-  is no choice; `linkFacts`, guests/api.ts, the one way a link's facts are
+  is no choice, a rule as one clause after it, "Edit, anyone at purdue.edu,
+  made Nov 20", and no clause for anyone with the link; `linkFacts`,
+  guests/api.ts, the one way a link's facts are
   said, Settings' Guest links adding what it is to) and a ⋯ menu: Replace
-  address…, the roles as radio rows, "Guest can download" with a check
+  address…, Who can open… (the small dialog "Who can open" over "Link for
+  {name}": the same select at the dialog's width and its field, Cancel and
+  Save; Save spins while the host is asked, its refusal stays in the dialog,
+  and a rule left as it was asks nothing), the roles as radio rows, "Guest can download" with a check
   row per format, Revoke…. Replace address… and Revoke…
   each ask first; Replace shows the new address once, with Copy, in the
   form's place (in Settings, in the link-made dialog); Revoke has no Undo,
@@ -2065,7 +2079,10 @@ thread; nothing answers inside the canvas.
   a press answered so, and File → Share… or More on the greyed button, says
   "Share it from Teams." in one toast).
   A Purdue workspace's sheet holds one 12px muted line at
-  the footer's start, beside Create link. **History** on a document or a sheet opens the item's history as a tab of its own
+  the footer's start, beside Create link. A gated link's chip says its rule
+  between the role and the end ("Edit, anyone at purdue.edu, until Dec 29"),
+  and a held mail's line for it ends ", opens for ken@acme.com by mailed
+  code" (`shareLine`). **History** on a document or a sheet opens the item's history as a tab of its own
   (in a Files tab, at the file's side, where a second file sits; "Compare
   and History" below);
   Export is a dialog with one choice (the format, a `FieldRow` with its

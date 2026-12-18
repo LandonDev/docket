@@ -1,5 +1,6 @@
 import type { GuestProjection } from "@shared/work/guestProjection";
 import { DOWNLOAD_REFUSALS, type GuestDownload } from "@shared/work/guestDownloads";
+import type { GuestGateFacts } from "@shared/work/guestAccess";
 
 /**
  * The hosted page's side of the Work service (docs/agents/work-guests.md "The
@@ -18,6 +19,10 @@ import { DOWNLOAD_REFUSALS, type GuestDownload } from "@shared/work/guestDownloa
  * it lists opens through a session of its own (`child`), answered only while
  * the project still lists that item: a document as its text now (no socket),
  * a sheet with a view token for its socket.
+ *
+ * A link may ask who its guest is ("Who can open"): the open answers 401 `who` and nothing of the item until this
+ * device holds a pass (`passKey`), which the gate (gate/Gate.tsx) earns with a mailed code. The pass rides every
+ * call that takes the secret, the renewal too. A link with no rule never has one, and nothing here changes for it.
  */
 
 export type Mode = { kind: "guest"; id: string; secret: string } | { kind: "owner"; ticket: string | null } | { kind: "none" };
@@ -81,10 +86,40 @@ export type ChildItem = { table: "docs" | "sheets"; id: string };
  * reached, or it is starting (503: it answers, and cannot say yet whether the link stands; never an end).
  */
 export type Failure = "gone" | "busy" | "down" | "starting";
+
+/** What a link that asks who its guest is tells a visitor who has proved nothing: the rule's kind (a domain rule's domains), the ways in, and whose it is. Never a title. */
+export interface Who {
+  gate: GuestGateFacts;
+  ways: string[];
+  owner: string;
+}
+
+/**
+ * Why a call was refused: a `Failure`, or one of a gated link's two answers. `who`: the link asks who this is (no
+ * pass, or one that ended), which is a gate to draw and never an end. `removed`: he took this person off the link.
+ */
+export type Refusal = Failure | "who" | "removed";
 export class OpenFailed extends Error {
-  constructor(readonly why: Failure) {
+  constructor(
+    readonly why: Refusal,
+    /** with `who`: what the gate says */
+    readonly who?: Who,
+  ) {
     super(why);
   }
+}
+
+/** Where this browser keeps the pass a gated link's code earned: one per link, shared by its tabs. */
+export const passKey = (linkId: string): string => `tc-guest-pass:${linkId}`;
+
+function whoOf(body: unknown): Who {
+  const b = (body ?? {}) as { gate?: { kind?: unknown; domains?: unknown }; ways?: unknown; owner?: unknown };
+  const domains = Array.isArray(b.gate?.domains) ? b.gate.domains.filter((d): d is string => typeof d === "string") : [];
+  return {
+    gate: b.gate?.kind === "domain" ? { kind: "domain", domains } : { kind: "emails" },
+    ways: Array.isArray(b.ways) ? b.ways.filter((w): w is string => typeof w === "string") : [],
+    owner: typeof b.owner === "string" ? b.owner : "",
+  };
 }
 
 export interface Storage {
@@ -118,6 +153,10 @@ const FRESH_MS = 2 * 60_000;
 export class Session {
   private opened: Opened | null = null;
   private asking: Promise<Opened> | null = null;
+  /** The page's session: a project's item answers to it. */
+  private root: Session = this;
+  /** Told when any ask of this link is answered `who` or `removed`: whichever part of the page asked, the page draws the gate or the removed screen. */
+  onRefused: ((err: OpenFailed) => void) | null = null;
 
   constructor(
     readonly mode: Exclude<Mode, { kind: "none" }>,
@@ -128,7 +167,14 @@ export class Session {
     private readonly item: ChildItem | null = null,
     /** what the page keeps of this link between visits (`Remembered`); none for the owner's page or a test */
     private readonly memory: Storage | null = null,
+    /** the pass of a link that asks who its guest is (`passKey`); none for the owner's page */
+    private readonly pass: Storage | null = null,
   ) {}
+
+  /** Whether this device holds a pass for the link: a gated link's page. */
+  hasPass(): boolean {
+    return !!this.pass?.get();
+  }
 
   /** What this browser kept of the link from an earlier visit, or null. */
   remembered(): Remembered | null {
@@ -142,7 +188,9 @@ export class Session {
 
   /** A session for one document or sheet a project's link lists: its own token, asked for with the link's secret. */
   child(item: ChildItem): Session {
-    return new Session(this.mode, this.origin, this.renewKey, this.fetchFn, item, null);
+    const own = new Session(this.mode, this.origin, this.renewKey, this.fetchFn, item, null, this.pass);
+    own.root = this.root;
+    return own;
   }
 
   private async post(path: string, body: unknown): Promise<Opened> {
@@ -152,16 +200,26 @@ export class Session {
     } catch {
       throw new OpenFailed("down");
     }
-    if (res.status === 403) throw new OpenFailed("gone");
+    if (res.status === 403 || res.status === 401) {
+      const said = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      if (res.status === 403) throw new OpenFailed(said?.error === "removed" ? "removed" : "gone");
+      if (said?.error === "who") throw new OpenFailed("who", whoOf(said));
+    }
     if (res.status === 429) throw new OpenFailed("busy");
     if (res.status === 503) throw new OpenFailed("starting");
     if (!res.ok) throw new OpenFailed("down");
     return (await res.json()) as Opened;
   }
 
+  /** What a guest's ask carries: the link's secret, and this device's pass when it holds one. */
+  private proof(m: Extract<Mode, { kind: "guest" }>): { secret: string; pass?: string } {
+    const pass = this.pass?.get();
+    return { secret: m.secret, ...(pass ? { pass } : {}) };
+  }
+
   private ask(): Promise<Opened> {
     const m = this.mode;
-    if (m.kind === "guest") return this.item ? this.post(`/g/${m.id}/item`, { secret: m.secret, table: this.item.table, id: this.item.id }) : this.post(`/g/${m.id}/open`, { secret: m.secret });
+    if (m.kind === "guest") return this.item ? this.post(`/g/${m.id}/item`, { ...this.proof(m), table: this.item.table, id: this.item.id }) : this.post(`/g/${m.id}/open`, this.proof(m));
     const renew = this.renewKey.get();
     if (renew) return this.post("/w/open/renew", { renew });
     if (!m.ticket) return Promise.reject(new OpenFailed("gone"));
@@ -188,6 +246,13 @@ export class Session {
       })
       .catch((err: unknown) => {
         if (err instanceof OpenFailed && err.why === "gone") this.renewKey.set(null);
+        // A project's item that is gone says nothing of the link (the project may only have stopped listing it): its pass stays.
+        if (err instanceof OpenFailed && ((err.why === "gone" && !this.item) || err.why === "removed")) this.pass?.set(null);
+        if (err instanceof OpenFailed && (err.why === "who" || err.why === "removed")) {
+          // What was open is no longer this visitor's: nothing of it is answered again.
+          this.opened = null;
+          this.root.onRefused?.(err);
+        }
         throw err;
       })
       .finally(() => (this.asking = null));
@@ -300,6 +365,22 @@ export async function openWhenUp(ask: () => Promise<Opened>, o: { now?(): number
  * The line a link that opens nothing gets. One past the end time this browser was given says so, with the day and
  * whose it was; any other (revoked, a new address, never made) says only that it opens nothing.
  */
+/** What a person he took off the link is told. */
+export const removedWords = (owner?: string): { title: string; detail: string } => ({ title: "You no longer have access to this", detail: `Ask ${owner || "the person who sent it"} if you still need it.` });
+
+/**
+ * A pass another tab of this browser wrote for the link (a `storage` event, which only other tabs hear): a tab
+ * showing the gate opens with it. Answers the way to stop listening.
+ */
+export function onPassElsewhere(linkId: string, open: () => void, target: Pick<EventTarget, "addEventListener" | "removeEventListener"> = window): () => void {
+  const heard = (e: Event): void => {
+    const { key, newValue } = e as StorageEvent;
+    if (key === passKey(linkId) && newValue) open();
+  };
+  target.addEventListener("storage", heard);
+  return () => target.removeEventListener("storage", heard);
+}
+
 export function endWords(kept: Remembered | null, now = Date.now()): { title: string; detail: string } {
   if (kept && kept.until > 0 && kept.until <= now) return { title: `This link ended ${untilDay(kept.until)}`, detail: `Ask ${kept.owner ?? "the person who sent it"} for a new one if you still need it.` };
   return { title: "This link no longer opens anything", detail: "Ask the person who sent it if you still need it." };

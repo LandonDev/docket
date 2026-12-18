@@ -2068,4 +2068,16 @@ send is.
   directly", `outbox_request` refuses it, and the thread's own `guest_link`
   for the same thing and guest withdraws it (`HeldStore.supersede`: stale,
   dismissed by the host, out of `needsHim`, never run).
+- **The code mail of a gated link is not held.** A link that asks who its
+  guest is mails six digits to a guest who asks
+  ([work-guests.md](work-guests.md) "The code"). No press could come in the
+  ten minutes a code lives, so the press that counts is the one before it:
+  no code is mailed for a link until he made it, set its rule, sent its
+  address or copied it himself (`covered_at`). The mail's words are fixed in
+  LifeOS (`guestPublic:sendCode`): no thread, guest or tool writes any of
+  them, a thread has no tool that asks for one, and the caps are counted
+  twice (main's by link and mailbox, LifeOS's by link, address and day). It
+  fires no routine of his and shows in the job's Sent mail, to him alone:
+  no key of a thread reads a code mail
+  ([work-lifeos.md](work-lifeos.md) "The code mail of a guest link").
 

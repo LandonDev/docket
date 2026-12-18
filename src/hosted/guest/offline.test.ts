@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { offlinePrefix, wipeOffline } from "./offline";
+import { copyKey, keepOnly, offlinePrefix, wipeOffline } from "./offline";
 
 /** A browser's IndexedDB as far as the page uses it: what it lists and what was deleted. */
 const browser = (names: string[], lists = true) => {
@@ -34,5 +34,43 @@ describe("the copy an Edit link's page keeps on the guest's device", () => {
     await wipeOffline("L1", undefined, idb);
     expect(deleted).toHaveLength(3);
     await expect(wipeOffline("L1", "kdocrun", undefined)).resolves.toBeUndefined();
+  });
+
+  it("is keyed by link and person under a link that asks who its guest is; a link with no rule keeps the key it always had", () => {
+    expect(offlinePrefix(copyKey("L1", "guest:L1"))).toBe("tempcode-guest:L1");
+    expect(offlinePrefix(copyKey("L1"))).toBe("tempcode-guest:L1");
+    expect(offlinePrefix(copyKey("L1", "guest:L1.p7"))).toBe("tempcode-guest:L1.p7");
+    // Two people of one link never share a copy, and a principal of another link names no one here.
+    expect(copyKey("L1", "guest:L1.p8")).not.toBe(copyKey("L1", "guest:L1.p7"));
+    expect(copyKey("L1", "guest:L10.p7")).toBe("L1");
+    expect(copyKey("L1", "owner")).toBe("L1");
+  });
+
+  it("an old copy is dropped, not merged: another person's, and the link's plain one once a rule was set; this person's own stays", async () => {
+    const { idb, deleted } = browser(["tempcode-guest:L1:kdocrun", "tempcode-guest:L1:sheet", "tempcode-guest:L1.p7:kdocrun", "tempcode-guest:L1.p7:sheet", "tempcode-guest:L1.p8:kdocrun", "tempcode-guest:L10.p7:kdocrun", "tempcode-guest:L2:kdocrun"]);
+    await keepOnly("L1", "guest:L1.p7", "kdocrun", idb);
+    expect(deleted.sort()).toEqual(["tempcode-guest:L1.p8:kdocrun", "tempcode-guest:L1:kdocrun", "tempcode-guest:L1:sheet"]);
+    // A browser that lists nothing still drops the link's plain copies, by name.
+    const blind = browser([], false);
+    await keepOnly("L1", "guest:L1.p7", "kdocrun", blind.idb);
+    expect(blind.deleted.sort()).toEqual(["tempcode-guest:L1:kdocrun", "tempcode-guest:L1:sheet"]);
+  });
+
+  it("a link with no rule keeps its copies as they were; one whose rule was lifted drops the people's", async () => {
+    const { idb, deleted } = browser(["tempcode-guest:L1:kdocrun", "tempcode-guest:L1:sheet", "tempcode-guest:L1.p7:kdocrun"]);
+    await keepOnly("L1", "guest:L1", "kdocrun", idb);
+    expect(deleted).toEqual(["tempcode-guest:L1.p7:kdocrun"]);
+    const plain = browser(["tempcode-guest:L1:kdocrun"]);
+    await keepOnly("L1", "guest:L1", "kdocrun", plain.idb);
+    expect(plain.deleted).toEqual([]);
+  });
+
+  it("is wiped for every person when the link is over or the person was removed, in a browser that lists nothing too", async () => {
+    const { idb, deleted } = browser(["tempcode-guest:L1:kdocrun", "tempcode-guest:L1.p7:kdocrun", "tempcode-guest:L1.p8:sheet", "tempcode-guest:L10.p7:kdocrun"]);
+    await wipeOffline("L1", "kdocrun", idb, "guest:L1.p7");
+    expect(deleted.sort()).toEqual(["tempcode-guest:L1.p7:kdocrun", "tempcode-guest:L1.p7:sheet", "tempcode-guest:L1.p8:sheet", "tempcode-guest:L1:kdocrun", "tempcode-guest:L1:sheet"]);
+    const blind = browser([], false);
+    await wipeOffline("L1", "kdocrun", blind.idb, "guest:L1.p7");
+    expect(blind.deleted.sort()).toEqual(["tempcode-guest:L1.p7:kdocrun", "tempcode-guest:L1.p7:sheet", "tempcode-guest:L1:kdocrun", "tempcode-guest:L1:sheet"]);
   });
 });

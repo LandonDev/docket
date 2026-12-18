@@ -8,9 +8,11 @@ import { Doc, Project, Table } from "@renderer/work/icons";
 import { Face } from "@renderer/work/mail/face";
 import { projectionLists, type GuestProjection } from "@shared/work/guestProjection";
 import { frameFor, frameOf, keptHash } from "./frame";
-import { wipeOffline } from "./offline";
+import { keepOnly, wipeOffline } from "./offline";
 import { tellPhone } from "./phone";
-import { endWords, modeOf, OpenFailed, openWhenUp, Session, untilDay, type ChildItem, type Failure, type Opened, type Remembered } from "./session";
+import { endWords, modeOf, onPassElsewhere, OpenFailed, openWhenUp, passKey, removedWords, Session, untilDay, type ChildItem, type Failure, type Opened, type Remembered, type Who } from "./session";
+import { askedKey, gateApi } from "./gate/api";
+import { full } from "./gate/words";
 import { DownloadButton, DownloadLine } from "./Download";
 import { GuestBodyBones, HeaderBones, markPage } from "./bones";
 import type { GuestDownload } from "@shared/work/guestDownloads";
@@ -33,6 +35,8 @@ const ProjectPage = lazy(() => import("./ProjectPage").then((m) => ({ default: m
 const DocText = lazy(() => import("./ProjectPage").then((m) => ({ default: m.DocText })));
 /** How often an open document of a project is read again: as often as the project itself. */
 const READ_EVERY = 15_000;
+// The gate of a link that asks who its guest is: a part of its own, fetched only by a page that meets one.
+const GuestGate = lazy(() => import("./gate/Gate").then((m) => ({ default: m.GuestGate })));
 
 const GLYPH = { doc: Doc, sheet: Table, project: Project } as const;
 
@@ -74,6 +78,27 @@ const memoryOf = (linkId: string) => ({
   },
 });
 
+/** One of the browser's own stores under a name; a browser that keeps nothing (private browsing) still opens the page. */
+const keptIn = (area: () => globalThis.Storage, name: string) => ({
+  get: () => {
+    try {
+      return area().getItem(name);
+    } catch {
+      return null;
+    }
+  },
+  set: (v: string | null) => {
+    try {
+      if (v) area().setItem(name, v);
+      else area().removeItem(name);
+    } catch {
+      // nothing is kept
+    }
+  },
+});
+/** This device's pass for a link that asks who its guest is (session.ts `passKey`): every tab of this browser reads the one. */
+const passOf = (linkId: string) => keptIn(() => localStorage, passKey(linkId));
+
 /** Someone else in the file, as the editor or the grid tells of them. */
 export interface Person {
   id: string;
@@ -89,9 +114,12 @@ export function GuestApp() {
   const scheme = useScheme();
   const session = useMemo(() => {
     const mode = modeOf(location.pathname, location.hash);
-    return mode.kind === "none" ? null : new Session(mode, location.origin, renewStore, undefined, null, mode.kind === "guest" ? memoryOf(mode.id) : null);
+    return mode.kind === "none" ? null : new Session(mode, location.origin, renewStore, undefined, null, mode.kind === "guest" ? memoryOf(mode.id) : null, mode.kind === "guest" ? passOf(mode.id) : null);
   }, []);
-  const [state, setState] = useState<{ at: "loading" } | { at: "open"; opened: Opened } | { at: "failed"; why: Failure }>(session ? { at: "loading" } : { at: "failed", why: "gone" });
+  // `gate`: the link asks who this is, and the gate is drawn (never an end). `over`: an end with words of its own (he removed this person; the link is full).
+  const [state, setState] = useState<{ at: "loading" } | { at: "open"; opened: Opened } | { at: "failed"; why: Failure } | { at: "gate"; who: Who } | { at: "over"; words: { title: string; detail: string } }>(
+    session ? { at: "loading" } : { at: "failed", why: "gone" },
+  );
   // The phone's own frame (frame.ts): read before the open takes the ticket from the address.
   const [chrome] = useState(() => frameOf(location.pathname, location.hash));
   const frame = useMemo(() => frameFor(chrome, window), [chrome]);
@@ -99,12 +127,41 @@ export function GuestApp() {
   // What this browser knew of the link before this visit: read before the open writes over it.
   const [kept] = useState<Remembered | null>(() => session?.remembered() ?? null);
   // A link that is over leaves nothing on this device: the copy an Edit link kept is wiped.
-  const gone = useCallback(() => {
-    if (session?.mode.kind === "guest") void wipeOffline(session.mode.id, (session.remembered() ?? kept)?.doc);
+  // Whose page this was when it last opened (the principal the host answered): their copies are the ones wiped.
+  const mine = useRef<string | undefined>(undefined);
+  const ended = useCallback(() => {
+    if (session?.mode.kind === "guest") {
+      void wipeOffline(session.mode.id, (session.remembered() ?? kept)?.doc, undefined, mine.current);
+      passOf(session.mode.id).set(null);
+    }
     // His pass ended (a restart of the host forgets them all): the phone around the page opens the file again.
     if (session?.mode.kind === "owner") tellPhone({ kind: "passEnded" });
     setState({ at: "failed", why: "gone" });
   }, [session, kept]);
+  // He took this person off the link: said in its own words, and nothing of theirs stays on this device.
+  const whose = useRef<string | undefined>(undefined);
+  const removed = useCallback(() => {
+    if (session?.mode.kind !== "guest") return;
+    void wipeOffline(session.mode.id, (session.remembered() ?? kept)?.doc, undefined, mine.current);
+    passOf(session.mode.id).set(null);
+    setState({ at: "over", words: removedWords(whose.current ?? (session.remembered() ?? kept)?.owner) });
+  }, [session, kept]);
+  // Whatever part of the page asked (the open, a renewal, a project's item), `who` draws the gate and `removed` the removed screen.
+  useEffect(() => {
+    if (!session) return;
+    session.onRefused = (err) => {
+      if (err.who?.owner) whose.current = err.who.owner;
+      if (err.why === "removed") removed();
+      else if (err.who) setState({ at: "gate", who: err.who });
+    };
+    return () => void (session.onRefused = null);
+  }, [session, removed]);
+  // The tab names the item only while it is open: the gate and an end say nothing of it.
+  const [plain] = useState(() => document.title);
+  const shut = state.at === "gate" || state.at === "over" || (state.at === "failed" && state.why === "gone");
+  useEffect(() => {
+    if (shut) document.title = plain;
+  }, [shut, plain]);
   // Retry keeps the page that said why in view, its press spinning, until the link answers.
   const [retrying, setRetrying] = useState(false);
   const load = useCallback((again = false) => {
@@ -124,12 +181,28 @@ export function GuestApp() {
       },
       (err: unknown) => {
         const why = err instanceof OpenFailed ? err.why : "down";
-        if (why === "gone") gone();
-        else setState({ at: "failed", why });
+        if (why === "gone") ended();
+        // The gate and the removed screen are drawn by `onRefused`, above.
+        else if (why !== "who" && why !== "removed") setState({ at: "failed", why });
       },
     ).finally(() => setRetrying(false));
-  }, [session, gone, chrome]);
+  }, [session, ended, chrome]);
   useEffect(() => load(), [load]);
+  // A part of the page was told the link is gone. Under a pass that may be this person's own end (removed, or a rule
+  // they no longer fit), which only the open can say: it is asked, and answers the end, the gate or the removed screen.
+  const gone = useCallback(() => (session?.mode.kind === "guest" && session.hasPass() ? load() : ended()), [session, load, ended]);
+  // The gate, shown: a pass another tab of this browser earned opens this one too.
+  const gated = state.at === "gate";
+  useEffect(() => {
+    if (!gated || session?.mode.kind !== "guest") return;
+    return onPassElsewhere(session.mode.id, () => load());
+  }, [gated, session, load]);
+  // This visitor's own copies alone stay on the device: another person's, or the link's plain ones once it asks who, are dropped.
+  const me = state.at === "open" ? state.opened.me : null;
+  useEffect(() => {
+    if (me) mine.current = me;
+    if (me && session?.mode.kind === "guest") void keepOnly(session.mode.id, me, session.remembered()?.doc);
+  }, [me, session]);
   const [people, setPeople] = useState<readonly Person[]>([]);
   // A sheet that never came: out of reach, with Retry. (One that has its sheet keeps trying under its own line.)
   const down = useCallback(() => setState({ at: "failed", why: "down" }), []);
@@ -190,12 +263,22 @@ export function GuestApp() {
   }, [openedNow, asksDownloads, downloads.length, chrome]);
 
   // A page that will draw no editor is drawn as it is: the frame shows it at once.
-  const failed = state.at === "failed";
+  const failed = state.at === "failed" || state.at === "gate" || state.at === "over";
   useEffect(() => {
     if (failed) frame?.drawn({ format: false, find: false, undo: false });
   }, [failed, frame]);
 
   if (state.at === "failed") return <Ended why={state.why} owner={session?.mode.kind === "owner"} kept={session?.remembered() ?? kept} retry={() => load(true)} retrying={retrying} />;
+  if (state.at === "over") return <Over words={state.words} />;
+  if (state.at === "gate" && session?.mode.kind === "guest") {
+    const link = session.mode;
+    return (
+      // The gate's part on its way is the page's own bones, as the open's wait was.
+      <Suspense fallback={<Opening full={chrome === "full"} />}>
+        <GuestGate who={state.who} api={gateApi(link, location.origin)} pass={passOf(link.id)} asked={keptIn(() => sessionStorage, askedKey(link.id))} onPass={() => load()} onGone={ended} onRemoved={removed} onFull={() => setState({ at: "over", words: full(state.who.owner) })} />
+      </Suspense>
+    );
+  }
   const opened = state.at === "open" ? state.opened : null;
   const TitleTag = titleTagOf(opened?.kind);
   return (
@@ -255,9 +338,9 @@ export function GuestApp() {
                 {child ? <ChildPage key={`${child.table}:${child.id}`} session={session!} item={child} onBack={back} onGone={gone} /> : null}
               </>
             ) : opened.kind === "doc" ? (
-              <DocPage session={session!} opened={opened} scheme={scheme} onGone={gone} onPeople={setPeople} bare={chrome === "none"} frame={frame} />
+              <DocPage key={opened.me} session={session!} opened={opened} scheme={scheme} onGone={gone} onPeople={setPeople} bare={chrome === "none"} frame={frame} />
             ) : (
-              <SheetPage session={session!} opened={opened} onGone={gone} onDown={down} onPeople={setPeople} onSheetOf={(of) => (sheetOf.current = of)} frame={frame} />
+              <SheetPage key={opened.me} session={session!} opened={opened} onGone={gone} onDown={down} onPeople={setPeople} onSheetOf={(of) => (sheetOf.current = of)} frame={frame} />
             )}
           </Suspense>
         ) : (
@@ -393,6 +476,34 @@ const ENDED: Record<Exclude<Failure, "gone" | "starting">, { title: string; deta
   // Says nothing of what was written: the page cannot know whether the last edit reached the item.
   down: { title: "This page cannot be reached right now", detail: "Try again in a minute." },
 };
+
+/** The page while its link, or the gate's part, is read: the line's bones and the body's. */
+function Opening({ full }: { full: boolean }) {
+  return (
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      {full ? <HeaderBones /> : null}
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-auto">
+        <GuestBodyBones />
+      </main>
+    </div>
+  );
+}
+
+/** An end with words of its own and nothing to press: he removed this person, or the link is full. */
+export function Over({ words }: { words: { title: string; detail: string } }) {
+  return (
+    <main className="grid h-dvh place-items-center bg-background px-6 text-foreground">
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>
+            <h1>{words.title}</h1>
+          </EmptyTitle>
+          <EmptyDescription>{words.detail}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    </main>
+  );
+}
 
 export function Ended({ why, owner, kept = null, retry, retrying = false }: { why: Failure; owner: boolean; kept?: Remembered | null; retry(): void; retrying?: boolean }) {
   // A host that is still starting after the wait is out of reach, said as that: never as an end.

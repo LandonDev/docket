@@ -1,5 +1,6 @@
 import type { GuestAddress } from "@shared/contract-work-guests";
 import { DOWNLOAD_NAMES } from "@shared/work/guestDownloads";
+import { accessWords, gated } from "@shared/work/guestAccess";
 import type { GuestLinkActs, GuestLinkInfo } from "work-kit/mail";
 import { loadToast } from "../../components/ui/toaster";
 import { copyText } from "../../lib/clipboard";
@@ -38,10 +39,13 @@ export function sourceOfRow(source: GuestLinkRow["source"]): GuestSource {
   return source.at === "file" ? { at: "file", host: source.host, path: source.path } : source;
 }
 
-/** A link's row as the composer's chip reads it (work-kit's `GuestLinkInfo`): its downloads in words. */
+/**
+ * A link's row as the composer's chip reads it (work-kit's `GuestLinkInfo`): its downloads in words. The kit's chip has
+ * no field for a rule, so a gated link's rule rides its name as a clause ("Ken Ito, anyone at purdue.edu").
+ */
 export function chipInfo(l: GuestLinkRow, now = Date.now()): GuestLinkInfo {
   return {
-    name: l.name,
+    name: gated(l.access) ? `${l.name}, ${accessWords(l.access)}` : l.name,
     title: linkItem(l),
     role: l.role,
     expiresAt: l.expiresAt,

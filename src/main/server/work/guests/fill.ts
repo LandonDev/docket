@@ -1,3 +1,4 @@
+import { gated } from '@shared/work/guestAccess'
 import { chipIds, chipOf, GUEST_CHIP_RE, looseChip } from '@shared/work/guestChip'
 import type { WorkCtx } from '../modules'
 import { guestOrigin, guestUrl } from './links'
@@ -7,7 +8,8 @@ import { GuestStore, isLive } from './store'
  * At a send, each guest link chip (`[[guest:<id>]]`, src/shared/work/guestChip.ts) becomes the link's address:
  * the one place an address enters something that reaches a person, and every send is his press (docs/agents/
  * work-guests.md "A thread's link"). A chip this host has no live, addressable link for stops the send in plain words,
- * so a raw chip never reaches anyone; LifeOS refuses one at its own sends too.
+ * so a raw chip never reaches anyone; LifeOS refuses one at its own sends too. A link filled here is covered: a
+ * thread's gated link mails no code to anyone before this.
  */
 
 export interface Outgoing {
@@ -29,6 +31,8 @@ export function chipAddresses(ctx: Ctx, ids: readonly string[], what = 'mail'): 
     const secret = store.secret(id)
     const url = secret ? guestUrl(guestOrigin(ctx), id, secret) : null
     if (!url) throw new Error(`The guest link for ${link.name} to ${link.title} was made before Docket kept addresses. Replace its address in Settings, or make a new link. Nothing was sent.`)
+    // His Send of a link's address covers its code mails (codes.ts): from here the address is out by his own press.
+    if (gated(link.access)) store.cover(id)
     urls.set(id, url)
   }
   return urls

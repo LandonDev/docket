@@ -325,6 +325,49 @@ The host calls the `compose:*` ones through its own session
 (`ctx.lifeos.owner()`): a thread's key never uploads, and the host checks
 the draft is in the thread's sector before it writes.
 
+## The code mail of a guest link
+
+A gated guest link's code ([work-guests.md](work-guests.md) "The code") is
+made and judged by Docket; LifeOS carries the mail. Three functions in
+`convex/guestPublic.ts` (LifeOS main `c9da0d3b`, the read rule below `a659ef69`; deployed 2026-12-17), each
+the box's own (`boxOnly`): no bot key and no fenced session reaches them,
+and none is on a public route. Main calls them through
+`ctx.lifeos.owner()` (`GuestRuntime.mailer`, guests/links.ts).
+
+| Function | Takes | Answers |
+|---|---|---|
+| `guestPublic:ready` (query) | `{sector}` | `{ready: true}`, or `{ready: false, why: 'account' \| 'outlook'}`: the job has no account that sends a code (Gmail or forwarded Outlook), or its Outlook is not up |
+| `guestPublic:sendCode` (mutation) | `{sector, linkId, to, code}` | `{mail}` (the outbox row), `{unavailable: why}` with nothing queued, or `{capped: 'link' \| 'all' \| 'address'}` with nothing sent or counted |
+| `guestPublic:mailState` (query) | `{mailId}` | `queued`, `sending`, `sent`, `failed`; `gone` for any row `sendCode` did not make |
+
+The mail goes at once from the job's own account, in fixed words: the
+subject "123456 is your code to open a file Landon Hale shared", the body
+the code and "It works for ten minutes. Enter it only on the page you
+opened yourself. If you did not ask for it, ignore this mail." Its outbox
+row is marked `system: 'guest-code'`, so its send fires no routine. LifeOS
+holds no links and cannot check a rule: it trusts the box for who is
+mailed and bounds how many, 60 mails a link a day, 200 for all links, 5 to
+one address across links (`meetCounts` under `guest-codes…` keys of their
+own, which Meet reads none of). `to` must be a lower-cased address and
+`code` six digits. Meet's own `meetPublic:*` path is untouched.
+
+**No key reads a code mail.** Whoever reads a code and holds the link's
+address opens the link as the guest it went to, so the mail is a code to
+LifeOS's one rule for what a bot reads (`isCodeMail`, convex/functions.ts,
+the rule a sign-in code that came in by mail already follows). It hides
+four rows from every bot key, fenced or not: the outbox row, by its
+`system` mark; and what his Sent folder brings back for a Gmail account
+(the thread, the message, the raw message, the search row), by the mail's
+fixed words (`convex/lib/guestCodeMail.ts`, which `sendCode` writes them
+from, so the words and their shapes cannot drift apart). A subject under
+"Re:" or "Fwd:" is the same subject, so a guest's reply unhides nothing.
+Any mail with that subject is hidden from keys, his or not: the rule fails
+shut. A forwarded Outlook's sent mail never comes back, so only
+the outbox row holds one. His own app and the box read all of it as any
+sent mail. The address stays among his mail contacts (`noteContacts`).
+LifeOS `test/behaviour/guestPublic.test.ts` "who reads a code mail" asks
+each mail read a key has, and reads other mail filed the same way.
+
 ## What this does not stop
 
 A Work thread's shell is not fenced (architecture §6.8). On a host, its

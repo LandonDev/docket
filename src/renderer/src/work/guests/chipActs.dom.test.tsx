@@ -64,6 +64,10 @@ describe("a draft's guest link chip", () => {
     expect(chipInfo(row, now)).toEqual({ name: "Ken Ito", title: "Q3 budget", role: "edit", expiresAt: row.expiresAt, live: true, downloads: ["Excel", "PDF"] });
     expect(chipInfo(link({ downloads: undefined, revokedAt: now }), now)).toMatchObject({ live: false });
     expect(chipInfo(link({ downloads: undefined }), now)).not.toHaveProperty("downloads");
+    // A gated link's rule rides the name as a clause; a link with no rule is named as before.
+    expect(chipInfo(link({ access: { kind: "domain", domains: ["purdue.edu"] } }), now).name).toBe("Ken Ito, anyone at purdue.edu");
+    expect(chipInfo(link({ access: { kind: "emails", emails: ["ken@acme.com", "dana@acme.com"] } }), now).name).toBe("Ken Ito, 2 people");
+    expect(chipInfo(link({ access: { kind: "anyone" } }), now).name).toBe("Ken Ito");
     expect(sourceOfRow({ at: "file", host: "box", path: "/w/Plan.tcdoc", table: "docs", id: "d1" })).toEqual({ at: "file", host: "box", path: "/w/Plan.tcdoc" });
   });
 

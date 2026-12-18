@@ -13,6 +13,7 @@ export const QUEUE_KEEP_MS = 24 * 60 * 60_000;
 /** Writes are gathered: a burst of typing is one write. */
 export const QUEUE_WRITE_MS = 250;
 
+/** `linkId`: the link's id, or `copyKey` of the link and the person under a link that asks who its guest is. */
 export const queueName = (linkId: string): string => `${offlinePrefix(linkId)}:sheet`;
 
 interface Kept {

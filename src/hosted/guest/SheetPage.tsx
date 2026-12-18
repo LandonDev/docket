@@ -11,6 +11,7 @@ import type { Frame } from "./frame";
 import type { Opened, Session } from "./session";
 import { openSheetLine, type LineStatus, type SheetLine, type SheetPerson } from "./sheetLine";
 import { claimQueue, sheetQueue, type SheetQueue } from "./sheetQueue";
+import { copyKey } from "./offline";
 
 /**
  * A sheet on the hosted page: the owner's grid (work-kit/sheet) on the live
@@ -116,7 +117,8 @@ export function SheetPage({
   /** The phone's bridge (frame.ts): the grid says when it has drawn, and takes Undo and Redo. No format or find of the grid. */
   frame?: Frame | null;
 }) {
-  const linkId = session.mode?.kind === "guest" ? session.mode.id : null;
+  // Whose unsent edits this device keeps: the link's, or the person's own under a link that asks who its guest is.
+  const linkId = session.mode?.kind === "guest" ? copyKey(session.mode.id, opened.me) : null;
   const guest = opened.me.startsWith("guest:");
   const edits = opened.role === "edit";
   const [book, setBook] = useState<{ snapshot: Record<string, unknown>; key: number } | null>(null);

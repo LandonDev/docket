@@ -161,8 +161,15 @@ describe('words', () => {
   })
 
   it('folds a name for comparing', () => {
-    expect(foldName('  Landon   HALE ')).toBe('landon hale')
-    expect(foldName('Ｌandon Hale')).toBe('landon hale')
+    const his = foldName('Landon Hale')
+    expect(foldName('  Landon   HALE ')).toBe(his)
+    expect(foldName('Ｌandon Hale')).toBe(his)
+    // Look-alikes fold to what they pass for: a Cyrillic а and о, a Greek Η, a capital I or a 1 for an l, a 0 for
+    // an o, an accent, and a mark nobody sees.
+    for (const alike of ['Lаndоn Hale', 'Landon Ηale', 'Landon HaIe', 'Landon Ha1e', 'Land0n Hale', 'Lándon Hale', 'Lan\u200bdon Hale', 'Landon\u00a0Hale']) expect(foldName(alike), alike).toBe(his)
+    // A different name stays different.
+    expect(foldName('Landon Hall')).not.toBe(his)
+    expect(foldName('Ландон Хейл')).not.toBe(his)
   })
 
   it('a list with no name left opens for nobody', () => {

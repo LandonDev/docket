@@ -19,6 +19,10 @@ import { clearSheetBudget } from '../service/routes/sheet'
 import { servicePaths } from '../service/config'
 import { startWorkService, type RunningService } from '../service/serve'
 import { bindGuestRuntime, guestLinkKind, guests, guestsTools } from '.'
+import { CODE_TRIES } from '@shared/work/guestCode'
+import { memoryAddressKey, setAddressKey } from './addressKey'
+import { ensureGuestCodeTables } from './codes'
+import { chipAddresses } from './fill'
 import { GuestRuntime } from './links'
 import { ensureGuestTables } from './store'
 import type { GuestServiceLink } from './wire'
@@ -46,6 +50,7 @@ beforeEach(() => {
   LIMITS.requests.clear()
   LIMITS.failures.clear()
   LIMITS.comments.clear()
+  LIMITS.codes.clear()
   DOC_BYTES.clear()
   LINK_BYTES.clear()
   clearSheetBudget()
@@ -53,6 +58,7 @@ beforeEach(() => {
   Object.assign(BUDGET, BUDGET_AS_SHIPPED)
 })
 afterEach(async () => {
+  setAddressKey(null)
   for (const ws of open.sockets.splice(0)) ws.terminate()
   await Promise.all(open.clients.splice(0).map((c) => c.destroy()))
   await Promise.all(open.services.splice(0).map((s) => s.stop().catch(() => {})))
@@ -116,6 +122,7 @@ async function rig(): Promise<Rig> {
   db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
   db.prepare('INSERT INTO settings VALUES (?, ?)').run('work.ownerName', 'Landon Hale')
   ensureGuestTables(db)
+  ensureGuestCodeTables(db)
   const base = `http://127.0.0.1:${service.port}`
   const ctx = {
     db,
@@ -340,7 +347,9 @@ describe('a person under a link', () => {
   it('a typed name cannot be the owner’s', async () => {
     const r = await rig()
     const a = await make(r, 'edit', acme)
-    for (const name of ['Landon Hale', ' landon   HALE ', 'Ｌandon Hale']) expect(await r.rt.admit(a.id, proof(KEN), name), name).toEqual({ ok: false, why: 'name' })
+    // His name in any case and spacing, in letters that only look like its own (a Cyrillic а, a capital I for the l, a
+    // zero for the o), with an accent or a mark no one sees.
+    for (const name of ['Landon Hale', ' landon   HALE ', 'Ｌandon Hale', 'Lаndon Hale', 'Landon HaIe', 'Land0n Hale', 'Lándon Hale', 'Lan\u200bdon Hale']) expect(await r.rt.admit(a.id, proof(KEN), name), name).toEqual({ ok: false, why: 'name' })
     // Nor a name a sign-in handed over, nor another person's on this link.
     expect(await r.rt.admit(a.id, proof(KEN, 'Landon Hale'))).toEqual({ ok: false, why: 'name' })
     const ken = await proved(r, a.id, KEN, 'Ken Ito')
@@ -405,7 +414,8 @@ describe('a person under a link', () => {
     await until('the owner sees it', () => owner.document.getText('probe').toString() === '[ken]')
     // His window counts each person's open pages.
     const row = ((await handle(r, 'work.guests.list', {})).result as GuestLinkRow[])[0]!
-    expect(row.people!.map((p) => [p.name, p.open])).toEqual([['Ken Ito', 1], ['Ana Ruiz', 1]])
+    // Two people proved in one millisecond come in either order.
+    expect(row.people!.map((p) => [p.name, p.open]).sort()).toEqual([['Ana Ruiz', 1], ['Ken Ito', 1]])
     const at = Date.now()
     expect(await r.rt.removePerson(a.id, ken.person)).toBe(true)
     await until('ken is closed', () => k.closes.length > 0, 2500)
@@ -711,6 +721,194 @@ describe('the press that covers a link', () => {
     // The first press stands.
     await r.rt.setAccess(plain.id, named(KEN))
     expect(covered(plain.id)).toBe(at)
+  })
+})
+
+describe('the mailed code', () => {
+  const EVE = 'eve@evil.example'
+  const H1 = 'a'.repeat(22)
+  const H2 = 'b'.repeat(22)
+  /** LifeOS's part, mailing nobody: what was handed over to be mailed. */
+  function mailed(r: Rig) {
+    const mails: { to: string; code: string; sector: string }[] = []
+    r.rt.mailer = { ready: async () => ({ ready: true }), send: async (o) => (mails.push({ to: o.to, code: o.code, sector: o.sector }), { mail: `m${mails.length}` }), state: async () => 'sent' }
+    return mails
+  }
+  const said = async (res: Response) => ({ status: res.status, body: JSON.parse(await res.text()) as Record<string, unknown> })
+  const ask = async (r: Rig, a: { id: string; secret: string }, email: string, o: { name?: string; handle?: string; website?: string; from?: string } = {}) =>
+    said(await post(r, `/g/${a.id}/who/code`, { secret: a.secret, email, name: o.name ?? 'Ken Ito', handle: o.handle ?? H1, website: o.website ?? '' }, o.from ? { 'CF-Connecting-IP': o.from } : {}))
+  const check = async (r: Rig, a: { id: string; secret: string }, email: string, code: string, o: { name?: string; handle?: string; from?: string } = {}) =>
+    said(await post(r, `/g/${a.id}/who/code/check`, { secret: a.secret, email, code, handle: o.handle ?? H1, ...(o.name ? { name: o.name } : {}) }, o.from ? { 'CF-Connecting-IP': o.from } : {}))
+  const state = async (r: Rig, a: { id: string; secret: string }, handle = H1) => said(await post(r, `/g/${a.id}/who/code/state`, { secret: a.secret, handle }))
+
+  it('a code mailed to an address opens the gate for that person', async () => {
+    const r = await rig()
+    const mails = mailed(r)
+    // The way in is the real one here: LifeOS says the job's account can send.
+    r.rt.ways = async (source) => ('sector' in (await r.rt.codeReady(source)) ? ['code'] : [])
+    const a = await make(r, 'edit', acme)
+    // While it says the job has no account that can, no link takes a rule.
+    const ready = r.rt.mailer.ready
+    r.rt.mailer.ready = async () => ({ ready: false, why: 'account' })
+    await expect(make(r, 'edit', acme, doc(OTHER))).rejects.toThrow(GATE_WORDS.noWay)
+    r.rt.mailer.ready = ready
+    expect((await opened(r, a.id, a.secret)).body).toMatchObject({ error: 'who', ways: ['code'] })
+    expect(await ask(r, a, KEN)).toEqual({ status: 200, body: { state: 'sent' } })
+    expect(mails).toEqual([{ to: KEN, code: expect.stringMatching(/^\d{6}$/), sector: 'life' }])
+    expect(await state(r, a)).toEqual({ status: 200, body: { code: 'live', mail: 'sent' } })
+    // A wrong code is no pass; the right one is, and the pass opens the link under the person's name.
+    const wrong = mails[0]!.code === '000000' ? '000001' : '000000'
+    expect(await check(r, a, KEN, wrong)).toEqual({ status: 200, body: { state: 'wrong', left: CODE_TRIES - 1 } })
+    expect((await opened(r, a.id, a.secret, wrong)).status).toBe(401)
+    const got = await check(r, a, KEN, mails[0]!.code)
+    expect(got.body).toEqual({ state: 'ok', pass: expect.any(String) })
+    const ken = r.rt.store.personByKey(a.id, personKey(KEN))!
+    expect(ken).toMatchObject({ email: KEN, name: 'Ken Ito', via: 'code' })
+    const page = await opened(r, a.id, a.secret, got.body.pass as string)
+    expect(page.status).toBe(200)
+    expect(claimsOf(page.body.token!).principal).toBe(guestPrincipal(a.id, ken.id))
+    // Used once.
+    expect(await check(r, a, KEN, mails[0]!.code)).toEqual({ status: 200, body: { state: 'expired' } })
+    expect(await state(r, a)).toEqual({ status: 200, body: { code: 'none' } })
+    // An address the rule leaves out is told which to use, and mailed nothing.
+    expect(await ask(r, a, EVE, { handle: H2 })).toEqual({ status: 200, body: { state: 'domain' } })
+    expect(mails.length).toBe(1)
+  })
+
+  it('a named rule answers every address alike', async () => {
+    const r = await rig()
+    const mails = mailed(r)
+    const a = await make(r, 'edit', named(KEN, ANA))
+    // Ken is named, Eve is not: every answer the page can get is the same for both, byte for byte.
+    const ken = await ask(r, a, KEN, { handle: H1 })
+    const eve = await ask(r, a, EVE, { handle: H2, name: 'Eve' })
+    expect(ken).toEqual({ status: 200, body: { state: 'sent' } })
+    expect(eve).toEqual(ken)
+    expect(await state(r, a, H2)).toEqual(await state(r, a, H1))
+    expect(await state(r, a, H1)).toEqual({ status: 200, body: { code: 'live' } })
+    expect(await check(r, a, EVE, '000000', { handle: H2 })).toEqual(await check(r, a, KEN, mails[0]!.code === '000000' ? '000001' : '000000', { handle: H1 }))
+    // Asked again and again, both meet the same cap at the same ask.
+    const again = async (email: string, handle: string, from: string) => {
+      const out: unknown[] = []
+      for (let i = 0; i < 4; i++) out.push(await ask(r, a, email, { handle, from }))
+      return out
+    }
+    expect(await again(EVE, H2, '203.0.113.1')).toEqual(await again(KEN, H1, '203.0.113.2'))
+    // Only the named address was ever mailed, and Eve's row opens for no digits, Ken's own code included.
+    await sleep(20)
+    expect(new Set(mails.map((m) => m.to))).toEqual(new Set([KEN]))
+    expect((await check(r, a, EVE, mails.at(-1)!.code, { handle: H2, from: '203.0.113.1' })).body.state).toBe('wrong')
+    expect(r.rt.store.people(a.id)).toEqual([])
+    // The gate itself names no address.
+    expect((await opened(r, a.id, a.secret)).text).not.toContain('acme.com')
+  })
+
+  it('a thread’s link mails no code until its address is sent', async () => {
+    // Addresses are kept here, as on a host with its vault: a send fills a chip from the kept one.
+    setAddressKey(memoryAddressKey())
+    const r = await rig()
+    const mails = mailed(r)
+    const made = await r.rt.create({ source: doc(), title: 'Run of show', name: 'The Acme team', role: 'view', expiresAt: inDays(30), bySession: 't1', access: named(KEN) })
+    const a = { id: made.link.id, secret: new URL(made.url).hash.replace('#k=', '') }
+    // The link stands and shows its gate, but someone who got its address some other way starts no mail with it.
+    expect((await opened(r, a.id, a.secret)).status).toBe(401)
+    expect(await ask(r, a, KEN)).toEqual({ status: 200, body: { state: 'unavailable' } })
+    expect(await ask(r, a, EVE, { handle: H2 })).toEqual({ status: 200, body: { state: 'unavailable' } })
+    expect(mails).toEqual([])
+    // A thread cannot cover it: it reads no address, and its list covers nothing.
+    await expect(handle(r, 'work.guests.address', { linkId: a.id }, THREAD)).rejects.toThrow('Only the owner')
+    await handle(r, 'work.guests.list', {}, THREAD)
+    expect(r.rt.store.get(a.id)!.coveredAt).toBeNull()
+    // His Send of a mail that holds the link's chip does.
+    chipAddresses(r.ctx, [a.id])
+    expect(r.rt.store.get(a.id)!.coveredAt).toEqual(expect.any(Number))
+    expect(await ask(r, a, KEN)).toEqual({ status: 200, body: { state: 'sent' } })
+    await sleep(20)
+    expect(mails.map((m) => m.to)).toEqual([KEN])
+    // So does Copy address in his own window, and only there; a link for anyone is stamped by neither.
+    const other = await r.rt.create({ source: doc(OTHER), title: 'Run of show', name: 'The Acme team', role: 'view', expiresAt: inDays(30), bySession: 't1', access: acme })
+    const paired = { kind: 'remote', caps: ['read', 'operate', 'approve'], audience: 'ui', keyId: 'k1' } as never
+    await handle(r, 'work.guests.address', { linkId: other.link.id }, paired).catch(() => {})
+    expect(r.rt.store.get(other.link.id)!.coveredAt).toBeNull()
+    expect((await handle(r, 'work.guests.address', { linkId: other.link.id })).result).toEqual({ url: other.url })
+    expect(r.rt.store.get(other.link.id)!.coveredAt).toEqual(expect.any(Number))
+    const plain = await r.rt.create({ source: doc(), title: 'Run of show', name: 'Someone else', role: 'view', expiresAt: inDays(30), bySession: 't1', access: null })
+    expect((await handle(r, 'work.guests.address', { linkId: plain.link.id })).result).toEqual({ url: plain.url })
+    chipAddresses(r.ctx, [plain.link.id])
+    expect(r.rt.store.get(plain.link.id)!.coveredAt).toBeNull()
+  })
+
+  it('the code routes ask main for nothing a caller has no right to, and hold a caller to its limits', async () => {
+    const r = await rig()
+    const mails = mailed(r)
+    const a = await make(r, 'edit', acme)
+    const b = await make(r, 'edit', null, doc(OTHER))
+    const paths = ['/who/code', '/who/code/check', '/who/code/state']
+    const body = { email: KEN, name: 'Ken Ito', handle: H1, code: '123456', website: '' }
+    // A wrong secret, a link with no rule and no link at all: the one answer of every guest call, and main hears nothing.
+    for (const [id, secret] of [[a.id, 'x'.repeat(43)], [a.id, b.secret], [b.id, b.secret], ['nosuchlink', a.secret]] as const) {
+      for (const path of paths) expect(await said(await post(r, `/g/${id}${path}`, { ...body, secret })), `${id}${path}`).toEqual({ status: 403, body: { error: 'gone' } })
+    }
+    expect(r.asks).toEqual([])
+    LIMITS.failures.clear()
+    // Read with GET, or posted from a page of another origin: refused before the body is read.
+    for (const path of paths) {
+      expect((await fetch(`${r.base}/g/${a.id}${path}`)).status).toBe(405)
+      expect((await post(r, `/g/${a.id}${path}`, { ...body, secret: a.secret }, { Origin: 'https://evil.example' })).status).toBe(403)
+    }
+    // What is not the shape of an ask never reaches main.
+    for (const [path, bad] of [
+      ['/who/code', { handle: 'short' }],
+      ['/who/code', { handle: undefined }],
+      ['/who/code', { email: 'x'.repeat(255) }],
+      ['/who/code', { name: 'x'.repeat(201) }],
+      ['/who/code', { email: 7 }],
+      ['/who/code/check', { code: '12345' }],
+      ['/who/code/check', { code: 'abcdef' }],
+      ['/who/code/check', { code: '1234567' }],
+      ['/who/code/check', { name: 'x'.repeat(201) }],
+      ['/who/code/state', { handle: 'a b' }]
+    ] as const) {
+      expect((await post(r, `/g/${a.id}${path}`, { ...body, secret: a.secret, ...bad })).status, `${path} ${JSON.stringify(bad).slice(0, 30)}`).toBe(400)
+    }
+    expect(r.asks).toEqual([])
+    LIMITS.codes.clear()
+    // The field no person fills: answered as a person would be, and nothing is asked or mailed.
+    expect(await ask(r, a, KEN, { website: 'https://spam.example', from: '203.0.113.5' })).toEqual({ status: 200, body: { state: 'sent' } })
+    expect(r.asks).toEqual([])
+    expect(mails).toEqual([])
+    // Six asks in ten minutes from one caller, whatever the addresses; the honeypot's ask was one of them.
+    for (let i = 0; i < 5; i++) expect((await ask(r, a, `p${i}@acme.com`, { handle: `${i}`.repeat(22), from: '203.0.113.5' })).status, `ask ${i}`).toBe(200)
+    expect(await ask(r, a, 'p9@acme.com', { from: '203.0.113.5' })).toEqual({ status: 429, body: { error: 'Too many codes asked for from here. Try again in a few minutes.' } })
+    expect(mails.length).toBe(5)
+    expect((await ask(r, a, KEN, { from: '203.0.113.6' })).status).toBe(200)
+    // Wrong codes count against the caller as wrong secrets do: past ten, it waits, whatever it types next.
+    const from = '203.0.113.7'
+    for (let i = 0; i < 2; i++) {
+      for (let n = 0; n < CODE_TRIES; n++) expect((await check(r, a, `p${i}@acme.com`, '000000', { handle: `${i}`.repeat(22), from })).body.state).toBe('wrong')
+    }
+    expect((await check(r, a, 'p2@acme.com', mails[2]!.code, { handle: '2'.repeat(22), from })).status).toBe(429)
+    expect((await opened(r, a.id, a.secret, undefined, { 'CF-Connecting-IP': from })).status).toBe(429)
+    // The same right code from a caller that guessed nothing is taken.
+    expect((await check(r, a, 'p2@acme.com', mails[2]!.code, { handle: '2'.repeat(22), from: '203.0.113.8' })).body.state).toBe('ok')
+  })
+
+  it('main out of reach leaves the gate shut and counts nothing', async () => {
+    const r = await rig()
+    mailed(r)
+    const a = await make(r, 'edit', acme)
+    const answer = r.rt.answerAsk.bind(r.rt)
+    r.rt.answerAsk = async () => {
+      throw new Error('the supervisor is restarting')
+    }
+    // An ask or a check main did not answer may have been done: the page is not told to ask again by itself.
+    const late = { status: 504, body: { error: 'This page cannot be reached right now.' } }
+    for (const [path, want] of [['/who/code', late], ['/who/code/check', late], ['/who/code/state', { status: 503, body: { error: 'starting' } }]] as const) {
+      expect(await said(await post(r, `/g/${a.id}${path}`, { secret: a.secret, email: KEN, name: 'Ken', handle: H1, code: '123456', website: '' })), path).toEqual(want)
+    }
+    expect(LIMITS.failures.over('127.0.0.1')).toBe(false)
+    r.rt.answerAsk = answer
+    expect((await ask(r, a, KEN)).body).toEqual({ state: 'sent' })
   })
 })
 

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
-import { accessRefusal, EMAILS_MAX, fits, gateFacts, GATE_WORDS, guestPrincipal, personKey, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
+import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
 import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
 import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestPersonRow, type GuestWho, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
 import { guestProjectionOf, projectionItems, type GuestProjection } from '@shared/work/guestProjection'
@@ -20,13 +20,14 @@ import { canonicalPath, serviceOf, ServedElsewhere } from '../service/ctx'
 import type { ServiceSupervisor } from '../service/supervisor'
 import type { LinkSeen } from '../service/routes/seen'
 import type { GuestAsk, GuestWhoOpened, ServiceProject } from '../service/wire'
+import { askCode, checkCode, codeState, pruneCodes, type CodeDeps, type CodeMailer, type NoCodeWhy } from './codes'
 import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
 import { admit, type Admitted } from './people'
 import { fileLinkId, GuestStore, hashSecret, isLive, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
 import type { AddressKey } from './addressKey'
-import { EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
+import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
 import { PASS_PREFIX, type GuestServiceLink } from './wire'
 
 /**
@@ -66,6 +67,8 @@ export const FIRST_VIEW_MS = 10_000
 export const STALE_VIEW_MS = 60_000
 /** A person's cut is told to the service for this long: past it every token signed before the cut has run out. */
 const CUT_KEPT_MS = 15 * 60_000
+/** How long the list sent to the service may go on an earlier answer of whether a job's account can mail a code; an ask for a code reads it anew. */
+const READY_KEPT_MS = 60_000
 /** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
 const cutEdge = (now = Date.now()): number => (Math.floor(now / 1000) + 1) * 1000
 
@@ -185,11 +188,20 @@ export class GuestRuntime {
   private lifeosDownSince: number | null = null
   private viewWaiters: (() => void)[] = []
   readonly store: GuestStore
+  /** whether each item's job could mail a code, as last read (`READY_KEPT_MS`) */
+  private readonly readyAt = new Map<string, { at: number; got: { sector: string } | { why: NoCodeWhy } }>()
+  /** LifeOS's part of a mailed code (`guestPublic:*`); a test's own */
+  mailer: CodeMailer = {
+    ready: (sector) => this.ctx.lifeos.owner().query('guestPublic:ready', { sector }),
+    send: (o) => this.ctx.lifeos.owner().mutation('guestPublic:sendCode', o),
+    state: (mailId) => this.ctx.lifeos.owner().query('guestPublic:mailState', { mailId })
+  }
   /**
    * The ways of proving an email that are ready on this host for a link's item ("Who can open"). With none, no link
-   * takes a rule: a gate nobody can pass is not made. None until the mailed code is wired in.
+   * takes a rule: a gate nobody can pass is not made. The mailed code is ready when the item's job has an account
+   * that can send one now.
    */
-  ways: (source: GuestLinkSource) => Promise<GuestWay[]> = async () => []
+  ways: (source: GuestLinkSource) => Promise<GuestWay[]> = async (source) => ('sector' in (await this.codeReady(source)) ? ['code'] : [])
 
   constructor(
     private readonly ctx: WorkCtx,
@@ -220,6 +232,53 @@ export class GuestRuntime {
     } catch {
       return 'The owner'
     }
+  }
+
+  /** The job an item is in, as LifeOS names it: a LifeOS row's own sector, a file's by the job whose folder holds it. */
+  private async sectorOf(source: GuestLinkSource): Promise<string | null> {
+    if (source.at === 'lifeos') return (await this.itemRow(source)).sector
+    const rows = this.ctx.db.prepare("SELECT path, sector FROM workspaces WHERE kind = 'work'").all() as { path: string | null; sector: string | null }[]
+    const real = canonicalPath(source.path)
+    return rows.find((w) => w.path && w.sector && within(real, canonicalPath(w.path)))?.sector ?? null
+  }
+
+  /**
+   * Whether a code can be mailed for an item now: its job's sector when the job's account can send, else why not.
+   * `fresh`: asked of LifeOS now (a guest is asking for a code); otherwise an answer up to a minute old serves.
+   */
+  async codeReady(source: GuestLinkSource, fresh = false): Promise<{ sector: string } | { why: NoCodeWhy }> {
+    const key = sourceKey(source)
+    const kept = this.readyAt.get(key)
+    if (!fresh && kept && Date.now() - kept.at < READY_KEPT_MS) return kept.got
+    const read = async (): Promise<{ sector: string } | { why: NoCodeWhy }> => {
+      const sector = await this.sectorOf(source)
+      if (!sector) return { why: 'job' }
+      const got = await this.mailer.ready(sector)
+      return got.ready ? { sector } : { why: got.why }
+    }
+    const got = await read().catch((): { why: NoCodeWhy } => ({ why: 'lifeos' }))
+    this.readyAt.set(key, { at: Date.now(), got })
+    return got
+  }
+
+  private codeDeps(): CodeDeps {
+    return {
+      db: this.ctx.db,
+      store: this.store,
+      mailer: this.mailer,
+      owner: () => this.ownerName(),
+      ready: (link) => this.codeReady(link.source, true),
+      admit: (linkId, visitor, typedName) => this.admit(linkId, visitor, typedName),
+      cannot: (link, why) => void this.tellNoCodes(link, why).catch((err: Error) => this.ctx.log(`guests: tells: ${err.message}`))
+    }
+  }
+
+  /** A guest asked for a code and none could go: he is told once a day for the job, in the digest (tells.ts). */
+  private async tellNoCodes(link: StoredLink, why: NoCodeWhy): Promise<void> {
+    if (!this.ctx.tell) return
+    const workspaceId = await workspaceOfLink(this.ctx, link, async (l) => (l.source.at === 'lifeos' ? (await this.itemRow(l.source)).sector : null))
+    const job = workspaceId ? (this.ctx.db.prepare('SELECT name FROM workspaces WHERE id = ?').get(workspaceId) as { name?: string } | undefined)?.name : undefined
+    this.ctx.tell({ kind: CODES_TELL.kind, workspaceId, title: codesTitle(job?.trim() || link.title, why), key: codesKey(workspaceId ?? link.id, dayOf(Date.now(), hisZone(this.ctx))), open: openOf(link, workspaceId) })
   }
 
   /** Throws `served elsewhere: <env>` on a host that does not serve LifeOS's documents, as every docs method does. */
@@ -411,6 +470,12 @@ export class GuestRuntime {
   address(id: string): string | null {
     const secret = this.store.secret(id)
     return secret ? guestUrl(guestOrigin(this.ctx), id, secret) : null
+  }
+
+  /** His own read of a gated link's address covers its code mails (`covered_at`): he holds it and may hand it on. */
+  cover(id: string): void {
+    const link = this.store.get(id)
+    if (link && gated(link.access)) this.store.cover(id)
   }
 
   /** A new address for a live link (the one before stops opening); null when it is not live. */
@@ -1069,6 +1134,9 @@ export class GuestRuntime {
   /** What the service asks of a link's own item that only main holds (comments.ts): a file document's comments. */
   answerAsk(ask: GuestAsk): Promise<unknown> {
     if (ask.what === 'who-open') return this.whoOpen(ask)
+    if (ask.what === 'who-code') return askCode(this.codeDeps(), ask)
+    if (ask.what === 'who-code-check') return checkCode(this.codeDeps(), ask)
+    if (ask.what === 'who-code-state') return codeState(this.codeDeps(), ask)
     if (ask.what === 'download') return answerDownload(this.ctx, this.store, this.ownerName(), ask)
     return answerGuestAsk(this.ctx, this.store, this.ownerName(), ask)
   }
@@ -1078,6 +1146,12 @@ export class GuestRuntime {
     await this.dropShared()
     const { changed } = await this.settle()
     if (changed) this.ctx.push({ push: 'work.guests' })
+    // A code nobody typed keeps its address ten minutes, whether or not another guest asks.
+    try {
+      pruneCodes(this.ctx.db, Date.now())
+    } catch (err) {
+      this.ctx.log(`guests: codes: ${(err as Error).message}`)
+    }
     await this.tellSeen().catch((err: Error) => this.ctx.log(`guests: tells: ${err.message}`))
   }
 

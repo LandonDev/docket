@@ -43,20 +43,23 @@ import {
   type GuestSource,
 } from "./api";
 import { downloadKindOfSource, keepDownloads, keptDownloads } from "./downloads";
+import { gated } from "@shared/work/guestAccess";
+import { ANYONE, ruleOf, WhoCanOpen, WhoCanOpenDialog, whoRefusal, type Who } from "./WhoCanOpen";
 
 /** What a Share sheet is for: a source a link can take, or the one line that says what to do instead. */
 export type ShareTarget = { source: GuestSource } | { why: string };
 
 /**
  * Share (docs/DESIGN.md "Share"): one sheet for a document, a sheet or a project, from its header, File → Share…, a
- * Files row's menu and More. On top, a new link: who it is for, what they can do, the day it ends; Create link shows the
- * address once, with Copy. Under it, the item's live links, each with what they can do, when it was made, last opened
- * and ends, and its menu: Replace address…, the role, Revoke. Where no link can be made, one line says what to do
+ * Files row's menu and More. On top, a new link: who it is for, who can open it (anyone with the link, named emails or
+ * a domain's mailboxes, proved by a mailed code), what they can do, the day it ends; Create link shows the address
+ * once, with Copy. Under it, the item's live links, each with what they can do, who can open it, when it was made,
+ * last opened and ends, and its menu: Replace address…, Who can open…, the role, Revoke. Where no link can be made, one line says what to do
  * instead, in the form's place. A Purdue workspace's file is university data: one line says so over Create link.
  * Making or widening a link is his press here; a thread only asks (`guest_link`, held in the Outbox). `focus` names the
  * link it opened for (a draft's chip, Manage…): that row's menu is open on it, where its access and downloads change.
  */
-export default function ShareSheet({ env, target, title, purdue = false, focus, onClose }: { env: string; target: ShareTarget; title: string; purdue?: boolean; focus?: string; onClose(): void }) {
+export default function ShareSheet({ env, target, title, purdue = false, focus, who = ANYONE, onClose }: { env: string; target: ShareTarget; title: string; purdue?: boolean; focus?: string; /** the rule a new link starts on; anyone with the link unless given */ who?: Who; onClose(): void }) {
   const source = "source" in target ? target.source : null;
   // The host's own refusal of this file, read with its links: said as the sheet's line, not as a failure.
   const [refused, setRefused] = useState<string | null>("why" in target ? target.why : null);
@@ -75,7 +78,7 @@ export default function ShareSheet({ env, target, title, purdue = false, focus, 
             <DialogFooter confirmLabel="Done" onConfirm={close} />
           </>
         ) : source ? (
-          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
+          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} startWho={who} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
         ) : null}
       </ModalPanel>
     </Dialog>
@@ -88,6 +91,7 @@ function Sharing({
   title,
   purdue,
   focus,
+  startWho,
   made,
   onMade,
   pending,
@@ -100,6 +104,7 @@ function Sharing({
   title: string;
   purdue: boolean;
   focus: string | undefined;
+  startWho: Who;
   made: { url: string; link: GuestLinkRow } | null;
   onMade(made: { url: string; link: GuestLinkRow } | null): void;
   pending: boolean;
@@ -114,6 +119,9 @@ function Sharing({
   const [name, setName] = useState("");
   const [role, setRole] = useState<GuestRole>("view");
   const [days, setDays] = useState<string>("30");
+  const [who, setWho] = useState<Who>(startWho);
+  // Create pressed: what is wrong with the rule is said from then on.
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<GuestLinkRow[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -143,13 +151,19 @@ function Sharing({
     // The sheet may be mounted inside another form (a project's settings): a submit is this sheet's alone.
     event?.stopPropagation();
     if (!name.trim() || pending) return;
+    setTried(true);
+    if (whoRefusal(who)) return;
+    // Anyone with the link sends no rule, as a link always was made.
+    const access = ruleOf(who);
     onPending(true);
     setError(null);
     try {
-      const got = await guestsCall<GuestCreated>(env, "work.guests.create", { source, title, name: name.trim(), role, expiresAt: at(Number(days)), ...(kind ? { downloads } : {}) });
+      const got = await guestsCall<GuestCreated>(env, "work.guests.create", { source, title, name: name.trim(), role, expiresAt: at(Number(days)), ...(kind ? { downloads } : {}), ...(gated(access) ? { access } : {}) });
       if (kind) keepDownloads(kind, downloads, purdue);
       onMade({ url: got.value.url, link: got.value.link });
       setName("");
+      setWho(startWho);
+      setTried(false);
       void load();
     } catch (err) {
       setError(hostFailure(env, err, "did not make the link", true));
@@ -162,11 +176,11 @@ function Sharing({
   const loading = rows === null && !listError && !made;
   return (
     <>
-      <Region loading={loading} label="Loading" bones={() => <ShareForm roles={roles} kind={kind} downloads={downloads} name="" role="view" days="30" error={null} bones />}>
+      <Region loading={loading} label="Loading" bones={() => <ShareForm roles={roles} kind={kind} downloads={downloads} name="" who={ANYONE} role="view" days="30" error={null} bones />}>
         {made ? (
           <MadeAddress url={made.url} link={made.link} />
         ) : (
-          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
+          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} who={who} onWho={setWho} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
         )}
         <LiveLinks env={home} rows={rows} focus={focus} error={listError} onRetry={() => load()} onChanged={() => void load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
       </Region>
@@ -182,7 +196,7 @@ function Sharing({
 
 const NO_CHANGE = (): void => undefined;
 
-/** A new link's form: who it is for, what they can do, the day it ends. At rest, with no handlers, it is the sheet's bones. */
+/** A new link's form: who it is for, who can open it, what they can do, the day it ends. At rest, with no handlers, it is the sheet's bones. */
 function ShareForm({
   roles,
   kind,
@@ -190,6 +204,9 @@ function ShareForm({
   onDownloads = NO_CHANGE,
   name,
   onName = NO_CHANGE,
+  who,
+  onWho = NO_CHANGE,
+  tried = false,
   role,
   onRole = NO_CHANGE,
   days,
@@ -205,6 +222,10 @@ function ShareForm({
   onDownloads?(downloads: GuestDownload[]): void;
   name: string;
   onName?(name: string): void;
+  who: Who;
+  onWho?(who: Who): void;
+  /** Create was pressed: the rule's refusal shows. */
+  tried?: boolean;
   role: GuestRole;
   onRole?(role: GuestRole): void;
   days: string;
@@ -221,6 +242,7 @@ function ShareForm({
         <Input autoFocus={!inBones} value={name} maxLength={80} onChange={(event) => onName(event.target.value)} placeholder="Name" autoComplete="off" />
       </Field>
       <div className="flex flex-col">
+        <WhoCanOpen who={who} onChange={onWho} tried={tried} />
         {roles.length > 1 ? (
           <FieldRow label="Can">
             <ToggleGroup
@@ -313,6 +335,7 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
   const allowed = link.downloads ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const act = async (run: () => Promise<void>, failed: string): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -355,6 +378,7 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${link.name}'s link`} disabled={busy} />}>{busy ? <BusyLabel busy label="" /> : <MoreHorizontal />}</DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuItem onClick={() => void replace()}>Replace address…</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setAsking(true)}>Who can open…</DropdownMenuItem>
           {roles.length > 1 ? (
             <>
               <DropdownMenuSeparator />
@@ -398,6 +422,7 @@ function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {asking ? <WhoCanOpenDialog env={env} link={link} onSaved={onChanged} onClose={() => setAsking(false)} /> : null}
     </div>
   );
 }

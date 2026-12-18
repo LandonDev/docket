@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commentsOnPage, endWords, OpenFailed, openWhenUp, Session, STARTING_EVERY_MS, STARTING_FOR_MS, type Opened } from "./session";
+import { commentsOnPage, endWords, onPassElsewhere, OpenFailed, openWhenUp, passKey, removedWords, Session, STARTING_EVERY_MS, STARTING_FOR_MS, type Opened } from "./session";
 
 describe("the hosted page's own Comment action", () => {
   it("shows for a guest who may comment or edit, and never for a viewer", () => {
@@ -79,5 +79,129 @@ describe("what the page keeps of a link between visits", () => {
     const plain = { title: "This link no longer opens anything", detail: "Ask the person who sent it if you still need it." };
     expect(endWords({ until: opened.expiresAt, owner: "Landon Hale" }, opened.expiresAt - 1)).toEqual(plain);
     expect(endWords(null)).toEqual(plain);
+  });
+});
+
+describe("a link that asks who its guest is", () => {
+  const link = { kind: "guest", id: "L1", secret: "s" } as const;
+  const who = { error: "who", gate: { kind: "domain", domains: ["purdue.edu"] }, ways: ["code"], owner: "Landon Hale" };
+  const person = { kind: "doc", role: "edit", title: "Run of show", name: "Dana Lee", owner: "Landon Hale", expiresAt: Date.UTC(2026, 11, 18, 18), token: "t", tokenExp: 0, me: "guest:L1.p7", doc: "kdocrun" };
+  /** The host: every ask's path and body, answered by `say`. */
+  const host = (say: (path: string, body: Record<string, unknown>) => Response) => {
+    const asks: { path: string; body: Record<string, unknown> }[] = [];
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      const ask = { path: new URL(url).pathname, body: JSON.parse(String(init.body)) as Record<string, unknown> };
+      asks.push(ask);
+      return say(ask.path, ask.body);
+    }) as typeof fetch;
+    return { asks, fetchFn };
+  };
+  const kept = (v: string | null = null) => {
+    const s = store();
+    s.set(v);
+    return s;
+  };
+
+  it("the pass is sent with the secret on the open and on a project's item; a link with no pass sends the secret alone", async () => {
+    const { asks, fetchFn } = host(() => answer(200, person));
+    const session = new Session(link, "http://h", store(), fetchFn, null, null, kept("pass-1"));
+    await session.refresh();
+    await session.child({ table: "sheets", id: "kbudget" }).refresh();
+    expect(asks).toEqual([
+      { path: "/g/L1/open", body: { secret: "s", pass: "pass-1" } },
+      { path: "/g/L1/item", body: { secret: "s", pass: "pass-1", table: "sheets", id: "kbudget" } },
+    ]);
+    const plain = host(() => answer(200, person));
+    await new Session(link, "http://h", store(), plain.fetchFn, null, null, kept()).refresh();
+    await new Session(link, "http://h", store(), plain.fetchFn).refresh();
+    expect(plain.asks.map((a) => a.body)).toEqual([{ secret: "s" }, { secret: "s" }]);
+  });
+
+  it("renewal sends the pass: a token with under two minutes left is asked for again with it", async () => {
+    const { asks, fetchFn } = host(() => answer(200, { ...person, tokenExp: Date.now() + 60_000 }));
+    const session = new Session(link, "http://h", store(), fetchFn, null, null, kept("pass-1"));
+    await session.open();
+    await session.token();
+    expect(asks).toHaveLength(2);
+    expect(asks[1]).toEqual({ path: "/g/L1/open", body: { secret: "s", pass: "pass-1" } });
+  });
+
+  it("401 who is the gate, never an end: it carries the rule's kind, the ways in and his name, and the page is told whichever part asked", async () => {
+    const pass = kept("ended-pass");
+    const memory = store();
+    const session = new Session(link, "http://h", store(), host(() => answer(401, who)).fetchFn, null, memory, pass);
+    const told: OpenFailed[] = [];
+    session.onRefused = (err) => told.push(err);
+    await expect(session.refresh()).rejects.toMatchObject({ why: "who", who: { gate: { kind: "domain", domains: ["purdue.edu"] }, ways: ["code"], owner: "Landon Hale" } });
+    // A pass that ended is not this link's end: it stays until a new one takes its place, and nothing is remembered of an item.
+    expect(pass.get()).toBe("ended-pass");
+    expect(memory.get()).toBeNull();
+    await expect(session.child({ table: "docs", id: "kdocrun" }).refresh()).rejects.toMatchObject({ why: "who" });
+    expect(told.map((e) => e.why)).toEqual(["who", "who"]);
+    // It is not one of the failures the page waits out or says as out of reach.
+    await expect(openWhenUp(() => session.refresh(), { sleep: async () => {} })).rejects.toMatchObject({ why: "who" });
+    // A named rule's answer names no address and no domain.
+    const named = new Session(link, "http://h", store(), host(() => answer(401, { error: "who", gate: { kind: "emails" }, ways: [], owner: "Landon Hale" })).fetchFn);
+    await expect(named.refresh()).rejects.toMatchObject({ who: { gate: { kind: "emails" }, ways: [] } });
+  });
+
+  it("removed wipes the pass and is said in its own words; a link that is gone wipes it too", async () => {
+    const pass = kept("pass-1");
+    const session = new Session(link, "http://h", store(), host(() => answer(403, { error: "removed" })).fetchFn, null, null, pass);
+    const told: string[] = [];
+    session.onRefused = (err) => told.push(err.why);
+    await expect(session.refresh()).rejects.toMatchObject({ why: "removed" });
+    expect(pass.get()).toBeNull();
+    expect(told).toEqual(["removed"]);
+    expect(removedWords("Landon Hale")).toEqual({ title: "You no longer have access to this", detail: "Ask Landon Hale if you still need it." });
+    expect(removedWords().detail).toBe("Ask the person who sent it if you still need it.");
+
+    const other = kept("pass-2");
+    const gone = new Session(link, "http://h", store(), host(() => answer(403, { error: "gone" })).fetchFn, null, null, other);
+    gone.onRefused = (err) => told.push(err.why);
+    await expect(gone.refresh()).rejects.toMatchObject({ why: "gone" });
+    expect(other.get()).toBeNull();
+    expect(told).toEqual(["removed"]);
+    // A project's item that is gone says nothing of the link: the pass stays.
+    const item = kept("pass-3");
+    await expect(new Session(link, "http://h", store(), host(() => answer(403, { error: "gone" })).fetchFn, null, null, item).child({ table: "docs", id: "k" }).refresh()).rejects.toMatchObject({ why: "gone" });
+    expect(item.get()).toBe("pass-3");
+  });
+
+  it("an open that came is forgotten once the link asks who again: the next ask goes to the host", async () => {
+    let gated = false;
+    const { asks, fetchFn } = host(() => (gated ? answer(401, who) : answer(200, { ...person, tokenExp: Date.now() + 3_600_000 })));
+    const session = new Session(link, "http://h", store(), fetchFn, null, null, kept("pass-1"));
+    await session.open();
+    gated = true;
+    await expect(session.refresh()).rejects.toMatchObject({ why: "who" });
+    await expect(session.open()).rejects.toMatchObject({ why: "who" });
+    expect(asks).toHaveLength(3);
+  });
+
+  it("a second tab takes the first tab's pass", async () => {
+    // One browser: both tabs read the one pass; a `storage` event reaches the tab that did not write it.
+    const pass = kept();
+    const tabs = new EventTarget();
+    const { asks, fetchFn } = host((_, body) => (body.pass === "pass-1" ? answer(200, person) : answer(401, who)));
+    const second = new Session(link, "http://h", store(), fetchFn, null, null, pass);
+    await expect(second.refresh()).rejects.toMatchObject({ why: "who" });
+    let opened: Opened | null = null;
+    const opening: Promise<void>[] = [];
+    const stop = onPassElsewhere("L1", () => void opening.push(second.refresh().then((o) => void (opened = o))), tabs);
+    const write = (key: string, newValue: string | null) => tabs.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
+    // Another link's pass, and a pass taken away, open nothing.
+    write(passKey("L2"), "pass-9");
+    write(passKey("L1"), null);
+    expect(opening).toHaveLength(0);
+    // The first tab's code was right: it keeps the pass, and this tab opens with it.
+    pass.set("pass-1");
+    write(passKey("L1"), "pass-1");
+    await Promise.all(opening);
+    expect(opened).toMatchObject({ me: "guest:L1.p7", name: "Dana Lee" });
+    expect(asks.at(-1)?.body).toEqual({ secret: "s", pass: "pass-1" });
+    stop();
+    write(passKey("L1"), "pass-1");
+    expect(opening).toHaveLength(1);
   });
 });

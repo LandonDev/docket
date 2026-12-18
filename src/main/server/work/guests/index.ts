@@ -4,7 +4,7 @@ import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, Gues
 import { chipOf } from '@shared/work/guestChip'
 import { defaultDownloads, downloadKindOf, downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from '@shared/work/guestDownloads'
 import { guestTableOf } from '@shared/work/guestRoles'
-import { accessWords, gated } from '@shared/work/guestAccess'
+import { accessWords, gated, THREAD_EMAILS_MAX, type GuestAccess } from '@shared/work/guestAccess'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modules'
@@ -14,7 +14,8 @@ import { GuestRuntime, TICK_MS } from './links'
 import { ensureGuestTables, fileLinkId } from './store'
 import { requestsOf } from '../outbox/requests'
 import { canonicalPath } from '../service/ctx'
-import { EDITED_TELL, OPENED_TELL } from './tells'
+import { CODES_TELL, EDITED_TELL, OPENED_TELL } from './tells'
+import { ensureGuestCodeTables } from './codes'
 import { askOf, ensureGuestAttemptsTable, guestAttemptOf, makeOnce, rekeyOnce } from './attempts'
 import { guestsHealth } from './health'
 import { hisZone } from '../clock'
@@ -100,7 +101,7 @@ export const guestsTools: WorkTool[] = [
   {
     name: 'guest_link',
     description:
-      "Creates the link now. No Outbox item, no Create press. One named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page with no sign-in, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
+      "Creates the link now. No Outbox item, no Create press. One named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. Left as it is, the link opens for whoever holds its address, with no account. Give `emails` or `domain` when he says who may open it: the page then mails each visitor a code to prove their address, and only those people get in, each under their own name. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
     input: z.object({
       item: z.string().optional().describe("A document's or sheet's item id in this thread's canvas (from sheet_create, doc_create or canvas_open). Give one of item, docId, sheetId, projectId and path."),
       docId: z.string().optional().describe('A LifeOS document id (a canvas source\'s id, or from the doc tools).'),
@@ -114,11 +115,15 @@ export const guestsTools: WorkTool[] = [
         .array(z.enum(GUEST_DOWNLOADS))
         .max(5)
         .optional()
-        .describe('What the guest may download from the page: a document docx, pdf, md; a sheet xlsx, csv, pdf; [] for none. Leave it out for the default: every format, none in a Purdue job.')
+        .describe('What the guest may download from the page: a document docx, pdf, md; a sheet xlsx, csv, pdf; [] for none. Leave it out for the default: every format, none in a Purdue job.'),
+      emails: z.array(z.string().max(254)).max(THREAD_EMAILS_MAX).optional().describe(`Only these addresses may open it (${THREAD_EMAILS_MAX} at most), each after a mailed code. Give emails or domain, not both; neither means anyone with the address.`),
+      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after a mailed code.")
     }),
     readOnly: false,
     run: async (args, ctx) => {
-      const a = args as { item?: string; docId?: string; sheetId?: string; projectId?: string; path?: string; name: string; role: GuestLinkAct['role']; days: number; downloads?: GuestDownload[] }
+      const a = args as { item?: string; docId?: string; sheetId?: string; projectId?: string; path?: string; name: string; role: GuestLinkAct['role']; days: number; downloads?: GuestDownload[]; emails?: string[]; domain?: string }
+      if (a.emails?.length && a.domain) return fail('Give emails or domain, not both.')
+      const access: GuestAccess | null = a.emails?.length ? { kind: 'emails', emails: a.emails } : a.domain ? { kind: 'domain', domains: [a.domain] } : null
       if (a.item) {
         // A canvas item of this thread's own pane, taken as the source it shows.
         const it = ctx.canvas.get(a.item)
@@ -153,8 +158,8 @@ export const guestsTools: WorkTool[] = [
         const table = guestTableOf(source) ?? ''
         const kind = downloadKindOf(table)
         const downloads = a.downloads ?? (kind ? defaultDownloads(kind, ctx.scope.sector) : [])
-        const ask = { source, title: title.slice(0, 200), name: a.name.trim(), role: a.role, expiresAt: Date.now() + a.days * 24 * 60 * 60_000 }
-        const refused = guestRefusal(ask) ?? downloadsRefusal(table, downloads)
+        const ask = { source, title: title.slice(0, 200), name: a.name.trim(), role: a.role, expiresAt: Date.now() + a.days * 24 * 60 * 60_000, ...(access ? { access } : {}) }
+        const refused = guestRefusal({ ...ask, thread: true }) ?? downloadsRefusal(table, downloads)
         if (refused) return fail(refused)
         // Made at once: a link lets nobody in until its address reaches them, and only his Send carries it (the hold).
         const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by, downloads })
@@ -163,7 +168,9 @@ export const guestsTools: WorkTool[] = [
         const gone = withdrawn ? ` ${withdrawn === 1 ? 'Its earlier request in his Outbox is' : `Its ${withdrawn} earlier requests in his Outbox are`} withdrawn.` : ''
         const purdue = ctx.scope.sector === 'purdue' ? ` ${PURDUE_SHARE_LINE} Say so to him.` : ''
         const takes = kind ? (downloads.length ? ` ${link.name} can download it as ${downloads.map((f) => FORMAT_WORDS[f]).join(', ')}.` : ' It allows no download.') : ''
-        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}.${takes}${gone} Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
+        // A rule's codes are mailed only once his Send carries the address (fill.ts): said, so the thread does not promise a code sooner.
+        const opens = gated(link.access) ? ` It opens for ${accessWords(link.access)}, each after a code mailed to their address; no code is mailed until he sends the link.` : ''
+        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}.${opens}${takes}${gone} Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
       } catch (err) {
         return fail(errorText(err))
       }
@@ -244,7 +251,7 @@ const inFolder = (rt: GuestRuntime, path: string, workspaceId: string | null | u
 
 /** The Work preamble's line for sharing: make the link, put its chip in the draft; he sees the address and sends. */
 export const GUESTS_PREAMBLE =
-  "To share one of the owner's documents or sheets with someone outside, make a guest link with `guest_link` (one named person; view, comment or edit; days until it ends). It is live at once and you get its chip, `[[guest:<id>]]`, never its address: put the chip in the draft or reply where the link should go, and he sees the address and sends. Sending one of his documents means such a link unless he asks for a file. Docket has guest links: never tell him it has none or that you cannot hand one over. A whole project can be shown the same way (`guest_link` with `projectId`, view only): its tasks as they stand, and its documents and sheets read-only. `guest_link_list` lists this job's links."
+  "To share one of the owner's documents or sheets with someone outside, make a guest link with `guest_link` (one named person; view, comment or edit; days until it ends). It opens for whoever holds its address unless you name who may open it (`emails`, or a `domain`): those people prove their address with a mailed code. It is live at once and you get its chip, `[[guest:<id>]]`, never its address: put the chip in the draft or reply where the link should go, and he sees the address and sends. Sending one of his documents means such a link unless he asks for a file. Docket has guest links: never tell him it has none or that you cannot hand one over. A whole project can be shown the same way (`guest_link` with `projectId`, view only): its tasks as they stand, and its documents and sheets read-only. `guest_link_list` lists this job's links."
 
 const METHODS: ReadonlySet<string> = new Set(GuestsRequestSchemas.map((s) => s.shape.method.value))
 
@@ -254,6 +261,7 @@ export const guests: WorkModule = {
   ensure(db) {
     ensureGuestTables(db)
     ensureGuestAttemptsTable(db)
+    ensureGuestCodeTables(db)
   },
   async handle(req, ctx, by) {
     if (!METHODS.has(req.method)) return NOT_HANDLED
@@ -311,8 +319,12 @@ export const guests: WorkModule = {
         // The phone's press, answered once by its key: a repeat after a lost answer replaces the address no second time.
         return handled(await rekeyOnce(ctx.db, { attempt, linkId }, rekey, linkOf))
       }
-      case 'work.guests.address':
-        return handled({ url: rt.address(req.params.linkId) })
+      case 'work.guests.address': {
+        const url = rt.address(req.params.linkId)
+        // Copy address in his own window: from here a gated link's address is out by his press, so its codes may be mailed.
+        if (url && his) rt.cover(req.params.linkId)
+        return handled({ url })
+      }
       case 'work.guests.setOrigin':
         return handled(await rt.setOrigin(req.params.origin))
       case 'work.guests.revoke':
@@ -325,7 +337,7 @@ export const guests: WorkModule = {
   },
   tools: () => guestsTools,
   acts: [guestLinkKind as ActKindDef],
-  tells: [OPENED_TELL, EDITED_TELL],
+  tells: [OPENED_TELL, EDITED_TELL, CODES_TELL],
   preamble: () => GUESTS_PREAMBLE,
   start(ctx) {
     const rt = guestRuntime(ctx)

@@ -6,7 +6,7 @@ import type { LinkSeen } from '../service/routes/seen'
 import { guests } from '.'
 import { GuestRuntime } from './links'
 import { ensureGuestTables, GuestStore, type StoredLink } from './store'
-import { dayOf, EDITED_TELL, editedKey, OPENED_TELL, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
+import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, OPENED_TELL, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
 
 const ZONE = 'America/Chicago'
 /** 9:00 PM Central on Nov 24, 2026, and the same evening an hour and a day later. */
@@ -40,9 +40,34 @@ function rig() {
 }
 
 describe('what he is told of a guest link', () => {
-  it('lists its two kinds under People, where the digest shows them', () => {
-    expect(guests.tells).toEqual([OPENED_TELL, EDITED_TELL])
-    expect([OPENED_TELL.group, EDITED_TELL.group]).toEqual(['people', 'people'])
+  it('lists its three kinds under People, where the digest shows them', () => {
+    expect(guests.tells).toEqual([OPENED_TELL, EDITED_TELL, CODES_TELL])
+    expect([OPENED_TELL.group, EDITED_TELL.group, CODES_TELL.group]).toEqual(['people', 'people', 'people'])
+  })
+
+  it('a guest who asks for a code the job cannot mail: he is told why, by the job, under one key a day', async () => {
+    const r = rig()
+    const gate = (covered: boolean) =>
+      r.store.create({ name: 'Ken Ito', source: { at: 'lifeos', table: 'docs', id: covered ? 'kdoc2' : 'kdoc3' }, title: 'Budget notes', role: 'view', expiresAt: Date.now() + 24 * HOUR, bySession: null, access: { kind: 'domain', domains: ['acme.com'] }, covered }).link
+    const ask = (linkId: string, email: string) => r.rt.answerAsk({ what: 'who-code', linkId, email, name: 'Ken Ito', handle: 'h'.repeat(22) })
+    r.rt.mailer.ready = async () => ({ ready: false, why: 'outlook' })
+    const link = gate(true)
+    expect(await ask(link.id, 'ken@acme.com')).toEqual({ state: 'unavailable' })
+    await new Promise((done) => setTimeout(done, 20))
+    const key = codesKey('ws-purdue', dayOf(Date.now(), ZONE))
+    expect(r.told).toEqual([{ kind: 'guests.codes', workspaceId: 'ws-purdue', title: 'Guests cannot get codes for Purdue: its Outlook cannot send right now', key, open: { view: 'docs', workspaceId: 'ws-purdue', at: 'lifeos:docs:kdoc2' } }])
+    // The next guest the same day tells under the same key, so the digest holds one row for the job.
+    await ask(link.id, 'ana@acme.com')
+    await new Promise((done) => setTimeout(done, 20))
+    expect(r.told.map((t) => t.key)).toEqual([key, key])
+    // An address the rule leaves out, and a link he never sent, tell nothing: nobody he asked is waiting.
+    expect(await ask(link.id, 'eve@else.example')).toEqual({ state: 'domain' })
+    expect(await ask(gate(false).id, 'ken@acme.com')).toEqual({ state: 'unavailable' })
+    await new Promise((done) => setTimeout(done, 20))
+    expect(r.told).toHaveLength(2)
+    // The title is his job's name and fixed words: never an address or a name a guest typed.
+    expect(codesTitle('Purdue', 'capped')).toBe('Guests cannot get codes for Purdue: too many were asked for')
+    expect(codesTitle('Purdue', 'account')).toBe('Guests cannot get codes for Purdue: no mail account of the job can send one')
   })
 
   it('the first open of a link, once: by the name he gave it and the title it was made with', async () => {

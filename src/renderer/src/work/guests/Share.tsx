@@ -10,6 +10,7 @@ import { Tip } from "../../components/tip";
 import { Dialog } from "../../components/ui/dialog";
 import { loadToast } from "../../components/ui/toaster";
 import { copyText } from "../../lib/clipboard";
+import { accessWords, gated } from "@shared/work/guestAccess";
 import { dayOf, fileShareOf, mayHavePage, ROLE_WORDS, shareHomeOf, shareTargetOf, type GuestLinkRow } from "./api";
 import { openUrl } from "../../lib/native";
 import { useShareAsked } from "./sharePort";
@@ -156,11 +157,12 @@ function ShareOpener({ env, target, title, itemId, purdue = false, size = "xs", 
 
 /**
  * A link's address, shown once: read only and selectable, with Copy, and what
- * the guest may do until when. A copy that fails says so here, and the address
+ * the guest may do until when; a link with a rule says who it opens for, by a
+ * mailed code. A copy that fails says so here, and the address
  * stays to select by hand. Used by a new link and by Replace address, in the
  * sheet and in Settings.
  */
-export function MadeAddress({ url, link }: { url: string; link: Pick<GuestLinkRow, "name" | "role" | "expiresAt"> }) {
+export function MadeAddress({ url, link }: { url: string; link: MadeLink }) {
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const copy = async (): Promise<void> => {
@@ -183,14 +185,20 @@ export function MadeAddress({ url, link }: { url: string; link: Pick<GuestLinkRo
       </div>
       {copyError ? <ErrorLine error="It didn't copy. Select the address to copy it." /> : null}
       <p className="text-xs text-muted-foreground">
-        {link.name} can {ROLE_WORDS[link.role].toLowerCase()} until {dayOf(link.expiresAt)}. This address is shown only now.
+        {link.name} can {ROLE_WORDS[link.role].toLowerCase()} until {dayOf(link.expiresAt)}. {gated(link.access) ? `${madeClause(link.access)} ` : ""}This address is shown only now.
       </p>
     </div>
   );
 }
 
+/** What a made link's address needs of its row; `access` only where it has a rule. */
+type MadeLink = Pick<GuestLinkRow, "name" | "role" | "expiresAt" | "access">;
+
+/** A made link's rule as its own sentence: "Opens for anyone at purdue.edu, by a mailed code." */
+export const madeClause = (access: GuestLinkRow["access"]): string => `Opens for ${accessWords(access)}, by a mailed code.`;
+
 /** The link-made dialog alone: Settings' Replace address opens it on the new address. */
-export function MadeLinkDialog({ url, link, title, onClose }: { url: string; link: Pick<GuestLinkRow, "name" | "role" | "expiresAt">; title: string; onClose(): void }) {
+export function MadeLinkDialog({ url, link, title, onClose }: { url: string; link: MadeLink; title: string; onClose(): void }) {
   const { root, closeThen } = useClosingDialog(onClose, false);
   return (
     <Dialog {...root}>

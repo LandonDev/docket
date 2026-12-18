@@ -194,8 +194,23 @@ export function guestOf(principal: string | null | undefined): { link: string; p
 /** The principal of a link's one guest, or of one person under it. */
 export const guestPrincipal = (link: string, person?: string | null): string => (person ? `guest:${link}.${person}` : `guest:${link}`)
 
-/** A name as it is compared: case, accents' forms and spacing aside. */
-export const foldName = (name: string): string => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+/**
+ * Letters drawn like Latin ones, folded to what they pass for: the Cyrillic and Greek twins of Latin capitals, and
+ * the strokes that read as one another (i, l, 1). The common ones, not every one: a name is words on a page, and
+ * this only keeps a guest from passing for him or for another guest with a letter swapped.
+ */
+const ALIKE: Record<string, string> = {
+  а: 'a', в: 'b', е: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', ѕ: 's', і: 'l', ј: 'j', ԁ: 'd', һ: 'h', ԛ: 'q', ԝ: 'w', ӏ: 'l',
+  α: 'a', β: 'b', ε: 'e', ζ: 'z', η: 'h', ι: 'l', κ: 'k', μ: 'm', ν: 'n', ο: 'o', ρ: 'p', τ: 't', υ: 'y', χ: 'x',
+  i: 'l', '1': 'l', '|': 'l', '0': 'o'
+}
+
+/**
+ * A name as it is compared, never as it is shown: case, accents, spacing, marks nobody sees and look-alike letters
+ * aside. Two names that fold alike read alike.
+ */
+export const foldName = (name: string): string =>
+  [...name.normalize('NFKC').normalize('NFD').replace(/[\p{M}\p{Cf}]/gu, '').trim().replace(/\s+/g, ' ').toLowerCase()].map((c) => ALIKE[c] ?? c).join('')
 
 /** What a gated link tells a visitor who holds its address but has proved nothing: the rule's kind, and a domain rule's domains. Never the named emails. */
 export interface GuestGateFacts {

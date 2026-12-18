@@ -13,7 +13,7 @@ import type { GuestLinkRow } from "@shared/contract-work-guests";
 import type { HeldItem } from "@shared/work";
 
 const NAMES: Record<string, string> = { box: "The box", win: "Windows PC" };
-const calls = vi.hoisted(() => ({ list: [] as { env: string; method: string; params: Record<string, unknown> }[], links: [] as unknown[], failOnce: false, down: new Set<string>(), downWords: {} as Record<string, string>, revokeGate: null as Promise<void> | null, revokeRefusal: null as string | null, listGate: null as Promise<void> | null, itemGate: null as Promise<void> | null, pages: {} as Record<string, string>, homes: {} as Record<string, string>, addressDown: 0, opened: [] as string[], addressGate: null as Promise<void> | null }));
+const calls = vi.hoisted(() => ({ list: [] as { env: string; method: string; params: Record<string, unknown> }[], links: [] as unknown[], failOnce: false, down: new Set<string>(), downWords: {} as Record<string, string>, revokeGate: null as Promise<void> | null, revokeRefusal: null as string | null, listGate: null as Promise<void> | null, itemGate: null as Promise<void> | null, pages: {} as Record<string, string>, homes: {} as Record<string, string>, addressDown: 0, opened: [] as string[], addressGate: null as Promise<void> | null, createRefusal: null as string | null, accessRefusal: null as string | null, accessGate: null as Promise<void> | null }));
 vi.mock("../../lib/connection", async (original) => {
   const linkOf = (env: string) => ({
     environmentId: env,
@@ -40,8 +40,14 @@ vi.mock("../../lib/connection", async (original) => {
         return { address: calls.pages[path] ?? null, app: null, ...(calls.homes[path] ? { home: calls.homes[path] } : {}) };
       }
       if (method === "work.guests.forItem" || method === "work.guests.list") return calls.links;
+      if (method === "work.guests.create" && calls.createRefusal) throw new Error(calls.createRefusal);
+      if (method === "work.guests.setAccess") {
+        if (calls.accessGate) await calls.accessGate;
+        if (calls.accessRefusal) throw new Error(calls.accessRefusal);
+        return { ok: true };
+      }
       if (method === "work.guests.create")
-        return { link: { ...LINK, name: params.name, role: params.role, expiresAt: params.expiresAt }, url: "https://tempcode.landonhale.com/g/abc#k=secret" };
+        return { link: { ...LINK, name: params.name, role: params.role, expiresAt: params.expiresAt, ...(params.access ? { access: params.access } : {}) }, url: "https://tempcode.landonhale.com/g/abc#k=secret" };
       if (method === "work.guests.revoke") {
         if (calls.revokeGate) await calls.revokeGate;
         if (calls.revokeRefusal) throw new Error(calls.revokeRefusal);
@@ -99,6 +105,9 @@ afterEach(() => {
   calls.revokeGate = null;
   calls.addressGate = null;
   calls.revokeRefusal = null;
+  calls.createRefusal = null;
+  calls.accessRefusal = null;
+  calls.accessGate = null;
   calls.itemGate = null;
   calls.pages = {};
   calls.homes = {};
@@ -546,6 +555,179 @@ describe("Share: what the guest can download", () => {
     expect(calls.list.find((c) => c.method === "work.guests.create")!.params).not.toHaveProperty("downloads");
     // A link from an older host has no downloads: its facts are as before.
     expect(linkFacts({ ...LINK, open: 0 })).not.toContain("downloaded");
+  });
+});
+
+describe("Share: who can open", () => {
+  const choose = async (name: string, within_: HTMLElement = document.body) => {
+    await act(async () => fireEvent.click(within(within_).getByRole("combobox", { name: "Who can open" })));
+    const option = await screen.findByRole("option", { name });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+  };
+  const openSheet = async (links: GuestLinkRow[] = []) => {
+    const { ShareButton } = await import("./Share");
+    calls.links = links;
+    render(<ShareButton env="box" source={{ at: "lifeos", table: "docs", id: "kd1" }} kind="document" title="Run of show" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
+  };
+  const created = () => calls.list.filter((c) => c.method === "work.guests.create");
+  const press = () => fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+
+  it("is a row between For and Can with three choices, anyone with the link first, and a field only under a rule", async () => {
+    await openSheet();
+    const rows = [...document.querySelectorAll("[data-share-sheet] form [data-slot=dialog-field], [data-share-sheet] form [data-slot=dialog-field-row]")].map((row) => row.querySelector("label, [data-slot=item-title]")!.textContent);
+    expect(rows).toEqual(["For", "Who can open", "Can", "Download", "Ends"]);
+    const choice = screen.getByRole("combobox", { name: "Who can open" });
+    expect(choice.textContent).toBe("Anyone with the link");
+    expect(document.querySelector("[data-who-field]")).toBeNull();
+    await act(async () => fireEvent.click(choice));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Anyone with the link", "These people", "Anyone at"]);
+  });
+
+  it("sends no access for anyone with the link, as a link always was made, and the address says no rule", async () => {
+    await openSheet();
+    press();
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    expect(created()[0].params).not.toHaveProperty("access");
+    expect(screen.getByText(/shown only now/).textContent).toMatch(/^Dana Lee can view until [\w, ]+\. This address is shown only now\.$/);
+  });
+
+  it("sends these people's emails as they are kept, and the made address says who it opens for, by a mailed code", async () => {
+    await openSheet();
+    await choose("These people");
+    fireEvent.change(screen.getByRole("textbox", { name: "Emails" }), { target: { value: "Ken@Acme.com; dana@acme.com, ken@acme.com" } });
+    press();
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    expect(created()[0].params.access).toEqual({ kind: "emails", emails: ["ken@acme.com", "dana@acme.com"] });
+    expect(screen.getByText(/shown only now/).textContent).toContain(". Opens for 2 people, by a mailed code. This address is shown only now.");
+    // New link starts again on anyone with the link.
+    fireEvent.click(screen.getByRole("button", { name: "New link" }));
+    expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone with the link");
+  });
+
+  it("sends anyone at a domain, typed with or without its @", async () => {
+    await openSheet();
+    await choose("Anyone at");
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "@Purdue.edu" } });
+    press();
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    expect(created()[0].params.access).toEqual({ kind: "domain", domains: ["purdue.edu"] });
+    expect(screen.getByText(/shown only now/).textContent).toContain("Opens for anyone at purdue.edu, by a mailed code.");
+  });
+
+  it("says what is wrong with the rule under its field, in guestAccess's words, and makes no link until it stands", async () => {
+    await openSheet();
+    await choose("Anyone at");
+    // Nothing is said while he is still choosing.
+    expect(document.querySelector("[data-who-error]")).toBeNull();
+    press();
+    expect((await screen.findByText("Name a domain.")).id).toBe(screen.getByRole("textbox", { name: "Domains" }).getAttribute("aria-describedby"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "gmail.com" } });
+    expect(screen.getByText("A domain rule needs an organisation’s domain.")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Domains" }).getAttribute("aria-invalid")).toBe("true");
+    press();
+    expect(created()).toHaveLength(0);
+    await choose("These people");
+    fireEvent.change(screen.getByRole("textbox", { name: "Emails" }), { target: { value: "ken@" } });
+    expect(screen.getByText("ken@ is not an email address.")).toBeTruthy();
+    // What he typed for the domain is kept while he changes his mind.
+    await choose("Anyone at");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Domains" }).value).toBe("gmail.com");
+  });
+
+  it("says a bad address once he leaves the field, and tidies a good list as it is kept", async () => {
+    await openSheet();
+    await choose("These people");
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Emails" });
+    fireEvent.change(field, { target: { value: "Ken@Acme.com  ken@acme.com" } });
+    fireEvent.blur(field);
+    expect(field.value).toBe("ken@acme.com");
+    expect(document.querySelector("[data-who-error]")).toBeNull();
+    fireEvent.change(field, { target: { value: "ken" } });
+    fireEvent.blur(field);
+    expect(screen.getByText("ken is not an email address.")).toBeTruthy();
+  });
+
+  it("says the host's refusal where a failed Create is said, the form and what he typed still there", async () => {
+    const { GATE_WORDS } = await import("@shared/work/guestAccess");
+    calls.createRefusal = GATE_WORDS.noWay;
+    await openSheet();
+    await choose("Anyone at");
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu" } });
+    press();
+    expect(await screen.findByText("This computer cannot mail a code yet.")).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Domains" }).value).toBe("purdue.edu");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "For" }).value).toBe("Dana Lee");
+  });
+
+  it("says a link's rule in its facts, and a link with no rule reads as it always did", async () => {
+    const { linkFacts } = await import("./api");
+    const { madeClause } = await import("./Share");
+    const at = { ...LINK, open: 0 };
+    expect(linkFacts({ ...at, access: { kind: "domain", domains: ["purdue.edu"] } })).toMatch(/^Edit, anyone at purdue\.edu, made \w{3} \d+, not opened yet, until \w{3} \d+$/);
+    expect(linkFacts({ ...at, access: { kind: "emails", emails: ["a@acme.com", "b@acme.com", "c@acme.com"] } }, { item: true })).toMatch(/^Edit, Run of show, 3 people, made /);
+    expect(linkFacts({ ...at, access: { kind: "emails", emails: ["ken@acme.com"] } })).toMatch(/^Edit, ken@acme\.com, made /);
+    expect(linkFacts(at)).toMatch(/^Edit, made \w{3} \d+, not opened yet, until \w{3} \d+$/);
+    expect(linkFacts({ ...at, access: { kind: "anyone" } })).toBe(linkFacts(at));
+    expect(madeClause({ kind: "domain", domains: ["purdue.edu", "cosmicgames.com"] })).toBe("Opens for anyone at purdue.edu or cosmicgames.com, by a mailed code.");
+    expect(madeClause({ kind: "emails", emails: ["ken@acme.com"] })).toBe("Opens for ken@acme.com, by a mailed code.");
+  });
+
+  it("changes a made link's rule from its menu, in a dialog on that link: Save asks the host, spins, and the row reads again", async () => {
+    await openSheet([{ ...LINK, access: { kind: "emails", emails: ["ken@acme.com"] } }]);
+    await screen.findByText(/^Edit, ken@acme\.com, made/);
+    fireEvent.click(screen.getByRole("button", { name: "Sam Ortiz's link" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Who can open…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Who can open" });
+    expect(within(dialog).getByText("Link for Sam Ortiz")).toBeTruthy();
+    // The rule as it stands, in the same control.
+    expect(within(dialog).getByRole("combobox", { name: "Who can open" }).textContent).toBe("These people");
+    const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Emails" });
+    expect(field.value).toBe("ken@acme.com");
+    // A rule that cannot stand is said, and nothing is asked.
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Name at least one email.")).toBeTruthy();
+    expect(calls.list.some((c) => c.method === "work.guests.setAccess")).toBe(false);
+    fireEvent.change(field, { target: { value: "ken@acme.com, dana@acme.com" } });
+    let open!: () => void;
+    calls.accessGate = new Promise<void>((resolve) => (open = resolve));
+    const reads = calls.list.filter((c) => c.method === "work.guests.forItem").length;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.list.find((c) => c.method === "work.guests.setAccess")).toMatchObject({ env: "box", params: { linkId: "abc", access: { kind: "emails", emails: ["ken@acme.com", "dana@acme.com"] } } }));
+    // While the host is asked: Save busy, Cancel waiting.
+    expect(within(dialog).getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true);
+    await act(async () => open());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Who can open" })).toBeNull());
+    expect(calls.list.filter((c) => c.method === "work.guests.forItem").length).toBeGreaterThan(reads);
+  });
+
+  it("opens a link to anyone again, keeps the host's refusal in the dialog, and asks nothing for a rule left as it was", async () => {
+    await openSheet([{ ...LINK, access: { kind: "domain", domains: ["purdue.edu"] } }]);
+    const ask = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Sam Ortiz's link" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Who can open…" }));
+      return screen.findByRole("dialog", { name: "Who can open" });
+    };
+    let dialog = await ask();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Who can open" })).toBeNull());
+    expect(calls.list.some((c) => c.method === "work.guests.setAccess")).toBe(false);
+    dialog = await ask();
+    await choose("Anyone with the link", dialog);
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    calls.accessRefusal = "This computer cannot mail a code yet.";
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("This computer cannot mail a code yet.")).toBeTruthy();
+    calls.accessRefusal = null;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.list.filter((c) => c.method === "work.guests.setAccess").at(-1)?.params).toEqual({ linkId: "abc", access: { kind: "anyone" } }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Who can open" })).toBeNull());
   });
 });
 

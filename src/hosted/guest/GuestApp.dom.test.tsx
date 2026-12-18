@@ -22,6 +22,9 @@ const projection = (docs = [{ id: "kdocrun", title: "Run of show" }]): GuestProj
   sheets: [],
 });
 
+/** When the link ends: far enough off that no run of these tests is past it (2026-12-18 was, from that evening on). */
+const UNTIL = Date.UTC(2099, 11, 18);
+
 /** The service: the link's projection now (null: the link is gone), and a listed document's text. */
 const service = { now: projection() as GuestProjection | null, text: "Check-in opens at the north doors.", docDown: false };
 
@@ -34,7 +37,7 @@ beforeEach(() => {
     const body = JSON.parse(String(init.body)) as { table?: string; id?: string };
     const answer = (status: number, json: unknown) => ({ ok: status < 400, status, json: async () => json }) as Response;
     if (!service.now) return answer(403, { error: "gone" });
-    if (new URL(url).pathname.endsWith("/open")) return answer(200, { kind: "project", role: "view", name: "Dana Lee", title: "Spring LAN", owner: "Landon Hale", expiresAt: Date.UTC(2026, 11, 18), me: "guest:L1", projection: service.now });
+    if (new URL(url).pathname.endsWith("/open")) return answer(200, { kind: "project", role: "view", name: "Dana Lee", title: "Spring LAN", owner: "Landon Hale", expiresAt: UNTIL, me: "guest:L1", projection: service.now });
     if (!service.now.docs.some((d) => d.id === body.id)) return answer(403, { error: "gone" });
     if (service.docDown) return answer(500, { error: "down" });
     return answer(200, { kind: "doc", role: "view", title: "Run of show", expiresAt: 0, me: "guest:L1", doc: body.id, markdown: service.text });
@@ -254,14 +257,122 @@ describe("a page that does not open", () => {
   it("remembers the link when it opens, so the same browser can say it ended once it has", async () => {
     render(<GuestApp />);
     await first("Book the ballroom");
-    expect(JSON.parse(localStorage.getItem("tc-guest:L1")!)).toMatchObject({ until: Date.UTC(2026, 11, 18), owner: "Landon Hale" });
+    expect(JSON.parse(localStorage.getItem("tc-guest:L1")!)).toMatchObject({ until: UNTIL, owner: "Landon Hale" });
     cleanup();
     service.now = null;
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 19), shouldAdvanceTime: true });
+    vi.useFakeTimers({ now: UNTIL + 86_400_000, shouldAdvanceTime: true });
     render(<GuestApp />);
-    const day = new Date(Date.UTC(2026, 11, 18)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const day = new Date(UNTIL).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     expect(await screen.findByText(`This link ended ${day}`)).toBeTruthy();
     expect(screen.getByText("Ask Landon Hale for a new one if you still need it.")).toBeTruthy();
     localStorage.clear();
+  });
+});
+
+describe("a link that asks who its guest is", () => {
+  const who = { error: "who", gate: { kind: "domain", domains: ["purdue.edu"] }, ways: ["code"], owner: "Landon Hale" };
+  const answer = (status: number, json: unknown) => ({ ok: status < 400, status, json: async () => json }) as Response;
+  /** The host of a gated link: opens for `pass-1` alone, and answers the gate's calls. */
+  const gated = (o: { removed?: boolean } = {}) => {
+    const asks: { path: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      asks.push({ path, body });
+      if (path.endsWith("/who/code")) return answer(200, { state: "sent" });
+      if (path.endsWith("/who/code/check")) return body.code === "418203" ? answer(200, { state: "ok", pass: "pass-1" }) : answer(200, { state: "wrong", left: 4 });
+      if (path.endsWith("/who/code/state")) return answer(200, { code: "live" });
+      if (o.removed) return answer(403, { error: "removed" });
+      if (body.pass !== "pass-1") return answer(401, who);
+      return answer(200, { kind: "project", role: "view", name: "Dana Lee", title: "Spring LAN", owner: "Landon Hale", expiresAt: Date.UTC(2026, 11, 18), me: "guest:L1.p7", projection: service.now });
+    });
+    return asks;
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  const gate = () => screen.findByText("Landon Hale shared this with certain people.", {}, { timeout: 8000 });
+
+  it("draws the gate in place of the item: his name, no title, no line, and never the words of an end", async () => {
+    const asks = gated();
+    render(<GuestApp />);
+    expect(await gate()).toBeTruthy();
+    expect(asks[0]).toEqual({ path: "/g/L1/open", body: { secret: "k".repeat(43) } });
+    expect(document.querySelector("header")).toBeNull();
+    expect(screen.queryByText(/Spring LAN/)).toBeNull();
+    expect(screen.queryByText(/no longer opens|cannot be reached|Too many tries/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("opens with the pass a right code earns, sent with the secret; a wrong code opens nothing", async () => {
+    const asks = gated();
+    render(<GuestApp />);
+    await gate();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana Lee" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "dana@purdue.edu" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+    const code = await screen.findByLabelText(/Enter the 6-digit code for/);
+    expect(sessionStorage.getItem("tc-guest-code:L1")).toContain("dana@purdue.edu");
+    await act(async () => void fireEvent.change(code, { target: { value: "000000" } }));
+    expect(screen.getByRole("alert").textContent).toBe("That code is not right. 4 tries left.");
+    expect(asks.filter((a) => a.path.endsWith("/open"))).toHaveLength(1);
+    await act(async () => void fireEvent.change(code, { target: { value: "418203" } }));
+    expect(await first("Book the ballroom")).toBeTruthy();
+    expect(localStorage.getItem("tc-guest-pass:L1")).toBe("pass-1");
+    expect(sessionStorage.getItem("tc-guest-code:L1")).toBeNull();
+    expect(asks.filter((a) => a.path.endsWith("/open")).at(-1)?.body).toEqual({ secret: "k".repeat(43), pass: "pass-1" });
+  });
+
+  it("a visit with the pass kept opens at once, and a pass written by another tab opens a tab at the gate", async () => {
+    localStorage.setItem("tc-guest-pass:L1", "pass-1");
+    gated();
+    render(<GuestApp />);
+    expect(await first("Book the ballroom")).toBeTruthy();
+    cleanup();
+    localStorage.clear();
+    const asks = gated();
+    render(<GuestApp />);
+    await gate();
+    localStorage.setItem("tc-guest-pass:L1", "pass-1");
+    await act(async () => void window.dispatchEvent(Object.assign(new Event("storage"), { key: "tc-guest-pass:L1", newValue: "pass-1" })));
+    expect(await first("Book the ballroom")).toBeTruthy();
+    expect(asks.at(-1)?.body).toMatchObject({ pass: "pass-1" });
+  });
+
+  it("a person he removed is told so in its own words, and the pass leaves this device", async () => {
+    localStorage.setItem("tc-guest-pass:L1", "pass-1");
+    localStorage.setItem("tc-guest:L1", JSON.stringify({ until: Date.UTC(2026, 11, 18), owner: "Landon Hale" }));
+    gated({ removed: true });
+    render(<GuestApp />);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("You no longer have access to this");
+    expect(screen.getByText("Ask Landon Hale if you still need it.")).toBeTruthy();
+    expect(localStorage.getItem("tc-guest-pass:L1")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a link that ends wipes the pass with everything else", async () => {
+    localStorage.setItem("tc-guest-pass:L1", "pass-1");
+    service.now = null;
+    render(<GuestApp />);
+    expect(await screen.findByText("This link no longer opens anything")).toBeTruthy();
+    expect(localStorage.getItem("tc-guest-pass:L1")).toBeNull();
+  });
+
+  it("a page open under a pass that ended meets the gate, not an end, when one of its parts is told the link is gone", async () => {
+    localStorage.setItem("tc-guest-pass:L1", "pass-1");
+    document.title = "Docket";
+    gated();
+    render(<GuestApp />);
+    await first("Book the ballroom");
+    expect(document.title).toBe("Spring LAN");
+    // He tightened the rule: the pass ends, and the page's next read of the project is refused.
+    vi.stubGlobal("fetch", async () => answer(401, who));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(await gate()).toBeTruthy();
+    expect(screen.queryByText("Book the ballroom")).toBeNull();
+    // The tab stops naming the item with the page.
+    expect(document.title).toBe("Docket");
+    expect(localStorage.getItem("tc-guest-pass:L1")).toBe("pass-1");
   });
 });

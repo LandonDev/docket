@@ -10,7 +10,7 @@ import { openingView, openingZoom, PAGES_FROM } from "./opening";
 import { afterRevoked, watchedSocket } from "./ending";
 import type { Frame } from "./frame";
 import { bindDocument } from "./frameDoc";
-import { offlinePrefix, wipeOffline } from "./offline";
+import { copyKey, offlinePrefix, wipeOffline } from "./offline";
 import { commentLeft } from "./place";
 import { OpenFailed, commentsOnPage, type Opened, type Session } from "./session";
 import { guestThreads } from "./threads";
@@ -104,7 +104,7 @@ export function DocPage({
     window.addEventListener("offline", off);
     return () => window.removeEventListener("offline", off);
   }, []);
-  const threads = useMemo(() => (opened.role === "view" || opened.comments === false ? null : guestThreads(session, doc)), [session, doc, opened.role, opened.comments]);
+  const threads = useMemo(() => (opened.role === "view" || opened.comments === false ? null : guestThreads(session, doc, opened.me)), [session, doc, opened.me, opened.role, opened.comments]);
   const goneRef = useRef(onGone);
   goneRef.current = onGone;
   const fresh = useMemo(
@@ -131,8 +131,8 @@ export function DocPage({
           if (!q) setHeld(false);
         },
         // The update is in this device's copy too: left there, the next open would send it again and be cut again.
-        tooBig: () => void (linkId !== null ? wipeOffline(linkId, doc) : Promise.resolve()).then(() => setStopped("big")),
-        full: () => void (linkId !== null ? wipeOffline(linkId, doc) : Promise.resolve()).then(() => setStopped("full")),
+        tooBig: () => void (linkId !== null ? wipeOffline(linkId, doc, undefined, opened.me) : Promise.resolve()).then(() => setStopped("big")),
+        full: () => void (linkId !== null ? wipeOffline(linkId, doc, undefined, opened.me) : Promise.resolve()).then(() => setStopped("full")),
         tooMuch: () => setHeld(true),
         // What the copy holds was written under another name than this link's: it is let go and the document read afresh, once.
         ...(kept
@@ -140,19 +140,19 @@ export function DocPage({
               refusedCopy: () => {
                 if (sessionStorage.getItem(WIPED) === doc) return void afterRevoked(() => session.refresh(), opened.role, { gone: () => goneRef.current(), reopen: () => window.location.reload(), again: () => {} });
                 sessionStorage.setItem(WIPED, doc);
-                void wipeOffline(linkId, doc).then(() => window.location.reload());
+                void wipeOffline(linkId, doc, undefined, opened.me).then(() => window.location.reload());
               },
             }
           : {}),
       }),
-    [session, opened.role, linkId, kept, doc],
+    [session, opened.role, opened.me, linkId, kept, doc],
   );
   const adapters = useMemo<Partial<EditorAdapters>>(
     () => ({
       // Every token the editor asks for (on connect, and every minute) asks the service again:
       // a link revoked or ended answers "gone" there, and the page says so.
       // A line that dropped, or a host that restarted, is tried again about every second for the first half minute, then every five.
-      collab: { url: session.socketUrl(opened), getToken: () => fresh(), offline: kept ? offlinePrefix(linkId) : false, socket, reconnect: RECONNECT },
+      collab: { url: session.socketUrl(opened), getToken: () => fresh(), offline: kept ? offlinePrefix(copyKey(linkId, opened.me)) : false, socket, reconnect: RECONNECT },
       threads: threads?.adapter ?? null,
       identity: {
         // The owner's own page says his name: a guest reads it on his caret (the host hands it over with his pass).
