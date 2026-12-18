@@ -183,13 +183,14 @@ async function main(): Promise<void> {
   const keyOf = async (ws: { id: string }): Promise<string> => (await placeOf(ws.id))?.key ?? ''
   const front = await repoAt('code-practice', 'Code practice')
   const other = await repoAt('code-other', 'Other code')
-  const job = await rpc<{ id: string; path: string }>('workspace.create', { kind: 'work', name: 'Away Work', sector: 'away-work' })
+  // A job with no sector: one with a sector is made only once its LifeOS sector has been reviewed on its host.
+  const job = await rpc<{ id: string; path: string }>('workspace.create', { kind: 'work', name: 'Away Work' })
   const places: Place[] = [
     { name: 'the repo in front', ws: front, key: await keyOf(front) },
     { name: 'the other repo', ws: other, key: await keyOf(other) },
     { name: 'the job', ws: job, scope: 'work', key: await keyOf(job) }
   ]
-  check('the host names each workspace by its own key', /^code:[^:]+:.+$/.test(places[0]!.key) && /^code:[^:]+:.+$/.test(places[1]!.key) && places[0]!.key !== places[1]!.key && places[2]!.key === 'job:away-work', places.map((p) => p.key).join(' | '))
+  check('the host names each workspace by its own key', /^code:[^:]+:.+$/.test(places[0]!.key) && /^code:[^:]+:.+$/.test(places[1]!.key) && places[0]!.key !== places[1]!.key && /^job:[^:]+:.+$/.test(places[2]!.key), places.map((p) => p.key).join(' | '))
   check('the host answers no key for a workspace it does not hold', (await placeOf('no-such-workspace')) === undefined)
   check('the host names each workspace as its key names it', (await placeOf(front.id))?.name === 'Code practice' && (await placeOf(job.id))?.name === 'Away Work')
 
