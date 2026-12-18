@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { sessionStore } from '../../../lib/tcserver/store'
-import { useLivePanel, useLivePeek } from './live'
+import { snapshot, useLivePanel, useLivePeek } from './live'
 
 const panel = { current: document.createElement('div') }
 
@@ -16,7 +16,7 @@ afterEach(() => {
 it('grants four panels, fills a vacancy and gives the peek sole use until it closes', () => {
   const calls = vi.spyOn(sessionStore, 'showApart')
   const panels = ['a', 'b', 'c', 'd', 'e'].map(id => renderHook(() => useLivePanel(id, panel)))
-  expect(panels.map(p => p.result.current)).toEqual(['a', 'b', 'c', 'd', null])
+  expect(panels.map(p => p.result.current)).toEqual(['a', 'b', 'c', 'd', snapshot])
   panels[1].unmount()
   expect(panels[4].result.current).toBe('e')
   expect([...sessionStore.shownApart()]).toEqual(['a', 'c', 'd', 'e'])
@@ -79,9 +79,32 @@ it('counts an existing Work dock against the cap and leaves it held', () => {
     dock.unmount()
     expect([...sessionStore.shownApart()]).toEqual(['dock'])
     const views = ['a', 'b', 'c', 'd'].map(id => renderHook(() => useLivePanel(id, panel)))
-    expect(views.map(v => v.result.current)).toEqual(['a', 'b', 'c', null])
+    expect(views.map(v => v.result.current)).toEqual(['a', 'b', 'c', snapshot])
     expect([...sessionStore.shownApart()]).toEqual(['dock', 'a', 'b', 'c'])
   } finally {
-    sessionStore.showApart('dock', false)
+    act(() => sessionStore.showApart('dock', false))
   }
+})
+
+it('keeps a dock that opens after the panel, even when both hold the same session', () => {
+  const view = renderHook(() => useLivePanel('bay', panel))
+  act(() => sessionStore.showApart('bay', true))
+  try {
+    view.unmount()
+    expect([...sessionStore.shownApart()]).toEqual(['bay'])
+  } finally {
+    act(() => sessionStore.showApart('bay', false))
+  }
+})
+
+it('returns and reclaims a slot as a dock opens and closes', () => {
+  const views = ['a', 'b', 'c', 'd'].map(id => renderHook(() => useLivePanel(id, panel)))
+  act(() => sessionStore.showApart('dock', true))
+  try {
+    expect([...sessionStore.shownApart()]).toEqual(['a', 'b', 'c', 'dock'])
+    expect(views[3].result.current).toBe(snapshot)
+  } finally {
+    act(() => sessionStore.showApart('dock', false))
+  }
+  expect(views[3].result.current).toBe('d')
 })

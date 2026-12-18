@@ -344,7 +344,10 @@ Looking at a panel leaves focus and the read mark alone.
 
 `features/overview/live.ts` shares four slots across visible panels and
 Peek. Scrolling a panel out of view, hiding Overview or opening Peek
-releases its hold. The store keeps its usual recent history.
+releases its hold. Work docks count toward the limit. Each surface
+releases only its own hold. A panel waiting for a slot shows any text
+already in memory without loading more. The store keeps its usual
+recent history.
 
 `Tail.tsx` subscribes to one session. The transcript alone shows bones
 while it loads. If the computer goes offline, its name and state appear

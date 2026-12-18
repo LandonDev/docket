@@ -10,13 +10,14 @@ import { useSessionById } from '../../../lib/threads/agents'
 import { AgentTranscript } from '../../../surfaces/AgentTranscript'
 import { SurfaceSkeleton } from '../../../surfaces/SurfaceSkeleton'
 import type { TailProps } from './Panel'
-import { useLivePanel } from './live'
+import { snapshot, useLivePanel } from './live'
 import './tail.css'
 
 type Post = { id: string; environmentId: string; through: number; seq: number; line?: string }
 
 type Props = Pick<TailProps, 'onStatus'> & {
   id: string
+  live: boolean
   environmentId: string
   offline?: string
   lastPost: RefObject<Post | null>
@@ -25,8 +26,9 @@ type Props = Pick<TailProps, 'onStatus'> & {
 
 // A status post advances the event cursor but makes no transcript block.
 // Read the remote page the store kept, then follow posts as they fold.
-function useStatus({ id, environmentId, onStatus, lastPost }: Props, loaded: boolean) {
+function useStatus({ id, environmentId, onStatus, lastPost, live }: Props, loaded: boolean) {
   useLayoutEffect(() => {
+    if (!live) return
     const previous = lastPost.current
     const post: Post = previous?.id === id && previous.environmentId === environmentId
       ? previous
@@ -71,7 +73,7 @@ function useStatus({ id, environmentId, onStatus, lastPost }: Props, loaded: boo
       off()
       onStatus(undefined)
     }
-  }, [id, environmentId, onStatus, loaded, lastPost])
+  }, [id, environmentId, onStatus, loaded, lastPost, live])
 }
 
 // AgentTranscript owns row measurement. A panel follows the end even when a
@@ -116,15 +118,16 @@ function useEnd(hasText: boolean, pageId: string | null, paged: Props['paged']) 
 }
 
 const Transcript = memo(function Transcript(props: Props) {
-  const { id, environmentId, offline } = props
-  tallyRender('overviewTail')
-  const session = useSessionById(id)
+  const { id, environmentId, offline, live } = props
+  if (live) tallyRender('overviewTail')
+  const active = useSessionById(live ? id : null)
+  const session = live ? active : sessionStore.get(id)
   const current = session?.environmentId === environmentId ? session : undefined
   const phase = current?.load?.phase
   const loaded = !!current?.loaded || phase === 'loaded'
   const blocks = current?.blocks
   useStatus(props, loaded)
-  const box = useEnd(!!blocks?.length, loaded && !offline ? id : null, props.paged)
+  const box = useEnd(!!blocks?.length, live && loaded && !offline ? id : null, props.paged)
   const failed = phase === 'failed' || phase === 'gone'
   return (
     <>
@@ -137,7 +140,7 @@ const Transcript = memo(function Transcript(props: Props) {
             <AgentTranscript blocks={blocks} busy={current?.busy} cwd={current?.cwd}
               harness={current?.harness} liveState={false} />
           </div>
-        ) : offline ? null : failed ? (
+        ) : offline || !live ? null : failed ? (
           <div className="ov-tail-line">Couldn’t load the transcript. Open the thread to retry.</div>
         ) : !loaded ? <SurfaceSkeleton kind="transcript" label="Loading transcript" /> : null}
       </div>
@@ -152,7 +155,7 @@ export function Tail({ item, visible, onStatus }: TailProps) {
   const { environmentId, ref } = item.row
   const owner = useSessionMetaValue(visible ? ref.sessionId : null, meta => meta.environmentId)
   const matches = owner === environmentId && sessionStore.hostIdOf(environmentId) === ref.host
-  const id = useLivePanel(visible && matches ? ref.sessionId : null, panel)
+  const slot = useLivePanel(visible && matches ? ref.sessionId : null, panel)
   const host = item.host
   const away = !host || host.state === 'offline' || host.state === 'stale'
   const state = visible && away ? hostStateNow(environmentId) : null
@@ -160,8 +163,9 @@ export function Tail({ item, visible, onStatus }: TailProps) {
     { name: state?.name || 'The computer', own: false, link: { is: 'offline', since: null } }).sentence : undefined
   return (
     <div ref={panel} className="ov-live">
-      {id ? (
-        <Transcript key={item.key} {...{ id, environmentId, offline, onStatus, lastPost, paged }} />
+      {slot ? (
+        <Transcript key={item.key} id={ref.sessionId} live={slot !== snapshot}
+          {...{ environmentId, offline, onStatus, lastPost, paged }} />
       ) : visible && !matches && (offline || owner ? (
         <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
       ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}

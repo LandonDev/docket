@@ -845,6 +845,7 @@ class SessionStore {
     this.archivedLoads.clear();
     this.mounted = null;
     this.apart.clear();
+    this.apartOwners.clear();
     this.recent = [];
     this.rowBodies.clear();
     this.rowBodyLoads.clear();
@@ -1582,23 +1583,46 @@ class SessionStore {
 
   /** Sessions shown outside every pane (a Work dock's chat): mounted as a pane's are while shown. */
   private apart = new Set<string>();
+  private apartOwners = new Map<string, Set<symbol | undefined>>();
+  private apartListeners = new Set<(owner?: symbol) => void>();
+
+  onApartChange(listener: (owner?: symbol) => void): () => void {
+    this.apartListeners.add(listener);
+    return () => { this.apartListeners.delete(listener); };
+  }
 
   /**
    * A chat drawn outside every pane (a Work dock) shows `id`, or (`shown` false) let it go. While shown it is in
    * the mounted set: its transcript stays loaded and a reconnect replays its gap, as a pane's; let go, it is
    * recently shown and unloads as a pane that left does. Also what the idle sweep keeps in the open set.
    */
-  showApart(id: string, shown: boolean): void {
+  showApart(id: string, shown: boolean, owner?: symbol): void {
+    // Each surface can repeat its own request, but cannot release another surface's hold.
+    const owners = this.apartOwners.get(id) ?? new Set<symbol | undefined>();
+    if (owners.has(owner) === shown) return;
     if (shown) {
+      owners.add(owner);
+      this.apartOwners.set(id, owners);
       this.apart.add(id);
-      return;
+    } else {
+      owners.delete(owner);
+      if (!owners.size) {
+        this.apartOwners.delete(id);
+        this.apart.delete(id);
+        this.leave([id], this.mounted ?? new Set());
+      }
     }
-    if (this.apart.delete(id)) this.leave([id], this.mounted ?? new Set());
+    for (const listener of this.apartListeners) listener(owner);
   }
 
-  /** The sessions shown outside every pane now (`showApart`). */
-  shownApart(): ReadonlySet<string> {
-    return this.apart;
+  /** Sessions held by at least one surface other than the optional caller. */
+  shownApart(except?: symbol): ReadonlySet<string> {
+    if (!except) return this.apart;
+    const others = new Set<string>();
+    for (const [id, owners] of this.apartOwners) {
+      if (owners.size > 1 || !owners.has(except)) others.add(id);
+    }
+    return others;
   }
 
   /** `left` went off screen: recently shown, and the unload runs after the grace period. */

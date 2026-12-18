@@ -257,3 +257,29 @@ it('shows one offline line in the panel and restores the activity step when the 
   expect(props.inspect).toHaveBeenCalledWith(thread.row.ref)
   expect(props.open).not.toHaveBeenCalled()
 })
+
+it('shows only saved blocks in panels waiting behind two Work docks', async () => {
+  const ids = ['rose', 'ivy', 'mint', 'sage']
+  const request = await attach(ids, id => [message(id, 701)], 'remote', true)
+  await sessionStore.ensureLoaded('mint', 'test')
+  request.mockClear()
+  sessionStore.showApart('dock1', true)
+  sessionStore.showApart('dock2', true)
+  try {
+    const view = render(<>{ids.map(id => <Tail item={item(id)} key={id} visible onStatus={vi.fn()} />)}</>)
+    await screen.findByText('ivy message 701')
+    expect(screen.getByText('mint message 701')).toBeTruthy()
+    expect(view.container.querySelectorAll('.ov-live')[3].textContent).toBe('')
+    expect([...sessionStore.shownApart()]).toEqual(['dock1', 'dock2', 'rose', 'ivy'])
+    await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))))
+    expect(request.mock.calls.some(([, params]) => ['mint', 'sage'].includes(params?.sessionId ?? ''))).toBe(false)
+    act(() => sessionStore.injectPush({ push: 'event', row: message('mint', 702) }, 'far'))
+    expect(screen.queryByText('mint message 702')).toBeNull()
+    act(() => sessionStore.showApart('dock2', false))
+    await screen.findByText('mint message 702')
+    view.unmount()
+  } finally {
+    act(() => sessionStore.showApart('dock1', false))
+    act(() => sessionStore.showApart('dock2', false))
+  }
+})

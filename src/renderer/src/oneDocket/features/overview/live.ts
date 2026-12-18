@@ -1,19 +1,31 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { sessionStore } from '../../../lib/tcserver/store'
 
-type Claim = { id: string; peek: boolean; grant: (id: string | null) => void }
+// A waiting panel may show a still copy. A hidden one draws nothing.
+export const snapshot = Symbol('snapshot')
+type Grant = string | typeof snapshot | null
+type Claim = { id: string; peek: boolean; grant: (id: Grant) => void }
 
 // A grid can still be leaving when the peek mounts. Release before adding,
 // and share a hold if two views show the same thread during a change.
 const claims = new Set<Claim>()
+const owner = Symbol('overview')
 const held = new Set<string>()
+let unsubscribe: (() => void) | undefined
 
 function reconcile() {
+  if (claims.size) {
+    unsubscribe ??= sessionStore.onApartChange(source => {
+      if (source !== owner) reconcile()
+    })
+  } else {
+    unsubscribe?.()
+    unsubscribe = undefined
+  }
   const all = [...claims]
   const peek = all.findLast(c => c.peek)
   // Work docks also use this set. Never release a dock's hold for it.
-  const apart = sessionStore.shownApart()
-  const other = [...apart].filter(id => !held.has(id))
+  const other = sessionStore.shownApart(owner)
   const shown: Claim[] = []
   const ids = new Set(other)
   for (const claim of document.hidden ? [] : peek ? [peek] : all) {
@@ -25,21 +37,21 @@ function reconcile() {
   const next = new Set(shown.map(c => c.id))
   for (const id of held) {
     if (next.has(id)) continue
-    sessionStore.showApart(id, false)
+    sessionStore.showApart(id, false, owner)
     held.delete(id)
   }
   for (const id of next) {
-    if (apart.has(id)) continue
-    sessionStore.showApart(id, true)
+    if (held.has(id)) continue
+    sessionStore.showApart(id, true, owner)
     held.add(id)
   }
   for (const claim of all) {
-    claim.grant(shown.includes(claim) ? claim.id : null)
+    claim.grant(shown.includes(claim) ? claim.id : peek || document.hidden ? null : snapshot)
   }
 }
 
 function useLive(id: string | null, panel?: RefObject<HTMLElement | null>) {
-  const [live, grant] = useState<string | null>(null)
+  const [live, grant] = useState<Grant>(null)
   useLayoutEffect(() => {
     if (!id) {
       grant(null)
@@ -72,7 +84,7 @@ function useLive(id: string | null, panel?: RefObject<HTMLElement | null>) {
       if (claims.delete(claim)) reconcile()
     }
   }, [id, panel])
-  return live === id ? id : null
+  return live === snapshot && id ? snapshot : live === id ? id : null
 }
 
 export function useLivePanel(id: string | null, panel: RefObject<HTMLElement | null>) {
@@ -80,5 +92,6 @@ export function useLivePanel(id: string | null, panel: RefObject<HTMLElement | n
 }
 
 export function useLivePeek(id: string | null) {
-  return useLive(id)
+  const live = useLive(id)
+  return typeof live === 'string' ? live : null
 }
