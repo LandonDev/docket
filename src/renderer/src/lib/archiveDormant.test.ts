@@ -42,15 +42,13 @@ describe("settledBatchOf", () => {
 });
 
 describe("archiveDormant", () => {
-  it("archives the batch first, then the picked roots, sparing the tree on screen", async () => {
-    metas.push(...batch, meta("on-screen-agent", { parentId: "on-screen" }));
+  it("sends just the roots and the focused tree to their hosts", async () => {
+    metas.push(...batch, meta("plain"), meta("on-screen-agent", { parentId: "on-screen" }));
     archiveDormant([{ id: "master" }, { id: "plain" }], "on-screen-agent");
     await Promise.resolve();
     expect(archive.mock.calls).toEqual([
-      ["done", true],
-      ["idle", true],
-      ["master", true],
-      ["plain", true],
+      ["master", true, ["on-screen", "on-screen-agent"]],
+      ["plain", true, ["on-screen", "on-screen-agent"]],
     ]);
   });
 });

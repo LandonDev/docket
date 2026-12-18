@@ -3,18 +3,19 @@ import { sessionStore } from "./tcserver/store";
 import type { SessionMeta } from "./tcserver/types";
 import { batchHome, dormantThreads, focusedTree, railMasters } from "./threadStripModel";
 
-/**
- * "Archive dormant threads" once a project card's or the workspace's menu
- * row is picked (lib/archiveDormantThreads.ts reaches it through
- * `import()`, so none of it rides the first paint). The menu counts
- * the dormant roots (`dormantThreads` over roots that are not housed in a
- * batch); archiving them takes, with each master among them, its batch's
- * settled threads (`settledBatchOf`), first, sparing the tree on screen.
- */
+import { actionFailed } from "./threadActionToast";
+
+/** Send only the roots. The host takes each master's settled batch, so a
+ * restore knows which rows went with it. It checks again before each flip. */
 export function archiveDormant(roots: readonly { id: string }[], activeSessionId: string | null | undefined): void {
   const metas = sessionStore.metas();
-  const all = [...settledBatchOf(metas, roots, focusedTree(metas, activeSessionId)), ...roots];
-  void Promise.allSettled(all.map((t) => archive(t.id, true)));
+  const exclude = focusedTree(metas, activeSessionId);
+  const masters = railMasters(metas);
+  const picked = new Set(roots.map(r => r.id));
+  const visible = metas.filter(m => picked.has(m.id) && !m.archived && !m.parentId && !batchHome(m, masters));
+  for (const root of dormantThreads(visible, {}, Number.POSITIVE_INFINITY, exclude)) {
+    void archive(root.id, true, [...exclude]).catch(err => actionFailed("archive it", root.title, err));
+  }
 }
 
 /** The settled threads of the batches of the masters among `roots`. A

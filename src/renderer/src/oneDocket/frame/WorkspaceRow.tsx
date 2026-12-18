@@ -243,7 +243,7 @@ export function WorkspaceRow({
   empty,
 }: {
   rows: Row[];
-  ports: Pick<FramePorts, "rail" | "navigate" | "workspaceOrder" | "workspaceLinks">;
+  ports: Pick<FramePorts, "rail" | "navigate" | "workspaceOrder" | "workspaceLinks"> & Partial<Pick<FramePorts, "getRoute">>;
   layout: LayoutSnapshot;
   active: string;
   covered?: boolean;
@@ -359,7 +359,9 @@ export function WorkspaceRow({
     const props: RowsMenuProps = {
       label: row.label + " tab options", align: "start", open: open && index >= 0,
       rows: () => {
-        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject, !readOnly) : actions;
+        const route = ports.getRoute?.();
+        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject, !readOnly,
+          route?.kind === "thread" ? route.thread.sessionId : undefined) : actions;
         return tab.fromMore ? [{ kind: "label", label: row.label }, ...items] : items;
       },
       finalFocus: optionOrigin,
@@ -369,7 +371,10 @@ export function WorkspaceRow({
       onPick(id) {
         if (index < 0) return;
         if (!["first", "left", "right", "last", "hide"].includes(id)) {
-          if (target) runWorkspaceAction(id, target, ports.workspaceLinks.identity, setIntent);
+          if (target) {
+            const route = ports.getRoute?.();
+            runWorkspaceAction(id, target, ports.workspaceLinks.identity, setIntent, route?.kind === "thread" ? route.thread.sessionId : undefined);
+          }
           return;
         }
         if (readOnly) return;

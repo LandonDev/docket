@@ -6,6 +6,7 @@ import * as offline from "../../../chrome/hostOffline";
 import * as access from "../../../lib/linkMay";
 import * as fs from "../../../lib/fs";
 import * as seen from "../../../lib/sessionSeen";
+import { useDormantPick, closeDormantPick } from "../../../lib/archiveDormantThreads";
 import * as batch from "../../../lib/threadBatch";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
@@ -136,6 +137,10 @@ it("marks the job and both copies of its repo, leaving the other project's threa
   runWorkspaceAction(nested("read"), tab, both, vi.fn());
   expect(mark.mock.calls[1][0]).toEqual(expect.arrayContaining(["code", "twin"]));
   expect(mark.mock.calls[1][0]).toHaveLength(2);
+  vi.spyOn(seen, "seenFloor").mockReturnValue(stamp);
+  runWorkspaceAction("dormant", tab, both, vi.fn(), "code");
+  expect(useDormantPick.getState().pick?.roots.map(r => r.id).sort()).toEqual(["twin", "work"]);
+  closeDormantPick();
   const sales = both.tabs.find(t => t.key === "job:sales")!;
   runWorkspaceAction(nested("read"), sales, both, vi.fn());
   expect(mark.mock.calls[2][0]).toEqual(["other"]);

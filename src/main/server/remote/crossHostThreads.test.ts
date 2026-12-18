@@ -1203,6 +1203,19 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     expect(await svc.dropAsker(BOX)).toBe(1)
     expect(stopped).not.toContain(running)
   })
+  it('a reversible thread.archive checks both the owner and current batch before every action', async () => {
+    const { svc, registry } = service()
+    const { sessionId } = await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx) as { sessionId: string }
+    const member = vi.fn(async () => ({ stamp: 'stamp' }))
+    Object.assign(registry, { masterArchive: { member } })
+    const args = { sessionIds: [sessionId], masterId: 'master-1', action: 'check' }
+    await expect(svc.handle('thread.archive', { caller, args: { ...args, masterId: 'other' } }, ctx)).rejects.toThrow('no longer')
+    expect(member).not.toHaveBeenCalled()
+    await expect(svc.handle('thread.archive', { caller, args }, ctx)).resolves.toEqual({ stamp: 'stamp' })
+    expect(member).toHaveBeenCalledWith(sessionId, args)
+    expect(registry.get(sessionId)?.archived).toBeFalsy()
+  })
+
   it('thread.pause, thread.resume and thread.archive reach the registry for a thread this caller started, and nothing else', async () => {
     const { svc, registry } = service()
     const calls: string[] = []

@@ -14,10 +14,7 @@ import { afterOpen } from './tcserver/openPhase'
  * ledger of what a thread created (worktrees, simulators, dev instances) on
  * its host or on the Mac, read over the thread's own link (`resources.list`)
  * and kept current by the host's `resources` push. The panel in the thread
- * header menu removes one row at a time (`resources.remove`); archiving
- * with the box checked passes `removeResources` to `session.archive`, so
- * the host removes them after the archive lands. `archiveThread` is the one
- * call every archive flow (the menu, the fleet's Archive done) goes through.
+ * header menu removes resources by name. Archiving keeps everything.
  */
 
 type State = { bySession: Record<string, ThreadResource[]> }
@@ -68,14 +65,6 @@ export async function removeThreadResources(sessionId: string, ids?: string[]): 
   if (!link) throw new Error(`unknown session: ${sessionId}`)
   const { results } = await link.request<{ results: ThreadResourceRemoval[] }>('resources.remove', { sessionId, ...(ids ? { ids } : {}) })
   return results
-}
-
-/** Archive a thread, removing its resources on their hosts when asked: the one archive call. */
-export async function archiveThread(sessionId: string, opts: { removeResources?: boolean } = {}): Promise<void> {
-  const link = linkOf(sessionId)
-  if (sessionStore.isDraft(sessionId)) return
-  if (!link) throw new Error(`unknown session: ${sessionId}`)
-  await link.request('session.archive', { sessionId, archived: true, ...(opts.removeResources ? { removeResources: true } : {}) })
 }
 
 /** Every live row a host holds, by thread, so counts are right before any menu opened. */

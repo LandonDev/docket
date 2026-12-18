@@ -933,6 +933,17 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     void reports
     expect(r.threadId).toBe(encodeAgentId(BOX2, 'box1'))
   })
+  it('a master keeps its far pointer across the reversible archive and restore', async () => {
+    const box = linkedBox()
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master })
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    for (const action of ['check', 'take', 'restore'] as const) {
+      await agents.archiveMember(encodeAgentId(BOX2, 'box1'), { masterId: master.id, action })
+      expect(box.seen.at(-1)).toMatchObject({ method: 'thread.archive', params: { args: { action, sessionIds: ['box1'] } } })
+      expect(agents.batchChildren(master.id)).toHaveLength(1)
+    }
+  })
+
   it('refresh names a host out of reach and keeps the last state; batchAction pauses, resumes and archives on the host, and archive leaves the index', async () => {
     const box = linkedBox()
     const linked: Record<string, LinkRequest | null> = { [BOX2]: box.request }

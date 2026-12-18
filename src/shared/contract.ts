@@ -1312,8 +1312,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('session.archive'),
-    /** removeResources: archiving also removes the thread's live resources on their hosts (contract-resources.ts). */
-    params: z.object({ sessionId: z.string(), archived: z.boolean(), removeResources: z.boolean().optional() })
+    // removeResources is ignored. Only an explicit resources.remove may remove anything.
+    params: z.object({
+      sessionId: z.string(), archived: z.boolean(), removeResources: z.boolean().optional(),
+      confirmBatch: z.string().max(64).optional(), dormantExclude: z.array(z.string()).optional()
+    })
   }),
   z.object({
     id: z.string(),

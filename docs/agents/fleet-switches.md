@@ -1,5 +1,15 @@
 # The fleet switches: one click for every thread of a scope
 
+Archive dormant threads opens `chrome/ArchiveDormantDialog.tsx` from a
+workspace or project in both shells. It shows each type present, all
+checked. The verb counts selected roots. A master counts once, separate
+from chats. The per-type shortcuts still take one press when several types
+qualify. `lib/threadStripModel.ts` picks dormant roots and spares the
+focused tree. The host checks again with `session.archive` and
+`dormantExclude`. A master takes only settled members in this mode.
+Direct archive and restore follow [Master threads](master-threads.md).
+Every thread archive keeps all resources, even from an older client.
+
 Pause all, Resume all, Stop all and Archive done sit beside Mark all read in
 a project's menu (rail row and project header; on a project linked across
 hosts they act on every copy, one `session.batch` per host), a computer's

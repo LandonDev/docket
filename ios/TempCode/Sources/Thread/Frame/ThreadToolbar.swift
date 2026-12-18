@@ -126,7 +126,7 @@ struct ThreadMenu: View {
     @Environment(\.shellFrame) private var frame
     /// Slot (d), thread 20: the Resources sheet and the archive prompt the menu opens.
     @State private var showResources = false
-    @State private var archiving: ArchiveWithResourcesSheet.Target?
+    @State private var archiving: ArchiveBatchSheet.Target?
     @State private var showAccount = false
     /// A Work thread's Results (milestone 46).
     @State private var showResults = false
@@ -189,7 +189,7 @@ struct ThreadMenu: View {
             if TestHooks.open == "account", routed { showAccount = true }
             #endif
         }
-        .sheet(item: $archiving) { ArchiveWithResourcesSheet(target: $0) }
+        .sheet(item: $archiving) { ArchiveBatchSheet(target: $0) }
         #if DEBUG
         // iPad proof: the sheet up through a live cycle (`sheet`), in the desk alone.
         .onChange(of: showResources) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "resources" : "none") } }
@@ -199,14 +199,10 @@ struct ThreadMenu: View {
         .onChange(of: showAccount) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "account" : "none") } }
         #endif
         .task {
-            // DEBUG proof: `TC_TEST_SHEET=resources` opens the sheet; `archive` opens the prompt once the ledger says the thread holds something.
+            // DEBUG proof: `TC_TEST_SHEET=resources` opens the sheet.
             guard root, let sheet = TestHooks.sheet else { return }
             if sheet == "resources" { showResources = true }
             if sheet == "results" { showResults = true }
-            if sheet == "archive" {
-                await client.resources.load(client, sessionId: session.id)
-                if !client.resources.live(for: session.id).isEmpty { archiving = ArchiveWithResourcesSheet.Target(client: client, meta: session) }
-            }
         }
     }
 
@@ -248,7 +244,7 @@ struct ThreadMenu: View {
         .disabled(block != nil)
     }
 
-    /// Unarchive at once; archive through the prompt when the thread holds resources (thread 20).
+    /// Ask only when the host finds work in the batch.
     @ViewBuilder private var archiveItem: some View {
         Button(role: session.archived ? nil : .destructive) {
             act {

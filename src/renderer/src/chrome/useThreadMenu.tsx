@@ -13,7 +13,7 @@ import { isWorkSession } from "../lib/workRow";
 import type { ThreadRules } from "@server/shared/rules";
 import type { SessionMeta, ThreadType } from "../lib/tcserver/types";
 import { continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuExtra } from "../lib/threadMenu";
-import { archiveThread, isRemovable, liveResources, loadThreadResources, startThreadResources, useThreadResources } from "../lib/threadResources";
+import { isRemovable, loadThreadResources, startThreadResources, useThreadResources } from "../lib/threadResources";
 import { leafIds } from "../lib/layout";
 import { actionFailed } from "../lib/threadActionToast";
 import { shortcutFor } from "../lib/settings";
@@ -38,9 +38,8 @@ import { useThreadHost } from "./ThreadHostChip";
  * and renders `dialogs` once.
  *
  * Rename is the surface's (inline on the tab and the rail); without an
- * `onRename` it opens RenameThreadDialog. Archive and Delete confirm here,
- * then call the surface's handler (App's, which also discards a draft tab),
- * or archive and delete themselves.
+ * `onRename` it opens RenameThreadDialog. Delete confirms here. Archive asks
+ * through the shared command only when the host finds work in the batch.
  */
 export type ThreadMenuHandlers = {
   onRename?: (id: string) => void;
@@ -67,14 +66,13 @@ export type ThreadMenuApi = {
 /** The harnesses that keep a goal (claude /goal, codex thread/goal/set). */
 const GOAL_HARNESSES: ReadonlySet<string> = new Set(["claude", "codex"]);
 
-type Dialog = { kind: "tune" | "delete" | "bridge" | "resources" | "archive" | "rename" | "batch-new" | "batch-adopt" | "batch-rules" | "master-next"; id: string };
+type Dialog = { kind: "tune" | "delete" | "bridge" | "resources" | "rename" | "batch-new" | "batch-adopt" | "batch-rules" | "master-next"; id: string };
 
 // The dialogs a pick opens, through the dialogs chunk: mounted only while open.
 const BatchAddDialog = dialogsChunk.surface("BatchAddDialog");
 const MasterRulesDialog = dialogsChunk.surface("MasterRulesDialog");
 const NewMasterDialog = dialogsChunk.surface("NewMasterDialog");
 const ThreadResourcesDialog = dialogsChunk.surface("ThreadResourcesDialog");
-const ArchiveThreadDialog = dialogsChunk.surface("ArchiveThreadDialog");
 const MacBridgeRulesDialog = dialogsChunk.surface("MacBridgeRulesDialog");
 const RenameThreadDialog = dialogsChunk.surface("RenameThreadDialog");
 const DeleteThreadDialog = dialogsChunk.surface("DeleteThreadDialog");
@@ -243,11 +241,9 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
           id,
         );
     }
-    // With resources on the ledger the archive asks whether they go too.
     else if (pick === "archive") {
-      if (liveResources(id).length) setDialog({ kind: "archive", id });
-      else if (h.onArchive) h.onArchive(id);
-      else quiet(archiveThread(id), "archive it", id);
+      if (h.onArchive) h.onArchive(id);
+      else quiet(commands.archive(id, true), "archive it", id);
     } else if (pick === "delete") setDialog({ kind: "delete", id });
   };
 
@@ -278,10 +274,6 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
     dialogs = <MacBridgeRulesDialog sessionId={dialog.id} title={titleOf(dialog.id)} onClose={close} />;
   } else if (dialog?.kind === "resources") {
     dialogs = <ThreadResourcesDialog sessionId={dialog.id} title={titleOf(dialog.id)} onClose={close} />;
-  } else if (dialog?.kind === "archive") {
-    dialogs = (
-      <ArchiveThreadDialog sessionId={dialog.id} title={titleOf(dialog.id)} resources={liveResources(dialog.id)} onCancel={close} onArchived={close} />
-    );
   } else if (dialog?.kind === "batch-rules") {
     dialogs = <MasterRulesDialog masterId={dialog.id} onClose={close} />;
   } else if (dialog?.kind === "master-next") {

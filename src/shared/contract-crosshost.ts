@@ -390,7 +390,15 @@ export const ThreadPauseArgsSchema = z.object({ sessionId: z.string().min(1).max
 /** thread.archive: the batch's archive reaching a thread here; a live one is stopped first. `atRest` (a root prototype: by
  *  its own done rule, `prototypeRest`): only while it is
  *  idle or done with no landing in flight, else refused (the end's archive: it started again since its owner looked). */
-export const ThreadArchiveArgsSchema = z.object({ sessionId: z.string().min(1).max(200), atRest: z.boolean().optional() })
+// sessionIds goes through the relay's ownership check. No sessionId on this
+// form, so a host from before reversible archives refuses even the check.
+export const ThreadArchiveArgsSchema = z.union([
+  z.object({ sessionId: z.string().min(1).max(200), atRest: z.boolean().optional() }),
+  z.object({
+    sessionIds: z.tuple([z.string().min(1).max(200)]), masterId: z.string().min(1).max(200),
+    action: z.enum(['check', 'take', 'restore']), stamp: z.string().max(64).optional(), dormantExclude: z.array(z.string()).optional()
+  })
+])
 /** thread.adopt: an unarchived root of this host, in no batch, joins the caller's batch (`batch.adopt` with a `<envId>:<sessionId>` id). */
 export const ThreadAdoptArgsSchema = z.object({
   sessionId: z.string().min(1).max(200),

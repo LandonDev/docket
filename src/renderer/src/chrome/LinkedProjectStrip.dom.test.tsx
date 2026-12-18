@@ -3,6 +3,9 @@
 // project linked across a Mac and a box: the card's roots are the strip's
 // chips, before and after the card's Archive dormant, wherever the master's
 // batch lives and whatever became of its master.
+import { ArchiveDormantDialog } from "./ArchiveDormantDialog";
+import { useDormantPick } from "../lib/archiveDormantThreads";
+import { settledBatchOf } from "../lib/archiveDormant";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sessionStore } from "../lib/tcserver/store";
@@ -165,12 +168,15 @@ async function archiveDormant(label: string) {
   await act(async () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: label }));
   });
-  // lib/archiveDormant.ts loads on the pick.
+  render(<ArchiveDormantDialog {...useDormantPick.getState().pick!} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Archive [0-9]+$/ }));
   await waitFor(() => expect(archive).toHaveBeenCalled());
 }
 
 const archivedBy = (metas: SessionMeta[]) => {
   const gone = new Set(archive.mock.calls.map(([id]) => id));
+  // Simulate the host's quiet cascade, whose unit tests use the real registry.
+  for (const child of settledBatchOf(metas, [...gone].map(id => ({ id })), new Set())) gone.add(child.id);
   return metas.map((m) => (gone.has(m.id) ? { ...m, archived: true } : m));
 };
 
@@ -196,7 +202,7 @@ describe("a project on two hosts: the card and the strip", () => {
 
     // The menu counts the roots, as it does a root's subagents.
     await archiveDormant("Archive 2 dormant threads");
-    expect(archive.mock.calls.map(([id]) => id).sort()).toEqual(["Box settled", "Master", "Muse Code", "Muse Wonder"]);
+    expect(archive.mock.calls.map(([id]) => id).sort()).toEqual(["Box settled", "Master"]);
     before.view.unmount();
 
     const after = archivedBy(metas);
@@ -232,7 +238,7 @@ describe("a project on two hosts: the card and the strip", () => {
     const lastSeen = { Master: 100 };
     const before = expectAgreement(metas, lastSeen);
     await archiveDormant("Archive 1 dormant thread");
-    expect(archive.mock.calls.map(([id]) => id).sort()).toEqual(["Master", "Muse Code", "Muse Wonder"]);
+    expect(archive.mock.calls.map(([id]) => id).sort()).toEqual(["Master"]);
     before.view.unmount();
 
     const { group, model } = expectAgreement(archivedBy(metas), lastSeen);

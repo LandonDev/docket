@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, ListChecks, Palette, Pencil, Plus, Trash2, Ungroup } from "../../../chrome/icons";
+import { Archive, Folder, FolderOpen, ListChecks, Palette, Pencil, Plus, Trash2, Ungroup } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../../chrome/hostOffline";
 import { registry } from "../../../lib/connection";
@@ -9,7 +9,9 @@ import { housedIds } from "../../../lib/workspaceSessions";
 import { isWebMode } from "../../../lib/nativeWeb";
 import { IS_MAC } from "../../../lib/platform";
 import { sameProjectPath } from "../../../lib/recents";
-import { markSessionsSeen } from "../../../lib/sessionSeen";
+import { archiveDormantThreads } from "../../../lib/archiveDormantThreads";
+import { dormantThreads, focusedTree } from "../../../lib/threadStripModel";
+import { loadLastSeen, seenFloor, markSessionsSeen } from "../../../lib/sessionSeen";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceByPath, workspaceIdOf, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { requestThreadBatch, type BatchScope } from "../../../lib/threadBatch";
@@ -90,7 +92,7 @@ export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
 export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-code";
 export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab };
 
-export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean, canCustomize = true) {
+export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean, canCustomize = true, active?: string) {
   const main = tab.job ?? tab.code[0];
   function verbs(group: WorkspaceGroup, nested: boolean): MenuRow[] {
     const { edit, operate, held, batchHeld } = access(group);
@@ -108,6 +110,8 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
       rows.push({ kind: "sep" }, ...heldRows([
         { kind: "item", id: "read", label: "Mark all read", icon: ListChecks },
         ...batchMenuRows(counts),
+        { kind: "item", id: "dormant", label: "Archive dormant threads…", icon: Archive,
+          disabled: !dormantRoots(model.identity, tab, nested ? group : undefined, active).length },
       ], batchHeld));
     }
     if (nested && tab.job) {
@@ -140,7 +144,7 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
 // Use the badge's ownership rule. Two projects can share a repo, and
 // two hosts can have unrelated folders at the same path. The read-mark
 // queue sends each selected thread to its own host.
-function markRead(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup) {
+function workspaceThreads(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup) {
   const catalog = workspaceStore.getSnapshot();
   const metas = sessionStore.metas();
   const byId = new Map(metas.map(m => [m.id, m]));
@@ -163,11 +167,16 @@ function markRead(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: Works
       workspace, scope: root.scope === "work" ? "work" : "code", linkFrom: root.linkFrom,
     }) === tab.key;
   });
-  const { ids, at } = threadsToMarkRead(members, catalog, null);
-  if (ids.length) markSessionsSeen(ids, at);
+  return { members, catalog, metas };
 }
 
-export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: WorkspaceIdentity, open: (intent: Intent) => void) {
+function dormantRoots(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup, active?: string) {
+  const { members, metas } = workspaceThreads(identity, tab, nested);
+  const roots = members.filter(m => !m.archived && !m.parentId && linkMay(m.environmentId, "session.archive"));
+  return dormantThreads(roots, loadLastSeen(), seenFloor(), focusedTree(metas, active));
+}
+
+export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: WorkspaceIdentity, open: (intent: Intent) => void, active?: string) {
   const split = id.indexOf("/");
   const action = split === -1 ? id : id.slice(0, split);
   const group = split === -1 ? tab.job ?? tab.code[0] : tab.code.find(code => code.key === id.slice(split + 1));
@@ -186,8 +195,13 @@ export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: Work
   } else if (operate && !batchHeld) {
     const scope = scopeOf(group);
     const batch = batchActionOfMenuId(action);
+    const nested = split === -1 ? undefined : group;
     if (action === "read") {
-      markRead(identity, tab, split === -1 ? undefined : group);
+      const { members, catalog } = workspaceThreads(identity, tab, nested);
+      const { ids, at } = threadsToMarkRead(members, catalog, null);
+      if (ids.length) markSessionsSeen(ids, at);
+    } else if (action === "dormant") {
+      archiveDormantThreads(dormantRoots(identity, tab, nested, active), active);
     } else if (batch) void requestThreadBatch(batch, scope, () => selectionFor(scope));
   }
 }

@@ -645,10 +645,10 @@ export function frameIdOf(text: string): string | undefined {
 }
 
 /** A batch archive never deletes anything (I R15): an older client's cleanup flags (`session.batch` `cleanup`,
- *  `batch.archive` `removeResources`) are dropped here, so an older Mac behind this relay archives and removes
+ *  `batch.archive` and `session.archive` `removeResources`) are dropped here, so an older Mac behind this relay archives and removes
  *  nothing (I R16-S1). */
 export function withoutCleanup(req: ClientRequest): ClientRequest {
-  if (req.method !== 'session.batch' && req.method !== 'batch.archive') return req
+  if (req.method !== 'session.batch' && req.method !== 'batch.archive' && req.method !== 'session.archive') return req
   const params = req.params as Record<string, unknown> | undefined
   if (!params || !('cleanup' in params || 'removeResources' in params)) return req
   const { cleanup: _cleanup, removeResources: _remove, ...rest } = params

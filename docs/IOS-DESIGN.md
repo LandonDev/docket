@@ -659,9 +659,10 @@ desktop's dialog shows it none; the sheet's top line says why. Each host's
 group is a `tcGroup`; a row waiting on its host or being removed reads muted.
 Until the list answers the sheet shows the spinner; then
 `EmptyState` "No Resources", or "Couldn't Load Resources" with
-Retry when the ask failed. Archiving a thread that holds resources, from
-a swipe, a context menu or the thread menu, asks first: "Archive <title>?"
-with "and remove 2 resources on the Mac" switched on by default.
+Retry when the ask failed. Archive leaves all resources in place. A swipe,
+context menu or thread menu archives a master with its batch. If work
+remains, the host sends the counts for the confirmation sheet. Only
+Archive on that sheet stops the work.
 
 The detail paints its header from the row (picture, author, `repo #n` muted,
 the title in the title recipe, the state word in its color or Open in
@@ -6802,7 +6803,7 @@ line in `SearchField`; never a custom field.
 
 **Pairing, the fleet confirm, the toast.** Pairing is a form sheet; the
 first field takes the keyboard after 350 ms in every pose, and nothing reads
-the keyboard's height. The fleet confirm, Archive with resources and Archive
+the keyboard's height. The fleet confirm, Archive master and Archive
 batch are as tall as what they say in every pose (one measured height, the
 same chrome allowance), centered fitted form sheets unfolded, each with
 Cancel in its horizontal bar. The toast stays a bottom safe-area inset on

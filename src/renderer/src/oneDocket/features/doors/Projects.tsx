@@ -12,7 +12,7 @@ import { actionFailed } from "../../../lib/threadActionToast";
 import { requestThreadBatch, type BatchScope } from "../../../lib/threadBatch";
 import { batchActionOfMenuId, batchCounts, batchMenuId, batchMenuRows } from "../../../lib/threadBatchMenu";
 import { selectionFor } from "../../../lib/threadBatchSelection";
-import { dormantByType, dormantThreads, focusedTree } from "../../../lib/threadStripModel";
+import { batchHome, dormantByType, dormantThreads, focusedTree, railMasters } from "../../../lib/threadStripModel";
 import { dialogsChunk } from "../../../surfaces/chunks";
 import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
 import type { RailActions } from "../../ports";
@@ -27,7 +27,8 @@ type Sheet = { kind: "new"; workspace: WorkspaceMeta }
 
 function dormant(scope: BatchScope & { kind: "projects" }, active?: string) {
   const metas = sessionStore.metas();
-  const roots = metas.filter(t => !t.parentId && !t.archived && t.projectId && scope.ids.includes(t.projectId));
+  const masters = railMasters(metas);
+  const roots = metas.filter(t => !t.parentId && !t.archived && !batchHome(t, masters) && t.projectId && scope.ids.includes(t.projectId) && linkMay(t.environmentId, "session.archive"));
   return dormantThreads(roots, loadLastSeen(), seenFloor(), focusedTree(metas, active));
 }
 
@@ -79,9 +80,9 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
         if (linkMay(env, "session.archive")) {
           const threads = dormant(scope, active);
           if (threads.length) {
-            rows.push(action("Archive dormant threads", () => archiveDormantThreads(dormant(scope, active), active)));
+            rows.push(action("Archive dormant threads…", () => archiveDormantThreads(dormant(scope, active), active)));
             for (const group of dormantByType(threads))
-              rows.push(action(group.label, () => archiveDormantThreads(dormantByType(dormant(scope, active)).find(g => g.type === group.type)?.threads ?? [], active)));
+              rows.push(action(group.label, () => archiveDormantThreads(dormantByType(dormant(scope, active)).find(g => g.type === group.type)?.threads ?? [], active, true)));
           }
         }
       }

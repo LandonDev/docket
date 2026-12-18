@@ -224,65 +224,40 @@ struct ResourceRow: View {
     }
 }
 
-/// "Archive <title>?" for a thread that holds something: the removal clause
-/// with a switch on by default, the rows as stamp lines, and Archive at the
-/// foot (archiving is reversible, so the label color, not destructive).
-struct ArchiveWithResourcesSheet: View {
+/// The host binds the confirmation to the batch it counted.
+struct ArchiveBatchSheet: View {
     struct Target: Identifiable {
         let client: EnvironmentClient
         let meta: SessionMeta
-
+        let check: ArchiveCheck
         var id: String { "\(client.environment.id):\(meta.id)" }
     }
 
     let target: Target
-    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var remove = true
+    @State private var revised: ArchiveCheck?
     @State private var busy = false
     @State private var failure: String?
     @State private var confirmedAt = 0
-    /// The content's height, so the sheet is as tall as what it says (the fleet confirm's rule).
-    @State private var contentHeight: CGFloat = 280
-    /// The inline navigation bar and the drag indicator above the content.
+    @State private var contentHeight: CGFloat = 220
     @ScaledMetric(relativeTo: .body) private var chrome: CGFloat = 60
 
     var body: some View {
-        let client = target.client
-        let live = client.resources.live(for: target.meta.id)
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Archive \(target.meta.title.isEmpty ? "this thread" : target.meta.title)?")
+                Text("Stop and archive this batch?")
                     .textStep(.screen)
                     .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(isOn: $remove) {
-                        Text(ResourceWords.removalClause(live, hostName: hostName))
-                            .textStep(.meta)
-                    }
-                    ForEach(live, id: \.id) { row in
-                        HStack(spacing: 6) {
-                            Text(ResourceWords.kindLabel(row.kind))
-                                .textStep(.stamp)
-                            Text(row.label)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(Ink.muted)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .padding(.leading, Layout.textEdge)
-                    }
-                }
-                .padding(12)
-                .tcGroup()
-                .padding(.top, 8)
+                Text((revised ?? target.check).counts)
+                    .textStep(.meta)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let failure {
                     Text(failure)
                         .font(.footnote)
                         .foregroundStyle(Tint.destructiveText)
                 }
                 WideButton(busy ? "Archiving…" : "Archive", prominent: true) { archive() }
-                    .disabled(busy || client.operateBlock != nil)
+                    .disabled(busy || target.client.operateBlock != nil)
                     .padding(.top, 16)
             }
             .padding(Layout.textEdge)
@@ -301,10 +276,6 @@ struct ArchiveWithResourcesSheet: View {
         .sensoryFeedback(.impact(weight: .light), trigger: confirmedAt)
     }
 
-    private func hostName(_ environmentId: String) -> String {
-        ResourceWords.hostName(environmentId, here: target.client.environment, paired: app.registry.ordered.map(\.environment))
-    }
-
     private func archive() {
         guard !busy else { return }
         busy = true
@@ -313,8 +284,10 @@ struct ArchiveWithResourcesSheet: View {
         Task {
             defer { busy = false }
             do {
-                try await target.client.archive(target.meta.id, removeResources: remove)
+                try await target.client.archive(target.meta.id, confirmBatch: (revised ?? target.check).stamp)
                 dismiss()
+            } catch let check as ArchiveCheck {
+                revised = check
             } catch {
                 failure = ActionError.wrap(error).message
             }

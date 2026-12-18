@@ -857,5 +857,7 @@ describe('a batch archive through the relay never deletes anything (I R16-S1)', 
     expect(withoutCleanup(archive)).toEqual({ id: '2', method: 'batch.archive', params: { masterId: 'm', which: 'done' } })
     const other = { id: '3', method: 'session.get', params: { sessionId: 's', cleanup: true } } as never
     expect(withoutCleanup(other)).toBe(other)
+    const direct = { id: '4', method: 'session.archive', params: { sessionId: 'm', archived: true, removeResources: true, confirmBatch: 'stamp' } } as const
+    expect(withoutCleanup(direct)).toEqual({ id: '4', method: 'session.archive', params: { sessionId: 'm', archived: true, confirmBatch: 'stamp' } })
   })
 })

@@ -248,11 +248,9 @@
   `TEMP_CODE_USER_DATA`), filed under the top-level thread with the id of the
   host the resource lives on. The thread menu's "Resources…" is a removal
   form (a checkbox per row, Remove N; not drawn when the thread has nothing
-  but dev servers, which Activity and the dev servers pane hold); archiving a thread with rows asks "and remove N resources on
-  the Mac" (on by default; `session.archive { removeResources }` through
-  the renderer's `archiveThread()` in lib/threadResources.ts; the fleet's
-  Archive done goes through `session.batch { cleanup }` and the registry's
-  `resourceCleanup`, which is `resources.remove`). Removal runs on
+  but dev servers, which Activity and the dev servers pane hold). All archives
+  keep resources. Only the Resources form calls `resources.remove`.
+  Removal runs on
   the owning host through the bridge's runner as the thread
   (threadResourcesRemove.ts: `git worktree remove --force`, `git branch -D`
   only with nothing ahead of the upstream, else the branch stays and the row

@@ -210,6 +210,7 @@ import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
 import { askFarRule, batchMembershipOf, chatPinsItself, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
+import { MasterArchive, type ArchiveOptions } from './masterArchive'
 import { ARCHIVE_PREFIX, HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorArchiveDue, successorAtFirst, successorCreate, successorStored, type SuccessorDeps } from './masterSuccessor'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
@@ -1565,6 +1566,13 @@ export class SessionRegistry {
   private notedDecisions = new Map<string, Set<string>>()
 
   constructor(private store: Store) {
+    this.masterArchive = new MasterArchive(store, {
+      get: id => this.get(id),
+      children: id => this.batchChildren(id),
+      owed: id => this.resumesItself(id) || this.owesStart(id) || this.kickoffs.has(id) || !!this.queues.get(id)?.length,
+      flip: (id, archived, dormant) => this.flipArchive(id, archived, dormant),
+      guard: (id, active) => { if (active) this.archiving.add(id); else this.archiving.delete(id) }
+    })
     this.masterRules = new MasterRules({
       getSession: (id) => store.getSession(id),
       getSetting: (key) => store.getSetting(key),
@@ -2697,6 +2705,7 @@ export class SessionRegistry {
    *  stopped once the grace is up, so a crash mid-turn reads as what it is
    *  and offers Resume, instead of a quiet idle. */
   resetStaleStatuses(): void {
+    this.masterArchive.repair()
     const now = Date.now()
     for (const s of this.store.listSessions()) {
       // The host went down between a failure the limit resumer owns and the settle after it: the row still says
@@ -6114,7 +6123,8 @@ export class SessionRegistry {
   }
 
   private archiveOld(id: string): void {
-    void this.setArchived(id, true).then(
+    // Handover archives only the predecessor. The batch belongs to the successor.
+    void this.flipArchive(id, true).then(
       () => this.store.setSetting(ARCHIVE_PREFIX + id, null),
       (err: unknown) => console.error(`[successor] archive of ${id} failed:`, err)
     )
@@ -7821,7 +7831,19 @@ export class SessionRegistry {
     return swept.length
   }
 
-  async setArchived(sessionId: string, archived: boolean): Promise<void> {
+  readonly masterArchive: MasterArchive
+
+  archivingMaster(id: string): boolean {
+    return this.archiving.has(id)
+  }
+
+  async setArchived(sessionId: string, archived: boolean, opts: ArchiveOptions = {}): Promise<void> {
+    const s = this.row(sessionId)
+    if (s?.isMaster || opts.dormantExclude) return this.masterArchive.set(sessionId, archived, opts)
+    return this.flipArchive(sessionId, archived)
+  }
+
+  private async flipArchive(sessionId: string, archived: boolean, dormant = false): Promise<void> {
     // Archiving a running thread is a Stop: the harness and every live
     // subagent get interrupted — dropHandle alone only mutes the handle,
     // leaving the turn (and the fleet) working on a shelved thread.
@@ -7830,7 +7852,7 @@ export class SessionRegistry {
       // steer is not sent again, and the idle the drop writes starts nothing).
       this.archiving.add(sessionId)
       try {
-        await this.stopTree(sessionId)
+        if (!dormant) await this.stopTree(sessionId)
         await this.dropHandle(sessionId, { orphan: true })
       } catch (err) {
         this.archiving.delete(sessionId)

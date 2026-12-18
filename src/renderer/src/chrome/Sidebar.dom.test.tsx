@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { ArchiveDormantDialog } from "./ArchiveDormantDialog";
+import { useDormantPick } from "../lib/archiveDormantThreads";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMeta, WorkspaceMeta } from "../lib/tcserver/types";
@@ -215,7 +217,7 @@ describe("the workspace menu's Archive dormant", () => {
   const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
     ({ environmentId: "local", id, parentId: null, projectId: "p1", workspaceId: "w1", threadType: "chat", title: id, cwd: "/w/alpha", status: "idle", archived: false, pinned: false, busySince: null, createdAt: 1, updatedAt: 100, ...extra }) as SessionMeta;
 
-  it("counts the roots, never a thread housed in a batch, and archives a master's settled batch with it", async () => {
+  it("offers only roots and lets the user archive just masters", async () => {
     const metas = [
       meta("master", { isMaster: true }),
       meta("b-done", { threadType: "implementation", masterId: "master", status: "done" }),
@@ -227,8 +229,17 @@ describe("the workspace menu's Archive dormant", () => {
     fireEvent.click(screen.getByRole("button", { name: "Workspace options" }));
     const list = await screen.findByRole("menu", { name: "Workspace actions" });
     fireEvent.click(within(list).getByRole("menuitem", { name: "Archive 2 dormant threads" }));
-    await waitFor(() => expect(archive).toHaveBeenCalledTimes(3));
-    expect(archive.mock.calls.map(([id]) => id)).toEqual(["b-done", "master", "plain"]);
+    render(<ArchiveDormantDialog {...useDormantPick.getState().pick!} />);
+    const chats = await screen.findByRole("checkbox", { name: /Chats.*1/ });
+    const masters = screen.getByRole("checkbox", { name: /Masters.*1/ });
+    expect(screen.getByRole("button", { name: "Archive 2" })).toBeTruthy();
+    fireEvent.click(chats);
+    fireEvent.click(masters);
+    expect(screen.getByRole("button", { name: "Archive 0" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(masters);
+    fireEvent.click(screen.getByRole("button", { name: "Archive 1" }));
+    await waitFor(() => expect(archive).toHaveBeenCalledTimes(1));
+    expect(archive.mock.calls.map(([id]) => id)).toEqual(["master"]);
   });
 });
 

@@ -2776,8 +2776,7 @@ a thread that holds something.
 - **RPCs** (capabilities.ts): `resources.list { sessionId, includeRemoved? }`
   and `resources.listAll { kind?, environmentId? }` (read; the device list
   joins on the latter), `resources.remove { sessionId, ids? }` (operate),
-  `session.archive { …, removeResources: true }` runs the removal after the
-  archive lands. Ids only, never a caller path, so the fence has nothing to
+  `session.archive` ignores an older client’s `removeResources` flag. Ids only, never a caller path, so the fence has nothing to
   check. The host pushes `{ push: 'resources', sessionId, resources }` after
   every change.
 - **Renderer**: the thread menu's "Resources…" (count once known, disabled
@@ -2788,14 +2787,10 @@ a thread that holds something.
   a loading line shows until the ledger answers, and the form closes once a
   removal leaves nothing. Dev servers are not in it: the Activity section
   and the dev servers pane list and stop them, and the menu's count leaves
-  them out. Archive on a
-  thread with rows asks first: "and remove 2 resources on the Mac" as a
-  checkbox, on by default, the resources as plain lines under it. A single archive calls
-  `archiveThread(sessionId, { removeResources })` (lib/threadResources.ts);
-  the fleet's Archive done and a batch archive remove nothing (a batch
-  archive never deletes anything, I R15, 2026-12-08: the host ignores an
-  older client's `cleanup` and `removeResources`, and the relay drops them,
-  remote/relay.ts `withoutCleanup`). The renderer reads every host's `resources.listAll` once
+  them out. Archive keeps every resource. The relay drops old cleanup
+  flags for `session.archive`, `session.batch` and `batch.archive` before
+  forwarding a request to an older host (remote/relay.ts `withoutCleanup`).
+  The renderer reads every host's `resources.listAll` once
   per link-up, so the fleet's count is right before any menu opened.
 - Proof: `bun run script:e2e-mac-bridge` makes a worktree on the Mac through
   the bridge, finds it on the box's ledger with the Mac's id, removes it, and
@@ -6885,8 +6880,8 @@ thread), they came back as lines on the card, while the strip still hid
 every root with a `masterId`. The host was not the cause: a box master's
 batch would have done the same. Now the strip reads the card's rule, and
 Archive dormant, on a card or the workspace, takes each master it archives
-with its settled batch (src/renderer/src/lib/archiveDormant.ts, loaded
-when the row is picked), as a root takes its subagents; a batch thread
+with its settled batch (src/main/server/masterArchive.ts, after the
+type pick in chrome/ArchiveDormantDialog.tsx), as a root takes its subagents; a batch thread
 that still works stays, a root of both. The menus count the roots alone,
 as they never counted a root's subagents.
 

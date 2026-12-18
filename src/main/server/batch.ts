@@ -1,5 +1,6 @@
 import { needEnds, resolveSteps } from '@shared/needEnds'
 import { canCheck, checkUntil, runNeedCheck, type NeedCheck, type CheckResult } from './needCheck'
+import type { ArchiveCheck, MemberRequest } from './masterArchive'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -224,6 +225,7 @@ const inPlacement = (r: RemoteChildRecord): boolean => !!r.pending || !!r.placin
 
 /** The batch's children on other hosts (crossHostAgents.ts), as the engine needs them. */
 export interface RemoteBatchLike {
+  archiveMember?(id: string, request: MemberRequest): Promise<ArchiveCheck>
   children(masterId: string): RemoteChildRecord[]
   /** their state as their hosts see it now; a host out of reach is named */
   refresh(masterId: string): Promise<{ children: RemoteChildRecord[]; unreachable: string[] }>
@@ -420,7 +422,7 @@ export interface BatchesDeps {
   hardware?: string
   /** this host's environment id, stamped on the local children of `batch.get` */
   environmentId?: string
-  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf'>> & {
+  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listWorkspaces' | 'rowOf' | 'archivingMaster'>> & {
     /** has the person written into the thread: an idle child with a user turn but no completed one blocks as `no-turn` */
     hasUserText?: (id: string) => boolean
     /** has the thread finished a turn: an idle child counts as done only then (a fresh thread between its first row and its first turn is idle too) */
@@ -950,6 +952,24 @@ export class Batches {
     resolveSteps(row.steps, row.finishedAt, this.specs(row))
     // `landed` as stored, in landing order: the reader names the threads it still knows (mastersMenu.ts `landedOf`).
     return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, ...this.landingTimes(row, row.landed), landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: this.visibleBlock(row) }
+  }
+
+  archiveHeld(masterId: string, id: string): boolean {
+    const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(ROW_PREFIX + masterId))
+    return !!row?.held.includes(id) && !row.landed.includes(id)
+  }
+
+  archiveLanding(id: string): boolean {
+    return !!this.deps.landing?.(id)
+  }
+
+  archiveFarIds(masterId: string): string[] {
+    return (this.deps.remote?.children(masterId) ?? []).map(r => encodeAgentId(r.environmentId, r.sessionId))
+  }
+
+  archiveMember(id: string, request: MemberRequest): Promise<ArchiveCheck> {
+    if (!this.deps.remote?.archiveMember) throw new Error('Reconnect the other computer before archiving this batch.')
+    return this.deps.remote.archiveMember(id, request)
   }
 
   /** The batch's children here and on other hosts, oldest first by what this host knows. */
@@ -1492,7 +1512,7 @@ export class Batches {
    *  it goes on from it. */
   private gone(masterId: string): boolean {
     const master = this.deps.registry.get(masterId)
-    return !master || batchGone(master)
+    return !master || !!this.deps.registry.archivingMaster?.(masterId) || batchGone(master)
   }
 
   private row(masterId: string): StoredBatch {

@@ -1,11 +1,11 @@
 // bun run ui:preview src/renderer/src/chrome/ThreadResourcesDialog.fixtures.tsx#ResourcesPreview --shot --fresh
-// Exports ResourcesPreview and ArchiveResources. The resource ledger is in memory;
+// Exports ResourcesPreview. The resource ledger is in memory;
 // its pending removal never reaches a host.
 import { useEffect } from "react";
 import type { ThreadResource } from "@server/shared/contract-resources";
 import { FIXTURE_ROWS } from "../surfaces/threads/master/boardFixture";
 import { seedPreviewThreads } from "../surfaces/threads/previewThreads";
-import { ArchiveThreadDialog, ThreadResourcesDialog } from "./ThreadResourcesDialog";
+import { ThreadResourcesDialog } from "./ThreadResourcesDialog";
 import { clickPreviewButton, ignorePreviewAction as noop, previewPending } from "./previewDialogData";
 
 const thread = FIXTURE_ROWS[0].meta;
@@ -29,7 +29,6 @@ export function ResourcesPreview({ state = "listed" }: { state?: string }) {
   }, [state]);
   return <ThreadResourcesDialog sessionId={state} title="Check the bridge" onClose={noop} />;
 }
-export function ArchiveResources() { return <ArchiveThreadDialog sessionId={thread.id} title="Check the bridge" resources={resources} onCancel={noop} onArchived={noop} />; }
 
 export const fixturesByExport = {
   ResourcesPreview: ["loading", "listed", "removing", "offline", "empty"].map((state) => ({ name: state, props: { state } })),

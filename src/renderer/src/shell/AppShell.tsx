@@ -43,6 +43,8 @@ import { HiddenApprovalToasts } from "../chrome/ApprovalToasts";
 import { refreshToastAnchor } from "../lib/toastAnchor";
 import { MoveToasts } from "../chrome/ThreadHostChip";
 import { CopyToasts } from "../chrome/CopyThere";
+import { useDormantPick } from "../lib/archiveDormantThreads";
+import { dormantChunk } from "../surfaces/chunks";
 import { requestThreadBatch, useBatchPending, type BatchScope } from "../lib/threadBatch";
 import { selectionFor } from "../lib/threadBatchSelection";
 
@@ -346,6 +348,7 @@ const AliaxPagesView = aliaxChunk.surface("AliaxPagesView", <AliaxPagesFallback 
 // The full-body views ride their own chunks: none is in the first paint.
 const SearchView = searchChunk.surface("SearchView", <SurfaceSkeleton kind="search" count={0} label="Loading search" />);
 // The action-opened dialogs, mounted only while open (chrome/dialogs.ts).
+const ArchiveDormantDialog = dormantChunk.surface("ArchiveDormantDialog");
 const ThreadBatchDialog = dialogsChunk.surface("ThreadBatchDialog");
 const FilePicker = pickersChunk.surface("FilePicker");
 const SymbolPicker = pickersChunk.surface("SymbolPicker");
@@ -658,6 +661,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   const accountsPage = useShell((s) => s.accountsPage);
   const settingsOpen = useShell((s) => s.settingsOpen);
   const whatsNew = useShell((s) => s.whatsNew);
+  const dormantPick = useDormantPick(s => s.pick);
   const batchPending = useBatchPending();
   const filePickerOpen = useShell((s) => s.filePickerOpen);
   const symbolPickerOpen = useShell((s) => s.symbolPickerOpen);
@@ -2050,26 +2054,16 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       const open = sessionStore.getSnapshot().find(
         (session) => session.id === sessionId,
       );
-      if (open) {
-        setSessions((prev) =>
-          prev.map((session) =>
-            session.id === sessionId ? { ...session, archived } : session,
-          ),
-        );
-      }
-      if (archived) {
-        // The chip leaves the strip; its neighbour takes selection as a click
-        // on it would, so a neighbour sharing a split takes the pane's focus.
-        const next = archiveNeighbour(headerStore.getState().model, sessionId);
-        if (next) void onSelectHistorySession(next.id, undefined, { behind: true });
-      }
+      // Keep the current thread and selection until the host accepts the archive.
+      const next = archived ? archiveNeighbour(headerStore.getState().model, sessionId) : null;
       try {
-        await setSessionArchived(sessionId, archived);
+        if (!(await setSessionArchived(sessionId, archived))) return;
       } catch (err) {
-        if (open) setSessions((prev) => prev.map((session) => (session.id === sessionId ? { ...session, archived: !archived } : session)));
         actionFailed(archived ? "archive it" : "restore it", sessionDisplayTitle(open?.title ?? sessionStore.metaOf(sessionId)?.title ?? "", open?.harness ?? "claude"), err);
         return;
       }
+      if (open) setSessions(prev => prev.map(session => session.id === sessionId ? { ...session, archived } : session));
+      if (next) void onSelectHistorySession(next.id, undefined, { behind: true });
       historyStore.set((current) => {
         const existing = current.find((entry) => entry.id === sessionId);
         if (existing) {
@@ -4052,6 +4046,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
           <ThreadBatchToasts onOpen={onOpenApprovalSession} />
           <AwayReturn onOpen={onOpenApprovalSession} />
           <GoalDialogHost />
+          {dormantPick ? <ArchiveDormantDialog {...dormantPick} /> : null}
           {batchPending ? <ThreadBatchDialog /> : null}
           <HiddenApprovalToasts
             onFocusSession={onOpenApprovalSession}

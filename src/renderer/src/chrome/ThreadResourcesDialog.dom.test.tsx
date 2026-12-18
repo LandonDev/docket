@@ -4,17 +4,15 @@ import type { ThreadResource } from '@server/shared/contract-resources'
 import { mountProbe } from '../test/renderProbe'
 import { threadResourcesStore } from '../lib/threadResources'
 
-const archive = vi.hoisted(() => ({ fn: null as null | ((id: string, opts: unknown) => Promise<void>) }))
 const removal = vi.hoisted(() => ({ fn: vi.fn() }))
 vi.mock('../lib/threadResources', async (importOriginal) => {
   const real = await importOriginal<typeof import('../lib/threadResources')>()
   return {
     ...real,
-    archiveThread: (id: string, opts: { removeResources: boolean }) => (archive.fn ? archive.fn(id, opts) : real.archiveThread(id, opts)),
     removeThreadResources: (...args: unknown[]) => removal.fn(...args)
   }
 })
-import { ArchiveThreadDialog, ThreadResourcesDialog } from './ThreadResourcesDialog'
+import { ThreadResourcesDialog } from './ThreadResourcesDialog'
 import { sessionStore } from '../lib/tcserver/store'
 import { registry } from '../lib/connection'
 
@@ -195,54 +193,5 @@ describe('ThreadResourcesDialog', () => {
     expect(document.body.textContent).toContain('worktree is dirty')
     expect(checkbox(/ios\/home/).getAttribute('aria-checked')).toBe('true')
     expect(removeButton().textContent).toBe('Remove 1')
-  })
-})
-
-describe('ArchiveThreadDialog', () => {
-  let probe: ReturnType<typeof mountProbe> | null = null
-  afterEach(() => {
-    probe?.unmount()
-    probe = null
-  })
-  it('offers the removal with the box on by default, the clause counting the rows, and lists what goes', () => {
-    const resources = [row({}), row({ id: 'r2', kind: 'devInstance', identifier: '/Users/landon/Library/Application Support/temp-code-dev2', label: 'temp-code-dev2', branch: null })]
-    probe = mountProbe(<ArchiveThreadDialog sessionId="s1" title="iOS home" resources={resources} onCancel={() => {}} onArchived={() => {}} />)
-    const box = screen.getByRole('checkbox', { name: /and remove 2 resources on / })
-    expect(box.getAttribute('aria-checked')).toBe('true')
-    expect(document.body.textContent).toContain('Archive iOS home?')
-    expect(document.body.textContent).toMatch(/and remove 2 resources on /)
-    expect(document.body.textContent).toContain('dev instance')
-    expect(document.body.textContent).toContain('temp-code-dev2')
-    expect([...document.body.querySelectorAll('button')].map((b) => b.textContent)).toContain('Archive')
-    // The resources sit as plain lines under the choice: no list markers.
-    expect(document.body.querySelector('ul, li')).toBeNull()
-    expect(document.body.querySelector('[data-archive-resources]')?.children).toHaveLength(2)
-  })
-
-  it('with nothing to remove, the footer keeps 16px under the title and the verb is primary', () => {
-    probe = mountProbe(<ArchiveThreadDialog sessionId="s1" title="iOS home" resources={[]} onCancel={() => {}} onArchived={() => {}} />)
-    const footer = document.body.querySelector('[data-slot=dialog-footer]')!
-    // No spacer: the footer is the scroller's first child, and the scroller gives it the gap.
-    expect(footer.previousElementSibling).toBeNull()
-    expect(footer.parentElement!.className).toContain('[&>[data-slot=dialog-footer]:first-child]:mt-4')
-    expect(screen.getByRole('button', { name: 'Archive' }).getAttribute('data-variant')).toBe('default')
-  })
-
-  it('archives with the choice as ticked and closes after its exit; unticked, the resources stay', async () => {
-    const calls: unknown[] = []
-    const archived = vi.fn()
-    archive.fn = async (id, opts) => void calls.push([id, opts])
-    probe = mountProbe(<ArchiveThreadDialog sessionId="s1" title="iOS home" resources={[row({})]} onCancel={() => {}} onArchived={archived} />)
-    // Red only while the box that removes files is ticked.
-    expect(screen.getByRole('button', { name: 'Archive' }).getAttribute('data-variant')).toBe('destructive')
-    fireEvent.click(screen.getByRole('checkbox', { name: /and remove 1 resource on / }))
-    expect(screen.getByRole('button', { name: 'Archive' }).getAttribute('data-variant')).toBe('default')
-    await probe.act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
-      await Promise.resolve()
-    })
-    await waitFor(() => expect(archived).toHaveBeenCalledTimes(1))
-    expect(calls).toEqual([['s1', { removeResources: false }]])
-    archive.fn = null
   })
 })

@@ -3,11 +3,9 @@ import { useEffect, useState } from 'react'
 import type { ThreadResource } from '@server/shared/contract-resources'
 import {
   KIND_LABEL,
-  archiveThread,
   hostName,
   isRemovable,
   readThreadResources,
-  removalClause,
   removeThreadResources,
   rowState,
   useThreadResources
@@ -26,11 +24,9 @@ import { sessionStore } from '../lib/tcserver/store'
 /**
  * Thread resources (docs/box.md "Thread resources"): the thread menu's
  * "Resources…" removal form, one checkbox per worktree, simulator or dev
- * instance the thread created, and one red Remove N; and the archive dialog
- * that offers to remove them with the thread. Both read the same store
- * (lib/threadResources.ts), so a removal's outcome lands as the host reports
- * it. Dev servers are not here: Activity and the dev servers pane list and
- * stop them.
+ * instance the thread created, and one red Remove N. Archive leaves them alone.
+ * The form reads the store in lib/threadResources.ts, so a removal's outcome
+ * lands as the host reports it. Dev servers live in Activity.
  */
 
 /** One row of the form: its kind, its label (the identifier on hover), and
@@ -236,74 +232,5 @@ function ResourcesForm({
         note={empty ? undefined : (held ?? undefined)}
       />
     </form>
-  )
-}
-
-type ArchiveProps = {
-  sessionId: string
-  title: string
-  resources: readonly ThreadResource[]
-  onCancel: () => void
-  onArchived: () => void
-}
-
-/** Archive, offering to remove the thread's resources with it (the box is on by default). */
-export function ArchiveThreadDialog(props: ArchiveProps) {
-  const [pending, setPending] = useState(false)
-  return (
-    <Modal onClose={props.onCancel} busy={pending} title={`Archive ${props.title}?`} size="sm">
-      <ArchiveBody {...props} pending={pending} setPending={setPending} />
-    </Modal>
-  )
-}
-
-function ArchiveBody({
-  sessionId,
-  resources,
-  onCancel,
-  onArchived,
-  pending,
-  setPending
-}: ArchiveProps & { pending: boolean; setPending: (on: boolean) => void }) {
-  const close = useModalClose()
-  const [remove, setRemove] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const confirm = async () => {
-    setPending(true)
-    setError(null)
-    try {
-      await archiveThread(sessionId, { removeResources: remove })
-      setPending(false)
-      if (close) close(onArchived)
-      else onArchived()
-    } catch (err) {
-      setError(dialogErrorWords(err))
-      setPending(false)
-    }
-  }
-  return (
-    <>
-      {resources.length ? (
-        <div className="flex flex-col gap-1 px-5 py-4">
-          <CheckRow label={removalClause(resources)} checked={remove} disabled={pending} onCheckedChange={setRemove} />
-          <div className="flex flex-col gap-0.5 pl-6 text-xs text-muted-foreground" data-archive-resources>
-            {resources.map((r) => (
-              <div key={r.id} className="flex min-w-0 gap-2">
-                <span className="shrink-0">{KIND_LABEL[r.kind]}</span>
-                <Tip label={r.identifier}>
-                  <span className="min-w-0 truncate font-mono">{r.label}</span>
-                </Tip>
-              </div>
-            ))}
-          </div>
-          <ErrorLine error={error} />
-        </div>
-      ) : error ? (
-        <div className="px-5 py-4">
-          <ErrorLine error={error} />
-        </div>
-      ) : null}
-      <DialogFooter onCancel={onCancel} onConfirm={() => void confirm()} confirmLabel="Archive" danger={remove && resources.length > 0} pending={pending} />
-    </>
   )
 }

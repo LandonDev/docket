@@ -52,7 +52,7 @@ export type ThreadMenuFacts = {
   parentId: string | null;
   master: boolean;
   /** Live resources on the ledger (worktrees, simulators, dev instances,
-   *  dev servers): Archive asks about them. */
+   *  dev servers). */
   resources: number;
   /** The rows Resources… can remove: the ledger less its dev servers, which
    *  live in Activity and the dev servers pane. 0 disables the row. */
@@ -260,7 +260,7 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
 
   // A queued thread leaves by leaving the queue (the fleet's Stop on a queued root).
   if (queued) rows.push({ kind: "item", id: "remove-queue", label: "Remove from queue", icon: X });
-  else rows.push({ kind: "item", id: "archive", label: facts.resources ? "Archive…" : "Archive", icon: Archive });
+  else rows.push({ kind: "item", id: "archive", label: "Archive", icon: Archive });
   rows.push({ kind: "item", id: "delete", label: "Delete…", icon: Trash2, danger: true });
   const may = facts.may;
   return tidy(may ? rows.filter((row) => row.kind === "sep" || row.kind === "label" || row.kind === "note" || !THREAD_MENU_METHODS[row.id] || may(THREAD_MENU_METHODS[row.id]!)) : rows);

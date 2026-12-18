@@ -497,16 +497,14 @@ struct RowStateActions: View {
     }
 }
 
-// MARK: - archive with resources
+// MARK: - archive a master
 
-/// The one way to archive a thread: at once when it holds nothing, else the
-/// prompt that offers to remove what it made. Both archive sites call this.
 enum ArchivePrompt {
-    static func archive(_ client: EnvironmentClient, _ meta: SessionMeta, present: (ArchiveWithResourcesSheet.Target) -> Void) async throws {
-        if client.resources.live(for: meta.id).isEmpty {
-            try await client.archive(meta.id, removeResources: false)
-        } else {
-            present(ArchiveWithResourcesSheet.Target(client: client, meta: meta))
+    static func archive(_ client: EnvironmentClient, _ meta: SessionMeta, present: (ArchiveBatchSheet.Target) -> Void) async throws {
+        do {
+            try await client.archive(meta.id)
+        } catch let check as ArchiveCheck {
+            present(ArchiveBatchSheet.Target(client: client, meta: meta, check: check))
         }
     }
 }

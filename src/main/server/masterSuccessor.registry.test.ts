@@ -85,6 +85,10 @@ async function oldMaster(): Promise<string> {
 describe('a successor master', () => {
   it("from the window's draft: pinned, with the rules, the steps, the notes as its seed and the block; the closed old one archived", async () => {
     const old = await oldMaster()
+    const kept = await registry.create({ cwd: root, provider: 'claude', masterId: old, title: 'Keep this row' })
+    store.updateSession(kept.id, { status: 'done' })
+    // The pass has closed. The child still belongs to that batch.
+    vi.spyOn(batches, 'unfinished').mockReturnValue(false)
     const made = await registry.createSession({ id: 'm40', provider: 'claude', projectId: 'p39', firstMessage: 'Start Update 40.', successor: { fromId: old } })
     expect(made).toMatchObject({ isMaster: true, title: 'Update 40 Master', projectId: 'p39', masterId: null })
     expect(registry.get('m40')!.threadRules?.standing).toEqual({ lines: ['Fable plans, Opus builds.'] })
@@ -95,6 +99,7 @@ describe('a successor master', () => {
     expect(row.preamble!.text).toContain(`.temp-code/threads/${old}-update-39-master.md`)
     expect(sends.get('m40')![0]).toContain('was archived as you started')
     await vi.waitFor(() => expect(registry.get(old)!.archived).toBe(true))
+    expect(registry.get(kept.id)?.archived).toBe(false)
   })
 
   it('a master whose batch stopped on a failed gate stays in view: the successor neither archives it nor calls its batch closed', async () => {

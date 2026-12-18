@@ -227,18 +227,27 @@ export function focusedTree(
 }
 
 /** One "Archive N dormant …" row per thread type present. */
-export type DormantGroup<T> = { type: ThreadType; threads: T[]; label: string };
+export type DormantType = ThreadType | "master";
+export type DormantGroup<T> = { type: DormantType; threads: T[]; label: string; name: string };
 
-const DORMANT_TYPE_ORDER: readonly ThreadType[] = [
+const DORMANT_TYPE_ORDER: readonly DormantType[] = [
   "chat",
   "planning",
+  "project-plan",
   "implementation",
   "orchestration",
   "research",
   "prototype",
+  "master",
 ];
 
-const DORMANT_NOUNS: Record<ThreadType, readonly [one: string, many: string]> = {
+const DORMANT_NAMES: Record<DormantType, string> = {
+  chat: "Chats", planning: "Plans", "project-plan": "Project plans", implementation: "Builds",
+  orchestration: "Orchestrations", research: "Research", prototype: "Prototypes", master: "Masters",
+};
+
+const DORMANT_NOUNS: Record<DormantType, readonly [one: string, many: string]> = {
+  master: ["master", "masters"],
   chat: ["chat", "chats"],
   planning: ["plan", "plans"],
   "project-plan": ["project plan", "project plans"],
@@ -251,16 +260,17 @@ const DORMANT_NOUNS: Record<ThreadType, readonly [one: string, many: string]> = 
 /** The per-type slices of `dormantThreads`, in chooser order, only for types
  *  present. One type alone is left out: its row would repeat the all-types
  *  row above it. A root with no type counts as a chat. */
-export function dormantByType<T extends { threadType?: ThreadType | null }>(
+export function dormantByType<T extends { threadType?: ThreadType | null; isMaster?: boolean }>(
   dormant: readonly T[],
+  includeSingle = false,
 ): DormantGroup<T>[] {
   const groups = DORMANT_TYPE_ORDER.flatMap((type) => {
-    const threads = dormant.filter((t) => (t.threadType ?? "chat") === type);
+    const threads = dormant.filter((t) => (t.isMaster ? "master" : t.threadType ?? "chat") === type);
     if (threads.length === 0) return [];
     const noun = DORMANT_NOUNS[type][threads.length === 1 ? 0 : 1];
-    return [{ type, threads, label: `Archive ${threads.length} dormant ${noun}` }];
+    return [{ type, name: DORMANT_NAMES[type], threads, label: `Archive ${threads.length} dormant ${noun}` }];
   });
-  return groups.length > 1 ? groups : [];
+  return includeSingle || groups.length > 1 ? groups : [];
 }
 
 /** What every thread status row reads: a chip's meta and a tab's thread both give it. */

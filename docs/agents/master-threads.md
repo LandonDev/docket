@@ -2,6 +2,22 @@
 
 docs/master-threads.md is the long account (why, the wire, the proofs);
 this is the short one.
+- **Archive and restore.** The host handles a direct archive in
+  `sessions.ts` and `masterArchive.ts`. It checks each batch root, including
+  sub-masters and members on other computers. Working and waiting threads
+  and held branches need one confirmation. The host checks the same set
+  again on the reply. A far member checks its own state through
+  `thread.archive`. Its master keeps the link. Reconnect an unavailable
+  computer before trying again. Archive never removes resources.
+  Each child records its owner in `archive:owner:<id>`. Restore brings back
+  those children alone. A separate restore clears the claim, even on send.
+  A successor archives only its predecessor. A board or end archive takes
+  children on its own and earns no claim for the master.
+  Before status recovery, the first boot checks old local batches whose
+  master already sits in the archive. It takes settled branches and leaves
+  a branch intact if a descendant needs work or a check on another computer.
+  `archive:repaired-batches:1` keeps the count and prevents a second pass.
+  See `sessions-master.test.ts` and `masterSuccessor.registry.test.ts`.
 - **The master is a role, pinned on the thread.** Any root thread is
   pinned as a master on its own row (`sessions.is_master`,
   `SessionMeta.isMaster`; "Make master thread" / "Remove as master" on the
@@ -1597,8 +1613,8 @@ this is the short one.
   row's host's `session.batch`; Archive done… and Archive all… with the
   live count (done by the host's own rule, `BatchState.done`, the far
   children as `<env>:<id>`; an older host's answer falls back to done or
-  idle less the blocked child) and the resources checkbox: one `batch.archive` on the master's
-  host, which archives the far children on their hosts itself; Archive done reads each thread again at its
+  idle less the blocked child). The board sends one `batch.archive` to the master's
+  host. It archives far children on their hosts and keeps all resources. Archive done reads each thread again at its
   turn and sends a far one with `atRest`, so one he set to work meanwhile stays, named in the answer's `left`;
   a far one whose host is out of reach is in `away`; the board says each in a toast, `archiveToasts` in
   `master/boardActions.ts`, and never archives a second time from the window), + (Add thread) a menu
@@ -1632,8 +1648,8 @@ this is the short one.
   from the master's own subagents in `children`; a list row shows the batch
   first, then the subagents, folded behind "N threads"), each with its own
   subagents under it; a plan whose build has started takes no row
-  (`startedPlan`), an archived thread never does, and a batch whose master
-  is archived or unpinned shows as plain roots, in the strip as on the
+  (`startedPlan`), an archived thread never does, and any children left by a dormant archive
+  or an unpinned master show as plain roots, in the strip as on the
   rail (`batchHome`, lib/threadStripModel.ts). In the workspace column a
   project's card draws a master's batch as one block under the master's
   line, which ends in the batch's done tally (`3/7`; `cardLines` in

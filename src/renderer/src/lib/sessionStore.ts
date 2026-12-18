@@ -317,8 +317,8 @@ export async function deleteSession(sessionId: string): Promise<void> {
 export async function setSessionArchived(
   sessionId: string,
   archived: boolean,
-): Promise<void> {
-  await commands.archive(sessionId, archived);
+): Promise<boolean> {
+  return commands.archive(sessionId, archived);
 }
 
 export async function setSessionPinned(

@@ -1238,7 +1238,10 @@ export class Store {
     // A revived thread reads from the hot file again, so its rows come back
     // first: every path that unarchives (the archive toggle, a message into
     // an archived thread) goes through here.
-    if (cur.archived && !next.archived) this.moveToHot(id, { tidyLater: this.coldRowCount(id) > UNARCHIVE_CHUNK })
+    if (cur.archived && !next.archived) {
+      this.setSetting('archive:owner:' + id, null)
+      this.moveToHot(id, { tidyLater: this.coldRowCount(id) > UNARCHIVE_CHUNK })
+    }
     this.rowChanged({ id, row: next })
     return next
   }

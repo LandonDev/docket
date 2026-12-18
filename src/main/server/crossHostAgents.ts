@@ -917,6 +917,15 @@ export class CrossHostAgents {
    * archive whose host is out of reach takes the thread out of the batch here all the same (`away`): a host gone for
    * good would hold the batch's end for ever. Docket tries to archive it when its host answers, if at rest (`retryArchives`).
    */
+  // A master's reversible archive keeps its pointer and its held branch.
+  // batchAction('archive') intentionally forgets the pointer.
+  async archiveMember(id: string, request: import('./masterArchive').MemberRequest): Promise<import('./masterArchive').ArchiveCheck> {
+    const rec = this.batchChildren(request.masterId).find(r => encodeAgentId(r.environmentId, r.sessionId) === id)
+    const who = rec && this.batchCaller(request.masterId, rec)
+    if (!rec || !who || rec.pending || rec.placing) throw new Error('Wait for the other computer to finish placing this thread.')
+    return this.deps.links.call(rec.environmentId, 'thread.archive', { caller: who.caller, args: { sessionIds: [rec.sessionId], ...request } }, CROSS_HOST_CALL_MS)
+  }
+
   async batchAction(
     masterId: string,
     action: RemoteBatchAction,

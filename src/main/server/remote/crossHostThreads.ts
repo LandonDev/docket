@@ -232,7 +232,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** How to send on the link to a host, while it is up: the reply path of a `peer.call` served here. */
@@ -1068,6 +1068,11 @@ export class CrossHostThreads {
       }
       case 'thread.archive': {
         const a = ThreadArchiveArgsSchema.parse(args)
+        if ('sessionIds' in a) {
+          const meta = this.own(caller, a.sessionIds[0])
+          if (meta.masterId !== a.masterId || !this.deps.registry.masterArchive) throw new Error('This thread is no longer in the batch.')
+          return this.deps.registry.masterArchive.member(meta.id, a)
+        }
         // An id this host has not made (a start that never arrived, or one still being placed): its owner took it out,
         // and a tombstone keeps a start under it from making it (`underChildId`, `makeStarting`).
         // One kept here whose brief is not stored yet is taken out the same way: its first send reads the tombstone.

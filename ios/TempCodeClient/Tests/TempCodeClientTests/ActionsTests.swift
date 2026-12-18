@@ -661,22 +661,25 @@ final class ActingRig {
         await #expect(throws: ActionError.blocked(.readOnly)) { try await rig.client.batch(.pause, selection: selection) }
         await #expect(throws: ActionError.blocked(.readOnly)) { try await rig.client.start("s1") }
         await #expect(throws: ActionError.blocked(.readOnly)) { try await rig.client.removeResources("s1") }
-        await #expect(throws: ActionError.blocked(.readOnly)) { try await rig.client.archive("s1", removeResources: true) }
+        await #expect(throws: ActionError.blocked(.readOnly)) { try await rig.client.archive("s1") }
         #expect(fake.sentRequests.contains { ["session.batch", "session.start", "resources.remove", "session.archive"].contains($0.method) } == false)
         await rig.client.stop()
     }
 
-    @Test func `archive with resources sends the key only when asked`() async throws {
+    @Test func `archive keeps resources and sends the batch stamp only on confirmation`() async throws {
         let rig = try ActingRig()
         let fake = try await rig.open()
-        let removing = Task { try await rig.client.archive("s1", removeResources: true) }
+        let removing = Task { try await rig.client.archive("s1") }
         let first = try #require(await rig.request(fake, "session.archive"))
-        #expect(first.params == .object(["sessionId": .string("s1"), "archived": .bool(true), "removeResources": .bool(true)]))
+        #expect(first.params == .object(["sessionId": .string("s1"), "archived": .bool(true)]))
         fake.answer(id: first.id, result: "null")
         try await removing.value
-        let keeping = Task { try await rig.client.archive("s1", removeResources: false) }
+        let check = try #require(ArchiveCheck("Stop and archive this batch? 2 working, 1 waiting. [archive:0123456789abcdef01234567]"))
+        #expect(check.counts == "2 working, 1 waiting.")
+        #expect(ArchiveCheck("Network error") == nil)
+        let keeping = Task { try await rig.client.archive("s1", confirmBatch: check.stamp) }
         let second = try #require(await rig.request(fake, "session.archive", count: 2))
-        #expect(second.params == .object(["sessionId": .string("s1"), "archived": .bool(true)]))
+        #expect(second.params == .object(["sessionId": .string("s1"), "archived": .bool(true), "confirmBatch": .string(check.stamp)]))
         fake.answer(id: second.id, result: "null")
         try await keeping.value
         await rig.client.stop()

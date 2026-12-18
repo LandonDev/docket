@@ -8,6 +8,8 @@
  */
 import { defineChunk } from "../lib/lazyChunk";
 
+export const dormantChunk = defineChunk("archive-dormant", () => import("../chrome/ArchiveDormantDialog"));
+
 /** Settings and every pane in it (SettingsView). */
 export const settingsChunk = defineChunk("settings", () => import("./SettingsView"));
 /** The Aliax Accounts and Stats pages, with recharts. */

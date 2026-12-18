@@ -6,8 +6,7 @@ import TempCodeContract
 /// ledger of what a thread created (worktrees, simulators, dev instances) on
 /// its host or on the Mac, read over `resources.list` and `resources.listAll`
 /// and kept current by the host's `resources` push. The Resources sheet
-/// removes one row at a time; archiving with the switch on passes
-/// `removeResources` to `session.archive`.
+/// removes one row at a time. Archiving leaves the ledger alone.
 @MainActor @Observable
 public final class ResourceLedger {
     /// Every row the host has sent for each thread, removed ones included (the sheet filters).
@@ -84,15 +83,31 @@ extension EnvironmentClient {
         }
     }
 
-    /// Archive, removing the thread's live resources with it when asked: the
-    /// one archive call every flow uses.
-    public func archive(_ sessionId: String, removeResources: Bool) async throws {
+    /// No archive removes resources. Only the host can say which work needs confirmation.
+    public func archive(_ sessionId: String, confirmBatch: String? = nil) async throws {
         if let block = operateBlock { throw ActionError.blocked(block) }
         do {
-            try await request(Methods.SessionArchive.self, .init(sessionId: sessionId, archived: true, removeResources: removeResources ? true : nil))
+            try await request(Methods.SessionArchive.self, .init(sessionId: sessionId, archived: true, confirmBatch: confirmBatch))
         } catch {
-            throw ActionError.wrap(error)
+            let refusal = ActionError.wrap(error)
+            if let check = ArchiveCheck(refusal.message) { throw check }
+            throw refusal
         }
+    }
+}
+
+public struct ArchiveCheck: Error, Sendable {
+    public let counts: String
+    public let stamp: String
+
+    public init?(_ message: String) {
+        let prefix = "Stop and archive this batch? "
+        guard message.hasPrefix(prefix), message.hasSuffix("]"),
+              let marker = message.range(of: " [archive:", options: .backwards) else { return nil }
+        let key = message[marker.upperBound...].dropLast()
+        guard key.count == 24, key.allSatisfy({ $0.isHexDigit }) else { return nil }
+        stamp = String(key)
+        counts = String(message[..<marker.lowerBound].dropFirst(prefix.count))
     }
 }
 

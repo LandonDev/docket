@@ -97,7 +97,7 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
             .disabled(block != nil)
     }
 
-    /// Archive through the prompt when the thread holds resources; unarchive at once.
+    /// Ask before stopping a batch.
     private func archive() async throws {
         if meta.archived {
             try await client.setArchived(meta.id, false)
@@ -150,8 +150,8 @@ private struct RowMenu<Items: View>: ViewModifier {
     }
 
     var renaming: Target?
-    /// A thread that holds worktrees or simulators asks before archiving (thread iOS 20).
-    var archiving: ArchiveWithResourcesSheet.Target?
+    /// The host counted work in the batch.
+    var archiving: ArchiveBatchSheet.Target?
     var failure: String?
 }
 
@@ -169,7 +169,7 @@ private struct ThreadRowActionHostMount: ViewModifier {
         content
             .environment(\.threadRowActionHost, host)
             .sheet(item: $host.renaming) { RenameSheet(client: $0.client, session: $0.meta) }
-            .sheet(item: $host.archiving) { ArchiveWithResourcesSheet(target: $0) }
+            .sheet(item: $host.archiving) { ArchiveBatchSheet(target: $0) }
             .alert("Couldn't do that", isPresented: Binding(get: { host.failure != nil }, set: { if !$0 { host.failure = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {

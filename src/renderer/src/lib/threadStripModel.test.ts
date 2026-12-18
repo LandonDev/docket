@@ -394,6 +394,17 @@ describe("dormantByType", () => {
     ]);
   });
 
+  it("keeps masters out of chats and includes every present type in the dialog, even one", () => {
+    const groups = dormantByType([
+      { ...thread("master", { isMaster: true }), threadType: "chat" as const }, thread("chat"),
+      { ...thread("plan"), threadType: "project-plan" as const }, { ...thread("prototype"), threadType: "prototype" as const },
+    ], true);
+    expect(groups.map(g => [g.name, g.threads.map(t => t.id)])).toEqual([
+      ["Chats", ["chat"]], ["Project plans", ["plan"]], ["Prototypes", ["prototype"]], ["Masters", ["master"]],
+    ]);
+    expect(dormantByType([thread("a")], true)).toHaveLength(1);
+  });
+
   it("offers nothing when one type covers every dormant thread", () => {
     expect(dormantByType([thread("a"), thread("b")])).toEqual([]);
     expect(dormantByType([])).toEqual([]);

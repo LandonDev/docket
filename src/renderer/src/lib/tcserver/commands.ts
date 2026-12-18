@@ -1,3 +1,4 @@
+import { confirmAction } from "../../chrome/confirmQueue";
 import { workspacePolicy } from "../workspacePolicy";
 import { REASONING_LEVELS } from "@server/shared/catalog";
 import { nativeModelId } from "../models";
@@ -990,10 +991,25 @@ export async function rename(sessionId: string, title: string): Promise<void> {
   await link.request("session.rename", { sessionId, title: title.trim().slice(0, 120) });
 }
 
-export async function archive(sessionId: string, archived: boolean): Promise<void> {
+export async function archive(sessionId: string, archived: boolean, dormantExclude?: string[]): Promise<boolean> {
   const link = linkFor(sessionId);
-  if (sessionStore.isDraft(sessionId)) return;
-  await link.request("session.archive", { sessionId, archived }, UI);
+  if (sessionStore.isDraft(sessionId)) return false;
+  let confirmBatch: string | undefined;
+  for (;;) {
+    try {
+      await link.request("session.archive", {
+        sessionId, archived,
+        ...(dormantExclude ? { dormantExclude } : {}),
+        ...(confirmBatch ? { confirmBatch } : {}),
+      }, UI);
+      return true;
+    } catch (err) {
+      const check = (err instanceof Error ? err.message : String(err)).match(/Stop and archive this batch\? (.+) \[archive:([a-f0-9]{24})\]$/);
+      if (!archived || dormantExclude || !check || check[2] === confirmBatch) throw err;
+      if (!await confirmAction({ title: "Stop and archive this batch?", body: check[1], action: "Archive" })) return false;
+      confirmBatch = check[2];
+    }
+  }
 }
 
 /** Make a root thread a master, or stop it being one (CLAUDE.md "Master threads"). */

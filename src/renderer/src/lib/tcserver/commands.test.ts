@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as confirms from "../../chrome/confirmQueue";
 import { registry } from "../connection";
 import { newSession } from "../session";
 import {
+  archive,
   clearGoal,
   context,
   continueAllErrors,
@@ -1003,4 +1005,20 @@ describe("FocusSignal", () => {
     settle();
     expect(links.mac.sent).toEqual(["a", "a"]);
   });
+});
+
+it("only a confirmed master archive retries and never asks to remove resources", async () => {
+  link.push({ push: "session", session: wireMeta({ id: "master", isMaster: true }) });
+  const token = "0123456789abcdef01234567";
+  const check = new Error(`Stop and archive this batch? 1 working, 2 waiting. [archive:${token}]`);
+  const request = vi.spyOn(link, "request").mockRejectedValueOnce(check).mockRejectedValueOnce(check).mockResolvedValueOnce(null);
+  const ask = vi.spyOn(confirms, "confirmAction").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  expect(await archive("master", true)).toBe(false);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(ask).toHaveBeenCalledWith({ title: "Stop and archive this batch?", body: "1 working, 2 waiting.", action: "Archive" });
+  expect(await archive("master", true)).toBe(true);
+  expect(request.mock.calls.map(c => c[1])).toEqual([
+    { sessionId: "master", archived: true }, { sessionId: "master", archived: true },
+    { sessionId: "master", archived: true, confirmBatch: token },
+  ]);
 });

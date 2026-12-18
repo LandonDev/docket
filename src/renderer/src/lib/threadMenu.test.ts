@@ -202,16 +202,16 @@ describe("threadMenuRows: the master pin", () => {
 describe("threadMenuRows: resources, the bridge and the host moves", () => {
   it("counts resources and asks before archiving them", () => {
     expect(row(threadMenuRows(facts({ resources: 2, removable: 2 })), "resources")).toMatchObject({ hint: "2" });
-    expect(row(threadMenuRows(facts({ resources: 2 })), "archive")).toMatchObject({ label: "Archive…" });
+    expect(row(threadMenuRows(facts({ resources: 2 })), "archive")).toMatchObject({ label: "Archive" });
     expect(row(threadMenuRows(facts()), "archive")).toMatchObject({ label: "Archive" });
   });
 
   it("draws Resources… only when there is something it could remove, a dev server alone not counted", () => {
     expect(ids(threadMenuRows(facts()))).not.toContain("resources");
-    // A thread holding only a dev server: Archive still asks, Resources… has nothing to list.
+    // A thread holding only a dev server: Resources… has nothing to list. Archive leaves the server alone.
     const onlyServer = threadMenuRows(facts({ resources: 1, removable: 0 }));
     expect(ids(onlyServer)).not.toContain("resources");
-    expect(row(onlyServer, "archive")).toMatchObject({ label: "Archive…" });
+    expect(row(onlyServer, "archive")).toMatchObject({ label: "Archive" });
     expect(row(threadMenuRows(facts({ resources: 1, removable: 1 })), "resources")).not.toHaveProperty("disabled");
   });
 

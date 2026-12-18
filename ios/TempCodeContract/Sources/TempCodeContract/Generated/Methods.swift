@@ -991,11 +991,15 @@ public enum Methods {
             public let sessionId: String
             public let archived: Bool
             public let removeResources: Bool?
+            public let confirmBatch: String?
+            public let dormantExclude: [String]?
 
-            public init(sessionId: String, archived: Bool, removeResources: Bool? = nil) {
+            public init(sessionId: String, archived: Bool, removeResources: Bool? = nil, confirmBatch: String? = nil, dormantExclude: [String]? = nil) {
                 self.sessionId = sessionId
                 self.archived = archived
                 self.removeResources = removeResources
+                self.confirmBatch = confirmBatch
+                self.dormantExclude = dormantExclude
             }
         }
 

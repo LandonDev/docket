@@ -3652,6 +3652,7 @@ export async function startServer(
     // The batch's children on other hosts (crossHostAgents.ts): counted, paused, archived over their links.
     remote: {
       children: (masterId) => crossHostAgents.batchChildren(masterId),
+      archiveMember: (id, req) => crossHostAgents.archiveMember(id, req),
       refresh: (masterId) => crossHostAgents.refreshBatch(masterId),
       peek: (masterId, ids) => crossHostAgents.peekBatch(masterId, ids),
       act: (masterId, action, ids, opts) => crossHostAgents.batchAction(masterId, action, ids, opts),
@@ -6764,10 +6765,8 @@ export async function startServer(
             break
           }
           case 'session.archive':
-            await registry.setArchived(req.params.sessionId, req.params.archived)
-            // The thread's resources go after the archive lands; the rows and the
-            // `resources` push carry each outcome (a Mac prompt may take a while).
-            if (req.params.archived && req.params.removeResources) void resources.remove(req.params.sessionId)
+            // Old clients can still send removeResources. Only Resources removes anything.
+            await registry.setArchived(req.params.sessionId, req.params.archived, req.params)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'resources.list':

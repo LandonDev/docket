@@ -341,7 +341,7 @@ function SidebarComponent({
               }}
               onArchiveDormant={() => archiveDormantThreads(dormantNow(), activeSessionId)}
               onArchiveDormantType={(type) =>
-                archiveDormantThreads(dormantByType(dormantNow()).find((g) => g.type === type)?.threads ?? [], activeSessionId)
+                archiveDormantThreads(dormantByType(dormantNow()).find((g) => g.type === type)?.threads ?? [], activeSessionId, true)
               }
               onThreadDefaults={workspace ? () => setThreadDefaultsOpen(true) : undefined}
               onOrchestration={workspace && !isWork ? () => openOrchestrationSettings(workspace.id) : undefined}

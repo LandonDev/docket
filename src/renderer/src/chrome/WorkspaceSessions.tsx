@@ -1333,7 +1333,7 @@ export const ProjectCard = memo(function ProjectCard({
         icon: Archive,
         disabled: all.length === 0,
       },
-      ...dormantByType(all).map((g): MenuRow => ({ kind: "item", id: `archive-dormant:${g.type}`, label: g.label, icon: THREAD_MENU_ICONS[g.type] })),
+      ...dormantByType(all).map((g): MenuRow => ({ kind: "item", id: `archive-dormant:${g.type}`, label: g.label, icon: g.type === "master" ? Archive : THREAD_MENU_ICONS[g.type] })),
       ...(lifeos
         ? []
         : ([
@@ -1353,7 +1353,7 @@ export const ProjectCard = memo(function ProjectCard({
     else if (batchActionOfMenuId(id)) void requestThreadBatch(batchActionOfMenuId(id)!, batchScope, () => selectionFor(batchScope));
     else if (id === "archive-dormant") archiveDormantThreads(dormant(), activeNow());
     else if (id.startsWith("archive-dormant:"))
-      archiveDormantThreads(dormantByType(dormant()).find((g) => g.type === id.slice("archive-dormant:".length))?.threads ?? [], activeNow());
+      archiveDormantThreads(dormantByType(dormant()).find((g) => g.type === id.slice("archive-dormant:".length))?.threads ?? [], activeNow(), true);
     else if (id === "archive") archive(project);
     else if (id === "delete") remove(project);
   };
