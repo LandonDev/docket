@@ -12,6 +12,7 @@ const PAGES = [
   "computer-box-web",
   "away",
   "away-on",
+  "away-some",
   "defaults",
   "defaults-offline",
   "appearance",

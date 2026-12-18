@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { andList } from "@shared/addons";
 import { SWITCH_THUMB, SWITCH_TRACK } from "../components/ui/switch-track";
 import { awayView, setAway, startAway, toggleAway, useAway, type AwayView } from "../lib/away";
 import { cn } from "../lib/cn";
@@ -16,10 +15,13 @@ export function awayLabel({ any, all }: Pick<AwayView, "any" | "all">): string {
   return any && !all ? "Some away" : "Away";
 }
 
+/** Names as one phrase ("Atlas", "Atlas and Studio", "Atlas, Notes and Studio"). Its own: shared/addons.ts would bring zod into the first paint. */
+const named = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
 /** The row's hover line: since when while all are away, which ones while some are, and what the switch does while none is. */
 export function awayTooltip({ all, at, away }: Pick<AwayView, "all" | "at" | "away">): string {
   if (all) return at > 0 ? `Away since ${clockTime(at)}` : "Away";
-  if (away.length) return away.length > 3 ? `Away in ${away.length} workspaces` : `Away in ${andList(away.map((space) => space.label))}`;
+  if (away.length) return away.length > 3 ? `Away in ${away.length} workspaces` : `Away in ${named(away.map((space) => space.label))}`;
   return `${AWAY_LABEL}: when on, threads decide without asking you`;
 }
 

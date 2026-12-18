@@ -703,6 +703,17 @@ function AwaySinceLastNight({ children }: { children: ReactNode }) {
   return children;
 }
 
+/** Away on in Chats alone since last night: All workspaces reads off, and Chats is listed under it with its own switch. */
+function AwayInChats({ children }: { children: ReactNode }) {
+  useState(() => {
+    const at = new Date(Date.now() - 86_400_000).setHours(22, 12, 0, 0);
+    const never = { on: false, at: 0, by: "" };
+    const some = { enabled: false, code: false, work: false, at, by: "mac", all: { code: never, work: never }, spaces: { chats: { on: true, at, by: "mac" } } };
+    awayStore.setState({ hosts: { local: { state: some, decided: { since: at, threads: [] } } }, pending: null });
+  });
+  return children;
+}
+
 /** The page with one of its dialogs or sheets open: presses the control named `press` once the page has drawn. Shoot
  *  such a fixture alone (SETTINGS_PREVIEW=<name>): the dialog covers the window. */
 function Pressing({ press, children }: { press: string; children: ReactNode }) {
@@ -1334,6 +1345,7 @@ const PAGES: Record<
   },
   away: { title: "Away", description: settingsSectionDescription("away"), body: () => <WithWorkOn><BackFromAway><AwayPage /></BackFromAway></WithWorkOn> },
   "away-on": { title: "Away", description: settingsSectionDescription("away"), body: () => <WithWorkOn><AwaySinceLastNight><AwayPage /></AwaySinceLastNight></WithWorkOn> },
+  "away-some": { title: "Away", description: settingsSectionDescription("away"), body: () => <WithWorkOn><AwayInChats><AwayPage /></AwayInChats></WithWorkOn> },
   defaults: {
     title: "New threads",
     description: <HomeLine page="defaults" />,
@@ -1603,7 +1615,7 @@ const PAGES: Record<
  * its own test. A page joins as it is rebuilt on `SettingRow`; at the end of Settings 2 it is every page.
  */
 export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeof PAGES)[]; elsewhere?: string[] }>> = {
-  away: { previews: ["away"] },
+  away: { previews: ["away", "away-some"] },
   general: { previews: ["general"] },
   updates: { previews: ["updates"] },
   appearance: { previews: ["appearance", "appearance-work"] },

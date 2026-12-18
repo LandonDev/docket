@@ -75,9 +75,9 @@ export interface Place {
  * name the job's, never the repo's. `may` is the caller's path fence: a row it may not name is left out, and so
  * is a linked repo whose job's row here it may not name.
  */
-export function placesOf(
-  source: { environmentId: string; workspaces(): readonly PlaceRow[]; links(): readonly PlaceLink[] },
-  may: (row: PlaceRow) => boolean = () => true
+export function placesOf<Row extends PlaceRow>(
+  source: { environmentId: string; workspaces(): readonly Row[]; links(): readonly PlaceLink[] },
+  may: (row: Row) => boolean = () => true
 ): Place[] {
   const rows = source.workspaces()
   const links = source.links()
