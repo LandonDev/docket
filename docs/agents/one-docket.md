@@ -273,9 +273,16 @@ Inside a project the rows keep the state order above, and each row says
 its own state; there are no state headings. A root runs under the project
 of its own workspace, else under the job. A master's threads stay under
 the master, and a row names its project only when that differs from its
-section's. A project with nothing to show takes no room. Folding, the 40
-row page and the arrow keys work one project at a time. Folds last as long
-as the window. Chats lists are unchanged.
+section's. A project with nothing to show takes no room. Folding and the
+40 row page work one project at a time. Folds last as long as the window.
+Chats lists are unchanged.
+
+With no Needs you heading, a folded batch or project must still say when
+a thread inside needs him. The master's row carries the Needs you mark
+while its batch is folded (`needs` on `ActivityLine`), and a folded
+project's heading carries it beside the count. Neither says Running or
+any other state. The arrow keys step from a section's last row to the next
+section's first, over a folded one (`useRowKeys`, in every tab).
 
 Workspace lists and Overview share `visibleByDefault` in
 `features/activity/membership.ts`. Keep working, queued and waiting threads,

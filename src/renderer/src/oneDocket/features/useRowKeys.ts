@@ -45,7 +45,16 @@ export function useRowKeys(container: RefObject<HTMLElement | null>, selector: s
     const next = { Home: 0, End: rows.length - 1, ArrowDown: index + 1, ArrowUp: index - 1 };
     if (event.key in next) {
       event.preventDefault();
-      rows[next[event.key as keyof typeof next]]?.focus();
+      const to = rows[next[event.key as keyof typeof next]];
+      if (to || !groups || event.key === "Home" || event.key === "End") return to?.focus();
+      // Past a group's last or first row, step into the nearest group that shows rows.
+      const down = event.key === "ArrowDown";
+      const all = Array.from(container.current?.querySelectorAll(groups) ?? []);
+      const beyond = down ? all.slice(all.indexOf(group) + 1) : all.slice(0, all.indexOf(group)).reverse();
+      for (const other of beyond) {
+        const stops = buttons(other);
+        if (stops.length) return stops[down ? 0 : stops.length - 1].focus();
+      }
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       const batch = row.matches("[aria-expanded]")
         ? row

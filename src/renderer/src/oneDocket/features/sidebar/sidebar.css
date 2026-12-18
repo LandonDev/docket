@@ -30,6 +30,9 @@
   height: 14px;
   margin-left: auto;
 }
+.local-activity .local-section > [data-slot="status-mark"] + svg:last-child {
+  margin-left: 0;
+}
 .local-activity .local-thread {
   display: block;
   padding: 8px;

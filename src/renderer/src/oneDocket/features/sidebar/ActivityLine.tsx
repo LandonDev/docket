@@ -47,6 +47,7 @@ export const ActivityLine = memo(function ActivityLine({
   current,
   showHost,
   section,
+  needs,
   expanded,
   toggle,
   open,
@@ -57,6 +58,8 @@ export const ActivityLine = memo(function ActivityLine({
   current: boolean;
   showHost: boolean;
   section: string;
+  /** A thread under this row needs him while the row hides it and its heading does not say so. */
+  needs?: boolean;
   expanded: boolean;
   toggle?: (item: Item) => void;
   open: (item: Item, anchor?: number) => void;
@@ -111,6 +114,7 @@ export const ActivityLine = memo(function ActivityLine({
             {besideTitle && finishTime}
           </span>
           <span className="local-details">
+            {needs && state !== "waiting" && <StatusMark state="waiting" />}
             {marked ? (
               <>
                 <StatusMark state={state} detail={status || detail} />

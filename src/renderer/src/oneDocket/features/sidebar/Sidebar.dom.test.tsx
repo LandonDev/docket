@@ -635,10 +635,31 @@ it("keeps a master's threads under it and names the other project they run in", 
   expect(titles()).toEqual(["Far child"]);
 });
 
-it("folds, pages and steps through rows one project at a time", () => {
+it("says Needs you on a folded master, and on a folded project, when a thread inside needs him", () => {
+  const { at, show } = linked();
+  const master = row("Batch", { ...at("api"), isMaster: true, status: "idle" });
+  show([
+    master,
+    row("Asker", { ...at("web"), master: master.ref, housed: true, needsYou: true, status: "idle" }),
+    row("Web build", at("web")),
+  ]);
+  // The batch starts folded: its master's line carries the mark its thread would.
+  expect(titles()).toEqual(["Web build", "Batch"]);
+  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Batch");
+  // Open, the thread says it itself and the master's line stops repeating it.
+  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
+  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Asker");
+  // Folding the project moves the one mark to its heading; a project with none shows none.
+  fireEvent.click(screen.getByRole("button", { name: /^API/ }));
+  expect(screen.getByText("Needs you").closest(".local-section")?.textContent).toContain("API");
+  fireEvent.click(screen.getByRole("button", { name: /^WEB/ }));
+  expect(screen.getAllByText("Needs you")).toHaveLength(1);
+});
+
+it("folds and pages one project at a time and steps through rows across projects", () => {
   const { at, show } = linked();
   const many = Array.from({ length: 42 }, (_, index) => row("Web " + String(index).padStart(2, "0"), { ...at("web"), busySince: index }));
-  show([...many, row("Api one", at("api")), row("Api two", { ...at("api"), busySince: 1 })]);
+  show([...many, row("Api one", at("api")), row("Api two", { ...at("api"), busySince: 1 }), row("Docs one", at("docs"))]);
   const [web, api] = [...document.querySelectorAll("section")];
   expect(titles(web)).toHaveLength(40);
   fireEvent.click(screen.getByRole("button", { name: "Show more threads in WEB" }));
@@ -648,10 +669,21 @@ it("folds, pages and steps through rows one project at a time", () => {
   first.focus();
   fireEvent.keyDown(first, { key: "ArrowDown" });
   expect(document.activeElement?.textContent).toContain("Api two");
+  // An arrow past a project's edge steps into the next one, over a folded project.
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-  expect(document.activeElement?.textContent).toContain("Api two");
+  expect(document.activeElement?.textContent).toContain("Docs one");
+  fireEvent.keyDown(first, { key: "ArrowUp" });
+  expect(document.activeElement?.textContent).toContain("Web 41");
+  const docs = document.querySelectorAll("section")[2].querySelector<HTMLElement>(".local-thread")!;
+  fireEvent.click(screen.getByRole("button", { name: /^API/ }));
+  docs.focus();
+  fireEvent.keyDown(docs, { key: "ArrowUp" });
+  expect(document.activeElement?.textContent).toContain("Web 41");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(docs);
+  fireEvent.click(screen.getByRole("button", { name: /^API/ }));
   fireEvent.click(screen.getByRole("button", { name: /^WEB/ }));
-  expect(titles()).toEqual(["Api one", "Api two"]);
+  expect(titles()).toEqual(["Api one", "Api two", "Docs one"]);
   expect(screen.getByRole("button", { name: /^WEB/ }).getAttribute("aria-expanded")).toBe("false");
 });
 

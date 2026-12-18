@@ -87,7 +87,7 @@ export function Favorites({ ports }: { ports: FramePorts }) {
           aria-current={selected(item, model.route) || undefined}
           onClick={() => model.open(item)}
         >
-          <item.icon />
+          <item.icon className="size-4" />
           <TruncateTip text={item.label}>
             <span className="truncate">{item.label}</span>
           </TruncateTip>

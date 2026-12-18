@@ -16,13 +16,14 @@ import { awaySentence } from "@shared/hostState";
 import { spansHosts } from "../../../lib/hostSpan";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
+import { StatusMark } from "../../../components/ui/status";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { provisional } from "../../navigation/host";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
-import { scope, type Item } from "./scope";
+import { scope, section as stateOf, type Item } from "./scope";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
@@ -158,6 +159,7 @@ function List({
           item={item}
           rename={env && registry.holds(env) && linkMay(env, "session.rename") && ports.rail?.onRenameSession ? rename : undefined}
           section={section}
+          needs={!!projects && !expanded(key) && stateOf(item) === "Needs you"}
           offline={isOffline(hosts.get(ref.host))}
           showHost={showHost}
           current={key === selected}
@@ -218,6 +220,9 @@ function List({
             </>
           ) : (
             <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
+          )}
+          {folded && projects && items.some(item => stateOf(item) === "Needs you") && (
+            <StatusMark state="waiting" className="ml-auto shrink-0" />
           )}
           {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folded && "rotate-90")} />}
         </ItemButton>

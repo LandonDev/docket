@@ -11,7 +11,6 @@ import type { ResultsSnapshot } from "../results/entry";
 
 export const sections = ["Needs you", "Running", "Unread", "Waiting", "Review later"] as const;
 export type Section = (typeof sections)[number];
-export type ListSection = Section | "Recent" | "Chats" | "Work Chats";
 export type Item = {
   row: ActivityRow;
   project?: string;
@@ -98,7 +97,7 @@ export function scope(
     for (const child of item.children) label(child, under);
   }
   const groups = new Map<string, Item[]>();
-  const rank = new Map<Item, number>();
+  const state = new Map<Item, Section | "Recent">();
   if (chats) {
     groups.set("Chats", []);
     if (showWork) groups.set("Work Chats", []);
@@ -109,12 +108,13 @@ export function scope(
     const status = section(root) ?? "Recent";
     const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects ? home(root) : status;
     label(root, projects?.get(name) ?? tab?.label);
-    rank.set(root, sections.indexOf(status as Section));
+    state.set(root, status);
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name)!.push(root);
   }
-  const recent = (item: Item) => chats || [-1, 2, 4].includes(rank.get(item)!);
-  const order = (item: Item) => (projects ? (rank.get(item)! < 0 ? sections.length : rank.get(item)!) : 0);
+  const recent = (item: Item) => chats || ["Recent", "Unread", "Review later"].includes(state.get(item)!);
+  const places = [...sections, "Recent"];
+  const order = (item: Item) => (projects ? places.indexOf(state.get(item)!) : 0);
   for (const items of groups.values()) {
     items.sort(
       (a, b) =>
