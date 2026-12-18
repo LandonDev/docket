@@ -14,6 +14,16 @@ export function scriptId(input) {
   throw Error('Expected a proof turn')
 }
 
+/** What the host told this turn of Away: the `<away>` block's state in the turn's own text, or null when it carries none. */
+export function awaySaid(input) {
+  let said = null
+  for (const item of input ?? []) {
+    if (item.type !== 'text') continue
+    for (const match of item.text?.matchAll(/<away state="(on|off)">/g) ?? []) said = match[1]
+  }
+  return said
+}
+
 export async function invoke(entry, script) {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(entry?.url)) throw Error('Missing local app bridge')
   let id = 0
@@ -67,6 +77,7 @@ async function serve(folder) {
         const result = {
           sessionId: process.env.TEMP_CODE_THREAD,
           servers: Object.keys(servers),
+          away: awaySaid(params.input),
           ...report
         }
         writeFileSync(path + '.tmp', JSON.stringify(result), { flag: 'wx', mode: 0o600 })

@@ -228,6 +228,24 @@ pass `'[]'` to inspect tools alone. A script can request up to 20 calls to
 a tool error gives a nonzero exit. For example, `"$P" drive "$NAME" far -` should
 report that a Work Chat has no files place. Keep replies private.
 
+### Away on the pair
+
+`away` reads or flips Away on the copy (`box`) or its paired computer
+(`own`): `away.get`, alone or naming one workspace for its key, and
+`away.set` with exactly one of a workspace's key, `enabled` (all
+workspaces), `code` or `work`. A host's refusal comes back as that step's
+`error`. Each scripted turn also reports `away`: the state of the
+`<away>` block the host put in that turn's own text (`on`, `off`, or null
+for none), which is the host's own answer for that thread.
+
+```bash
+"$P" away "$NAME" '[{"host":"box","method":"away.get","params":{}}]' > "$E/away-start.json"
+key="job:$job"
+"$P" away "$NAME" "$(jq -nc --arg k "$key" '[{host:"box",method:"away.set",params:{space:{key:$k,on:true}}},{host:"own",method:"away.get",params:{}}]')" > "$E/away-flip.json"
+"$P" drive "$NAME" box "$job" '[]' | jq -e '.away == "on"'
+"$P" drive "$NAME" own - '[]' | jq -e '.away != "on"'
+```
+
 Stop both hosts together, save the evidence and confirm that the audit skipped
 the live box. Start a fresh pair for each test that needs an empty peer.
 

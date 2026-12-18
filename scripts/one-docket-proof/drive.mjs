@@ -19,6 +19,50 @@ export function steps(input) {
   return input
 }
 
+/**
+ * Away on the copy and on its paired computer: `away.get` (alone, or naming one workspace for its key) and
+ * `away.set` with exactly one of a workspace's key, all workspaces, or a kind. Nothing else of the host crosses.
+ */
+export function awaySteps(input) {
+  if (!Array.isArray(input) || !input.length || input.length > 12) throw Error('Expected 1 to 12 Away steps')
+  const flag = (value) => typeof value === 'boolean'
+  for (const step of input) {
+    const keys = Object.keys(step ?? {}).sort().join()
+    if (keys !== 'host,method,params' || !['box', 'own'].includes(step.host)) throw Error('Unsupported Away step')
+    const params = step.params
+    if (!params || typeof params !== 'object' || Array.isArray(params)) throw Error('Unsupported Away params')
+    const names = Object.keys(params)
+    if (step.method === 'away.get') {
+      const id = params.workspaceId
+      if (names.length > 1 || (names.length && (names[0] !== 'workspaceId' || typeof id !== 'string' || !id || id.length > 256)))
+        throw Error('Unsupported away.get params')
+    } else if (step.method === 'away.set') {
+      if (names.length !== 1) throw Error('away.set takes one field')
+      const [name] = names
+      const space = params.space
+      const ok = name === 'space'
+        ? !!space && Object.keys(space).sort().join() === 'key,on' && typeof space.key === 'string' && space.key.length <= 512 && flag(space.on)
+        : ['enabled', 'code', 'work'].includes(name) && flag(params[name])
+      if (!ok) throw Error('Unsupported away.set params')
+    } else throw Error('Unsupported Away method')
+  }
+  return input
+}
+
+/** Each step's answer, or the host's refusal in words: a refused key is a result, not a failure of the run. */
+async function away(dir, script) {
+  const results = []
+  for (const step of awaySteps(script)) {
+    const host = client(step.host === 'own' ? dir + '/own' : dir)
+    try {
+      results.push({ ...step, result: await host(step.method, step.params) })
+    } catch (e) {
+      results.push({ ...step, error: e.message })
+    }
+  }
+  return { results }
+}
+
 function turn(dir, script) {
   const id = randomBytes(16).toString('hex')
   const path = dir + '/turns/' + id
@@ -116,8 +160,9 @@ export async function control(dir, peer) {
     try {
       let body = ''
       for await (const block of req) body += block
-      const output = await drive(dir, peer, JSON.parse(body))
-      if (output.results.some((r) => r.result.isError)) res.writeHead(422)
+      const input = JSON.parse(body)
+      const output = input.away ? await away(dir, input.away) : await drive(dir, peer, input)
+      if (output.results.some((r) => r.result?.isError)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
     } catch (e) {
       res.writeHead(400)
@@ -129,7 +174,8 @@ export async function control(dir, peer) {
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const [name, target, sector, raw = '[{"tool":"files_places"}]'] = process.argv.slice(2)
+  const awayRun = process.argv[2] === 'away'
+  const [name, target, sector, raw = '[{"tool":"files_places"}]'] = process.argv.slice(awayRun ? 3 : 2)
   if (ownedRun(name).mode !== 'pair') throw Error('Expected a named pair')
   const dir = root + '/' + name
   if (!read(dir + '/ready.json').peer) throw Error('Start proof pair first')
@@ -137,5 +183,6 @@ if (process.argv[1] === import.meta.filename) {
     res.pipe(process.stdout)
     if (res.statusCode !== 200) process.exitCode = 1
   })
-  req.end(JSON.stringify({ target, sector, script: steps(JSON.parse(raw)) }))
+  // `away NAME JSON`: the second argument is the steps.
+  req.end(JSON.stringify(awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)) }))
 }

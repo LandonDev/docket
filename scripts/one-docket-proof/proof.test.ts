@@ -9,8 +9,8 @@ import { belongs, skipSetup } from './window.mjs'
 import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
-import { steps } from './drive.mjs'
-import { invoke, scriptId } from './scripted.mjs'
+import { awaySteps, steps } from './drive.mjs'
+import { awaySaid, invoke, scriptId } from './scripted.mjs'
 
 it('enables the layout switch only in the read-only window launch environment', () => {
   const launcher = readFileSync(new URL('./inside.mjs', import.meta.url), 'utf8')
@@ -298,6 +298,49 @@ describe('a second computer in the copy network', () => {
       Array(21).fill(list[0])
     ])
       expect(() => steps(input)).toThrow()
+  })
+
+  it('lets Away cross as a read or one flip, on the copy or its paired computer, and nothing else of the host', () => {
+    const ok = [
+      { host: 'box', method: 'away.get', params: {} },
+      { host: 'own', method: 'away.get', params: { workspaceId: 'w1' } },
+      { host: 'box', method: 'away.set', params: { space: { key: 'job:studio', on: true } } },
+      { host: 'own', method: 'away.set', params: { enabled: false } },
+      { host: 'box', method: 'away.set', params: { code: true } }
+    ]
+    expect(awaySteps(ok)).toEqual(ok)
+    const step = (over: object) => [{ host: 'box', method: 'away.set', params: { enabled: true }, ...over }]
+    for (const input of [
+      null,
+      [],
+      Array(13).fill(ok[0]),
+      step({ host: 'live' }),
+      step({ method: 'away.apply' }),
+      step({ method: 'session.send' }),
+      step({ method: 'work.outbox.send' }),
+      step({ extra: 1 }),
+      step({ params: null }),
+      step({ params: {} }),
+      step({ params: { enabled: 'yes' } }),
+      step({ params: { enabled: true, code: true } }),
+      step({ params: { state: { enabled: true } } }),
+      step({ params: { space: { key: 'job:studio' } } }),
+      step({ params: { space: { key: 7, on: true } } }),
+      step({ params: { space: { key: 'job:studio', on: true, by: 'x' } } }),
+      step({ method: 'away.get', params: { sessionId: 's1' } }),
+      step({ method: 'away.get', params: { workspaceId: '' } })
+    ])
+      expect(() => awaySteps(input)).toThrow()
+  })
+
+  it("reads what a turn was told of Away from its own text: the last block's state, or none", () => {
+    const text = (value: string) => [{ type: 'text', text: value }]
+    expect(awaySaid(text('proof-turn-x'))).toBeNull()
+    expect(awaySaid(text('<away state="on">\nThe person is away.\n</away>\nproof-turn-x'))).toBe('on')
+    expect(awaySaid(text('<away state="off">back</away>'))).toBe('off')
+    expect(awaySaid([...text('<away state="on">a</away>'), ...text('<away state="off">b</away>')])).toBe('off')
+    expect(awaySaid([{ type: 'image', text: '<away state="on">' }])).toBeNull()
+    expect(awaySaid(undefined)).toBeNull()
   })
 
   it('calls only offered tools on the app bridge and stops on the first tool error', async () => {

@@ -55,7 +55,8 @@ case ${1:-} in
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
   drive) shift; exec node "$bin/drive.mjs" "$@" ;;
+  away) exec node "$bin/drive.mjs" "$@" ;;
   audit|revoke) exec node "$bin/audit.mjs" "$@" ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|pair TREE PORT NAME, window TREE PORT, stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON], dump [computer=file ...], audit [NAME], shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair TREE PORT NAME, window TREE PORT, stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON], away NAME JSON, dump [computer=file ...], audit [NAME], shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac
