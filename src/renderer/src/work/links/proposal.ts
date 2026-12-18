@@ -40,6 +40,12 @@ export async function pressRow(proposal: LinkProposal, index: number, local: str
   const home = linkIdOfHost(job.host, local);
   const env = linkIdOfHost(repo.host, local);
   if (!home || !env) throw new Error("Computer out of reach");
+  // Only the repo computer pulls copies from every job home that links it.
+  // A new job elsewhere invalidates rest, even when this home has no link.
+  if (row.rest && !undo) {
+    const current = await hostRequest<LinksAnswer>(env, "work.links.list", { refresh: true });
+    if (jobsOfCode(current.links, repo).length) throw new Error("Repo already has a job");
+  }
   const live = await hostRequest<WorkspaceMeta[]>(env, "workspace.list");
   const copy = live.find(w => w.id === repo.workspaceId && w.kind !== "work");
   if (!copy || copy.name !== repo.name || (copy.linkId ?? null) !== repo.linkId) throw new Error("Repo changed");

@@ -1912,7 +1912,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           reasoning: z
             .enum(REASONING_LEVELS)
             .optional()
-            .describe("On the model's ladder"),
+            .describe("Use the model's ladder or omit for its default"),
           context1m: z
             .boolean()
             .optional()

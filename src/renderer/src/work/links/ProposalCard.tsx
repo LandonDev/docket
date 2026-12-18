@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { LinkProposal } from "@shared/linkProposal";
-import { Check } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
-import { useEnvironmentStatuses } from "../../lib/connection";
+import { useEnvironments, useEnvironmentStatuses } from "../../lib/connection/status";
 import { useLinksMay } from "../../lib/linkMay";
 import { linkIdOfHost } from "../shell/actions";
 import { useLocalHost } from "./useLinks";
@@ -13,32 +12,48 @@ export function ProposalCard({ proposal }: { proposal: LinkProposal }) {
   const local = useLocalHost();
   const may = useLinksMay();
   const statuses = useEnvironmentStatuses();
+  const environments = useEnvironments();
   const [results, setResults] = useState<Result[]>([]);
-  const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  const [checked, setChecked] = useState<Set<number> | null>(null);
   const [errors, setErrors] = useState<Map<number, string>>(new Map());
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [revision, refresh] = useState(0);
   const { rows } = proposal;
-  const connection = rows.map(({ job }) => statuses.get(linkIdOfHost(job.host, local ?? null) ?? "")?.transport).join();
+  const repoIds = rows.map(({ repo }) => linkIdOfHost(repo.host, local ?? null));
+  const homeIds = rows.map(({ job }) => linkIdOfHost(job.host, local ?? null));
+  const writable = homeIds.map(id => !!id && may(id, "work.links.set"));
+  // Subscribe to reach and permission changes, not unrelated host activity.
+  const connection = [...homeIds, ...repoIds].map(id => id && statuses.get(id)?.transport).join();
+  const access = writable.join();
+
   useEffect(() => {
     if (local === undefined || busy) return;
     let current = true;
     void readProposal(proposal, local).then(next => {
-      if (current && !lock.current) setResults(next);
+      if (!current || lock.current) return;
+      const visible = next.map((result, i): Result => {
+        const id = repoIds[i];
+        const status = id ? statuses.get(id) : undefined;
+        if (result.state === "ready" && (!id || (status && status.transport !== "open"))) {
+          return { state: "unavailable", reason: "Out of reach" };
+        }
+        return result;
+      });
+      setResults(visible);
+      // Only the first read can add ticks. A reconnect must never add to a press.
+      setChecked(before => new Set(visible.flatMap((row, i) =>
+        row.state === "ready" && writable[i] && (!before || before.has(i)) ? [i] : [],
+      )));
     });
     return () => { current = false; };
-  }, [proposal, local, connection, revision, busy]);
+  }, [proposal, local, connection, access, revision, busy]);
 
   const done = !busy && results.some(r => r.grant);
-  const writable = rows.map(({ job }) => {
-    const id = linkIdOfHost(job.host, local ?? null);
-    return !!id && may(id, "work.links.set");
-  });
   const selectable = (i: number) => writable[i] && results[i]?.state === "ready" && (!done || errors.has(i));
-  const selected = rows.flatMap((_, i) => selectable(i) && !excluded.has(i) ? [i] : []);
+  const selected = rows.flatMap((_, i) => selectable(i) && checked?.has(i) ? [i] : []);
   const linked = rows.flatMap((_, i) => writable[i] && results[i]?.state === "linked" ? [i] : []);
-  const count = new Set(selected.map(i => rows[i].repo.key)).size;
+  const count = selected.length;
   const loading = results.length !== rows.length;
   const unavailable = results.some(r => r.state === "unavailable");
 
@@ -69,37 +84,39 @@ export function ProposalCard({ proposal }: { proposal: LinkProposal }) {
       {rows.map(({ repo, job }, i) => {
         const result = results[i];
         const state = result?.state;
-        const saved = state === "linked" || state === "already";
+        const duplicate = rows.some(other => other.repo.name === repo.name && other.repo.key !== repo.key);
+        const computer = duplicate ? environments.find(e => e.id === repoIds[i])?.name ?? repo.host : null;
+        const label = computer ? `${repo.name} (${computer})` : repo.name;
         const pick = selectable(i);
         const status = (state === "ready" || state === "linked" ? errors.get(i) : undefined) ?? result?.reason ?? (state === "linked" ? "Linked" : state === "already" ? "Already linked" :
           state === "removed" ? "Removed" : done && !pick ? "Skipped" : "");
         return (
           <label key={i} className="flex min-h-8 items-center gap-2 py-1 pointer-coarse:min-h-11">
-            {pick ? <Checkbox checked={!excluded.has(i)} disabled={busy} aria-label={`${repo.name} to ${job.name}`}
-              onCheckedChange={checked => setExcluded(before => {
+            {pick ? <Checkbox checked={!!checked?.has(i)} disabled={busy} aria-label={`${label} to ${job.name}`}
+              onCheckedChange={on => setChecked(before => {
                 const next = new Set(before);
-                if (checked) next.delete(i);
-                else next.add(i);
+                if (on) next.add(i);
+                else next.delete(i);
                 return next;
-              })} /> : saved ? <Check aria-hidden className="size-4 shrink-0" /> : <span className="size-4 shrink-0" />}
-            <span className="min-w-0 flex-1"><bdi>{repo.name}</bdi> → <bdi>{job.name}</bdi></span>
+              })} /> : <span className="size-4 shrink-0" />}
+            <span className="min-w-0 flex-1"><bdi>{repo.name}</bdi>{computer && <span className="text-muted-foreground"> (<bdi>{computer}</bdi>)</span>} → <bdi>{job.name}</bdi></span>
             {status && <span className={errors.has(i) ? "text-destructive" : "text-muted-foreground"}>{status}</span>}
           </label>
         );
       })}
       {(proposal.unresolved.length > 0 || proposal.missed.length > 0) && (
         <div className="mt-2 border-t border-border pt-2">
-          <h4 className="font-medium">Couldn’t match</h4>
-          {proposal.unresolved.map((line, i) => <p key={i}>{line}</p>)}
           {proposal.missed.map((name, i) => <p key={i}>Couldn’t check {name}.</p>)}
+          {proposal.unresolved.length > 0 && <h4 className="font-medium not-first:mt-2">Couldn’t match</h4>}
+          {proposal.unresolved.map((line, i) => <p key={i}>{line}</p>)}
         </div>
       )}
-      <div className="mt-2 flex flex-wrap items-center gap-2" aria-live="polite">
+      <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden" aria-live="polite">
         {loading ? "Checking links…" : <>
           {rows.some((_, i) => selectable(i)) &&
-            <Button disabled={!count || busy} onClick={() => void press(false)}>Link {count} {count === 1 ? "repo" : "repos"}</Button>}
+            <Button disabled={!count || busy} onClick={() => void press(false)}>Link {count}</Button>}
           {busy && <span>Saving…</span>}
-          {done && !errors.size && <span>{results.some(r => r.state === "linked") ? "Done" : "No new links"}</span>}
+          {done && !errors.size && results.some(r => r.state === "linked") && <span>Done</span>}
           {linked.length > 0 && <Button variant="secondary" disabled={busy} onClick={() => void press(true)}>Undo</Button>}
           {unavailable && <Button variant="ghost" disabled={busy} onClick={() => refresh(n => n + 1)}>Retry</Button>}
           {rows.some((_, i) => !writable[i] && results[i]?.state === "ready") && <span>Link on a computer with access.</span>}

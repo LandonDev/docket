@@ -10,6 +10,15 @@ const request = vi.hoisted(() => vi.fn());
 const may = vi.hoisted(() => vi.fn(() => true));
 vi.mock("../../surfaces/settings/parts/hostRpc", () => ({ hostRequest: request }));
 vi.mock("../shell/actions", () => ({ localHostId: async () => "here", linkIdOfHost: (host: string) => host === "here" ? "local" : host }));
+vi.mock("../../lib/tcserver/workspaces", () => ({
+  useWorkspaceCatalog: () => ({ workspaces: [] }),
+  useWorkspaceIcon: () => null,
+}));
+const transports = vi.hoisted(() => new Map<string, { transport: string }>());
+vi.mock("../../lib/connection/status", () => ({
+  useEnvironmentStatuses: () => transports,
+  useEnvironments: () => [{ id: "local", name: "The box" }, { id: "mac", name: "Studio" }],
+}));
 vi.mock("../../lib/linkMay", () => ({ useLinksMay: () => may }));
 
 const job = { key: "job:lab", sector: "lab", host: "here", workspaceId: "j", name: "Lab" };
@@ -23,6 +32,7 @@ const proposal: LinkProposal = {
 afterEach(() => {
   cleanup();
   request.mockReset();
+  transports.clear();
   may.mockReturnValue(true);
 });
 
@@ -59,7 +69,7 @@ it("folds a host notice, calls only the window link method for checked rows, res
   expect(screen.getByText("Unknown repo")).toBeTruthy();
   expect(request.mock.calls.map(c => c[1])).toEqual(["work.links.list"]);
   fireEvent.click(screen.getByRole("checkbox", { name: "App to Lab" }));
-  fireEvent.click(screen.getByRole("button", { name: "Link 1 repo" }));
+  fireEvent.click(screen.getByRole("button", { name: "Link 1" }));
   await screen.findByText("Done");
   view.unmount();
   render(<ProposalCard proposal={proposal} />);
@@ -67,18 +77,100 @@ it("folds a host notice, calls only the window link method for checked rows, res
   expect(screen.queryByRole("checkbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Undo" }));
   await screen.findByText("Removed");
+  expect(screen.queryByText(/No new links/)).toBeNull();
+  expect(screen.queryByText("Done")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
   expect([...links]).toEqual([[2, "existing"]]);
   expect(request.mock.calls.filter(c => c[1] === "work.links.set").map(c => [c[0], c[2].code.workspaceId, c[2].linked, c[2].proposal.undo]))
     .toEqual([["local", "Site", true, undefined], ["local", "Site", false, "new"]]);
   expect(request.mock.calls.every(c => ["work.links.set", "work.links.list", "workspace.list"].includes(c[1]))).toBe(true);
 });
 
+it.each([{ name: "Renamed" }, { id: "replacement" }, { linkId: "different" }, { kind: "work" }])(
+  "sends no link request if the repo changed since the notice %j",
+  async change => {
+    request.mockImplementation(async (_, method) => method === "workspace.list"
+      ? [{ ...repos[0], id: repos[0].workspaceId, ...change }]
+      : { links: [], receipts: [] });
+    render(<ProposalCard proposal={{ ...proposal, rows: [proposal.rows[0]] }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Link 1" }));
+    await screen.findByText("Couldn’t link");
+    expect(request.mock.calls.some(c => c[1] === "workspace.list")).toBe(true);
+    expect(request.mock.calls.some(c => c[1] === "work.links.set")).toBe(false);
+  },
+);
+
+it("refuses rest when the repo computer knows a new job on another home", async () => {
+  const repo = { ...repos[0], host: "mac" };
+  request.mockImplementation(async (env, method) => {
+    if (method === "workspace.list") return [{ ...repo, id: repo.workspaceId }];
+    const links = env === "mac" ? [{ workHost: "pc", workWorkspaceId: "other", codeLinkId: repo.linkId }] : [];
+    return { receipts: [], links };
+  });
+  render(<ProposalCard proposal={{ ...proposal, rows: [{ repo, job, rest: true, linked: false }] }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Link 1" }));
+  await screen.findByText("Couldn’t link");
+  expect(request).toHaveBeenCalledWith("mac", "work.links.list", { refresh: true });
+  expect(request.mock.calls.some(c => c[1] === "work.links.set")).toBe(false);
+});
+
+it("counts each link when the same repo goes to two jobs", async () => {
+  home();
+  const row = proposal.rows[0];
+  const second = { ...row, job: { ...job, workspaceId: "k", name: "Other", key: "job:other" } };
+  render(<ProposalCard proposal={{ ...proposal, rows: [row, second] }} />);
+  await screen.findByRole("button", { name: "Link 2" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Site to Other" }));
+  expect(screen.getByRole("button", { name: "Link 1" })).toBeTruthy();
+});
+
+it("identifies distinct rest repos by computer and separates missing computers from unmatched names", async () => {
+  home();
+  const first = { ...proposal.rows[0], rest: true };
+  const second = { ...first, repo: { ...repos[1], name: first.repo.name, host: "mac" } };
+  render(<ProposalCard proposal={{ ...proposal, rows: [first, second], unresolved: [], missed: ["Laptop"] }} />);
+  await screen.findByRole("checkbox", { name: "Site (The box) to Lab" });
+  expect(screen.getByRole("checkbox", { name: "Site (Studio) to Lab" })).toBeTruthy();
+  expect(screen.getByText("Studio")).toBeTruthy();
+  expect(screen.getByText("Couldn’t check Laptop.")).toBeTruthy();
+  expect(screen.queryByText("Couldn’t match")).toBeNull();
+});
+
+it("leaves a newly reachable job unchecked and preserves the person's earlier choice", async () => {
+  const rows = [proposal.rows[0], { ...proposal.rows[1], job: { ...job, host: "mac" } }];
+  let online = false;
+  request.mockImplementation(async env => {
+    if (env === "mac" && !online) throw new Error("Offline");
+    return { receipts: [], links: [] };
+  });
+  render(<ProposalCard proposal={{ ...proposal, rows }} />);
+  await screen.findByText("Out of reach");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Site to Lab" }));
+  online = true;
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByRole("checkbox", { name: "App to Lab", checked: false });
+  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Link 0" }).hasAttribute("disabled")).toBe(true);
+});
+
+it("does not increase the count when the repo computer reconnects", async () => {
+  home();
+  transports.set("mac", { transport: "offline" });
+  const data = { ...proposal, rows: [proposal.rows[0], { ...proposal.rows[1], repo: { ...repos[1], host: "mac" } }] };
+  const view = render(<ProposalCard proposal={data} />);
+  await screen.findByText("Out of reach");
+  transports.set("mac", { transport: "open" });
+  view.rerender(<ProposalCard proposal={data} />);
+  await screen.findByRole("checkbox", { name: "App to Lab", checked: false });
+  expect(screen.getByRole("button", { name: "Link 1" })).toBeTruthy();
+});
+
 it("keeps a failed row available without retrying a successful one", async () => {
   home(0);
   render(<ProposalCard proposal={proposal} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Link 2 repos" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Link 2" }));
   await screen.findByText("Couldn’t link");
-  fireEvent.click(await screen.findByRole("button", { name: "Link 1 repo" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Link 1" }));
   await screen.findByText("Done");
   expect(request.mock.calls.filter(c => c[1] === "work.links.set").map(c => c[2].code.workspaceId))
     .toEqual(["Site", "App", "Site"]);

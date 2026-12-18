@@ -644,9 +644,14 @@ that answered at the time of the proposal.
 
 The host saves a notice in the thread. It reports the matches, existing
 links and missing names. The phone lists them and points to a computer.
-In either desktop layout, clear any ticks you want to skip and press
-**Link**. The window checks the repo and calls `work.links.set` at each
-job’s home. The home checks the job, records each new grant ID with the
+In either desktop layout, the card names the computer when repos share
+a name. It checks the rows ready at first read. Rows that become available
+later need a tick. Clear any ticks you want to skip and press **Link**.
+The count tells you how many links you chose, including separate jobs for
+the same repo. For rest, the window refreshes the repo computer’s links
+and skips a repo that now has a job on any home it knows about.
+The window checks each repo and calls `work.links.set` at the job’s home.
+The home checks the job, records each new grant ID with the
 proposal and row number, and returns those receipts on
 `work.links.list {proposalId}`. Undo removes only those exact grants.
 A second window can read the same receipts after a restart. If a row
