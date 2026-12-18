@@ -745,10 +745,17 @@ describe('Away by workspace', () => {
 
   describe("with the host's own service, wired as the server wires it", () => {
     /** The real AwayService over this test's store, heard by the registry as server/index.ts has it. `saved` is the row an older build left. */
+    let wired: AwayService | null = null
+    // The service writes its tally a second after a count: flushed here, before the database closes under it.
+    afterEach(() => {
+      wired?.dispose()
+      wired = null
+    })
     const wire = (saved?: AwayState): AwayService => {
       store.setSetting(AWAY_MARKS_SETTING, '1')
       if (saved) store.setSetting(AWAY_SETTING, JSON.stringify(saved))
       const service = new AwayService({ getSetting: (key) => store.getSetting(key), setSetting: (key, value) => store.setSetting(key, value), environmentId: HOST })
+      wired = service
       registry.away = service
       service.onChange((_snapshot, change) => {
         if (change.any) registry.awayChanged(change)
