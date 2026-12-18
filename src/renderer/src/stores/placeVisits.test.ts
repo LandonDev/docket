@@ -12,7 +12,7 @@ import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "./work
 const held: (() => void)[] = [];
 let holding = false;
 vi.mock("../lib/placeScheme", () => ({
-  placeKind: () => "work",
+  schemeAt: () => "light",
   changePlace: (_kind: unknown, run: () => void) => {
     // As the real one: a change still held runs first.
     held.splice(0).forEach((f) => f());

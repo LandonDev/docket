@@ -25,41 +25,40 @@ export const OPAQUE_BACKGROUND = '#171717'
  *  flashes dark behind a light window; dark's is held as it was. */
 export const BACKING = { dark: OPAQUE_BACKGROUND, light: '#f1f2f5' } as const
 
-/** The theme a window wears and the kind of place it is on, as the page tells
- *  main (`appearance:scheme`) and as the window's saved state keeps them. */
+/** The theme a window wears, as the page tells main (`appearance:scheme`)
+ *  and as the window's saved state keeps it. */
 export interface WindowAppearance {
   scheme: 'dark' | 'light'
-  kind: 'code' | 'work'
 }
 
-/** What the page sent, or what the state file holds, read strictly: null unless both fields are ones we know. */
+/** What the page sent, or what the state file holds, read strictly: null unless the theme is one we know.
+ *  A state file from before themes by workspace also holds the kind of place; it is dropped. */
 export function readAppearance(raw: unknown): WindowAppearance | null {
   if (!raw || typeof raw !== 'object') return null
-  const { scheme, kind } = raw as Record<string, unknown>
-  if ((scheme !== 'dark' && scheme !== 'light') || (kind !== 'code' && kind !== 'work')) return null
-  return { scheme, kind }
+  const { scheme } = raw as Record<string, unknown>
+  if (scheme !== 'dark' && scheme !== 'light') return null
+  return { scheme }
 }
 
-/** What main does when a page says its theme and kind: nothing for a message it cannot read or one
- *  that repeats what the window's state already holds; else the appearance to keep with the
- *  window's bounds and the backing colour to give the window now. */
+/** What main does when a page says its theme: nothing for a message it cannot read or one that
+ *  repeats what the window's state already holds; else the appearance to keep with the window's
+ *  bounds and the backing colour to give the window now. */
 export function takeAppearance(
   held: WindowAppearance | null | undefined,
   payload: unknown
 ): { appearance: WindowAppearance; backing: string } | null {
   const appearance = readAppearance(payload)
   if (!appearance) return null
-  if (held && held.scheme === appearance.scheme && held.kind === appearance.kind) return null
+  if (held && held.scheme === appearance.scheme) return null
   return { appearance, backing: BACKING[appearance.scheme] }
 }
 
-/** A window's address with the kind of place it last showed, so boot.js sets
- *  that kind's theme before the first paint. localStorage is shared by every
- *  window; the address is this window's own. */
-export function withPlace(url: string, appearance: WindowAppearance | null | undefined): string {
+/** A window's address with the theme it last wore, so boot.js sets it before the first paint.
+ *  localStorage is shared by every window; the address is this window's own. */
+export function withScheme(url: string, appearance: WindowAppearance | null | undefined): string {
   if (!appearance) return url
   const parsed = new URL(url)
-  parsed.searchParams.set('place', appearance.kind)
+  parsed.searchParams.set('scheme', appearance.scheme)
   return parsed.toString()
 }
 

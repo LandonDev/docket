@@ -64,7 +64,8 @@ installEditorKeys();
 installScrollActivity();
 initAppearance();
 initMotion();
-initPlaceScheme();
+// One Docket's frame names the workspace on screen; Classic's rail does.
+initPlaceScheme(bootChoice());
 initSounds();
 // The stores follow the registry: one link per environment, attached as
 // each is added; then boot registers environment zero.

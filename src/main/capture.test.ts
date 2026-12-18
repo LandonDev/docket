@@ -63,7 +63,7 @@ describe('the window', () => {
     expect(o).toMatchObject({ show: false, frame: false, skipTaskbar: true, alwaysOnTop: true, resizable: false, backgroundColor: '#ffffff' })
     expect(o.webPreferences).toMatchObject({ preload: '/p/capture.js', sandbox: true, contextIsolation: true, nodeIntegration: false })
     expect(captureWindowOptions(true, '').backgroundColor).toBe(CAPTURE_BACKING.dark)
-    expect(captureUrl()).toBe('tempcode-app://renderer/capture.html?place=work')
+    expect(captureUrl()).toBe('tempcode-app://renderer/capture.html?scheme=dark')
   })
 
   it("backs the page with index.css's popover in each theme", () => {

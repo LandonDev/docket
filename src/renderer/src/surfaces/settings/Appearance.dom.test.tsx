@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../components/choice-select", async () => await import("../../components/choice-select-body"));
 import { initMotion } from "../../lib/motion";
-import { setWorkOn, workSwitch } from "../../lib/workSwitch";
 import { zoomIn, zoomReset } from "../../lib/zoom";
 import { AppearancePage, TEXT_SIZES } from "./Appearance";
 
@@ -26,20 +25,18 @@ async function choose(trigger: string, option: string) {
 }
 
 describe("Appearance", () => {
-  it("is one Theme row while Work is off everywhere, then Size and motion: text size, the editor's and motion", () => {
+  it("is Size and motion alone: text size, the editor's and motion; light or dark is each workspace's", () => {
     render(<AppearancePage />);
     expect([...document.querySelectorAll("[data-slot=page-row]")].map((row) => row.getAttribute("data-setting"))).toEqual([
-      "appearance.theme",
       "appearance.textSize",
       "appearance.editorSize",
       "appearance.motion",
     ]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Size and motion"]);
-    expect(screen.getByRole("combobox", { name: "Theme" }).textContent).toContain("Dark");
     expect(screen.getByRole("combobox", { name: "Text size" }).textContent).toContain("100%");
     expect(screen.getByRole("combobox", { name: "Motion" }).textContent).toContain("Follow this Mac");
     expect(screen.getByRole("combobox", { name: "Editor text size" }).textContent).toContain("13px");
-    expect(screen.queryByRole("combobox", { name: "Work" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Theme" })).toBeNull();
   });
 
   it("writes the app's zoom to the key the View menu writes, 50 to 200% in tens", async () => {
@@ -61,21 +58,6 @@ describe("Appearance", () => {
       window.dispatchEvent(new Event("resize"));
     });
     expect(screen.getByRole("combobox", { name: "Text size" }).textContent).toContain("100%");
-  });
-
-  it("applies Light when chosen", async () => {
-    render(<AppearancePage />);
-    await choose("Theme", "Light");
-    expect(document.documentElement.classList.contains("theme-light")).toBe(true);
-    expect(localStorage.getItem("docket.colorScheme")).toBe("light");
-    expect(localStorage.getItem("docket.colorScheme.work")).toBeNull();
-  });
-
-  it("shows a choice made in another window", async () => {
-    render(<AppearancePage />);
-    localStorage.setItem("docket.colorScheme", "light");
-    await act(async () => void window.dispatchEvent(new StorageEvent("storage", { key: "docket.colorScheme" })));
-    expect(screen.getByRole("combobox", { name: "Theme" }).textContent).toContain("Light");
   });
 
   it("sets motion for this window, and back to following the computer", async () => {
@@ -103,43 +85,5 @@ describe("Appearance", () => {
     await choose("Editor text size", "14px");
     expect(localStorage.getItem("docket.editorFontSize")).toBe("14");
     expect(document.documentElement.style.getPropertyValue("--font-size-code")).toBe("14px");
-  });
-
-  describe("with Work on", () => {
-    beforeEach(() => act(() => setWorkOn("local", true)));
-    afterEach(() => act(() => workSwitch.reset()));
-
-    it("is a Theme section with a row for Code and a row for Work, then Size and motion", () => {
-      render(<AppearancePage />);
-      expect(screen.getByText("Theme")).toBeTruthy();
-      expect([...document.querySelectorAll("[data-slot=page-row]")].map((row) => row.querySelector("[role=combobox]")?.getAttribute("aria-label"))).toEqual(["Code", "Work", "Text size", "Editor text size", "Motion"]);
-      expect(screen.queryByRole("combobox", { name: "Theme" })).toBeNull();
-      // The section's rows are its own; the sizes and motion sit under it, in a section of their own.
-      const sections = document.querySelectorAll("section");
-      expect(sections).toHaveLength(2);
-      expect(sections[0].querySelectorAll("[data-slot=page-row]")).toHaveLength(2);
-    });
-
-    it("shows Work following Code until Work is chosen", async () => {
-      render(<AppearancePage />);
-      expect(screen.getByRole("combobox", { name: "Work" }).textContent).toContain("Dark");
-      await choose("Code", "Light");
-      expect(screen.getByRole("combobox", { name: "Code" }).textContent).toContain("Light");
-      expect(screen.getByRole("combobox", { name: "Work" }).textContent).toContain("Light");
-      await choose("Work", "Dark");
-      expect(localStorage.getItem("docket.colorScheme.work")).toBe("dark");
-      await choose("Code", "System");
-      expect(screen.getByRole("combobox", { name: "Work" }).textContent).toContain("Dark");
-    });
-
-    it("changes the window only for the kind of place it is on", async () => {
-      // This window is on a code place.
-      render(<AppearancePage />);
-      await choose("Work", "Light");
-      expect(localStorage.getItem("docket.colorScheme.work")).toBe("light");
-      expect(document.documentElement.classList.contains("theme-light")).toBe(false);
-      await choose("Code", "Light");
-      expect(document.documentElement.classList.contains("theme-light")).toBe(true);
-    });
   });
 });

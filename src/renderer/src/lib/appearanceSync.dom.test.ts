@@ -32,7 +32,6 @@ vi.mock("./connection/registry", () => ({
   },
 }));
 
-const { saveThemePreference } = await import("./appearance");
 const { saveDefaultModel, saveFavoriteModels } = await import("./models");
 const { loadStamps } = await import("./appearanceStamps");
 const { localAppearance, startAppearanceSync, takeAppearance } = await import("./appearanceSync");
@@ -47,68 +46,66 @@ beforeEach(() => {
 
 describe("stamps", () => {
   it("stamps a choice that changes something, and only that", () => {
-    saveThemePreference("work", "light");
-    const first = loadStamps().work;
+    saveDefaultModel("claude", "claude:opus");
+    const first = loadStamps().defaultModels;
     expect(first).toBeGreaterThan(1);
-    saveThemePreference("work", "light");
-    expect(loadStamps().work).toBe(first);
     saveDefaultModel("claude", "claude:opus");
-    saveDefaultModel("claude", "claude:opus");
+    expect(loadStamps().defaultModels).toBe(first);
     saveFavoriteModels(["a"]);
-    expect(Object.keys(loadStamps()).sort()).toEqual(["defaultModels", "favorites", "work"]);
+    expect(Object.keys(loadStamps()).sort()).toEqual(["defaultModels", "favorites"]);
   });
 });
 
 describe("localAppearance", () => {
-  it("names what this window chose, a value from before stamps as the oldest", () => {
+  it("names what this window chose, a value from before stamps as the oldest, and no theme", () => {
+    // The old Code and Work themes are the phone's alone now: the desktop's is each workspace's.
     localStorage.setItem("docket.colorScheme", "light");
-    saveFavoriteModels([]);
+    localStorage.setItem("docket.colorScheme.work", "light");
+    localStorage.setItem("docket.favoriteModels", "[]");
     const mine = localAppearance();
-    expect(mine.code).toEqual({ value: "light", at: 1 });
-    // Work follows Code until it is chosen: it is not sent as a choice of its own.
-    expect(mine.work).toBeUndefined();
-    expect(mine.favorites?.value).toEqual([]);
-    expect(mine.defaultModels).toBeUndefined();
+    expect(mine).toEqual({ favorites: { value: [], at: 1 } });
   });
 });
 
 describe("takeAppearance", () => {
-  it("writes the newer fields, keeps a newer choice here, and tells the window as another window would", () => {
-    saveThemePreference("code", "dark");
+  it("writes the newer fields, keeps a newer choice here, takes no theme, and tells the window as another window would", () => {
+    saveFavoriteModels(["mine"]);
     const heard: (string | null)[] = [];
     const onStorage = (event: StorageEvent) => heard.push(event.key);
     window.addEventListener("storage", onStorage);
     const moved = takeAppearance({
-      code: { value: "light", at: 1 },
-      work: { value: "system", at: 5 },
+      code: { value: "light", at: 9 },
+      work: { value: "system", at: 9 },
+      favorites: { value: ["theirs"], at: 1 },
       defaultModels: { value: { codex: "gpt-5.5" }, at: 6 },
     });
     window.removeEventListener("storage", onStorage);
-    expect(moved).toEqual(["work", "defaultModels"]);
-    expect(localStorage.getItem("docket.colorScheme")).toBe("dark");
-    expect(localStorage.getItem("docket.colorScheme.work")).toBe("system");
+    expect(moved).toEqual(["defaultModels"]);
+    expect(localStorage.getItem("docket.colorScheme")).toBeNull();
+    expect(localStorage.getItem("docket.colorScheme.work")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("docket.favoriteModels")!)).toEqual(["mine"]);
     expect(JSON.parse(localStorage.getItem("docket.defaultModels")!)).toEqual({ codex: "gpt-5.5" });
-    expect(heard).toEqual(["docket.colorScheme.work", "docket.defaultModels"]);
-    expect(loadStamps().work).toBe(5);
+    expect(heard).toEqual(["docket.defaultModels"]);
+    expect(loadStamps().defaultModels).toBe(6);
   });
 });
 
 describe("startAppearanceSync", () => {
   it("takes the host's newer fields at open, gives its own, sends a choice and follows a push", async () => {
-    localStorage.setItem("docket.colorScheme", "light");
-    link.host = { favorites: { value: ["m"], at: 9 } };
+    localStorage.setItem("docket.favoriteModels", JSON.stringify(["old"]));
+    link.host = { favorites: { value: ["m"], at: 9 }, code: { value: "light", at: 9 } };
     link.connected = true;
     startAppearanceSync();
     await settle();
     expect(link.calls.map((c) => c.method)).toEqual(["appearance.get", "appearance.set"]);
     expect(JSON.parse(localStorage.getItem("docket.favoriteModels")!)).toEqual(["m"]);
-    expect(link.host.code).toEqual({ value: "light", at: 1 });
+    expect(localStorage.getItem("docket.colorScheme")).toBeNull();
 
-    saveThemePreference("work", "dark");
+    saveDefaultModel("codex", "gpt-5.5");
     await settle();
-    expect(link.host.work?.value).toBe("dark");
+    expect(link.host.defaultModels?.value).toEqual({ codex: "gpt-5.5" });
 
-    for (const push of link.pushes) push({ push: "appearance", appearance: { code: { value: "system", at: Date.now() + 1000 } } });
-    expect(localStorage.getItem("docket.colorScheme")).toBe("system");
+    for (const push of link.pushes) push({ push: "appearance", appearance: { favorites: { value: ["p"], at: Date.now() + 1000 } } });
+    expect(JSON.parse(localStorage.getItem("docket.favoriteModels")!)).toEqual(["p"]);
   });
 });

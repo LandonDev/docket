@@ -287,18 +287,21 @@ per theme, and follows a change live:
 
 ### Appearance by place
 
-Settings → Appearance holds a theme for each kind of place: **Code** and
-**Work**, each System, Light or Dark (`lib/appearance.ts`,
-`docket.colorScheme` and `docket.colorScheme.work`, per device). Work
-follows Code until it is set. With Work off on every host the page shows
-one row, Theme.
+Light or dark is each workspace's own choice: Light, Dark or System under
+Appearance in the workspace's menu, the menu already about that workspace
+(One Docket's tab menu; Classic's workspace ⋯ menu). One quiet row, no words
+beside it, nowhere else. It is kept by workspace key in the workspace layout
+record, so it is the same on every computer (`lib/workspaceScheme.ts`). A
+workspace with no choice is dark; Purdue's job is light. A place in no
+workspace (Chats, Overview, Settings, Computers, Masters, Today, every
+global page) is dark and has no setting.
 
-A window wears the theme of the place selected in its rail
-(`placeKind`, `lib/placeScheme.ts`): a code workspace and Chats take
-Code's; a Work workspace and Work Chats take Work's. A page opened over a
-place (Settings, Inbox, Outbox, Search, Notes, Accounts, Stats) keeps that
-place's theme, so a glance at one never changes the window. Each window
-has its own place and so its own theme.
+A window wears the theme of the workspace it shows: the one selected in
+Classic's rail (`placeKey`, `lib/placeScheme.ts`), or One Docket's tab
+(`showWorkspace`). In Classic a page opened over a place (Settings, Inbox,
+Outbox, Search, Notes, Accounts, Stats) keeps that place's theme, so a
+glance at one never changes the window. Each window has its own place and so
+its own theme.
 
 The place changes at once, as it always has; where its theme differs, the
 theme dissolves in over it: one dissolve of the whole window,
@@ -309,8 +312,8 @@ transitions a flip starts are finished as it lands (`settleColours`), and
 every other transition runs on. The place and its theme land in one
 picture (`changePlace`): the old place in its own theme dissolves into the new
 place in its own. Only a change of theme dissolves; every other move (a
-workspace of the same kind, a thread, a view, a page, Back and Forward) is at
-once. A second change of kind within 300ms is at once too, as is one in a window of more than 5,000 elements. The row he pressed
+workspace of the same theme, a thread, a view, a page, Back and Forward) is at
+once. A second change of theme within 300ms is at once too, as is one in a window of more than 5,000 elements. The row he pressed
 keeps its hover look through the dissolve, and a press during it ends it,
 landing on the rail row under it; a key goes where focus is, as always.
 Reduced motion jumps. The window's

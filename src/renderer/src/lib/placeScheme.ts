@@ -2,11 +2,10 @@ import { onWorkspacePolicy, workspacePolicy } from "./workspacePolicy";
 import { projectStore } from "../stores/project";
 import {
   isLightScheme,
-  isThemeKey,
   loadPlaceKind,
-  loadThemePreference,
   resolveColorScheme,
   savePlaceKind,
+  saveWornScheme,
   SCHEME_CHANGE_EVENT,
   systemQuery,
   type ColorScheme,
@@ -14,14 +13,16 @@ import {
 } from "./appearance";
 import { WORK_CHATS, workspaceByPath, workspaceStore, type WorkspaceCatalog } from "./tcserver/workspaces";
 import { reducedMotion } from "./motion";
+import { followWorkspaceSchemes, onWorkspaceSchemes, workspaceChoice, workspaceKeyOf } from "./workspaceScheme";
 
 /**
- * A window wears the theme of the place selected in its rail
- * (docs/DESIGN.md "Appearance by place"): a code workspace and Chats take
- * Code's theme, a Work workspace and Work Chats take Work's. A page opened
- * over a place (Settings, Inbox, Outbox, Search) moves no place, so it
- * changes nothing here. First-paint code: it knows a Work workspace only by
- * the `kind` on its row.
+ * A window wears the light or dark of the workspace it shows
+ * (lib/workspaceScheme.ts): its own choice, else the rule's default; a place
+ * in no workspace (Chats, a page of no workspace) is dark. In Classic the
+ * rail names the workspace (`watchPlace`); in One Docket the frame does
+ * (`showWorkspace`). A page opened over a place in Classic (Settings, Inbox,
+ * Outbox, Search) moves no place, so it changes nothing here. The kind of
+ * place (code or Work) is still followed for Away.
  */
 
 /** The kind of the place at `projectCwd`, or null while the catalog cannot
@@ -37,7 +38,29 @@ export function placeKind(projectCwd: string, catalog: Pick<WorkspaceCatalog, "l
   return catalog.loaded ? "code" : null;
 }
 
+/** The workspace key at `projectCwd`: null for a place in no workspace, undefined while the catalog or the host's id cannot say yet. */
+export function placeKey(projectCwd: string, catalog: Pick<WorkspaceCatalog, "loaded" | "workspaces">): string | null | undefined {
+  if (projectCwd === WORK_CHATS || projectCwd === "~") return null;
+  const workspace = workspaceByPath(catalog.workspaces, projectCwd);
+  if (workspace) return workspaceKeyOf(workspace) ?? undefined;
+  return catalog.loaded ? null : undefined;
+}
+
+/** The theme a workspace wears, or null while it cannot be known (the window keeps what it wears). */
+export function schemeOf(key: string | null | undefined): ColorScheme | null {
+  const choice = key === undefined ? undefined : workspaceChoice(key);
+  return choice === undefined ? null : resolveColorScheme(choice);
+}
+
+/** The theme of the place at `projectCwd`, for a door's `changePlace`. */
+export const schemeAt = (projectCwd: string, catalog: Pick<WorkspaceCatalog, "loaded" | "workspaces">): ColorScheme | null =>
+  schemeOf(placeKey(projectCwd, catalog));
+
 let kind: PlaceKind = "code";
+/** The key of the workspace on screen: null for none, undefined before it is known. */
+let shown: string | null | undefined;
+/** The frame names the workspace on screen (One Docket), not the rail. */
+let framed = false;
 /** The theme the last change asked for: what every flip sets, so one that runs late (a skipped dissolve's) cannot undo a newer one. */
 let wanted: ColorScheme | null = null;
 /**
@@ -69,11 +92,22 @@ export function onPlaceKind(listener: () => void): () => void {
 }
 
 
-/** Main keeps the window's theme and kind with its geometry: the next launch
- *  opens with that backing colour and that class (src/main/windows.ts). The
- *  web /ui has no main to tell. */
+/** Main keeps the window's theme with its geometry: the next launch opens
+ *  with that backing colour and that class (src/main/windows.ts). The web
+ *  /ui has no main to tell; it and a new window read the theme last worn. */
 function tellMain(scheme: ColorScheme): void {
-  (window as { api?: { win?: { setAppearance?: (appearance: { scheme: ColorScheme; kind: PlaceKind }) => void } } }).api?.win?.setAppearance?.({ scheme, kind });
+  saveWornScheme(scheme);
+  (window as { api?: { win?: { setAppearance?: (appearance: { scheme: ColorScheme }) => void } } }).api?.win?.setAppearance?.({ scheme });
+  // The window's address names its theme for boot.js: kept in step, so a reload paints it first.
+  try {
+    const here = new URL(window.location.href);
+    if (here.searchParams.has("scheme") && here.searchParams.get("scheme") !== scheme) {
+      here.searchParams.set("scheme", scheme);
+      window.history.replaceState(window.history.state, "", here);
+    }
+  } catch {
+    // An address that cannot be rewritten: the saved theme still serves the next load.
+  }
 }
 
 /** A colour a theme flip moves: every `*-color`, the shadows, an SVG's
@@ -188,14 +222,14 @@ export function changeScheme(next: ColorScheme, instant = false): void {
   });
 }
 
-let placeChange: ((target: PlaceKind | null, run: () => void) => void) | null = null;
+let placeChange: ((target: ColorScheme | null, run: () => void) => void) | null = null;
 
 /**
  * Change the place: `run` makes the door's writes. Where the new place's theme differs, they land inside one
  * dissolve with the theme (lib/placeChange.ts, its module off the first paint and asked for as this one loads).
  * Before it lands, in a launch's first moments, the writes are made at once and the theme follows as it always did.
  */
-export function changePlace(target: PlaceKind | null, run: () => void): void {
+export function changePlace(target: ColorScheme | null, run: () => void): void {
   if (placeChange) return placeChange(target, run);
   run();
 }
@@ -206,10 +240,18 @@ export const placeChangeReady: Promise<void> = import("./placeChange").then(
   () => {},
 );
 
-/** Wear the theme chosen for the place the window is on: after a setting
- *  changes, here or in another window, or the system turns over. */
+/** Wear the theme of the workspace on screen: after it changes, its choice
+ *  changes here or on another computer, or the system turns over. */
 export function applyPlaceScheme(instant = false): void {
-  changeScheme(resolveColorScheme(loadThemePreference(kind)), instant);
+  const next = schemeOf(shown);
+  if (next) changeScheme(next, instant);
+}
+
+/** The frame names the workspace on screen: null for a place in no workspace. */
+export function showWorkspace(key: string | null): void {
+  if (key === shown) return;
+  shown = key;
+  applyPlaceScheme();
 }
 
 function moveTo(next: PlaceKind): void {
@@ -217,59 +259,58 @@ function moveTo(next: PlaceKind): void {
   kind = next;
   savePlaceKind(next);
   for (const listener of kindListeners) listener();
-  // The window's address names its kind for boot.js: kept in step, so a reload paints this place's theme first.
-  try {
-    const here = new URL(window.location.href);
-    if (here.searchParams.has("place")) {
-      here.searchParams.set("place", next);
-      window.history.replaceState(window.history.state, "", here);
-    }
-  } catch {
-    // An address that cannot be rewritten: the saved kind still serves the next load.
-  }
-  applyPlaceScheme();
 }
 
 /** Follow the rail: the project store names the place, the workspace catalog
- *  its kind, and either can be the late one. The stores call back before
- *  React commits, so a place and its theme land in one frame. */
+ *  its kind and key, and either can be the late one. The stores call back
+ *  before React commits, so a place and its theme land in one frame. */
 export function watchPlace(): () => void {
   const follow = (): void => {
-    const next = placeKind(projectStore.getState().projectCwd, workspaceStore.getSnapshot());
+    const { projectCwd } = projectStore.getState();
+    const catalog = workspaceStore.getSnapshot();
+    const next = placeKind(projectCwd, catalog);
     if (next) moveTo(next);
+    if (framed) return;
+    const key = placeKey(projectCwd, catalog);
+    if (key !== undefined) showWorkspace(key);
   };
   const offProject = projectStore.subscribe(follow);
   const offCatalog = workspaceStore.subscribe(follow);
   const offPolicy = onWorkspacePolicy(follow);
+  // The host's id arrives after the catalog: a repo of no link is keyed by it.
+  const offSchemes = onWorkspaceSchemes(() => {
+    follow();
+    applyPlaceScheme();
+  });
   follow();
   return () => {
     offProject();
     offCatalog();
     offPolicy();
+    offSchemes();
   };
 }
 
-/** At launch: the kind boot.js read, its theme (already on the page, so
- *  nothing moves), then the rail, the system's setting and other windows'
- *  changes to a setting. */
-export function initPlaceScheme(): () => void {
+/** At launch: the theme boot.js painted (so nothing moves), then the workspace
+ *  on screen and its choice as the host answers, and the system's setting.
+ *  `byFrame`: the frame, not the rail, names the workspace on screen. */
+export function initPlaceScheme(byFrame = false): () => void {
   kind = loadPlaceKind();
-  const next = resolveColorScheme(loadThemePreference(kind));
-  // What is mounted already hears the theme once, as it always has, whether or not the class moves.
-  if (isLightScheme() === (next === "light")) window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: next }));
-  changeScheme(next, true);
+  framed = byFrame;
+  shown = undefined;
+  const worn: ColorScheme = isLightScheme() ? "light" : "dark";
+  // What is mounted already hears the theme once, as it always has.
+  window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: worn }));
+  changeScheme(worn, true);
+  const offRecord = followWorkspaceSchemes();
   const offPlace = watchPlace();
   const onSystem = (): void => applyPlaceScheme();
-  const onStorage = (event: StorageEvent): void => {
-    if (event.key === null || isThemeKey(event.key)) applyPlaceScheme();
-  };
   const query = systemQuery();
   query?.addEventListener("change", onSystem);
-  window.addEventListener("storage", onStorage);
   return () => {
     offPlace();
+    offRecord();
     query?.removeEventListener("change", onSystem);
-    window.removeEventListener("storage", onStorage);
     placeState.dissolve = null;
   };
 }

@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
-import { isLightScheme, loadThemePreference, resolveColorScheme, type PlaceKind } from "./appearance";
+import { isLightScheme, type ColorScheme } from "./appearance";
 import { reducedMotion } from "./motion";
-import { applyPlaceScheme, currentPlaceKind, placeState, QUICK_MS, settleColours, settleWhile } from "./placeScheme";
+import { applyPlaceScheme, placeState, QUICK_MS, settleColours, settleWhile } from "./placeScheme";
 
 /*
  * The change of place's one picture (docs/agents/appearance.md "One picture: `changePlace`"), off the first paint:
@@ -22,35 +22,35 @@ type PlaceTransition = {
 
 /**
  * Change the place: `run` makes the door's writes (the workspace, the tab, the
- * view). Where the new place's theme differs from the one worn, the window's
+ * view); `target` is the theme the new place wears, null where not yet known.
+ * Where the new place's theme differs from the one worn, the window's
  * last picture is taken first and `run` lands inside the view transition's
  * callback, in one React commit (`flushSync`), with the theme's class flipped
  * there too (`changeScheme` sees `carrying`): one dissolve from the old place
  * in its theme to the new place in its own, never half of either. Made at once,
- * with no dissolve: a place of the theme worn, a kind not yet known, a hidden
- * window, reduced motion, no view transitions, and a second change of kind
+ * with no dissolve: a place of the theme worn, a theme not yet known, a hidden
+ * window, reduced motion, no view transitions, and a second change of theme
  * within `QUICK_MS`. A change under way is run to its end first, so writes land
  * in the order he pressed. `run` runs once whatever the browser does; a throw or
  * a skip repairs the theme from the place the stores name.
  */
-export function changePlace(target: PlaceKind | null, run: () => void): void {
+export function changePlace(target: ColorScheme | null, run: () => void): void {
   // A door inside another's writes (Back's restore entering a job) rides the outer change's one picture.
   if (placeState.carrying) return run();
   placeState.pending?.();
-  const wear = target ? resolveColorScheme(loadThemePreference(target)) : null;
-  const differs = wear !== null && isLightScheme() !== (wear === "light");
+  const differs = target !== null && isLightScheme() !== (target === "light");
   const now = performance.now();
   const quick = now - placeState.lastKindChange < QUICK_MS;
   if (differs && target) {
     placeState.lastKindChange = now;
-    // His own window's numbers: a `place-switch` line in the stall log for each change of kind (scripts/perf/stall-report.ts),
+    // His own window's numbers: a `place-switch` line in the stall log for each change of theme (scripts/perf/stall-report.ts),
     // its module off the first paint (the idle warm loads it).
-    const from = currentPlaceKind();
+    const from: ColorScheme = isLightScheme() ? "light" : "dark";
     void import("./placeSwitchStamp").then((m) => m.stampPlaceSwitch(from, target, now), () => {});
   }
   const start = !differs || quick || document.hidden || reducedMotion() || heavy() ? undefined : document.startViewTransition?.bind(document);
   if (!start) {
-    // At once: where the kind changes, its theme flips at once too, with no dissolve of its own.
+    // At once: where the theme changes, it flips at once too, with no dissolve of its own.
     const token = {};
     if (differs) placeState.carrying = token;
     try {

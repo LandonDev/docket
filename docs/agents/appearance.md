@@ -1,30 +1,39 @@
-# Appearance: two themes, one per kind of place
+# Appearance: light or dark per workspace
 
 docs/DESIGN.md is the standard ("Colour", "The light theme", "Appearance by
 place"). This file says where each part lives and how to change it.
 
-## The two settings
+## Each workspace's theme
 
-Settings → Appearance holds a theme for each kind of place: **Code** and
-**Work**, each System, Light or Dark, and the editor's type size. Nothing
-else: no accent, no contrast, no code theme, no density.
+Light or dark is a choice of each workspace: Light, Dark or System, in the
+workspace's own menu under Appearance (One Docket's tab menu, after
+Customize; Classic's workspace ⋯ menu, after Workspace settings;
+chrome/schemeRows.ts). Settings → Appearance keeps only the editor's type
+size, text size and motion.
 
-- Kept in each window's localStorage, which boot paints from:
-  `docket.colorScheme` (Code) and `docket.colorScheme.work` (Work).
-  `loadThemePreference(kind)` and `saveThemePreference(kind, value)` in
-  `src/renderer/src/lib/appearance.ts`. The same on every computer (below).
-- Code is Dark for anyone who never chose. Work follows Code until it has a
-  choice of its own, and the Work row shows Code's choice until then.
-- With Work off on every host (`useWorkOn`, lib/workSwitch.ts) the page is
-  one row, Theme, which is Code's.
-- The page is `surfaces/settings/Appearance.tsx`, in the lazy Settings chunk.
+- The choice is the `scheme` field of the workspace's entry in the workspace
+  layout record (below), stamped, newest wins, by workspace key (`job:<sector>`,
+  `code:<linkId>`, or one computer's `job:`/`code:<host>:<id>`).
+  `src/renderer/src/lib/workspaceScheme.ts` reads and writes it for both
+  layouts (`workspaceChoice`, `setWorkspaceScheme`, `workspaceKeyOf`).
+- No choice is a rule, not a write (`defaultScheme`): `job:purdue` is light,
+  every other workspace dark. His choice wins over it.
+- A place in no workspace is dark with no setting: Chats, Work Chats,
+  Settings, Computers, Masters, Today, Overview and every other global page.
+- The row is absent where he cannot choose: a given or managed computer
+  (it follows the box and writes none), a record not read yet, a key that
+  names one window only (`isWindowKey`).
+- The old Code and Work themes (`docket.colorScheme`,
+  `docket.colorScheme.work`) are dropped at boot, not carried over.
 
 ## On every computer
 
-The two themes, the composer's default model per provider and the favourite
-models are one record on every computer (plan one's decision 13): each field
-with the time it was chosen, newest wins field by field, so a theme chosen on
-one Mac and a favourite starred on another both stand
+The composer's default model per provider and the favourite models are one
+record on every computer (plan one's decision 13): each field with the time
+it was chosen, newest wins field by field, so a model chosen on one Mac and a
+favourite starred on another both stand. The record still carries the old
+Code and Work themes for the phone, which reads them; the desktop no longer
+sends or takes them
 (`mergeAppearance`, src/shared/appearanceSync.ts).
 
 - **A window.** The save functions stamp a real change
@@ -34,8 +43,7 @@ one Mac and a favourite starred on another both stand
   newer fields and gives its own. A value chosen before stamps carries
   `UNSTAMPED_AT`, so the first computer to arrive sets the record and any later
   choice wins. A field that arrives is written to storage and announced as a
-  `storage` event, so the place's theme (with its one dissolve) and Settings →
-  Appearance follow it as they follow another window.
+  `storage` event, so the composer follows it as it follows another window.
 - **A host.** `AppearanceBook` keeps the record in the store (`appearance`) and
   pushes `appearance` to every socket when a field moves; `AppearanceSync`
   sends a change to every open peer link, merges a link's push without sending
@@ -62,7 +70,9 @@ The row writes the full order on a move and each tab’s visibility on Hide
 or Show. See [workspace routes](one-docket.md#workspace-routes).
 
 - `src/shared/workspaceLayout.ts` stamps the full order, each page star
-  within a workspace, visibility, colour and mascot. Newest wins per field.
+  within a workspace, visibility, colour, mascot and light or dark
+  (`scheme`: dark, light or system). Newest wins per field. A box older
+  than the field drops it on the parse until it is deployed.
   The first writable local window imports explicit colours and mascots
   into empty fields at stamp 1. A reset keeps its stamp so the old choice
   stays cleared. Logo paths stay local.
@@ -134,24 +144,29 @@ that confirmation restores edits and a demotion clears both saved settings.
 
 ## Place to theme
 
-A window wears the theme of the place selected in its rail.
+A window wears the theme of the workspace it shows.
 `src/renderer/src/lib/placeScheme.ts`:
 
-- `placeKind(projectCwd, catalog)`: `work` for Work Chats (`~work`) and for a
-  workspace whose row has `kind: 'work'`; `code` for Chats (`~`) and any
-  other workspace; null for a folder no row names while the catalog is still
-  loading, and the window then keeps the theme it wears. The catalog counts
-  as loaded from its first host's answer, so a Work workspace on a host that
-  has not answered and left no row in the launch mirror is judged code until
-  its row arrives.
-- `watchPlace()` follows the project store and the workspace catalog. Either
-  can be the late one. The stores call back before React commits, so a place
-  and its theme land in one frame.
+- `placeKey(projectCwd, catalog)` names the workspace at a place in Classic:
+  null for Chats, Work Chats and a folder of no workspace (dark); undefined
+  while the catalog or the host's wire id cannot say yet, and the window then
+  keeps the theme it wears. A repo linked into a job keeps its own key there.
+- `watchPlace()` follows the project store and the workspace catalog in
+  Classic. Either can be the late one. The stores call back before React
+  commits, so a place and its theme land in one frame.
+- One Docket's frame names the workspace on screen instead
+  (`showWorkspace(key)`, from a layout effect in oneDocket/frame/Frame.tsx):
+  null for Overview, Chats and the global pages. Classic never runs that path
+  (lib/oneDocketFence.test.ts).
 - Settings, the Inbox, the Outbox, Search, Notes, Accounts and Stats open
-  over a place and move no place, so they change nothing.
+  over a place in Classic and move no place, so they change nothing.
+- `schemeOf(key)` is the theme: the workspace's choice, else the rule; null
+  until the record is read, and the window keeps its boot paint.
 - `changeScheme(next)` is the one function that sets `html.theme-light`. A
-  choice in Settings, a choice made in another window (the `storage` event)
-  and the system turning over all go through `applyPlaceScheme()` to it.
+  choice in the menu, a choice made on another computer (the `workspaceLayout`
+  push) and the system turning over all go through `applyPlaceScheme()` to it.
+- `placeKind` (code or Work) is still followed for Away; it no longer picks a
+  theme.
 - `useColorScheme()` reads the class, for a thing that must be told in JS (an
   editor's theme, a frame's document). A colour is never picked with it.
 
@@ -198,11 +213,12 @@ looks. If it ever reads as a flash, pass `instant` and it is gone.
 
 ## One picture: `changePlace`
 
-A door that moves the window to a place calls `changePlace(kind, run)`
+A door that moves the window to a place calls `changePlace(scheme, run)`
+with the theme of the place it goes to (`schemeAt`)
 (lib/placeScheme.ts; its body, lib/placeChange.ts, is a chunk asked for as
 placeScheme loads, off the first paint): the rail's workspace rows (`onSelectProject`, and Work's
 pages entering a job through `workEnterPort`), the Chats and Work Chats rows,
-and a thread opened in a place of the other kind (`onSelectHistorySession`,
+and a thread opened in another workspace (`onSelectHistorySession`,
 which a notice, Back and Forward and a search hit go through). `run` is the
 door's whole synchronous commit: the overlay closing, the workspace, the tab,
 the Work view.
@@ -213,10 +229,10 @@ the Work view.
   `carrying` is set, flips the class at once inside it: the old place in its
   theme dissolves into the new place in its own. The new place never shows in
   the old theme, nor the old place in the new one.
-- Made at once, with no dissolve: a place of the theme worn, a kind the catalog
-  cannot name yet, a window of more than `DISSOLVE_MAX_ELEMENTS` (5,000)
+- Made at once, with no dissolve: a place of the theme worn, a place whose
+  theme cannot be known yet, a window of more than `DISSOLVE_MAX_ELEMENTS` (5,000)
   elements (the dissolve settled later than the plain flip there, on the pair), a hidden window, reduced motion (it still jumps: its 120 ms
-  fade waits on a Mac proof), no view transitions, and a second change of kind
+  fade waits on a Mac proof), no view transitions, and a second change of theme
   within `QUICK_MS` (300 ms), so a held key or quick presses never queue
   dissolves. A change whose picture is still being taken runs its writes first,
   so writes land in the order he pressed.
@@ -236,29 +252,34 @@ the Work view.
   navigation row (`[data-nav]`, every rail row) is passed on to it through its
   own `click()`, once, so no drag is armed, if it is a primary mouse press with no modifier (`actsOnPress`; a
   Control-click is a context menu). Any other press only ends it. The idle warm loads the module ahead.
-- A change no door wrapped (a push, a setting changed here or in another
-  window, the system turning over) still dissolves through `changeScheme`.
+- A change no door wrapped (a push, a choice made in the menu or on another
+  computer, a One Docket tab change, the system turning over) still
+  dissolves through `changeScheme`.
 - Not shipped: the warm (a zero-length transition after launch for the Mac's
   first-dissolve stall) waits on a Mac proof.
 
 ## First paint
 
-- The page tells main its theme and kind on every change:
-  `window.api.win.setAppearance({ scheme, kind })`, the `appearance:scheme`
-  IPC (src/preload/index.ts, src/main/windows.ts). The web `/ui` has no
-  `window.api`, so nothing is sent there.
+- The page tells main its theme on every change:
+  `window.api.win.setAppearance({ scheme })`, the `appearance:scheme`
+  IPC (src/preload/index.ts, src/main/windows.ts), and saves it as the theme
+  last worn (`docket.placeScheme`). The web `/ui` has no `window.api`, so
+  only the saved theme is kept there.
 - Main sets the window's backing colour (`BACKING` in src/main/windowFrame.ts:
-  light's is the `sidebar` token), and keeps `{ scheme, kind }` with the
-  window's bounds in `window-state.json`.
+  light's is the `sidebar` token), and keeps `{ scheme }` with the window's
+  bounds in `window-state.json`.
 - The next launch creates the window with that backing and caption ink, and
-  puts `?place=<kind>` in its address (`withPlace`). A new window opens in
+  puts `?scheme=<scheme>` in its address (`withScheme`). A new window opens in
   the theme of the window it was made from. The page keeps that address in
-  step as its place changes, so a reload paints the right theme first.
-- `src/renderer/public/boot.js` runs before the splash paints: it reads the
-  kind from the address (else `docket.placeKind`, the last any window
-  saved, for the web `/ui` and a first launch), resolves that kind's choice
-  as `lib/appearance.ts` does, and sets the class. `boot.dom.test.ts` runs
-  every combination of kind, choice and system against the library.
+  step as its workspace changes, so a reload paints the right theme first.
+  The capture window is always `?scheme=dark`.
+- `src/renderer/public/boot.js` runs before the splash paints: light only
+  when the address, else `docket.placeScheme`, says `light`; anything else is
+  dark. `boot.dom.test.ts` runs every combination of address, saved theme
+  and system.
+- So a cold launch paints the workspace he left in its theme. The first
+  launch after the change wears what the window last wore and may flip once
+  when the record answers (Purdue from dark to light).
 - The splash (src/renderer/index.html) draws its logo as a mask in the
   theme's ink, so it shows in light. Light's ground is `sidebar`, the
   window's own backing (`BACKING.light`), so a light launch steps once,
@@ -401,6 +422,11 @@ so Full on a computer that asks for reduced motion still draws still bones.
 
 ## The phone
 
+The phone keeps its own Code and Work themes (appearance-phone.md): the
+desktop no longer writes them, so they stay at the desktop's last value. A
+phone follow-up should read each workspace's `scheme` from the layout record
+by key, with the same rule (Purdue light, else dark).
+
 Checked in light, not redesigned. One value was fixed (the light
 `warningText` and `destructiveText` tints); the rest, 21 rows that come from
 Apple's label roles, status words in fill colours and shared values, is
@@ -409,8 +435,8 @@ listed for the owner in [appearance-phone.md](appearance-phone.md).
 ## What only a real window shows
 
 The box cannot show these; their logic is held by tests. They need a look in
-`dev:prod` before a release is called good: the dissolve between a code
-place and a Work one, the launch of a light window on macOS (the backing
+`dev:prod` before a release is called good: the dissolve between a dark
+workspace and a light one, the launch of a light window on macOS (the backing
 behind the page, the splash's masked logo), the title bar's traffic lights
 on the light bar, Windows' caption glyphs on the light bar, and Univer's own
 popups (the cell editor, the function picker, validation) in light.

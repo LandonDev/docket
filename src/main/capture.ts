@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, nativeTheme, screen, type BrowserWindowConstructorOptions, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, screen, type BrowserWindowConstructorOptions, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -108,7 +108,7 @@ export function captureWindowOptions(dark: boolean, preload: string): BrowserWin
 
 export function captureUrl(): string {
   const dev = is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined
-  return dev ? `${dev.replace(/\/$/, '')}/capture.html?place=work` : `${APP_SCHEME}://${APP_HOST}/capture.html?place=work`
+  return dev ? `${dev.replace(/\/$/, '')}/capture.html?scheme=dark` : `${APP_SCHEME}://${APP_HOST}/capture.html?scheme=dark`
 }
 
 export interface CaptureDeps {
@@ -134,7 +134,7 @@ const PREWARM_MS = 8_000
 const picturesDir = (): string => join(app.getPath('userData'), 'capture-pictures')
 
 function makeWindow(): BrowserWindow {
-  const win = new BrowserWindow(captureWindowOptions(nativeTheme.shouldUseDarkColors, outFile('preload', 'capture.js')))
+  const win = new BrowserWindow(captureWindowOptions(true, outFile('preload', 'capture.js')))
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
   win.on('closed', () => {

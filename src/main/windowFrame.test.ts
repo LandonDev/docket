@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { channels, resolve, themes } from '../renderer/src/lib/colourMath'
-import { APP_USER_MODEL_ID, BACKING, CAPTION_HEIGHT, captionInk, captionOverlay, frameOptions, isDarkColor, layoutSwitchAvailable, localUserData, readAppearance, SYMBOL, takeAppearance, withPlace } from './windowFrame'
+import { APP_USER_MODEL_ID, BACKING, CAPTION_HEIGHT, captionInk, captionOverlay, frameOptions, isDarkColor, layoutSwitchAvailable, localUserData, readAppearance, SYMBOL, takeAppearance, withScheme } from './windowFrame'
 
 /** A token of index.css in one theme, as the plain `#rrggbb` main can hand to Electron. */
 const app = themes(readFileSync(join(__dirname, '../renderer/src/index.css'), 'utf8'))
@@ -70,7 +70,7 @@ describe('the window frame per platform', () => {
   })
 })
 
-describe("a window's theme and place, kept for its next launch", () => {
+describe("a window's theme, kept for its next launch", () => {
   it("backs a light window with the app's light sidebar, and a dark one with the backing it always had", () => {
     expect(BACKING).toEqual({ dark: '#171717', light: tokenHex('light', '--sidebar') })
     for (const platform of ['darwin', 'win32', 'linux'] as const) {
@@ -82,29 +82,27 @@ describe("a window's theme and place, kept for its next launch", () => {
     expect(isDarkColor(BACKING.dark)).toBe(true)
   })
 
-  it('reads what the page says strictly: a theme and a kind it knows, or nothing', () => {
-    expect(readAppearance({ scheme: 'light', kind: 'work' })).toEqual({ scheme: 'light', kind: 'work' })
-    expect(readAppearance({ scheme: 'dark', kind: 'code', more: 1 })).toEqual({ scheme: 'dark', kind: 'code' })
-    for (const bad of [null, undefined, 'light', 7, {}, { scheme: 'light' }, { kind: 'work' }, { scheme: 'sepia', kind: 'work' }, { scheme: 'light', kind: 'play' }, { scheme: 1, kind: 2 }])
+  it('reads what the page says strictly: a theme it knows, or nothing; an old kind is dropped', () => {
+    expect(readAppearance({ scheme: 'light' })).toEqual({ scheme: 'light' })
+    expect(readAppearance({ scheme: 'dark', kind: 'code', more: 1 })).toEqual({ scheme: 'dark' })
+    for (const bad of [null, undefined, 'light', 7, {}, { kind: 'work' }, { scheme: 'sepia' }, { scheme: 'system' }, { scheme: 1 }])
       expect(readAppearance(bad), JSON.stringify(bad)).toBeNull()
   })
 
-  it("takes a page's theme and kind once: the backing to set and the appearance to keep, and nothing for a repeat or a bad message", () => {
-    expect(takeAppearance(undefined, { scheme: 'light', kind: 'work' })).toEqual({ appearance: { scheme: 'light', kind: 'work' }, backing: BACKING.light })
-    expect(takeAppearance({ scheme: 'light', kind: 'work' }, { scheme: 'dark', kind: 'work' })).toEqual({ appearance: { scheme: 'dark', kind: 'work' }, backing: BACKING.dark })
-    // The kind alone moving is kept too: the next launch reads it from the window's address.
-    expect(takeAppearance({ scheme: 'dark', kind: 'code' }, { scheme: 'dark', kind: 'work' })).toEqual({ appearance: { scheme: 'dark', kind: 'work' }, backing: BACKING.dark })
-    expect(takeAppearance({ scheme: 'dark', kind: 'work' }, { scheme: 'dark', kind: 'work' })).toBeNull()
-    expect(takeAppearance({ scheme: 'dark', kind: 'work' }, { scheme: 'neon', kind: 'work' })).toBeNull()
+  it("takes a page's theme once: the backing to set and the appearance to keep, and nothing for a repeat or a bad message", () => {
+    expect(takeAppearance(undefined, { scheme: 'light' })).toEqual({ appearance: { scheme: 'light' }, backing: BACKING.light })
+    expect(takeAppearance({ scheme: 'light' }, { scheme: 'dark' })).toEqual({ appearance: { scheme: 'dark' }, backing: BACKING.dark })
+    expect(takeAppearance({ scheme: 'dark' }, { scheme: 'dark' })).toBeNull()
+    expect(takeAppearance({ scheme: 'dark' }, { scheme: 'neon' })).toBeNull()
     expect(takeAppearance(null, 'light')).toBeNull()
   })
 
-  it("puts the kind of place in the window's own address, and leaves the address alone for a window that never said", () => {
-    expect(withPlace('tempcode-app://renderer/index.html', { scheme: 'light', kind: 'work' })).toBe('tempcode-app://renderer/index.html?place=work')
-    expect(withPlace('http://localhost:5173/', { scheme: 'dark', kind: 'code' })).toBe('http://localhost:5173/?place=code')
-    expect(withPlace('http://localhost:5173/?x=1', { scheme: 'dark', kind: 'work' })).toBe('http://localhost:5173/?x=1&place=work')
-    expect(withPlace('tempcode-app://renderer/index.html', null)).toBe('tempcode-app://renderer/index.html')
-    expect(withPlace('tempcode-app://renderer/index.html', undefined)).toBe('tempcode-app://renderer/index.html')
+  it("puts the theme in the window's own address, and leaves the address alone for a window that never said", () => {
+    expect(withScheme('tempcode-app://renderer/index.html', { scheme: 'light' })).toBe('tempcode-app://renderer/index.html?scheme=light')
+    expect(withScheme('http://localhost:5173/', { scheme: 'dark' })).toBe('http://localhost:5173/?scheme=dark')
+    expect(withScheme('http://localhost:5173/?x=1', { scheme: 'light' })).toBe('http://localhost:5173/?x=1&scheme=light')
+    expect(withScheme('tempcode-app://renderer/index.html', null)).toBe('tempcode-app://renderer/index.html')
+    expect(withScheme('tempcode-app://renderer/index.html', undefined)).toBe('tempcode-app://renderer/index.html')
   })
 })
 

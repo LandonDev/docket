@@ -1,7 +1,7 @@
 import { isWebMode } from "../../lib/native";
 import { registry } from "../../lib/connection";
 import { landingOf, seenNow } from "../../lib/projectLanding";
-import { changePlace } from "../../lib/placeScheme";
+import { changePlace, schemeOf } from "../../lib/placeScheme";
 import { loadArchivedProjects, normalizeProjectPath } from "../../lib/recents";
 import { currentCopy } from "../../lib/search/currentCopy";
 import { sessionStore } from "../../lib/tcserver/store";
@@ -135,7 +135,8 @@ export function openRoute(
   let deferred = false;
   let issue: Failure | null = null;
   const repoKey = route.kind === "workspace" ? route.repoKey : undefined;
-  changePlace(!repoKey && key.startsWith("job:") ? "work" : "code", () => {
+  // A repo inside a job wears the job's theme: the tab is the job's.
+  changePlace(schemeOf(snapshot().moves.get(key) ?? key), () => {
     if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;
     issue = enter(snapshot());
     if (deferred && issue) lateFailure?.(issue);

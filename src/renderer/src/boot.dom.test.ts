@@ -2,13 +2,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadPlaceKind, loadThemePreference, resolveColorScheme } from "./lib/appearance";
+import { WORN_SCHEME_KEY } from "./lib/appearance";
 
 /**
- * boot.js sets the theme's class before the splash paints. It reads the kind
- * of place from the window's address (else the last one saved) and that
- * kind's choice, exactly as lib/appearance.ts does once the bundle runs, so
- * the page never paints one theme and settles on another.
+ * boot.js sets the theme's class before the splash paints: the theme the
+ * window last wore, from its own address (windowFrame.ts `withScheme`), else
+ * the last any window wore (lib/appearance.ts `saveWornScheme`), else dark,
+ * so the page paints the workspace's theme before the bundle knows it.
  */
 const source = readFileSync(join(__dirname, "../public/boot.js"), "utf8");
 const root = document.documentElement;
@@ -29,7 +29,7 @@ afterEach(() => {
   system(null);
 });
 
-const CHOICES = [null, "dark", "light", "system", "sepia"] as const;
+const SCHEMES = [null, "", "dark", "light", "system", "sepia"] as const;
 
 describe("boot.js", () => {
   it("leaves storage empty on a fresh install", () => {
@@ -58,7 +58,8 @@ describe("boot.js", () => {
     expect(localStorage.getItem("docket:tab-group:labels")).toBe('{"g":"Review"}');
     expect(localStorage.getItem("docket.unrelated.key")).toBeNull();
     expect(localStorage.getItem("docket.preferencesMigrated")).toBe("1");
-    expect(root.classList.contains("theme-light")).toBe(true);
+    // The old Code and Work choices are dropped: a window that wore nothing yet is dark.
+    expect(root.classList.contains("theme-light")).toBe(false);
   });
 
   it("keeps a current value even when it is empty", () => {
@@ -97,42 +98,37 @@ describe("boot.js", () => {
     expect(root.classList.contains("theme-light")).toBe(false);
   });
 
-  it("sets the class lib/appearance.ts would, for every kind, choice and system", () => {
+  it("wears the theme in the window's own address, else the last any window wore, else dark", () => {
     let cases = 0;
-    for (const query of [null, "", "code", "work", "elsewhere"])
-      for (const saved of [null, "code", "work"])
-        for (const code of CHOICES)
-          for (const work of CHOICES)
-            for (const os of ["dark", "light"] as const) {
-              localStorage.clear();
-              root.className = "";
-              window.history.replaceState(null, "", query === null ? "/" : `/?place=${query}`);
-              if (saved) localStorage.setItem("docket.placeKind", saved);
-              if (code) localStorage.setItem("docket.colorScheme", code);
-              if (work) localStorage.setItem("docket.colorScheme.work", work);
-              system(os);
-              boot();
-              const wanted = resolveColorScheme(loadThemePreference(loadPlaceKind()));
-              expect(root.classList.contains("theme-light"), JSON.stringify({ query, saved, code, work, os })).toBe(wanted === "light");
-              cases++;
-            }
-    expect(cases).toBe(5 * 3 * 5 * 5 * 2);
+    for (const query of SCHEMES)
+      for (const saved of SCHEMES)
+        for (const os of ["dark", "light"] as const) {
+          localStorage.clear();
+          root.className = "";
+          window.history.replaceState(null, "", query === null ? "/" : `/?scheme=${query}`);
+          if (saved !== null) localStorage.setItem(WORN_SCHEME_KEY, saved);
+          system(os);
+          boot();
+          const wanted = (query || saved) === "light";
+          expect(root.classList.contains("theme-light"), JSON.stringify({ query, saved, os })).toBe(wanted);
+          cases++;
+        }
+    expect(cases).toBe(6 * 6 * 2);
   });
 
-  it("takes the kind in the window's own address over the one another window saved", () => {
-    localStorage.setItem("docket.placeKind", "code");
-    localStorage.setItem("docket.colorScheme", "dark");
+  it("takes the window's own address over the theme another window wore", () => {
+    localStorage.setItem(WORN_SCHEME_KEY, "dark");
+    window.history.replaceState(null, "", "/?scheme=light");
+    boot();
+    expect(root.classList.contains("theme-light")).toBe(true);
+  });
+
+  it("drops the old Code and Work choices", () => {
+    localStorage.setItem("docket.colorScheme", "light");
     localStorage.setItem("docket.colorScheme.work", "light");
     window.history.replaceState(null, "", "/?place=work");
     boot();
-    expect(root.classList.contains("theme-light")).toBe(true);
-  });
-
-  it("has Work follow Code until Work has a choice", () => {
-    localStorage.setItem("docket.colorScheme", "light");
-    window.history.replaceState(null, "", "/?place=work");
-    boot();
-    expect(root.classList.contains("theme-light")).toBe(true);
+    expect(root.classList.contains("theme-light")).toBe(false);
   });
 
   it("reads none of the retired appearance keys and sets none of their classes or variables", () => {

@@ -1,6 +1,7 @@
 import { Archive, Folder, FolderOpen, ListChecks, Palette, Pencil, Plus, Trash2, Ungroup } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../../chrome/hostOffline";
+import { pickScheme, schemeRows } from "../../../chrome/schemeRows";
 import { registry } from "../../../lib/connection";
 import { revealPath } from "../../../lib/fs";
 import { linkMay } from "../../../lib/linkMay";
@@ -85,7 +86,7 @@ export async function removeWorkspace(group: WorkspaceGroup, rail: WorkspaceActi
 export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
   const main = tab.job ?? tab.code[0];
   const { edit, operate } = access(main);
-  return edit || operate || !!localCopy(main) ||
+  return edit || operate || !!localCopy(main) || schemeRows(tab.key).length > 0 ||
     !!(tab.job && (tab.code.length || model.state(tab.job) !== "readonly"));
 }
 
@@ -103,6 +104,7 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
     if (canCustomize && edit) rows.push(...heldRows([
       { kind: "item", id: "customize", label: "Customize…", icon: Palette },
     ], held));
+    if (!nested) rows.push(...schemeRows(tab.key));
     if (localCopy(group)) rows.push({ kind: "item", id: "reveal", label: revealLabel, icon: FolderOpen });
     if (!nested && order.length) rows.push({ kind: "sep" }, ...order);
     if (operate) {
@@ -177,6 +179,7 @@ function dormantRoots(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: W
 }
 
 export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: WorkspaceIdentity, open: (intent: Intent) => void, active?: string) {
+  if (pickScheme(id, tab.key)) return;
   const split = id.indexOf("/");
   const action = split === -1 ? id : id.slice(0, split);
   const group = split === -1 ? tab.job ?? tab.code[0] : tab.code.find(code => code.key === id.slice(split + 1));

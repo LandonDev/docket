@@ -149,8 +149,8 @@ back on a refusal, its reason under the row.
   app's own main process keeps it, `tray:get` and `tray:set`, [menu-bar-masters.md](menu-bar-masters.md)). Inbox: Linear, "Connected on this Mac" (the computer that keeps the key,
   by its one name), Connect… opening the key's dialog, Disconnect… asking first; Linear teams in the inbox, "1 of 2",
   opening a dialog of switches (`docket.linearHiddenTeams`). The version left for Updates.
-- **Appearance** (`Appearance.tsx`). Theme: Code and Work, or one row Theme while Work is off everywhere. Size and
-  motion: Text size, the app's zoom from 50 to 200% in tens (`docket.zoom`, lib/zoom.ts, the key the View menu's
+- **Appearance** (`Appearance.tsx`). No theme: light or dark is each workspace's, in its
+  own menu ([appearance.md](appearance.md)). Size and motion: Text size, the app's zoom from 50 to 200% in tens (`docket.zoom`, lib/zoom.ts, the key the View menu's
   three items write; the row follows the menu while open by the resize a zoom makes, and another window by the
   storage event); Editor text size; Motion.
 - **Editor** (`Editor.tsx`). Saving: Save as I type, Format Java and Kotlin on save, Format TypeScript and JavaScript

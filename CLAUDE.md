@@ -139,10 +139,10 @@ Read the file a task touches before changing that subject.
   src/renderer/src/components/ui, mapped in components/README.md; guards in
   src/renderer/src/lib; a time he reads is `clockTime`/`clockWords`, 12-hour from an instant (lib/clockGuard.test.ts). Typecheck, run touched tests; `ui:preview` for parts (sweep:
   `script:preview-smoke`), `script:docket-walk` for windows. No prettier on the renderer. [docs/agents/ui-standard.md](docs/agents/ui-standard.md)
-- **Appearance** — Code and Work themes (`lib/appearance.ts`, `placeKind`, `changeScheme`,
+- **Appearance** — light or dark per workspace (`lib/workspaceScheme.ts`, `changeScheme`,
   `lib/placeScheme.ts`), first paint (`appearance:scheme`, windowFrame.ts, boot.js). Themes,
   models and layout sync via `remote/preferenceSync.ts`, newest per field, never waiting for the box.
-  A given or managed computer follows themes and models and writes none.
+  A given or managed computer follows them and writes none.
   Only his computers get layout (`shared/workspaceLayout.ts`, `oneDocket/features/layout`).
   A paired computer may read its cache for 30 days after confirmation.
   `lib/tokenContrast.test.ts` holds token pairs to the contrast contract;

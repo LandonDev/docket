@@ -92,9 +92,6 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("general.linear", "general", "Inbox", "Linear", "here", "host", ["General › Linear › API key"]),
   e("general.linearTeams", "general", "Inbox", "Linear teams in the inbox", "app", "ls", ["General › Teams in the inbox"], "open"),
 
-  e("appearance.theme", "appearance", "Theme", "Theme", "app", "ls", ["Appearance › Theme"]),
-  e("appearance.code", "appearance", "Theme", "Code", "app", "ls", ["Appearance › Theme › Code"]),
-  e("appearance.work", "appearance", "Theme", "Work", "app", "ls", ["Appearance › Theme › Work"]),
   e("appearance.textSize", "appearance", "Size and motion", "Text size", "app", "ls", ["View menu › Zoom In, Zoom Out, Actual Size"]),
   e("appearance.editorSize", "appearance", "Size and motion", "Editor text size", "app", "ls", ["Appearance › Editor font size"]),
   e("appearance.motion", "appearance", "Size and motion", "Motion", "app", "ls", ["Appearance › Motion"]),

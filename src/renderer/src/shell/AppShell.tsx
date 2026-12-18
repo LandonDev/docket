@@ -75,7 +75,7 @@ import {
 } from "../surfaces/HtmlRenderOverlay";
 import { perfMark } from "../lib/perfMarks";
 import { leaveParked } from "../lib/parked";
-import { changePlace, placeKind } from "../lib/placeScheme";
+import { changePlace, schemeAt } from "../lib/placeScheme";
 import { openStamps } from "../lib/openStamps";
 import { updateStore } from "../lib/updateStore";
 import { displayAttachments, prepareAttachments } from "../lib/attachments";
@@ -520,10 +520,10 @@ function environmentForContext(ctx: ResolvedContext): string {
  *  opens on the skeleton: a local thread's tail lands well inside it. */
 const OPEN_WAIT_MS = 300;
 
-/** The kind of place a thread opens in, for its one picture; null while the catalog cannot say. */
-function kindOfSession(session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope">) {
+/** The theme of the place a thread opens in, for its one picture; null while it cannot be known. */
+function schemeOfSession(session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope">) {
   const place = project.placeOfSession(session);
-  return place === null ? null : placeKind(place, workspaceStore.getSnapshot());
+  return place === null ? null : schemeAt(place, workspaceStore.getSnapshot());
 }
 
 export type ShellParts = {
@@ -1836,7 +1836,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       const mine = o.behind ? null : o.choice ?? choose();
       const current = () => mine === null || stillChosen(mine, null, "");
       const commit = (target: Session, show: () => void) =>
-        changePlace(kindOfSession(target), () => {
+        changePlace(schemeOfSession(target), () => {
           if (current()) show();
         });
       if (!current()) return;
@@ -2331,7 +2331,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts),
       // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
       const catalog = workspaceStore.getSnapshot();
-      changePlace(placeKind(normalizeProjectPath(path), catalog), () => {
+      changePlace(schemeAt(normalizeProjectPath(path), catalog), () => {
         enterProject(path);
         after?.();
       });
@@ -2341,7 +2341,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
 
   /** Rail: the home, the chats outside every workspace. Its open tab stays
    *  put; else the one landing rule, else the home's draft. */
-  const onOpenChats = useCallback(() => changePlace("code", () => {
+  const onOpenChats = useCallback(() => changePlace("dark", () => {
     shell.closeViews();
     project.setProjectCwd("~");
     const state = workspaceTabsStore.getState();
@@ -2358,7 +2358,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
   }), [openLanding, openProjectDraft]);
 
   /** Rail: the Work Chats, the Work threads outside every workspace (WORK_CHATS): the Chats' twin. */
-  const onOpenWorkChats = useCallback(() => changePlace("work", () => {
+  const onOpenWorkChats = useCallback(() => changePlace("dark", () => {
     choose();
     shell.closeViews();
     openWorkView(null);

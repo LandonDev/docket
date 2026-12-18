@@ -3,6 +3,7 @@ import type { ThreadType } from "../lib/tcserver/types";
 import { THREAD_MENU_ICONS } from "../surfaces/threads/threadTypes";
 import { Archive, FileText, FolderPlus, MessageSquarePlus, Settings, SlidersHorizontal, Workflow, X } from "./icons";
 import { RowsMenu, tidy, type MenuRow } from "./menuRows";
+import { pickScheme, schemeRows } from "./schemeRows";
 
 type Props = {
   /** The workspace header's ⋯ button. */
@@ -23,6 +24,8 @@ type Props = {
   onPreamble?: () => void;
   onRemoveWorkspace?: () => void;
   canNewProject: boolean;
+  /** The workspace's key (lib/workspaceScheme.ts `workspaceKeyOf`): its Appearance row. */
+  schemeKey?: string | null;
 };
 
 /** The menu's rows, read when it opens. */
@@ -35,6 +38,7 @@ export function workspaceMenuRows({
   onPreamble,
   onRemoveWorkspace,
   canNewProject,
+  schemeKey,
 }: Omit<Props, "trigger" | "onNewChat" | "onArchiveDormant" | "onArchiveDormantType">): MenuRow[] {
   const { count: dormantCount, groups: dormantGroups } = dormant();
   return tidy([
@@ -59,6 +63,7 @@ export function workspaceMenuRows({
     ...(onOrchestration ? [{ kind: "item", id: "orchestration", label: "Orchestration", icon: Workflow } as const] : []),
     ...(onPreamble ? [{ kind: "item", id: "preamble", label: "Preamble…", icon: FileText } as const] : []),
     ...(onWorkspaceSettings ? [{ kind: "item", id: "settings", label: "Workspace settings", icon: Settings } as const] : []),
+    ...schemeRows(schemeKey),
     { kind: "sep" },
     ...(onRemoveWorkspace ? [{ kind: "item", id: "remove", label: "Remove workspace", icon: X, danger: true } as const] : []),
   ]);
@@ -78,10 +83,12 @@ export function WorkspaceMenu({
   onPreamble,
   onRemoveWorkspace,
   canNewProject,
+  schemeKey,
 }: Props) {
   const rows = (): MenuRow[] =>
-    workspaceMenuRows({ onNewProject, dormant, onWorkspaceSettings, onThreadDefaults, onOrchestration, onPreamble, onRemoveWorkspace, canNewProject });
+    workspaceMenuRows({ onNewProject, dormant, onWorkspaceSettings, onThreadDefaults, onOrchestration, onPreamble, onRemoveWorkspace, canNewProject, schemeKey });
   const pick = (id: string) => {
+    if (pickScheme(id, schemeKey)) return;
     if (id === "new-project") onNewProject?.();
     else if (id === "new-chat") onNewChat();
     else if (id === "archive-dormant") onArchiveDormant();

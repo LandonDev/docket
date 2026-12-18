@@ -1,9 +1,7 @@
-import { stampChoice } from "./appearanceStamps";
 import { IS_MAC } from "./platform";
 
 const PROJECT_RAIL_OPEN_KEY = "docket.projectRailOpen";
-const SCHEME_KEY = "docket.colorScheme";
-const WORK_SCHEME_KEY = "docket.colorScheme.work";
+export const WORN_SCHEME_KEY = "docket.placeScheme";
 const PLACE_KIND_KEY = "docket.placeKind";
 const PROJECT_RAIL_WIDTH_KEY = "docket.projectRailWidth";
 const TRANSCRIPT_ANCHOR_KEY = "docket.transcriptAnchor";
@@ -26,18 +24,16 @@ const RETIRED_KEYS = [
   "docket.tc.projectFolds",
   // The "settings.json hooks" switch: nothing read it (Settings 2).
   "docket.claudeHooks",
+  // The Code and Work themes: light or dark is each workspace's own now (lib/workspaceScheme.ts).
+  "docket.colorScheme",
+  "docket.colorScheme.work",
 ];
 
 export type ColorScheme = "dark" | "light";
 export type ThemePreference = ColorScheme | "system";
-/** The two kinds of place a window can be on, each with a theme of its own
- *  (docs/DESIGN.md "Appearance by place"): a code workspace or Chats, and a
- *  Work workspace or Work Chats. */
+/** The two kinds of place a window can be on: a code workspace or Chats, and
+ *  a Work workspace or Work Chats. Away reads it; the theme is the workspace's. */
 export type PlaceKind = "code" | "work";
-/** Each kind's storage key; lib/appearanceSync.ts writes a theme another computer chose straight to it. */
-export const SCHEME_KEYS: Record<PlaceKind, string> = { code: SCHEME_KEY, work: WORK_SCHEME_KEY };
-
-export const THEME_PREFERENCE_DEFAULT: ThemePreference = "dark";
 
 /** Fired on `window` whenever the color scheme flips (detail: ColorScheme). */
 export const SCHEME_CHANGE_EVENT = "docket:schemechange";
@@ -118,57 +114,20 @@ function clearRetiredKeys() {
   }
 }
 
-function isThemePreference(value: unknown): value is ThemePreference {
-  return value === "dark" || value === "light" || value === "system";
-}
-
-/** The theme chosen for a kind of place. Code is Dark until it is chosen;
- *  Work follows Code until it has a choice of its own. */
-export function loadThemePreference(kind: PlaceKind = "code"): ThemePreference {
+/** The theme the window last wore, for boot.js to paint first where main
+ *  named none (the web /ui, a first launch). */
+export function saveWornScheme(scheme: ColorScheme) {
   try {
-    const own = localStorage.getItem(SCHEME_KEYS[kind]);
-    if (isThemePreference(own)) return own;
-    const code = kind === "work" ? localStorage.getItem(SCHEME_KEY) : null;
-    return isThemePreference(code) ? code : THEME_PREFERENCE_DEFAULT;
-  } catch {
-    return THEME_PREFERENCE_DEFAULT;
-  }
-}
-
-/** His choice: saved, and stamped so it reaches his other computers (lib/appearanceStamps.ts). */
-export function saveThemePreference(kind: PlaceKind, value: ThemePreference) {
-  try {
-    if (localStorage.getItem(SCHEME_KEYS[kind]) === value) return;
-    localStorage.setItem(SCHEME_KEYS[kind], value);
+    localStorage.setItem(WORN_SCHEME_KEY, scheme);
   } catch {
     // private mode / quota
-    return;
-  }
-  stampChoice(kind);
-}
-
-/** The theme stored for a kind of place, or null: Work's own, never the Code theme it follows. */
-export function storedThemePreference(kind: PlaceKind): ThemePreference | null {
-  try {
-    const own = localStorage.getItem(SCHEME_KEYS[kind]);
-    return isThemePreference(own) ? own : null;
-  } catch {
-    return null;
   }
 }
 
-/** True for a storage key that holds a theme: another window changed a setting. */
-export function isThemeKey(key: string | null): boolean {
-  return key === SCHEME_KEY || key === WORK_SCHEME_KEY;
-}
-
-/** The kind of place this window opens on: the one main put in its address
- *  (each window has its own), else the last any window saved, which serves
- *  the web /ui and a first launch. boot.js reads the same two. */
+/** The kind of place this window opened on, the last any window saved. */
 export function loadPlaceKind(): PlaceKind {
   try {
-    const named = new URLSearchParams(window.location.search).get("place") || localStorage.getItem(PLACE_KIND_KEY);
-    return named === "work" ? "work" : "code";
+    return localStorage.getItem(PLACE_KIND_KEY) === "work" ? "work" : "code";
   } catch {
     return "code";
   }

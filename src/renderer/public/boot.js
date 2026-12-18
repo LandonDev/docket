@@ -3,12 +3,10 @@
 // (was inline in the donor's index.html) so the CSP can stay
 // `script-src 'self'`.
 //
-// A window wears the theme of the kind of place it is on (docs/DESIGN.md
-// "Appearance by place"). The kind is in the window's own address, where
-// main put it (windowFrame.ts `withPlace`); else the last kind any window
-// saved, which serves the web /ui and a first launch. Code is Dark until it
-// is chosen, and Work follows Code until it has a choice of its own
-// (lib/appearance.ts reads the same keys the same way).
+// A window wears the theme of the workspace it shows (lib/workspaceScheme.ts).
+// The theme it last wore is in its own address, where main put it
+// (windowFrame.ts `withScheme`); else the last any window wore, which serves
+// the web /ui; else Dark.
 (function () {
   // Copy once per origin before the splash or the bundle reads preferences.
   // Leave the old keys for older builds. The marker keeps a later reset or
@@ -31,15 +29,7 @@
 
   try {
     var root = document.documentElement;
-    var known = function (value) {
-      return value === "dark" || value === "light" || value === "system" ? value : null;
-    };
-    var kind = new URLSearchParams(window.location.search).get("place") || localStorage.getItem("docket.placeKind");
-    var code = known(localStorage.getItem("docket.colorScheme"));
-    var scheme = (kind === "work" && known(localStorage.getItem("docket.colorScheme.work"))) || code || "dark";
-    if (scheme === "system") {
-      scheme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-    }
+    var scheme = new URLSearchParams(window.location.search).get("scheme") || localStorage.getItem("docket.placeScheme");
     if (scheme === "light") {
       root.classList.add("theme-light");
     }

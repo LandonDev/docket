@@ -17,12 +17,12 @@ import { useTabGroupLabels } from "../../hooks/useTabGroupLabels";
 import { registry } from "../../lib/connection";
 import { bareKey } from "../../lib/keys";
 import { isWebMode } from "../../lib/native";
-import { placeState } from "../../lib/placeScheme";
+import { placeState, showWorkspace } from "../../lib/placeScheme";
 import { leaveParked } from "../../lib/parked";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { useLastSeen, useSeenFloor } from "../../lib/sessionSeen";
 import { useSessionMetas } from "../../lib/tcserver/store";
-import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
+import { workspaceIdOf, workspaceStore, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { batchHome, housedIds, railMasters, threadRow } from "../../lib/workspaceSessions";
 import { choose, stillChosen, workViewNow } from "../../lib/workSwitch";
 import { workPlaceRows } from "../../lib/workPlaces";
@@ -98,6 +98,13 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const caller = useRef<(ReturnType<typeof overviewCaller> & { location: string }) | null>(null);
   const [overview, showOverview] = useState(false);
   const [visited, visit] = useState(false);
+  // The window wears the shown workspace's light or dark; Overview, a utility and Chats are in none. Until the
+  // catalog loads, the theme boot.js painted stays.
+  const catalogLoaded = useSyncExternalStore(workspaceStore.subscribe, () => workspaceStore.getSnapshot().loaded);
+  const shownKey = overview || route.kind === "utility" ? null : active ?? (catalogLoaded ? null : undefined);
+  useLayoutEffect(() => {
+    if (shownKey !== undefined) showWorkspace(shownKey);
+  }, [shownKey]);
   // A late slot must not replace a focused fallback row during a retry
   // or a thread round trip. Upgrade on the next fresh Overview visit.
   const [fallbackVisit, keepFallback] = useState(false);

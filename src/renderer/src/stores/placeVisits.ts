@@ -11,7 +11,7 @@ import {
   type Place,
   type PlaceVisits,
 } from "../lib/placeVisits";
-import { changePlace, placeKind } from "../lib/placeScheme";
+import { changePlace, schemeAt } from "../lib/placeScheme";
 import { normalizeProjectPath } from "../lib/recents";
 import { sessionStore } from "../lib/tcserver/store";
 import { workspaceByPath, workspaceStore } from "../lib/tcserver/workspaces";
@@ -147,7 +147,7 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
       const tab = workspaceTabsStore.getState().tabs.find((entry) => entry.id === place.tabId);
       const session = tab ? sessionStore.get(tab.focusedId) : undefined;
       const at = session ? project.placeOfSession(session) : null;
-      changePlace(at === null ? null : placeKind(at, catalog), land(() => {
+      changePlace(at === null ? null : schemeAt(at, catalog), land(() => {
         activateTab(place.tabId);
       }));
       return;
@@ -159,7 +159,7 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
     if (place.kind === "workspace") {
       const job = emptyJob(place);
       if (!job) return resolve(false);
-      changePlace("work", land(() => {
+      changePlace(schemeAt(normalizeProjectPath(job.path), catalog), land(() => {
         // Resolve again after a delayed change. A tab opened since this visit
         // (including one in this job) must stay parked until chosen.
         shell.closeOverlays();
@@ -173,7 +173,7 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
     if (!workspace) return resolve(false);
     const path = normalizeProjectPath(workspace.path);
     const owner = { workspaceId: workspace.id, environmentId: workspace.environmentId, sector: workspace.sector ?? null };
-    changePlace(placeKind(path, catalog), land(() => {
+    changePlace(schemeAt(path, catalog), land(() => {
       // Nested entries run inside this changePlace commit. Only the page
       // callback proves the entry was accepted. A refusal must keep Forward.
       let opened = false;

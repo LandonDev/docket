@@ -150,7 +150,7 @@ try {
   check('with Work off, the key opens nothing', !(await targetOf(/capture\.html/)))
 
   await rpc('work.set', { enabled: true })
-  check('turning Work on makes the capture window, a little later', await until(30_000, async () => !!(await targetOf(/capture\.html\?place=work/))))
+  check('turning Work on makes the capture window, a little later', await until(30_000, async () => !!(await targetOf(/capture\.html\?scheme=dark/))))
   const capture = await Cdp.connect((await targetOf(/capture\.html/))!.webSocketDebuggerUrl!)
   await until(20_000, () => capture.eval<boolean>('!!document.querySelector("[data-capture]")'))
   check('it waits unshown, already painted', !(await capture.eval<boolean>('document.hasFocus()')) && (await capture.eval<boolean>('!!document.querySelector("textarea")')))
@@ -168,13 +168,10 @@ try {
   check('the key shows the window', await until(5_000, async () => (await capture.eval<string>('document.visibilityState')) === 'visible'))
   check('the field has the keyboard', await capture.eval<boolean>('document.activeElement?.tagName === "TEXTAREA"'))
 
-  for (const scheme of ['dark', 'light'] as const) {
-    await page.eval(`localStorage.setItem("docket.colorScheme.work", "${scheme}")`)
-    await sleep(300)
-    const shot = (await capture.send('Page.captureScreenshot', { format: 'png' })) as { data: string }
-    writeFileSync(join(SHOTS, `capture.${scheme}.png`), Buffer.from(shot.data, 'base64'))
-  }
-  await page.eval('localStorage.removeItem("docket.colorScheme.work")')
+  // The capture window wears dark: it belongs to no workspace.
+  check('it wears dark', !(await capture.eval<boolean>('document.documentElement.classList.contains("theme-light")')))
+  const dark = (await capture.send('Page.captureScreenshot', { format: 'png' })) as { data: string }
+  writeFileSync(join(SHOTS, 'capture.dark.png'), Buffer.from(dark.data, 'base64'))
 
   await capture.send('Input.insertText', { text: NONCE })
   await capture.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: '7', code: 'Digit7', windowsVirtualKeyCode: 55, modifiers: 2 })

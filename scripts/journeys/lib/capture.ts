@@ -56,7 +56,7 @@ export async function openCapture(pair: Pair): Promise<Window> {
   }
   if (!screen) throw new Error('Capture has no menu command and win’s isolated X display could not be found')
   execFileSync('/usr/bin/python3', ['-c', KEYS], { env: screen, timeout: 5000 })
-  const capture = await Window.attach(win.debug!, pair.abort.signal, url => /\/capture\.html\?place=work$/.test(url), 675, 225, 15_000)
+  const capture = await Window.attach(win.debug!, pair.abort.signal, url => /\/capture\.html\?scheme=dark$/.test(url), 675, 225, 15_000)
   pair.later(async () => { capture.close() })
   await capture.until('the Capture text field', 10_000, () => capture.centre('textarea', 'Capture'))
   return capture

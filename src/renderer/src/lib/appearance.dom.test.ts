@@ -68,10 +68,12 @@ describe("initAppearance", () => {
     ]) {
       localStorage.setItem(`docket.${key}`, "1");
     }
-    localStorage.setItem("docket.colorScheme", "dark");
+    localStorage.setItem("docket.colorScheme", "light");
+    localStorage.setItem("docket.colorScheme.work", "light");
     localStorage.setItem("docket.editorFontSize", "14");
     initAppearance();
-    expect(Object.keys(localStorage).sort()).toEqual(["docket.colorScheme", "docket.editorFontSize"]);
+    // The Code and Work themes go too: light or dark is each workspace's now.
+    expect(Object.keys(localStorage).sort()).toEqual(["docket.editorFontSize"]);
     // The theme is the place's, set by lib/placeScheme.ts: this sets no class of its own.
     expect(root.classList.contains("theme-light")).toBe(false);
     expect(root.style.getPropertyValue("--font-size-code")).toBe("14px");
@@ -89,18 +91,12 @@ describe("initAppearance", () => {
 describe("the kind of place a window opens on", () => {
   afterEach(() => window.history.replaceState(null, "", "/"));
 
-  it("is the one in the window's own address, else the last one saved, else code", () => {
+  it("is the last one saved, else code", () => {
     expect(loadPlaceKind()).toBe("code");
     savePlaceKind("work");
     expect(localStorage.getItem("docket.placeKind")).toBe("work");
     expect(loadPlaceKind()).toBe("work");
-    // Each window's address wins over what another window saved last.
-    window.history.replaceState(null, "", "/?place=code");
-    expect(loadPlaceKind()).toBe("code");
     savePlaceKind("code");
-    window.history.replaceState(null, "", "/?place=work");
-    expect(loadPlaceKind()).toBe("work");
-    window.history.replaceState(null, "", "/?place=elsewhere");
     expect(loadPlaceKind()).toBe("code");
   });
 });

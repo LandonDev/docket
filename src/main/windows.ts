@@ -18,7 +18,7 @@ import { soakWindow } from './soakWindow'
 import { bootMark } from './server/boot'
 import { outFile } from './server/appRoot'
 import { windowsGate } from './windowGate'
-import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, layoutSwitchAvailable, BACKING, readAppearance, withPlace, type WindowAppearance, takeAppearance } from './windowFrame'
+import { CAPTION_HEIGHT, captionInk, frameOptions, isDarkColor, layoutSwitchAvailable, BACKING, readAppearance, withScheme, type WindowAppearance, takeAppearance } from './windowFrame'
 
 /**
  * The window registry. Every window has a *slot*: a stable id that names
@@ -52,7 +52,7 @@ interface WindowState {
   width: number
   height: number
   maximized: boolean
-  /** The theme the window last wore and the kind of place it showed, as its page told us
+  /** The theme the window last wore, as its page told us
    *  (`appearance:scheme`): the next launch opens with that backing and that class. Absent
    *  until a page has said. */
   appearance?: WindowAppearance
@@ -372,12 +372,12 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
   })
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(withPlace(process.env['ELECTRON_RENDERER_URL'], state.appearance))
+    win.loadURL(withScheme(process.env['ELECTRON_RENDERER_URL'], state.appearance))
   } else {
     // The app scheme, not file://: Chromium keeps a V8 code cache for the
     // bundle only on a scheme registered with codeCache (appScheme.ts).
     // The kind of place the window last showed rides in its address, for boot.js.
-    win.loadURL(withPlace(appIndexUrl(), state.appearance))
+    win.loadURL(withScheme(appIndexUrl(), state.appearance))
   }
 
   if (transfer && transfer.to === null && (opts.from === undefined || transfer.from === opts.from)) {
@@ -597,8 +597,8 @@ export function registerWindows(hooks: { defaultUserData: string; dropSnapshot?:
     windowOf(e)?.setWindowButtonVisibility(visible !== false)
   })
 
-  // The page's theme and the kind of place it is on (lib/placeScheme.ts). The window's backing takes
-  // the theme's colour now, and both are kept with its bounds for the next launch.
+  // The page's theme (lib/placeScheme.ts). The window's backing takes its colour now, and it is kept
+  // with the window's bounds for the next launch.
   ipcMain.on('appearance:scheme', (e: IpcMainEvent, payload: unknown) => {
     const entry = windows.get(e.sender.id)
     if (!entry || entry.win.isDestroyed()) return

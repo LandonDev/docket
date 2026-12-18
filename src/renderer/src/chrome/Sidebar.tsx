@@ -56,6 +56,7 @@ import type { OpenFileFn } from "../lib/search";
 import { dialogsChunk, workShellChunk } from "../surfaces/chunks";
 import { WORK_CHATS } from "../lib/tcserver/workspaces";
 import { useWorkOn } from "../lib/workSwitch";
+import { workspaceKeyOf } from "../lib/workspaceScheme";
 import { useRailFold } from "../lib/railFold";
 import { RailRowBones } from "./railBones";
 
@@ -333,6 +334,7 @@ function SidebarComponent({
                 </Button>
               }
               canNewProject={!!workspace && !isWork}
+              schemeKey={workspace ? workspaceKeyOf(workspace) : null}
               onNewProject={isWork ? undefined : () => setNewProjectOpen(true)}
               onNewChat={() => onNewChat?.(null)}
               dormant={() => {

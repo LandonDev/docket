@@ -1,13 +1,14 @@
 import { UNSTAMPED_AT, type Appearance, type AppearanceField } from "@shared/appearanceSync";
-import { SCHEME_KEYS, storedThemePreference } from "./appearance";
 import { hearChoices, loadStamps, saveStamp } from "./appearanceStamps";
 import { registry } from "./connection/registry";
 import type { EnvLink } from "./connection/link";
 import { DEFAULT_MODELS_KEY, FAVORITES_KEY, loadDefaultModels, loadFavoriteModels } from "./models";
 
 /**
- * Themes and the composer's models, the same on every computer
- * (docs/agents/appearance.md "On every computer"). This window's own host
+ * The composer's models, the same on every computer
+ * (docs/agents/appearance.md "On every computer"). The record's Code and Work
+ * themes are the phone's alone now: the desktop's light or dark is each
+ * workspace's (lib/workspaceScheme.ts), and it sends and takes neither. This window's own host
  * keeps the record and keeps it in step with his other computers
  * (src/main/server/remote/appearanceSync.ts); the window writes through to
  * it and takes what it says. localStorage stays what boot paints from.
@@ -20,7 +21,7 @@ import { DEFAULT_MODELS_KEY, FAVORITES_KEY, loadDefaultModels, loadFavoriteModel
  *    sent at once; the host merges it, newest wins.
  *  - An `appearance` push writes each newer field to storage and tells this
  *    window as another window's change would (a `storage` event), so the
- *    theme and Settings → Appearance follow with no code of their own.
+ *    pages that show them follow with no code of their own.
  */
 
 /** What this window holds, stamped. A look never chosen here is left out. */
@@ -28,10 +29,6 @@ export function localAppearance(): Appearance {
   const stamps = loadStamps();
   const at = (field: AppearanceField): number => stamps[field] ?? UNSTAMPED_AT;
   const out: Appearance = {};
-  for (const kind of ["code", "work"] as const) {
-    const theme = storedThemePreference(kind);
-    if (theme) out[kind] = { value: theme, at: at(kind) };
-  }
   const defaults = loadDefaultModels();
   if (Object.keys(defaults).length) out.defaultModels = { value: defaults as Record<string, string>, at: at("defaultModels") };
   if (stored(FAVORITES_KEY)) out.favorites = { value: loadFavoriteModels(), at: at("favorites") };
@@ -43,8 +40,6 @@ export function takeAppearance(appearance: Appearance): AppearanceField[] {
   const stamps = loadStamps();
   const moved: AppearanceField[] = [];
   for (const [field, key, raw] of [
-    ["code", SCHEME_KEYS.code, appearance.code?.value],
-    ["work", SCHEME_KEYS.work, appearance.work?.value],
     ["defaultModels", DEFAULT_MODELS_KEY, appearance.defaultModels && JSON.stringify(appearance.defaultModels.value)],
     ["favorites", FAVORITES_KEY, appearance.favorites && JSON.stringify(appearance.favorites.value)],
   ] as const) {
@@ -59,7 +54,7 @@ export function takeAppearance(appearance: Appearance): AppearanceField[] {
       continue;
     }
     moved.push(field);
-    // As another window's change: the place's theme and the pages that show these read them again.
+    // As another window's change: the pages that show these read them again.
     window.dispatchEvent(new StorageEvent("storage", { key }));
   }
   return moved;

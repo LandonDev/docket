@@ -3,14 +3,11 @@ import {
   loadTranscriptAnchor,
   saveTranscriptAnchor,
   TRANSCRIPT_ANCHOR_DEFAULT,
-  isThemeKey,
-  loadThemePreference,
-  saveThemePreference,
   resolveColorScheme,
-  THEME_PREFERENCE_DEFAULT,
+  saveWornScheme,
+  WORN_SCHEME_KEY,
 } from "./appearance";
 
-const SCHEME_KEY = "docket.colorScheme";
 const ANCHOR_KEY = "docket.transcriptAnchor";
 
 function mockLocalStorage() {
@@ -67,65 +64,18 @@ function mockSystemScheme(scheme: "dark" | "light") {
   });
 }
 
-describe("theme preference setting", () => {
+describe("a window's theme", () => {
   beforeEach(mockLocalStorage);
   afterEach(() => {
-    localStorage.removeItem(SCHEME_KEY);
+    localStorage.removeItem(WORN_SCHEME_KEY);
     Reflect.deleteProperty(globalThis, "window");
   });
 
-  it("defaults to dark", () => {
-    expect(THEME_PREFERENCE_DEFAULT).toBe("dark");
-    expect(loadThemePreference()).toBe("dark");
-  });
-
-  it("persists each preference", () => {
-    for (const value of ["system", "light", "dark"] as const) {
-      saveThemePreference("code", value);
-      expect(localStorage.getItem(SCHEME_KEY)).toBe(value);
-      expect(loadThemePreference()).toBe(value);
-      expect(loadThemePreference("code")).toBe(value);
-    }
-  });
-
-  it("still loads a Code choice saved before there were two", () => {
-    localStorage.setItem(SCHEME_KEY, "light");
-    expect(loadThemePreference("code")).toBe("light");
-  });
-
-  it("has Work follow Code until Work has a choice of its own", () => {
-    expect(loadThemePreference("work")).toBe("dark");
-    saveThemePreference("code", "light");
-    expect(loadThemePreference("work")).toBe("light");
-    saveThemePreference("code", "system");
-    expect(loadThemePreference("work")).toBe("system");
-    saveThemePreference("work", "dark");
-    expect(localStorage.getItem("docket.colorScheme.work")).toBe("dark");
-    expect(loadThemePreference("work")).toBe("dark");
-    // Work's own choice never moves Code's, and Code's no longer moves Work's.
-    expect(loadThemePreference("code")).toBe("system");
-    saveThemePreference("code", "light");
-    expect(loadThemePreference("work")).toBe("dark");
-    localStorage.removeItem("docket.colorScheme.work");
-  });
-
-  it("ignores an unknown stored value for Work and follows Code", () => {
-    saveThemePreference("code", "light");
-    localStorage.setItem("docket.colorScheme.work", "sepia");
-    expect(loadThemePreference("work")).toBe("light");
-    localStorage.removeItem("docket.colorScheme.work");
-  });
-
-  it("knows the two keys that hold a theme", () => {
-    expect(isThemeKey(SCHEME_KEY)).toBe(true);
-    expect(isThemeKey("docket.colorScheme.work")).toBe(true);
-    expect(isThemeKey("docket.placeKind")).toBe(false);
-    expect(isThemeKey(null)).toBe(false);
-  });
-
-  it("ignores unknown stored values", () => {
-    localStorage.setItem(SCHEME_KEY, "solarized");
-    expect(loadThemePreference()).toBe(THEME_PREFERENCE_DEFAULT);
+  it("keeps the theme the window wears for boot.js's first paint", () => {
+    saveWornScheme("light");
+    expect(localStorage.getItem(WORN_SCHEME_KEY)).toBe("light");
+    saveWornScheme("dark");
+    expect(localStorage.getItem(WORN_SCHEME_KEY)).toBe("dark");
   });
 
   it("resolves system against the OS appearance", () => {

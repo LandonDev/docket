@@ -100,7 +100,7 @@ export function MenuRows({ items: given, onPick, kind }: { items: readonly MenuR
       ));
       out.push(
         <Group key={`group-${index}`}>
-          <Label>{item.label}</Label>
+          {item.label ? <Label>{item.label}</Label> : null}
           {item.radio === undefined ? (
             rows
           ) : (

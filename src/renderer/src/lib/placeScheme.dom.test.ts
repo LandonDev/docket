@@ -5,10 +5,25 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 const stamped = vi.hoisted(() => [] as [string, string][]);
 vi.mock("./placeSwitchStamp", () => ({ stampPlaceSwitch: (from: string, to: string) => void stamped.push([from, to]) }));
+/** The workspace layout record's choices, read at once (lib/workspaceScheme.test.ts proves the reader against a host). */
+const schemes = vi.hoisted(() => ({ choices: new Map<string, "light" | "dark" | "system">(), read: true, listeners: new Set<() => void>() }));
+vi.mock("./workspaceScheme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./workspaceScheme")>();
+  return {
+    ...actual,
+    workspaceChoice: (key: string | null) =>
+      key === null ? actual.defaultScheme(null) : schemes.read ? (schemes.choices.get(key) ?? actual.defaultScheme(key)) : undefined,
+    onWorkspaceSchemes: (listener: () => void) => {
+      schemes.listeners.add(listener);
+      return () => void schemes.listeners.delete(listener);
+    },
+    followWorkspaceSchemes: () => () => {},
+  };
+});
 import { initialProjectState, project, projectStore } from "../stores/project";
 import { shell } from "../stores/shell";
-import { saveThemePreference, SCHEME_CHANGE_EVENT } from "./appearance";
-import { applyPlaceScheme, changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeChangeReady, placeKind, QUICK_MS, SETTLE_FRAMES, settleColours } from "./placeScheme";
+import { SCHEME_CHANGE_EVENT, type ThemePreference } from "./appearance";
+import { changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeChangeReady, placeKey, placeKind, QUICK_MS, schemeAt, SETTLE_FRAMES, settleColours, showWorkspace } from "./placeScheme";
 import type { WorkspaceCatalog, WorkspaceMeta } from "./tcserver/types";
 import { WORK_CHATS, workspaceStore } from "./tcserver/workspaces";
 
@@ -17,7 +32,10 @@ const light = (): boolean => root.classList.contains("theme-light");
 
 const CODE = "/Users/me/repo";
 const WORK = "/Users/me/Work/purdue";
-const row = (id: string, path: string, kind?: "work"): WorkspaceMeta => ({ environmentId: "local", id, name: id, path, git: true, createdAt: 1, ...(kind ? { kind } : {}) }) as WorkspaceMeta;
+const row = (id: string, path: string, kind?: "work"): WorkspaceMeta =>
+  ({ environmentId: "local", id, name: id, path, git: true, createdAt: 1, ...(kind ? { kind, sector: "purdue" } : { linkId: "repo" }) }) as WorkspaceMeta;
+const CODE_KEY = "code:repo";
+const PURDUE = "job:purdue";
 const catalogOf = (workspaces: WorkspaceMeta[], loaded = true): WorkspaceCatalog =>
   ({ workspaces, projects: [], icons: new Map(), defaults: new Map(), defaultsErrors: new Map(), loaded }) as unknown as WorkspaceCatalog;
 const BOTH = [row("wCode", CODE), row("wWork", WORK, "work")];
@@ -30,12 +48,17 @@ function arrive(next: WorkspaceCatalog): void {
 }
 
 let stop: (() => void) | undefined;
-/** The window as it launches: on `cwd`, with these choices saved. */
-function launch(cwd: string, choices: { code?: "light" | "dark" | "system"; work?: "light" | "dark" | "system" } = {}): void {
-  if (choices.code) saveThemePreference("code", choices.code);
-  if (choices.work) saveThemePreference("work", choices.work);
+/** The window as it launches: on `cwd`, with these workspaces' choices in the record. */
+function launch(cwd: string, choices: Record<string, ThemePreference> = {}): void {
+  for (const [key, value] of Object.entries(choices)) schemes.choices.set(key, value);
   projectStore.setState(initialProjectState({ projectCwd: cwd, selectedProjectId: null }));
   stop = initPlaceScheme();
+}
+
+/** His choice changes, here or on another computer. */
+function choose(key: string, value: ThemePreference): void {
+  schemes.choices.set(key, value);
+  for (const listener of [...schemes.listeners]) listener();
 }
 
 /** A `document.startViewTransition` that runs its callback when told to, as the browser does a frame later. */
@@ -53,6 +76,8 @@ function stubTransitions() {
 }
 
 beforeEach(() => {
+  schemes.choices.clear();
+  schemes.read = true;
   localStorage.clear();
   root.className = "";
   catalog = catalogOf(BOTH);
@@ -89,6 +114,27 @@ describe("placeKind", () => {
     expect(placeKind("/elsewhere", catalogOf(BOTH, true))).toBe("code");
     // A row that has arrived is enough, loaded or not.
     expect(placeKind(WORK, catalogOf(BOTH, false))).toBe("work");
+  });
+});
+
+describe("placeKey", () => {
+  it("names a workspace by its key, a place in no workspace null, and waits for a folder no row names yet", () => {
+    const known = catalogOf(BOTH);
+    expect(placeKey(CODE, known)).toBe(CODE_KEY);
+    expect(placeKey(WORK, known)).toBe(PURDUE);
+    expect(placeKey("~", catalogOf([], false))).toBeNull();
+    expect(placeKey(WORK_CHATS, catalogOf([], false))).toBeNull();
+    expect(placeKey("/elsewhere", catalogOf(BOTH, false))).toBeUndefined();
+    expect(placeKey("/elsewhere", known)).toBeNull();
+  });
+
+  it("gives a door the theme of the place it opens", () => {
+    expect(schemeAt(WORK, catalogOf(BOTH))).toBe("light");
+    expect(schemeAt(CODE, catalogOf(BOTH))).toBe("dark");
+    expect(schemeAt("/elsewhere", catalogOf(BOTH, false))).toBeNull();
+    schemes.read = false;
+    expect(schemeAt(WORK, catalogOf(BOTH))).toBeNull();
+    expect(schemeAt("~", catalogOf(BOTH))).toBe("dark");
   });
 });
 
@@ -210,26 +256,26 @@ describe("changeScheme", () => {
   });
 });
 
-describe("a window wears the theme of its place", () => {
-  it("takes Code's theme on a code workspace and Work's on a Work one, in the same turn as the move", () => {
-    launch(CODE, { code: "dark", work: "light" });
+describe("a window wears the theme of its workspace", () => {
+  it("is dark on every workspace but Purdue's job, and on a place in no workspace, in the same turn as the move", () => {
+    launch(CODE);
     expect(light()).toBe(false);
-    expect(currentPlaceKind()).toBe("code");
     project.setProjectCwd(WORK);
     // No frame between the place and its theme: the store's own callback set the class.
     expect(light()).toBe(true);
+    // The kind of place is still followed, for Away.
     expect(currentPlaceKind()).toBe("work");
-    expect(localStorage.getItem("docket.placeKind")).toBe("work");
     project.setProjectCwd("~");
     expect(light()).toBe(false);
+    project.setProjectCwd(WORK);
     project.setProjectCwd(WORK_CHATS);
-    expect(light()).toBe(true);
+    expect(light()).toBe(false);
     project.setProjectCwd(CODE);
     expect(light()).toBe(false);
   });
 
-  it("dissolves between the two kinds, and moves nothing between two places of one kind", () => {
-    launch(CODE, { code: "dark", work: "light" });
+  it("dissolves between two themes, and moves nothing between two places of one theme", () => {
+    launch(CODE);
     const { start, made } = stubTransitions();
     project.setProjectCwd("~");
     expect(start).not.toHaveBeenCalled();
@@ -239,63 +285,75 @@ describe("a window wears the theme of its place", () => {
     expect(light()).toBe(true);
   });
 
-  it("has Work follow Code until Work is set", () => {
-    launch(CODE, { code: "light" });
-    expect(light()).toBe(true);
-    project.setProjectCwd(WORK);
-    expect(light()).toBe(true);
-    saveThemePreference("work", "dark");
-    applyPlaceScheme();
+  it("wears his choice over the rule, and his change of it at once", () => {
+    launch(WORK, { [PURDUE]: "dark" });
     expect(light()).toBe(false);
+    choose(PURDUE, "light");
+    expect(light()).toBe(true);
     project.setProjectCwd(CODE);
+    expect(light()).toBe(false);
+    choose(CODE_KEY, "light");
+    expect(light()).toBe(true);
+    // Another workspace's choice is not this window's business.
+    choose(PURDUE, "dark");
     expect(light()).toBe(true);
   });
 
-  it("keeps the theme it wears until a late catalog names the place's kind, then moves once", () => {
-    catalog = catalogOf([], false);
-    launch(WORK, { code: "dark", work: "light" });
-    // Nothing says what this folder is yet.
+  it("keeps the theme boot.js painted until the record is read, then moves once", () => {
+    schemes.read = false;
+    root.classList.add("theme-light");
+    launch(CODE);
+    expect(light()).toBe(true);
+    schemes.read = true;
+    for (const listener of [...schemes.listeners]) listener();
     expect(light()).toBe(false);
-    expect(currentPlaceKind()).toBe("code");
+  });
+
+  it("keeps the theme it wears until a late catalog names the workspace, then moves once", () => {
+    catalog = catalogOf([], false);
+    launch(WORK);
+    expect(light()).toBe(false);
     arrive(catalogOf(BOTH, false));
     expect(light()).toBe(true);
     expect(currentPlaceKind()).toBe("work");
   });
 
-  it("opens on the kind in its own address, whatever another window saved last", () => {
-    catalog = catalogOf([], false);
-    localStorage.setItem("docket.placeKind", "code");
-    window.history.replaceState(null, "", "/?place=work");
-    launch("/not/yet/known", { code: "dark", work: "light" });
-    expect(currentPlaceKind()).toBe("work");
+  it("takes the workspace the frame names in One Docket, not the rail's", () => {
+    projectStore.setState(initialProjectState({ projectCwd: CODE, selectedProjectId: null }));
+    stop = initPlaceScheme(true);
+    showWorkspace(PURDUE);
     expect(light()).toBe(true);
-  });
-
-  it("keeps the kind in the window's address in step, so a reload paints this place's theme first", () => {
-    window.history.replaceState(null, "", "/?place=code");
-    launch(CODE, { code: "dark", work: "light" });
-    project.setProjectCwd(WORK);
-    expect(new URLSearchParams(window.location.search).get("place")).toBe("work");
     project.setProjectCwd(CODE);
-    expect(new URLSearchParams(window.location.search).get("place")).toBe("code");
+    expect(light()).toBe(true);
+    // Overview, a page and Chats name none: dark.
+    showWorkspace(null);
+    expect(light()).toBe(false);
   });
 
-  it("writes no kind into an address that never had one (the web /ui, a first launch)", () => {
-    launch(CODE, { code: "dark", work: "light" });
+  it("keeps the theme in the window's address in step, so a reload paints this workspace's theme first", () => {
+    window.history.replaceState(null, "", "/?scheme=dark");
+    launch(CODE);
+    project.setProjectCwd(WORK);
+    expect(new URLSearchParams(window.location.search).get("scheme")).toBe("light");
+    project.setProjectCwd(CODE);
+    expect(new URLSearchParams(window.location.search).get("scheme")).toBe("dark");
+  });
+
+  it("writes no theme into an address that never had one (the web /ui, a first launch)", () => {
+    launch(CODE);
     project.setProjectCwd(WORK);
     expect(window.location.search).toBe("");
-    // The saved kind serves the next load there.
-    expect(localStorage.getItem("docket.placeKind")).toBe("work");
+    // The theme last worn serves the next load there.
+    expect(localStorage.getItem("docket.placeScheme")).toBe("light");
   });
 
   it("does not change when Settings, the Inbox, the Outbox, Search or Notes opens over the place", () => {
-    launch(WORK, { code: "dark", work: "light" });
+    launch(WORK);
     expect(light()).toBe(true);
     const { start } = stubTransitions();
     for (const open of [() => shell.openSettings(), () => shell.openInbox(), () => shell.openOutbox(), () => shell.openNotes(), () => shell.openAccountsPage("stats")]) {
       open();
       expect(light()).toBe(true);
-      expect(currentPlaceKind()).toBe("work");
     }
     expect(start).not.toHaveBeenCalled();
     shell.closeSettings();
@@ -305,36 +363,21 @@ describe("a window wears the theme of its place", () => {
     shell.closeAccountsPage();
   });
 
-  it("changes when a Work thread is followed from a code workspace, and back with a code thread", () => {
-    launch(CODE, { code: "dark", work: "light" });
+  it("changes when a thread of another workspace is followed, and back", () => {
+    launch(CODE);
     project.followSession({ cwd: WORK, projectId: null, workspaceId: "wWork", scope: "work" });
     expect(projectStore.getState().projectCwd).toBe(WORK);
     expect(light()).toBe(true);
-    // A Work chat outside every workspace is Work's too.
+    // A Work chat outside every workspace is in no workspace: dark.
     project.followSession({ cwd: "/anywhere", projectId: null, workspaceId: null, scope: "work" });
     expect(projectStore.getState().projectCwd).toBe(WORK_CHATS);
-    expect(light()).toBe(true);
+    expect(light()).toBe(false);
+    project.followSession({ cwd: WORK, projectId: null, workspaceId: "wWork", scope: "work" });
     project.followSession({ cwd: CODE, projectId: null, workspaceId: "wCode" });
     expect(light()).toBe(false);
   });
 
-  it("applies a setting another window changed, for the kind of place this window is on", () => {
-    launch(CODE, { code: "dark" });
-    localStorage.setItem("docket.colorScheme.work", "light");
-    window.dispatchEvent(new StorageEvent("storage", { key: "docket.colorScheme.work" }));
-    // Work's theme is not this window's business while it is on code.
-    expect(light()).toBe(false);
-    localStorage.setItem("docket.colorScheme", "light");
-    window.dispatchEvent(new StorageEvent("storage", { key: "docket.colorScheme" }));
-    expect(light()).toBe(true);
-    // Another window's place is not this window's.
-    localStorage.setItem("docket.placeKind", "work");
-    window.dispatchEvent(new StorageEvent("storage", { key: "docket.placeKind" }));
-    expect(currentPlaceKind()).toBe("code");
-    expect(light()).toBe(true);
-  });
-
-  it("follows the system when the place's choice is System", () => {
+  it("follows the system when the workspace's choice is System", () => {
     let systemLight = false;
     const listeners = new Set<() => void>();
     Object.defineProperty(window, "matchMedia", {
@@ -347,7 +390,7 @@ describe("a window wears the theme of its place", () => {
       }),
       configurable: true,
     });
-    launch(CODE, { code: "system" });
+    launch(CODE, { [CODE_KEY]: "system" });
     expect(light()).toBe(false);
     systemLight = true;
     for (const cb of listeners) cb();
@@ -355,20 +398,15 @@ describe("a window wears the theme of its place", () => {
     Reflect.deleteProperty(window, "matchMedia");
   });
 
-  it("tells main the theme and the kind on every move, and says nothing on a page with no main", () => {
+  it("tells main the theme on every change, and says nothing on a page with no main", () => {
     const setAppearance = vi.fn();
     Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });
-    launch(CODE, { code: "dark", work: "light" });
-    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "dark", kind: "code" });
+    launch(CODE);
+    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "dark" });
     project.setProjectCwd(WORK);
-    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "light", kind: "work" });
-    // The kind is told even where the theme stays.
-    saveThemePreference("work", "dark");
-    applyPlaceScheme();
-    project.setProjectCwd(CODE);
-    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "dark", kind: "code" });
+    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "light" });
     Reflect.deleteProperty(window, "api");
-    expect(() => project.setProjectCwd(WORK)).not.toThrow();
+    expect(() => project.setProjectCwd(CODE)).not.toThrow();
   });
 });
 
@@ -483,12 +521,12 @@ describe("changePlace", () => {
   });
 
   it("takes the old picture first, then lands the place and its theme together inside the callback, telling the window once", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { start, made } = stubPlaceTransitions();
     const heard = vi.fn();
     window.addEventListener(SCHEME_CHANGE_EVENT, heard);
     const run = vi.fn(() => project.setProjectCwd(WORK));
-    changePlace("work", run);
+    changePlace("light", run);
     expect(start).toHaveBeenCalledTimes(1);
     // The old picture: nothing written, nothing told.
     expect(run).not.toHaveBeenCalled();
@@ -505,29 +543,29 @@ describe("changePlace", () => {
     await flush();
     expect(root.classList.contains("place-dissolve")).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
-    // His window's own numbers: the change of kind is stamped for the stall log (its module loaded off the first paint).
-    await vi.waitFor(() => expect(stamped.at(-1)).toEqual(["code", "work"]));
+    // His window's own numbers: the change of theme is stamped for the stall log (its module loaded off the first paint).
+    await vi.waitFor(() => expect(stamped.at(-1)).toEqual(["dark", "light"]));
     window.removeEventListener(SCHEME_CHANGE_EVENT, heard);
   });
 
-  it("is made at once to a place of the theme worn, and to a kind not yet known", () => {
-    launch(CODE, { code: "dark", work: "dark" });
+  it("is made at once to a place of the theme worn, and to one not yet known", () => {
+    launch(CODE, { [PURDUE]: "dark" });
     const { start } = stubPlaceTransitions();
     const run = vi.fn(() => project.setProjectCwd(WORK));
-    changePlace("work", run);
+    changePlace("dark", run);
     expect(run).toHaveBeenCalledTimes(1);
     changePlace(null, () => project.setProjectCwd(CODE));
     expect(start).not.toHaveBeenCalled();
   });
 
-  it("makes a second change of kind within QUICK_MS at once, its theme flipped at once with no dissolve", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+  it("makes a second change of theme within QUICK_MS at once, its theme flipped at once with no dissolve", async () => {
+    launch(CODE);
     const { start, made } = stubPlaceTransitions();
-    changePlace("work", () => project.setProjectCwd(WORK));
+    changePlace("light", () => project.setProjectCwd(WORK));
     made[0].run();
     clock += QUICK_MS - 50;
     const back = vi.fn(() => project.setProjectCwd(CODE));
-    changePlace("code", back);
+    changePlace("dark", back);
     expect(back).toHaveBeenCalledTimes(1);
     expect(light()).toBe(false);
     expect(start).toHaveBeenCalledTimes(1);
@@ -538,15 +576,15 @@ describe("changePlace", () => {
   });
 
   it("runs a change whose picture is still being taken before the next, so the writes land in his order", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { made } = stubPlaceTransitions();
     const order: string[] = [];
-    changePlace("work", () => {
+    changePlace("light", () => {
       order.push("work");
       project.setProjectCwd(WORK);
     });
     clock += QUICK_MS - 50;
-    changePlace("code", () => {
+    changePlace("dark", () => {
       order.push("code");
       project.setProjectCwd(CODE);
     });
@@ -560,10 +598,10 @@ describe("changePlace", () => {
   });
 
   it("runs the writes once and wears the place's theme when the browser skips before the callback", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { made } = stubPlaceTransitions();
     const run = vi.fn(() => project.setProjectCwd(WORK));
-    changePlace("work", run);
+    changePlace("light", run);
     made[0].skip();
     await flush();
     expect(run).toHaveBeenCalledTimes(1);
@@ -574,9 +612,9 @@ describe("changePlace", () => {
   });
 
   it("repairs the theme from the stores when the writes throw after a partial write", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { made } = stubPlaceTransitions();
-    changePlace("work", () => {
+    changePlace("light", () => {
       project.setProjectCwd(WORK);
       throw new Error("half way");
     });
@@ -590,27 +628,27 @@ describe("changePlace", () => {
   });
 
   it("is made at once in a hidden window and when the page refuses the transition", () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { start } = stubPlaceTransitions();
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    changePlace("work", () => project.setProjectCwd(WORK));
+    changePlace("light", () => project.setProjectCwd(WORK));
     expect(light()).toBe(true);
     expect(start).not.toHaveBeenCalled();
     vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     Object.defineProperty(document, "startViewTransition", { value: () => { throw new Error("refused"); }, configurable: true });
     clock += 10_000;
-    changePlace("code", () => project.setProjectCwd(CODE));
+    changePlace("dark", () => project.setProjectCwd(CODE));
     expect(light()).toBe(false);
     expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
   it("rides the outer change's picture for a door called inside another's writes (Back's restore entering a job)", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { start, made } = stubPlaceTransitions();
     const order: string[] = [];
-    changePlace("work", () => {
+    changePlace("light", () => {
       order.push("outer");
-      changePlace("work", () => {
+      changePlace("light", () => {
         order.push("inner");
         project.setProjectCwd(WORK);
       });
@@ -626,17 +664,17 @@ describe("changePlace", () => {
   });
 
   it("plays no dissolve when its writes turn no theme, and leaves the next change free to dissolve", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { start, made } = stubPlaceTransitions();
     // The door thought it went to Work; its writes stayed on code (he was already there, say).
-    changePlace("work", () => project.setProjectCwd(CODE));
+    changePlace("light", () => project.setProjectCwd(CODE));
     made[0].run();
     expect(made[0].skipped).toBe(true);
     expect(light()).toBe(false);
     made[0].finish();
     await flush();
     clock += 50;
-    changePlace("work", () => project.setProjectCwd(WORK));
+    changePlace("light", () => project.setProjectCwd(WORK));
     expect(start).toHaveBeenCalledTimes(2);
     made[1].run();
     expect(made[1].skipped).toBe(false);
@@ -645,11 +683,11 @@ describe("changePlace", () => {
   });
 
   it("reads style once in its callback, after the writes, never inside them", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { made } = stubPlaceTransitions();
     const reads = vi.spyOn(window, "getComputedStyle");
     let duringWrites = -1;
-    changePlace("work", () => {
+    changePlace("light", () => {
       project.setProjectCwd(WORK);
       duringWrites = reads.mock.calls.length;
     });
@@ -663,13 +701,13 @@ describe("changePlace", () => {
 
   it("is made at once in a window of more than DISSOLVE_MAX_ELEMENTS elements, its theme flipped with it", async () => {
     const { DISSOLVE_MAX_ELEMENTS } = await import("./placeChange");
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { start } = stubPlaceTransitions();
     const pad = document.createElement("div");
     pad.innerHTML = "<i></i>".repeat(DISSOLVE_MAX_ELEMENTS + 1);
     document.body.append(pad);
     try {
-      changePlace("work", () => project.setProjectCwd(WORK));
+      changePlace("light", () => project.setProjectCwd(WORK));
       expect(start).not.toHaveBeenCalled();
       expect(light()).toBe(true);
     } finally {
@@ -680,20 +718,20 @@ describe("changePlace", () => {
   it("tells main once a change", () => {
     const setAppearance = vi.fn();
     Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const { made } = stubPlaceTransitions();
     setAppearance.mockClear();
-    changePlace("work", () => project.setProjectCwd(WORK));
+    changePlace("light", () => project.setProjectCwd(WORK));
     made[0].run();
     expect(setAppearance).toHaveBeenCalledTimes(1);
-    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "light", kind: "work" });
+    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "light" });
   });
 });
 
 describe("the pressed row through a dissolve", () => {
   beforeAll(() => placeChangeReady);
   it("keeps its hover look until the dissolve ends or the pointer moves", async () => {
-    launch(CODE, { code: "dark", work: "light" });
+    launch(CODE);
     const row = document.createElement("div");
     row.setAttribute("data-rail-row", "");
     const button = document.createElement("button");
@@ -706,7 +744,7 @@ describe("the pressed row through a dissolve", () => {
     let callback!: () => void;
     Object.defineProperty(document, "startViewTransition", { value: (cb: () => void) => ((callback = cb), { finished, skipTransition: () => {} }), configurable: true });
     vi.spyOn(performance, "now").mockReturnValue(1e9);
-    changePlace("work", () => project.setProjectCwd(WORK));
+    changePlace("light", () => project.setProjectCwd(WORK));
     expect(row.hasAttribute("data-hover-held")).toBe(true);
     callback();
     expect(row.hasAttribute("data-hover-held")).toBe(true);
@@ -731,7 +769,7 @@ describe("changePlace before its module lands", () => {
     vi.doMock("./placeChange", () => new Promise(() => {}));
     const fresh = await import("./placeScheme");
     const run = vi.fn();
-    fresh.changePlace("work", run);
+    fresh.changePlace("light", run);
     expect(run).toHaveBeenCalledTimes(1);
     vi.doUnmock("./placeChange");
   });
