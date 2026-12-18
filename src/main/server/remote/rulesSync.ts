@@ -4,7 +4,7 @@ import type { ServerPush, SettingsHome } from '@shared/contract'
 import type { WorkspaceMeta } from '@shared/domain'
 import { ThreadDefaultsSchema, type ThreadDefaults } from '@shared/defaults'
 import { PlanSettingsSchema, type PlanSettings } from '@shared/plans'
-import { HostSettingsSchema, type HostSettings } from '@shared/hostOrder'
+import { HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOrder'
 import { headlessOf, settingsHomeOf, type HostBuild } from '@shared/projectLinks'
 import { ReviewSettingsSchema, type ReviewSettings } from '@shared/review'
 import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules'
@@ -178,7 +178,8 @@ export class RulesSync {
               field: 'settings',
               feature: 'rulesSync.hosts',
               stored: (v) => (v.overridden ? v.settings : null),
-              parse: (v) => HostSettingsSchema.nullable().parse(v),
+              // One mark in a shape this Docket does not know is left out, never the whole set (readMarks).
+              parse: (v) => HostSettingsSchema.nullable().parse(v && typeof v === 'object' && 'marks' in v && v.marks != null ? { ...v, marks: readMarks(v.marks) } : v),
               read: () => r.getHostSettings!(),
               write: (_, v) => r.setHostSettings!(v as HostSettings | null)
             } satisfies Kind

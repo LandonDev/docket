@@ -20,13 +20,13 @@ describe("defaultColors", () => {
 });
 
 describe("rosterOf", () => {
-  it("lists his order first, then every other computer the window knows by id", () => {
+  it("lists his whole order, a computer away included, then every other computer the window knows by id", () => {
     const s = {
-      orders: { env_box: ["env_mini", "env_box"] },
+      orders: { env_box: ["env_mini", "env_away", "env_box"] },
       ids: { local: "env_mbp", env_box: "env_box" },
       rows: { env_box: { env_mini: {}, env_pc: {} } },
     } as unknown as Parameters<typeof rosterOf>[0];
-    expect(rosterOf(s)).toEqual(["env_mini", "env_box", "env_mbp", "env_pc"]);
+    expect(rosterOf(s)).toEqual(["env_mini", "env_away", "env_box", "env_mbp", "env_pc"]);
   });
 });
 

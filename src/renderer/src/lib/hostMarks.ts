@@ -51,12 +51,12 @@ export function defaultColors(roster: readonly string[]): Map<string, number> {
   return out;
 }
 
-/** His computers as this window knows them, in his order and then by id: what `defaultColors` deals over. */
+/** What `defaultColors` deals over: his whole order, a computer away included, so a link that drops moves no colour,
+ *  then any other computer this window knows, by id. */
 export function rosterOf(s: Pick<ReturnType<typeof hostFactsStore.getState>, "orders" | "ids" | "rows">): string[] {
   const order = hisOrder(s.orders);
   const known = new Set([...Object.values(s.ids), ...Object.values(s.rows).flatMap((rows) => Object.keys(rows))]);
-  const rest = [...known].filter((id) => !order.includes(id)).sort();
-  return [...order.filter((id) => known.has(id)), ...rest];
+  return [...order, ...[...known].filter((id) => !order.includes(id)).sort()];
 }
 
 /** A computer's default colour among those the window knows; one it does not know yet takes its hashed one. */
@@ -110,7 +110,3 @@ export function useHostMark(linkId: string | null | undefined): HostMarkLook {
   return hostMarkLook(id, mark, fallback || undefined);
 }
 
-/** A computer's default colour as this window deals them (the picker keeps a pick equal to it as no pick). */
-export function useDefaultColorIndex(environmentId: string | null): number | null {
-  return useStore(hostFactsStore, (s) => (environmentId ? dealtIndex(s, environmentId) : null));
-}

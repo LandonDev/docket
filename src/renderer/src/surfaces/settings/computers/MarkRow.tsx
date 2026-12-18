@@ -5,7 +5,7 @@ import { CustomizeGroupDialog, type GroupLook } from "../../../chrome/CustomizeG
 import { HostMarkGlyph } from "../../../chrome/HostGlyph";
 import { PageSection } from "../../../components/page";
 import { registry, useEnvironments } from "../../../lib/connection";
-import { useDefaultColorIndex, useHostMark, useOwnEnvironmentId } from "../../../lib/hostMarks";
+import { useHostMark, useOwnEnvironmentId } from "../../../lib/hostMarks";
 import { hostKind, useHostPlatform } from "../../../lib/hostPlatform";
 import { useLinkMay } from "../../../lib/linkMay";
 import { useHostKind } from "../../../lib/settings/computerKind";
@@ -24,7 +24,6 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
   const hereKind = useHostKind(here ?? "");
   const id = useOwnEnvironmentId(environmentId);
   const mark = useHostMark(environmentId);
-  const fallback = useDefaultColorIndex(id);
   const kind = hostKind(useHostPlatform(environmentId));
   const name = useEnvironments().find((e) => e.id === environmentId)?.name ?? "This computer";
   const [open, setOpen] = useState(false);
@@ -35,9 +34,7 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
     if (!id) return;
     const state = await link.request<HostsState>("hosts.get", {});
     const marks = { ...state.settings.marks };
-    const chosen = markOf(look, fallback);
-    if (chosen) marks[id] = chosen;
-    else delete marks[id];
+    marks[id] = markOf(look);
     await link.request("hosts.set", { settings: { ...state.settings, marks } });
   };
   return (
@@ -72,14 +69,10 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
 }
 
 /**
- * The mark the dialog's look keeps, null when it is the default whole. The dialog says the palette's first colour as
- * no index (a workspace's default); here every swatch is a pick, so none is the first. A colour equal to the default is
- * not kept, so the default follows a change of rule.
+ * The mark the dialog's look keeps. The colour is kept as he saved it, the default's too, so no later deal moves a
+ * colour he confirmed; the dialog says the palette's first colour as no index (a workspace's default), here a pick.
+ * No symbol is "Its own icon".
  */
-export function markOf(look: Pick<GroupLook, "colorIndex" | "customColor" | "mascot">, fallback: number | null): HostMark | null {
-  const color = look.customColor ?? look.colorIndex ?? 0;
-  const mark: HostMark = {};
-  if (color !== fallback) mark.color = color;
-  if (look.mascot) mark.symbol = look.mascot;
-  return Object.keys(mark).length ? mark : null;
+export function markOf(look: Pick<GroupLook, "colorIndex" | "customColor" | "mascot">): HostMark {
+  return { color: look.customColor ?? look.colorIndex ?? 0, ...(look.mascot ? { symbol: look.mascot } : {}) };
 }

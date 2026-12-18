@@ -456,18 +456,21 @@ Customize dialog a workspace's look uses (chrome/CustomizeGroupDialog.tsx with
   (`HostsTable`, lib/hostFacts.ts `takeMarks`, `hisMarks`).
 - A part he did not pick is the default (lib/hostMarks.ts `hostMarkLook`):
   the platform's icon (laptop, desktop, server) and a palette colour, never
-  the grey, dealt over the computers the window knows in his order then by
-  id (`defaultColors`, `rosterOf`): each takes the colour hashed from its id
+  the grey, dealt over his whole order (a computer away included), then any
+  other computer the window knows by id (`defaultColors`, `rosterOf`): each
+  takes the colour hashed from its id
   unless one before it holds it, then the next free one, so up to eight
   computers differ by colour and a computer joining moves only one it met.
   Until he picks a symbol, two Macs differ by colour alone, with the name on
-  hover. A pick equal to the default is not kept (`markOf`). This window's
+  hover. A colour he saves is kept as saved, the default's too, so no later
+  deal moves it (`markOf`). This window's
   own computer takes a colour once its id is known (its hello or
   `hosts.facts`), so no colour changes on the first paint.
 - A set with no `marks` (an older Docket, or the order's own editor in
   ThreadDefaults.tsx, which leaves them out) keeps the marks stored; `{}`
   clears them (`setHostSettings`). A colour index past this palette, from a
-  newer Docket, reads as the default.
+  newer Docket, reads as the default; a mark this Docket cannot read is left
+  out of a synced set, never the whole set (`readMarks` in rulesSync's parse).
 - One drawing: `HostMarkGlyph` (chrome/HostGlyph.tsx). `HostGlyph` draws it
   on every thread row, header, the rail, the board, search and the Agents
   rows; `HostMarkIcon` on Overview's names, the Screens list and the computer
