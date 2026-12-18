@@ -208,8 +208,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("sub.addRule", "orchestration", "Which model gets which work", "Add rule…", "every", "box", ["Orchestration › Routing › Add rule"], "act"),
   e("sub.reset", "orchestration", "", "Docket's defaults", "every", "box", ["Orchestration › Reset", "Subagents › Use Docket's defaults…"], "act"),
 
-  e("away.code", "away", "", "Code threads", "every", "host"),
-  e("away.work", "away", "", "Work threads", "every", "host"),
+  e("away.here", "away", "", "This workspace", "every", "host"),
+  e("away.all", "away", "", "All workspaces", "every", "host", ["Away › Code threads", "Away › Work threads"]),
   e("away.last", "away", "", "Last time away", "every", "none", [], "open"),
 
   e("addons.list", "addons", "", "Add-ons", "every", "box", ["Add-ons", "MCP servers"], "list"),

@@ -5,7 +5,7 @@ import { ChoiceSelect } from "../../components/choice-select";
 import { PageError, PageRow } from "../../components/page";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Loaded } from "../../components/bones";
-import { awayStore, startAway, useAway } from "../../lib/away";
+import { awayStore, startAway, useAwayKind } from "../../lib/away";
 import { useStore } from "zustand";
 import { registry, useEnvironments } from "../../lib/connection";
 import { requestSettings } from "../../lib/monaco/debugTab";
@@ -214,11 +214,13 @@ export function mostOf(levels: readonly PermissionPolicy[]): PermissionPolicy | 
 }
 
 
-/** Away for Work threads is Away's own switch: this row says where it stands and goes there. */
+const AWAY_WORDS = { all: "Away is on in every job", some: "Away is on in some jobs", none: "Off in every job" } as const;
+
+/** Away is each workspace's own switch: this row says where the jobs stand and goes there. */
 function AwayRow() {
-  const { work } = useAway();
+  const jobs = useAwayKind("work");
   // Away's state stands once this computer has said it: a default is no answer. Away's own page holds its read.
   const known = useStore(awayStore, (state) => state.pending !== null || registry.primaryEnvironmentId in state.hosts);
   useEffect(() => startAway(), []);
-  return <SettingRow id="work.away" description={known ? (work ? "Away is on for Work threads" : "Off for Work threads") : undefined} onOpen={() => requestSettings("away", "away.work")} openLabel="Away" />;
+  return <SettingRow id="work.away" description={known ? AWAY_WORDS[jobs] : undefined} onOpen={() => requestSettings("away", "away.all")} openLabel="Away" />;
 }

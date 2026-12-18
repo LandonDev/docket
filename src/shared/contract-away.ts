@@ -10,8 +10,12 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 
 export const AwayRequestSchemas = [
   AwayHistoryRequest,
-  /** → { state, decided } */
-  z.object({ id: z.string(), method: z.literal('away.get'), params: z.object({}).optional() }),
+  /**
+   * → { state, decided }. With `workspaceId`, `key` as well: the key of that workspace of this host as its
+   * threads read it now (a repo linked to a job answers with the job's), null when the host holds no such row.
+   * A window that cannot read the links itself asks this before it sets `space`.
+   */
+  z.object({ id: z.string(), method: z.literal('away.get'), params: z.object({ workspaceId: z.string().min(1).max(256).optional() }).optional() }),
   /**
    * → { state }: the person's flip, stamped here. `space` sets one
    * workspace's switch by its key. `enabled` sets every workspace: the
@@ -35,6 +39,8 @@ export const AwayRequestSchemas = [
 export interface AwaySnapshot {
   state: AwayState
   decided: AwayDecided
+  /** Only in the answer to an `away.get` that named a workspace: its key, or null. */
+  key?: string | null
 }
 
 /** To every client socket on each change of the state or the tally. */

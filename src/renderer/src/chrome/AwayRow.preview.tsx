@@ -1,16 +1,15 @@
-import type { AwayKind } from "@server/shared/away";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { AwayRowView } from "./AwayRow";
 import { Settings } from "./icons";
 import { RailRow } from "./RailRow";
 
-/** The rail foot's last two rows at the rail's default width (200px), in a place of `place`'s kind, for
+/** The rail foot's last two rows at the rail's default width (200px), with a workspace in front, for
  *  `bun run ui:preview src/renderer/src/chrome/AwayRow.preview.tsx#AwayFootPreview`. */
-export function AwayFootPreview({ code, work, place = "code", at = 0 }: { code: boolean; work: boolean; place?: AwayKind; at?: number }) {
+export function AwayFootPreview({ here = false, any = here, all = false, held = false, at = 0 }: { here?: boolean; any?: boolean; all?: boolean; held?: boolean; at?: number }) {
   return (
     <TooltipProvider>
       <div className="flex w-[200px] flex-col border-t border-border bg-sidebar p-2">
-        <AwayRowView kinds={{ code, work }} checked={place === "code" ? code : work} place={place} at={at} onToggle={() => {}} />
+        <AwayRowView view={{ key: held ? null : "code:sample", label: "Atlas", here, any, all, at }} onToggle={() => {}} />
         <RailRow icon={Settings} label="Settings" />
       </div>
     </TooltipProvider>

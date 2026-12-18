@@ -1,14 +1,26 @@
-import { useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import type { AwayDecided, AwayState } from "@server/shared/away"
-import { awayKindsOf, awayStateOf, AWAY_OFF_STATE, type AwayKind, type AwayKinds } from "@server/shared/awayKinds";
+import {
+  anyKindAway,
+  awayKindsOf,
+  awayRecordFor,
+  awayRecordsOf,
+  awayStateFrom,
+  mergeAwayRecords,
+  setAwayKinds,
+  setAwaySpace,
+  AWAY_OFF_STATE,
+  type AwayDecided,
+  type AwayRecords,
+  type AwayState,
+} from "@server/shared/away";
 import type { AwaySnapshot } from "@server/shared/contract-away";
 import { loadToast } from "../components/ui/toaster";
+import { awayPlace, resetAwayPlaceForTest, useAwayPlace, watchAwayPlace, type AwayPlace } from "./awayPlace";
 import { registry } from "./connection/registry";
 import type { EnvLink } from "./connection/link";
-import { currentPlaceKind, onPlaceKind } from "./placeScheme";
 import { afterOpen } from "./tcserver/openPhase";
+import { useWorkOn, workSwitch } from "./workSwitch";
 
 /**
  * Away from computer (src/shared/away.ts): the person's own state, one copy
@@ -16,8 +28,9 @@ import { afterOpen } from "./tcserver/openPhase";
  * and its tally of decisions come from one `away.get` when its link opens and
  * from every `away` push after. The rail's row (chrome/AwayRow.tsx) and the
  * menu read this machine's host (at /ui, the page's host); the return toast
- * (chrome/AwayReturn.tsx) reads every host's tally, live pushes only. Two
- * switches, Code threads and Work threads, each on or off by itself.
+ * (chrome/AwayReturn.tsx) reads every host's tally, live pushes only. One
+ * switch a workspace, by its key (lib/awayPlace.ts names the one in front),
+ * and one press for all of them.
  */
 
 export type HostAway = AwaySnapshot;
@@ -25,7 +38,7 @@ export type HostAway = AwaySnapshot;
 type State = {
   /** Each host's copy as it last said it, by environment id. */
   hosts: Readonly<Record<string, HostAway>>;
-  /** The person's flip on the primary host, shown until the host's own word lands. */
+  /** The person's flip on the primary host, shown until the host answers it. */
   pending: AwayState | null;
 };
 
@@ -45,11 +58,7 @@ export function onAwayPush(listener: AwayPushListener): () => void {
 }
 
 function setHost(environmentId: string, snapshot: HostAway): void {
-  const { hosts, pending } = awayStore.getState();
-  const primary = environmentId === registry.primaryEnvironmentId;
-  // The host's word settles a flip once it is as new as the flip.
-  const settled = primary && pending && snapshot.state.at >= pending.at;
-  awayStore.setState({ hosts: { ...hosts, [environmentId]: snapshot }, ...(settled ? { pending: null } : {}) });
+  awayStore.setState({ hosts: { ...awayStore.getState().hosts, [environmentId]: snapshot } });
 }
 
 async function load(link: EnvLink): Promise<void> {
@@ -83,8 +92,9 @@ export function attachAwayLink(link: EnvLink): () => void {
 let started = false;
 const attached = new Map<string, () => void>();
 
-/** Follow every host's Away state; idempotent. */
+/** Follow every host's Away state and the workspace in front; idempotent. */
 export function startAway(): void {
+  watchAwayPlace();
   if (started) return;
   started = true;
   registry.onLink((link, event) => {
@@ -101,58 +111,145 @@ export function startAway(): void {
 
 const shown = (s: State): AwayState => s.pending ?? s.hosts[registry.primaryEnvironmentId]?.state ?? AWAY_OFF_STATE;
 
-/** This machine's Away (the page's host at /ui): the flip in flight, else the host's word. */
-export function useAway(): AwayKinds & { at: number } {
-  const code = useStore(awayStore, (s) => awayKindsOf(shown(s)).code);
-  const work = useStore(awayStore, (s) => awayKindsOf(shown(s)).work);
-  const at = useStore(awayStore, (s) => shown(s).at);
-  return { code, work, at };
+/** One reading of the records a state, so a selector that asks twice parses once. */
+let parsed: { state: AwayState; records: AwayRecords } | null = null;
+function recordsOf(state: AwayState): AwayRecords {
+  if (parsed?.state !== state) parsed = { state, records: awayRecordsOf(state) };
+  return parsed.records;
+}
+
+/** This machine's records now (the flip in flight, else the host's word). */
+export const awayRecords = (): AwayRecords => recordsOf(shown(awayStore.getState()));
+
+/** Whether a workspace is away, and since when; off for no key. */
+const markOf = (state: AwayState, key: string | null): { on: boolean; at: number } => {
+  const mark = awayRecordFor(recordsOf(state), key)?.mark;
+  return { on: mark?.on ?? false, at: mark?.at ?? 0 };
+};
+
+/** Whether every workspace is away: Code's and, where some computer has Work, Work's. */
+const everywhere = (state: AwayState, work: boolean): boolean => {
+  const kinds = awayKindsOf(awayStateFrom(recordsOf(state)));
+  return kinds.code && (!work || kinds.work);
+};
+
+/** Whether any workspace is away, Work's counted only where some computer has Work. */
+const anywhere = (state: AwayState, work: boolean): boolean => anyKindAway(recordsOf(state), "code") || (work && anyKindAway(recordsOf(state), "work"));
+
+/** Whether this workspace is away on this machine's host, read now (a menu's tick). */
+export const awayOn = (key: string | null | undefined): boolean => markOf(shown(awayStore.getState()), key ?? null).on;
+
+/** One workspace's switch, live. */
+export function useAwayOn(key: string | null | undefined): boolean {
+  return useStore(awayStore, (s) => markOf(shown(s), key ?? null).on);
+}
+
+/** How much of a kind is away: every workspace of it, some, or none (Work's page says it of the jobs). */
+export function useAwayKind(kind: "code" | "work"): "all" | "some" | "none" {
+  return useStore(awayStore, (s) => {
+    const records = recordsOf(shown(s));
+    return awayKindsOf(awayStateFrom(records))[kind] ? "all" : anyKindAway(records, kind) ? "some" : "none";
+  });
+}
+
+/** Away as the control draws it: the workspace in front and its switch, and whether Away is on anywhere or everywhere. */
+export interface AwayView {
+  /** The key of the workspace in front; null holds the control. */
+  key: string | null;
+  label: string;
+  here: boolean;
+  /** When the workspace in front last flipped. */
+  at: number;
+  any: boolean;
+  all: boolean;
+}
+
+/** A state as the control draws it for a place; `work` is whether some computer has Work. */
+export function awayViewOf(state: AwayState, { key, label }: AwayPlace, work: boolean): AwayView {
+  const mark = markOf(state, key);
+  return { key, label, here: mark.on, at: mark.at, any: anywhere(state, work), all: everywhere(state, work) };
 }
 
 /** Read now, outside React (the menu, a command). */
-export function awayKinds(): AwayKinds {
-  return awayKindsOf(shown(awayStore.getState()));
+export const awayView = (): AwayView => awayViewOf(shown(awayStore.getState()), awayPlace(), workSwitch.anyOn());
+
+/** This machine's Away (the page's host at /ui) for the workspace in front. */
+export function useAway(): AwayView {
+  const { key, label } = useAwayPlace();
+  const work = useWorkOn();
+  const here = useStore(awayStore, (s) => markOf(shown(s), key).on);
+  const at = useStore(awayStore, (s) => markOf(shown(s), key).at);
+  const any = useStore(awayStore, (s) => anywhere(shown(s), work));
+  const all = useStore(awayStore, (s) => everywhere(shown(s), work));
+  return { key, label, here, at, any, all };
 }
 
-/** The kind of the place this window is on, live: what the rail's press flips. */
-export function usePlaceAwayKind(): AwayKind {
-  return useSyncExternalStore(onPlaceKind, currentPlaceKind);
+/** What the person asks of Away: one workspace's switch, or all of them at once. */
+export type AwayAsk = { space: { key: string; on: boolean } } | { all: boolean };
+
+/**
+ * A flip as `away.set` takes it. All workspaces is `enabled`; while no computer has Work it is `code` alone, so
+ * the press never speaks for a Work thread left from when Work was on.
+ */
+export function awayParams(ask: AwayAsk, work = workSwitch.anyOn()): { space: { key: string; on: boolean } } | { enabled: boolean } | { code: boolean } {
+  if ("space" in ask) return { space: ask.space };
+  return work ? { enabled: ask.all } : { code: ask.all };
+}
+
+/** The state a flip makes of the one shown, by the hosts' own rules; null when it changes nothing. */
+function flipped(state: AwayState, ask: AwayAsk, work: boolean): AwayState | null {
+  const records = recordsOf(state);
+  const now = Date.now();
+  const next = "space" in ask ? setAwaySpace(records, ask.space.key, ask.space.on, now, "") : setAwayKinds(records, work ? { code: ask.all, work: ask.all } : { code: ask.all }, now, "");
+  return next && awayStateFrom(next);
 }
 
 /**
- * The person's flip of one kind or both: shown at once, stamped by the host.
- * It names only the kinds it changes, so a window that has not heard
- * another's flip never sets the other kind back; and `enabled` (both on, as
- * this window sees it) for a host one release behind, which reads that alone
- * and which a current host ignores while a kind is named. A refusal (a key
- * without approve, a host from before Away) puts the row back and says so in
- * the shared toast, unless `quiet` (a page that shows its own line). Answers
- * whether the host saved the flip.
+ * Send one flip to this machine's host: shown at once through `pending` until the host answers, then the host's
+ * stamped state, joined record by record with what its pushes said meanwhile. Rejects with the host's refusal
+ * after putting the row back.
  */
-export async function setAway(change: Partial<AwayKinds>, { quiet = false }: { quiet?: boolean } = {}): Promise<boolean> {
-  const kinds = { ...awayKinds(), ...change };
-  const flip = awayStateOf(kinds, Date.now(), "");
-  awayStore.setState({ pending: flip });
+export async function sendAway(ask: AwayAsk): Promise<void> {
+  const environmentId = registry.primaryEnvironmentId;
+  const work = workSwitch.anyOn();
+  const flip = flipped(shown(awayStore.getState()), ask, work);
+  if (flip) awayStore.setState({ pending: flip });
+  const settle = (): boolean => {
+    if (!flip || awayStore.getState().pending !== flip) return false;
+    awayStore.setState({ pending: null });
+    return true;
+  };
   try {
-    const link = registry.linkOf(registry.primaryEnvironmentId);
-    const { state } = await link.request<{ state: AwayState }>("away.set", { enabled: kinds.code && kinds.work, ...change });
-    // The push follows with the tally; until it lands the answer is the state.
-    const now = awayStore.getState();
-    if (now.pending !== flip) return true;
-    const heard = now.hosts[registry.primaryEnvironmentId]?.state.at ?? -1;
-    awayStore.setState({ pending: heard >= state.at ? null : state });
+    const { state } = await registry.linkOf(environmentId).request<{ state: AwayState }>("away.set", awayParams(ask, work));
+    settle();
+    const { hosts } = awayStore.getState();
+    const heard = hosts[environmentId];
+    const joined = heard ? awayStateFrom(mergeAwayRecords(awayRecordsOf(heard.state), awayRecordsOf(state))) : state;
+    awayStore.setState({ hosts: { ...hosts, [environmentId]: { decided: heard?.decided ?? { since: 0, threads: [] }, state: joined } } });
+  } catch (err) {
+    settle();
+    throw err;
+  }
+}
+
+/**
+ * The person's flip from the rail or a menu: a refusal (a key without approve, a host from before Away) puts the
+ * row back and says so in the shared toast. Answers whether the host saved it.
+ */
+export async function setAway(ask: AwayAsk): Promise<boolean> {
+  try {
+    await sendAway(ask);
     return true;
   } catch {
-    if (awayStore.getState().pending !== flip) return false;
-    awayStore.setState({ pending: null });
-    if (!quiet) void loadToast().then((toast) => toast.error("Couldn't change Away"));
+    void loadToast().then((toast) => toast.error("Couldn't change Away"));
     return false;
   }
 }
 
-/** Flip one kind: the place's own when none is named (the rail's press). */
-export function toggleAway(kind: AwayKind = currentPlaceKind()): void {
-  void setAway({ [kind]: !awayKinds()[kind] });
+/** Flip the workspace in front (the rail's press, the menu's tick). Nothing while it has no key. */
+export function toggleAway(): void {
+  const { key, here } = awayView();
+  if (key) void setAway({ space: { key, on: !here } });
 }
 
 /** How many threads a tally holds that decided at least once. */
@@ -166,5 +263,6 @@ export function resetAwayForTest(state: Partial<State> = {}): void {
   attached.clear();
   started = false;
   pushListeners.clear();
+  resetAwayPlaceForTest();
   awayStore.setState({ hosts: {}, pending: null, ...state });
 }

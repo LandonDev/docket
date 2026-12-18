@@ -3,7 +3,8 @@ import { useEffect } from "react";
 import { EMPTY_MENU_STATE, sameMenuState, WORK_ONLY_IDS, type MenuState } from "@shared/menuState";
 import { shellStore } from "../stores/shell";
 import { editorHeld, workCommands } from "./appCommands";
-import { awayKinds, awayStore } from "./away";
+import { awayStore, awayView, type AwayView } from "./away";
+import { onAwayPlace } from "./awayPlace";
 import { workspaceTabsStore } from "../stores/workspace";
 import { canFullScreen, fullWindowTarget, subscribeFullWindow } from "./fullWindow";
 import { leafIds } from "./layout";
@@ -41,8 +42,8 @@ export type MenuFacts = {
   dockUsable: boolean;
   unread: number;
   counts: BatchCounts;
-  /** This machine's Away, each kind (lib/away.ts). */
-  away: { code: boolean; work: boolean };
+  /** This machine's Away for the workspace in front, and whether it is on anywhere or everywhere (lib/away.ts). */
+  away: Pick<AwayView, "key" | "here" | "any" | "all">;
   workFile: boolean;
   /** Some host has Work on: Search Work… has somewhere to look, the digest a list to open, and Work's own rows (Go → Today) are drawn. */
   workOn?: boolean;
@@ -119,9 +120,13 @@ export function menuStateOf(f: MenuFacts): MenuState {
   for (const action of Object.keys(FLEET_IDS) as BatchAction[]) {
     if (f.counts[action] === 0) disabled.push(FLEET_IDS[action]);
   }
+  // Away's rows: this workspace's tick held while the window cannot name it; all on greyed once all are, the end once none is.
+  if (!f.away.key) disabled.push("away");
+  if (f.away.all) disabled.push("away_all");
+  if (!f.away.any) disabled.push("away_end");
   // Work's own rows (Go → Today) are drawn only while some host has Work on; code's only while a Work thread is not in front.
   const hidden = [...(f.workOn ? [] : WORK_ONLY_IDS), ...(f.workThread ? CODE_ONLY_IDS : [])];
-  return { open, disabled, checked: { away_code: f.away.code, away_work: f.away.work }, ...(f.editing?.length ? { editing: f.editing } : {}), ...(f.live ? { live: true } : {}), ...(hidden.length ? { hidden } : {}) };
+  return { open, disabled, checked: { away: f.away.here }, ...(f.editing?.length ? { editing: f.editing } : {}), ...(f.live ? { live: true } : {}), ...(hidden.length ? { hidden } : {}) };
 }
 
 const EVERYWHERE = { kind: "all" } as const;
@@ -163,7 +168,7 @@ function readFacts(dock: { dockOpen: boolean; dockUsable: boolean }, caret?: Eve
     split: !!active && leafIds(active.layout).length > 1,
     unread,
     counts: batchCounts(metas, { catalog, lastSeen, floor, scope: EVERYWHERE, now: Date.now() }),
-    away: awayKinds(),
+    away: awayView(),
     workFile: workFilePort.get()?.can() ?? false,
     workOn: workSwitch.anyOn(),
     today: shellStore.getState().workPlace === "today",
@@ -217,6 +222,7 @@ export function publishMenuState(
     workspaceTabsStore.subscribe(schedule),
     messageListFold.subscribe(schedule),
     awayStore.subscribe(schedule),
+    onAwayPlace(schedule),
     workSwitch.subscribe(schedule),
     workCommands.subscribe(schedule),
     subscribeFullWindow(schedule),

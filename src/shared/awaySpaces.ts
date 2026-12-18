@@ -88,6 +88,9 @@ export function awayRecordFor(records: AwayRecords, key: string | null | undefin
 /** Whether this workspace's switch is on. No key, or one that names no workspace, is off. */
 export const awayOnFor = (state: AwayState, key: string | null | undefined): boolean => awayRecordFor(awayRecordsOf(state), key)?.mark.on ?? false
 
+/** Whether any workspace of a kind is away: its kind's record, or one of its own. */
+export const anyKindAway = (records: AwayRecords, kind: AwayKind): boolean => records.all[kind].on || spacesOf(records, kind).some((m) => m.on)
+
 /** Whether any workspace's switch is on: a stretch runs while this holds. */
 export function anySpaceAway(records: AwayRecords): boolean {
   return records.all.code.on || records.all.work.on || Object.keys(records.spaces).some((key) => records.spaces[key].on)

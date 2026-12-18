@@ -16,6 +16,7 @@ export {
 export {
   AWAY_DERIVED_WRITER,
   MAX_AWAY_SPACES,
+  anyKindAway,
   anySpaceAway,
   awayKindSeen,
   awayOnFor,

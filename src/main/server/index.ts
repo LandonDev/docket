@@ -6782,9 +6782,11 @@ export async function startServer(
           case 'away.history':
             sendFrame({ id: req.id, ok: true, result: await awayHistory(req.params.before) })
             break
-          case 'away.get':
-            sendFrame({ id: req.id, ok: true, result: away.get() })
+          case 'away.get': {
+            const workspaceId = req.params?.workspaceId
+            sendFrame({ id: req.id, ok: true, result: workspaceId ? { ...away.get(), key: registry.awayKeyOf?.({ workspaceId }) ?? null } : away.get() })
             break
+          }
           case 'away.set':
             sendFrame({ id: req.id, ok: true, result: { state: away.set(req.params) } })
             break
