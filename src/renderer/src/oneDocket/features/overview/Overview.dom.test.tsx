@@ -4,6 +4,7 @@ import '../../../lib/tcserver/workspaces'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { devRenders } from '../../../lib/devRenders'
 import { clockTime, dayTime } from '../../../lib/duration'
 import * as clock from '../../../lib/turnClock'
 import * as marks from '../../../lib/sessionSeen'
@@ -437,6 +438,7 @@ it('keeps a read result that still matches beyond page two without subscribing t
   items[0] = { ...items[0], isMaster: true }
   items.push(item('Nested child', { master: items[0].ref, housed: true }))
   const { update, interest } = setup(items)
+  fireEvent.click(screen.getByLabelText('All 307'))
   fireEvent.click(screen.getByText('Show more threads'))
   fireEvent.click(screen.getByLabelText('Threads in Record 0'))
   fireEvent.click(row('Record 104'))
@@ -521,4 +523,65 @@ it('shows the current step used by the project list before the broader task', ()
   setup([{ ...run, currentTask: 'Ship the update' }])
   expect(row('Compile').textContent).toContain('Checking types')
   expect(row('Compile').textContent).not.toContain('Ship the update')
+})
+
+it.each(views)('defaults to Active in %s, searches hidden rows and reveals the difference from All', view => {
+  localStorage.setItem('docket.overview.view', view)
+  const read = item('Earlier', { readAt: 1234 })
+  const lead = item('Lead', { isMaster: true, readAt: 1234 })
+  const { interest, update } = setup([run, lead, read, result])
+  expect(screen.getByLabelText('Active 3').getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByLabelText('Unread 1')).toBeTruthy()
+  expect(screen.queryByLabelText('Preview Earlier')).toBeNull()
+  expect(row('Lead')).toBeTruthy()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'earlier' } })
+  expect(interest).toHaveBeenLastCalledWith([read.ref])
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show 1 finished' }))
+  expect(row('Earlier')).toBeTruthy()
+  expect(screen.getByLabelText('All 4').getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByText('Hide 1 finished'))
+  update([run, lead, read, { ...result, readAt: 1234 }])
+  expect(screen.getByText('Show 2 finished')).toBeTruthy()
+  expect(screen.queryByLabelText('Preview Report')).toBeNull()
+  fireEvent.click(screen.getByLabelText('Finished 3'))
+  expect(row('Earlier')).toBeTruthy()
+  expect(row('Report')).toBeTruthy()
+  expect(screen.queryByLabelText('Preview Compile')).toBeNull()
+})
+
+it('remembers the reveal on remount and keeps the open thread when it becomes read', () => {
+  const read = item('Earlier', { readAt: 1234 })
+  const first = setup([read])
+  fireEvent.click(screen.getByText('Show 1 finished'))
+  first.screen.unmount()
+  const { ports, refresh } = setup([read])
+  expect(row('Earlier')).toBeTruthy()
+  fireEvent.click(screen.getByText('Hide 1 finished'))
+  ports.openRef = read.ref
+  refresh()
+  expect(row('Earlier')).toBeTruthy()
+  expect(screen.getByLabelText('Unread 0')).toBeTruthy()
+})
+
+it('skips unaffected rows when one thread finishes and opens with the new order', () => {
+  const { update, ports } = setup([run, result])
+  const before = devRenders.overviewThread
+  update([{ ...run, status: 'done', forecast: null, readAt: 1234 }, { ...result }])
+  expect(devRenders.overviewThread).toBe(before)
+  fireEvent.click(row('Report'))
+  expect(overviewPosition(ports)?.total).toBe(1)
+})
+
+it('keeps a read child in view under a master beyond the first page, until folded by hand', () => {
+  const master = item('Lead', { isMaster: true, readAt: 1234 })
+  const child = item('Open child', { master: master.ref, housed: true, readAt: 1234 })
+  const rows = Array.from({ length: 105 }, (_, i) => item('Run ' + i, { status: 'running' }))
+  const { ports, refresh, interest } = setup([...rows, master, child])
+  ports.openRef = child.ref
+  refresh()
+  expect(row('Open child')).toBeTruthy()
+  expect(interest).toHaveBeenLastCalledWith(expect.objectContaining({ length: 102 }))
+  fireEvent.click(screen.getByLabelText('Threads in Lead'))
+  expect(screen.queryByLabelText('Preview Open child')).toBeNull()
 })

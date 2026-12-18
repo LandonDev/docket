@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { unreadByTab, workspaceIdentity } from "../../identity";
+import * as native from "../../../lib/native";
+import { devRenders } from "../../../lib/devRenders";
 import { dayTime } from "../../../lib/duration";
 import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
 import { mixedWorkspaces } from "../activity/membership";
@@ -15,6 +17,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
   workSwitch.reset();
   vi.unstubAllGlobals();
 });
@@ -216,6 +220,7 @@ it("places the finish time beside the project or under the model beside the titl
     row("Without project", { status: "idle" }),
   ]);
   render(<Sidebar ports={ports} />);
+  fireEvent.click(screen.getByText("Show 2 finished"));
   const times = screen.getAllByText(dayTime(200));
   expect(times).toHaveLength(2);
   expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
@@ -233,6 +238,7 @@ it("drops only a finished checklist and keeps a completed batch fold", () => {
     row("Child", { status: "done", master: parent.ref, housed: true }),
   ]);
   render(<Sidebar ports={ports} />);
+  fireEvent.click(screen.getByText("Show 2 finished"));
   expect(screen.queryByText("7 of 7 tasks")).toBeNull();
   expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
   expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
@@ -420,6 +426,7 @@ it("finds a hidden title and updates counts and interest when it changes", () =>
   const { ports, interest } = setup(rows);
   const view = render(<Sidebar ports={ports} />);
   const filter = screen.getByRole("searchbox");
+  fireEvent.click(screen.getByText("Running"));
   fireEvent.change(filter, { target: { value: "RUN 59" } });
   expect(screen.getByText("1 of 50")).toBeTruthy();
   expect(interest).toHaveBeenLastCalledWith([rows[49].ref]);
@@ -428,6 +435,7 @@ it("finds a hidden title and updates counts and interest when it changes", () =>
   expect(interest).toHaveBeenLastCalledWith([]);
   fireEvent.change(filter, { target: { value: "" } });
   expect(screen.getByText("49")).toBeTruthy();
+  expect(screen.queryByText("Run 10")).toBeNull();
 });
 
 it("keeps the selected running thread beyond the first page without mounting intervening rows", () => {
@@ -448,7 +456,7 @@ it("keeps the selected running thread beyond the first page without mounting int
 
 it("marks failures and requests with the cause, omits a lone computer and dates a finished row", () => {
   const { ports } = setup([
-    row("Fault", { status: "error", latestStep: "Usage cap" }),
+    row("Fault", { status: "error", readAt: 0, latestStep: "Usage cap" }),
     row("Review", { status: "idle", needsYou: true, latestStep: "Approve Bash" }),
     row("Read this", { status: "idle", readAt: 0, updatedAt: Date.now() }),
   ]);
@@ -479,4 +487,61 @@ it("uses the rail rename handler on a double click while the thread’s computer
   } finally {
     holds.mockRestore();
   }
+});
+
+it("remembers revealed rows by workspace and window, including a workspace with only history", () => {
+  const slot = vi.spyOn(native, "windowSlot").mockReturnValue("first");
+  const { ports, interest } = setup([
+    row("Report", { status: "idle", readAt: 200 }),
+    row("Earlier", { status: "done", readAt: 200, workspace: remote, ref: { host: "mac", sessionId: "old" } }),
+  ]);
+  const view = render(<Sidebar ports={ports} />);
+  expect(interest).toHaveBeenLastCalledWith([]);
+  fireEvent.click(screen.getByRole("button", { name: "Show 1 finished" }));
+  expect(screen.getByText("Report")).toBeTruthy();
+  const other = { ...ports, getRoute: () => ({ ...route, workspaceKey: "code:mac:w" as const }) };
+  view.rerender(<Sidebar ports={other} />);
+  expect(screen.queryByText("Earlier")).toBeNull();
+  slot.mockReturnValue("second");
+  view.rerender(<Sidebar ports={ports} />);
+  expect(screen.queryByText("Report")).toBeNull();
+  view.rerender(<Sidebar ports={other} />);
+  slot.mockReturnValue("first");
+  view.rerender(<Sidebar ports={ports} />);
+  fireEvent.click(screen.getByText("Hide 1 finished"));
+  expect(screen.queryByText("Report")).toBeNull();
+  view.unmount();
+  render(<Sidebar ports={ports} />);
+  expect(screen.queryByText("Report")).toBeNull();
+});
+
+it("searches read rows and batch children, then restores the active list and keeps the open result", () => {
+  const master = row("Lead", { isMaster: true, status: "idle", readAt: 200 });
+  const child = row("Build A", { status: "done", master: master.ref, housed: true, readAt: 0 });
+  const report = row("Build B", { status: "done", readAt: 200 });
+  const { ports, interest } = setup([master, child, report]);
+  const view = render(<Sidebar ports={ports} />);
+  expect(interest).toHaveBeenLastCalledWith([master.ref]);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Build" } });
+  expect(screen.getAllByText(/^Build [AB]$/)).toHaveLength(2);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  expect(screen.queryByText("Build B")).toBeNull();
+  for (const thread of [report.ref, child.ref]) {
+    view.rerender(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, kind: "thread", thread }) }} />);
+    expect(screen.getByText(thread.sessionId).closest("button")?.getAttribute("aria-current")).toBe("true");
+  }
+});
+
+it("drops a newly read result without rendering its neighbor and uses the latest navigation", () => {
+  const first = row("First");
+  const second = row("Second");
+  const { ports } = setup([first, second]);
+  const view = render(<Sidebar ports={ports} />);
+  const before = devRenders.activityLine;
+  const next = setup([{ ...first }, { ...second, status: "done", readAt: 200 }]);
+  view.rerender(<Sidebar ports={next.ports} />);
+  expect(screen.getByText("Show 1 finished")).toBeTruthy();
+  expect(devRenders.activityLine).toBe(before);
+  fireEvent.click(screen.getByText("First"));
+  expect(next.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: first.ref }));
 });

@@ -1,5 +1,5 @@
 import { dueClock, noFinishWords, stageWords, weakRange } from "@shared/etaWords";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { InlineRename } from "../../../chrome/WorkspaceSessions";
 import { HostGlyph } from "../../../chrome/HostGlyph";
 import { Star, ChevronRight } from "../../../chrome/icons";
@@ -12,7 +12,8 @@ import { dayTime, duration } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { causeWords } from "../../../surfaces/threads/master/boardModel";
-import type { FramePorts } from "../../ports";
+import { tallyRender } from "../../../lib/devRenders";
+import { sameData } from "../../../lib/keptValue";
 import type { ActivityHost } from "../activity/activity";
 import { finished, type Item, type ListSection } from "./scope";
 
@@ -40,9 +41,9 @@ export function isOffline(host?: ActivityHost) {
   return !host || host.state === "offline" || host.state === "stale";
 }
 
-export function ActivityLine({
+export const ActivityLine = memo(function ActivityLine({
   item,
-  host,
+  offline,
   current,
   showHost,
   section,
@@ -52,22 +53,22 @@ export function ActivityLine({
   rename,
 }: {
   item: Item;
-  host?: ActivityHost;
+  offline: boolean;
   current: boolean;
   showHost: boolean;
   section: ListSection;
   expanded: boolean;
-  toggle: () => void;
-  open: FramePorts["openThread"];
+  toggle?: (item: Item) => void;
+  open: (item: Item, anchor?: number) => void;
   rename?: (id: string, title: string) => void;
 }) {
   const [editing, edit] = useState(false);
   const { row, unread, pins } = item;
-  const offline = isOffline(host);
+  tallyRender("activityLine");
   const eta = !offline && !row.heldBy && row.forecast;
   const title = row.title || "Untitled thread";
   const wait = row.wait && causeWords(row.wait, row.model ?? "");
-  const batch = item.children.length + item.pending.length > 0;
+  const batch = !!toggle && item.children.length + item.pending.length > 0;
   const own = threadStateOf(row.status);
   const state = row.needsYou && ["idle", "done", "working", "watching"].includes(own) ? "waiting" : own;
   const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
@@ -96,7 +97,7 @@ export function ActivityLine({
   return (
     <>
       <div className="local-entry" data-thread-row="" data-current={current || undefined} data-offline={offline && !showHost || undefined}>
-        <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(row.ref)}>
+        <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(item)}>
           <span className="local-pair local-heading" data-resting={besideTitle || undefined}>
             {row.isMaster ? (
               <Star aria-label="Master" className="size-4 shrink-0" />
@@ -168,17 +169,17 @@ export function ActivityLine({
           </span>
         </ItemButton>
         {batch && (
-          <ItemButton className="local-batch" aria-label={`Threads in ${title}`} aria-expanded={expanded} onClick={toggle}>
+          <ItemButton className="local-batch" aria-label={`Threads in ${title}`} aria-expanded={expanded} onClick={() => toggle(item)}>
             <Counts item={item} />
             <ChevronRight className={cn(DISCLOSURE_CHEVRON, expanded && "rotate-90")} />
           </ItemButton>
         )}
       </div>
       {pins.map((seq, index) => (
-        <ItemButton key={seq} className="local-toggle pl-8 text-muted-foreground" onClick={() => open(row.ref, seq)}>
+        <ItemButton key={seq} className="local-toggle pl-8 text-muted-foreground" onClick={() => open(item, seq)}>
           Saved result{pins.length > 1 ? " " + (index + 1) : ""}
         </ItemButton>
       ))}
     </>
   );
-}
+}, sameData);

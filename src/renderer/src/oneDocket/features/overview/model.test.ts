@@ -62,11 +62,11 @@ const data = dataset({ version: 1, revision: 0, hosts: [box], rows }, identity, 
 it('groups explicit copies, separates loose homes, and counts a linked thread just once', () => {
   expect(data.spaces.map((s) => s.name)).toEqual(['School', 'Work Chats', 'Chats'])
   expect(groupBy(data.items, (i) => i.space.key).get('job:school')).toHaveLength(5)
-  expect(select(data.items, { ...initial, scope: 'job:school' }, now).selected).toHaveLength(5)
+  expect(select(data.items, { ...initial, scope: 'job:school', filter: 'All' }, now).selected).toHaveLength(5)
 })
 it('keeps saves by host and event, independent of the native unread rule', () => {
   const { counts } = select(data.items, initial, now)
-  expect(counts).toEqual({ All: 7, Running: 1, Unread: 2, Waiting: 1, 'Needs you': 1, Finished: 4, 'Review later': 1 })
+  expect(counts).toEqual({ Active: 5, All: 7, Running: 1, Unread: 2, Waiting: 1, 'Needs you': 1, Finished: 4, 'Review later': 1 })
   const { selected } = select(data.items, { ...initial, filter: 'Review later' }, now)
   expect(selected.map((i) => i.row)).toEqual([done])
   expect(selected[0].pins.map((p) => p.ref.seq)).toEqual([5, 2])
@@ -145,4 +145,17 @@ it('waits for a missing repo and counts a known sector while its copy loads', ()
   const workspace = { host: 'gone', workspaceId: 'unlisted' }
   const rows = [activity('missing', { workspace }), activity('known', { workspace, scope: 'work', sector: 'school' })]
   expect(dataset({ version: 1, revision: 1, hosts: [], rows }, identity, undefined, {}, 0).items.map(i => i.space.key)).toEqual(['job:school'])
+})
+
+it('uses read marks for failed runs without adding unread dots or hiding outstanding approvals', () => {
+  const failure = activity('failed', { status: 'error', needsYou: true })
+  const held = [{ sessionId: 'failed', state: 'held', environmentId: 'server' }] as HostItem[]
+  const list = (seen: number, waiting: HostItem[] = []) => {
+    const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [failure] },
+      identity, undefined, { failed: seen }, 0, [], waiting)
+    return select(items, initial, now)
+  }
+  expect(list(0).counts).toMatchObject({ Unread: 0, Active: 1 })
+  expect(list(now).counts).toMatchObject({ Unread: 0, Active: 0, All: 1 })
+  expect(list(now, held).counts.Active).toBe(1)
 })

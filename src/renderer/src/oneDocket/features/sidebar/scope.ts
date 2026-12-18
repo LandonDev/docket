@@ -17,6 +17,7 @@ export type Item = {
   project?: string;
   pins: number[];
   unread: boolean;
+  unseen: boolean;
   children: Item[];
   pending: ActivityRow["pendingChildren"];
 };
@@ -136,11 +137,13 @@ export function activityRoots(
   const roots = new Map<string, Item>();
   const members = new Map<string, Item>();
   function item(row: ActivityRow): Item {
-    const unread = unreadCanShow(row) && row.updatedAt > (seen[row.ref.sessionId] ?? row.readAt ?? floor);
+    const unseen = row.updatedAt > (seen[row.ref.sessionId] ?? row.readAt ?? floor);
+    const unread = unreadCanShow(row) && unseen;
     const project = row.project ? labels.get(JSON.stringify([refKey(row.project), row.project.projectId])) : undefined;
     return {
       row,
       project: row.projectName ?? project,
+      unseen,
       unread: rowUnread({ ...row, unread }),
       pins: [...(pins.get(threadKey(row.ref)) ?? [])],
       children: [],

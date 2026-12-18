@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
 import { ChevronRight, Info, MessageMultiple } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
@@ -21,6 +21,10 @@ import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 import { returnRow, type Identity, type Result } from '../returnControls/sequence'
 import { PendingStatus } from '../PendingStatus'
+import { sameData } from '../../../lib/keptValue'
+import { tallyRender } from '../../../lib/devRenders'
+import { saveFinished, showsFinished } from '../activity/reveal'
+import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Controls } from './Controls'
 import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
@@ -80,6 +84,23 @@ function TimelineTicks({ now, scale }: { now: number; scale: number }) {
   )
 }
 
+const ThreadRow = memo(function ThreadRow({ item, open, inspect, ...props }: {
+  item: Item
+  open: (item: Item) => void
+  inspect: (ref: ThreadRef) => void
+  now: number
+  scale: number
+  view: View
+  active: boolean
+}) {
+  tallyRender('overviewThread')
+  return <Thread {...props} item={item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
+}, sameData)
+
+function defaultFilter(scope: string) {
+  return showsFinished('overview', scope) ? 'All' : 'Active'
+}
+
 export function Overview({ ports }: { ports: FramePorts }) {
   const visible = ports.getRoute().kind === 'overview'
   const activity = useSnapshot(ports.activity) as ActivitySnapshot | undefined
@@ -95,9 +116,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const seen = useLastSeen()
   const floor = useSeenFloor()
   const [view, setView] = useState(preferred)
-  const [criteria, setCriteria] = useState(initial)
+  const [criteria, setCriteria] = useState<Criteria>(() => ({ ...initial, filter: defaultFilter('') }))
   const [collapsed, fold] = useState<string[]>([])
-  const [expanded, expand] = useState(new Set<string>())
+  const [batchFolds, setBatchFolds] = useState(new Map<string, boolean>())
   const nested = !criteria.query.trim() && criteria.filter !== 'Review later'
   const [scale, resize] = useState(30)
   const [limit, more] = useState(pageSize)
@@ -118,7 +139,16 @@ export function Overview({ ports }: { ports: FramePorts }) {
     () => (activity ? dataset(activity, ports.identity, results, seen, floor, projects, waiting) : { items: [], spaces: [] }),
     [activity, ports.identity, results, seen, floor, projects, waiting]
   )
-  const { selected, counts } = useMemo(() => select(data.items, criteria, now), [data, criteria, now])
+  const openKey = ports.openRef && threadKey(ports.openRef)
+  const { selected, counts, current, ancestors } = useMemo(() => select(data.items, criteria, now, openKey), [data, criteria, now, openKey])
+  const expanded = useMemo(() => {
+    const keys = new Set(ancestors)
+    for (const [key, show] of batchFolds) {
+      if (show) keys.add(key)
+      else keys.delete(key)
+    }
+    return keys
+  }, [ancestors, batchFolds])
   // Reading a result can move it below the loaded pages in Activity order.
   // Keep just its root at the old position while it still matches. Never
   // subscribe to the intervening pages or bring back a filtered-out row.
@@ -141,6 +171,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     const index = selected.findIndex((item) => nested ? containsThread(item, retained.key) : item.key === retained.key)
     if (index >= 0 && !page.includes(selected[index])) page.splice(retained.index, 0, selected[index])
   }
+  if (current && !page.includes(current)) page.push(current)
   const columns = layouts(view, page, collapsed)
   if (view === 'Workspaces' && criteria.filter === 'All' && !criteria.query.trim() && !criteria.minutes) {
     const present = new Set(columns.map(c => c.id))
@@ -274,7 +305,13 @@ export function Overview({ ports }: { ports: FramePorts }) {
 
   function edit(patch: Partial<Criteria>) {
     if (previewKey) ports.preview(null)
-    setCriteria({ ...criteria, ...patch })
+    const next = { ...criteria, ...patch }
+    if (patch.filter === 'Active' || patch.filter === 'All') {
+      saveFinished('overview', next.scope, patch.filter === 'All')
+    } else if (patch.scope !== undefined && (next.filter === 'Active' || next.filter === 'All')) {
+      next.filter = defaultFilter(next.scope)
+    }
+    setCriteria(next)
     retain(null)
     more(pageSize)
     fold([])
@@ -362,6 +399,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
     const key = aliases.workspaceId(workspaceId)
     return <WorkspaceGlyph {...workspaceLook(key)} projectKey={key} workspaceId={workspaceId} />
   }
+  const openItem = useRowAction(open)
+  const inspectItem = useRowAction(inspect)
   function thread(item: Item, depth = 0) {
     const total = item.children.length + item.pending.length
     const isOpen = expanded.has(item.key)
@@ -372,19 +411,14 @@ export function Overview({ ports }: { ports: FramePorts }) {
         className={depth ? 'ov-child' : undefined}
         style={depth ? ({ '--ov-indent': Math.min(depth, 3) * 12 + 'px' } as CSSProperties) : undefined}
       >
-        <Thread {...{ item, now, scale, view }} active={preview === item} open={() => open(item)} preview={() => inspect(item.row.ref)} />
+        <ThreadRow {...{ item, now, scale, view }} active={preview === item} open={openItem} inspect={inspectItem} />
         {nested && total > 0 && (
           <>
             <ItemButton
               className="ov-batch"
               aria-expanded={isOpen}
               aria-label={'Threads in ' + item.row.title}
-              onClick={() => {
-                const next = new Set(expanded)
-                if (isOpen) next.delete(item.key)
-                else next.add(item.key)
-                expand(next)
-              }}
+              onClick={() => setBatchFolds(new Map(batchFolds).set(item.key, !isOpen))}
             >
               <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, isOpen && 'rotate-90')} />
               {item.complete} of {total} {total === 1 ? 'thread' : 'threads'}
@@ -438,7 +472,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                 </EmptyTitle>
                 {!activity && <EmptyDescription>Check the connection to your computers.</EmptyDescription>}
               </EmptyHeader>
-              {data.items.length > 0 && (
+              {data.items.length > 0 && !sameData(criteria, initial) && (
                 <Button size="sm" variant="outline" onClick={() => edit(initial)}>
                   Clear filters
                 </Button>

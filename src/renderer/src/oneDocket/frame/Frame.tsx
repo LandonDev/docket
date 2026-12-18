@@ -454,6 +454,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     navigate,
     preview,
     previewed,
+    openRef: route.kind === "thread" ? route.thread : undefined,
     getRoute: () => (overview ? overviewRoute : route),
     openThread: (thread, anchor) => navigate({ version: 2, kind: "thread", thread, anchor }),
   };

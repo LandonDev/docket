@@ -64,6 +64,8 @@ export interface FramePorts extends Providers {
   member?: WorkspaceRef;
   /** The route has an activity list, including Chats without a native member. */
   hasList: boolean;
+  /** The thread in the pane, even while Overview covers it. */
+  openRef?: ThreadRef;
   getRoute(): Route;
   navigate(route: Route, mode?: Mode): void;
   openThread(ref: ThreadRef, anchor?: number): void;

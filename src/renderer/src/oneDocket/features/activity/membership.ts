@@ -1,3 +1,5 @@
+import { watchesPreview } from "@shared/lookWork";
+import { threadKey } from "../../navigation/routes";
 import { spansHosts } from "../../../lib/hostSpan";
 import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from "../../identity";
 import type { ActivityRow } from "./activity";
@@ -14,4 +16,18 @@ export function mixedWorkspaces(identity: WorkspaceIdentity, rows: readonly Acti
     hosts.set(key, group);
   }
   return new Set([...hosts].filter(([, ids]) => spansHosts(ids)).map(([key]) => key));
+}
+
+/** Filter list roots only. Badges and explicit batch disclosures use the full set.
+ * Failed runs have no unread dot, so check their read mark separately. */
+export function visibleByDefault(
+  { row, unread, unseen }: { row: ActivityRow; unread: boolean; unseen: boolean },
+  openKey?: string,
+): boolean {
+  if (row.isMaster || (openKey && openKey === threadKey(row.ref))) return true;
+  if (row.actionPending || row.wait || row.heldBy || row.treeHasPaused) return true;
+  if (row.status === "error" || row.status === "stopped") return unseen || !!row.treeHasLiveWork;
+  if (row.needsYou || row.forecast || (unread && !row.housed)) return true;
+  if (watchesPreview(row)) return false;
+  return !!row.treeHasLiveWork || (row.status !== "done" && row.status !== "idle");
 }

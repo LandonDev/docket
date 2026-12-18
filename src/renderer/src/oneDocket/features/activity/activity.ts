@@ -43,6 +43,8 @@ export type ActivityRow = Pick<
   | 'busySince'
   | 'frozenActiveElapsed'
   | 'pausedAt'
+  | 'treeHasLiveWork'
+  | 'treeHasPaused'
   | 'treeFrozenActiveElapsed'
   | 'background'
   | 'busyWith'
@@ -71,6 +73,7 @@ export type ActivityRow = Pick<
   /** Where its job stands (review, fixes, landing) and whether its forecast is weak. None from an older host. */
   job?: EtaSummary['job']
   needsYou: boolean
+  actionPending?: boolean
   stalled: boolean
   activeElapsed: number | null
   estimatedPercent: number | null
@@ -243,10 +246,11 @@ export function projectActivity(
     const master = m !== root && root.isMaster ? refOf(root) : relation(root.masterId)
     const wait = waitOf(m, digest?.wait)
     const blocked = master && briefs.get(threadKey(master))?.blocked
+    const blocksBatch = blocked?.id === m.id && (!blocked.host || blocked.host === ref.host)
     const needsYou =
       boardGroupOf(m, {
         wait: wait?.kind ?? null,
-        blocked: blocked?.id === m.id && (!blocked.host || blocked.host === ref.host),
+        blocked: blocksBatch,
         asks: asks.has(m.id),
         showing: digest?.looks?.showing,
         between: (summary?.job ?? digest?.eta?.job)?.between
@@ -319,6 +323,9 @@ export function projectActivity(
         forecast,
         job: summary?.job ?? digest?.eta?.job,
         needsYou,
+        actionPending: asks.has(m.id) || !!digest?.looks?.showing || blocksBatch,
+        treeHasLiveWork: m.treeHasLiveWork,
+        treeHasPaused: m.treeHasPaused,
         stalled: false,
         activeElapsed: null,
         estimatedPercent: null,

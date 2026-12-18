@@ -5,23 +5,24 @@ import type { WorkspaceRef } from '../../ports'
 import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
+import { visibleByDefault } from '../activity/membership'
 import { withHeldSends } from '../activity/heldSends'
 import type { ActivityHost, ActivityRow, ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 
 export const views = ['Workspaces', 'Catch-up', 'Inspector', 'Timeline'] as const
 export type View = (typeof views)[number]
-export const filters = ['All', 'Running', 'Unread', 'Review later', 'Waiting', 'Needs you', 'Finished'] as const
+export const filters = ['Active', 'All', 'Running', 'Unread', 'Review later', 'Waiting', 'Needs you', 'Finished'] as const
 export type Filter = (typeof filters)[number]
 export type Sort = 'Activity' | 'Newest' | 'Oldest'
 export type Criteria = { query: string; scope: string; filter: Filter; minutes: number; sort: Sort }
-export const initial: Criteria = { query: '', scope: '', filter: 'All', minutes: 0, sort: 'Activity' }
+export const initial: Criteria = { query: '', scope: '', filter: 'Active', minutes: 0, sort: 'Activity' }
 type Space = { key: WorkspaceKey; name: string; target?: WorkspaceRef }
 type Pin = ResultsSnapshot['pins'][number]
 export type Item = {
   key: string
   row: ActivityRow
-  host?: ActivityHost
+  host?: Pick<ActivityHost, 'state'>
   space: Space
   repo?: string
   held?: number
@@ -33,6 +34,7 @@ export type Item = {
   complete: number
   group: ReturnType<typeof sidebarSection>
   state: 'Needs you' | 'Running' | 'Waiting' | 'Finished'
+  unseen: boolean
   unread: boolean
 }
 
@@ -68,7 +70,7 @@ export function dataset(
     if (!pins.has(key)) pins.set(key, new Map())
     pins.get(key)!.set(pin.ref.seq, pin)
   }
-  const hosts = new Map(activity.hosts.map((h) => [h.host, h]))
+  const hosts = new Map(activity.hosts.map((h) => [h.host, { state: h.state }]))
   const roots = activityRoots(undefined, marked, results, seen, floor, row => !!spaceOf(row))
 
   function build(source: ActivityItem, master?: Item): Item {
@@ -85,6 +87,7 @@ export function dataset(
       row,
       group,
       project: project && project !== space.name ? project : repo,
+      unseen: source.unseen,
       unread,
       pending,
       space,
@@ -138,7 +141,7 @@ export function section(item: Item) {
   return item.group ?? 'Finished'
 }
 const order = ['Needs you', 'Running', 'Unread', 'Waiting', 'Review later', 'Finished']
-export function select(items: Item[], criteria: Criteria, now: number) {
+export function select(items: Item[], criteria: Criteria, now: number, openKey?: string) {
   const { scope, filter, minutes, sort } = criteria
   const terms = criteria.query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const counts = Object.fromEntries(filters.map((f) => [f, 0])) as Record<Filter, number>
@@ -156,17 +159,29 @@ export function select(items: Item[], criteria: Criteria, now: number) {
       if (filter === 'Review later') selected.push(owner)
     }
     if (minutes && item.state === 'Finished' && item.row.updatedAt < now - minutes * 60000) continue
+    // A title or model search reaches settled rows without changing the saved filter.
+    const active = terms.length > 0 || visibleByDefault(item, openKey)
+    if (active) counts.Active++
     counts.All++
     counts[item.state]++
     if (item.unread) counts.Unread++
-    if (filter === 'All' || filter === item.state || (filter === 'Unread' && item.unread)) selected.push(item)
+    if ((filter === 'Active' && active) || filter === 'All' || filter === item.state || (filter === 'Unread' && item.unread)) selected.push(item)
   }
   selected.sort((a, b) => {
     const rank = sort === 'Activity' ? order.indexOf(section(a)) - order.indexOf(section(b)) : 0
     const stamp = (i: Item) => (filter === 'Review later' ? i.pins[0].ts : i.row.updatedAt)
     return rank || (sort === 'Oldest' ? 1 : -1) * (stamp(a) - stamp(b)) || a.key.localeCompare(b.key)
   })
-  return { selected, counts }
+  // Include the open thread even on a later page or under a folded master.
+  const ancestors = new Set<string>()
+  function containsOpen(item: Item): boolean {
+    if (item.key === openKey) return true
+    if (!item.children.some(containsOpen)) return false
+    ancestors.add(item.key)
+    return true
+  }
+  const current = openKey && filter === 'Active' && !terms.length ? selected.find(containsOpen) : undefined
+  return { selected, counts, current, ancestors }
 }
 
 export function groupBy(items: Item[], key: (item: Item) => string) {

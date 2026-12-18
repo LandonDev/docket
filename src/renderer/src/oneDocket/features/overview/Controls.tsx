@@ -68,6 +68,7 @@ export function Controls({
   resize: (scale: number) => void
 }) {
   const { filter, scope, query, sort, minutes } = criteria
+  const hidden = counts.All - counts.Active
   const selected = spaces.find(s => s.key === scope)
   return (
     <header className="ov-header">
@@ -102,7 +103,7 @@ export function Controls({
         />
         <Choice<Sort> name="Sort by" value={sort} options={['Activity', 'Newest', 'Oldest']} change={(sort) => edit({ sort })} />
       </div>
-      <div className="ov-tools ov-filters">
+      <div className="ov-tools ov-filters flex-wrap">
         {filters.map((f) => (
           <Button
             className="ov-filter"
@@ -120,6 +121,17 @@ export function Controls({
         <div className="ov-compact">
           <Choice name="Filter" value={filter} count={counts[filter]} options={filters} change={(filter) => edit({ filter })} />
         </div>
+        {hidden > 0 && (filter === 'Active' || filter === 'All') && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground tabular-nums pointer-coarse:min-h-11"
+            aria-expanded={filter === 'All'}
+            onClick={() => edit({ filter: filter === 'All' ? 'Active' : 'All' })}
+          >
+            {filter === 'All' ? 'Hide' : 'Show'} {hidden} finished
+          </Button>
+        )}
         <Choice
           name="Time range"
           options={Object.keys(ranges) as (keyof typeof ranges)[]}

@@ -39,6 +39,6 @@ export function withHeldSends(
     held.set(key, (held.get(key) ?? 0) + 1)
   }
   if (!held.size) return { activity, held }
-  const rows = activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true } : row)
+  const rows = activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true, actionPending: true } : row)
   return { activity: { ...activity, rows }, held }
 }

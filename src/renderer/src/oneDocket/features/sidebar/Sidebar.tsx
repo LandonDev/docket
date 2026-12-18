@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
+import { saveFinished, showsFinished } from "../activity/reveal";
+import { visibleByDefault } from "../activity/membership";
+import { useRowAction } from "../useRowAction";
 import { useRowKeys } from "../useRowKeys";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
 import { registry } from "../../../lib/connection";
@@ -56,6 +59,7 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
   return (
     <List
       key={view.key}
+      workspace={view.key}
       groups={view.groups}
       ports={ports}
       activity={activity}
@@ -65,17 +69,26 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
 }
 
 function List({
+  workspace,
   groups,
   activity,
   ports,
   selected,
 }: {
+  workspace: string;
   groups: NonNullable<ReturnType<typeof scope>>["groups"];
   activity: ActivitySnapshot;
   ports: FramePorts;
   selected?: string;
 }) {
+  const chats = groups.has("Chats");
+  const [showFinished, setShowFinished] = useState(() => !chats && showsFinished("sidebar", workspace));
+  function reveal(show: boolean) {
+    setShowFinished(show);
+    saveFinished("sidebar", workspace, show);
+  }
   const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const [searchFolds, setSearchFolds] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const [limits, setLimits] = useState<Partial<Record<ListSection, number>>>({});
@@ -84,7 +97,7 @@ function List({
     focusNext.current?.nextElementSibling?.querySelector<HTMLElement>(".local-thread")?.focus();
     focusNext.current = null;
   }, [limits]);
-  const toggle = (key: string) => setFolds((old) => ({ ...old, [key]: !old[key] }));
+  const toggle = (key: string) => (term && !chats ? setSearchFolds : setFolds)((old) => ({ ...old, [key]: !old[key] }));
   const container = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(typeof ResizeObserver === "undefined");
   useEffect(() => {
@@ -100,10 +113,17 @@ function List({
   const hosts = new Map(activity.hosts.map((host) => [host.host, host]));
   // Include folded batches and later pages before applying the title filter.
   const listHosts = new Set<string>();
-  function collect(item: Item) {
+  const ancestors = new Set<string>();
+  let hasChildren = false;
+  function collect(item: Item): boolean {
     listHosts.add(item.row.ref.host);
     for (const child of item.pending) listHosts.add(child.ref.host);
-    item.children.forEach(collect);
+    const key = threadKey(item.row.ref);
+    for (const child of item.children) {
+      hasChildren = true;
+      if (collect(child) && !chats) ancestors.add(key);
+    }
+    return key === selected || ancestors.has(key);
   }
   for (const roots of groups.values()) roots.forEach(collect);
   const showHost = spansHosts([...listHosts].map(id => ports.identity.wireHost(id)));
@@ -111,29 +131,38 @@ function List({
   const offline = listed.length === listHosts.size && listed.every(isOffline) ? awaySentence(listed) : null;
   const refs: ThreadRef[] = [];
   const sections = [];
+  const open = useRowAction((item: Item, anchor?: number) => {
+    const thread = item.row.ref;
+    const owner = threadWorkspace(ports.identity, item.row);
+    if (owner) ports.navigate({ version: 2, kind: "thread", thread, workspaceKey: owner, anchor });
+    else ports.openThread(thread, anchor);
+  });
+  const rename = useRowAction((id: string, title: string) => ports.rail?.onRenameSession?.(id, title));
+  const nested = !term || chats;
+  const expanded = (key: string) => nested && (folds[key] ?? ancestors.has(key));
+  const toggleBatch = useRowAction((item: Item) => {
+    const key = threadKey(item.row.ref);
+    setFolds(old => ({ ...old, [key]: !expanded(key) }));
+  });
   function line(item: Item, section: ListSection): React.ReactNode {
     const { ref } = item.row;
     const key = threadKey(ref);
-    const owner = threadWorkspace(ports.identity, item.row);
     const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);
     return (
       <div key={key}>
         <ActivityLine
           item={item}
-          rename={env && registry.holds(env) && linkMay(env, "session.rename") ? ports.rail?.onRenameSession : undefined}
+          rename={env && registry.holds(env) && linkMay(env, "session.rename") && ports.rail?.onRenameSession ? rename : undefined}
           section={section}
-          host={hosts.get(ref.host)}
+          offline={isOffline(hosts.get(ref.host))}
           showHost={showHost}
           current={key === selected}
-          open={(thread, anchor) => {
-            if (owner) ports.navigate({ version: 2, kind: "thread", thread, workspaceKey: owner, anchor });
-            else ports.openThread(thread, anchor);
-          }}
-          expanded={!!folds[key]}
-          toggle={() => toggle(key)}
+          open={open}
+          expanded={expanded(key)}
+          toggle={nested ? toggleBatch : undefined}
         />
-        {folds[key] && (
+        {expanded(key) && (
           <div className="local-children" data-children="">
             {item.children.map((child) => line(child, section))}
             {item.pending.map((c) => (
@@ -147,37 +176,47 @@ function List({
       </div>
     );
   }
-  const searchable = query || [...groups.values()].some((items) => items.length > PAGE_SIZE);
+  let hidden = 0;
+  function all(items: Item[]): Item[] {
+    return items.flatMap(item => [item, ...all(item.children)]);
+  }
   for (const [name, roots] of groups) {
-    const items = term ? roots.filter(({ row }) => row.title.toLowerCase().includes(term)) : roots;
+    const folded = nested ? folds[name] : searchFolds[name];
+    const candidates = nested ? roots : all(roots);
+    const items = candidates.filter(item => {
+      if (term) return item.row.title.toLowerCase().includes(term);
+      if (chats || visibleByDefault(item, selected)) return true;
+      hidden++;
+      return showFinished;
+    });
     const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
     if (!items.length && (!home || term)) continue;
     const limit = limits[name] ?? PAGE_SIZE;
     // Keep a deep selection visible without subscribing to every page above it.
     const current = selected && items.length > limit
-      ? items.find((item, index) => index >= limit && threadKey(item.row.ref) === selected)
+      ? items.find((item, index) => index >= limit && (threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref))))
       : undefined;
     const hasMore = items.length > limit + (current ? 1 : 0);
     sections.push(
       <section key={name}>
         <ItemButton
           className="local-toggle local-section"
-          aria-expanded={home ? undefined : !folds[name]}
+          aria-expanded={home ? undefined : !folded}
           aria-label={home && !items.length ? "Open " + name : undefined}
           onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
         >
           {items.length ? (
             <>
               <span className="font-semibold">{name}</span>
-              <span className="text-muted-foreground">{term ? `${items.length} of ${roots.length}` : roots.length}</span>
+              <span className="text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
             </>
           ) : (
             <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
           )}
-          {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folds[name] && "rotate-90")} />}
+          {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folded && "rotate-90")} />}
         </ItemButton>
-        {!folds[name] && items.slice(0, limit).map((item) => line(item, name))}
-        {!folds[name] && hasMore && (
+        {!folded && items.slice(0, limit).map((item) => line(item, name))}
+        {!folded && hasMore && (
           <ItemButton
             className="local-toggle"
             aria-label={`Show more threads in ${name}`}
@@ -189,10 +228,11 @@ function List({
             Show more threads
           </ItemButton>
         )}
-        {!folds[name] && current && line(current, name)}
+        {!folded && current && line(current, name)}
       </section>,
     );
   }
+  const searchable = query || hidden || (!chats && hasChildren) || [...groups.values()].some((items) => items.length > PAGE_SIZE);
   const interest = ports.interest;
   const ids = JSON.stringify(visible ? refs : []);
   useEffect(() => interest(JSON.parse(ids)), [interest, ids]);
@@ -211,11 +251,21 @@ function List({
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
+                  setSearchFolds({});
                   setLimits({});
                 }}
               />
             )}
-            {sections.length ? sections : (
+            {hidden > 0 && (
+              <ItemButton
+                className="local-toggle text-muted-foreground"
+                aria-expanded={showFinished}
+                onClick={() => reveal(!showFinished)}
+              >
+                {showFinished ? "Hide" : "Show"} {hidden} finished
+              </ItemButton>
+            )}
+            {sections.length || hidden ? sections : (
               <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
             )}
           </div>

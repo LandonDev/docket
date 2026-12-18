@@ -247,8 +247,22 @@ dialogs and menus in charge of their own keys.
 ## Workspace activity
 
 `features/sidebar/scope.ts` groups the job’s threads and its repos’
-threads in a single list. A batch has one root. Read threads without a
-saved result can still appear in Recent. Show a computer glyph only if
+threads in a single list. A batch has one root. Expand it to see the
+whole batch. The master board keeps every thread.
+
+Workspace lists and Overview share `visibleByDefault` in
+`features/activity/membership.ts`. Keep working, queued and waiting threads,
+open questions and approvals, unseen failures, every master and the open
+thread. Keep a result outside a batch until the reader opens it or marks it
+read. Read results leave the list once the reader moves on. Badges, unread
+counts and the separate Chats and Work Chats lists use the full set.
+
+**Show 12 finished** reveals the hidden rows. **Hide 12 finished** puts
+them away. Each list remembers the choice by workspace and window slot
+in `features/activity/reveal.ts`. Search includes hidden titles and batch
+children without changing that choice.
+
+Show a computer glyph only if
 the list spans computers. A fold or filter does not change that choice.
 When one computer holds every thread and goes offline, the list uses
 `awaySentence` once. Finished rows share a line for project and time.
@@ -262,6 +276,11 @@ time. The strip caps titles only when the whole set will not fit.
 two chat homes, new drafts and closing a footer tab.
 
 ## Overview
+
+**Active** starts with the same threads as the workspace lists. **All**
+includes the rest. **Finished** keeps its own count, including finished
+masters and unread results. The reveal control switches between Active
+and All. The all-workspaces scope remembers its own choice.
 
 **Workspaces** pairs the model with the title and the time with the
 project. A lone finish time sits under the model. **Catch-up** pairs the workspace with the time or status.
