@@ -2017,6 +2017,13 @@ Later lanes (updates from afar, Update all) read only this.
   card reads that refusal as `model_unavailable` (failureKind.ts
   `CLI_TOO_OLD`): "Claude Code 2.1.280 on this computer is too old for Fable
   5.2", with the version it needs and the way out, and nothing retries it.
+  Since 2026-12-17 Docket bundles `@anthropic-ai/claude-agent-sdk` 0.3.352
+  (CLI 2.1.352; was 0.3.280, CLI 2.1.280), so a fresh computer runs Fable
+  5.2 with no standalone install (proven on the box: the bundled CLI
+  answered `claude-fable-5-2` with and without `[1m]` through the gateway).
+  Its `mcpServersDelivery` default is `'initialize'`, which a Claude Code
+  older than 2.1.326 cannot read; `resolveClaude` never runs a standalone
+  older than the bundled CLI, so no thread meets one.
 - **The Doctor row** asked with `updates` carries it as `update`: `installer`, `newest`, `behind`,
   `canUpdate`, `command` and `why` (`DoctorReport`, contract.ts).
   `providers.update` runs the plan's command through the login shell or the
