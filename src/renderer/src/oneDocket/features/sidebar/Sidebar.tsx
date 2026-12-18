@@ -183,12 +183,14 @@ function List({
   for (const [name, roots] of groups) {
     const folded = nested ? folds[name] : searchFolds[name];
     const candidates = nested ? roots : all(roots);
-    const items = candidates.filter(item => {
-      if (term) return item.row.title.toLowerCase().includes(term);
-      if (chats || visibleByDefault(item, selected)) return true;
-      hidden++;
-      return showFinished;
-    });
+    let items = candidates;
+    if (term) {
+      items = candidates.filter(item => item.row.title.toLowerCase().includes(term));
+    } else if (!chats) {
+      const active = roots.filter(item => visibleByDefault(item, selected));
+      hidden += roots.length - active.length;
+      if (!showFinished) items = active;
+    }
     const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
     if (!items.length && (!home || term)) continue;
     const limit = limits[name] ?? PAGE_SIZE;
