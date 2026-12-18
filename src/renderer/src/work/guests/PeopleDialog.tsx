@@ -27,8 +27,14 @@ export const seenWords = (p: Pick<GuestPersonRow, "open" | "lastSeenAt">, now = 
 /** A person's one muted line: the email, then when they were last in it, or the day they were removed. */
 export const personFacts = (p: GuestPersonRow, now = Date.now()): string => `${p.email}, ${p.removedAt !== null ? `removed ${shortDay(p.removedAt)}` : seenWords(p, now)}`;
 
-/** Who a key without people's details hears instead: how many proved, and that this computer cannot show who. */
-export const countWords = (count: number): string => `${count === 1 ? "1 person" : `${count} people`} proved an email. This computer cannot show who.`;
+/** A key without details, and no one under the link: the count leaves the removed out, so it is "now", never "ever". */
+export const UNDER_NONE = "No one is under this link now.";
+
+/** A press stood but the list did not read again. */
+export const STALE = "Done, but the list did not update.";
+
+/** Who a key without people's details hears instead: how many proved, and that this device cannot show who. */
+export const countWords = (count: number): string => `${count === 1 ? "1 person" : `${count} people`} proved an email. This device cannot show who.`;
 
 /** Remove's question: their pages close at once, and their mailbox stays out until he allows it again. */
 export function confirmRemovePerson(person: Pick<GuestPersonRow, "name" | "email">): Promise<boolean> {
@@ -46,7 +52,7 @@ async function press(env: string, removing: boolean, linkId: string, personId: s
   }
 }
 
-export function PeopleDialog({ env, link, onChanged, onClose }: { env: string; link: PeopleLink; /** A press stood: the caller reads its links again, and the press spins until it has. */ onChanged(): Promise<void>; onClose(): void }) {
+export function PeopleDialog({ env, link, onChanged, onClose }: { env: string; link: PeopleLink; /** A press stood: the caller reads its links again, and the press spins until it has; false when that read failed. */ onChanged(): Promise<boolean>; onClose(): void }) {
   // The one press out, by its person: the dialog waits for it.
   const [pending, setPending] = useState<string | null>(null);
   return (
@@ -56,35 +62,46 @@ export function PeopleDialog({ env, link, onChanged, onClose }: { env: string; l
   );
 }
 
-function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env: string; link: PeopleLink; pending: string | null; onPending(pending: string | null): void; onChanged(): Promise<void>; onClose(): void }) {
+function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env: string; link: PeopleLink; pending: string | null; onPending(pending: string | null): void; onChanged(): Promise<boolean>; onClose(): void }) {
   const close = useModalClose();
   const [failed, setFailed] = useState<{ id: string; why: string } | null>(null);
+  // A press stood but the list did not read again: the rows held then are old, so nothing is pressed on them until a
+  // read brings new ones (the caller's Retry here, or the host's push).
+  const [staleRows, setStaleRows] = useState<PeopleLink["people"] | null>(null);
+  const stale = staleRows !== null && staleRows === link.people;
+  const [retrying, setRetrying] = useState(false);
   const live = isLive(link);
   const people = link.people ?? NO_PEOPLE;
   // Those who may open it, then the removed; each in the host's order.
   const rows = [...people.filter((p) => p.removedAt === null), ...people.filter((p) => p.removedAt !== null)];
   const act = async (person: GuestPersonRow): Promise<void> => {
-    if (pending) return;
+    if (pending || stale) return;
     const removing = person.removedAt === null;
     if (removing && !(await confirmRemovePerson(person))) return;
     onPending(person.id);
     setFailed(null);
     const why = await press(env, removing, link.id, person.id);
     // A press that stood spins on until the rows read again, so a removed person never shows a live Remove.
-    if (!why) await onChanged().catch(() => undefined);
+    if (!why && !(await onChanged().catch(() => false))) setStaleRows(link.people);
     onPending(null);
     if (why) setFailed({ id: person.id, why });
+  };
+  const reread = async (): Promise<void> => {
+    setRetrying(true);
+    if (await onChanged().catch(() => false)) setStaleRows(null);
+    setRetrying(false);
   };
   return (
     <>
       <ModalBody>
+        {stale ? <ErrorLine error={STALE} /> : null}
         {link.people === undefined ? (
           <p data-people-count="" className="text-[13px] text-muted-foreground">
-            {link.peopleCount ? countWords(link.peopleCount) : live ? "Nobody has proved an email yet." : "Nobody proved an email."}
+            {link.peopleCount ? countWords(link.peopleCount) : UNDER_NONE}
           </p>
         ) : rows.length === 0 ? (
           <p data-people-empty="" className="text-[13px] text-muted-foreground">
-            {live ? "Nobody has proved an email yet." : "Nobody proved an email."}
+            {live ? "No one has proved an email yet." : "No one proved an email."}
           </p>
         ) : (
           // Rows 4px apart, each 4px into itself: more room between two people than inside one.
@@ -99,7 +116,7 @@ function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env
                     {failed?.id === p.id ? <ErrorLine error={failed.why} /> : <span className="truncate text-xs text-muted-foreground tabular-nums">{personFacts(p)}</span>}
                   </div>
                   {live ? (
-                    <Button variant="ghost" size="xs" aria-label={removed ? `Allow ${p.name} again` : `Remove ${p.name}`} disabled={pending !== null} onClick={() => void act(p)}>
+                    <Button variant="ghost" size="xs" aria-label={removed ? `Allow ${p.name} again` : `Remove ${p.name}`} disabled={pending !== null || stale} onClick={() => void act(p)}>
                       <BusyLabel busy={pending === p.id} label={removed ? "Allow again" : "Remove"} />
                     </Button>
                   ) : null}
@@ -109,7 +126,17 @@ function PeopleBody({ env, link, pending, onPending, onChanged, onClose }: { env
           </ul>
         )}
       </ModalBody>
-      <DialogFooter confirmLabel="Done" busy={pending !== null} onConfirm={() => (close ? close(onClose) : onClose())} />
+      <DialogFooter
+        start={
+          stale ? (
+            <Button variant="ghost" size="sm" disabled={retrying} onClick={() => void reread()}>
+              <BusyLabel busy={retrying} label="Retry" />
+            </Button>
+          ) : undefined
+        }
+        confirmLabel="Done"
+        busy={pending !== null}
+        onConfirm={() => (close ? close(onClose) : onClose())} />
     </>
   );
 }

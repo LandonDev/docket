@@ -4,6 +4,8 @@ import type { Tell } from '@shared/work/tell'
 import type { WorkCtx } from '../modules'
 import type { LinkSeen } from '../service/routes/seen'
 import { guests } from '.'
+import { wireRow } from '../digest/ctx'
+import type { LedgerRow } from '../digest/store'
 import { GuestRuntime } from './links'
 import { ensureGuestTables, GuestStore, type StoredLink } from './store'
 import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, moreKey, OPENED_TELL, openedKey, openOf, seenTells, workspaceOfLink } from './tells'
@@ -149,6 +151,37 @@ describe('what he is told of a guest link', () => {
     expect(r.told.every((t) => !t.title.includes('typed') && !t.title.includes('Typed'))).toBe(true)
     // The digest reaches MCP keys: a person is told by their address's domain, never the address.
     expect(r.told.every((t) => !t.title.includes('@'))).toBe(true)
+  })
+
+  it('one who changes the item again before main asks keeps their place among the day’s first three', async () => {
+    const r = rig()
+    const link = r.store.create({ name: 'Purdue staff', source: { at: 'lifeos', table: 'docs', id: 'kdoc5' }, title: 'Budget notes', role: 'edit', expiresAt: T + 30 * 24 * HOUR, bySession: null, access: { kind: 'domain', domains: ['purdue.edu'] }, covered: true }, T - HOUR).link
+    const [a, b, c, d] = ['ana', 'ben', 'cy', 'dee'].map((n) => r.store.addPerson(link.id, { email: `${n}@purdue.edu`, name: n, via: 'code', issuer: { iss: 'docket:code', sub: `${n}@purdue.edu` } }, `${n}@purdue.edu`, n, T - HOUR))
+    for (const p of [a, b, c, d]) r.store.setPersonSeen(link.id, p!.id, { firstOpenedAt: T - HOUR })
+    // Ana changed it first and again after the other three: her first change holds her place, her last is the mark kept.
+    r.seen[link.id] = { at: T, open: 4, by: { [a!.id]: { at: T, wrote: T + 10, wroteFirst: T }, [b!.id]: { at: T, wrote: T + 1 }, [c!.id]: { at: T, wrote: T + 2 }, [d!.id]: { at: T, wrote: T + 3 } } }
+    await r.rt.tellSeen()
+    expect(r.told.map((t) => t.key)).toEqual([editedKey(link.id, '2026-11-24', a!.id), editedKey(link.id, '2026-11-24', b!.id), editedKey(link.id, '2026-11-24', c!.id), moreKey('edited', link.id, '2026-11-24')])
+    expect(r.store.person(link.id, a!.id)!.lastWroteAt).toBe(T + 10)
+  })
+
+  it('under a rule of named addresses a person is Someone: a thread may read the list, and a domain on it could name them', async () => {
+    const r = rig()
+    const link = r.store.create({ name: 'Globex', source: { at: 'lifeos', table: 'docs', id: 'kdoc6' }, title: 'Budget notes', role: 'edit', expiresAt: T + 30 * 24 * HOUR, bySession: null, access: { kind: 'emails', emails: ['ana@purdue.edu', 'ken@globex.com'] }, covered: true }, T - HOUR).link
+    const ken = r.store.addPerson(link.id, { email: 'ken@globex.com', name: 'Ken', via: 'code', issuer: { iss: 'docket:code', sub: 'ken@globex.com' } }, 'ken@globex.com', 'Ken', T - HOUR)
+    r.seen[link.id] = { at: T, open: 1, by: { [ken.id]: { at: T } } }
+    await r.rt.tellSeen()
+    expect(r.told.map((t) => t.title)).toEqual(['Someone opened Budget notes'])
+  })
+
+  it('off the wire, a guest tell keeps no key: one that names a person would tie their tells together', () => {
+    const row = (kind: string, key?: string) => ({ id: 'r1', host: 'env_box', kind, title: 't', day: '2026-11-24', at: T, due: true, ...(key ? { key } : {}) }) as unknown as LedgerRow
+    for (const kind of ['guests.opened', 'guests.edited']) {
+      const wire = wireRow(row(kind, 'guest-open:l1:p1'))
+      expect(wire).not.toHaveProperty('key')
+      expect(wire).not.toHaveProperty('due')
+    }
+    expect(wireRow(row('guests.codes', 'guest-codes:w1'))).toMatchObject({ key: 'guest-codes:w1' })
   })
 
   it('a plain link keeps its one line a link however many people the service saw', () => {

@@ -13,7 +13,7 @@ import type { Caller, WorkCtx } from '../modules'
 import { startFakeConvex, type FakeConvex } from '../service/fakeConvex'
 import { PUBLIC_ROUTES } from '../service/routes'
 import { BUDGET, GATED } from '../service/routes/budget'
-import { DOC_BYTES, LIMITS, LINK_BYTES, WAITING } from '../service/routes/guests'
+import { DOC_BYTES, guestThreads, LIMITS, LINK_BYTES, WAITING } from '../service/routes/guests'
 import { seen } from '../service/routes/seen'
 import { clearSheetBudget } from '../service/routes/sheet'
 import { servicePaths } from '../service/config'
@@ -23,7 +23,8 @@ import { CODE_TRIES } from '@shared/work/guestCode'
 import { memoryAddressKey, setAddressKey } from './addressKey'
 import { ensureGuestCodeTables } from './codes'
 import { chipAddresses } from './fill'
-import { ALLOW_OUTSIDE, GuestRuntime } from './links'
+import { ensureGuestAttemptsTable } from './attempts'
+import { ALLOW_FULL, ALLOW_OUTSIDE, GuestRuntime } from './links'
 import { ensureGuestTables } from './store'
 import type { GuestServiceLink } from './wire'
 
@@ -122,6 +123,7 @@ async function rig(): Promise<Rig> {
   db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
   db.prepare('INSERT INTO settings VALUES (?, ?)').run('work.ownerName', 'Landon Hale')
   ensureGuestTables(db)
+  ensureGuestAttemptsTable(db)
   ensureGuestCodeTables(db)
   const base = `http://127.0.0.1:${service.port}`
   const ctx = {
@@ -464,6 +466,21 @@ describe('a person under a link', () => {
     expect(await s.closed).toBe(4403)
     await until('their count is given back', () => !seen.get(a.id)?.people?.[ken.person])
     expect(await sheetHello(r, `/g/ws/${a.id}`, got.body.token!).closed).toBe(4403)
+  })
+
+  it('Allow again is refused while the link is full, and takes the seat once one is free', async () => {
+    const r = await rig()
+    const a = await make(r, 'view', acme)
+    const ken = await proved(r, a.id, 'ken@acme.com', 'Ken Ito')
+    expect(await r.rt.removePerson(a.id, ken.person)).toBe(true)
+    for (let i = 0; i < PEOPLE_MAX; i++) r.rt.store.addPerson(a.id, proof(`p${i}@acme.com`), personKey(`p${i}@acme.com`), `Person ${i}`)
+    await expect(r.rt.allowPerson(a.id, ken.person)).rejects.toThrow(ALLOW_FULL)
+    expect(r.rt.store.person(a.id, ken.person)!.removedAt).not.toBeNull()
+    expect(r.rt.store.seats(a.id)).toBe(PEOPLE_MAX)
+    expect(await r.rt.removePerson(a.id, r.rt.store.personByKey(a.id, 'p3@acme.com')!.id)).toBe(true)
+    await r.rt.allowPerson(a.id, ken.person)
+    expect(r.rt.store.person(a.id, ken.person)!.removedAt).toBeNull()
+    expect(r.rt.store.seats(a.id)).toBe(PEOPLE_MAX)
   })
 
   it('Allow again is refused for a person the link’s rule, changed since, leaves out', async () => {
@@ -924,6 +941,30 @@ describe('the mailed code', () => {
 })
 
 describe('who is under a link', () => {
+  it('in comments, a guest is named only to people of the same gated link, and a plain visitor reads no name', () => {
+    const people = { pa: { name: 'Ana Ruiz' } }
+    const gated = [{ thread: { _id: 't', resolved: false, at: 1, editedAt: 1 }, comments: [{ _id: 'c1', author: 'guest:L.pa', body: '[]', at: 1, editedAt: 1 }, { _id: 'c2', author: 'guest:M.pa', body: '[]', at: 2, editedAt: 2 }, { _id: 'c3', author: 'guest:L.gone', body: '[]', at: 3, editedAt: 3 }, { _id: 'c4', author: 'guest:L', body: '[]', at: 4, editedAt: 4 }] }]
+    const named = guestThreads(gated, 'guest:L.pb', 'Landon Hale', people)
+    expect(named.rows[0]!.comments.map((c) => named.names[c.authorMemberId])).toEqual(['Ana Ruiz', 'A guest', 'A guest', 'A guest'])
+    expect(JSON.stringify(named)).not.toContain('@')
+    // A link loosened to anyone: its plain visitor reads none of the names its people gave while it had a rule.
+    const plain = guestThreads(gated, 'guest:L', 'Landon Hale', people)
+    expect(plain.rows[0]!.comments.slice(0, 3).map((c) => plain.names[c.authorMemberId])).toEqual(['A guest', 'A guest', 'A guest'])
+  })
+
+  it('a repeated Create from a key that may not read people hands back the rule and the count alone', async () => {
+    const r = await rig()
+    const phone = { kind: 'remote', caps: ['read', 'operate', 'approve'], audience: 'ui', keyId: 'k4' } as never
+    const params = { source: doc(), title: 'Run of show', name: 'The Acme team', role: 'view', expiresAt: inDays(30), access: acme, attempt: 'press-people-1' }
+    const first = (await handle(r, 'work.guests.create', params, phone)).result as { link: GuestLinkRow; url: string }
+    await proved(r, first.link.id, KEN, 'Ken Ito')
+    const again = (await handle(r, 'work.guests.create', params, phone)).result as { link: GuestLinkRow; again: true }
+    expect(again).toMatchObject({ again: true, link: { id: first.link.id, access: acme, peopleCount: 1 } })
+    expect(again.link).not.toHaveProperty('people')
+    expect(JSON.stringify(again)).not.toContain('Ken Ito')
+    expect(JSON.stringify(again)).not.toContain(KEN)
+  })
+
   it('who is refused to a thread and to the service’s routes', async () => {
     const r = await rig()
     const a = await make(r, 'edit', named(KEN, ANA))

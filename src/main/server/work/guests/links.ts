@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
-import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
+import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, PEOPLE_MAX, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
 import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
 import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestPersonRow, type GuestWho, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
 import { guestProjectionOf, projectionItems, type GuestProjection } from '@shared/work/guestProjection'
@@ -69,6 +69,7 @@ export const STALE_VIEW_MS = 60_000
 const CUT_KEPT_MS = 15 * 60_000
 /** Allow again, refused: the link's rule, changed since the person was removed, leaves their address out. */
 export const ALLOW_OUTSIDE = "Their address is outside who can open this link now."
+export const ALLOW_FULL = "This link is full. Remove someone first."
 /** How long the list sent to the service may go on an earlier answer of whether a job's account can mail a code; an ask for a code reads it anew. */
 const READY_KEPT_MS = 60_000
 /** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
@@ -637,6 +638,8 @@ export class GuestRuntime {
     if (!link || !person || person.removedAt === null) return false
     // A rule changed since they were removed may leave them out: let them back only where they may prove.
     if (link.access && link.access.kind !== 'emails' && !fits(link.access, person.email)) throw new Error(ALLOW_OUTSIDE)
+    // Back in, they take a seat at once: a link that is full lets no one more in, as a first proof would not.
+    if (this.store.seats(linkId) >= PEOPLE_MAX) throw new Error(ALLOW_FULL)
     if (link.access?.kind === 'emails' && isLive(link) && !link.access.emails.includes(person.email)) {
       if (link.access.emails.length >= EMAILS_MAX) throw new Error(`A link names ${EMAILS_MAX} addresses at most.`)
       this.store.setAccess(linkId, { kind: 'emails', emails: [...link.access.emails, person.email] })

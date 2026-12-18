@@ -261,20 +261,24 @@ struct ShareLinkSheet: View {
 
     // MARK: - the host
 
-    private func load() async {
+    /// Reads the item's links; false when the read failed and the rows held are the old ones.
+    @discardableResult
+    private func load() async -> Bool {
         do {
             links = try await host.work.links(for: source)
             listError = nil
             takeUnseen()
+            return true
         } catch {
             let message = ActionError.wrap(error).message
-            if let line = ShareRules.refusal(in: message) { refused = line; return }
+            if let line = ShareRules.refusal(in: message) { refused = line; return false }
             // Another host keeps this item's links: ask that one.
             if home == nil, let env = ShareRules.elsewhere(message), let other = model.registry.client(env) {
                 home = other
                 return await load()
             }
             if links == nil { listError = message }
+            return false
         }
     }
 
@@ -498,13 +502,13 @@ struct GuestAccessSheet: View {
     let host: EnvironmentClient
     let link: GuestLinkRow?
     let panel: GuestPanel
-    let reload: @MainActor () async -> Void
+    let reload: @MainActor () async -> Bool
     @State private var rule: GuestRule
     @State private var removing: GuestLinkRow.People?
     @State private var busy = false
     @State private var error: String?
 
-    init(host: EnvironmentClient, link: GuestLinkRow?, panel: GuestPanel, reload: @escaping @MainActor () async -> Void) {
+    init(host: EnvironmentClient, link: GuestLinkRow?, panel: GuestPanel, reload: @escaping @MainActor () async -> Bool) {
         self.host = host
         self.link = link
         self.panel = panel
@@ -525,7 +529,7 @@ struct GuestAccessSheet: View {
                             if !people.isEmpty {
                                 ForEach(people, id: \.id) { personRow($0, link: link).tcRow(.ruled) }
                             } else {
-                                GuestNote(words: ShareRules.emptyPeople(link.peopleCount))
+                                GuestNote(words: ShareRules.emptyPeople(link.people == nil ? (link.peopleCount ?? 0) : nil))
                             }
                         } else {
                             GuestRuleFields(rule: $rule)
@@ -564,7 +568,6 @@ struct GuestAccessSheet: View {
                 Text(person.name).textStep(.title, tint: removed ? Ink.muted : Ink.foreground)
                 Text(person.email).textStep(.meta)
                 Text(ShareRules.seen(person)).textStep(.meta).monospacedDigit()
-                if removed { Text("Removed").textStep(.meta) }
             }
             Spacer()
             if ShareRules.isLive(link), removed, host.work.may(.guestsAllowPerson) {
@@ -613,8 +616,8 @@ struct GuestAccessSheet: View {
             } else {
                 try await host.work.setAccess(link, rule: frozen, key: key)
             }
-            error = nil
-            await reload()
+            // A press that stood but whose list did not read again says so, rather than leave old rows to press.
+            error = await reload() ? nil : "Done, but the list did not update."
             if person == nil { dismiss() }
         } catch {
             self.error = ActionError.wrap(error).message

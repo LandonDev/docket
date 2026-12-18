@@ -14,8 +14,12 @@ export interface LinkSeen {
   people?: Record<string, number>
   /** under such a link: the sockets among `open` whose token is not read yet, nobody's so far */
   waiting?: number
-  /** under such a link: when each person last opened it, first opened it since this start, and last changed the item, by person id */
-  by?: Record<string, { at: number; first?: number; wrote?: number }>
+  /**
+   * under such a link: when each person last opened it, first opened it since this start, and last changed the item,
+   * by person id; `wroteFirst`: their first change since main last asked (`takeSeen`), so one who changes it again
+   * before main asks keeps their place among the day's first changes
+   */
+  by?: Record<string, { at: number; first?: number; wrote?: number; wroteFirst?: number }>
 }
 
 export const seen = new Map<string, LinkSeen>()
@@ -54,6 +58,18 @@ export function noteWaiting(id: string, by: number, now = Date.now()): void {
 /** The link's guest changed the item just now; under a gate, this person. */
 export function noteWrote(id: string, person?: string, now = Date.now()): void {
   const s = seen.get(id) ?? { at: now, open: 0 }
-  const by = person ? { ...s.by, [person]: { ...s.by?.[person], at: s.by?.[person]?.at ?? now, wrote: now } } : s.by
+  const was = person ? s.by?.[person] : undefined
+  const by = person ? { ...s.by, [person]: { ...was, at: was?.at ?? now, wrote: now, wroteFirst: was?.wroteFirst ?? now } } : s.by
   seen.set(id, { ...s, wrote: now, ...(by ? { by } : {}) })
+}
+
+/** What main asks for: the map as it stands, each person's first change since the last ask then forgotten. */
+export function takeSeen(): Record<string, LinkSeen> {
+  const out = Object.fromEntries(seen)
+  for (const [id, s] of seen) {
+    if (!s.by) continue
+    const by = Object.fromEntries(Object.entries(s.by).map(([p, { wroteFirst: _, ...rest }]) => [p, rest]))
+    seen.set(id, { ...s, by })
+  }
+  return out
 }

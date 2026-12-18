@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loaded, Region } from "../../components/bones";
 import { PageEmpty, PageError, PageRow, PageSection } from "../../components/page";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -8,6 +8,7 @@ import { Face } from "../mail/face";
 import { confirmReplace, confirmRevoke, MadeLinkDialog } from "./Share";
 import { gated } from "@shared/work/guestAccess";
 import { PeopleDialog } from "./PeopleDialog";
+import { WhoCanOpenDialog } from "./WhoCanOpen";
 import { guestsCall, isLive, linkFacts, shortDay, type GuestLinkRow } from "./api";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
 import { NO_ANSWER } from "../../lib/connection/openRead";
@@ -25,8 +26,8 @@ import { SettingRow } from "../../surfaces/settings/parts/SettingRow";
  * that says another serves them is asked there, once. One that does not answer is its own red line with Retry, and
  * the others' links stay. A live row's Replace address… (asked first: the old address stops opening; the new one
  * shows once, to copy) and Revoke… (asked first, never undone) show on hover. Each row's facts are `linkFacts`, as
- * the Share sheet's. A link with a rule has People… first in its menu (PeopleDialog.tsx), an ended one too, there to
- * read alone. Past eight links a find field narrows them.
+ * the Share sheet's. A live link's menu starts with Who can open… (WhoCanOpen.tsx), as the Share sheet's does; a link
+ * with a rule has People… (PeopleDialog.tsx), an ended one too, there to read alone. Past eight links a find field narrows them.
  */
 export function GuestLinksRow({ hosts, open: startOpen = false }: { hosts: readonly string[]; /** The sheet open from the first paint: the preview's seam. */ open?: boolean }) {
   const guests = useGuestLinks(hosts);
@@ -86,12 +87,15 @@ export function GuestLinksSection({ hosts }: { hosts: readonly string[] }) {
 
 type GuestLinks = ReturnType<typeof useGuestLinks>;
 
+const REPLACE: MenuRow = { kind: "item", id: "replace", label: "Replace address…" };
+const WHO: MenuRow = { kind: "item", id: "who", label: "Who can open…" };
 const PEOPLE: MenuRow = { kind: "item", id: "people", label: "People…" };
-const LIVE_MENU: MenuRow[] = [{ kind: "item", id: "replace", label: "Replace address…" }, { kind: "sep" }, { kind: "item", id: "revoke", label: "Revoke…", danger: true }];
+const REVOKE: MenuRow[] = [{ kind: "sep" }, { kind: "item", id: "revoke", label: "Revoke…", danger: true }];
 
-/** A link's menu: People… under a rule, a live link's two acts; an ended link with no rule has none. */
+/** A link's menu, in the Share sheet's order: a live link's address and rule, People… under a rule, then Revoke…; an ended link with no rule has none. */
 function menuOf(link: GuestLinkRow): MenuRow[] {
-  return [...(gated(link.access) ? [PEOPLE] : []), ...(isLive(link) ? LIVE_MENU : [])];
+  const live = isLive(link);
+  return [...(live ? [REPLACE, WHO] : []), ...(gated(link.access) ? [PEOPLE] : []), ...(live ? REVOKE : [])];
 }
 
 function useGuestLinks(computers: readonly string[]) {
@@ -105,11 +109,15 @@ function useGuestLinks(computers: readonly string[]) {
   const [revoking, setRevoking] = useState<string | null>(null);
   const key = computers.join(",");
 
-  const load = useCallback((): Promise<void> => {
+  // Reads in flight, by number: an older one that answers last is dropped, so it never undoes a newer one.
+  const reads = useRef(0);
+  const load = useCallback((): Promise<boolean> => {
+    const n = ++reads.current;
     const envs = key.split(",").filter(Boolean);
     return Promise.allSettled(
       envs.map((env) => guestsCall<GuestLinkRow[]>(env, "work.guests.list", {}).then(({ env: there, value }) => value.map((link) => ({ env: there, link })))),
     ).then((all) => {
+      if (n !== reads.current) return all.every((r) => r.status === "fulfilled");
       const now = Date.now();
       // Two hosts sent to the one that serves the links read the same rows: each link once.
       const byId = new Map(all.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).map((row) => [row.link.id, row]));
@@ -123,6 +131,7 @@ function useGuestLinks(computers: readonly string[]) {
         }),
       );
       setError(null);
+      return all.every((r) => r.status === "fulfilled");
     });
   }, [key]);
   useEffect(() => void load(), [load]);
@@ -154,6 +163,8 @@ function GuestLinksList({ guests }: { guests: GuestLinks }) {
   // The link whose people are open, by id: its row is read from the list, so it reads again as the list does.
   const [peopleOf, setPeopleOf] = useState<string | null>(null);
   const people = peopleOf ? rows?.find((r) => r.link.id === peopleOf) : undefined;
+  // The link whose rule is being changed.
+  const [whoOf, setWhoOf] = useState<{ env: string; link: GuestLinkRow } | null>(null);
   // The address is never kept: a new one is made and shown once to copy, and the one before stops opening, so he is asked first.
   const replace = async (env: string, link: GuestLinkRow): Promise<void> => {
     if (!(await confirmReplace(link.name))) return;
@@ -203,9 +214,10 @@ function GuestLinksList({ guests }: { guests: GuestLinks }) {
       {error ? <PageError>{error}</PageError> : null}
       <Region loading={rows === null} label="Loading guest links" bones={() => <LinkRows rows={SAMPLE_LINKS} revoking={null} onPick={NO_PICK} />}>
         {rows?.length === 0 && failed.length === 0 ? <PageEmpty>No guest links</PageEmpty> : null}
-        <LinkRows rows={filter.shown} revoking={revoking} onPick={(id, env, link) => void (id === "people" ? setPeopleOf(link.id) : id === "replace" ? replace(env, link) : revoke(env, link))} />
+        <LinkRows rows={filter.shown} revoking={revoking} onPick={(id, env, link) => void (id === "who" ? setWhoOf({ env, link }) : id === "people" ? setPeopleOf(link.id) : id === "replace" ? replace(env, link) : revoke(env, link))} />
       </Region>
       {made ? <MadeLinkDialog url={made.url} link={made.link} title={made.link.title} onClose={() => setMade(null)} /> : null}
+      {whoOf ? <WhoCanOpenDialog env={whoOf.env} link={whoOf.link} onSaved={() => void load()} onClose={() => setWhoOf(null)} /> : null}
       {people ? <PeopleDialog env={people.env} link={people.link} onChanged={load} onClose={() => setPeopleOf(null)} /> : null}
     </>
   );

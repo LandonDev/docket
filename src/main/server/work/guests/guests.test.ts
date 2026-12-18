@@ -782,22 +782,13 @@ describe('after the review', () => {
     expect(callerKey('::ffff:203.0.113.9')).toBe('203.0.113.9')
   })
 
-  it('a guest sees other guests as "A guest" but for people of its own gated link, and a version is cut at most every five minutes per link', () => {
+  it('a guest sees other guests as "A guest", and a version is cut at most every five minutes per link', () => {
     const rows = [{ thread: { _id: 't', resolved: false, at: 1, editedAt: 1 }, comments: [{ _id: 'c1', author: 'guest:other', body: '[]', at: 1, editedAt: 1 }, { _id: 'c2', author: 'guest:me', body: '[]', at: 2, editedAt: 2 }] }]
     const got = guestThreads(rows, 'guest:me', 'Landon Hale')
     const other = got.rows[0]!.comments[0]!.authorMemberId
     expect(got.names[other]).toBe('A guest')
     expect(other).not.toContain('other')
     expect(got.names['guest:me']).toBe('You')
-    // Under a gated link, a person of the same link is named as they named themselves there; anyone else stays "A guest".
-    const people = { pa: { name: 'Ana Ruiz' } }
-    const gated = [{ thread: { _id: 't', resolved: false, at: 1, editedAt: 1 }, comments: [{ _id: 'c1', author: 'guest:L.pa', body: '[]', at: 1, editedAt: 1 }, { _id: 'c2', author: 'guest:M.pa', body: '[]', at: 2, editedAt: 2 }, { _id: 'c3', author: 'guest:L.gone', body: '[]', at: 3, editedAt: 3 }, { _id: 'c4', author: 'guest:L', body: '[]', at: 4, editedAt: 4 }] }]
-    const named = guestThreads(gated, 'guest:L.pb', 'Landon Hale', people)
-    expect(named.rows[0]!.comments.map((c) => named.names[c.authorMemberId])).toEqual(['Ana Ruiz', 'A guest', 'A guest', 'A guest'])
-    expect(JSON.stringify(named)).not.toContain('@')
-    // A link loosened to anyone: its plain visitor reads none of the names its people gave while it had a rule.
-    const plain = guestThreads(gated, 'guest:L', 'Landon Hale', people)
-    expect(plain.rows[0]!.comments.slice(0, 3).map((c) => plain.names[c.authorMemberId])).toEqual(['A guest', 'A guest', 'A guest'])
     const now = Date.now()
     expect(cutDue('d|l', now)).toBe(true)
     expect(cutDue('d|l', now + 60_000)).toBe(false)

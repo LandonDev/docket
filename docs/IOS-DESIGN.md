@@ -5074,15 +5074,23 @@ screen, and the phone carries the notes and the two presses.
 ### Share
 
 One sheet, the desktop's (`ShareLinkSheet`), from Share… in a document's or
-sheet's More: a form sheet titled Share. On top: For, Can (segmented, only
+sheet's More: a form sheet titled Share. On top: For, Who Can Open
+(Anyone With the Link, These People, Anyone At; the last two take
+a field of emails or domains, its refusal under it), Can (segmented, only
 where the item has more than one role) and Ends (a day, a week, thirty days,
-ninety, named by their dates); Create in the bar. Under the form, Purdue's
+ninety, named by their dates); Create in the bar. A link made under a rule
+says under its address "Opens for <who>, by a mailed code." Under the form, Purdue's
 line for a Purdue workspace's file, or the host's refusal in the destructive
 text ink. Create shows the address once in its own section with Copy and
 Share, and New Link in the bar's leading place. Under it, Links: each live
-link's name, then one meta line ("Edit · made Nov 20 · opened Nov 22, 3:10
-PM · until Dec 20"), and a 44 pt More with Replace Address… (asked first:
-the current address stops opening), the role, and Revoke in red. Where no
+link's name, then one meta line ("Edit · anyone at purdue.edu · made Nov 20
+· opened Nov 22, 3:10 PM · until Dec 20"; the rule shows only when there is
+one), and a 44 pt More with Who Can Open…, People… (under a rule), Replace
+Address… (asked first: the current address stops opening), the role, and
+Revoke in red. Who Can Open… and People… open one pushed page each
+(`GuestPanel`): the rule's fields with Save, or the people who proved an
+email with Remove and Allow Again, as the desktop's People… dialog
+(docs/agents/work-guests.md "People…"). Where no
 link can be made, the host's one line stands in the form's place with Done.
 Create waits until the host that keeps the item's links has answered. From
 his Create or Replace Address to the host's answer the sheet stays open:

@@ -626,6 +626,25 @@ describe("Share: who can open", () => {
     expect(screen.getByText(/shown only now/).textContent).toContain("Opens for anyone at purdue.edu, by a mailed code.");
   });
 
+  it("beside the address it just made, says the rule its row now has, once the row has read again", async () => {
+    await openSheet();
+    await choose("Anyone at");
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu" } });
+    calls.links = [{ ...LINK, access: { kind: "domain", domains: ["purdue.edu"] } }];
+    press();
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    expect(screen.getByText(/shown only now/).textContent).toContain("by a mailed code");
+    // He opens it to anyone from its row while the address is still on screen: the line under Copy follows.
+    calls.links = [{ ...LINK, access: { kind: "anyone" } }];
+    fireEvent.click(await screen.findByRole("button", { name: "Sam Ortiz's link" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Who can open…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Who can open" });
+    await choose("Anyone with the link", dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByText(/shown only now/).textContent).not.toContain("mailed code"));
+    expect(screen.getByText("https://tempcode.landonhale.com/g/abc#k=secret")).toBeTruthy();
+  });
+
   it("says what is wrong with the rule under its field, in guestAccess's words, and makes no link until it stands", async () => {
     await openSheet();
     await choose("Anyone at");
@@ -772,7 +791,7 @@ describe("People", () => {
 
   it("a key that may not read people hears their count, with no rows and nothing to press", async () => {
     const dialog = await openPeople([{ ...GATED, people: undefined, peopleCount: 2 }]);
-    expect(within(dialog).getByText("2 people proved an email. This computer cannot show who.")).toBeTruthy();
+    expect(within(dialog).getByText("2 people proved an email. This device cannot show who.")).toBeTruthy();
     expect(dialog.querySelectorAll("[data-person]")).toHaveLength(0);
     expect(within(dialog).queryByRole("button", { name: /^(Remove|Allow) / })).toBeNull();
   });
@@ -835,13 +854,37 @@ describe("People", () => {
     expect(asked("work.guests.removePerson")).toHaveLength(0);
   });
 
+  it("says a press that stood but a list that did not read again, holds the old rows from a press, and Retry reads again", async () => {
+    const { STALE } = await import("./PeopleDialog");
+    const dialog = await openPeople();
+    confirm.answer = true;
+    calls.failOnce = true;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove Ken Adams" }));
+    expect(await within(dialog).findByText(STALE)).toBeTruthy();
+    // The rows are as they stood before the press: none of them is pressed until a read brings new ones.
+    for (const button of within(dialog).getAllByRole("button", { name: /^(Remove|Allow) / })) expect(button.hasAttribute("disabled")).toBe(true);
+    calls.links = [{ ...GATED, people: PEOPLE.map((p) => (p.id === "p1" ? { ...p, removedAt: NOW } : p)) }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    expect(await within(dialog).findByRole("button", { name: "Allow Ken Adams again" })).toBeTruthy();
+    expect(within(dialog).queryByText(STALE)).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Remove Dana Lee" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("a key that may not read people, told none stand under the link now, never hears that nobody ever proved one", async () => {
+    const { UNDER_NONE } = await import("./PeopleDialog");
+    const dialog = await openPeople([{ ...GATED, people: undefined, peopleCount: 0 }]);
+    expect(within(dialog).getByText(UNDER_NONE)).toBeTruthy();
+    expect(within(dialog).queryByText(/^No one has/)).toBeNull();
+  });
+
   it("says in one line that nobody has proved an email yet", async () => {
     const dialog = await openPeople([{ ...GATED, people: [], peopleCount: 0 }]);
-    expect(within(dialog).getByText("Nobody has proved an email yet.")).toBeTruthy();
+    expect(within(dialog).getByText("No one has proved an email yet.")).toBeTruthy();
     expect(dialog.querySelector("[data-person]")).toBeNull();
   });
 
-  it("in the list of every link: People… first for a link with a rule, none without; an ended link shows its people with no buttons", async () => {
+  it("in the list of every link: the Share sheet's menu, Who can open… on a live link and People… under a rule; an ended link shows its people with no buttons", async () => {
     const { GuestLinksSection } = await import("./GuestLinksSection");
     calls.links = [GATED, { ...LINK, id: "plain", name: "Maya Chen" }, { ...GATED, id: "old", name: "Events office", revokedAt: NOW - 1000 }, { ...LINK, id: "gone", name: "Old Link", revokedAt: NOW - 1000 }];
     render(<GuestLinksSection hosts={["box"]} />);
@@ -853,10 +896,10 @@ describe("People", () => {
       await screen.findAllByRole("menuitem");
       return screen.getAllByRole("menuitem").map((item) => item.textContent);
     };
-    expect(await menu("Maya Chen")).toEqual(["Replace address…", "Revoke…"]);
+    expect(await menu("Maya Chen")).toEqual(["Replace address…", "Who can open…", "Revoke…"]);
     await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
     await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
-    expect(await menu("Sam Ortiz")).toEqual(["People…", "Replace address…", "Revoke…"]);
+    expect(await menu("Sam Ortiz")).toEqual(["Replace address…", "Who can open…", "People…", "Revoke…"]);
     await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
     await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
     // An ended one: People… alone, and its people to read, with nothing to press but Done.
@@ -867,6 +910,23 @@ describe("People", () => {
     expect(dialog.querySelectorAll("[data-person]")).toHaveLength(4);
     expect(within(dialog).queryByRole("button", { name: /^Remove |^Allow / })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Done" })).toBeTruthy();
+  });
+
+  it("changes a live link's rule from the list of every link, and the list reads again", async () => {
+    const { GuestLinksSection } = await import("./GuestLinksSection");
+    calls.links = [GATED];
+    render(<GuestLinksSection hosts={["box"]} />);
+    await screen.findByText("Sam Ortiz");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sam Ortiz's link" })));
+    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Who can open…" })));
+    const dialog = await screen.findByRole("dialog", { name: "Who can open" });
+    expect(within(dialog).getByRole("combobox", { name: "Who can open" }).textContent).toBe("Anyone at");
+    const reads = asked("work.guests.list").length;
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("work.guests.setAccess").at(-1)).toMatchObject({ env: "box", params: { linkId: "abc", access: { kind: "domain", domains: ["purdue.edu"] } } }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Who can open" })).toBeNull());
+    await waitFor(() => expect(asked("work.guests.list").length).toBeGreaterThan(reads));
   });
 });
 

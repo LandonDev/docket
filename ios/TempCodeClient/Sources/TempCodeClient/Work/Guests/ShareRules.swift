@@ -325,14 +325,22 @@ extension ShareRules {
         rows.filter { $0.removedAt == nil } + rows.filter { $0.removedAt != nil }
     }
 
+    /// An empty People list: nil when the rows are known and none came; else the count a key without details reads,
+    /// which leaves the removed out, so none is "now", never "ever".
+    public static let underNone = "No one is under this link now."
+
     public static func emptyPeople(_ count: Int?) -> String {
-        guard let count, count > 0 else { return "No one has proved an email yet." }
+        guard let count else { return "No one has proved an email yet." }
+        guard count > 0 else { return underNone }
         let who = count == 1 ? "1 person" : "\(count) people"
-        return "\(who) proved an email. This key can’t show their details."
+        return "\(who) proved an email. This device cannot show who."
     }
 
     public static func seen(_ person: GuestLinkRow.People) -> String {
-        if person.open > 0 && person.removedAt == nil { return "In it now" }
+        if let removed = person.removedAt {
+            return "Removed " + Date(timeIntervalSince1970: Double(removed) / 1000).formatted(.dateTime.month(.abbreviated).day())
+        }
+        if person.open > 0 { return "In it now" }
         guard let ms = person.lastSeenAt else { return "Not opened yet" }
         return "Last seen " + Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened)
     }

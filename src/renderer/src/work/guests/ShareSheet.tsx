@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { MoreHorizontal } from "../../chrome/icons";
@@ -130,17 +130,24 @@ function Sharing({
   const [home, setHome] = useState(env);
   const at = (d: number): number => Date.now() + d * 24 * 60 * 60_000;
 
-  const load = useCallback((): Promise<void> => {
+  // Reads in flight, by number: an older one that answers last is dropped, so it never undoes a newer one.
+  const reads = useRef(0);
+  const load = useCallback((): Promise<boolean> => {
+    const n = ++reads.current;
     return guestsCall<GuestLinkRow[]>(env, "work.guests.forItem", { source }).then(
       (got) => {
+        if (n !== reads.current) return true;
         setListError(null);
         setHome(got.env);
         setRows((got.value ?? []).filter((l) => isLive(l)));
+        return true;
       },
       (err: unknown) => {
+        if (n !== reads.current) return false;
         const line = refusalIn(err instanceof Error ? err.message : String(err));
-        if (line) return onRefused(line);
-        setListError(hostFailure(env, err, "could not list the guest links"));
+        if (line) onRefused(line);
+        else setListError(hostFailure(env, err, "could not list the guest links"));
+        return false;
       },
     );
   }, [env, source, onRefused]);
@@ -180,7 +187,8 @@ function Sharing({
     <>
       <Region loading={loading} label="Loading" bones={() => <ShareForm roles={roles} kind={kind} downloads={downloads} name="" who={ANYONE} role="view" days="30" error={null} bones />}>
         {made ? (
-          <MadeAddress url={made.url} link={made.link} />
+          // The row as last read, so a rule changed below shows here at once.
+          <MadeAddress url={made.url} link={rows?.find((r) => r.id === made.link.id) ?? made.link} />
         ) : (
           <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} who={who} onWho={setWho} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
         )}
@@ -298,8 +306,8 @@ function LiveLinks({
   rows: GuestLinkRow[] | null;
   focus?: string | undefined;
   error: string | null;
-  onRetry(): Promise<void>;
-  onChanged(): Promise<void>;
+  onRetry(): Promise<unknown>;
+  onChanged(): Promise<boolean>;
   onAddress(made: { url: string; link: GuestLinkRow }): void;
   /** A link revoked: its address shown above the list goes with it, so it cannot be copied after. */
   onRevoked(linkId: string): void;
@@ -331,7 +339,7 @@ function LiveLinks({
   );
 }
 
-function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; focused?: boolean; onChanged(): Promise<void>; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
+function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; focused?: boolean; onChanged(): Promise<boolean>; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
   const roles = guestRolesOf(link.source.at === "file" ? link.source : { at: "lifeos", table: link.source.table });
   const kind = downloadKindOfSource(link.source);
   const allowed = link.downloads ?? [];

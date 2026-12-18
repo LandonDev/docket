@@ -527,11 +527,11 @@ export function guestLinkedFile(db: DatabaseSync | undefined, source: { at: stri
   return fileLinked(db, canonicalPath(source.path))
 }
 
-/** A guest principal's name for a list of authors: a link's (`guest:<link>`), or a person's under it (`guest:<link>.<person>`); null when no row names it. */
 /** The standing people under a link, by id, with the name each gave there: what other guests of the link may read. Never an email. */
 export const peopleNames = (store: GuestStore, linkId: string): Record<string, { name: string }> =>
   Object.fromEntries(store.people(linkId).filter((p) => p.removedAt === null).map((p) => [p.id, { name: p.name }]))
 
+/** A guest principal's name for a list of authors: a link's (`guest:<link>`), or a person's under it (`guest:<link>.<person>`); null when no row names it. */
 export function guestNameOf(db: DatabaseSync, principal: string): string | null {
   const guest = guestOf(principal)
   if (!guest) return null

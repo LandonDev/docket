@@ -465,8 +465,19 @@ export class Digest {
  */
 export const pushNeed = (p: DigestPush): 'read' | 'approve' => (p.row && (p.row.group === 'held' || (!!p.row.open && 'held' in p.row.open)) ? 'approve' : 'read')
 
+/**
+ * Kinds whose key stays in the ledger: a guest's open or change is keyed by the link and the person under it, and a
+ * key that names a person would tie their tells together, and to History's principal, for every key that may read
+ * the digest. Off the wire such a row is named by its host and id (`nameOf`), which a change keeps.
+ */
+const KEPT_KEYS: ReadonlySet<string> = new Set(['guests.opened', 'guests.edited'])
+
 /** A ledger row as the wire carries it. */
-export const wireRow = ({ due: _due, ...row }: LedgerRow): Omit<LedgerRow, 'due'> => row
+export const wireRow = ({ due: _due, ...row }: LedgerRow): Omit<LedgerRow, 'due'> => {
+  if (!KEPT_KEYS.has(row.kind) || row.key === undefined) return row
+  const { key: _key, ...rest } = row
+  return rest
+}
 
 /** Each linked host's rows for `day`, asked with the day, so one that has made it answers that day's rows alone (`listMade`). */
 export const peerDays = (far: Pick<HostRead, 'hosts' | 'read'> | undefined, day: string): Promise<TellRow[]>[] =>

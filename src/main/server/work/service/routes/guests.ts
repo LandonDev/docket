@@ -18,7 +18,7 @@ import { HOSTED_CSP } from './hosted'
 import { hostOf as sheetHost } from './internalSheet'
 import { BASE_HEADERS, refuseUpgrade, RouteError, sendText, type InternalRoute, type PublicRoute, type RouteCtx } from './route'
 import { callerKey, callerOf, Window } from './public'
-import { noteOpened, notePerson, noteSockets, noteWaiting, noteWrote, seen } from './seen'
+import { noteOpened, notePerson, noteSockets, noteWaiting, noteWrote, seen, takeSeen } from './seen'
 import { sheetRoute } from './sheet'
 
 /**
@@ -136,7 +136,7 @@ export function addsContent(bytes: Uint8Array): boolean {
 
 /** Main asks it for the audit list: when each link was last opened and how many sockets it holds. */
 export const internalGuestRoutes: InternalRoute[] = [
-  { path: '/internal/guests/seen', milestone: 31, run: async () => ({ seen: Object.fromEntries(seen) }) },
+  { path: '/internal/guests/seen', milestone: 31, run: async () => ({ seen: takeSeen() }) },
   {
     // The id a `.tcdoc` or `.tcsheet` carries inside it, made here when it has none: this process is the file's one
     // writer (guests/fileIdent.ts). A sheet is named as its workbook is, by the spelling main gives, in its own lane.

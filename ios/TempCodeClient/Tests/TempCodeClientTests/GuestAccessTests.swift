@@ -51,7 +51,8 @@ import TempCodeContract
         let domain = GuestLinkRow.Access.domain(.init(domains: ["purdue.edu"]))
         #expect(ShareRules.addressFooter(domain) == "Opens for anyone at purdue.edu, by a mailed code. This address shows once.")
         #expect(ShareRules.addressFooter(nil) == "This address shows once.")
-        #expect(ShareRules.emptyPeople(0) == "No one has proved an email yet.")
+        #expect(ShareRules.emptyPeople(nil) == "No one has proved an email yet.")
+        #expect(ShareRules.emptyPeople(0) == "No one is under this link now.")
         #expect(ShareRules.emptyPeople(1).hasPrefix("1 person proved"))
         #expect(ShareRules.emptyPeople(2).hasPrefix("2 people proved"))
         let set = Methods.WorkGuestsSetAccess.Params(linkId: "l", access: GuestRule().setAccess)
@@ -70,6 +71,6 @@ import TempCodeContract
         }
         #expect(seen(1, 2, nil) == "In it now")
         #expect(seen(0, nil, nil) == "Not opened yet")
-        #expect(seen(1, 2, 3).hasPrefix("Last seen "))
+        #expect(seen(1, 2, 3).hasPrefix("Removed "))
     }
 }

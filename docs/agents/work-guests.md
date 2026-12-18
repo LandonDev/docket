@@ -997,17 +997,24 @@ thread, and with no deadline, so each waits for the day's digest
 - A link with a rule tells by person, not by link: the first time each
   person opens it, "Someone at purdue.edu opened Spring LAN run of show",
   key `guest-open:<link>:<person>`, and once a day each person edits it,
-  key `guest-edit:<link>:<person>:<day>`. A person is told by the domain of
-  the address they proved (`someoneAt`), never the address or the name they
-  typed: a tell's title reaches every key that may read the digest, MCP keys
-  among them, and People… shows who. Past three people a link a day for each kind,
-  the rest roll into one line, "4 more people opened Spring LAN run of
-  show", key `guest-open-more:<link>:<day>` (`guest-edit-more:`), which
-  replaces itself as the count grows. The service's seen map keeps `by`, per
-  person (`noteOpened`, `noteWrote` with the person from the token; `first`
-  keeps the first open's time when a second comes before main asks), and
-  what he was told is kept in the person's row (`first_opened_at`,
-  `last_wrote_at`; `setPersonSeen`).
+  key `guest-edit:<link>:<person>:<day>`. Under a domain rule a person is
+  told by the domain of the address they proved; under a rule of named
+  addresses, as "Someone", since a thread may read that list and one domain
+  on it could name the one person (`someoneAt`). Never the address or the
+  name they typed: a tell's title reaches every key that may read the
+  digest, MCP keys among them, and People… shows who. The wire carries
+  neither kind's key (`wireRow`, digest/ctx.ts): a key that names a person
+  would tie their tells together, and to History's principal, so off the
+  ledger such a row is named by its host and id. Past three people a link a
+  day for each kind, the rest roll into one line, "4 more people opened
+  Spring LAN run of show", key `guest-open-more:<link>:<day>`
+  (`guest-edit-more:`), which replaces itself as the count grows. The day's
+  own lines go to those who did it first: the service's seen map keeps `by`,
+  per person (`noteOpened`, `noteWrote` with the person from the token;
+  `first` keeps the first open's time when a second comes before main asks,
+  `wroteFirst` the first change's, forgotten once main has read it,
+  `takeSeen`), and what he was told is kept in the person's row
+  (`first_opened_at`, `last_wrote_at`; `setPersonSeen`).
 - `guests.codes`: once a day for a job whose gated links could mail no
   code when a guest asked, "Guests cannot get codes for Purdue: its
   Outlook cannot send right now", key `guest-codes:<workspace>:<day>`
@@ -1387,23 +1394,30 @@ main frame alone (ios HostedItemView.swift).
   (`ProjectShare`) and from the Sharing row of its settings sheet (the same `ProjectShare`,
   one row, never a second list of links); its sheet has no Can row.
 - **People…** (`guests/PeopleDialog.tsx`) is in the menu of a link with a
-  rule, after Who can open… in the sheet and first in Settings; a link for
+  rule, after Who can open…, in the sheet and in Settings alike; a link for
   anyone has none. It is a small dialog, "People" over "Link for {name}",
   with a row for each person who proved an email: the name, then the email
   and "in it now", "last seen Mon 2:02 PM" or "not opened yet"
   (`personFacts`, `seenWords`). Remove asks first (`confirmRemovePerson`)
   and calls `work.guests.removePerson`. The removed stand under the others,
   muted, with the day they were removed and Allow again
-  (`work.guests.allowPerson`, not asked). One press is out at a time: its
-  button spins, the others and Done wait, and the host's refusal is said on
+  (`work.guests.allowPerson`, not asked), refused while the link already
+  holds fifty (`ALLOW_FULL`, "This link is full. Remove someone first.").
+  One press is out at a time: its button spins until the caller's list has
+  read again, the others and Done wait, and the host's refusal is said on
   that row. The dialog reads nothing itself. Its rows are the `people` of
   the link row its caller holds, and the caller reads its list again after
-  a press and on the `work.guests` push. In Settings an ended link with a
-  rule keeps People… as its whole menu, and its people have no buttons. A
-  key the host sends no `people` to reads "2 people proved an email. This
-  computer cannot show who." and nothing to press (`countWords`). A press
-  spins until the caller's list has read again. No
-  face is drawn yet: the row's first slot is left for one.
+  a press and on the `work.guests` push. A press that stood when the read
+  did not says "Done, but the list did not update." (`STALE`) with Retry
+  beside Done, and none of the old
+  rows takes a press until a read brings new ones; the caller applies only
+  its newest read. In Settings an ended link with a rule keeps People… as
+  its whole menu, and its people have no buttons. A key the host sends no
+  `people` to reads "2 people proved an email. This device cannot show
+  who." and nothing to press (`countWords`); with none, "No one is under
+  this link now." (`UNDER_NONE`), since the count leaves the removed out.
+  The phone says the same words. No face is drawn yet: the row's first slot
+  is left for one.
 - **The held request** in the Outbox (`ShareActView.tsx`), from before
   threads made links themselves: To (the item by its glyph and title, a
   file's with its folder's name alone: "Field trip plan in Trips", never a
@@ -1415,7 +1429,10 @@ main frame alone (ios HostedItemView.swift).
   yet", until when, or for an ended one when it ended or was revoked.
   Replace address… (`work.guests.rekey`, asked first) shows the new address
   once in the link-made dialog with Copy; Revoke… asks first. Ended ones
-  muted. A link with a rule has People… first in its menu, live or ended.
+  muted. A live link's menu is the sheet's: Replace address…, Who can open…
+  (the same dialog, `WhoCanOpenDialog`, and the list reads again on Save),
+  People… under a rule, Revoke…; an ended link with a rule has People…
+  alone.
 
 ## Proofs
 
