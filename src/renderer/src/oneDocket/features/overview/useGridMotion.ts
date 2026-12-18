@@ -80,7 +80,7 @@ export function useGridMotion(list: RefObject<HTMLElement | null>, visible: bool
       Object.assign(ghost.style, { position: 'absolute', pointerEvents: 'none' }, styles)
       parent.append(ghost)
       ghosts.push(ghost)
-      const exit = getComputedStyle(root).getPropertyValue('--ease-exit').trim() || EASE_OUT_CSS
+      const exit = getComputedStyle(parent).getPropertyValue('--ease-exit').trim() || EASE_OUT_CSS
       const fade = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR.fast * 1000, easing: exit })
       fade.onfinish = () => ghost.remove()
       animations.push(fade)
