@@ -138,7 +138,7 @@ extension InputEngine {
         let recheck: () throws -> Void = { [self] in
             if tier == .process { try ProcessTier.requireKeyWindow(pid: pid, window: target.window) }
             else if !host.isFocusedWindow(target.window, pid: pid) { throw sessionUnavailable(.activationRefused, "The window lost keyboard focus before the paste.") }
-            guard ProcessTier.focusStill(focusedAtCheck, pid: pid) else {
+            guard ProcessTier.focusStill(focusedAtCheck, named: target.element, pid: pid) else {
                 throw ComputerFailure(ComputerError(kind: .actionUnsupported, message: "Keyboard focus moved before the paste; nothing was pasted.", element: target.element?.index))
             }
         }

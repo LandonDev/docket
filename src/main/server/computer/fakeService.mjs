@@ -11,6 +11,8 @@ const initial = JSON.parse(fixture('wire/initialize.response.json')).result
 const streamJpeg = JSON.parse(fixture('wire/notify-capture-frame.json')).params.data
 const startedAt = Date.now()
 let clipboardText = null
+// FAKE_FOCUS_REFUSALS=n: the first n `type` steps naming an element refuse for focus (RenameEditor.noFocus), nothing sent
+let focusRefusals = Number(process.env.FAKE_FOCUS_REFUSALS ?? 0)
 const epoch = 'e-' + Array.from({ length: 8 }, () => randomInt(36).toString(36)).join('')
 const frame = { x: 100, y: 100, w: 800, h: 670 }
 const space = { width: 1280, height: 1072, scale: 1.6 }
@@ -511,6 +513,10 @@ function step(ctx, action, tiers, index, pasteQuietMs, ignored) {
   if (ctx.app.name === 'Hitty' && verb === 'scroll' && tiers.includes('ax')) {
     ctx.state.dirty = true
     return { ...result, tier: 'ax', effect: 'changed', input: { via: 'scroll-bar' } }
+  }
+  if (verb === 'type' && action.element !== undefined && focusRefusals > 0) {
+    focusRefusals--
+    return fail(failure('action_unsupported', `[${action.element}] can't take keyboard focus.`, { element: action.element }))
   }
   let supported = ['process', 'session']
   if (['set_value', 'perform', 'select_text'].includes(verb)) supported = ['ax']

@@ -54,6 +54,13 @@ describe('the four tools', () => {
     expect(ComputerObserveInputSchema.safeParse({ app: 'Finder', full: true, element: 6, menus: true }).success).toBe(true)
   })
 
+  it('take a code into the field the read numbered, and say so to a call that names it', () => {
+    expect(ComputerActInputSchema.safeParse({ app: 'Safari', action: 'type', element: 130, code: true }).success).toBe(true)
+    const named = ComputerActInputSchema.safeParse({ app: 'Safari', action: 'type', named: 'Enter security code', code: true })
+    expect(named.success).toBe(false)
+    expect(named.error?.issues.map((i) => i.message)).toContain("code takes element, not named: give the field's [number] from your latest read, the field his card will name")
+  })
+
   it('hold computer_result to an id of 1 to 16 characters and an optional cancel, and keep it out of the four', () => {
     expect(ComputerResultInputSchema.parse({ id: 'c4' })).toEqual({ id: 'c4' })
     expect(ComputerResultInputSchema.parse({ id: 'c4', cancel: true })).toEqual({ id: 'c4', cancel: true })

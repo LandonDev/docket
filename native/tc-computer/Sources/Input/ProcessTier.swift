@@ -41,15 +41,18 @@ enum ProcessTier {
     }
 
     /// `type` and `paste` naming an element: AXFocused on it, then up to 200 ms for the app's
-    /// AXFocusedUIElement to be it; a field that did not take it is pressed once and given as long again
-    /// (`FocusPress`); else nothing is posted.
+    /// AXFocusedUIElement to hold it (`FocusMatch`: the element, one inside it, or for a page's field that says it is
+    /// focused a twin, anything in its page, or no focused element at all); a field that did not take it is pressed once and given as long again (`FocusPress`); else
+    /// nothing is posted.
     static func confirmFocus(_ e: ResolvedElement, pid: pid_t, clock: InputClock) throws {
         let app = AX.app(pid)
-        if AX.same(AX.element(app, "AXFocusedUIElement"), e.element) { return }
+        let named = AXFocusNode(e.element)
+        let holds = { FocusMatch.holds(named: named, focused: focusAnswer(app)) }
+        if holds() { return }
         let took = {
             let deadline = clock.seconds() + Double(InputTiming.focusConfirmMs) / 1000
             repeat {
-                if AX.same(AX.element(app, "AXFocusedUIElement"), e.element) { return true }
+                if holds() { return true }
                 clock.sleep(ms: 10)
             } while clock.seconds() < deadline
             return false
@@ -61,10 +64,22 @@ enum ProcessTier {
         throw ComputerFailure(ComputerError(kind: .actionUnsupported, message: "[\(e.index)]\(RenameEditor.noFocus)", element: e.index))
     }
 
-    /// Whether keyboard focus is still where the checks left it (the paste's second check).
-    static func focusStill(_ e: AXUIElement?, pid: pid_t) -> Bool {
+    /// The app's AXFocusedUIElement as the focus check reads it.
+    static func focusAnswer(_ app: AXUIElement) -> FocusAnswer<AXFocusNode> {
+        let (v, err) = AX.copy(app, "AXFocusedUIElement")
+        if err == .noValue { return .none }
+        guard err == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return .unknown }
+        return .element(AXFocusNode(v as! AXUIElement))
+    }
+
+    /// Whether keyboard focus is still where the checks left it (the paste's second check): the named field still
+    /// holds it, or with none named the app's focused element is the same field as at the check.
+    static func focusStill(_ e: AXUIElement?, named: ResolvedElement?, pid: pid_t) -> Bool {
+        let app = AX.app(pid)
+        if let named { return FocusMatch.holds(named: AXFocusNode(named.element), focused: focusAnswer(app)) }
         guard let e else { return true }
-        return AX.same(AX.element(AX.app(pid), "AXFocusedUIElement"), e)
+        guard let now = AX.element(app, "AXFocusedUIElement") else { return false }
+        return FocusMatch.sameField(AXFocusNode(now), AXFocusNode(e))
     }
 
     static func requireNotMinimized(_ window: AXUIElement) throws {
@@ -72,4 +87,15 @@ enum ProcessTier {
             throw ComputerFailure(.windowMinimized, "The window is minimized; the pointer can't reach it at this tier.")
         }
     }
+}
+
+/// An AX element as the focus check reads it.
+struct AXFocusNode: FocusNode {
+    let element: AXUIElement
+    init(_ element: AXUIElement) { self.element = element }
+    func isSame(_ other: AXFocusNode) -> Bool { AX.same(element, other.element) }
+    var parent: AXFocusNode? { AX.element(element, "AXParent").map(AXFocusNode.init) }
+    var role: String? { AX.string(element, "AXRole") }
+    var frame: ComputerProtocol.Rect? { AX.frame(element) }
+    var reportsFocused: Bool { AX.bool(element, "AXFocused") == true }
 }

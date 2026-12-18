@@ -142,7 +142,9 @@ function refineMarks(v: { action: ComputerActionName; secret?: boolean; code?: b
   if (!v.code) return
   if (v.action !== 'type') ctx.addIssue({ code: 'custom', path: ['code'], message: 'code goes with type' })
   if (v.text !== undefined) ctx.addIssue({ code: 'custom', path: ['text'], message: 'leave text out with code: the person gives it on a card' })
-  if (v.element === undefined) ctx.addIssue({ code: 'custom', path: ['element'], message: 'code needs element, the field from your latest read' })
+  // the card names the field the read numbered, so his code goes where he was shown: never a name the service resolves later
+  if (v.named !== undefined) ctx.addIssue({ code: 'custom', path: ['named'], message: "code takes element, not named: give the field's [number] from your latest read, the field his card will name" })
+  else if (v.element === undefined) ctx.addIssue({ code: 'custom', path: ['element'], message: 'code needs element, the field from your latest read' })
 }
 /** An action's rules with the marks': a `code` step's text is the person's, so it is checked as if given. */
 function refineStep(v: { action: ComputerActionName; secret?: boolean; code?: boolean } & Partial<Record<ActionParam, unknown>>, ctx: z.RefinementCtx): void {

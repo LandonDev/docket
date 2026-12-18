@@ -146,7 +146,12 @@ The service uses physical pixels for window geometry and input at every Windows 
   No answer, row, record, picture or log holds it. The card lapses when the
   field goes (read every 3 s); Away and Full access never answer it, and
   his phone hears it as a `waiting` notice. Password fields stay his and are
-  refused. A box thread on the Mac gets the card on the Mac (§17.6 "A box
+  refused. `code: true` takes `element`, never `named` (its refusal says
+  so). A step the field refused for focus runs once more in the call, the
+  code held in memory, when the closing read still calls that field focused
+  (§17.6). The service's focus check, `FocusMatch`, counts a page field that
+  says it is focused while Safari answers no focused element (§31.5, read
+  live 2026-12-17). A box thread on the Mac gets the card on the Mac (§17.6 "A box
   thread's code, on the Mac", CU B13): `ctx.askCode` from macComputer.ts, a
   bridge request with `code`, drawn by MacBridgeThreadCards and the bridge's
   toast with B8's dialog, the code back by `macBridge.code` (local) and

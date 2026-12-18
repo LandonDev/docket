@@ -117,6 +117,43 @@ describe('a code card', () => {
   })
 })
 
+describe('a code the field would not take', () => {
+  /** His code from one card, the field refusing focus on the first `n` tries (Safari's AutoFill field, 2026-12-17). */
+  const coded = async (refusals: number, element = 3) => {
+    const h = make({ history: true, env: { FAKE_FOCUS_REFUSALS: String(refusals) } })
+    await h.run('computer_observe', { app: 'TextEdit' })
+    const out = h.run('computer_act', { ...ASK, element })
+    await until(() => h.codeCards.length === 1, 'the code card')
+    h.codeCards[0]!.give(CODE)
+    return { h, o: await out }
+  }
+
+  it('is typed once more from the call, with no second card, when the read still calls the field focused', async () => {
+    const { h, o } = await coded(1)
+    expect(h.text(o)).toContain('type ‹5 characters› into [3]')
+    expect(h.text(o)).not.toContain('failed')
+    expect(acts(h).map((r) => r.params.action)).toEqual([0, 1].map(() => ({ action: 'type', element: 3, text: CODE })))
+    expect(h.codeCards).toHaveLength(1)
+    expect(h.text(o)).not.toContain(CODE)
+    await until(() => journal(h, 2).includes('"r":"end"'), 'the journal end')
+    expect(journal(h, 2)).not.toContain(CODE)
+  })
+
+  it('fails after the one retry, and says the code nowhere', async () => {
+    const { h, o } = await coded(2)
+    expect(acts(h)).toHaveLength(2)
+    expect(h.codeCards).toHaveLength(1)
+    expect(h.text(o)).toContain("can't take keyboard focus")
+    expect(h.text(o)).not.toContain(CODE)
+  })
+
+  it('is not retried when the read calls another element focused', async () => {
+    const { h, o } = await coded(1, 29)
+    expect(h.text(o)).toContain("can't take keyboard focus")
+    expect(acts(h)).toHaveLength(1)
+  })
+})
+
 describe('a step marked secret', () => {
   it('goes in whole and comes back as its length, in the answer and the journal', async () => {
     const h = make({ history: true })

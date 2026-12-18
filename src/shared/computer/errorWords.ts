@@ -105,6 +105,8 @@ const OPEN_REFUSED: Words = (e, ctx) => {
 
 /** The end of the service's refusal of a key or text for an element that would not take the focus (RenameEditor.noFocus). */
 const NO_FOCUS = " can't take keyboard focus."
+/** The service refused a key or text because its element would not take the focus: nothing was sent. */
+export const isFocusRefusal = (e: { kind: string; message: string }): boolean => e.kind === 'action_unsupported' && e.message.endsWith(NO_FOCUS)
 
 const NOT_READY: Words = () => 'the computer service is not ready; try the call again'
 
@@ -156,7 +158,7 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
     if (e.menu?.length) return menuLine(e.menu, ' is disabled now; try another way')
     // "Focus by a press": the element would not take keyboard focus, even pressed when it is a page's field; a tab, a
     // group or a heading never does, so the keys aimed at it would land on whatever has the focus
-    if (e.message.endsWith(NO_FOCUS))
+    if (isFocusRefusal(e))
       return `${index(e, ctx)} can't take keyboard focus, so nothing was sent; send keys meant for the window with no element, or name the field they are for`
     if (!e.available) return null
     const what = ctx.action?.action === 'perform' && ctx.action.name ? quote(ctx.action.name) : ctx.action?.action ?? 'that action'

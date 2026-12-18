@@ -1456,6 +1456,16 @@ a lapse and the card's five minutes answer with `CODE_LINES`, and nothing is
 typed. A password is his: a code card into a field the book knows as a
 password field is refused, and the thread stops there.
 
+A code goes into the field the read numbered: `code: true` with `named`
+is refused in words ("code takes element, not named: give the field's
+[number] from your latest read, the field his card will name"), since the
+card names that field and a name the service resolves later might pick
+another. A step the service refuses because the field would not take the
+focus (§31.5; nothing was sent) runs once more in the same call when the
+closing read still calls that very field focused, with the code the call
+holds in memory, under the service's own focus check, and no second card;
+the code is dropped when the call ends, as before (2026-12-17).
+
 **A box thread's code, on the Mac** (2026-12-08, CU B13). A box thread
 driving the Mac over the bridge asks the same way, and the card is the
 Mac's: the Mac's run of the call asks through the call's own `askCode`
@@ -3358,6 +3368,8 @@ The Mac's journal of 2,459 calls (2026-11-12 to 12-08) and its database of 3,176
 **Seen.** 10 "can't take keyboard focus" on the Mac. 6 were Aside page fields (inputs and text areas listing `press`) that took no focus from `AXFocused` in a background window. 4 were a tab, a group, a heading and a scroll area that never take focus, aimed at by keys meant for the window.
 
 **Now.** A page's text field, text area or combo box that lists `AXPress` and did not take the focus from `AXFocused` within 200 ms is pressed once, through AX with no pointer, and given 200 ms more (`FocusPress`, `ProcessTier.confirmFocus`); never a password field, never an app's own field outside a web area. The refusal that is left says nothing was sent, and to send keys meant for the window with no element.
+
+**Which focus counts (2026-12-17).** On the Mac mini a `code: true` type into Safari's code field on Google's sign-in page failed twice with "can't take keyboard focus" while the read said `focused [130]`: the check asked the app's `AXFocusedUIElement` to be the very object named. Read on the MacBook Pro (Safari, macOS 27.2, a local page, Safari in the background): once a page field takes `AXFocused`, with or without AutoFill's button inside it, the field says it is focused and the app answers no focused element at all (`kAXErrorNoValue`, -25212), and keys posted to Safari's pid land in the field. With the address bar focused Safari names the bar, and the page's field still says it is focused; keys then go to the bar. So the field's own `AXFocused` is never enough alone. The check is now `FocusMatch` (Input/FocusMatch.swift): the keyboard is in the named element when the app's focused element is that object or one inside it, or, for a field in a web area that says it is focused, when the app names a twin of it (role and frame within a point) or anything else in the same web area, or answers no focused element. No answer (an error or a timeout), an element outside the page, or a page field that does not say it is focused is focus elsewhere, and nothing is sent. The paste's second check asks the same of a named field. `FocusMatchTests` holds each shape; the live read was a scratch probe compiled with FocusMatch.swift, not a shipped tool. The Windows service has no such check: it calls `SetFocus` on the element and posts to the element's own window.
 
 ### 31.6 What the journal records
 

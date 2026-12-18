@@ -24,7 +24,7 @@ import {
 import { buildPrior, lastInputEffect } from '@shared/computer/batchStop'
 import { COMPUTER_ACTIONS, COMPUTER_TOOLS, formatStepLine, mayRunAtAx, wireAction, type ActionClass, type ComputerToolName } from '@shared/computer/tools'
 import { actionWords, asFourTool, computerActivity, computerApprovalInput, computerApprovalTitle, computerHeldTitle, needsApproval, type AppsOutcome, type TitleContext } from '@shared/computer/words'
-import { errorLine, type ErrorContext } from '@shared/computer/errorWords'
+import { errorLine, isFocusRefusal, type ErrorContext } from '@shared/computer/errorWords'
 import { hostErrorLine, noObservationLine, noReadForTextLine, sessionRefusedLine } from '@shared/computer/hostErrors'
 import { FAILED_WORDS, maskedTexts, planWords, plannedSteps, readSummary, scrubReadText, settledSteps, startSteps, type PlannedStep } from '@shared/computer/historyWords'
 import { approvalLine } from '@shared/approvalLine'
@@ -76,7 +76,7 @@ import { OS_APP_NAME } from '@shared/appName'
 import { CODE_LINES, codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
 import { WAIT_UNTIL_IN_BATCH, WAIT_UNTIL_UNSERVED, waitingUntilLine, type StepMarks } from '@shared/computer/stepLines'
 import { askForCode } from './codeAsk'
-import { parseElementLine } from '@shared/computer/observation'
+import { parseElementLine, parseObservation } from '@shared/computer/observation'
 
 /**
  * One computer call, start to end (docs/computer-protocol.md "Sessions" and
@@ -1285,7 +1285,7 @@ async function runChecked(
       st.book.focused = focused
       st.needsFull = true
     }
-    const result = await runActions(host, {
+    const actsWith = (callKey: string) => runActions(host, {
       threadId,
       session: t.serviceSession,
       args,
@@ -1306,7 +1306,7 @@ async function runChecked(
       drop,
       gateCtx,
       wordsOf: (a) => actionWords(a, titleCtx()),
-      callKey: `${threadId}:${++callSeq}`,
+      callKey,
       slow: () => host.verdicts.markSlow(pin.app.bundleId, pin.app.name),
       // what the service has confirmed is the journal's whatever comes after: a later request of the batch that
       // fails leaves these steps as they ran, and a step the gate refused keeps the gate's reason
@@ -1318,6 +1318,17 @@ async function runChecked(
         if (did?.menusLeftOpen) note.menusLeftOpen = did.menusLeftOpen
       }
     })
+    /** the field his card named, as the book had it before the step */
+    const cardField = note.code && typeof actions[0]?.element === 'number' ? app()?.book.brief(actions[0].element) ?? null : null
+    let result = await actsWith(`${threadId}:${++callSeq}`)
+    // His code is not lost to one focus refusal (§17.6): nothing was sent, and the closing read calls focused the very
+    // field he was asked for (its number, role and name), so the step runs once more with the code this call holds,
+    // under the service's own focus check, and no second card. The code is never kept past the call.
+    const refused = result.steps[0]
+    if (cardField && single && refused?.status === 'failed' && isFocusRefusal(refused.error) && result.observation && focusedField(result.observation.text, cardField) && !abortedLine(signal)) {
+      drop(result.observation)
+      result = await actsWith(`${threadId}:${++callSeq}`)
+    }
     if (result.observationError) note.unread = result.observationError
     for (const s of result.steps) if (s.status === 'failed') noteMissing(s.error)
     for (const [i, s] of result.steps.entries()) if (s.status === 'ok' && s.shot) await land(s.shot, `step ${i + 1}`, i + 1)
@@ -1454,6 +1465,23 @@ async function runApps(
         }
       : undefined
   return { steps: [], shots: [], body: formatAppsList(apps, launched), isError: false }
+}
+
+/**
+ * Whether a read's header names this field focused, and the field is still the one the book had: a diff or an
+ * unchanged read prints no line for an element that did not change; one that prints it keeps its role and name.
+ */
+function focusedField(text: string, field: ElementBrief): boolean {
+  try {
+    const read = parseObservation(text)
+    if (read.header.focused !== field.index) return false
+    const now = read.lines.find((l) => l.type === 'element' && l.index === field.index)
+    if (!now) return true
+    const was = parseElementLine(`[${field.index}] ${field.line}`)
+    return now.type === 'element' && now.role === was.role && now.name === was.name
+  } catch {
+    return false
+  }
 }
 
 /** An answer with his code taken out of every line and the read, and no picture. */
