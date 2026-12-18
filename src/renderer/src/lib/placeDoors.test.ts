@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-/** Every door that can move the window to a place of the other kind lands its whole commit in one picture
- *  (`changePlace`, lib/placeScheme.ts): the theme and the place change together, never a frame of either alone. */
+/** Every door that can move the window to a place of another light or dark lands its whole commit in one picture
+ *  (`changePlace`, lib/placeChange.ts), naming the scheme it goes to: the theme and the place change together, never a
+ *  frame of either alone. */
 describe("the doors to a place", () => {
   const app = readFileSync(join(__dirname, "../shell/AppShell.tsx"), "utf8");
   const body = (name: string): string => {
@@ -16,7 +17,7 @@ describe("the doors to a place", () => {
     const door = body("onSelectProject");
     // The choice is claimed at the press; the writes, and a page's own view after them, land inside the one picture.
     const press = door.indexOf("choose();");
-    const commit = door.indexOf("changePlace(placeKind(normalizeProjectPath(path), catalog), () => {");
+    const commit = door.indexOf("changePlace(schemeAt(normalizeProjectPath(path), catalog), () => {");
     const rail = door.indexOf("enterProject(path);");
     expect(press).toBeGreaterThan(-1);
     expect(commit).toBeGreaterThan(press);
@@ -25,16 +26,16 @@ describe("the doors to a place", () => {
     expect(app).toContain("workEnterPort.set(onSelectProject)");
   });
 
-  it("wraps the Chats and the Work Chats rows in their own kinds", () => {
-    expect(body("onOpenChats")).toContain('changePlace("code",');
-    expect(body("onOpenWorkChats")).toContain('changePlace("work",');
+  it("wraps the Chats and the Work Chats rows, places in no workspace, in dark", () => {
+    expect(body("onOpenChats")).toContain('changePlace("dark",');
+    expect(body("onOpenWorkChats")).toContain('changePlace("dark",');
   });
 
   it("wraps a thread opened in another kind's place, seen or not, its view and page closing inside", () => {
     const door = body("onSelectHistorySession");
     // Held and cold threads use the same guard at the actual theme commit.
     expect(door).toContain('mine === null || stillChosen(mine, null, "")');
-    const deferred = door.indexOf("changePlace(kindOfSession(target), () => {");
+    const deferred = door.indexOf("changePlace(schemeOfSession(target), () => {");
     expect(deferred).toBeGreaterThan(-1);
     expect(door.indexOf("if (current()) show();", deferred)).toBeGreaterThan(deferred);
     expect(door).toContain("return commit(held, () => focusOpenSession(sessionId, o));");
