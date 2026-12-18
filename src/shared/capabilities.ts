@@ -853,6 +853,12 @@ export const DEVICE_REFUSED: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Refused to a given or managed computer's key, though one of his own reads it: whether a workspace reads every Work
+ * thread, as the box answers no such computer's thread.fleet ask (fleet/everyThread.ts `answer`).
+ */
+export const GIVEN_REFUSED: ReadonlySet<string> = new Set(['work.links.everyThread'])
+
+/**
  * Whether a remote principal may make this request: the one check every
  * ingress runs (the listener's sockets, relayed lanes, the HTTP routes).
  * Null when it may; otherwise the refusal's words.
@@ -868,7 +874,7 @@ export function capabilityRefusal(caps: readonly Capability[], req: { method: Cl
     return allows(caps.filter((c) => c !== 'admin'), need) ? null : `forbidden: ${req.method} needs ${need}`
   }
   if (caps.includes('device')) {
-    if (DEVICE_REFUSED.has(req.method)) return `forbidden: ${req.method} is not for a given computer`
+    if (DEVICE_REFUSED.has(req.method) || GIVEN_REFUSED.has(req.method)) return `forbidden: ${req.method} is not for a given computer`
     if (need === 'admin') return DEVICE_METHODS.has(req.method) ? null : `forbidden: ${req.method} needs admin`
     if (need === 'give') return `forbidden: ${req.method} needs give`
     return allows(caps.filter((c) => c !== 'admin'), need) ? null : `forbidden: ${req.method} needs ${need}`

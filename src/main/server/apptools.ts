@@ -729,7 +729,7 @@ export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta
   const here = await Promise.all(
     found.slice(0, FLEET_HITS_MAX).map(async (h) => {
       const s = byId.get(h.sessionId)!
-      const r = await reg.reachOf(reader, s)
+      const r = await reg.readReachOf(reader, s)
       if (r === 'state') return { threadId: s.id, title: FENCED_TITLE }
       return { threadId: s.id, title: s.title, snippet: h.snippet, at: new Date(h.ts).toISOString(), ...(typeof r === 'object' ? { material: materialLineOf(r.job) } : {}) }
     })
@@ -781,7 +781,7 @@ async function readThreadDigest(
   // The one reach rule (work/scope.ts `reach`): none outside the reader's fence; a Work thread's words read by a thread
   // outside the fence come under the line naming its job (docs/agents/workspace-links.md).
   // A grant for a job on another host is confirmed with that host first (A R9-S2).
-  const reached = caller ? await reg.reachOf(caller, meta) : 'words'
+  const reached = caller ? await reg.readReachOf(caller, meta) : 'words'
   if (reached === 'state')
     return `refused: thread "${threadId}" ${fencedSession(caller!) ? OUTSIDE_FENCE : OUTSIDE_READ}. app_list_threads lists the threads it may read.`
   let digest = seq === null ? threadDigest(reg, meta) : threadDigestAround(reg, meta, seq, INLINE_DIGEST_MAX_CHARS)

@@ -53,6 +53,19 @@ describe('Read every Work thread: the list on the box', () => {
     expect(every.get({ host: 'mini', workspaceId: 'solo', linkId: null })).toBe(false)
   })
 
+  it("names the box's own workspace by the link id the box records, never the window's word", () => {
+    const { every, store } = onBox(undefined, { ownLinkId: (id) => ({ docket: 'L-docket', solo: null })[id] })
+    every.set({ ...docket, linkId: 'L-someone-else' }, true)
+    expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toEqual([docket])
+    expect(every.get({ host: 'mac', workspaceId: 'x', linkId: 'L-someone-else' })).toBe(false)
+    every.set({ host: 'box', workspaceId: 'solo', linkId: 'L-docket' }, true)
+    expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toContainEqual({ host: 'box', workspaceId: 'solo', linkId: null })
+    // A workspace the box does not hold, or one of another computer's, keeps the word it came with.
+    every.set({ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }, true)
+    every.set({ host: 'mac', workspaceId: 'mac-solo', linkId: 'L-mac' }, true)
+    expect(JSON.parse(store.kept.get(EVERY_THREAD_KEY)!)).toEqual(expect.arrayContaining([{ host: 'box', workspaceId: 'gone', linkId: 'L-gone' }, { host: 'mac', workspaceId: 'mac-solo', linkId: 'L-mac' }]))
+  })
+
   it('a stored list that is not a list reads as off', () => {
     const { every, store } = onBox()
     store.setSetting(EVERY_THREAD_KEY, '{"not":"a list"}')

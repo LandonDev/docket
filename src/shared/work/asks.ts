@@ -244,7 +244,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["work.lifeos.setToken", "local", hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx")],
   ["work.lifeos.signOut", "admin", ok, hidden("work/connections/ConnectionsPage.tsx"), hidden("work/connections/ConnectionsPage.tsx"), hidden("work/connections/ConnectionsPage.tsx")],
   ["work.lifeos.status", "read", ok, ok, ok, ok],
-  ["work.links.everyThread", "read", ok, ok, ok, ok],
+  ["work.links.everyThread", "read", ok, refused, ok, ok],
   ["work.links.list", "read", ok, ok, ok, ok],
   ["work.links.set", "admin", ok, hidden("work/links/LinkSections.tsx"), hidden("work/links/LinkSections.tsx"), hidden("work/links/LinkSections.tsx")],
   ["work.links.setEveryThread", "admin", ok, hidden("work/links/LinkSections.tsx"), hidden("work/links/LinkSections.tsx"), hidden("work/links/LinkSections.tsx")],

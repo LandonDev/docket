@@ -237,7 +237,7 @@ import { composePreambled, decidePreamble, normalizePreamble } from './projectPr
 import { MasterRules } from './masterRules'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, linkReach, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, readReach, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -4758,9 +4758,14 @@ export class SessionRegistry {
   }
 
   /** What a reader's model may have of a thread here, a grant read from a copy confirmed with the job's own host
-   *  (work/scope.ts `reachConfirmed`, A R9-S2): the one reach rule every local read asks. */
+   *  (work/scope.ts `reachConfirmed`, A R9-S2): the links alone, as a parent's wait and every write path ask it. */
   reachOf(reader: SessionMeta, thread: SessionMeta): Promise<Reach> {
     return reachConfirmed(this.scopeFacts(), { session: reader }, thread, this.linkPull)
+  }
+
+  /** `reachOf`, with Read every Work thread (work/scope.ts `readReach`): for the thread reads alone. */
+  readReachOf(reader: SessionMeta, thread: SessionMeta): Promise<Reach> {
+    return readReach(this.scopeFacts(), { session: reader }, thread, this.linkPull)
   }
 
   /** The rows Work's scope rule reads (work/scope.ts). */
@@ -5867,7 +5872,7 @@ export class SessionRegistry {
         // come under the material line. His own attachments keep the owner's rule.
         // A grant for a job on another host is confirmed with that host first (A R9-S2). Read every Work thread gives
         // no seed: the starter chose it, and a starter without the switch would carry Work words in through it.
-        const seen = opts?.by?.kind === 'thread' ? await linkReach(this.scopeFacts(), { session: meta }, refMeta, this.linkPull) : 'words'
+        const seen = opts?.by?.kind === 'thread' ? await reachConfirmed(this.scopeFacts(), { session: meta }, refMeta, this.linkPull) : 'words'
         if (this.closed) return 'failed'
         if (seen === 'state') {
           out = replaceTokens(out, tokens, SEED_LEFT_OUT)

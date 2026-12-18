@@ -193,19 +193,26 @@ describe('a computer serving the box', () => {
   const asked = (reader: FleetReader): FleetArgs => ({ op: 'list', linkId: null, reader })
 
   it('answers its own threads for the reader the box names', async () => {
-    const { fleet: f } = fleet({ selfTarget: () => 'own' })
+    const { fleet: f } = fleet({ selfTarget: () => 'own', box: () => 'env_box' })
     const a = (await f.serve(caller(), asked(codeReader), 'env_box')) as Extract<FleetAnswer, { op: 'list' }>
     expect(a.rows.map((r) => r.threadId).sort()).toEqual(['env_box:code1', 'env_box:code2'])
   })
 
   it('keeps its threads from every reader on a given or managed computer', async () => {
-    const { fleet: f } = fleet({ selfTarget: () => 'given' })
+    const { fleet: f } = fleet({ selfTarget: () => 'given', box: () => 'env_box' })
     await expect(f.serve(caller(), asked({ ...codeReader, kind: 'box' }), 'env_box')).rejects.toThrow('refused: this computer keeps its threads to itself')
   })
 
   it('refuses a reader the box names as given', async () => {
-    const { fleet: f } = fleet({ selfTarget: () => 'giver' })
+    const { fleet: f } = fleet({ selfTarget: () => 'giver', box: () => 'env_box' })
     await expect(f.serve(caller(), asked({ ...codeReader, kind: 'given' }), 'env_box')).rejects.toThrow(/^refused: /)
+  })
+
+  it('answers only its own box: another computer, or any caller while it has no box, is refused', async () => {
+    const { fleet: f } = fleet({ selfTarget: () => 'own', box: () => 'env_box' })
+    await expect(f.serve(caller(), asked(codeReader), 'env_mini')).rejects.toThrow('refused: this computer answers the fleet only for its own box')
+    const { fleet: alone } = fleet({ selfTarget: () => 'own', box: () => null })
+    await expect(alone.serve(caller(), asked(codeReader), 'env_box')).rejects.toThrow('refused: this computer answers the fleet only for its own box')
   })
 })
 
@@ -263,7 +270,7 @@ describe('Read every Work thread across his computers', () => {
   const list = [{ host: 'env_mac', workspaceId: 'code', linkId: 'wl_code' }]
   const onBox = (sides: unknown[] = list) =>
     new EveryThread({ environmentId: 'env_box', settings: { getSetting: () => JSON.stringify(sides), setSetting: () => {} }, isBox: () => true, kindOf: (h) => kinds[h] ?? null, box: () => null, ask: async () => false })
-  const docket: FleetReader = { ...codeReader, workspace: { id: 'code', linkId: 'wl_code' }, routine: false }
+  const docket: FleetReader = { ...codeReader, workspace: { id: 'code', linkId: 'wl_code' }, routine: false, ownLine: true }
   const under = async (sides: unknown[] | undefined, body: () => Promise<void>) => {
     setEveryThread(onBox(sides))
     try {
@@ -299,18 +306,24 @@ describe('Read every Work thread across his computers', () => {
 
   it('withholds Purdue from a far reader a routine may have started: one that says so, or an older host that says nothing', () =>
     under(undefined, async () => {
-      const { routine: _r, ...older } = docket
-      for (const reader of [{ ...docket, routine: true }, older]) {
+      const { routine: _r, ...silent } = docket
+      for (const reader of [{ ...docket, routine: true }, silent]) {
         expect(await fleetSees(facts, reader, PURDUE, null)).toBeNull()
         expect(await fleetSees(facts, reader, HYPIXEL, null)).toEqual({ job: 'hypixel' })
       }
     }))
 
+  it("grants nothing to a far reader another workspace's thread started, or whose host does not say", () =>
+    under(undefined, async () => {
+      const { ownLine: _o, ...older } = docket
+      for (const reader of [{ ...docket, ownLine: false }, older]) expect(await fleetSees(facts, reader, HYPIXEL, null)).toBeNull()
+    }))
+
   it("the box passes the asking thread's workspace and routine mark on to the reader it fans out", async () => {
     const { fleet: f, calls } = fleet({ peers: () => PEERS })
-    const asker = { ...caller(), workspace: { id: 'code', linkId: 'wl_code' }, routine: false }
+    const asker = { ...caller(), workspace: { id: 'code', linkId: 'wl_code' }, routine: false, ownLine: true }
     await f.serve(asker, { op: 'list', linkId: null, reader: { scope: 'code', sector: null } }, 'env_mac')
-    expect(calls.map(([, a]) => a.reader).every((r) => r?.routine === false && r.workspace?.linkId === 'wl_code')).toBe(true)
+    expect(calls.map(([, a]) => a.reader).every((r) => r?.routine === false && r.ownLine === true && r.workspace?.linkId === 'wl_code')).toBe(true)
     calls.length = 0
     await f.serve({ ...asker, routine: undefined }, { op: 'list', linkId: null, reader: { scope: 'code', sector: null } }, 'env_mac')
     expect(calls.every(([, a]) => a.reader?.routine === undefined)).toBe(true)

@@ -271,7 +271,7 @@ describe("a code workspace's Read every Work thread", () => {
     expect(theSwitch().getAttribute("aria-checked")).toBe("false");
     fireEvent.click(theSwitch());
     await tick();
-    expect(headConfirm()).toMatchObject({ title: "Read every Work thread?", body: "Threads in temp-code can then read every job's threads. They can change none of them.", action: "Turn on" });
+    expect(headConfirm()).toMatchObject({ title: "Read every Work thread?", body: "Threads in temp-code can then read every job's threads. Their text, quoted mail included, reaches this workspace's models.", action: "Turn on" });
     await answer(false);
     await tick();
     expect(presses(request)).toEqual([]);

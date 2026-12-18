@@ -534,17 +534,33 @@ work/links/LinkSections.tsx `EveryThreadRow`; it asks once before it turns on, a
 - **His press alone.** `work.links.setEveryThread` takes `mustBeHim` (no thread, peer host, MCP key or read key) and
   is refused on a computer that is not the box (`KEPT_ON_THE_BOX`). The window reads `work.links.everyThread` from
   the workspace's own computer, which names the box (waiting `EVERY_THREAD_READ_MS`, 30 s); the press goes to the
-  box's link. No box, or a given or managed computer the box will not answer (`NOT_HIS`): no row.
+  box's link. No box, or a given or managed computer the box will not answer (`NOT_HIS`): no row. A given or managed
+  computer's key may not make that read on the box either (`GIVEN_REFUSED`, capabilities.ts). A workspace of the
+  box's own is stored under the link id the box records for it (`ownLinkId`), not the one the window sent.
+- **Which box.** A computer asks, and answers `thread.fleet` for, the box by its binding (index.ts `boundBox`: the
+  giver's admin link, else the box a given or own computer was set up with), never merely a connected Linux host. A
+  `thread.fleet` call from any other host is refused (fleet/threads.ts `serve`).
 - **Who it grants.** A reader on the box, the giver or an own computer, by the box's bindings; the box answers only
   his own computers' asks. Never a fenced reader: a Work thread, a code thread a job started (marked), or their
   subagents and starts (`everyThreadGrant`, work/scope.ts).
-- **What it reaches.** `reachConfirmed` asks it after the links say no, so it adds reads alone: `app_list_threads`,
+- **Only the workspace's own line.** The grant follows a thread's parent and `startedBy` up to the top
+  (`ownLine`): one thread on the way outside the workspace, or one this host does not know, and there is no grant.
+  His own starts there, and threads the workspace's own threads start there, keep it. A thread another workspace's
+  thread started in it does not: the workspace that builds the app sees everything, not every code thread he has.
+  A far reader carries the answer as its host stamps it (`ownLine`); a host that stamps nothing grants nothing. A
+  thread started into the workspace from another computer fails closed: its starter is a far id this host cannot
+  walk, even when it sat in the same linked workspace there.
+- **What it reaches.** `readReach` asks it after the links say no (`reachConfirmed`, which keeps to the links), and
+  only the reads call `readReach` (everyThreadReach.test.ts pins its callers): `app_list_threads`,
   `app_read_thread`, search, here and across his computers (`fleetSees`; a far thread the reader did not start is
   read through the box, `thread.fleet` op `read`, never `crossHost.events`). A Work thread is in no code project, so
-  a list shows it with `allProjects`. A thread's notes, plan and report come with it. Each read opens with the line naming its job (`materialLineOf`). The sync `reach` and `withinFence` are
-  unchanged, so writes, starts, holds and automatic input stay where they were. No job's files, mail, LifeOS
-  sectors or add-ons: those keep the link. A seed is not a read: `app_start_thread`'s seeds and the seed a thread
-  picks keep the link rule (`linkReach`), since the starter chose them, not the reader.
+  a list shows it with `allProjects`. A read is the thread's digest, as a link read is: its notes and its closing
+  words at the head, then the newest dialogue; it names the plan's path but does not carry the plan. Each read opens
+  with the line naming its job (`materialLineOf`). The sync `reach` and `withinFence` are unchanged, so writes,
+  starts, holds and automatic input stay where they were; so are a parent's wait and check of its own children,
+  and a successor's `from`. No job's files, mail, LifeOS sectors or add-ons: those keep the link. A seed is not a
+  read: `app_start_thread`'s seeds and the seed a thread picks keep the link rule (`reachConfirmed`), since the
+  starter chose them, not the reader.
 - **Purdue.** A reader a routine may sit above reads a Purdue thread (`EVERY_THREAD_UNATTENDED_WITHHELD`, the
   msforms list), a job with no sector, or a thread whose job it cannot name, as state alone. A far reader counts as a routine's unless its
   host stamps `routine: false`; an older host that stamps nothing counts as one. This holds at the first read only:
@@ -564,15 +580,36 @@ work/links/LinkSections.tsx `EveryThreadRow`; it asks once before it turns on, a
 | Sectors, add-ons, mail, files | only the thread reads ask the grant | everyThreadReach.test.ts "reaches no sector" |
 | Automatic input | the sync `reach` gives state, as before | everyThreadReach.test.ts "reads only" |
 | A routine's reader and Purdue | state alone, here and far; a job with no sector too | everyThreadReach.test.ts "routine-started", threads.test.ts "withholds Purdue" |
-| A seed carries it | seeds keep the link rule (`linkReach`) | everyThreadReach.test.ts "a seed is not a read" |
+| A seed carries it | seeds keep the link rule (`reachConfirmed`) | everyThreadReach.test.ts "a seed is not a read" |
+| Another workspace plants a thread in it | `ownLine` walks parent and `startedBy`; one outside, or unknown, grants nothing | everyThreadReach.test.ts "a thread another workspace's thread started in it", threads.test.ts "grants nothing to a far reader" |
+| A grant leaks into waits or writes | only the read sites call `readReach` | everyThreadReach.test.ts "only the thread reads ask the grant" |
+| A Linux host poses as the box | asks and answers go to the box by binding (`boundBox`) | threads.test.ts "answers only its own box" |
+| A given computer reads the list | `GIVEN_REFUSED` on its key; `answer` refuses its asks | `GIVEN_REFUSED` row in work/asks.ts (workAsksGuard.test.ts); everyThread.test.ts "the grant" |
+| The window names the wrong link id | the box takes its own record (`ownLinkId`) | everyThread.test.ts "names the box's own workspace" |
 | A far id it did not start | read through the box, which judges the switch | everyThreadReach.test.ts "a far thread it did not start" |
 | A host names a workspace with no fence stamp | the box passes the workspace on only beside `fenced` | threads.test.ts "passes no workspace" |
 
-**The second hop, named not closed.** Words a reader took through the switch are its own afterwards: a plain code
-thread that reads that reader (any code thread may) reads them, with no material line, Purdue's included; so does a
-job linked to Docket. Closing it would mark every thread that ever read through the switch; he chose the reach.
-Two smaller gaps stand: a workspace that gains a `linkId` after he turned it on is named by host and id until he
-presses again, and the box trusts its own reader's host with no check of its own (no path asks it otherwise).
+**The second hop, named not closed.** Words a reader took through the switch are its own afterwards. Nothing marks
+the thread that read them, so every way its words leave it carries them, with no material line, Purdue's included:
+
+- **Reading the reader.** A plain code thread that reads it (any code thread may) gets them in its digest; so does
+  a job linked to Docket.
+- **The mirror.** `.temp-code/threads/<id>.md` in the reader's checkout keeps its tool calls and its own words, not
+  the text a read returned (a tool result is kept as its error flag alone). What the reader wrote about what it read
+  is there, and so in any file read or commit of that folder.
+- **INDEX.md.** One line a thread, its title and its state: a title the reader chose from what it read shows there.
+- **PROJECT.md.** A log line the reader writes is its words, read by every thread of the project.
+- **A master's reports.** A batch thread's settle report reaches its master, and through it the board and the
+  master's own report.
+- **A move.** The giver may move a thread to a given computer (shared/moving.ts); the reader's history goes with it.
+
+No cheap check closes any of these. A move check that refused a switched workspace's threads would still let pass a
+thread of another workspace that read one of them; refusing the right threads needs every thread that ever read
+through the switch, and every thread that read one of those, marked as it reads. He chose the reach on that ground.
+Smaller gaps stand too: a workspace that gains a `linkId` after he turned it on is named by host and id until he
+presses again; the box trusts its own reader's host with no check of its own (no path asks it otherwise); a thread
+started from another computer fails closed (above); and a box's record of another computer's workspace is not
+kept, so the link id of a far workspace is the window's word.
 
 ## Add code
 

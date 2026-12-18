@@ -236,10 +236,10 @@ export function CodeJobsSection({ workspace, children }: { workspace: WorkspaceM
 /** One request over this window's link to a computer; one it has no link to refuses. */
 const ask = <T,>(environmentId: string, method: string, params: unknown): Promise<T> => Promise.resolve().then(() => registry.linkOf(environmentId).request<T>(method, params));
 
-/** The confirm before his press turns it on: what it grants, once. */
+/** The confirm before his press turns it on: what it grants and what it costs, once. */
 export const everyThreadAsk = (name: string) => ({
   title: "Read every Work thread?",
-  body: `Threads in ${name} can then read every job's threads. They can change none of them.`,
+  body: `Threads in ${name} can then read every job's threads. Their text, quoted mail included, reaches this workspace's models.`,
   action: "Turn on",
 });
 

@@ -1905,6 +1905,11 @@ export async function startServer(
   // through the box, each judged on its own host by the reader's fence; the box keeps one claim per linked project
   // and branch (fleet/claims.ts).
   const fleetBox = (): string | null => peers.all().find((l) => l.connected && l.build?.platform === 'linux')?.id ?? null
+  // The box by its binding: the giver's admin link to it, else the box a given or own computer was set up with (as
+  // policyHome). Whose thread.fleet a computer answers, and where it asks Read every Work thread: never just a Linux link.
+  // The box itself has none.
+  const boundBox = (): string | null =>
+    isHeadless() ? null : (peers.all().find((l) => l.connected && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => l.connected && !!given?.isBox(l.id)))?.id ?? null
   const fleetPeers = (): FleetPeer[] =>
     hostsTable
       .answer()
@@ -1924,7 +1929,7 @@ export async function startServer(
     selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
     ...(isHeadless() ? { peers: fleetPeers } : {}),
     call: (envId, caller, args, deadlineMs) => hostLinks.call(envId, 'thread.fleet', { caller, args }, deadlineMs),
-    box: fleetBox,
+    box: boundBox,
     workspaceOf: (session) => {
       const w = workspaceOfSession(scopeFactsOf(registry), session)
       return w ? { id: w.id, linkId: w.linkId ?? null } : null
@@ -1939,7 +1944,11 @@ export async function startServer(
       settings: store,
       isBox: isHeadless,
       kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
-      box: fleetBox,
+      box: boundBox,
+      ownLinkId: (id) => {
+        const w = registry.listWorkspaces().find((w) => w.id === id)
+        return w ? (w.linkId ?? null) : undefined
+      },
       ask: async (box, reader, ms) => {
         const caller = { environmentId, sessionId: 'reach', title: 'Read every Work thread', permission: 'safe' } as const
         const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null } } }, ms)

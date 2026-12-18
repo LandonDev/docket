@@ -296,7 +296,7 @@ export type Reach = 'words' | { job: string } | 'state'
 /** Who reads: a thread of this host, or one of another host, described by its host (the peer the call came from), its
  *  fence and its workspace there (`CrossHostCaller`: `fenced` and `workspace` as its host stamped the caller; absent
  *  from an older host: not fenced, and no workspace, so no grant). */
-export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null }; routine?: boolean }
+export type Reader = { session: SessionMeta } | { host: string; fenced?: boolean; workspace?: { id: string; linkId?: string | null }; routine?: boolean; ownLine?: boolean }
 
 /** The job a thread inside the Work fence belongs to, as a link names it: a Work thread's own workspace here; a marked
  *  code thread's, the job its mark names (`linkFrom`, on the host the mark names). Null for a source outside the fence,
@@ -347,22 +347,9 @@ function readerSide(facts: ScopeFacts, reader: Reader): LinkSide | null {
  * `reach`, with a grant this host reads from a copy confirmed by the job's own host (A R9-S2): a marked thread's job
  * on another host may have been unlinked there while this host was out of reach, so its words go to a reader outside
  * the fence only once that host says the link stands (`checkLinked` with `confirm`, one bounded pull). Not asked, or
- * not linked: its state. Every other answer is `reach`'s own.
+ * not linked: its state. Every other answer is `reach`'s own. The links alone: Read every Work thread is `readReach`'s.
  */
 export async function reachConfirmed(
-  facts: ScopeFacts,
-  reader: Reader,
-  thread: SessionMeta,
-  pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
-): Promise<Reach> {
-  const reached = await linkReach(facts, reader, thread, pull)
-  if (reached !== 'state' || !fencedSession(thread)) return reached
-  const grant = await everyThreadGrant(facts, reader)
-  return grant ? everyThreadSees(facts, grant, thread) : 'state'
-}
-
-/** `reachConfirmed` by the links alone: a seed a thread picks (sessions.ts), which its starter chose, not its reader. */
-export async function linkReach(
   facts: ScopeFacts,
   reader: Reader,
   thread: SessionMeta,
@@ -388,6 +375,24 @@ export async function linkReach(
   return found === 'linked' ? reached : 'state'
 }
 
+/**
+ * What a model READING a thread may have of it: `reachConfirmed`, then Read every Work thread (`everyThreadGrant`).
+ * Only the read sites call it (app_read_thread, app_list_threads, app_search_threads here; thread.fleet's for another
+ * computer); a write, start, seed, hold or a parent's wait on its own child asks `reachConfirmed`, and
+ * everyThreadReach.test.ts pins the callers.
+ */
+export async function readReach(
+  facts: ScopeFacts,
+  reader: Reader,
+  thread: SessionMeta,
+  pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null
+): Promise<Reach> {
+  const reached = await reachConfirmed(facts, reader, thread, pull)
+  if (reached !== 'state' || !fencedSession(thread)) return reached
+  const grant = await everyThreadGrant(facts, reader)
+  return grant ? everyThreadSees(facts, grant, thread) : 'state'
+}
+
 /** A reader of a workspace he turned Read every Work thread on for: whether a routine runs above it. */
 export interface EveryThreadGrant {
   routine: boolean
@@ -399,9 +404,10 @@ export const EVERY_THREAD_UNATTENDED_WITHHELD: readonly string[] = MSFORM_UNATTE
 
 /**
  * Read every Work thread (fleet/everyThread.ts, docs/agents/workspace-links.md "Read every Work thread"): a reader
- * outside the fence whose own workspace he turned the switch on for, as the box says now. A fenced reader (a Work
- * thread, or a code thread a job started, and its subagents and starts with it) never has it; nor does a reader from
- * another host whose host does not say it is unfenced. Null: no grant.
+ * outside the fence whose own workspace he turned the switch on for, as the box says now, and whose whole line sits in
+ * that workspace (`ownLine`): a thread a thread of another workspace started there has no grant. A fenced reader (a
+ * Work thread, or a code thread a job started, and its subagents and starts with it) never has it; nor does a reader
+ * from another host whose host does not say it is unfenced and of its workspace's own line. Null: no grant.
  */
 export async function everyThreadGrant(facts: ScopeFacts, reader: Reader): Promise<EveryThreadGrant | null> {
   const every = everyThreadOf()
@@ -409,10 +415,11 @@ export async function everyThreadGrant(facts: ScopeFacts, reader: Reader): Promi
   if ('session' in reader) {
     if (fencedSession(reader.session)) return null
     const w = workspaceOfSession(facts, reader.session)
-    if (!w || !(await every.granted({ host: hostOf(facts), workspace: { id: w.id, linkId: w.linkId ?? null } }))) return null
+    if (!w || !ownLine((id) => facts.session(id), (s) => workspaceOfSession(facts, s)?.id, reader.session.id)) return null
+    if (!(await every.granted({ host: hostOf(facts), workspace: { id: w.id, linkId: w.linkId ?? null } }))) return null
     return { routine: routineRunUp((id) => facts.session(id), reader.session.id) !== null }
   }
-  if (reader.fenced !== false || !reader.workspace) return null
+  if (reader.fenced !== false || !reader.workspace || reader.ownLine !== true) return null
   if (!(await every.granted({ host: reader.host, workspace: reader.workspace }))) return null
   return { routine: reader.routine !== false }
 }
@@ -1028,6 +1035,30 @@ export function writerNeedsPress(get: (id: string) => SessionMeta | null | undef
   if (answer !== null) return answer
   const writer = get(id)
   return !writer || fencedSession(writer)
+}
+
+/**
+ * Whether a thread and every thread above it, by parent and by starter, sit in one workspace (Read every Work thread:
+ * the workspace he turned it on for reads, not a thread another workspace's thread started there). A thread he started
+ * himself has no one above it. A line this host cannot follow to its end (a starter on another host, a row gone, more
+ * than 32 threads) is not its own.
+ */
+export function ownLine(get: (sessionId: string) => SessionMeta | null | undefined, workspaceOf: (s: SessionMeta) => string | null | undefined, sessionId: string): boolean {
+  const first = get(sessionId)
+  const home = first && workspaceOf(first)
+  if (!home) return false
+  const pending = [sessionId]
+  const seen = new Set<string>()
+  while (pending.length) {
+    const id = pending.pop()!
+    if (seen.has(id)) continue
+    if (seen.size >= 32) return false
+    seen.add(id)
+    const at = get(id)
+    if (!at || at.farStarter || workspaceOf(at) !== home) return false
+    for (const up of [at.parentId, at.startedBy]) if (up) pending.push(up)
+  }
+  return true
 }
 
 /** `get` reads a thread's row on this host. Null: no routine above it. `ROUTINE_UNKNOWN`: its line could not be followed. */

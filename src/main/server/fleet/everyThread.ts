@@ -41,6 +41,8 @@ export interface EveryThreadDeps {
   box(): string | null
   /** A computer: the box's answer for `reader` (thread.fleet `everyThread`) within `ms`; an answer that is not one throws. */
   ask(box: string, reader: EveryThreadReader, ms: number): Promise<boolean>
+  /** The box: its own workspace's link id, from its own record; undefined for a workspace it does not hold. */
+  ownLinkId?(workspaceId: string): string | null | undefined
   now?(): number
 }
 
@@ -85,8 +87,13 @@ export class EveryThread {
     return this.list().some((e) => same(e, side))
   }
 
-  /** His press, on the box (the caller checked it is his: links/index.ts `mustBeHim`). Off is never refused. */
-  set(side: EveryThreadSide, on: boolean): void {
+  /**
+   * His press, on the box (the caller checked it is his: links/index.ts `mustBeHim`). Off is never refused. A workspace
+   * of the box's own is named by the link id the box records for it, never the window's word.
+   */
+  set(said: EveryThreadSide, on: boolean): void {
+    const recorded = said.host === this.deps.environmentId ? this.deps.ownLinkId?.(said.workspaceId) : undefined
+    const side = recorded === undefined ? said : { ...said, linkId: recorded }
     const rest = this.list().filter((e) => !same(e, side))
     if (on && side.host !== this.deps.environmentId && !his(this.deps.kindOf(side.host)))
       throw new Error('refused: a given or managed computer never reads every Work thread')

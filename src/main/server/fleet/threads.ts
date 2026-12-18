@@ -16,7 +16,7 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
-import { reachConfirmed, routineRunUp, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
+import { ownLine, readReach, routineRunUp, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
 import { everyThreadOf, KEPT_ON_THE_BOX } from './everyThread'
 
 /**
@@ -54,7 +54,7 @@ export async function fleetSees(
     return sameSector || sameLink ? 'words' : null
   }
   if (!fencedSession(thread)) return 'words'
-  const r = await reachConfirmed(facts, { host: reader.host, fenced: false, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}) }, thread, pull)
+  const r = await readReach(facts, { host: reader.host, fenced: false, ...(reader.workspace ? { workspace: reader.workspace } : {}), ...(reader.routine !== undefined ? { routine: reader.routine } : {}), ...(reader.ownLine !== undefined ? { ownLine: reader.ownLine } : {}) }, thread, pull)
   return r === 'state' ? null : r
 }
 
@@ -94,7 +94,7 @@ export interface FleetDeps {
   peers?(): FleetPeer[]
   /** A thread.fleet call to another host: down a registered computer's link, or up this host's link to the box. */
   call<T>(envId: string, caller: CrossHostCaller, args: FleetArgs, deadlineMs: number): Promise<T>
-  /** This host's link to the box, when it has one. */
+  /** This host's link to the box, by its binding, when it has one. */
   box?(): string | null
   /** The asking thread's workspace and job, as this host stamps them. */
   workspaceOf?(session: SessionMeta): { id: string; linkId: string | null } | null
@@ -107,20 +107,21 @@ export class FleetThreads {
   // ── the asking side: a thread's tool ─────────────────────────────────
 
   /** The reader's own fence and job, as its host says them. */
-  private self(session: SessionMeta): Pick<FleetReader, 'scope' | 'fenced' | 'sector' | 'workspace' | 'routine'> {
+  private self(session: SessionMeta): Pick<FleetReader, 'scope' | 'fenced' | 'sector' | 'workspace' | 'routine' | 'ownLine'> {
     const workspace = this.deps.workspaceOf?.(session) ?? null
     return {
       scope: sessionScopeOf(session),
       fenced: fencedSession(session),
       sector: this.deps.sectorOf?.(session) ?? null,
       ...(workspace ? { workspace } : {}),
-      routine: routineRunUp((id) => this.deps.session(id), session.id) !== null
+      routine: routineRunUp((id) => this.deps.session(id), session.id) !== null,
+      ownLine: !!workspace && ownLine((id) => this.deps.session(id), (s) => this.deps.workspaceOf?.(s)?.id, session.id)
     }
   }
 
   private callerOf(session: SessionMeta): CrossHostCaller {
     const s = this.self(session)
-    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, fenced: s.fenced, ...(s.workspace ? { workspace: s.workspace } : {}), routine: s.routine }
+    return { environmentId: this.deps.environmentId, sessionId: session.id, title: session.title, permission: session.permission, protocol: CROSS_HOST_OWNER_PROTOCOL, fenced: s.fenced, ...(s.workspace ? { workspace: s.workspace } : {}), routine: s.routine, ownLine: s.ownLine }
   }
 
   /**
@@ -146,7 +147,8 @@ export class FleetThreads {
   /**
    * thread.fleet from `from`. On the box, the reader is the computer behind the socket, its kind from the bindings,
    * its fence from the call; the box answers its own threads and asks the others. On a computer, the call comes from
-   * the box, which names the reader; the computer judges its own threads alone.
+   * the box, which names the reader, and from its own box alone (`box`, by its binding): another computer's link that
+   * named a reader would choose its own fence. The computer judges its own threads alone.
    */
   async serve(caller: CrossHostCaller, args: FleetArgs, from: string): Promise<FleetAnswer> {
     if (args.op === 'everyThread') {
@@ -168,11 +170,13 @@ export class FleetThreads {
         sector: said.sector ?? null,
         // A workspace counts only beside a fence stamp: a reader whose fence its host left unsaid is granted nothing.
         ...(caller.workspace && caller.fenced !== undefined ? { workspace: caller.workspace } : {}),
-        ...(caller.routine !== undefined ? { routine: caller.routine } : {})
+        ...(caller.routine !== undefined ? { routine: caller.routine } : {}),
+        ...(caller.ownLine !== undefined ? { ownLine: caller.ownLine } : {})
       }
       if (!mayRead(reader, 'box')) throw new Error(`refused: ${this.deps.hostName(from)} does not read the threads of his other computers`)
       return this.fan(reader, args, from, caller, true)
     }
+    if (from !== this.deps.box?.()) throw new Error('refused: this computer answers the fleet only for its own box')
     const reader = FleetReaderSchema.parse(args.reader)
     if (!mayRead(reader, this.deps.selfTarget())) throw new Error('refused: this computer keeps its threads to itself')
     return this.own(reader, args)

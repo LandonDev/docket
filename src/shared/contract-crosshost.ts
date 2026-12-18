@@ -145,7 +145,10 @@ export const CrossHostCallerSchema = z.object({
   workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }).optional(),
   /** Whether a routine runs above the calling thread, as its host traced it (work/scope.ts `routineRunUp`): Read every
    *  Work thread gives such a reader no Purdue words. Absent from an older host: a routine's. */
-  routine: z.boolean().optional()
+  routine: z.boolean().optional(),
+  /** Whether the calling thread and every thread above it sit in its workspace, as its host traced them (work/scope.ts
+   *  `ownLine`): Read every Work thread grants no thread another workspace's thread started. Absent: not. */
+  ownLine: z.boolean().optional()
 })
 export type CrossHostCaller = z.infer<typeof CrossHostCallerSchema>
 
@@ -478,7 +481,9 @@ export const FleetReaderSchema = z.object({
   sector: z.string().max(80).nullable().optional(),
   workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }).optional(),
   /** Whether a routine runs above the reader (CrossHostCaller `routine`); absent: a routine's. */
-  routine: z.boolean().optional()
+  routine: z.boolean().optional(),
+  /** Whether the reader's whole line sits in its workspace (CrossHostCaller `ownLine`); absent: not. */
+  ownLine: z.boolean().optional()
 })
 export type FleetReader = z.infer<typeof FleetReaderSchema>
 
