@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '../../../lib/tcserver/workspaces'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as hosts from '../../../lib/hostState'
 import { devRenders } from '../../../lib/devRenders'
 import { sessionStore, type Link } from '../../../lib/tcserver/store'
 import type { EventRow, SessionMeta } from '../../../lib/tcserver/types'
 import type { Item } from './model'
+import { Panel } from './Panel'
 import { Tail } from './Tail'
 
 const item = (id: string, state = 'online', environmentId = 'far') => ({
@@ -195,4 +196,28 @@ it('falls back to the activity step when a post leaves the latest sixty events',
   view.rerender(panels(false))
   view.rerender(panels(true))
   expect(active).toHaveBeenLastCalledWith(undefined)
+})
+
+it('shows one offline line in the panel and restores the activity step when the post clears', async () => {
+  await attach(['bay'], id => [post(id, 1), message(id, 2)])
+  const thread = item('bay')
+  Object.assign(thread, {
+    state: 'Running', group: 'Running', space: { name: 'Garden' }, pins: [], children: [], pending: []
+  })
+  Object.assign(thread.row, {
+    title: 'Plant the bay', status: 'running', threadType: 'chat', provider: 'claude', latestStep: 'Review the site'
+  })
+  const props = { visible: true, now: 1000, open: vi.fn(), inspect: vi.fn() }
+  const view = render(<Panel {...props} item={thread} />)
+  await screen.findByText('bay message 2')
+  expect(screen.getByText('Step 1')).toBeTruthy()
+  expect(screen.queryByText('Review the site')).toBeNull()
+  act(() => sessionStore.injectPush({ push: 'event', row: row('bay', 3, { type: 'status-update', line: '' }) }, 'far'))
+  await screen.findByText('Review the site')
+  view.rerender(<Panel {...props} item={{ ...thread, host: { state: 'offline' } }} />)
+  expect(screen.getAllByText(/offline/i)).toHaveLength(1)
+  expect(screen.getByText('bay message 2')).toBeTruthy()
+  fireEvent.click(screen.getByLabelText('Preview Plant the bay'))
+  expect(props.inspect).toHaveBeenCalledWith(thread.row.ref)
+  expect(props.open).not.toHaveBeenCalled()
 })
