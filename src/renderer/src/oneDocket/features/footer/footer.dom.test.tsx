@@ -441,16 +441,24 @@ it("uses the host's waiting detail once and keeps a live request ahead of it", a
 });
 
 it("reads a master at rest over a batch at work as running, and falls back when it is done", async () => {
-  const { chatStatus } = await import("./details");
+  const { chatStatus, mastersAtWork } = await import("./details");
   const brief = (threads: { status: string }[]) => [
     { hostId: "box", brief: { id: "m", threads: threads.map((t, i) => ({ id: `c${i}`, title: "Lane", host: "box", ...t })) } },
   ];
-  const status = (meta: object, masters: ReturnType<typeof brief>) =>
-    // The feed names the host by its link; the chat's ref by its wire id, as a far link's is.
-    chatStatus({ meta: { id: "m", isMaster: true, ...meta }, environmentId: "box", ref: { host: "env-box", sessionId: "m" } } as Parameters<typeof chatStatus>[0], masters as never)?.state;
+  // The feed names the host by its link; the chat's ref by its wire id, as a far link's is.
+  const chat = (meta: object) =>
+    ({ key: "box:m", meta: { id: "m", isMaster: true, ...meta }, environmentId: "box", ref: { host: "env-box", sessionId: "m" } }) as Parameters<typeof chatStatus>[0];
+  const status = (meta: object, masters: ReturnType<typeof brief>) => chatStatus(chat(meta), mastersAtWork([chat(meta)], masters as never))?.state;
   expect(status({ status: "watching" }, brief([{ status: "queued" }]))).toBe("working");
   expect(status({ status: "paused" }, brief([{ status: "queued" }]))).toBe("paused");
   expect(status({ status: "watching" }, brief([]))).toBe("watching");
+  // The selector a list subscribes with: the same string while its masters read the same, and none for a list of no
+  // master, so a feed push re-renders only a list whose master changed.
+  const plain = { ...chat({ status: "idle" }), meta: { id: "p", status: "idle" } } as Parameters<typeof chatStatus>[0];
+  expect(mastersAtWork([plain], brief([{ status: "running" }]) as never)).toBe("");
+  expect(mastersAtWork([chat({ status: "watching" })], brief([{ status: "running" }]) as never)).toBe(
+    mastersAtWork([chat({ status: "watching" })], brief([{ status: "queued" }, { status: "done" }]) as never),
+  );
 });
 
 it("lists a watching master under Running while a thread of its batch idles over live subagents, as the feed pushes it", async () => {

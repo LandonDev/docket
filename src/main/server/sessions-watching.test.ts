@@ -1060,3 +1060,29 @@ it("a thread's own look at its running job's log (tail -5) leaves the log on its
   expect(await readTaskLog(wired.taskLogDeps, id, 'tc', undefined, 0)).toMatchObject({ source: 'file', data: 'checking 212 of 800\n' })
   wired.runWatch.dispose()
 })
+
+it("a thread's row says `landing` while its landing is in flight, and the end pushes it cleared", async () => {
+  const id = await live()
+  const flights = new Set<string>()
+  registry.setLandingProbe((sid) => flights.has(sid))
+  const pushed: (boolean | undefined)[] = []
+  registry.onMeta((m) => void (m.id === id && pushed.push(m.landing)))
+  flights.add(id)
+  registry.setLanding(id, 'Landing, running the checks')
+  expect(registry.get(id)?.landing).toBe(true)
+  expect(pushed.at(-1)).toBe(true)
+  // As mergeReview.ts ends a flight: it is deleted first, then the line hears the end.
+  flights.delete(id)
+  registry.setLanding(id, null)
+  expect(pushed.at(-1)).toBeUndefined()
+  expect(registry.get(id)?.landing).toBeUndefined()
+  // An end with no line held (a settle dropped it) still goes out, so the row's flag cannot stay behind.
+  flights.add(id)
+  registry.setLanding(id, 'Landing, merging')
+  registry.setLanding(id, null)
+  flights.delete(id)
+  const before = pushed.length
+  registry.setLanding(id, null)
+  expect(pushed.length).toBe(before + 1)
+  expect(pushed.at(-1)).toBeUndefined()
+})

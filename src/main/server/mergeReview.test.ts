@@ -41,6 +41,9 @@ function fakeRegistry() {
   const whispers: { id: string; text: string; held?: true }[] = []
   /** What each thread's line was told of its landing, in order; null when it ended. */
   const landings: { id: string; line: string | null }[] = []
+  /** What `landing(id)` answered as each line was told the landing ended (the row's `landing` reads it then). */
+  let landingOf: ((id: string) => string | null) | null = null
+  const landingAtEnd: (string | null)[] = []
   const steerWaiters = new Map<string, Set<(heard: { text: string; ask: boolean }) => void>>()
   const metaListeners = new Set<(m: SessionMeta, producer: string) => void>()
   /** threads whose last turn a person's Stop ended (the tree stop reaches a reviewer) */
@@ -145,6 +148,7 @@ function fakeRegistry() {
     lastTurnStopped: (id) => stoppedByHim.has(id),
     setLanding: (id, line) => {
       landings.push({ id, line })
+      if (line === null && landingOf) landingAtEnd.push(landingOf(id))
     }
   }
   const settle = (id: string, status: SessionMeta['status']): void => {
@@ -180,6 +184,8 @@ function fakeRegistry() {
     open: (): void => void (closed = false),
     whispers,
     landings,
+    watchLanding: (f: (id: string) => string | null): void => void (landingOf = f),
+    landingAtEnd,
     steer,
     /** Stop reaching a thread still queued: archived, its status untouched, the meta pushed. */
     archive: (id: string): void => {
@@ -947,6 +953,7 @@ describe('a landing gives way to a message', () => {
     const ahead = gate()
     void queue.run('gate Batch one', () => ahead.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue })
+    reg.watchLanding((id) => reviews.landing(id))
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
     const p = reviews.mergeBranch(impl, {})
     await tick()
@@ -965,6 +972,8 @@ describe('a landing gives way to a message', () => {
     expect(said).toContain('Landing, running the checks')
     expect(said).toContain('Landing, merging')
     expect(said.at(-1)).toBeNull()
+    // The flight is gone before the line hears the end, so the meta pushed then no longer says `landing`.
+    expect(reg.landingAtEnd).toEqual([null])
   })
 
   it('steered during the gate: says the step that runs; a red gate reports NOT LANDED with the tail', async () => {

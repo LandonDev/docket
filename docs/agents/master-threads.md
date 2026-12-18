@@ -1043,7 +1043,9 @@ this is the short one.
   push's `landing` and `treeHasLiveWork`, a batch child's `busy`), so older
   windows and the phone count it too. It falls back the moment the last
   one is done. A waiting thread is Needs you and a paused one is his pause;
-  neither counts. A failed or stopped one counts for nothing either: the
+  neither counts. Nor does one at rest that will resume by itself (a far
+  `resumes`, a local usage-limit wait) until it starts again. A failed or
+  stopped one counts for nothing either: the
   master's row says Watching and its family's section Needs you. One Docket's rows, the Masters
   page's `working` and `restWords` (Working, not "Waiting on its batch")
   and the menu bar read it. The phone's MastersPage.swift does not yet.
