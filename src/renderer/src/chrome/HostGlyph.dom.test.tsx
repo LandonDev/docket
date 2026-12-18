@@ -2,17 +2,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { HostGlyph } from './HostGlyph'
+import { resetHostFactsForTest, takeMarks } from '../lib/hostFacts'
+import { defaultColorIndex } from '../lib/hostMarks'
+import { TAB_GROUP_COLORS } from '../lib/tabGroups'
 
 /** The registry as the glyph reads it: the hosts, each one's saved platform and live hello. */
 const h = vi.hoisted(() => ({
   environments: [] as { id: string; name: string; platform?: string }[],
-  hellos: new Map<string, { build?: { platform: string } }>(),
+  hellos: new Map<string, { build?: { platform: string }; environmentId?: string }>(),
   transports: new Map<string, string>(),
   listeners: new Set<() => void>(),
   native: 'darwin'
 }))
 
-vi.mock('../lib/connection/status', () => ({ useEnvironments: () => h.environments }))
+vi.mock('../lib/connection/status', () => ({
+  useEnvironments: () => h.environments,
+  useEnvironmentStatus: (id: string) => ({ transport: 'open', lastHello: h.hellos.get(id) ?? null })
+}))
 vi.mock('../lib/connection/registry', () => ({
   LOCAL_ENVIRONMENT_ID: 'local',
   registry: {
@@ -41,9 +47,33 @@ afterEach(() => {
   h.hellos.clear()
   h.transports.clear()
   h.native = 'darwin'
+  resetHostFactsForTest()
 })
 
 describe('HostGlyph', () => {
+  it("draws the computer's mark: its default colour by its own id, then the colour and symbol he picked", () => {
+    h.environments = [TWO[0], { ...TWO[1], platform: 'linux' }]
+    const { container, rerender } = render(<HostGlyph environmentId="env_box" />)
+    const svg = () => glyph(container)!.querySelector('svg')!
+    expect(svg().style.color).not.toBe('')
+    expect(TAB_GROUP_COLORS[defaultColorIndex('env_box')]).not.toBe(TAB_GROUP_COLORS[0])
+    act(() => takeMarks('env_box', { env_box: { color: '#12ab9f', symbol: 'ghost' } }))
+    rerender(<HostGlyph environmentId="env_box" />)
+    // A mascot drawn in his colour: the pixel sprite, not the server icon.
+    expect(svg().getAttribute('shape-rendering')).toBe('crispEdges')
+    expect(svg().style.color).toBe('rgb(18, 171, 159)')
+  })
+
+  it("this window's own computer waits for its id before it takes a colour, then takes its mark by that id", () => {
+    h.environments = TWO
+    const { container, rerender } = render(<HostGlyph environmentId="local" />)
+    expect(glyph(container)!.querySelector('svg')!.style.color).toBe('')
+    h.hellos.set('local', { environmentId: 'env_mac' })
+    act(() => takeMarks('env_box', { env_mac: { color: 2 } }))
+    rerender(<HostGlyph environmentId="local" />)
+    expect(glyph(container)!.querySelector('svg')!.style.color).not.toBe('')
+  })
+
   it('draws nothing while the window knows one host, or for a row with no host', () => {
     h.environments = [TWO[0]]
     expect(glyph(render(<HostGlyph environmentId="local" />).container)).toBeNull()

@@ -8,6 +8,7 @@ import { DevicesGroup, useDevicesPolling } from "./Devices";
 import { ThreadsRows } from "./ThreadsRows";
 import { ComputerGate } from "./read";
 import { LoadSection } from "../../computers/LoadSection";
+import { MarkRow } from "./MarkRow";
 
 /**
  * Settings › Threads, "Threads on this Mac" (docs/agents/settings.md "The pages: computers"): how many threads run at
@@ -21,6 +22,7 @@ export function ThreadsPage({ onOpenSession }: { onOpenSession?: (sessionId: str
   // One computer's page: if it does not answer, that is said once, with no section under it.
   return (
     <ComputerGate host={host}>
+      <MarkRow environmentId={LOCAL_ENVIRONMENT_ID} rows="here" />
       <ThreadsRows host={host} rows="here" />
       <AgentApps host={host} rows="here" />
       <Ready host={host} rows="here" />

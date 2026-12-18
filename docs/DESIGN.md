@@ -1595,7 +1595,7 @@ place, opened by a key many times a day: no motion on open or close.
   has. One grammar in three places: docked as the page's header, afloat in
   full screen, the handle of the pop-out. In order: the glyph (the Windows
   VM's screen, the box's page, a window its machine's own glyph as
-  `HostGlyph` draws it: the laptop for a Mac, the desktop for a PC), on the
+  `HostGlyph` draws it: the computer's mark, its symbol in its colour), on the
   title's line; the title (13px medium on an 18px line; a press closes the
   page and goes to the thread that drives it; the VM's own name is no
   link), and 2px under it, on its left edge, one 12px muted comma sentence
@@ -6254,9 +6254,12 @@ Three glyphs carry colour: `StatusMark`'s, for a state, the type glyph
 (`KindGlyph`), in its kind's tint ("File kind tints"), in the Files place's
 rows, tiles and file headers and on a template's tile only; every canvas tab row draws it muted, so no
 thread's canvas changes. Every other glyph is
-uncoloured: a subagent's role glyph (`AGENT_GLYPHS`), a tool's, the host's.
-The host glyph (chrome/HostGlyph.tsx) stays as it is: 12px, uncoloured, the
-name on hover, drawn only with two or more hosts.
+uncoloured: a subagent's role glyph (`AGENT_GLYPHS`), a tool's.
+A host's glyph is not an icon: it is the computer's mark (`HostMarkGlyph`,
+chrome/HostGlyph.tsx; docs/agents/several-computers.md "Marks"), the symbol
+he picked or its platform's icon, in the computer's colour, as a workspace's
+glyph is drawn; 12px on a row, the name on hover, drawn only with two or more
+hosts. The symbol, not the colour, tells two computers apart.
 A workspace's glyph is not an icon: `WorkspaceGlyph` (chrome/WorkspaceGlyph.tsx)
 draws the person's logo, the repo's icon or the mascot in the workspace's own
 colour, 16px in a rail row and 14px beside text, an image on the 4px radius,

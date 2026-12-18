@@ -437,6 +437,40 @@ The same section's "Releases run on" names the Mac a release builds on
   registry's workspaces notice), so Overview and every list in his
   order follow at once; a save that kept it says nothing.
 
+## Marks
+
+Each computer has a mark, its colour and symbol, so he can tell at a glance
+what runs where. He sets it on the computer's page in the Computers place
+(this computer's on Threads on {mac}): the first row, "Colour and symbol"
+(`pc.mark`, `here.mark`, surfaces/settings/computers/MarkRow.tsx), opens the
+Customize dialog a workspace's look uses (chrome/CustomizeGroupDialog.tsx with
+`plainSymbol`): the group palette (`TAB_GROUP_COLORS`) and the mascots, with
+"Its own icon", the platform's, first.
+
+- Kept in the same `hosts` set as the order: `marks`, a record by environment
+  id of `{ color?, symbol? }` (`HostMarkSchema` in src/shared/hostOrder.ts:
+  a palette index or a hex, a mascot's name), stored as `hosts.marks`. The
+  row reads `hosts.get` and writes the whole set back with its mark changed
+  (`hosts.set`), so it follows the box and every computer as the order does,
+  and `hosts.facts` and `hosts-order` carry `marks` to each window
+  (`HostsTable`, lib/hostFacts.ts `takeMarks`, `hisMarks`).
+- A part he did not pick is the default (lib/hostMarks.ts `hostMarkLook`):
+  the platform's icon (laptop, desktop, server) and a palette colour hashed
+  from the computer's own environment id, never the grey, so three Macs
+  differ before he picks. A mark equal to the default is not kept
+  (`markOf`). This window's own computer takes a colour once its id is known
+  (its hello or `hosts.facts`), so no colour changes on the first paint.
+- One drawing: `HostMarkGlyph` (chrome/HostGlyph.tsx). `HostGlyph` draws it
+  on every thread row, header, the rail, the board, search and the Agents
+  rows; `HostMarkIcon` on Overview's names, the Screens list and the computer
+  bar; `hostMarkMenuIcon` on Move to, Open on, Copy to and Search's Host
+  filter. The symbol tells computers apart without the colour.
+- A given or managed computer reads the marks and writes none: the row has
+  no press there (`ownComputer` of this computer's kind) or for a key that
+  may not `hosts.set`, and the box refuses the set as it refuses the order.
+- The phone's contract decodes `marks`; its glyphs still draw the platform's
+  SF Symbol.
+
 ## Kinds of computer
 
 Every computer but the box has one kind (src/shared/computerKind.ts):

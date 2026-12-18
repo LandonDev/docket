@@ -108,3 +108,16 @@ describe("CustomizeGroupDialog", () => {
     await waitFor(() => expect(logos.clearProjectLogo).toHaveBeenCalledWith("local", "app"));
   });
 });
+
+describe("CustomizeGroupDialog with a plain symbol (a computer's)", () => {
+  it("offers the computer's own icon first, picked until he picks a mascot, and saves it as no mascot", async () => {
+    const { onSave } = open({ logoProject: null, showName: false, plainSymbol: { label: "Its own icon", icon: <svg data-own-icon="" /> } });
+    expect(screen.getByText("Symbol")).toBeTruthy();
+    expect(screen.queryByText("Mascot")).toBeNull();
+    const own = screen.getByRole("button", { name: "Its own icon" });
+    expect(own.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0].mascot).toBe("");
+  });
+});

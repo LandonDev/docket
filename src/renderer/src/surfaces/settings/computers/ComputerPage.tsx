@@ -50,6 +50,7 @@ import { SectionRead, useComputerRead, lacksMethod } from "./read";
 import { LoadSection } from "../../computers/LoadSection";
 import { Permissions } from "../../computers/Permissions";
 import { SyncSection } from "../../computers/SyncView";
+import { MarkRow } from "./MarkRow";
 
 /** How each computer's page's first read stands: out, failed, or answered. While it is out the title line and the
  *  version are bones; failed, they claim nothing (round 2, rules 1 and 4). A computer with no page open is absent. */
@@ -243,6 +244,7 @@ export function OtherComputerPage({ environmentId, advancedOpen = false }: { env
   if (away)
     return (
       <>
+        <MarkRow environmentId={environmentId} rows="pc" />
         <VersionSection host={host} />
         <Setup host={host} />
         <WorkRow environmentId={environmentId} />
@@ -277,6 +279,7 @@ function InReach({ host, web, advancedOpen }: { host: Host; web: boolean; advanc
     );
   return (
     <>
+      <MarkRow environmentId={environmentId} rows="pc" />
       {web ? null : <VersionSection host={host} />}
       {web ? null : <Setup host={host} />}
       <ThreadsRows host={host} rows="pc" saysWhoCan={false} />

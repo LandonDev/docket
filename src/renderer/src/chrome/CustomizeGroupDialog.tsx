@@ -1,5 +1,5 @@
 import { dialogErrorWords } from "../lib/dialogErrorWords";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group";
@@ -43,6 +43,9 @@ type Props = {
   mascotName: string | null;
   /** The key the default mascot is hashed from. */
   mascotProject: string;
+  /** A symbol before the mascots that stands for none, its pick an empty name: a computer's own platform icon
+   *  (`HostMarkGlyph`). Given, the row is "Symbol" and no mascot is picked until he picks one. */
+  plainSymbol?: { label: string; icon: ReactNode };
   /** Awaited: a refusal stays in the dialog. */
   onSave: (look: GroupLook) => void | Promise<void>;
   /** A logo was set or removed (the caller reloads its logos). */
@@ -51,6 +54,8 @@ type Props = {
 };
 
 const CUSTOM = "custom";
+/** The plain symbol's toggle value (a toggle takes no empty one); saved as an empty mascot. No mascot is so named. */
+const PLAIN = "plain";
 
 /**
  * A project's (or tab group's) look in one place: name, logo, colour and
@@ -79,6 +84,7 @@ function CustomizeForm({
   logoProject,
   mascotName,
   mascotProject,
+  plainSymbol,
   onSave,
   onLogoChange,
   onClose,
@@ -89,7 +95,7 @@ function CustomizeForm({
   const [name, setName] = useState(label);
   const [color, setColor] = useState<string>(customColor != null ? CUSTOM : String(colorIndex ?? 0));
   const [custom, setCustom] = useState(customColor ?? normalizeHex(currentColor));
-  const [mascot, setMascot] = useState(projectMascot(mascotProject, mascotName).name);
+  const [mascot, setMascot] = useState(plainSymbol && !mascotName ? PLAIN : projectMascot(mascotProject, mascotName).name);
   // The logo as it will be: kept, a picked file (held until Save), or removed.
   const [logo, setLogo] = useState<{ kind: "keep" } | { kind: "set"; path: string } | { kind: "remove" }>({ kind: "keep" });
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +117,7 @@ function CustomizeForm({
         name: name.trim(),
         colorIndex: index === 0 ? null : index,
         customColor: color === CUSTOM ? custom : null,
-        mascot,
+        mascot: mascot === PLAIN ? "" : mascot,
       });
       setPending(false);
       close ? close(onClose) : onClose();
@@ -184,13 +190,18 @@ function CustomizeForm({
           {color === CUSTOM ? <ColorPicker value={custom} onChange={setCustom} /> : null}
         </div>
 
-        <Field label="Mascot">
+        <Field label={plainSymbol ? "Symbol" : "Mascot"}>
           <ToggleGroup
             value={[mascot]}
             onValueChange={(next) => next[0] !== undefined && setMascot(next[0])}
             size="sm"
             className="w-full flex-wrap gap-1"
           >
+            {plainSymbol ? (
+              <ToggleGroupItem value={PLAIN} aria-label={plainSymbol.label}>
+                {plainSymbol.icon}
+              </ToggleGroupItem>
+            ) : null}
             {PROJECT_MASCOTS.map((each) => (
               <ToggleGroupItem key={each.name} value={each.name} aria-label={`Mascot ${each.name}`}>
                 <ProjectMascot project={groupId} name={each.name} className="size-3.5" />
