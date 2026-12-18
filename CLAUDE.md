@@ -400,7 +400,8 @@ Read the file a task touches before changing that subject.
   `saveIndexRefresh`, rate pushes, board, /ui compression, database writes, `historyReadGate.ts`, reader pool.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
 - [One Docket](docs/agents/one-docket.md) — restart selects a layout for `AppShell`.
-  Packages keep classic. One tab per job with its repos, one per standalone repo.
+  Classic is the default. Turn on One Docket in Settings and restart.
+  One tab per job with its repos, one per standalone repo.
   Tab actions and New… share the workspace menu. Order, visibility, colour, mascot and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private

@@ -132,16 +132,16 @@ export function localUserData(
 /** The id Windows files the app's taskbar button, jump list and toasts under: the installer's shortcut carries the same one (electron-builder.yml `appId`). */
 export const APP_USER_MODEL_ID = 'dev.landon.tempcode'
 
-/** Until acceptance, only an isolated, unpackaged preview can offer the layout switch. */
-const LAYOUT_SWITCH_RELEASED = false
+/** Packages offer the switch. An unpackaged proof still needs a separate profile. */
+const LAYOUT_SWITCH_RELEASED = true
 export function layoutSwitchAvailable(
   packaged: boolean,
   env: NodeJS.ProcessEnv,
   userData: string,
   defaultUserData: string
 ): boolean {
-  if (LAYOUT_SWITCH_RELEASED) return true
-  if (packaged || env.TEMP_CODE_ONE_DOCKET_PROOF !== '1' || !env.TEMP_CODE_USER_DATA) return false
+  if (packaged) return LAYOUT_SWITCH_RELEASED
+  if (env.TEMP_CODE_ONE_DOCKET_PROOF !== '1' || !env.TEMP_CODE_USER_DATA) return false
   // dev:prod supplies the installed directory. The move to Docket can also
   // leave a symlink or junction at its old name. Compare the directories too.
   if (resolve(userData) === resolve(defaultUserData)) return false

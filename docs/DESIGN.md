@@ -6590,8 +6590,8 @@ add"). It wears Work's theme and follows it.
 
 ## One Docket
 
-Use the [launch switch](agents/one-docket.md#switch-at-restart) in an
-isolated desktop preview. Packaged builds keep the classic layout.
+Classic is the default on desktop. The [One Docket switch](agents/one-docket.md#switch-at-restart)
+applies on restart.
 Settings → General → Window shows **Restart to apply** after a change.
 All windows keep their layout until restart. If One Docket fails to
 open, give one reason and **Restart in the old layout**.

@@ -6,16 +6,16 @@ threads outside workspaces. Docket picks the computer when you navigate.
 
 ## Switch at restart
 
-Packaged builds still open the classic app. The web app has no switch.
-For a separate desktop profile, follow the
-[proof guide](../../scripts/one-docket-proof/README.md). In **Settings →
-General → Window**, change **One Docket**. The row says **Restart to apply**.
-Undo the change or press **Restart**. A reload or a new window keeps the
-current layout. A normal restart applies the pending choice.
+Classic is the default on desktop. In **Settings → General → Window**,
+turn on **One Docket** and press **Restart**. Turn it off and restart to
+return to Classic. Until then, the row says **Restart to apply**. You can
+undo the change. Reloading or opening another window keeps the current
+layout. The web app has no switch.
 
-- `src/main/windowFrame.ts` keeps `LAYOUT_SWITCH_RELEASED` false.
-  `layoutSwitchAvailable` checks for an unpackaged proof run and a separate
-  data directory. A link to the installed profile fails the check.
+- In `src/main/windowFrame.ts`, `LAYOUT_SWITCH_RELEASED` enables the
+  switch in packaged builds. For unpackaged builds, `layoutSwitchAvailable`
+  still requires `TEMP_CODE_ONE_DOCKET_PROOF=1` and a separate data
+  directory. See the [proof guide](../../scripts/one-docket-proof/README.md).
 - `src/main/windows.ts` gives all eligible windows one launch ID. Under
   `src/renderer/src`, `root/choice.ts` owns `docket.oneDocket.enabled.v2`.
   `bootChoice` stamps the running and pending choices in `docket.layout.launch`.

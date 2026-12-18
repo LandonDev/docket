@@ -8,7 +8,7 @@ for a new run.
 
 | Pilot assumption | Current behavior |
 | --- | --- |
-| The saved opt-in selects the frame. | The new launch choice ignores the old preference. Packaged builds use the classic app. An eligible preview applies the switch on restart. |
+| The saved opt-in selects the frame. | The new launch choice ignores the old preference. Classic is the default. The desktop switch takes effect on restart. |
 | The frame runs inside the old app. | Each root supplies its own layout to `AppShell`. One Docket never mounts the old sidebar. |
 | Visiting a workspace means choosing a computer and a copy. | Tabs use workspace keys. A job and its linked repos share a tab. A thread still has a host and session ID. |
 | The pilot’s shared layout describes the current workspaces. | The window builds its list from native rows, sectors and grants. The current layout record syncs order, hidden tabs and page stars. |

@@ -126,7 +126,7 @@ describe('where the data lives', () => {
   })
 })
 
-it('offers the proof switch only to a separate, unpackaged profile', () => {
+it('offers the desktop switch in packages and limits unpackaged proofs to a separate profile', () => {
   const root = mkdtempSync(join(tmpdir(), 'layout-switch-'))
   try {
     const installed = join(root, 'installed')
@@ -136,7 +136,8 @@ it('offers the proof switch only to a separate, unpackaged profile', () => {
     mkdirSync(preview)
     symlinkSync(installed, alias, 'junction')
     const env = { TEMP_CODE_USER_DATA: preview, TEMP_CODE_ONE_DOCKET_PROOF: '1' }
-    expect(layoutSwitchAvailable(true, env, preview, installed)).toBe(false)
+    expect(layoutSwitchAvailable(true, {}, installed, installed)).toBe(true)
+    expect(layoutSwitchAvailable(true, env, preview, installed)).toBe(true)
     expect(layoutSwitchAvailable(false, {}, preview, installed)).toBe(false)
     expect(layoutSwitchAvailable(false, { TEMP_CODE_ONE_DOCKET_PROOF: '1' }, preview, installed)).toBe(false)
     expect(layoutSwitchAvailable(false, env, preview, installed)).toBe(true)
