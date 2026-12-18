@@ -30,8 +30,19 @@ function hostLink(start: Answer | Error) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** A window's storage, kept across "windows" (module reloads) in one test. */
+function storage() {
+  const rows = new Map<string, string>();
+  return {
+    getItem: (key: string) => rows.get(key) ?? null,
+    setItem: (key: string, value: string) => void rows.set(key, value),
+    removeItem: (key: string) => void rows.delete(key),
+  };
+}
+
 let mod: typeof import("./workspaceScheme");
 beforeEach(async () => {
+  vi.stubGlobal("localStorage", storage());
   vi.resetModules();
   mod = await import("./workspaceScheme");
 });
@@ -123,6 +134,99 @@ describe("a workspace's choice", () => {
     await settle();
     expect(mod.schemeEditable("code:local:w1")).toBe(false);
     expect(mod.schemeEditable(null)).toBe(false);
+  });
+});
+
+describe("a key that moves", () => {
+  it("wears a choice made under a copy's wire key under its link's key (Classic: the record's link hints)", async () => {
+    const { link } = hostLink({
+      workspaceLayout: {
+        workspaces: { "code:env-box:w1": { scheme: { value: "light", at: 5 } } },
+        links: { "code:env-box:w1": { value: "code:L1", at: 6 } },
+      },
+      follow: false,
+    });
+    mod.startWorkspaceSchemes(link as never);
+    await settle();
+    expect(mod.workspaceChoice("code:L1")).toBe("light");
+  });
+
+  it("wears it through One Docket's moves, and a newer choice under the link's key wins", async () => {
+    const { link, push, sets } = hostLink({
+      workspaceLayout: { workspaces: { "code:env-box:w1": { scheme: { value: "light", at: 5 } } } },
+      follow: false,
+    });
+    mod.startWorkspaceSchemes(link as never);
+    await settle();
+    expect(mod.workspaceChoice("code:L1")).toBe("dark");
+    mod.moveSchemeKeys(new Map([["code:env-box:w1", "code:L1"]]));
+    expect(mod.workspaceChoice("code:L1")).toBe("light");
+    push({ push: "workspaceLayout", workspaceLayout: { workspaces: { "code:L1": { scheme: { value: "system", at: 9 } } } }, follow: false });
+    expect(mod.workspaceChoice("code:L1")).toBe("system");
+    // An older choice under the link's key loses to the copy's newer one.
+    mod.moveSchemeKeys(new Map([["code:env-box:w2", "code:L2"]]));
+    push({
+      push: "workspaceLayout",
+      workspaceLayout: { workspaces: { "code:L2": { scheme: { value: "dark", at: 1 } }, "code:env-box:w2": { scheme: { value: "light", at: 2 } } } },
+      follow: false,
+    });
+    expect(mod.workspaceChoice("code:L2")).toBe("light");
+    // A change is written under the key the choice is worn under.
+    mod.setWorkspaceScheme("code:L2", "dark");
+    await settle();
+    expect(Object.keys(sets.at(-1)!.workspaces!)).toEqual(["code:L2"]);
+    expect(mod.workspaceChoice("code:L2")).toBe("dark");
+  });
+
+  it("is undone when the copy is seen on its own again", async () => {
+    const { link } = hostLink({
+      workspaceLayout: {
+        workspaces: { "code:env-box:w1": { scheme: { value: "light", at: 5 } } },
+        links: { "code:env-box:w1": { value: "code:L1", at: 6 } },
+      },
+      follow: false,
+    });
+    mod.startWorkspaceSchemes(link as never);
+    await settle();
+    mod.moveSchemeKeys(new Map([["code:env-box:w1", "code:env-box:w1"]]));
+    expect(mod.workspaceChoice("code:L1")).toBe("dark");
+    expect(mod.workspaceChoice("code:env-box:w1")).toBe("light");
+  });
+});
+
+describe("the window's copy of the choices", () => {
+  const reopen = async () => {
+    vi.resetModules();
+    mod = await import("./workspaceScheme");
+  };
+
+  it("lets the next window wear a choice before the host answers", async () => {
+    const { link } = hostLink({ workspaceLayout: { workspaces: { "code:L1": { scheme: { value: "light", at: 5 } } } }, follow: false });
+    mod.startWorkspaceSchemes(link as never);
+    await settle();
+    await reopen();
+    expect(mod.workspaceChoice("code:L1")).toBe("light");
+    expect(mod.workspaceChoice("job:purdue")).toBe("light");
+    expect(mod.workspaceChoice("job:other")).toBe("dark");
+    // It is only a copy: nothing is written from it.
+    expect(mod.schemeEditable("code:L1")).toBe(false);
+  });
+
+  it("is dropped when the host refuses or clears the record, and after thirty days", async () => {
+    const first = hostLink({ workspaceLayout: { workspaces: { "job:purdue": { scheme: { value: "dark", at: 5 } } } }, follow: false });
+    mod.startWorkspaceSchemes(first.link as never);
+    await settle();
+    first.push({ push: "workspaceLayout.clear" });
+    await reopen();
+    expect(mod.workspaceChoice("job:purdue")).toBeUndefined();
+
+    const second = hostLink({ workspaceLayout: { workspaces: { "job:purdue": { scheme: { value: "dark", at: 5 } } } }, follow: false });
+    mod.startWorkspaceSchemes(second.link as never);
+    await settle();
+    vi.useFakeTimers({ now: Date.now() + 31 * 24 * 60 * 60 * 1000 });
+    await reopen();
+    expect(mod.workspaceChoice("job:purdue")).toBeUndefined();
+    vi.useRealTimers();
   });
 });
 

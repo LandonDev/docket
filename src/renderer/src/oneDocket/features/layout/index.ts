@@ -1,6 +1,7 @@
 import { mergeWorkspaceLayout, parseWorkspaceLayout, type WorkspaceLayout } from "@shared/workspaceLayout";
 import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
+import { moveSchemeKeys } from "../../../lib/workspaceScheme";
 import { registry } from "../../../lib/connection/registry";
 import type { WorkspaceKey } from "../../identity";
 import { takeStars } from "../pages/legacy";
@@ -148,6 +149,7 @@ export function createWorkspaceLayoutStore() {
       for (const key of [...visible, ...current.values()]) {
         if (key.startsWith("code:") && key.includes(":", 5) && !known.has(key)) known.set(key, key);
       }
+      moveSchemeKeys(known);
       if (identityReady && known.size === moves.size && [...known].every(([from, to]) => moves.get(from) === to)) return;
       const carried = reconcileLinks(record, known, stamp, moves);
       identityReady = true;
