@@ -21,15 +21,15 @@ const row = (sessionId: string, seq: number, event: EventRow['event']): EventRow
 const message = (id: string, seq: number) => row(id, seq, { type: 'user-text', text: id + ' message ' + seq })
 const post = (id: string, seq: number) => row(id, seq, { type: 'status-update', line: 'Step ' + seq })
 
-async function attach(ids: string[], rows: (id: string) => EventRow[] | Promise<EventRow[]>, profile: Link['profile'] = 'remote') {
+async function attach(ids: string[], rows: (id: string) => EventRow[] | Promise<EventRow[]>, profile: Link['profile'] = 'remote', moreBefore = false) {
   const environmentId = profile === 'remote' ? 'far' : 'local'
   const metas = ids.map(id => ({
     id, title: id, readAt: 14, updatedAt: 101, provider: 'claude', model: 'claude-sonnet-5-5',
     status: 'idle', cwd: '/garden', permission: 'edits', agentType: 'implementer', threadType: 'chat'
   } as SessionMeta))
-  const request = vi.fn(async (method: string, params?: { sessionId: string }) => {
+  const request = vi.fn(async (method: string, params?: { sessionId: string; beforeSeq?: number }) => {
     if (method === 'session.list') return metas
-    if (method === 'session.events') return { rows: await rows(params!.sessionId), subscribed: true, moreBefore: false, moreAfter: false }
+    if (method === 'session.events') return { rows: await rows(params!.sessionId), subscribed: true, moreBefore, moreAfter: false }
     return null
   })
   const noop = () => () => {}
@@ -124,24 +124,60 @@ it('paints one tail for a push, without sending focus or changing any read mark'
   expect(request.mock.calls.map(([method]) => method)).not.toContain('session.markRead')
 })
 
-it('shows only the last twelve blocks, pins overflow and leaves short replies at the top', async () => {
+it('fills the panel with all loaded blocks and pins the newest at the bottom', async () => {
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000)
   const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(2250)
   await attach(['fern'], id => Array.from({ length: 15 }, (_, i) => message(id, i + 1)))
   const view = render(<Tail item={item('fern')} visible onStatus={vi.fn()} />)
   await screen.findByText('fern message 15')
-  expect(screen.queryByText('fern message 3')).toBeNull()
-  expect(screen.getAllByText(/^fern message /)).toHaveLength(12)
+  const messages = screen.getAllByText(/^fern message /)
+  expect(messages).toHaveLength(15)
+  expect(messages.at(-1)?.textContent).toBe('fern message 15')
   const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
   expect(transcript.closest('[inert]')).toBeTruthy()
   expect(transcript.hasAttribute('data-clipped')).toBe(true)
   // jsdom does not emit the scroll event after the transcript parks its last prompt.
   act(() => { transcript.dispatchEvent(new Event('scroll')) })
   expect(transcript.scrollTop).toBe(250)
-  height.mockReturnValue(2000)
+  height.mockReturnValue(2450)
   act(() => { transcript.dispatchEvent(new Event('scroll')) })
+  expect(transcript.scrollTop).toBe(450)
+})
+
+it('keeps a short reply at the top without a fade', async () => {
+  await attach(['bay'], id => [message(id, 1)])
+  const view = render(<Tail item={item('bay')} visible onStatus={vi.fn()} />)
+  await screen.findByText('bay message 1')
+  const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
   expect(transcript.scrollTop).toBe(0)
   expect(transcript.hasAttribute('data-clipped')).toBe(false)
+})
+
+it('reads exactly one older page if the loaded text still fits, even across a hide and return', async () => {
+  let count = 0
+  const request = await attach(['bay'], id => [message(id, ++count === 1 ? 701 : 700)], 'remote', true)
+  const panel = (visible: boolean) => <Tail item={item('bay')} visible={visible} onStatus={vi.fn()} />
+  const view = render(panel(true))
+  await screen.findByText('bay message 700')
+  expect(screen.getByText('bay message 701')).toBeTruthy()
+  view.rerender(panel(false))
+  view.rerender(panel(true))
+  const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
+  act(() => { transcript.dispatchEvent(new Event('scroll')) })
+  await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))))
+  const reads = request.mock.calls.filter(([method]) => method === 'session.events')
+  expect(reads).toHaveLength(2)
+  expect(reads[1][1]).toMatchObject({ beforeSeq: 701, tail: expect.any(Number) })
+  expect(reads[1][1]).not.toHaveProperty('subscribe')
+})
+
+it('leaves older history alone when the loaded rows already overflow', async () => {
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+  const request = await attach(['bay'], id => [message(id, 701)], 'remote', true)
+  render(<Tail item={item('bay')} visible onStatus={vi.fn()} />)
+  await screen.findByText('bay message 701')
+  await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))))
+  expect(request.mock.calls.filter(([method]) => method === 'session.events')).toHaveLength(1)
 })
 
 it('stops showing bones when the server confirms that the thread is empty', async () => {

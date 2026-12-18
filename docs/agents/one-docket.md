@@ -336,9 +336,11 @@ and size changes take effect at once. A count from a live update must
 hold for 1.5 seconds. A press can hold off a roomier layout until release.
 Arrows follow the grid. Home and End reach the first and last tile.
 
-A panel shows the last 12 transcript blocks. Short replies start at the
-top. Longer ones stay at the end as new words arrive. Open the thread
-to read back. Looking at a panel leaves focus and the read mark alone.
+A panel gives the reader all loaded blocks. If the first page leaves
+room and the host has older rows, a live panel asks for one more page.
+Short replies start at the top. Long threads stay pinned to the newest
+words with a 28px fade at the top. Open the thread to read back.
+Looking at a panel leaves focus and the read mark alone.
 
 `features/overview/live.ts` shares four slots across visible panels and
 Peek. Scrolling a panel out of view, hiding Overview or opening Peek

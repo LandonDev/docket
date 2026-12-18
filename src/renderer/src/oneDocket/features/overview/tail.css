@@ -18,12 +18,16 @@
   flex: none;
   width: min(100%, 800px);
   margin-inline: auto;
-  padding: 4px 16px;
+  padding-block: 4px;
   color: var(--muted-foreground);
 }
 .ov-tail-text .agent-transcript {
   overflow: hidden;
   scrollbar-gutter: auto;
+}
+/* The panel already supplies the inset shared with its facts. */
+.ov-tail-text .agent-transcript > .px-4 {
+  padding-inline: 0;
 }
 .ov-tail-text .agent-transcript[data-clipped] {
   mask-image: linear-gradient(transparent, currentColor 28px);

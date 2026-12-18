@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { memo, useLayoutEffect, useRef, type RefObject } from 'react'
 import { hostWords } from '@shared/hostState'
 import type { EventsPage } from '@shared/wire'
 import { tallyRender } from '../../../lib/devRenders'
@@ -20,6 +20,7 @@ type Props = Pick<TailProps, 'onStatus'> & {
   environmentId: string
   offline?: string
   lastPost: RefObject<Post | null>
+  paged: RefObject<string | null>
 }
 
 // A status post advances the event cursor but makes no transcript block.
@@ -75,26 +76,42 @@ function useStatus({ id, environmentId, onStatus, lastPost }: Props, loaded: boo
 
 // AgentTranscript owns row measurement. A panel follows the end even when a
 // new prompt would normally park at the top of a conversation.
-function useEnd(hasText: boolean) {
+function useEnd(hasText: boolean, pageId: string | null, paged: Props['paged']) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const scroller = box.current?.querySelector<HTMLElement>('.agent-transcript')
-    if (!hasText || !scroller) return
+    const region = box.current
+    if (!region) return
+    const scroller = region.querySelector<HTMLElement>('.agent-transcript')
+    const viewport = scroller ?? region
+    let frame = 0
+    function fill() {
+      frame = 0
+      if (!pageId || paged.current === pageId || !viewport.clientHeight ||
+          viewport.scrollHeight > viewport.clientHeight) return
+      const before = sessionStore.olderBefore(pageId)
+      if (!before || before <= 1 || sessionStore.awaitingLocalHead(pageId)) return
+      // Stop after the page containing the very next older row. An
+      // untargeted loadOlder may keep going to match the full loaded log.
+      paged.current = pageId
+      void sessionStore.loadOlder(pageId, before - 1)
+    }
     const pin = () => {
-      const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-      scroller.toggleAttribute('data-clipped', end > 0)
-      if (Math.abs(scroller.scrollTop - end) > 1) scroller.scrollTop = end
+      const end = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
+      scroller?.toggleAttribute('data-clipped', end > 0)
+      if (Math.abs(viewport.scrollTop - end) > 1) viewport.scrollTop = end
+      if (!end && pageId && paged.current !== pageId && !frame) frame = requestAnimationFrame(fill)
     }
     pin()
     const resize = new ResizeObserver(pin)
-    resize.observe(scroller)
-    for (const child of scroller.children) resize.observe(child)
-    scroller.addEventListener('scroll', pin)
+    resize.observe(viewport)
+    for (const child of viewport.children) resize.observe(child)
+    viewport.addEventListener('scroll', pin)
     return () => {
+      cancelAnimationFrame(frame)
       resize.disconnect()
-      scroller.removeEventListener('scroll', pin)
+      viewport.removeEventListener('scroll', pin)
     }
-  }, [hasText])
+  }, [hasText, pageId, paged])
   return box
 }
 
@@ -105,15 +122,15 @@ const Transcript = memo(function Transcript(props: Props) {
   const current = session?.environmentId === environmentId ? session : undefined
   const phase = current?.load?.phase
   const loaded = !!current?.loaded || phase === 'loaded'
-  const blocks = useMemo(() => current?.blocks.slice(-12) ?? [], [current?.blocks])
+  const blocks = current?.blocks
   useStatus(props, loaded)
-  const box = useEnd(blocks.length > 0)
+  const box = useEnd(!!blocks?.length, loaded && !offline ? id : null, props.paged)
   const failed = phase === 'failed' || phase === 'gone'
   return (
     <>
       {offline && <div className="ov-tail-line truncate" title={offline}>{offline}</div>}
       <div className="ov-tail-text" ref={box}>
-        {blocks.length ? (
+        {blocks?.length ? (
           // No sessionId here. A glance must not take a saved jump or a
           // scroll position from the full conversation, or load older rows.
           <div inert className="h-full">
@@ -130,6 +147,7 @@ const Transcript = memo(function Transcript(props: Props) {
 
 export function Tail({ item, visible, onStatus }: TailProps) {
   const panel = useRef<HTMLDivElement>(null)
+  const paged = useRef<string | null>(null)
   const lastPost = useRef<Post | null>(null)
   const { environmentId, ref } = item.row
   const owner = useSessionMetaValue(visible ? ref.sessionId : null, meta => meta.environmentId)
@@ -143,7 +161,7 @@ export function Tail({ item, visible, onStatus }: TailProps) {
   return (
     <div ref={panel} className="ov-live">
       {id ? (
-        <Transcript key={item.key} {...{ id, environmentId, offline, onStatus, lastPost }} />
+        <Transcript key={item.key} {...{ id, environmentId, offline, onStatus, lastPost, paged }} />
       ) : visible && !matches && (offline || owner ? (
         <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
       ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}
