@@ -4,6 +4,7 @@
  * Here only code enters linkIndex. Jobs group by sector even before the
  * linker clears an old stamp (F1 in shared/projectLinks.ts).
  */
+import { jobKeyOf, soloCodeKey } from "@shared/workspaceKey";
 import { aliasKeys, linkIndex } from "../../lib/linkedRail";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 
@@ -46,11 +47,11 @@ export type JobGroup = Group & {
 };
 export type WorkspaceGroup = CodeGroup | JobGroup;
 
-const singleCodeKey = (host: string, id: string): CodeKey => `code:${host}:${id}`;
+// The key's parts are the host's too (@shared/workspaceKey): Away asks a host by this key.
+const singleCodeKey = soloCodeKey;
 const codeKey = (row: WorkspaceMeta, host: string): CodeKey =>
   row.linkId ? `code:${row.linkId}` : singleCodeKey(host, row.id);
-const jobKey = (row: WorkspaceMeta, host: string): JobKey =>
-  row.sector ? `job:${row.sector}` : `job:${host}:${row.id}`;
+const jobKey: (row: WorkspaceMeta, host: string) => JobKey = jobKeyOf;
 
 export function workspaceKey(row: WorkspaceMeta, host = row.environmentId): CodeKey | JobKey {
   if (row.kind === "work") return jobKey(row, host);

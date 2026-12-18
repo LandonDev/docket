@@ -1,4 +1,5 @@
 import type { WorkspaceLink } from "@shared/contract-work-links";
+import { byLinkAge, chatKey } from "@shared/workspaceKey";
 import {
   workspaceGroups, type CodeGroup, type GroupInput, type JobGroup, type MemberRef,
   type WorkspaceGroup, type WorkspaceGroups, type WorkspaceKey,
@@ -36,7 +37,9 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
   const { groups, groupFor } = snapshot;
   const joined = new Map<JobGroup, Set<CodeGroup>>();
   const inside = new Set<CodeGroup>();
-  for (const link of [...input.links].sort((a, b) => a.madeAt - b.madeAt)) {
+  // A repo's oldest link names its first owner, on every computer alike (threadWorkspaceKey).
+  const eldest = new Map<CodeGroup, JobGroup>();
+  for (const link of [...input.links].sort(byLinkAge)) {
     const job = groupFor({ host: link.workHost, workspaceId: link.workWorkspaceId })
       ?? (link.workSector ? groups.get(`job:${link.workSector}`) : undefined);
     const code = codeForLink(snapshot, link);
@@ -45,6 +48,7 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
     members.add(code);
     joined.set(job, members);
     inside.add(code);
+    if (!eldest.has(code)) eldest.set(code, job);
   }
 
   const tabs: WorkspaceTab[] = [];
@@ -58,7 +62,8 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
     if (job) owners.set(job, [tab]);
     for (const member of code) {
       const list = owners.get(member) ?? [];
-      list.push(tab);
+      if (job && eldest.get(member) === job) list.unshift(tab);
+      else list.push(tab);
       owners.set(member, list);
     }
   }
@@ -70,12 +75,10 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
   return { ...snapshot, boxHost: input.box && snapshot.wireHost(input.box), tabs, tabsFor };
 }
 
-export function chatKey(scope: "work" | "code"): "chats" | "workChats" {
-  return scope === "work" ? "workChats" : "chats";
-}
+export { chatKey };
 
 /** Shared repos follow the job where the thread started. Older threads
- * without an origin use the first owner in tab order. */
+ * without an origin use the job of the repo's oldest link. */
 export function ownerTab(identity: WorkspaceIdentity, member: MemberRef, from?: MemberRef | null) {
   const owners = identity.tabsFor(member);
   const job = from && identity.groupFor(from);
