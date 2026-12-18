@@ -5,6 +5,7 @@ import { SHARE_REFUSALS } from '@shared/work/guestRoles'
 import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
 import { accessRefusal, EMAILS_MAX, fits, gated, gateFacts, GATE_WORDS, guestPrincipal, personKey, PEOPLE_MAX, PURDUE_SECTOR, sameAccess, tidyAccess, type GuestAccess } from '@shared/work/guestAccess'
 import type { GuestWay, ProvenVisitor } from '@shared/work/guestProof'
+import { SIGNIN_MS, SIGNIN_STATE, SIGNIN_WAYS, SIGNIN_WORDS, signinRedirect, type GuestSigninDone, type GuestSigninFacts, type GuestSigninSettings, type SigninWay } from '@shared/work/guestSignin'
 import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestPersonRow, type GuestWho, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
 import { guestProjectionOf, projectionItems, type GuestProjection } from '@shared/work/guestProjection'
 import { fileDocName, type CollabClaims as KitClaims } from 'work-kit/collab-server'
@@ -25,6 +26,12 @@ import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
 import { admit, GUEST_PASS_MS, PURDUE_PASS_MS, type Admitted } from './people'
+import { GOOGLE } from './signin/google'
+import { JwksCache } from './signin/idToken'
+import { MICROSOFT } from './signin/microsoft'
+import { fetchPicture } from './signin/picture'
+import { exchange, type Provider } from './signin/provider'
+import { hostSigninSecrets, signinClient, signinRead, signinWrite, type SigninSecrets } from './signin/settings'
 import { fileLinkId, GuestStore, hashSecret, isLive, peopleNames, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
 import type { AddressKey } from './addressKey'
 import { CODES_TELL, codesKey, codesTitle, dayOf, EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
@@ -87,6 +94,9 @@ const orAfter = <T>(read: Promise<T>, ms: number, fallback: T): Promise<T> =>
       resolve(got)
     })
   })
+/** The most proofs main holds for want of a name, and the names one may try. */
+const HELD_MAX = 500
+const HELD_TRIES = 8
 /** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
 const cutEdge = (now = Date.now()): number => (Math.floor(now / 1000) + 1) * 1000
 
@@ -223,7 +233,14 @@ export class GuestRuntime {
    * takes a rule: a gate nobody can pass is not made. The mailed code is ready when the item's job has an account
    * that can send one now.
    */
-  ways: (source: GuestLinkSource) => Promise<GuestWay[]> = async (source) => ('sector' in (await this.codeReady(source)) ? ['code'] : [])
+  ways: (source: GuestLinkSource) => Promise<GuestWay[]> = async (source) => [...('sector' in (await this.codeReady(source)) ? (['code'] as const) : []), ...this.signinWays()]
+  /** where each sign-in way's client secret is kept: this host's vault (signin/settings.ts); a test's own */
+  signinSecrets: SigninSecrets = hostSigninSecrets
+  /** each sign-in way's provider: its fixed token and key addresses and its rule; a test's own, on loopback */
+  providers: Record<SigninWay, Provider> = { google: GOOGLE, microsoft: MICROSOFT }
+  private readonly jwks: JwksCache
+  /** proofs that stood but lacked a name the link could take, by the hash of the ticket the page holds; ten minutes each */
+  private readonly held = new Map<string, { linkId: string; visitor: ProvenVisitor; until: number; tries: number }>()
 
   constructor(
     private readonly ctx: WorkCtx,
@@ -235,6 +252,7 @@ export class GuestRuntime {
     key?: AddressKey
   ) {
     this.store = new GuestStore(ctx.db, key)
+    this.jwks = new JwksCache(this.fetchFn)
     for (const key of this.store.marks()) {
       this.told.set(key, true)
       this.unconfirmed.add(key)
@@ -333,6 +351,107 @@ export class GuestRuntime {
     const workspaceId = await workspaceOfLink(this.ctx, link, async (l) => (l.source.at === 'lifeos' ? (await this.itemRow(l.source)).sector : null))
     const job = workspaceId ? (this.ctx.db.prepare('SELECT name FROM workspaces WHERE id = ?').get(workspaceId) as { name?: string } | undefined)?.name : undefined
     this.ctx.tell({ kind: CODES_TELL.kind, workspaceId, title: codesTitle(job?.trim() || link.title, why), key: codesKey(workspaceId ?? link.id, dayOf(Date.now(), hisZone(this.ctx))), open: openOf(link, workspaceId) })
+  }
+
+  /**
+   * Sign-in as the link facts carry it ("Sign-in"): the one address a provider sends a browser back to and the client
+   * id of each way that is on. A way is on once he has pasted its client id and secret, and guest pages have an
+   * origin of their own (the redirect is registered with the provider, so it must not move). Null while none is.
+   */
+  signinFacts(): GuestSigninFacts | null {
+    const origin = guestOriginSetting(this.ctx.db)
+    if (!origin) return null
+    const clients: GuestSigninFacts['clients'] = {}
+    for (const way of SIGNIN_WAYS) {
+      const client = signinClient(this.ctx.db, this.signinSecrets, way)
+      if (client) clients[way] = client.clientId
+    }
+    return Object.keys(clients).length ? { redirect: signinRedirect(origin), clients } : null
+  }
+
+  /** The sign-in ways that are on: dark until he sets one. */
+  signinWays(): SigninWay[] {
+    const facts = this.signinFacts()
+    return facts ? SIGNIN_WAYS.filter((way) => !!facts.clients[way]) : []
+  }
+
+  /** What Settings → Files → Guest sign-in reads (`work.guests.signin.get`): never a secret. */
+  signinGet(): GuestSigninSettings {
+    const origin = guestOriginSetting(this.ctx.db)
+    return signinRead(this.ctx.db, this.signinSecrets, origin ? signinRedirect(origin) : null)
+  }
+
+  /** His paste for one way (`work.guests.signin.set`): kept, and every gated link's page told the way is on or off at once. */
+  async signinSet(o: { way: SigninWay; clientId: string; secret?: string }): Promise<GuestSigninSettings> {
+    if (o.clientId.trim() && !guestOriginSetting(this.ctx.db)) throw new Error(`${SIGNIN_WORDS.noOrigin} Nothing changed.`)
+    signinWrite(this.ctx.db, this.signinSecrets, o)
+    await this.sync()
+    this.ctx.push({ push: 'work.guests' })
+    return this.signinGet()
+  }
+
+  /**
+   * A sign-in come back from its provider (`who-exchange`): the code traded with the client's secret, the id token
+   * checked, the provider's rule applied, and the visitor let in through the one door (`admit`), as a mailed code's
+   * is. The secret is read from the vault here and goes to the provider's token address alone.
+   */
+  private async whoExchange(ask: Extract<GuestAsk, { what: 'who-exchange' }>): Promise<GuestSigninDone> {
+    const link = this.store.get(ask.linkId)
+    if (!link || !isLive(link) || !link.access) throw new Error('gone')
+    const origin = guestOriginSetting(this.ctx.db)
+    const client = origin ? signinClient(this.ctx.db, this.signinSecrets, ask.way) : null
+    const provider = this.providers[ask.way]
+    // A way taken off while the visitor was at the provider: nothing is traded.
+    if (!origin || !client || !provider) return { state: 'failed' }
+    const got = await exchange(provider, { ...client, redirect: signinRedirect(origin), code: ask.code, verifier: ask.verifier, nonce: ask.nonce, jwks: this.jwks, fetch: this.fetchFn, log: (why) => this.ctx.log(`guests: ${ask.way} sign-in on ${link.id}: ${why}`) })
+    if ('why' in got) return { state: got.why }
+    // Under a domain rule a Google account counts only when that organisation manages it: `hd` is one of the rule's domains.
+    if (ask.way === 'google' && link.access.kind === 'domain' && !link.access.domains.includes(got.visitor.issuer.hostedDomain ?? '')) return { state: 'unverified' }
+    return this.letIn(link.id, got.visitor)
+  }
+
+  /** A proof held for want of a name (`who-name`), finished with the one the visitor typed. */
+  private async whoName(ask: Extract<GuestAsk, { what: 'who-name' }>): Promise<GuestSigninDone> {
+    const link = this.store.get(ask.linkId)
+    if (!link || !isLive(link) || !link.access) throw new Error('gone')
+    const key = hashSecret(ask.ticket)
+    const held = this.held.get(key)
+    if (!held || held.linkId !== link.id || held.until <= Date.now() || ++held.tries > HELD_TRIES) {
+      if (held?.linkId === link.id) this.held.delete(key)
+      return { state: 'expired' }
+    }
+    return this.letIn(link.id, held.visitor, { name: ask.name, ticket: ask.ticket })
+  }
+
+  /**
+   * A visitor a sign-in proved, through the one door. A name the link cannot take (his, another person's, none)
+   * leaves the proof held ten minutes under a ticket only this page gets, so only the name is asked again: the
+   * provider's code is spent by then. Let in, a Google visitor's own picture is fetched once and kept on their row.
+   */
+  private async letIn(linkId: string, visitor: ProvenVisitor, typed?: { name: string; ticket: string }): Promise<GuestSigninDone> {
+    const got = await this.admit(linkId, visitor, typed?.name)
+    if (!got.ok && (got.why === 'name' || got.why === 'noname')) {
+      if (typed) return { state: got.why, ticket: typed.ticket }
+      const now = Date.now()
+      for (const [k, h] of this.held) if (h.until <= now) this.held.delete(k)
+      while (this.held.size >= HELD_MAX) this.held.delete(this.held.keys().next().value!)
+      const ticket = randomBytes(32).toString('base64url')
+      this.held.set(hashSecret(ticket), { linkId, visitor, until: now + SIGNIN_MS, tries: 0 })
+      return { state: got.why, ticket }
+    }
+    // Let in, or refused for good: the held proof is used up either way.
+    if (typed) this.held.delete(hashSecret(typed.ticket))
+    if (!got.ok) {
+      if (got.why === 'gone') throw new Error('gone')
+      return { state: got.why === 'rule' ? 'rule' : got.why === 'full' ? 'full' : 'removed' }
+    }
+    const allowed = visitor.via === 'google' || visitor.via === 'microsoft' ? this.providers[visitor.via]?.picture : undefined
+    if (visitor.picture && allowed) {
+      const picture = await fetchPicture(visitor.picture, { allowed, fetch: this.fetchFn })
+      // No picture fetched leaves what they had: a sign-in that went wrong on Google's side takes nobody's face away.
+      if (picture) await this.setPicture(linkId, got.person.id, picture)
+    }
+    return { state: 'ok', pass: got.pass }
   }
 
   /** Throws `served elsewhere: <env>` on a host that does not serve LifeOS's documents, as every docs method does. */
@@ -1110,6 +1229,7 @@ export class GuestRuntime {
     this.lifeosDownSince = up ? null : (this.lifeosDownSince ?? now)
     const stale = this.lifeosDownSince !== null && now - this.lifeosDownSince >= STALE_VIEW_MS
     const out: GuestServiceLink[] = []
+    const signin = this.signinFacts()
     const projects = new Map<string, ServiceProject>()
     const keep = new Set<string>()
     for (const l of this.store.live(now)) {
@@ -1122,6 +1242,7 @@ export class GuestRuntime {
         ? {
             gate: gateFacts(l.access),
             ways: await this.ways(l.source).catch((): GuestWay[] => []),
+            ...(signin ? { signin } : {}),
             cuts: this.store.cuts(l.id, now - CUT_KEPT_MS),
             people: peopleNames(this.store, l.id)
           }
@@ -1242,6 +1363,8 @@ export class GuestRuntime {
     if (ask.what === 'who-code-check') return checkCode(this.codeDeps(), ask)
     if (ask.what === 'who-code-state') return codeState(this.codeDeps(), ask)
     if (ask.what === 'face') return this.face(ask)
+    if (ask.what === 'who-exchange') return this.whoExchange(ask)
+    if (ask.what === 'who-name') return SIGNIN_STATE.test(ask.ticket) ? this.whoName(ask) : Promise.resolve<GuestSigninDone>({ state: 'expired' })
     if (ask.what === 'download') return answerDownload(this.ctx, this.store, this.ownerName(), ask)
     return answerGuestAsk(this.ctx, this.store, this.ownerName(), ask)
   }

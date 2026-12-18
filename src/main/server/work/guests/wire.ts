@@ -2,6 +2,7 @@ import type { GuestDownload, GuestRole } from '@shared/contract-work-guests'
 // By its path: the Work service loads this module, and its bundle follows relative imports.
 import { guestOf, type GuestGateFacts } from '../../../../shared/work/guestAccess'
 import type { GuestWay } from '@shared/work/guestProof'
+import type { GuestSigninFacts } from '@shared/work/guestSignin'
 import type { ServiceLink } from '../service/wire'
 
 /**
@@ -45,6 +46,11 @@ export interface GuestLinkFacts {
   gate?: GuestGateFacts
   /** the ways of proving an email that are ready on this host for the link */
   ways?: GuestWay[]
+  /**
+   * Sign-in, while a way of it is on ("Sign-in"): where a provider sends a browser back to, and each way's client id.
+   * A client id is public (it is in every sign-in address). The client's secret is never here: it stays in main's vault.
+   */
+  signin?: GuestSigninFacts
   /**
    * People whose tokens must die: person → a moment (ms, on a second's edge); a token of theirs signed before it
    * opens nothing. An entry lives 15 minutes, longer than any token.

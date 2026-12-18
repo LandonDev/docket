@@ -4,6 +4,7 @@ import { GUEST_ROLES, guestTableOf, SHARE_REFUSALS, type GuestRole } from './wor
 import { downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from './work/guestDownloads'
 import { accessRefusal, type GuestAccess } from './work/guestAccess'
 import type { GuestWay } from './work/guestProof'
+import { SIGNIN_WAYS } from './work/guestSignin'
 
 /**
  * The guests pillar's wire (docs/agents/work-guests.md). Its methods are
@@ -169,6 +170,17 @@ export const GuestsRequestSchemas = [
    * once that origin has answered as this very host's Work service, so a wrong name cannot break links.
    */
   request('work.guests.setOrigin', z.object({ origin: z.string().max(200).nullable() })),
+  /**
+   * → GuestSigninSettings: Google's and Microsoft's sign-in at a gated link's gate, as Settings → Files → Guest sign-in
+   * reads it on the computer that serves the links: each way's client id, whether its secret is kept (never the
+   * secret), and the redirect address to register. His window only.
+   */
+  request('work.guests.signin.get', z.object({})),
+  /**
+   * → GuestSigninSettings: one way's client, pasted. An id and a secret turn the way on; an id alone keeps the secret
+   * already kept; an empty id takes the way off and forgets its secret. His window only.
+   */
+  request('work.guests.signin.set', z.object({ way: z.enum(SIGNIN_WAYS), clientId: z.string().max(200), secret: z.string().max(500).optional() })),
   /** The owner's own hosted editor (`/w/open#t=<ticket>`), for the phone: a ticket that opens once, within two minutes. */
   request('work.guests.ticket', z.object({ source: TicketSourceSchema, title: GuestTitleSchema }))
 ] as const
@@ -228,6 +240,9 @@ export const GUESTS_CAPS = {
   'work.guests.who': 'admin',
   // Where every guest's page is served from: the host's own setting, as its other addresses are.
   'work.guests.setOrigin': 'admin',
+  // Who may vouch for a guest's address: the host's own setting, and a client's secret goes in with it.
+  'work.guests.signin.get': 'admin',
+  'work.guests.signin.set': 'admin',
   'work.guests.ticket': 'operate'
 } satisfies CapsOf<typeof GuestsRequestSchemas>
 export const GUESTS_RELAY = {} satisfies RelayOf<typeof GuestsRequestSchemas>

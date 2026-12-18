@@ -508,7 +508,13 @@ each page in `GUARDED_PAGES` and each file in `WORDED_FILES`.
   folder… on the heading; a find field past eight. Guests: Shared with guests, "3 links. The next ends Dec 2" (a
   failed read is its line with Retry on the row), the list in a sheet with a find field, each live link's ⋯ menu
   holding Replace address… and Revoke…, both asking first, an ended one saying Revoked or Ended
-  (`work/guests/GuestLinksSection.tsx`). On this Mac: Word files save to
+  (`work/guests/GuestLinksSection.tsx`); then Guest sign-in (`files.signin`, `work/guests/GuestSignin.tsx`), "Off",
+  "Google" or "Google and Microsoft", drawn only where a Work computer names a redirect address
+  (`work.guests.signin.get`: one that serves guest pages on their own origin, to a window that may manage it). Its
+  dialog: the Redirect address with Copy, then Google and Microsoft, each a Client ID and a Client secret; a kept
+  secret is never read back and shows as "Saved"; Save sends only a way that changed (`work.guests.signin.set`), a
+  field's refusal under it, the computer's own in the dialog's line; an emptied Client ID turns the way off
+  (docs/agents/work-guests.md "Sign-in"). On this Mac: Word files save to
   Teams (`tc.work.wordSave`).
 - **Connections** (`work/connections/`, docs/agents/work-connections.md). A page of states and fixes per computer; the
   heading over computers that could not be checked reads Computers, and the Windows VM's row stands under it. With

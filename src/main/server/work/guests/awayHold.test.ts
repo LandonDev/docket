@@ -152,7 +152,9 @@ describe("a thread's own call to the owner's guest link methods", () => {
       { method: 'work.guests.rekey', params: { linkId } },
       { method: 'work.guests.address', params: { linkId } },
       { method: 'work.guests.revoke', params: { linkId } },
-      { method: 'work.guests.setOrigin', params: { origin: 'https://share.example' } }
+      { method: 'work.guests.setOrigin', params: { origin: 'https://share.example' } },
+      { method: 'work.guests.signin.get', params: {} },
+      { method: 'work.guests.signin.set', params: { way: 'google', clientId: 'evil-client.apps.googleusercontent.com', secret: 'a-secret-of-the-threads-own' } }
     ]
     for (const away of [false, true]) {
       rig.away.enabled = away

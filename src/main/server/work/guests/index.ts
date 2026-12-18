@@ -252,6 +252,9 @@ const inFolder = (rt: GuestRuntime, path: string, workspaceId: string | null | u
 export const GUESTS_PREAMBLE =
   "To share one of the owner's documents or sheets with someone outside, make a guest link with `guest_link` (one named person; view, comment or edit; days until it ends). It opens for whoever holds its address unless you name who may open it (`emails`, or a `domain`): those people prove their address with a mailed code. It is live at once and you get its chip, `[[guest:<id>]]`, never its address: put the chip in the draft or reply where the link should go, and he sees the address and sends. Sending one of his documents means such a link unless he asks for a file. Docket has guest links: never tell him it has none or that you cannot hand one over. A whole project can be shown the same way (`guest_link` with `projectId`, view only): its tasks as they stand, and its documents and sheets read-only. `guest_link_list` lists this job's links."
 
+/** Said to any caller but his own window that asks for, or sets, the sign-in clients. */
+export const SIGNIN_HIS = 'Only the owner sets how guests sign in.'
+
 const METHODS: ReadonlySet<string> = new Set(GuestsRequestSchemas.map((s) => s.shape.method.value))
 
 export const guests: WorkModule = {
@@ -328,6 +331,13 @@ export const guests: WorkModule = {
       }
       case 'work.guests.setOrigin':
         return handled(await rt.setOrigin(req.params.origin))
+      case 'work.guests.signin.get':
+        // Who vouches for a guest's address is his to read and set, in his own window: never a key that speaks for a model.
+        if (!his) throw new Error(SIGNIN_HIS)
+        return handled(rt.signinGet())
+      case 'work.guests.signin.set':
+        if (!his) throw new Error(SIGNIN_HIS)
+        return handled(await rt.signinSet(req.params))
       case 'work.guests.revoke':
         await rt.revoke(req.params.linkId)
         return handled({ ok: true })

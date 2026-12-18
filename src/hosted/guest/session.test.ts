@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { commentsOnPage, endWords, onPassElsewhere, OpenFailed, openWhenUp, passKey, removedWords, Session, STARTING_EVERY_MS, STARTING_FOR_MS, type Opened } from "./session";
+import { SIGNIN_MS } from "@shared/work/guestSignin";
+import { commentsOnPage, endWords, onPassElsewhere, OpenFailed, openWhenUp, passKey, removedWords, Session, signinArrival, signinKey, stashSignin, STARTING_EVERY_MS, STARTING_FOR_MS, type Area, type Opened } from "./session";
 
 describe("the hosted page's own Comment action", () => {
   it("shows for a guest who may comment or edit, and never for a viewer", () => {
@@ -203,5 +204,71 @@ describe("a link that asks who its guest is", () => {
     stop();
     write(passKey("L1"), "pass-1");
     expect(opening).toHaveLength(1);
+  });
+});
+
+describe("a sign-in somewhere else and back", () => {
+  const STATE = "s".repeat(43);
+  const SECRET = "k".repeat(43);
+  /** A tab's session storage. */
+  const tab = (): Area & { all: Map<string, string> } => {
+    const all = new Map<string, string>();
+    return { all, getItem: (k) => all.get(k) ?? null, setItem: (k, v) => void all.set(k, v), removeItem: (k) => void all.delete(k) };
+  };
+  const callback = (query: string) => ({ pathname: "/g/auth/callback", search: query });
+
+  it("stashes the link, its secret and the address's fragment in this tab under the sign-in's state, and restores them once", () => {
+    const area = tab();
+    expect(stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`, 1_000)).toBe(true);
+    expect([...area.all.keys()]).toEqual([signinKey(STATE)]);
+    expect(signinKey(STATE)).toBe(`tc-guest-signin:${STATE}`);
+    const back = signinArrival(callback(`?state=${STATE}&code=4%2Fabc`), area, 2_000);
+    expect(back).toEqual({ kind: "back", id: "L1", secret: SECRET, address: `/g/L1#k=${SECRET}`, state: STATE, code: "4/abc" });
+    // Spent in this browser too: the same address loaded again, or reloaded, finds nothing.
+    expect(area.all.size).toBe(0);
+    expect(signinArrival(callback(`?state=${STATE}&code=4%2Fabc`), area, 2_000)).toEqual({ kind: "lost" });
+  });
+
+  it("a callback with no stash is refused", () => {
+    // Opened in another browser or tab, or fed to someone else: nothing is kept there for the state.
+    expect(signinArrival(callback(`?state=${STATE}&code=abc`), tab())).toEqual({ kind: "lost" });
+    // A browser that keeps nothing, a state of no shape, none at all.
+    expect(signinArrival(callback(`?state=${STATE}&code=abc`), null)).toEqual({ kind: "lost" });
+    const area = tab();
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`);
+    expect(signinArrival(callback("?state=short&code=abc"), area)).toEqual({ kind: "lost" });
+    expect(signinArrival(callback("?code=abc"), area)).toEqual({ kind: "lost" });
+    // Another state's stash is not this one's.
+    expect(signinArrival(callback(`?state=${"t".repeat(43)}&code=abc`), area)).toEqual({ kind: "lost" });
+    expect(area.all.size).toBe(1);
+    // Kept past the ten minutes a sign-in may take.
+    expect(signinArrival(callback(`?state=${STATE}&code=abc`), area, Date.now() + SIGNIN_MS + 1)).toEqual({ kind: "lost" });
+    // What is kept is not a stash.
+    for (const junk of ["not json", "null", JSON.stringify({ id: "../../x", secret: SECRET, at: Date.now() }), JSON.stringify({ id: "L1", at: Date.now() }), JSON.stringify({ id: "L1", secret: SECRET })]) {
+      area.setItem(signinKey(STATE), junk);
+      expect(signinArrival(callback(`?state=${STATE}&code=abc`), area), junk).toEqual({ kind: "lost" });
+    }
+  });
+
+  it("any other address is no arrival, and a guest who cancelled at the provider is back at the link with no code", () => {
+    const area = tab();
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`);
+    expect(signinArrival({ pathname: "/g/L1", search: `?state=${STATE}&code=abc` }, area)).toEqual({ kind: "none" });
+    expect(signinArrival({ pathname: "/g/auth/callback/x", search: "" }, area)).toEqual({ kind: "none" });
+    expect(area.all.size).toBe(1);
+    expect(signinArrival(callback(`?state=${STATE}&error=access_denied`), area)).toMatchObject({ kind: "back", id: "L1", code: null });
+    // An error beside a code is still an error.
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`);
+    expect(signinArrival(callback(`?state=${STATE}&error=server_error&code=abc`), area)).toMatchObject({ kind: "back", code: null });
+  });
+
+  it("restores only the link's own address: a fragment that is not this secret's is not kept", () => {
+    const area = tab();
+    stashSignin(area, STATE, { id: "L1", secret: SECRET }, "#k=another-secret&x=1");
+    expect(signinArrival(callback(`?state=${STATE}&code=abc`), area)).toMatchObject({ address: `/g/L1#k=${SECRET}` });
+    // Nothing kept, nothing sent away: a browser whose storage refuses is told so.
+    const refusing: Area = { getItem: () => null, setItem: () => { throw new Error("denied"); }, removeItem: () => {} };
+    expect(stashSignin(refusing, STATE, { id: "L1", secret: SECRET }, `#k=${SECRET}`)).toBe(false);
+    expect(stashSignin({ getItem: () => null, setItem: () => {}, removeItem: () => {} }, STATE, { id: "L1", secret: SECRET }, "")).toBe(false);
   });
 });

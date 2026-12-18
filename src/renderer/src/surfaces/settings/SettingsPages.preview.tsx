@@ -826,6 +826,7 @@ const GUEST = (id: string, name: string, title: string, days: number, over: Part
 });
 const FILES_ANSWERS: Record<string, unknown> = {
   ...WORK_ANSWERS,
+  "work.guests.signin.get": { redirect: "https://share.landonhale.com/g/auth/callback", google: { clientId: "482193004417-docket.apps.googleusercontent.com", secretSet: true }, microsoft: { clientId: "", secretSet: false } },
   "work.office.filesLibraries": {
     host: "h",
     libraries: [
@@ -1587,6 +1588,7 @@ const PAGES: Record<
   },
   files: { title: "Files", answers: FILES_ANSWERS, body: () => <AsWorkComputers on={["env_box", "local"]}><FilesPage /></AsWorkComputers> },
   "files-guests": { title: "Files", answers: FILES_ANSWERS, body: () => <AsWorkComputers on={["env_box", "local"]}><FilesPage guestsOpen /></AsWorkComputers> },
+  "files-signin": { title: "Files", answers: FILES_ANSWERS, body: () => <AsWorkComputers on={["env_box", "local"]}><FilesPage signinOpen /></AsWorkComputers> },
   "skills-offline": {
     title: "Skills",
     description: <HomeLine page="skills" />,

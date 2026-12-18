@@ -6,6 +6,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CODE_HANDLE, CODE_MS, type GuestCodeAsked, type GuestCodeChecked, type GuestCodeState } from "@shared/work/guestCode";
+import type { GuestSigninDone, GuestSigninStarted } from "@shared/work/guestSignin";
 import type { Who } from "../session";
 import { askedOf, type Answer, type Failed, type GateApi, type Kept } from "./api";
 import { GuestGate } from "./Gate";
@@ -387,5 +388,146 @@ describe("the gate, attacked", () => {
     shut(d);
     // None of it called the open.
     expect(d.on.gone).not.toHaveBeenCalled();
+  });
+});
+
+describe("a sign-in somewhere else", () => {
+  const BOTH: Who = { ...DOMAIN, ways: ["code", "google", "microsoft"] };
+  const STARTED: GuestSigninStarted = { url: "https://accounts.google.com/o/oauth2/v2/auth?state=S", state: "S" };
+  /** A host with the sign-in calls, and the page's side of leaving for the provider. */
+  function signin(who: Who, o: { started?: Answer<GuestSigninStarted>; finished?: Answer<GuestSigninDone>; keeps?: boolean; signin?: { problem?: string; held?: { ticket: string; taken: boolean } } } = {}) {
+    const h = host();
+    const say = { finished: o.finished ?? ok<GuestSigninDone>({ state: "ok", pass: "pass-9" }) };
+    const api = { ...h.api, start: vi.fn(async (_: string) => o.started ?? ok(STARTED)), finish: vi.fn(async (_: { state: string; code: string } | { ticket: string; name: string }) => say.finished) };
+    const on = { pass: vi.fn(), gone: vi.fn(), removed: vi.fn(), full: vi.fn(), away: vi.fn((_: GuestSigninStarted) => o.keeps ?? true) };
+    const pass = kept();
+    render(<GuestGate who={who} api={api} pass={pass} asked={kept()} onPass={on.pass} onGone={on.gone} onRemoved={on.removed} onFull={on.full} onAway={on.away} signin={o.signin} every={60_000} />);
+    return { api, on, pass, say };
+  }
+  const names = () => screen.getAllByRole("button").map((b) => b.textContent);
+
+  it("the buttons show only when a way is on", () => {
+    // Dark: a link whose host offers no sign-in draws the gate as it always was.
+    signin(DOMAIN);
+    expect(names()).toEqual(["Continue"]);
+    expect(document.querySelector("[data-signin-ways]")).toBeNull();
+    cleanup();
+    signin({ ...DOMAIN, ways: ["code", "google"] });
+    expect(names()).toEqual(["Continue", "Continue with Google"]);
+    cleanup();
+    signin(BOTH);
+    expect(names()).toEqual(["Continue", "Continue with Google", "Continue with Microsoft"]);
+    // Under the form's own press, as a group of their own: 24px from it, 8px between them.
+    const group = document.querySelector("[data-signin-ways]")!;
+    expect(group.className.split(" ")).toEqual(expect.arrayContaining(["mt-6", "gap-2"]));
+    expect(group.previousElementSibling?.tagName).toBe("FORM");
+    cleanup();
+    // A way the page does not know, and a page with no way to leave and come back, draw none.
+    signin({ ...DOMAIN, ways: ["code", "hub", "facebook"] });
+    expect(names()).toEqual(["Continue"]);
+    cleanup();
+    draw(BOTH);
+    expect(names()).toEqual(["Continue"]);
+  });
+
+  it("with sign-in alone the gate offers its presses and no form; with no way at all it says so", () => {
+    signin({ ...DOMAIN, ways: ["microsoft"] });
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(names()).toEqual(["Continue with Microsoft"]);
+    expect(screen.queryByText(/We can’t send a code/)).toBeNull();
+    cleanup();
+    signin({ ...DOMAIN, ways: [] });
+    expect(screen.getByText("We can’t send a code right now. Try again later, or ask Landon Hale.")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a press asks the host where to go, hands the page the state to keep its place under, and waits spinning", async () => {
+    const { api, on } = signin(BOTH);
+    await press("Continue with Google");
+    expect(api.start).toHaveBeenCalledWith("google");
+    expect(on.away).toHaveBeenCalledWith(STARTED);
+    // The browser is leaving: both presses hold, the pressed one busy, and nothing was asked of the code.
+    for (const b of screen.getAllByRole("button").slice(1)) expect((b as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: /Continue with Google/ }).querySelector("[data-busy]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Continue with Microsoft/ }).querySelector("[data-busy]")).toBeNull();
+    expect(api.ask).not.toHaveBeenCalled();
+    // Back by the browser's own Back, the page as it was left: a press again.
+    await act(async () => void window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    expect((screen.getByRole("button", { name: "Continue with Google" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a browser that cannot keep the page's place sends nobody away, and says to use a code", async () => {
+    const { on } = signin(BOTH, { keeps: false });
+    await press("Continue with Microsoft");
+    expect(on.away).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("This browser can’t keep your place while you sign in. Use a code instead.");
+    expect((screen.getByRole("button", { name: "Continue with Microsoft" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a start the host refuses is said in the gate's one line; a link that is over ends the gate", async () => {
+    const { on } = signin(BOTH, { started: no("busy", "Too many sign-ins started from here. Try again in a few minutes.") });
+    await press("Continue with Google");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Too many sign-ins started from here. Try again in a few minutes."]);
+    expect(on.away).not.toHaveBeenCalled();
+    cleanup();
+    const over = signin(BOTH, { started: no("gone") });
+    await press("Continue with Google");
+    expect(over.on.gone).toHaveBeenCalled();
+  });
+
+  it("a sign-in that let nobody in says why over Continue: Use a code instead, and the code’s form stands", async () => {
+    const words = "That account doesn’t prove its address. Use a code instead.";
+    const { api } = signin(BOTH, { signin: { problem: words } });
+    const line = screen.getByRole("alert");
+    expect(line.textContent).toBe(words);
+    // The line that names no field, over the form's press.
+    expect(line.nextElementSibling?.textContent).toBe("Continue");
+    // The code is right there: asking for one clears the line.
+    await ask();
+    expect(api.ask).toHaveBeenCalledTimes(1);
+    expect(code()).toBeTruthy();
+    expect(screen.queryByText(words)).toBeNull();
+    cleanup();
+    // With no code to fall back on, the line stands over the sign-in presses.
+    signin({ ...DOMAIN, ways: ["google"] }, { signin: { problem: "That sign-in didn’t go through. Try again." } });
+    expect(screen.getByRole("alert").nextElementSibling?.hasAttribute("data-signin-ways")).toBe(true);
+  });
+
+  it("a proof held for want of a name asks only for a name, and finishes with it", async () => {
+    const { api, on, pass, say } = signin(BOTH, { signin: { held: { ticket: "T".repeat(43), taken: true } }, finished: ok<GuestSigninDone>({ state: "name", ticket: "T".repeat(43) }) });
+    expect(screen.getByRole("alert").textContent).toBe("That name is in use here.");
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(names()).toEqual(["Continue"]);
+    await press("Continue");
+    expect(screen.getByRole("alert").textContent).toBe("Enter your name.");
+    expect(api.finish).not.toHaveBeenCalled();
+    fill("Name", " Dana L ");
+    await press("Continue");
+    expect(api.finish).toHaveBeenCalledWith({ ticket: "T".repeat(43), name: "Dana L" });
+    expect(screen.getByRole("alert").textContent).toBe("That name is in use here.");
+    say.finished = ok<GuestSigninDone>({ state: "ok", pass: "pass-9" });
+    fill("Name", "Dana Lee");
+    await press("Continue");
+    expect(pass.now()).toBe("pass-9");
+    expect(on.pass).toHaveBeenCalledTimes(1);
+  });
+
+  it("a held proof that is no more goes back to the gate's first screen with why; a full link and a removed person end it", async () => {
+    signin(BOTH, { signin: { held: { ticket: "T".repeat(43), taken: false } }, finished: ok<GuestSigninDone>({ state: "expired" }) });
+    // An account that gave no name: the field alone, nothing red before a press.
+    expect(screen.queryByRole("alert")).toBeNull();
+    fill("Name", "Dana Lee");
+    await press("Continue");
+    expect(screen.getByRole("alert").textContent).toBe("That sign-in didn’t go through. Try again, or use a code instead.");
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(names()).toEqual(["Continue", "Continue with Google", "Continue with Microsoft"]);
+    cleanup();
+    for (const [state, which] of [["full", "full"], ["removed", "removed"]] as const) {
+      const { on } = signin(BOTH, { signin: { held: { ticket: "T".repeat(43), taken: false } }, finished: ok<GuestSigninDone>({ state }) });
+      fill("Name", "Dana Lee");
+      await press("Continue");
+      expect(on[which]).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
   });
 });

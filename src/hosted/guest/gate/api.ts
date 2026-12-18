@@ -1,10 +1,12 @@
 import type { GuestCodeAsked, GuestCodeChecked, GuestCodeState } from "@shared/work/guestCode";
 import { CODE_HANDLE, CODE_MS } from "@shared/work/guestCode";
+import type { GuestSigninDone, GuestSigninStarted, SigninWay } from "@shared/work/guestSignin";
 import { STARTING_EVERY_MS, STARTING_FOR_MS } from "../session";
 
 /**
- * The gate's three calls (src/shared/work/guestCode.ts), each a POST of JSON carrying the link's secret, and what
- * the page keeps while a code is out. No React, so a test drives it.
+ * The gate's calls (src/shared/work/guestCode.ts for the mailed code, guestSignin.ts for a sign-in somewhere else),
+ * each a POST of JSON carrying the link's secret, and what the page keeps while a code is out. No React, so a test
+ * drives it.
  *
  * A call is answered, or it failed in one of four ways: the link is `gone` (403: ended, revoked, or it asks no one
  * who they are any more), the person was `removed`, the caller is past a limit (`busy`, in the host's words), or the
@@ -24,6 +26,10 @@ export interface GateApi {
   ask(body: { email: string; name: string; handle: string; website: string }): Promise<Answer<GuestCodeAsked>>;
   check(body: { email: string; code: string; handle: string; name?: string }): Promise<Answer<GuestCodeChecked>>;
   state(handle: string): Promise<Answer<GuestCodeState>>;
+  /** A sign-in at a provider, started: where to send the browser, and the state to stash under. Absent where a test's host has none. */
+  start?(way: SigninWay): Promise<Answer<GuestSigninStarted>>;
+  /** A sign-in come back (`state` and the provider's `code`), or a held proof given a name (`ticket`). */
+  finish?(body: { state: string; code: string } | { ticket: string; name: string }): Promise<Answer<GuestSigninDone>>;
 }
 
 export function gateApi(
@@ -49,7 +55,8 @@ export function gateApi(
       }
       const said = (await res.json().catch(() => null)) as { error?: unknown; state?: unknown; code?: unknown } | null;
       if (res.status === 403) return said?.error === "removed" ? { ok: false, why: "removed", words: "" } : { ok: false, why: "gone", words: "" };
-      if (res.status === 429) return { ok: false, why: "busy", words: typeof said?.error === "string" && said.error && said.error.length < 200 ? said.error : WORDS.busy };
+      // 409: the way was turned off since the gate was drawn. Said in the host's words, as a limit is.
+      if (res.status === 429 || res.status === 409) return { ok: false, why: "busy", words: typeof said?.error === "string" && said.error && said.error.length < 200 ? said.error : WORDS.busy };
       if (!res.ok || !said || (typeof said.state !== "string" && typeof said.code !== "string")) return { ok: false, why: "down", words: WORDS.down };
       return { ok: true, value: said as T };
     }
@@ -58,6 +65,12 @@ export function gateApi(
     ask: (body) => post("code", body),
     check: (body) => post("code/check", body),
     state: (handle) => post("code/state", { handle }),
+    start: async (way) => {
+      const got = await post<GuestSigninStarted>("start", { way });
+      // Only an address is somewhere to send a browser.
+      return got.ok && (typeof got.value.url !== "string" || !/^https?:\/\//.test(got.value.url)) ? { ok: false, why: "down", words: WORDS.down } : got;
+    },
+    finish: (body) => post("finish", body),
   };
 }
 

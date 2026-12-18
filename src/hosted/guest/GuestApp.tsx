@@ -10,9 +10,9 @@ import { projectionLists, type GuestProjection } from "@shared/work/guestProject
 import { frameFor, frameOf, keptHash } from "./frame";
 import { keepOnly, wipeOffline } from "./offline";
 import { tellPhone } from "./phone";
-import { endWords, modeOf, onPassElsewhere, OpenFailed, openWhenUp, passKey, removedWords, Session, untilDay, type ChildItem, type Failure, type Opened, type Remembered, type Who } from "./session";
+import { endWords, modeOf, onPassElsewhere, OpenFailed, openWhenUp, passKey, removedWords, Session, signinArrival, stashSignin, untilDay, type Arrival, type ChildItem, type Failure, type Opened, type Remembered, type Who } from "./session";
 import { askedKey, gateApi } from "./gate/api";
-import { full } from "./gate/words";
+import { full, LOST, signinProblem } from "./gate/words";
 import { DownloadButton, DownloadLine } from "./Download";
 import { GuestBodyBones, HeaderBones, markPage } from "./bones";
 import type { GuestDownload } from "@shared/work/guestDownloads";
@@ -96,8 +96,36 @@ const keptIn = (area: () => globalThis.Storage, name: string) => ({
     }
   },
 });
+/** This tab's session storage, or null where the browser keeps none (private modes that refuse it). */
+const tabArea = (): globalThis.Storage | null => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What this page load is to a sign-in (session.ts `signinArrival`), read once: a provider sent the tab back, and the
+ * address is put back to the link's own before anything reads it, so the page under it is the page the guest left.
+ */
+let arrival: Arrival | undefined;
+function arrived(): Arrival {
+  if (arrival) return arrival;
+  arrival = signinArrival(location, tabArea());
+  if (arrival.kind === "back") window.history.replaceState(null, "", arrival.address);
+  return arrival;
+}
+/** For a test: the next page reads its address anew. */
+export const forgetArrival = (): void => void (arrival = undefined);
+/** How the tab leaves for a provider's sign-in; a test's own, since no test leaves. */
+export const tab = { leave: (url: string): void => location.assign(url) };
+
 /** This device's pass for a link that asks who its guest is (session.ts `passKey`): every tab of this browser reads the one. */
 const passOf = (linkId: string) => keptIn(() => localStorage, passKey(linkId));
+
+/** The line a sign-in that let nobody in leaves on the gate, by what the gate itself offers. */
+const signinWords = (why: string | undefined, who: Who): string | undefined => (why === "unverified" || why === "rule" || why === "expired" || why === "failed" ? signinProblem(why, who.gate, who.ways.includes("code")) : undefined);
 
 /** Someone else in the file, as the editor or the grid tells of them. */
 export interface Person {
@@ -123,14 +151,19 @@ export const titleTagOf = (kind: Opened["kind"] | undefined): "h1" | "span" => (
 
 export function GuestApp() {
   const scheme = useScheme();
+  // Before the address is read: a tab come back from a provider is back at its link.
+  const [came] = useState(arrived);
   const session = useMemo(() => {
     const mode = modeOf(location.pathname, location.hash);
     return mode.kind === "none" ? null : new Session(mode, location.origin, renewStore, undefined, null, mode.kind === "guest" ? memoryOf(mode.id) : null, mode.kind === "guest" ? passOf(mode.id) : null);
   }, []);
   // `gate`: the link asks who this is, and the gate is drawn (never an end). `over`: an end with words of its own (he removed this person; the link is full).
   const [state, setState] = useState<{ at: "loading" } | { at: "open"; opened: Opened } | { at: "failed"; why: Failure } | { at: "gate"; who: Who } | { at: "over"; words: { title: string; detail: string } }>(
-    session ? { at: "loading" } : { at: "failed", why: "gone" },
+    // A callback this tab never started says so, and opens nothing.
+    came.kind === "lost" ? { at: "over", words: LOST } : session ? { at: "loading" } : { at: "failed", why: "gone" },
   );
+  // What the sign-in that brought this tab back left for the gate: a line, or a proof held for a name.
+  const [signin, setSignin] = useState<{ problem?: string; held?: { ticket: string; taken: boolean } } | undefined>(undefined);
   // The phone's own frame (frame.ts): read before the open takes the ticket from the address.
   const [chrome] = useState(() => frameOf(location.pathname, location.hash));
   const frame = useMemo(() => frameFor(chrome, window), [chrome]);
@@ -188,6 +221,8 @@ export function GuestApp() {
           tellPhone({ kind: "opened" });
         }
         document.title = opened.title;
+        // Open: what a sign-in left to say is said no more, should the gate come again.
+        setSignin(undefined);
         setState({ at: "open", opened });
       },
       (err: unknown) => {
@@ -198,7 +233,35 @@ export function GuestApp() {
       },
     ).finally(() => setRetrying(false));
   }, [session, ended, chrome]);
-  useEffect(() => load(), [load]);
+  // The first open. A tab come back from a provider finishes its sign-in first, under the same bones: with a pass
+  // the link opens; without, the open meets the gate, which says what the sign-in left.
+  const began = useRef(false);
+  useEffect(() => {
+    if (began.current || came.kind !== "back" || session?.mode.kind !== "guest") return load();
+    began.current = true;
+    const link = session.mode;
+    if (came.code === null) {
+      setSignin({ problem: "failed" });
+      return load();
+    }
+    void gateApi(link, location.origin)
+      .finish!({ state: came.state, code: came.code })
+      .then((got) => {
+        if (!got.ok) {
+          if (got.why === "gone") return ended();
+          if (got.why === "removed") return removed();
+          setSignin({ problem: "failed" });
+          return load();
+        }
+        const said = got.value;
+        if (said.state === "ok") passOf(link.id).set(said.pass);
+        else if (said.state === "removed") return removed();
+        else if (said.state === "full") return setState({ at: "over", words: full((session.remembered() ?? kept)?.owner ?? "") });
+        else if (said.state === "name" || said.state === "noname") setSignin({ held: { ticket: said.ticket, taken: said.state === "name" } });
+        else setSignin({ problem: said.state });
+        load();
+      });
+  }, [load, came, session, ended, removed, kept]);
   // A part of the page was told the link is gone. Under a pass that may be this person's own end (removed, or a rule
   // they no longer fit), which only the open can say: it is asked, and answers the end, the gate or the removed screen.
   const gone = useCallback(() => (session?.mode.kind === "guest" && session.hasPass() ? load() : ended()), [session, load, ended]);
@@ -286,7 +349,24 @@ export function GuestApp() {
     return (
       // The gate's part on its way is the page's own bones, as the open's wait was.
       <Suspense fallback={<Opening full={chrome === "full"} />}>
-        <GuestGate who={state.who} api={gateApi(link, location.origin)} pass={passOf(link.id)} asked={keptIn(() => sessionStorage, askedKey(link.id))} onPass={() => load()} onGone={ended} onRemoved={removed} onFull={() => setState({ at: "over", words: full(state.who.owner) })} />
+        <GuestGate
+          who={state.who}
+          api={gateApi(link, location.origin)}
+          pass={passOf(link.id)}
+          asked={keptIn(() => sessionStorage, askedKey(link.id))}
+          onPass={() => load()}
+          onGone={ended}
+          onRemoved={removed}
+          onFull={() => setState({ at: "over", words: full(state.who.owner) })}
+          signin={signin ? { held: signin.held, problem: signinWords(signin.problem, state.who) } : undefined}
+          onAway={(started) => {
+            // The fragment does not come back from a provider: the tab keeps its place under the sign-in's state, then goes.
+            const area = tabArea();
+            if (!area || !stashSignin(area, started.state, link, location.hash)) return false;
+            tab.leave(started.url);
+            return true;
+          }}
+        />
       </Suspense>
     );
   }

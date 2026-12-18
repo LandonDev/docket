@@ -6,11 +6,14 @@
 // named one, a link that can mail no code, the code step, a wrong code, a dead one, a mail that failed, the name asked
 // again, a removed person and a full link.
 import type { GuestProjection } from "@shared/work/guestProjection";
-import { GuestApp } from "./GuestApp";
+import { forgetArrival, GuestApp } from "./GuestApp";
 
 export type GuestMoment = "project" | "child-failed" | "doc" | "sheet" | "download-failed" | GateMoment;
 /** The gate's moments: the rule's kind, and what the host's three calls answer. */
-export type GateMoment = "gate" | "gate-named" | "gate-no-code" | "gate-unavailable" | "gate-code" | "gate-wrong" | "gate-locked" | "gate-mail-failed" | "gate-name" | "gate-removed" | "gate-full";
+export type GateMoment = "gate" | "gate-named" | "gate-no-code" | "gate-unavailable" | "gate-code" | "gate-wrong" | "gate-locked" | "gate-mail-failed" | "gate-name" | "gate-removed" | "gate-full" | SigninMoment;
+/** Sign-in turned on: its presses under the form, alone where no code can go, and a tab come back from a provider with a line or a name to ask. */
+export type SigninMoment = "gate-signin" | "gate-signin-only" | "gate-signin-refused" | "gate-signin-name";
+const SIGNIN_STATE = "S".repeat(43);
 
 const UNTIL = Date.UTC(2026, 11, 18);
 const projection: GuestProjection = {
@@ -40,7 +43,9 @@ function standIn(moment: GuestMoment): typeof fetch {
       if (path.endsWith("/who/code")) return answer(200, { state: moment === "gate-unavailable" ? "unavailable" : "sent" });
       if (path.endsWith("/who/code/check")) return answer(200, moment === "gate-wrong" ? { state: "wrong", left: 3 } : moment === "gate-locked" ? { state: "locked" } : moment === "gate-name" ? { state: "name" } : moment === "gate-removed" ? { state: "removed" } : { state: "full" });
       if (path.endsWith("/who/code/state")) return answer(200, named ? { code: "live" } : { code: "live", mail: moment === "gate-mail-failed" ? "failed" : "sent" });
-      return answer(401, { error: "who", gate: named ? { kind: "emails" } : { kind: "domain", domains: ["purdue.edu"] }, ways: moment === "gate-no-code" ? [] : ["code"], owner: "Landon Hale" });
+      if (path.endsWith("/who/finish")) return answer(200, moment === "gate-signin-name" ? { state: "name", ticket: "T".repeat(43) } : { state: "unverified" });
+      const ways = moment === "gate-no-code" ? [] : moment === "gate-signin-only" ? ["google", "microsoft"] : moment.startsWith("gate-signin") ? ["code", "google", "microsoft"] : ["code"];
+      return answer(401, { error: "who", gate: named ? { kind: "emails" } : { kind: "domain", domains: ["purdue.edu"] }, ways, owner: "Landon Hale" });
     }
     if (path.endsWith("/open")) {
       if (moment === "doc" || moment === "download-failed") return answer(200, { ...LINK, kind: "doc", title: "Run of show", doc: "kdocrun", downloads: ["docx", "pdf", "md"] });
@@ -58,6 +63,12 @@ export function GuestPagePreview({ moment = "project" }: { moment?: GuestMoment 
   // The link's address and its host, as the page reads them when it starts.
   window.history.replaceState(null, "", `/g/L1#k=${"k".repeat(43)}`);
   globalThis.fetch = standIn(moment);
+  forgetArrival();
+  // A tab a provider sent back: the callback's address, with what the tab stashed when it left.
+  if (moment === "gate-signin-refused" || moment === "gate-signin-name") {
+    window.sessionStorage.setItem(`tc-guest-signin:${SIGNIN_STATE}`, JSON.stringify({ id: "L1", secret: "k".repeat(43), hash: `#k=${"k".repeat(43)}`, at: Date.now() }));
+    window.history.replaceState(null, "", `/g/auth/callback?state=${SIGNIN_STATE}&code=preview`);
+  }
   // A gate starts from nothing kept: no pass, no ask of an earlier look.
   if (moment.startsWith("gate")) {
     for (const [area, key] of [["localStorage", "tc-guest-pass:L1"], ["sessionStorage", "tc-guest-code:L1"]] as const) (globalThis as unknown as { [k: string]: Storage | undefined })[area]?.removeItem(key);

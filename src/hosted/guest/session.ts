@@ -1,6 +1,7 @@
 import type { GuestProjection } from "@shared/work/guestProjection";
 import { DOWNLOAD_REFUSALS, type GuestDownload } from "@shared/work/guestDownloads";
 import type { GuestGateFacts } from "@shared/work/guestAccess";
+import { SIGNIN_CALLBACK, SIGNIN_MS, SIGNIN_STATE } from "@shared/work/guestSignin";
 
 /**
  * The hosted page's side of the Work service (docs/agents/work-guests.md "The
@@ -23,6 +24,11 @@ import type { GuestGateFacts } from "@shared/work/guestAccess";
  * A link may ask who its guest is ("Who can open"): the open answers 401 `who` and nothing of the item until this
  * device holds a pass (`passKey`), which the gate (gate/Gate.tsx) earns with a mailed code. The pass rides every
  * call that takes the secret, the renewal too. A link with no rule never has one, and nothing here changes for it.
+ *
+ * Where he has turned on Google's or Microsoft's sign-in ("Sign-in"), the gate can send the browser to the provider.
+ * The address's fragment would not come back with it, so the page stashes what it was doing in this tab
+ * (`stashSignin`) under the sign-in's `state`, and on the way back (`/g/auth/callback`) finds it again
+ * (`signinArrival`): a callback with no stash in this tab was started somewhere else, and opens nothing.
  */
 
 export type Mode = { kind: "guest"; id: string; secret: string } | { kind: "owner"; ticket: string | null } | { kind: "none" };
@@ -125,6 +131,61 @@ function whoOf(body: unknown): Who {
 export interface Storage {
   get(): string | null;
   set(v: string | null): void;
+}
+
+/** A browser's storage area, as much of it as the sign-in stash uses. */
+export interface Area {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** Where this tab keeps what its guest was doing while they are away at a provider, by that sign-in's `state`. */
+export const signinKey = (state: string): string => `tc-guest-signin:${state}`;
+
+/**
+ * Before the browser leaves for a provider: the link and its secret, and the address's whole fragment, kept in this
+ * tab's session storage under the sign-in's state. False when nothing could be kept (then the guest must not be
+ * sent away: they could not come back).
+ */
+export function stashSignin(area: Area, state: string, link: { id: string; secret: string }, hash: string, now = Date.now()): boolean {
+  try {
+    area.setItem(signinKey(state), JSON.stringify({ id: link.id, secret: link.secret, hash, at: now }));
+    return area.getItem(signinKey(state)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What a page load is, as sign-in sees it. `none`: any other address. `back`: a provider sent this tab back, and what
+ * it was doing is found: the link's own address to restore, the state, and the provider's code (null when the
+ * provider sent an error, as for a guest who pressed Cancel there). `lost`: the callback's address with no stash in
+ * this tab (opened in another browser, fed to someone else, used already, or ten minutes old).
+ */
+export type Arrival = { kind: "none" } | { kind: "lost" } | { kind: "back"; id: string; secret: string; address: string; state: string; code: string | null };
+
+/** Reads a callback and spends its stash: the same address loaded twice finds nothing the second time. */
+export function signinArrival(loc: { pathname: string; search: string }, area: Area | null, now = Date.now()): Arrival {
+  if (loc.pathname !== SIGNIN_CALLBACK) return { kind: "none" };
+  const query = new URLSearchParams(loc.search);
+  const state = query.get("state") ?? "";
+  if (!area || !SIGNIN_STATE.test(state)) return { kind: "lost" };
+  const read = (): { id?: unknown; secret?: unknown; hash?: unknown; at?: unknown } | null => {
+    try {
+      const got = JSON.parse(area.getItem(signinKey(state)) ?? "null") as unknown;
+      area.removeItem(signinKey(state));
+      return got && typeof got === "object" ? got : null;
+    } catch {
+      return null;
+    }
+  };
+  const kept = read();
+  if (!kept || typeof kept.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(kept.id) || typeof kept.secret !== "string" || !kept.secret || typeof kept.at !== "number" || kept.at + SIGNIN_MS <= now) return { kind: "lost" };
+  // The fragment as it was, when it was this link's own; else the plain one. Never anything the callback's address said.
+  const hash = typeof kept.hash === "string" && new URLSearchParams(kept.hash.replace(/^#/, "")).get("k") === kept.secret ? kept.hash : `#k=${kept.secret}`;
+  const code = query.get("code");
+  return { kind: "back", id: kept.id, secret: kept.secret, address: `/g/${kept.id}${hash}`, state, code: code && !query.get("error") ? code : null };
 }
 
 /**

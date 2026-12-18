@@ -9,6 +9,7 @@ import { useWorkHosts } from "../../lib/workSwitch";
 import { SettingRow, SettingSection } from "../../surfaces/settings/parts/SettingRow";
 import { setWordDefault, WORD_DEFAULTS, wordDefault, type WordDefault } from "../files/wordDefault";
 import { GuestLinksRow } from "../guests/GuestLinksSection";
+import { GuestSigninRow } from "../guests/GuestSignin";
 import { filesPageLine, TeamsFilesRow, type OpensIn } from "../office/TeamsFilesRow";
 import { PageSection } from "../../components/page";
 import { isDesktop } from "./actions";
@@ -17,9 +18,10 @@ import { isDesktop } from "./actions";
  * Settings → Files (docs/agents/settings.md "The pages: Work"): the folders Files lists, a section a desktop computer
  * with Work on ("Folders on <computer>") and one for the Windows VM a computer keeps ("Folders in the Windows VM");
  * each written by that computer's own window alone, the others' rows words with where they are changed. Then the
- * links shared with guests, in a sheet; then this Mac's own default for saving a Teams Word file.
+ * links shared with guests, in a sheet, and how guests may sign in (GuestSignin.tsx: a row only where a computer can
+ * offer it); then this Mac's own default for saving a Teams Word file.
  */
-export function FilesPage({ guestsOpen = false }: { /** The guest links' sheet open from the first paint: the preview's seam. */ guestsOpen?: boolean }) {
+export function FilesPage({ guestsOpen = false, signinOpen = false }: { /** The guest links' sheet open from the first paint: the preview's seam. */ guestsOpen?: boolean; /** The Guest sign-in dialog open from the first paint: the preview's seam. */ signinOpen?: boolean }) {
   const linked = useEnvironments();
   const on = useWorkHosts();
   const names = useComputerNames();
@@ -91,6 +93,8 @@ export function FilesPage({ guestsOpen = false }: { /** The guest links' sheet o
         ))}
       <SettingSection of="files.guests">
         <GuestLinksRow hosts={hosts.map((h) => h.id)} open={guestsOpen} />
+        {/* Drawn only on a computer that can offer guests a sign-in, to a window that may set it. */}
+        <GuestSigninRow hosts={hosts.map((h) => h.id)} open={signinOpen} />
       </SettingSection>
       {isWebMode() ? null : (
         <SettingSection of="files.word" vars={{ mac }}>

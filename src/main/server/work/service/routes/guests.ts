@@ -6,6 +6,7 @@ import { createCollabVerifier, type VerifiedClaims } from 'work-kit/collab-serve
 import { DOCUMENT_FRAGMENT, findQuote, knownSchema, SCHEMA_PARAM, setThreadMark } from 'work-kit/collab'
 import { guestOf, guestPrincipal } from '../../../../../shared/work/guestAccess'
 import { CODE_HANDLE, type GuestCodeChecked } from '../../../../../shared/work/guestCode'
+import { authorizeUrl, isSigninWay, SIGNIN_CALLBACK, SIGNIN_STATE, type GuestSigninDone, type GuestSigninStarted } from '../../../../../shared/work/guestSignin'
 import { projectionLists } from '../../../../../shared/work/guestProjection'
 import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
 import type { GuestDownloadFile, GuestFace, GuestWhoOpened } from '../wire'
@@ -14,6 +15,7 @@ import { facePersonIn, guestAuthorName, PICTURE_TYPES, type GuestLinkFacts, type
 import { encodeStateAsUpdate } from 'yjs'
 import { BUDGET, Bucket, Buckets, CLOSE_FULL, CLOSE_TOO_MUCH, GATED, tooMuchWords } from './budget'
 import { guestSocket, type GuestSocket } from './guestSocket'
+import { PendingSignins } from './guestSignin'
 import { HOSTED_CSP } from './hosted'
 import { hostOf as sheetHost } from './internalSheet'
 import { BASE_HEADERS, refuseUpgrade, RouteError, sendText, type InternalRoute, type PublicRoute, type RouteCtx } from './route'
@@ -37,6 +39,11 @@ import { sheetRoute } from './sheet'
  *                           a caller in ten minutes; a filled `website` (no person sees that field) is answered and dropped
  *   POST /g/<id>/who/code/check   {secret, email, code, handle, name?} → the pass, or why not; a wrong code counts as a failed secret does
  *   POST /g/<id>/who/code/state   {secret, handle} → whether the asked code still stands
+ *   POST /g/<id>/who/start  {secret, way} → the provider's sign-in address and a `state` (shared/work/guestSignin.ts); only
+ *                           for a way he turned on; ten starts a caller in ten minutes
+ *   GET  /g/auth/callback   where a provider sends the browser back: the page, which finds what it stashed by `state`
+ *   POST /g/<id>/who/finish {secret, state, code} → the pass, or why not: the state is spent on first use, and main
+ *                           trades the code and checks the answer; or {secret, ticket, name} for a proof that lacked a name
  *   GET  /g/ws/<id>         the item's socket, bound to the link's item whatever the client names
  *   GET  /g/<id>/threads    a document's comments (Bearer: the token)
  *   POST /g/<id>/comment    {quote, text} or {threadId, text}: plain words; the service builds the comment and marks the words
@@ -70,6 +77,7 @@ const ID = '([A-Za-z0-9_-]{1,40})'
 const PAGE = new RegExp(`^/g/${ID}$`)
 const ACTION = new RegExp(`^/g/${ID}/(open|item|threads|comment|download)$`)
 const CODE = new RegExp(`^/g/${ID}/who/code(/check|/state)?$`)
+const SIGNIN = new RegExp(`^/g/${ID}/who/(start|finish)$`)
 const FACE = new RegExp(`^/g/${ID}/face/([A-Za-z0-9_-]{16,64})$`)
 const SOCKET = new RegExp(`^/g/ws/${ID}(?:/sheets/([A-Za-z0-9]{1,64}))?$`)
 const MAX_BODY = 16 * 1024
@@ -87,8 +95,13 @@ export const LIMITS = {
   comments: new Window(20, 60_000),
   downloads: new Window(GUEST_DOWNLOADS_PER_MINUTE, 60_000),
   /** asks for a mailed code, a caller: main holds the caps by address and by link (guests/codes.ts) */
-  codes: new Window(6, 10 * 60_000)
+  codes: new Window(6, 10 * 60_000),
+  /** sign-ins started, a caller: each is a state kept here for ten minutes and, come back, one ask of main */
+  signins: new Window(10, 10 * 60_000)
 }
+
+/** Sign-ins started and not yet finished: this process's memory alone (guestSignin.ts). */
+export const SIGNINS = new PendingSignins()
 
 /** Bytes each link's document sockets may send (budget.ts): one bucket a link, whatever sockets it holds; under a link that asks who its guest is, one a person. */
 export const DOC_BYTES = new Buckets((now) => new Bucket(BUDGET.bytes, BUDGET.bytesPerMinute / 60_000, now))
@@ -458,6 +471,64 @@ async function code(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
   // A wrong code is a failed try from here, as a wrong secret is: ten in ten minutes and this caller waits.
   if (got.state === 'wrong') LIMITS.failures.take(caller)
   json(res, 200, got)
+}
+
+/**
+ * Google's or Microsoft's sign-in at a gated link's gate ("Sign-in"). `start` makes the state, the PKCE verifier and
+ * the nonce, keeps them ten minutes and answers the provider's address, built from fixed endpoints and the client id
+ * main named for a way he turned on. `finish` spends the state and hands main the code, the verifier and the nonce:
+ * main holds the client's secret, checks the provider's answer and lets the visitor in. The secret is checked as
+ * `open` checks it, and a link with no rule answers as an unknown one.
+ */
+async function signin(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id: string, step: 'start' | 'finish'): Promise<void> {
+  const caller = callerOf(req)
+  if (LIMITS.failures.over(caller)) return json(res, 429, TOO_MANY_TRIES)
+  const body = await readJson(req)
+  const secret = typeof body?.secret === 'string' && body.secret.length <= 100 ? body.secret : ''
+  const link = guestLink(ctx, id)
+  if (!link || !body || !secret || !sameHash(secret, link.guest.secretHash)) {
+    LIMITS.failures.take(caller)
+    return json(res, 403, { error: 'gone' })
+  }
+  if (!link.guest.gate) return json(res, 403, { error: 'gone' })
+  const bad = (): void => json(res, 400, { error: 'bad request' })
+  if (step === 'start') {
+    const way = body.way
+    if (!isSigninWay(way)) return bad()
+    // Only a way he turned on: its client id is in the link's facts, and the gate offered it.
+    const facts = link.guest.signin
+    const clientId = link.guest.ways?.includes(way) ? facts?.clients[way] : undefined
+    if (!facts || !clientId) return json(res, 409, { error: 'That way of signing in is off.' })
+    if (!LIMITS.signins.take(caller)) return json(res, 429, { error: 'Too many sign-ins started from here. Try again in a few minutes.' })
+    const made = SIGNINS.start(id, way)
+    return json(res, 200, { url: authorizeUrl(way, { clientId, redirect: facts.redirect, state: made.state, nonce: made.nonce, challenge: made.challenge }), state: made.state } satisfies GuestSigninStarted)
+  }
+  if (!ctx.guestAsk) return json(res, 503, STARTING)
+  const done = async (ask: Parameters<NonNullable<RouteCtx['guestAsk']>>[0]): Promise<void> => {
+    let got: GuestSigninDone
+    try {
+      got = (await ctx.guestAsk!(ask)) as GuestSigninDone
+    } catch (err) {
+      if (err instanceof Error && err.message === 'gone') return json(res, 403, { error: 'gone' })
+      // Main did not answer: the provider's code may be used up by now, so the guest starts the sign-in again.
+      got = { state: 'failed' }
+    }
+    json(res, 200, got)
+  }
+  // A proof main holds for want of a name: only the name is new.
+  if (body.ticket !== undefined) {
+    const ticket = typeof body.ticket === 'string' && SIGNIN_STATE.test(body.ticket) ? body.ticket : null
+    const name = typeof body.name === 'string' && body.name.length <= 200 ? body.name : null
+    if (!ticket || name === null) return bad()
+    return done({ what: 'who-name', linkId: id, ticket, name })
+  }
+  const state = typeof body.state === 'string' && SIGNIN_STATE.test(body.state) ? body.state : null
+  const code = typeof body.code === 'string' && body.code.length > 0 && body.code.length <= 4096 ? body.code : null
+  if (!state || !code) return bad()
+  // Spent here, before main is asked: the same answer from a provider opens nothing a second time.
+  const started = SIGNINS.take(state, id)
+  if (!started) return json(res, 200, { state: 'expired' } satisfies GuestSigninDone)
+  return done({ what: 'who-exchange', linkId: id, way: started.way, code, verifier: started.verifier, nonce: started.nonce })
 }
 
 /** A project link's document or sheet, while the projection lists it: a document's text now, a sheet's view token. Anything else answers as an unknown link does. */
@@ -901,6 +972,23 @@ export const guestsRoute: PublicRoute = {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'read only')
       if (other) return sendOn(res, other, path)
       return sendPage(req, res, ctx)
+    }
+    // Where a provider sends the browser back: the page itself, which reads what it stashed. Served only while some
+    // link offers a sign-in: until he sets one, there is no such address.
+    if (path === SIGNIN_CALLBACK) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'read only')
+      if (other) return sendText(res, 404, 'not found')
+      if (!ctx.settled()) return json(res, 503, STARTING)
+      for (const l of ctx.links().values()) if ((l as GuestServiceLink).guest?.signin) return sendPage(req, res, ctx)
+      return sendText(res, 404, 'not found')
+    }
+    const s = other ? null : SIGNIN.exec(path)
+    if (s) {
+      if (req.method !== 'POST') return sendText(res, 405, 'POST only')
+      if (!ctx.settled()) return json(res, 503, STARTING)
+      const from = req.headers.origin
+      if (typeof from === 'string' && from !== 'null' && hostOf(from) !== req.headers.host) return json(res, 403, { error: 'refused' })
+      return signin(req, res, ctx, s[1]!, s[2] as 'start' | 'finish')
     }
     const c = other ? null : CODE.exec(path)
     if (c) {

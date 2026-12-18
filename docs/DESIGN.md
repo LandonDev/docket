@@ -3938,6 +3938,21 @@ Around the canvas:
   project opens in place with a 24px back arrow first in the line and
   its own glyph and name after it; a document is drawn as text on the
   document page's measure, with no editor.
+- **The guest's gate with a sign-in on.** Under the form's Continue, 24px
+  down, "Continue with Google" and "Continue with Microsoft": outline
+  presses the column's width, 8px apart, words alone with no mark, each
+  drawn only when its way is on. The two groups are told apart by that
+  space and the primary press, never by a rule or an "or". A pressed one
+  spins and both hold until the browser has left. Where no code can be
+  sent the presses stand alone under the heading. A sign-in that let
+  nobody in is the gate's one red line over Continue ("That account
+  doesn’t prove its address. Use a code instead."); a callback this tab
+  never started is the page's empty state, "Open the link again". Settings
+  → Files → Guest sign-in is one open row ("Off", "Google", "Google and
+  Microsoft") and a small dialog: Redirect address in the made link's
+  address box with Copy, then Google and Microsoft, each a 13px medium
+  name over a Client ID and a Client secret, groups 16px apart and a
+  group's own fields 8px; a kept secret is an empty field that says Saved.
 - **Sharing a project.** Share… is a row of the project's ⋯ and opens the
   same Share sheet as a document's, with no Can row: a project's guest
   views, and a choice of one is not drawn. The project's settings sheet

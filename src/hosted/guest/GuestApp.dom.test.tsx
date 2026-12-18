@@ -49,7 +49,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const { GuestApp } = await import("./GuestApp");
+const { GuestApp, forgetArrival, tab } = await import("./GuestApp");
 const line = () => document.querySelector("header") as HTMLElement;
 // The project's screens are a chunk of their own: the first find waits for it to load.
 const first = (words: string) => screen.findByText(words, {}, { timeout: 8000 });
@@ -404,5 +404,125 @@ describe("a link that asks who its guest is", () => {
     // The tab stops naming the item with the page.
     expect(document.title).toBe("Docket");
     expect(localStorage.getItem("tc-guest-pass:L1")).toBe("pass-1");
+  });
+});
+
+describe("a tab come back from a sign-in somewhere else", () => {
+  const STATE = "S".repeat(43);
+  const SECRET = "k".repeat(43);
+  const who = { error: "who", gate: { kind: "domain", domains: ["purdue.edu"] }, ways: ["code", "google"], owner: "Landon Hale" };
+  const answer = (status: number, json: unknown) => ({ ok: status < 400, status, json: async () => json }) as Response;
+  /** The host: the sign-in's finish answers `done`; the link opens for `pass-9` alone. */
+  const host = (done: unknown) => {
+    const asks: { path: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      asks.push({ path, body });
+      if (path.endsWith("/who/finish")) return answer(200, body.ticket ? { state: "ok", pass: "pass-9" } : done);
+      if (body.pass !== "pass-9") return answer(401, who);
+      return answer(200, { kind: "project", role: "view", name: "Dana Lee", title: "Spring LAN", owner: "Landon Hale", expiresAt: UNTIL, me: "guest:L1.p7", projection: service.now });
+    });
+    return asks;
+  };
+  /** The provider sent the tab back: the callback's address, with or without what this tab stashed when it left. */
+  const arrive = (query: string, stashed = true) => {
+    if (stashed) sessionStorage.setItem(`tc-guest-signin:${STATE}`, JSON.stringify({ id: "L1", secret: SECRET, hash: `#k=${SECRET}`, at: Date.now() }));
+    window.history.pushState(null, "", `/g/auth/callback${query}`);
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    forgetArrival();
+  });
+  afterEach(() => forgetArrival());
+  const gate = () => screen.findByText("Landon Hale shared this with certain people.", {}, { timeout: 8000 });
+
+  it("is back at its link, finishes the sign-in with the state and the provider's code, and opens with the pass it earned", async () => {
+    const asks = host({ state: "ok", pass: "pass-9" });
+    arrive(`?state=${STATE}&code=4%2Fabc&scope=openid`);
+    render(<GuestApp />);
+    expect(await first("Book the ballroom")).toBeTruthy();
+    // The address is the link's own again: the code and the state are in no address, and a reload opens with the pass.
+    expect(`${location.pathname}${location.search}${location.hash}`).toBe(`/g/L1#k=${SECRET}`);
+    expect(asks.map((a) => a.path)).toEqual(["/g/L1/who/finish", "/g/L1/open"]);
+    expect(asks[0]!.body).toEqual({ secret: SECRET, state: STATE, code: "4/abc" });
+    expect(asks[1]!.body).toEqual({ secret: SECRET, pass: "pass-9" });
+    expect(localStorage.getItem("tc-guest-pass:L1")).toBe("pass-9");
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("a callback with no stash in this tab says Open the link again, and asks the host nothing", async () => {
+    const asks = host({ state: "ok", pass: "pass-9" });
+    arrive(`?state=${STATE}&code=4%2Fabc`, false);
+    render(<GuestApp />);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Open the link again");
+    expect(screen.getByText("This sign-in was started in another browser or tab. Open the link you were sent and sign in from there.")).toBeTruthy();
+    expect(asks).toEqual([]);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(localStorage.getItem("tc-guest-pass:L1")).toBeNull();
+  });
+
+  it("an account that proves nothing meets the gate with Use a code instead, the code's form and the sign-in press under it", async () => {
+    const asks = host({ state: "unverified" });
+    arrive(`?state=${STATE}&code=abc`);
+    render(<GuestApp />);
+    await gate();
+    expect(screen.getByRole("alert").textContent).toBe("That account doesn’t prove its address. Use a code instead.");
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue", "Continue with Google"]);
+    expect(asks.map((a) => a.path)).toEqual(["/g/L1/who/finish", "/g/L1/open"]);
+    expect(location.pathname).toBe("/g/L1");
+  });
+
+  it("a guest who cancelled at the provider is back at the gate, and nothing is finished", async () => {
+    const asks = host({ state: "ok", pass: "pass-9" });
+    arrive(`?state=${STATE}&error=access_denied`);
+    render(<GuestApp />);
+    await gate();
+    expect(screen.getByRole("alert").textContent).toBe("That sign-in didn’t go through. Try again, or use a code instead.");
+    expect(asks.map((a) => a.path)).toEqual(["/g/L1/open"]);
+  });
+
+  it("an account whose name the link cannot take is asked for a name alone, and opens with it", async () => {
+    const asks = host({ state: "name", ticket: "T".repeat(43) });
+    arrive(`?state=${STATE}&code=abc`);
+    render(<GuestApp />);
+    await gate();
+    expect(screen.getByRole("alert").textContent).toBe("That name is in use here.");
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Dana Lee" } });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+    expect(await first("Book the ballroom")).toBeTruthy();
+    expect(asks.at(-2)).toEqual({ path: "/g/L1/who/finish", body: { secret: SECRET, ticket: "T".repeat(43), name: "Dana Lee" } });
+    expect(asks.at(-1)!.body).toEqual({ secret: SECRET, pass: "pass-9" });
+  });
+
+  it("a removed person and a full link are told so, and a press on a sign-in keeps the tab's place before it leaves", async () => {
+    host({ state: "removed" });
+    arrive(`?state=${STATE}&code=abc`);
+    render(<GuestApp />);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("You no longer have access to this");
+    cleanup();
+    forgetArrival();
+    host({ state: "full" });
+    arrive(`?state=${STATE}&code=abc`);
+    render(<GuestApp />);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("This link is full");
+    cleanup();
+    forgetArrival();
+    // Leaving: the stash is written under the state the host gave, then the browser is sent to the provider's address.
+    sessionStorage.clear();
+    window.history.pushState(null, "", `/g/L1#k=${SECRET}`);
+    const went: string[] = [];
+    const leave = tab.leave;
+    tab.leave = (url) => void went.push(url);
+    vi.stubGlobal("fetch", async (url: string) => (new URL(url).pathname.endsWith("/who/start") ? answer(200, { url: "https://accounts.google.com/o/oauth2/v2/auth?state=N", state: "N".repeat(43) }) : answer(401, who)));
+    render(<GuestApp />);
+    await gate();
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Continue with Google" })));
+    expect(went).toEqual(["https://accounts.google.com/o/oauth2/v2/auth?state=N"]);
+    expect(JSON.parse(sessionStorage.getItem(`tc-guest-signin:${"N".repeat(43)}`)!)).toMatchObject({ id: "L1", secret: SECRET, hash: `#k=${SECRET}` });
+    tab.leave = leave;
   });
 });

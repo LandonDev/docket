@@ -113,7 +113,8 @@ const NOT_A_REQUEST: Record<string, string> = {
   'work.collab.token': 'work-service.md: "There is no `work.collab.token` wire method" (the plan\'s sketch)',
   'work.pdf.list': 'work-pdf.md: "There is no `work.pdf.list`"',
   'work.fullEditor.origin': 'work-sheets.md: a setting removed on 2026-11-24',
-  'work.files.changed': 'work-today.md: "Files has not built `work.files.changed`"'
+  'work.files.changed': 'work-today.md: "Files has not built `work.files.changed`"',
+  'work.guests.hub.jwks': 'work-guests.md "Sign-in": "The hub\'s SSO, not built" (the seam\'s one host setting, a sketch)'
 }
 
 describe('the Work docs name only wire methods that exist', () => {

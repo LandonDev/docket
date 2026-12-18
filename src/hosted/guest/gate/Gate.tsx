@@ -3,18 +3,23 @@ import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { Input } from "@renderer/components/ui/input";
 import { cn } from "@renderer/lib/cn";
 import { CODE_MS, type GuestCodeChecked } from "@shared/work/guestCode";
+import { SIGNIN_WAYS, type GuestSigninStarted, type SigninWay } from "@shared/work/guestSignin";
 import { CantSend, CodeEntry, useCodeEntry, type Resent } from "../../shared/code/CodeEntry";
 import { BIG, FIELD, Problem } from "../../shared/code/parts";
 import { EXPIRED_CODE, LOCKED_CODE, wrongCode, type CodeRefusal } from "../../shared/code/words";
 import type { Who } from "../session";
 import { askedOf, newHandle, type Asked, type Failed, type GateApi, type Kept } from "./api";
-import { CAPPED, cantSend, checkFields, domainHint, lead, MAIL_FAILED, NAME_TAKEN, NO_NAME, NOT_EMAIL, REPLACED, sentLine, atDomain } from "./words";
+import { CAPPED, cantSend, checkFields, domainHint, lead, MAIL_FAILED, NAME_TAKEN, NO_NAME, NO_STASH, NOT_EMAIL, REPLACED, sentLine, atDomain, SIGNIN_LABEL, signinProblem } from "./words";
 
 /**
  * The gate of a link that asks who its guest is (docs/agents/work-guests.md "Who can open", "The code"): whose it
  * is, a name and an address, then the six digits mailed to that address. Nothing of the item is known here, so
  * nothing of it is shown. The only way on is a right code: there is no skip, and when no code can be mailed the gate
  * says so and stays shut. A right code earns this device's pass, which the page then opens the link with.
+ *
+ * Where he turned on Google's or Microsoft's sign-in for guests ("Sign-in"), its press stands under Continue: the
+ * browser goes to the provider and comes back to this gate, which then holds a pass, a line that says why not, or
+ * one question (a name) when the account's own could not be taken. A way that is off is not drawn.
  */
 
 /** How often the code's state is asked while its step shows. */
@@ -35,18 +40,30 @@ export interface GateProps {
   onRemoved(): void;
   /** every seat on the link is taken */
   onFull(): void;
+  /** what a sign-in that just came back left: a line to say, or a proof held for want of a name */
+  signin?: { problem?: string; held?: { ticket: string; taken: boolean } };
+  /**
+   * The browser is about to leave for a provider: the page keeps its place under the sign-in's state, then goes.
+   * False when the place could not be kept, and nobody is sent away. Absent: no sign-in is offered.
+   */
+  onAway?(started: GuestSigninStarted): boolean;
   every?: number;
   now?: () => number;
 }
 
-type Step = { at: "form" } | { at: "code"; asked: Asked; start?: CodeRefusal } | { at: "name"; asked: Asked; code: string; taken: boolean };
+type Step = { at: "form" } | { at: "code"; asked: Asked; start?: CodeRefusal } | { at: "name"; asked: Asked; code: string; taken: boolean } | { at: "held"; ticket: string; taken: boolean };
 
 export function GuestGate(p: GateProps) {
   const now = p.now ?? Date.now;
   const [step, setStep] = useState<Step>(() => {
+    // A sign-in that came back wanting a name comes first: its proof is held ten minutes for this page alone.
+    if (p.signin?.held) return { at: "held", ...p.signin.held };
     const asked = askedOf(p.asked, now());
     return asked ? { at: "code", asked } : { at: "form" };
   });
+  // The one line that names no field: a code that cannot go, or a sign-in that let nobody in.
+  const [problem, setProblem] = useState<string | null>(p.signin?.problem ?? null);
+  const ways = p.api.start && p.onAway ? SIGNIN_WAYS.filter((way) => p.who.ways.includes(way)) : [];
   const [typed, setTyped] = useState(() => (step.at === "code" ? { name: step.asked.name, email: step.asked.email } : { name: "", email: "" }));
   const canCode = p.who.ways.includes("code");
   // A call that says the link is over, or this person removed, ends the gate; any other failure is words to show.
@@ -75,12 +92,29 @@ export function GuestGate(p: GateProps) {
     <main className="flex min-h-dvh justify-center bg-background px-6 pt-10 pb-10 text-foreground sm:pt-[18dvh]">
       <div className="flex h-fit w-full max-w-88 flex-col">
         <h1 className="text-base leading-6 font-semibold tracking-[-0.01em] text-pretty">{lead(p.who.owner)}</h1>
-        {!canCode ? (
+        {!canCode && !ways.length && step.at !== "held" ? (
           <p className="mt-2 text-sm leading-[22px] text-pretty text-muted-foreground">{cantSend(p.who.owner)}</p>
         ) : (
           <div className="mt-6">
-            {step.at === "form" ? (
-              <AskStep who={p.who} api={p.api} start={typed} now={now} ended={ended} onTyped={setTyped} onSent={sent} />
+            {step.at === "held" ? (
+              <HeldNameStep
+                api={p.api}
+                ticket={step.ticket}
+                taken={step.taken}
+                ended={ended}
+                onProven={proven}
+                onFull={p.onFull}
+                onRemoved={p.onRemoved}
+                onOver={(why) => {
+                  setProblem(signinProblem(why, p.who.gate, canCode));
+                  setStep({ at: "form" });
+                }}
+              />
+            ) : step.at === "form" ? (
+              <>
+                {canCode ? <AskStep who={p.who} api={p.api} start={typed} now={now} ended={ended} problem={problem} setProblem={setProblem} onTyped={setTyped} onSent={sent} /> : problem ? <Problem>{problem}</Problem> : null}
+                {ways.length ? <SigninWays ways={ways} api={p.api} onAway={p.onAway!} ended={ended} setProblem={setProblem} spaced={canCode || !!problem} /> : null}
+              </>
             ) : step.at === "code" ? (
               <CodeStep
                 // a new ask is a new code: its own wait, its own state
@@ -128,14 +162,33 @@ function Labeled({ id, label, hint, error, children }: { id: string; label: stri
 }
 
 /** The first screen: a name and an address, and Continue asks for the code. */
-function AskStep({ who, api, start, now, ended, onTyped, onSent }: { who: Who; api: GateApi; start: { name: string; email: string }; now: () => number; ended(f: Failed): boolean; onTyped(t: { name: string; email: string }): void; onSent(asked: Asked): void }) {
+function AskStep({
+  who,
+  api,
+  start,
+  now,
+  ended,
+  problem,
+  setProblem,
+  onTyped,
+  onSent,
+}: {
+  who: Who;
+  api: GateApi;
+  start: { name: string; email: string };
+  now: () => number;
+  ended(f: Failed): boolean;
+  problem: string | null;
+  setProblem(words: string | null): void;
+  onTyped(t: { name: string; email: string }): void;
+  onSent(asked: Asked): void;
+}) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const [name, setName] = useState(start.name);
   const [email, setEmail] = useState(start.email);
   const [website, setWebsite] = useState("");
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
-  const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const domains = who.gate.kind === "domain" ? (who.gate.domains ?? []) : [];
   const fail = (found: { name?: string; email?: string }): void => {
@@ -197,6 +250,101 @@ function AskStep({ who, api, start, now, ended, onTyped, onSent }: { who: Who; a
         </label>
       </div>
       {problem ? <Problem className="mt-5">{problem}</Problem> : null}
+      <Button type="submit" className={cn(BIG, "mt-6 w-full")} disabled={busy}>
+        <BusyLabel busy={busy} label="Continue" />
+      </Button>
+    </form>
+  );
+}
+
+/**
+ * The sign-ins he turned on, under the form: one press a way. A press asks the host where to go, the page keeps its
+ * place, and the browser leaves; the press spins until it has. One that could not start says why in the gate's line.
+ */
+function SigninWays({ ways, api, onAway, ended, setProblem, spaced }: { ways: readonly SigninWay[]; api: GateApi; onAway(started: GuestSigninStarted): boolean; ended(f: Failed): boolean; setProblem(words: string | null): void; spaced: boolean }) {
+  const [going, setGoing] = useState<SigninWay | null>(null);
+  // Back from the provider by the browser's own Back, the page as it was left: its press is a press again.
+  useEffect(() => {
+    const shown = (e: PageTransitionEvent): void => void (e.persisted && setGoing(null));
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, []);
+  const go = async (way: SigninWay): Promise<void> => {
+    if (going) return;
+    setProblem(null);
+    setGoing(way);
+    const got = await api.start!(way);
+    if (!got.ok) {
+      setGoing(null);
+      return ended(got) ? undefined : setProblem(got.words);
+    }
+    if (onAway(got.value)) return;
+    setGoing(null);
+    setProblem(NO_STASH);
+  };
+  return (
+    // 24px from the form's own press, 8px between its own: two groups told apart by space.
+    <div data-signin-ways="" className={cn("flex flex-col gap-2", spaced && "mt-6")}>
+      {ways.map((way) => (
+        <Button key={way} type="button" variant="outline" className={cn(BIG, "w-full")} disabled={going !== null} onClick={() => void go(way)}>
+          <BusyLabel busy={going === way} label={SIGNIN_LABEL[way]} />
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** A sign-in proved the address and the account's name could not be taken (or it gave none): only a name is asked, and the held proof is finished with it. */
+function HeldNameStep({
+  api,
+  ticket,
+  taken,
+  ended,
+  onProven,
+  onFull,
+  onRemoved,
+  onOver,
+}: {
+  api: GateApi;
+  ticket: string;
+  taken: boolean;
+  ended(f: Failed): boolean;
+  onProven(pass: string): void;
+  onFull(): void;
+  onRemoved(): void;
+  /** the held proof is no more: back to the gate's first screen, with why */
+  onOver(why: "unverified" | "rule" | "expired" | "failed"): void;
+}) {
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(taken ? NAME_TAKEN : null);
+  const [busy, setBusy] = useState(false);
+  const say = (words: string): void => {
+    setError(words);
+    field.current?.focus();
+  };
+  const submit = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (busy || !api.finish) return;
+    if (!name.trim()) return say(NO_NAME);
+    setBusy(true);
+    const got = await api.finish({ ticket, name: name.trim() });
+    setBusy(false);
+    if (!got.ok) return ended(got) ? undefined : say(got.words);
+    const said = got.value;
+    if (said.state === "ok") return onProven(said.pass);
+    if (said.state === "name") return say(NAME_TAKEN);
+    if (said.state === "noname") return say(NO_NAME);
+    if (said.state === "full") return onFull();
+    if (said.state === "removed") return onRemoved();
+    onOver(said.state);
+  };
+  return (
+    <form noValidate onSubmit={submit} className="flex flex-col">
+      <Labeled id={id} label="Name" error={error ?? undefined}>
+        <Input ref={field} id={id} value={name} maxLength={80} autoComplete="name" autoFocus aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-line` : undefined} onChange={(e) => (setName(e.target.value), setError(null))} className={FIELD} />
+      </Labeled>
       <Button type="submit" className={cn(BIG, "mt-6 w-full")} disabled={busy}>
         <BusyLabel busy={busy} label="Continue" />
       </Button>

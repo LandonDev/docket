@@ -83,6 +83,7 @@ const PAGES = [
   "digest-given",
   "files",
   "files-guests",
+  "files-signin",
   "mail",
   "mail-loading",
   "mail-down",
@@ -93,7 +94,7 @@ const PAGES = [
 const READS = new Set<string>(["here", "sharing", "publish", "winvm", "computer-box", "general", "updates", "appshots", "defaults", "editor", "addons", "skills", "orchestration", "reviews", "workspace", "computer", "job", "project", "archive", "work", "digest", "files"]);
 const only = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.SETTINGS_PREVIEW?.split(",");
 // A fixture with a dialog open covers the window: it is drawn only when named.
-const OPEN = new Set<string>(["defaults-places", "orchestration-models", "orchestration-models-failed", "orchestration-rule", "addons-add", "addons-edit", "skills-edit"]);
+const OPEN = new Set<string>(["defaults-places", "orchestration-models", "orchestration-models-failed", "orchestration-rule", "addons-add", "addons-edit", "skills-edit", "files-signin"]);
 const shown = PAGES.filter((page) => (only ? only.includes(page) : !OPEN.has(page)));
 
 export default shown.flatMap((page) => [

@@ -118,6 +118,11 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${R}/google/UploadGoogleDialog.tsx`]: [
     ["`Saved to Google ${kind}`", "answer"],
   ],
+  // Guest sign-in's dialog: a secret's field says Saved from the host's own read (`secretSet`); Copied is the clipboard's own.
+  [`${R}/guests/GuestSignin.tsx`]: [
+    ["Saved", "read"],
+    ["Copied", "local"],
+  ],
   [`${R}/guests/Share.tsx`]: [
     ["Copied", "local"],
     ["Done", "local"],

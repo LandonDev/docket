@@ -1,6 +1,7 @@
 import type { TrustedIssuer } from 'work-kit/collab-server'
 import type { GuestProjection } from '@shared/work/guestProjection'
 import type { GuestDownload } from '@shared/work/guestDownloads'
+import type { SigninWay } from '@shared/work/guestSignin'
 
 /**
  * The wire between main and the Work service's utility process
@@ -150,6 +151,14 @@ export type GuestAsk =
    * person stands under it, the tag is their picture's and they have one; anything else is refused as gone.
    */
   | { what: 'face'; linkId: string; person: string; tag: string }
+  /**
+   * A sign-in come back from its provider ("Sign-in", src/shared/work/guestSignin.ts): this process kept the verifier
+   * and the nonce and spent the state; main trades the code with the client's secret, checks the id token and the
+   * provider's rule, and lets the visitor in through the one door. It answers `GuestSigninDone`.
+   */
+  | { what: 'who-exchange'; linkId: string; way: SigninWay; code: string; verifier: string; nonce: string }
+  /** A proof main holds for want of a name (`ticket`), finished with the name the visitor typed: `GuestSigninDone`. */
+  | { what: 'who-name'; linkId: string; ticket: string; name: string }
 
 /** Main's answer to `who-open`: the gate again, a person he removed, or the person and their token. */
 export type GuestWhoOpened = { state: 'who' } | { state: 'removed' } | { state: 'ok'; person: string; name: string; token: string; exp: number }
@@ -168,7 +177,7 @@ export interface GuestDownloadFile {
 }
 
 /** How long the service waits on main for each kind of ask: a download may be a LibreOffice run. */
-export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000, 'who-code': 20_000, 'who-code-check': 15_000, 'who-code-state': 15_000, face: 15_000 } as const satisfies Record<GuestAsk['what'], number>
+export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000, 'who-open': 15_000, 'who-code': 20_000, 'who-code-check': 15_000, 'who-code-state': 15_000, face: 15_000, 'who-exchange': 40_000, 'who-name': 20_000 } as const satisfies Record<GuestAsk['what'], number>
 
 /** Service → main. */
 export type FromService =

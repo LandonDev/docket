@@ -84,6 +84,12 @@ export const OWN_DENIED: ReadonlySet<string> = new Set([
   'work.meet.proof',
   'work.guests.setOrigin',
   'work.guests.who',
+  // the people under a link: a key that may not read who they are (`who`) does not press on them
+  'work.guests.removePerson',
+  'work.guests.allowPerson',
+  // the clients guests sign in through: a credential of the box, as its other sign-ins are
+  'work.guests.signin.get',
+  'work.guests.signin.set',
   'work.frameio.setPublicUrl',
   'work.office.filesSetRoots',
   'work.office.vmSync',

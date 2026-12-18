@@ -93,3 +93,26 @@ describe("what the page keeps while a code is out", () => {
     expect(askedOf(kept, 2_000)).toBeNull();
   });
 });
+
+describe("the gate's sign-in calls", () => {
+  it("start names the way and answers where to go; finish sends the state and the provider's code, or a held proof's ticket and a name", async () => {
+    const { asks, fetchFn } = host((path, body) => (path.endsWith("/start") ? answer(200, { url: "https://accounts.google.com/o/oauth2/v2/auth?state=S", state: "S" }) : answer(200, body.ticket ? { state: "ok", pass: "p" } : { state: "name", ticket: "T" })));
+    const api = gateApi(link, "http://h", fetchFn);
+    expect(await api.start!("google")).toEqual({ ok: true, value: { url: "https://accounts.google.com/o/oauth2/v2/auth?state=S", state: "S" } });
+    expect(await api.finish!({ state: "S", code: "4/abc" })).toEqual({ ok: true, value: { state: "name", ticket: "T" } });
+    expect(await api.finish!({ ticket: "T", name: "Dana Lee" })).toEqual({ ok: true, value: { state: "ok", pass: "p" } });
+    expect(asks).toEqual([
+      { path: "/g/L1/who/start", body: { secret: "s", way: "google" } },
+      { path: "/g/L1/who/finish", body: { secret: "s", state: "S", code: "4/abc" } },
+      { path: "/g/L1/who/finish", body: { secret: "s", ticket: "T", name: "Dana Lee" } },
+    ]);
+  });
+
+  it("a start that names no address sends nobody anywhere, and a way turned off is said in the host's words", async () => {
+    const start = (res: Response) => gateApi(link, "http://h", (async () => res) as typeof fetch).start!("microsoft");
+    for (const url of ["javascript:alert(1)", "/g/L1", "", 7, undefined]) expect(await start(answer(200, { url, state: "S" })), String(url)).toEqual({ ok: false, why: "down", words: WORDS.down });
+    expect(await start(answer(409, { error: "That way of signing in is off." }))).toEqual({ ok: false, why: "busy", words: "That way of signing in is off." });
+    expect(await start(answer(403, { error: "gone" }))).toMatchObject({ ok: false, why: "gone" });
+    expect(await start(answer(429, { error: "Too many sign-ins started from here. Try again in a few minutes." }))).toMatchObject({ ok: false, why: "busy" });
+  });
+});

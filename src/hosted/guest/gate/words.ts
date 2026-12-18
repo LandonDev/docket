@@ -27,6 +27,23 @@ export const REPLACED: CodeRefusal = { words: "A newer code was asked for in ano
 export const MAIL_FAILED = "The mail with your code could not be sent.";
 export const full = (owner: string): { title: string; detail: string } => ({ title: "This link is full", detail: `Ask ${him(owner)}.` });
 
+/** A sign-in somewhere else, as its press reads. */
+export const SIGNIN_LABEL = { google: "Continue with Google", microsoft: "Continue with Microsoft" } as const;
+export const NO_STASH = "This browser can’t keep your place while you sign in. Use a code instead.";
+
+/**
+ * Why a sign-in let nobody in, in one line. `code`: a code can be mailed on this link, so the line says the way that
+ * is left. A proven address the link does not take is told so: only its owner signed in with it.
+ */
+export function signinProblem(why: "unverified" | "rule" | "expired" | "failed", gate: GuestGateFacts, code: boolean): string {
+  if (why === "rule") return gate.kind === "domain" && gate.domains?.length ? atDomain(gate.domains) : "That account’s address can’t open this link.";
+  if (why === "unverified") return code ? "That account doesn’t prove its address. Use a code instead." : "That account doesn’t prove its address.";
+  return code ? "That sign-in didn’t go through. Try again, or use a code instead." : "That sign-in didn’t go through. Try again.";
+}
+
+/** A callback with nothing kept for it in this tab: the sign-in was started somewhere else. */
+export const LOST = { title: "Open the link again", detail: "This sign-in was started in another browser or tab. Open the link you were sent and sign in from there." } as const;
+
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** What the page can say of the two fields before it asks: one left empty, an address that is not one, or one outside a domain rule's domains. */
