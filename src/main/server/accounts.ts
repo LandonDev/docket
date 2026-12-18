@@ -834,6 +834,7 @@ export class AccountsService {
   observeFreshAnswer(service: ServiceId, account: string, labels: string[]): void {
     this.deps.headroom()?.observeAnswer?.(service, account, labels)
     const provider = PROVIDER_OF[service]
+    if (provider) this.lacking.delete(`${provider}\n${account}`)
     if (provider && PROBED.has(provider) && this.out.get(provider)?.delete(account)) console.log(`[accounts] ${provider}: ${account} answered its usage read; back in routing`)
     this.nudge()
   }

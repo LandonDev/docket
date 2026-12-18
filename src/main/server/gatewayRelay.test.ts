@@ -170,9 +170,9 @@ it("core's no-sign-in 503 tells the CLI not to retry; a provider's own 503 passe
   expect(await upstream.text()).toContain('api_error')
 })
 
-/** Two Claude accounts where `a` has no credential in the vault (no 401, no expired report says so) and `b` has one. */
-async function deadA(): Promise<{ core: GatewayCore; sent: string[]; lacked: string[]; kill: (account: string) => void }> {
-  const two: AccountsState = { profiles: { 'claude-code': ['a', 'b'] }, pinned: { 'claude-code': 'a' }, reports: {}, out: [] }
+/** Two accounts of a service where `a` has no credential in the vault (no 401, no expired report says so) and `b` has one. */
+async function deadA(serviceId: 'claude-code' | 'codex' = 'claude-code'): Promise<{ core: GatewayCore; control: PortControl; sent: string[]; lacked: string[]; kill: (account: string) => void }> {
+  const two: AccountsState = { profiles: { [serviceId]: ['a', 'b'] }, pinned: { [serviceId]: 'a' }, reports: {}, out: [] }
   const g = await gatewayOver(() => new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('ok')), c.close()) }), 200, two)
   const dead = new Set(['a'])
   vi.spyOn(g.control, 'credentialFor').mockImplementation(async (_service, account) => (dead.has(account ?? 'a') ? null : { authorization: `Bearer ${account}` }))
@@ -182,7 +182,7 @@ async function deadA(): Promise<{ core: GatewayCore; sent: string[]; lacked: str
     lacked.push(info.account)
     return info.account === 'a' ? 'b' : 'a'
   })
-  return { core: g.core, sent: g.sent, lacked, kill: (account) => void dead.add(account) }
+  return { core: g.core, control: g.control, sent: g.sent, lacked, kill: (account) => void dead.add(account) }
 }
 
 it('an unpinned thread whose account has no credential moves to one that has and gets its answer', async () => {
@@ -190,6 +190,14 @@ it('an unpinned thread whose account has no credential moves to one that has and
   const response = await fetch(`${core.url('claude')}/~t=moves;a=a/v1/messages`, { method: 'POST', body: '{"model":"claude-opus-5-5"}' })
   expect(response.status).toBe(200)
   expect(await response.text()).toBe('ok')
+  expect(lacked).toEqual(['a'])
+  expect(sent).toEqual(['Bearer b'])
+})
+
+it('a Codex thread moves the same way', async () => {
+  const { core, sent, lacked } = await deadA('codex')
+  const response = await fetch(`${core.url('codex')}/~t=cx;a=a/v1/responses`, { method: 'POST', body: '{"model":"gpt-6.3-astra"}' })
+  expect(response.status).toBe(200)
   expect(lacked).toEqual(['a'])
   expect(sent).toEqual(['Bearer b'])
 })
@@ -214,5 +222,14 @@ it('with every account dead an unpinned thread tries each once and stops with on
   expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/no usable sign-in/)
   // a, then b; b's pick names a again, already tried: no third try, no loop
   expect(t.lacked).toEqual(['a', 'b'])
+  expect(t.sent).toEqual([])
+})
+
+it('a host that cannot answer leaves the refusal as one 503 the CLI does not retry, never a 500', async () => {
+  const t = await deadA()
+  vi.spyOn(t.control, 'onNoCredential').mockRejectedValue(new Error('main did not answer in 30 s'))
+  const response = await fetch(`${t.core.url('claude')}/~t=hostdown;a=a/v1/messages`, { method: 'POST', body: '{}' })
+  expect(response.status).toBe(503)
+  expect(response.headers.get('x-should-retry')).toBe('false')
   expect(t.sent).toEqual([])
 })

@@ -36,7 +36,9 @@ routed to (aliax-core's `forward`). Two listeners:
   (`markOut(…, noCredential)`), so no pick or spawn lands there while
   the mark holds (ten minutes for Claude), and names the best account with room (`substitute`); the same
   bytes replay there, up to four more accounts, none twice. The thread
-  answers on the new account and its row follows. A pinned thread is never
+  answers on the new account and its row follows. Every scoped lane does
+  this, Codex and Meta keys too; a Codex mark holds until the account's own
+  usage read answers, or an hour. A pinned thread is never
   moved off an account out for this reason (`substitute`'s `pin`): it gets
   the 503 at once. So does a thread with no account left. Either leaves
   the gateway with `x-should-retry: false` (gatewayCore.ts

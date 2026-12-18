@@ -594,16 +594,18 @@ export class GatewayCore {
       )
       if (held.status === 401) {
         // Every 401 marks its account; only the first replays.
-        const next = await c.onUnauthorized(info(answered ?? effective.account, held.heldText()))
+        const next = await c.onUnauthorized(info(answered ?? effective.account, held.heldText())).catch(() => null)
         if (attempt === 0 && next && next !== effective.account) {
           substitute = next
           continue
         }
       }
       if (held.status === 503 && !scope.pin && noSignInRefusal(held.heldBody())) {
-        // Core sent nothing: the account it would have spent from is core's route for the thread, else the scope's.
-        lacking.push(routeOf(scope.thread) ?? effective.account)
-        const next = await c.onNoCredential(info(lacking.at(-1)!))
+        // Core sent nothing. A substitute goes as a pin, which core spends from as named; else core's route for the
+        // thread, else the scope's.
+        lacking.push(substitute ?? routeOf(scope.thread) ?? scope.account)
+        // A host that cannot answer leaves the refusal as it is: one 503 the CLI does not retry, never a 500 it would.
+        const next = await c.onNoCredential(info(lacking.at(-1)!)).catch(() => null)
         if (next && !lacking.includes(next) && lacking.length <= MAX_NO_CREDENTIAL_REPLAYS) {
           substitute = next
           continue

@@ -17,7 +17,7 @@ const row = (over: Partial<DoctorReport> & { behind?: boolean; canUpdate?: boole
   update: { installer: 'npm', newest: over.newest ?? '1.1.0', behind: over.behind ?? true, canUpdate: over.canUpdate ?? true, ...over.update }
 })
 
-function rig(want: Partial<Want> | null, opts: { holds?: Hold[]; docket?: Partial<DocketPort> | null; rows?: Partial<Record<AgentAppId, DoctorReport>>; boot?: string; store?: ReturnType<typeof memStore> } = {}) {
+function rig(want: Partial<Want> | null, opts: { holds?: Hold[]; docket?: Partial<DocketPort> | null; rows?: Partial<Record<AgentAppId, DoctorReport>>; after?: Partial<Record<AgentAppId, DoctorReport>>; boot?: string; store?: ReturnType<typeof memStore> } = {}) {
   const reports: WantReport[] = []
   const started: string[] = []
   const updated: string[] = []
@@ -54,7 +54,7 @@ function rig(want: Partial<Want> | null, opts: { holds?: Hold[]; docket?: Partia
         row: async (id) => rows[id] ?? { found: false },
         update: async (id) => {
           updated.push(id)
-          return rows[id]!.error ? rows[id]! : row({ behind: false })
+          return opts.after?.[id] ?? (rows[id]!.error ? rows[id]! : row({ behind: false }))
         }
       },
       log: () => {}
@@ -156,6 +156,15 @@ describe('Converge', () => {
       { wantId: 'w1', item: 'cursor', outcome: 'failed', version: '1.1.0', why: 'npm ERR! 404' },
       { wantId: 'w1', item: 'antigravity', outcome: 'skipped', why: 'Not installed' }
     ])
+    r.done()
+  })
+
+  it("an updated app whose row keeps a standing note (managed settings) is met, not failed", async () => {
+    const note = "This computer's managed Claude Code settings set ANTHROPIC_BASE_URL"
+    const r = rig({ apps: ['claude'] }, { rows: { claude: row({ error: note }) }, after: { claude: row({ behind: false, error: note }) } })
+    await r.c.kick()
+    expect(r.updated).toEqual(['claude'])
+    expect(r.reports).toEqual([{ wantId: 'w1', item: 'claude', outcome: 'met' }])
     r.done()
   })
 

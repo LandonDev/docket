@@ -236,17 +236,15 @@ export class Converge {
         continue
       }
       const after = await this.deps.apps.update(id, when)
-      if (after.error) {
-        await this.report(want, id, 'failed', { ...(u.newest ? { version: u.newest } : {}), why: after.error })
-        out.push(false)
-      } else if (after.update?.waitingOn) {
+      // Judged on the version alone: a found row's `error` may be a standing note (managed settings, the Codex bridge).
+      if (after.update?.waitingOn) {
         this.waiting.add(key)
         out.push(true)
       } else if (!after.update?.behind) {
         await this.report(want, id, 'met')
         out.push(false)
       } else {
-        await this.report(want, id, 'failed', { ...(u.newest ? { version: u.newest } : {}), why: 'It is still behind' })
+        await this.report(want, id, 'failed', { ...(u.newest ? { version: u.newest } : {}), why: after.error ?? 'It is still behind' })
         out.push(false)
       }
     }
