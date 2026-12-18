@@ -133,6 +133,10 @@
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
   padding-inline: 4px;
 }
+/* Keep the working mark’s space when a compact row omits the chevron. */
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-chev {
+  visibility: hidden;
+}
 .one-top[data-fit="minimal"] {
   column-gap: 4px;
 }

@@ -124,7 +124,7 @@ const working = ({ status }: { status: string }) => status === "starting" || sta
 
 // A master can need an answer for one child while another still works.
 // Neither the family's section nor a forecast tells us a turn is running.
-export function batchRunning(item: BatchMember): boolean {
+function batchRunning(item: BatchMember): boolean {
   return (!item.row.wait && working(item.row)) || !!item.pending?.some(working) || !!item.children?.some(batchRunning);
 }
 

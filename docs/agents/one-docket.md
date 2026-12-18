@@ -79,7 +79,8 @@ or finished thread adds nothing. A question on one member does not hide
 work on another. A forecast alone cannot light the mark.
 
 Hover over a tab to see how many roots are running. Chats combines both
-chat homes. Activity and Pages mark each home separately. **More workspaces**
+chat homes. Pages marks each home separately. Activity keeps the marks
+on the threads. **More workspaces**
 includes overflow and hidden tabs, with a mark on each matching row.
 To preview the row with sample names, run
 `bun run ui:preview src/renderer/src/oneDocket/frame/WorkspaceRow.preview.tsx#WorkspaceRowPreview --fresh --shot`.

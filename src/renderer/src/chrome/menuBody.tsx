@@ -203,6 +203,9 @@ function Row({ item, onPick, kind, radio = false, glyphs = false }: { item: Menu
         <span className="min-w-0 truncate">{item.label}</span>
       )}
       {item.hint ? <span className="ms-auto shrink-0 ps-2 tabular-nums text-muted-foreground">{item.hint}</span> : null}
+      {item.end != null && (
+        <span className={item.hint ? "flex shrink-0" : "ms-auto flex shrink-0 ps-2"}>{item.end}</span>
+      )}
       {item.shortcut ? (
         <Shortcut>
           <Kbd size="sm">{item.shortcut}</Kbd>

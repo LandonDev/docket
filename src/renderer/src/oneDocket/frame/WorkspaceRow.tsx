@@ -31,7 +31,8 @@ function MarkSpace({ running }: { running: number }) {
 function menuRow(row: Row, show = false): Extract<MenuRow, { kind: "item" }> {
   return {
     kind: "item", id: show ? "show:" + row.key : row.key, label: show ? "Show " + row.label : row.label,
-    icon: () => <>{glyph(row, "size-3.5")}<MarkSpace running={row.running} /></>,
+    icon: () => glyph(row, "size-3.5"),
+    end: row.running ? <RunningMark /> : undefined,
     description: row.detail, hint: row.count ? String(row.count) : undefined,
   };
 }
@@ -405,7 +406,7 @@ export function WorkspaceRow({
             </div>
             <span className={probe + " one-sample-more tabular-nums"}>
               +{Math.max(1, all.length - 1)}
-              <ChevronDown />
+              <ChevronDown className="one-chev" />
             </span>
           </div>
           {visible.map((row, index) => (
@@ -448,7 +449,7 @@ export function WorkspaceRow({
                   aria-label="More workspaces"
                   aria-description={overflowRunning ? overflowRunning + " running" : undefined}
                 >
-                  +{count}{overflowRunning ? <RunningMark /> : <ChevronDown aria-hidden />}
+                  +{count}{overflowRunning ? <RunningMark /> : <ChevronDown aria-hidden className="one-chev" />}
                 </Button>
               }
             />

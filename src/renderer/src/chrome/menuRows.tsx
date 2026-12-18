@@ -58,6 +58,8 @@ export type MenuRow =
       reason?: string;
       /** A quiet fact at the row's end: a count, a time. */
       hint?: string;
+      /** A non-interactive mark at the end, after any hint. */
+      end?: ReactNode;
       disabled?: boolean;
       danger?: boolean;
       /** Set: a checkbox row, ticked while true. */

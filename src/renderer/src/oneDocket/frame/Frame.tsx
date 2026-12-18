@@ -502,7 +502,10 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       items.push({ kind: "label", label: "Across Work" });
       for (const page of workPlaceRows())
         items.push({ kind: "item", id: page.id, label: page.id === "projects" ? "All projects" : page.label, icon: page.icon });
-      items.push({ kind: "item", id: "workChats", label: "Work Chats", icon: counts.working.has("workChats") ? RunningMark : undefined }, { kind: "item", id: "outbox", label: "Outbox" });
+      items.push(
+        { kind: "item", id: "workChats", label: "Work Chats", end: counts.working.has("workChats") ? <RunningMark /> : undefined },
+        { kind: "item", id: "outbox", label: "Outbox" },
+      );
     }
     items.push(
       { kind: "sep" },

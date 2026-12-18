@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -197,6 +198,48 @@ it("keeps keyboard focus on More as the last hidden run starts and stops", () =>
     expect(document.activeElement).toBe(button);
     expect(button.querySelectorAll("[data-state=working]")).toHaveLength(running);
   }
+});
+
+it.each(["compact", "minimal"])("hides only the idle chevron in the %s fit", fit => {
+  const style = document.createElement("style");
+  style.textContent = readFileSync(__dirname + "/frame.css", "utf8");
+  document.head.appendChild(style);
+  try {
+    const tabs = rows();
+    const { view, row } = renderRow(tabs, [tabs[3].key]);
+    const header = view.container.querySelector("header")!;
+    header.className = "one-top";
+    header.dataset.fit = fit;
+    const chevrons = header.querySelectorAll(".one-chev");
+    expect(chevrons).toHaveLength(2);
+    for (const icon of chevrons) expect(getComputedStyle(icon).visibility).toBe("hidden");
+    tabs[3] = { ...tabs[3], running: 1 };
+    view.rerender(row());
+    const spinner = header.querySelector(".one-more [data-state=working] svg")!;
+    expect(getComputedStyle(spinner).visibility).not.toBe("hidden");
+  } finally {
+    style.remove();
+  }
+});
+
+it("lines up resting and running names with New… and puts the mark after unread", async () => {
+  const tabs = rows();
+  tabs[1] = { ...tabs[1], running: 1, count: 7 };
+  const { view, row, ports } = renderRow(tabs, [], false, 210);
+  Object.assign(ports, { rail: { onOpenProject: vi.fn() } });
+  view.rerender(row());
+  fireEvent.click(screen.getByRole("button", { name: "More workspaces" }));
+  const create = await screen.findByRole("menuitem", { name: "New…" });
+  const resting = screen.getByRole("menuitem", { name: "Recent" });
+  const working = screen.getByRole("menuitem", { name: /Second/ });
+  // jsdom has no layout. Each label follows exactly one 14px glyph, as in New….
+  expect(create.children[1].textContent).toBe("New…");
+  expect(resting.children[1].textContent).toBe("Recent");
+  expect(resting.children).toHaveLength(2);
+  expect(resting.querySelector("[data-state=working]")).toBeNull();
+  expect(working.children[1].textContent).toBe("Second");
+  expect(working.children[2].textContent).toBe("7");
+  expect(working.children[3].querySelector("[data-state=working]")).toBeTruthy();
 });
 
 it("keeps overflow and hidden work visible on More and on the matching picker rows", async () => {

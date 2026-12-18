@@ -6676,7 +6676,9 @@ add digits. Reserve the working glyph’s 14px after the unread number
 even at rest. Show one working mark for a tab with running threads.
 Use the still dot under reduced motion. Give the count in the tip.
 Chats includes Work Chats. In More workspaces, mark each running row
-and use the chevron’s space for the mark when any of those rows runs.
+after its unread number. Keep all names in line with New… at rest and
+while running. Use the chevron’s space for the mark when any of those
+rows runs. In compact and minimal layouts leave that space blank at rest.
 If a job is out of reach, keep its tab and offer Retry.
 At 760px and below use two rows. Activity opens a drawer over the pane.
 Closing it or widening the window preserves the desktop fold.
