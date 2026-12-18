@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import '../../../lib/tcserver/workspaces'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { devRenders } from '../../../lib/devRenders'
+import { sessionStore, type Link } from '../../../lib/tcserver/store'
+import type { EventRow, SessionMeta } from '../../../lib/tcserver/types'
+import type { Item } from './model'
+import { Tail } from './Tail'
+
+const item = (id: string, state = 'online', environmentId = 'far') => ({
+  key: id,
+  host: { state, name: 'Studio Mac', host: environmentId, environmentId },
+  row: { environmentId, ref: { sessionId: id, host: environmentId } }
+}) as Item
+const row = (sessionId: string, seq: number, event: EventRow['event']): EventRow => ({
+  sessionId, seq, ts: seq + 1000, event
+})
+const message = (id: string, seq: number) => row(id, seq, { type: 'user-text', text: id + ' message ' + seq })
+const post = (id: string, seq: number) => row(id, seq, { type: 'status-update', line: 'Step ' + seq })
+
+async function attach(ids: string[], rows: (id: string) => EventRow[] | Promise<EventRow[]>, profile: Link['profile'] = 'remote') {
+  const environmentId = profile === 'remote' ? 'far' : 'local'
+  const metas = ids.map(id => ({
+    id, title: id, readAt: 14, updatedAt: 101, provider: 'claude', model: 'claude-sonnet-5-5',
+    status: 'idle', cwd: '/garden', permission: 'edits', agentType: 'implementer', threadType: 'chat'
+  } as SessionMeta))
+  const request = vi.fn(async (method: string, params?: { sessionId: string }) => {
+    if (method === 'session.list') return metas
+    if (method === 'session.events') return { rows: await rows(params!.sessionId), subscribed: true, moreBefore: false, moreAfter: false }
+    return null
+  })
+  const noop = () => () => {}
+  sessionStore.attach({ environmentId, profile, connected: true, request: request as Link['request'], onPush: noop, onOpen: noop, onClose: noop })
+  await sessionStore.ready()
+  return request
+}
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(600)
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(600)
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private notify: IntersectionObserverCallback) {}
+    observe(target: Element) {
+      this.notify([{ target, isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver)
+    }
+    disconnect() {}
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  sessionStore.reset()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('shows transcript bones until the far host answers and keeps the text through an outage', async () => {
+  let answer!: (rows: EventRow[]) => void
+  const pending = new Promise<EventRow[]>(resolve => { answer = resolve })
+  const request = await attach(['rose'], () => pending)
+  const onStatus = vi.fn()
+  const view = render(<Tail item={item('rose')} visible onStatus={onStatus} />)
+  expect(view.container.querySelector('[data-surface-skeleton="transcript"]')).toBeTruthy()
+  await act(async () => answer([post('rose', 1), message('rose', 2), post('rose', 3)]))
+  await screen.findByText('rose message 2')
+  expect(onStatus).toHaveBeenLastCalledWith('Step 3')
+  expect(request.mock.calls.filter(([method]) => method === 'session.events')).toHaveLength(1)
+  view.rerender(<Tail item={item('rose', 'offline')} visible onStatus={onStatus} />)
+  expect(screen.getAllByText('Studio Mac is offline')).toHaveLength(1)
+  expect(screen.getByText('rose message 2')).toBeTruthy()
+  expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
+  view.rerender(<Tail item={item('rose')} visible={false} onStatus={onStatus} />)
+  expect(onStatus).toHaveBeenLastCalledWith(undefined)
+  expect(sessionStore.shownApart().size).toBe(0)
+})
+
+it('gives an offline host a line instead of endless bones even without a session', () => {
+  const view = render(<Tail item={item('rose', 'stale')} visible onStatus={vi.fn()} />)
+  expect(view.container.textContent).toBe('Studio Mac is offline')
+  expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
+})
+
+it('keeps a session with the same id on a different host out of the panel', async () => {
+  const request = await attach(['rose'], id => [message(id, 1)])
+  render(<Tail item={item('rose', 'online', 'other')} visible onStatus={vi.fn()} />)
+  expect(screen.getByText('Transcript unavailable')).toBeTruthy()
+  expect(sessionStore.shownApart().size).toBe(0)
+  expect(request.mock.calls.some(([method]) => method === 'session.events')).toBe(false)
+})
+
+it('uses the newest local post and clears it on release', async () => {
+  await attach(['ivy'], id => [post(id, 1), post(id, 2), message(id, 3)], 'local')
+  const onStatus = vi.fn()
+  const view = render(<Tail item={item('ivy', 'online', 'local')} visible onStatus={onStatus} />)
+  await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('Step 2'))
+  act(() => sessionStore.injectPush({ push: 'event', row: post('ivy', 4) }, 'local'))
+  expect(onStatus).toHaveBeenLastCalledWith('Step 4')
+  view.unmount()
+  expect(onStatus).toHaveBeenLastCalledWith(undefined)
+})
+
+it('paints one tail for a push, without sending focus or changing any read mark', async () => {
+  const ids = ['rose', 'ivy', 'mint', 'sage']
+  const request = await attach(ids, id => [message(id, 1)])
+  const marks = () => ids.map(id => sessionStore.metaOf(id)?.readAt)
+  expect(marks()).toEqual([14, 14, 14, 14])
+  const view = render(<>{ids.map(id => <Tail key={id} item={item(id)} visible onStatus={vi.fn()} />)}</>)
+  await waitFor(() => expect(screen.getAllByText(/message 1/)).toHaveLength(4))
+  expect([...sessionStore.shownApart()]).toEqual(ids)
+  const before = devRenders.overviewTail
+  act(() => sessionStore.injectPush({ push: 'event', row: message('mint', 2) }, 'far'))
+  await screen.findByText('mint message 2')
+  expect(devRenders.overviewTail - before).toBe(1)
+  view.unmount()
+  expect(sessionStore.shownApart().size).toBe(0)
+  expect(marks()).toEqual([14, 14, 14, 14])
+  expect(request.mock.calls.map(([method]) => method)).not.toContain('session.focus')
+  expect(request.mock.calls.map(([method]) => method)).not.toContain('session.markRead')
+})
+
+it('shows only the last twelve blocks, pins overflow and leaves short replies at the top', async () => {
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000)
+  const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(2250)
+  await attach(['fern'], id => Array.from({ length: 15 }, (_, i) => message(id, i + 1)))
+  const view = render(<Tail item={item('fern')} visible onStatus={vi.fn()} />)
+  await screen.findByText('fern message 15')
+  expect(screen.queryByText('fern message 3')).toBeNull()
+  expect(screen.getAllByText(/^fern message /)).toHaveLength(12)
+  const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
+  expect(transcript.closest('[inert]')).toBeTruthy()
+  expect(transcript.hasAttribute('data-clipped')).toBe(true)
+  // jsdom does not emit the scroll event after the transcript parks its last prompt.
+  act(() => { transcript.dispatchEvent(new Event('scroll')) })
+  expect(transcript.scrollTop).toBe(250)
+  height.mockReturnValue(2000)
+  act(() => { transcript.dispatchEvent(new Event('scroll')) })
+  expect(transcript.scrollTop).toBe(0)
+  expect(transcript.hasAttribute('data-clipped')).toBe(false)
+})
+
+it('stops showing bones when the server confirms that the thread is empty', async () => {
+  await attach(['empty'], () => [])
+  const view = render(<Tail item={item('empty')} visible onStatus={vi.fn()} />)
+  await waitFor(() => expect(sessionStore.get('empty')?.loaded).toBe(true))
+  expect(view.container.querySelector('[data-surface-skeleton], .agent-transcript')).toBeNull()
+})
+
+it('keeps a post that arrived during the remote read, even after scrolling away and back', async () => {
+  let answer!: (rows: EventRow[]) => void
+  const pending = new Promise<EventRow[]>(resolve => { answer = resolve })
+  const request = await attach(['fern'], () => pending)
+  const onStatus = vi.fn()
+  const tail = (visible: boolean) => <Tail item={item('fern')} visible={visible} onStatus={onStatus} />
+  const view = render(tail(true))
+  await waitFor(() => expect(request.mock.calls.some(([method]) => method === 'session.events')).toBe(true))
+  act(() => sessionStore.injectPush({ push: 'event', row: post('fern', 3) }, 'far'))
+  await act(async () => answer([message('fern', 1), post('fern', 2)]))
+  await screen.findByText('fern message 1')
+  expect(onStatus).toHaveBeenLastCalledWith('Step 3')
+  view.rerender(tail(false))
+  expect(onStatus).toHaveBeenLastCalledWith(undefined)
+  view.rerender(tail(true))
+  expect(onStatus).toHaveBeenLastCalledWith('Step 3')
+  act(() => sessionStore.injectPush({ push: 'event', row: row('fern', 4, { type: 'status-update', line: '' }) }, 'far'))
+  expect(onStatus).toHaveBeenLastCalledWith(undefined)
+})
+
+it('replaces the loading skeleton with a recovery line after a failed load', async () => {
+  await attach(['fern'], async () => { throw new Error('Read failed') })
+  const view = render(<Tail item={item('fern')} visible onStatus={vi.fn()} />)
+  await screen.findByText(/Open the thread to retry/)
+  expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
+})

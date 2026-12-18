@@ -1,0 +1,34 @@
+.ov-live {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.ov-tail-text {
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 800px);
+  margin-inline: auto;
+  overflow: clip;
+}
+.ov-tail-line {
+  flex: none;
+  width: min(100%, 800px);
+  margin-inline: auto;
+  padding: 4px 16px;
+  color: var(--muted-foreground);
+}
+.ov-tail-text .agent-transcript {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.ov-tail-text .agent-transcript[data-clipped] {
+  mask-image: linear-gradient(transparent, currentColor 28px);
+}
+.ov-tail-text [data-transcript-outline],
+.ov-tail-text .agent-transcript > [aria-hidden] {
+  display: none;
+}

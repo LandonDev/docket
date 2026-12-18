@@ -1,0 +1,144 @@
+import { memo, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { hostWords } from '@shared/hostState'
+import type { EventsPage } from '@shared/wire'
+import { tallyRender } from '../../../lib/devRenders'
+import { hostStateNow } from '../../../lib/hostState'
+import { COLD_OPEN_TAIL_ROWS, sessionStore, useSessionMetaValue } from '../../../lib/tcserver/store'
+import { transcriptTailCache } from '../../../lib/tcserver/tailCache'
+import type { EventRow } from '../../../lib/tcserver/types'
+import { useSessionById } from '../../../lib/threads/agents'
+import { AgentTranscript } from '../../../surfaces/AgentTranscript'
+import { SurfaceSkeleton } from '../../../surfaces/SurfaceSkeleton'
+import type { TailProps } from './Panel'
+import { useLivePanel } from './live'
+import './tail.css'
+
+type Post = { id: string; environmentId: string; seq: number; line?: string }
+
+type Props = Pick<TailProps, 'onStatus'> & {
+  id: string
+  environmentId: string
+  offline?: string
+  lastPost: RefObject<Post | null>
+}
+
+// A status post advances the event cursor but makes no transcript block.
+// Read the remote page the store kept, then follow posts as they fold.
+function useStatus({ id, environmentId, onStatus, lastPost }: Props, loaded: boolean) {
+  useLayoutEffect(() => {
+    const previous = lastPost.current
+    if (previous?.id === id && previous.environmentId === environmentId) onStatus(previous.line)
+    else lastPost.current = null
+    function accept(row: EventRow) {
+      if (row.sessionId !== id || row.ephemeral || row.event.type !== 'status-update') return
+      if (lastPost.current && row.seq <= lastPost.current.seq) return
+      const line = row.event.line.trim() || undefined
+      lastPost.current = { id, environmentId, seq: row.seq, line }
+      onStatus(line)
+    }
+    function latest(rows: EventRow[]) {
+      const post = rows.findLast(row => !row.ephemeral && row.event.type === 'status-update')
+      if (post) accept(post)
+    }
+    const off = sessionStore.onEvent((key, row, session) => {
+      if (key === id && session.environmentId === environmentId) accept(row)
+    })
+    const cached = transcriptTailCache.getSync(environmentId, id)
+    const link = sessionStore.linkFor(id)
+    if (cached) latest(cached.rows)
+    // Local loads discard the raw rows. Ask only for this tail, once,
+    // without a second subscription. A late reply cannot replace a push.
+    const controller = new AbortController()
+    if (!cached && loaded && link?.profile === 'local' && link.connected) {
+      void link.request<EventsPage | EventRow[]>('session.events',
+        { sessionId: id, afterSeq: 0, tail: COLD_OPEN_TAIL_ROWS },
+        { retry: false, signal: controller.signal }
+      ).then(page => {
+        if (!controller.signal.aborted) latest(Array.isArray(page) ? page : page.rows)
+      }).catch(() => {}) // The tile still has latestStep.
+    }
+    return () => {
+      controller.abort()
+      off()
+      onStatus(undefined)
+    }
+  }, [id, environmentId, onStatus, loaded, lastPost])
+}
+
+// AgentTranscript owns row measurement. A panel follows the end even when a
+// new prompt would normally park at the top of a conversation.
+function useEnd(hasText: boolean) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const scroller = box.current?.querySelector<HTMLElement>('.agent-transcript')
+    if (!hasText || !scroller) return
+    const pin = () => {
+      const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+      scroller.toggleAttribute('data-clipped', end > 0)
+      if (Math.abs(scroller.scrollTop - end) > 1) scroller.scrollTop = end
+    }
+    pin()
+    const resize = new ResizeObserver(pin)
+    resize.observe(scroller)
+    for (const child of scroller.children) resize.observe(child)
+    scroller.addEventListener('scroll', pin)
+    return () => {
+      resize.disconnect()
+      scroller.removeEventListener('scroll', pin)
+    }
+  }, [hasText])
+  return box
+}
+
+const Transcript = memo(function Transcript(props: Props) {
+  const { id, environmentId, offline } = props
+  tallyRender('overviewTail')
+  const session = useSessionById(id)
+  const current = session?.environmentId === environmentId ? session : undefined
+  const phase = current?.load?.phase
+  const loaded = !!current?.loaded || phase === 'loaded'
+  const blocks = useMemo(() => current?.blocks.slice(-12) ?? [], [current?.blocks])
+  useStatus(props, loaded)
+  const box = useEnd(blocks.length > 0)
+  const failed = phase === 'failed' || phase === 'gone'
+  return (
+    <>
+      {offline && <div className="ov-tail-line truncate" title={offline}>{offline}</div>}
+      <div className="ov-tail-text" ref={box}>
+        {blocks.length ? (
+          // No sessionId here. A glance must not take a saved jump or a
+          // scroll position from the full conversation, or load older rows.
+          <div inert className="h-full">
+            <AgentTranscript blocks={blocks} busy={current?.busy} cwd={current?.cwd}
+              harness={current?.harness} liveState={false} />
+          </div>
+        ) : offline ? null : failed ? (
+          <div className="ov-tail-line">Couldn’t load the transcript. Open the thread to retry.</div>
+        ) : !loaded ? <SurfaceSkeleton kind="transcript" label="Loading transcript" /> : null}
+      </div>
+    </>
+  )
+})
+
+export function Tail({ item, visible, onStatus }: TailProps) {
+  const panel = useRef<HTMLDivElement>(null)
+  const lastPost = useRef<Post | null>(null)
+  const { environmentId, ref } = item.row
+  const owner = useSessionMetaValue(visible ? ref.sessionId : null, meta => meta.environmentId)
+  const matches = owner === environmentId && sessionStore.hostIdOf(environmentId) === ref.host
+  const id = useLivePanel(visible && matches ? ref.sessionId : null, panel)
+  const host = item.host
+  const away = !host || host.state === 'offline' || host.state === 'stale'
+  const state = visible && away ? hostStateNow(environmentId) : null
+  const offline = away ? hostWords(state && state.link.is !== 'online' && state.link.is !== 'locked' ? state :
+    { name: host?.name || 'This computer', own: false, link: { is: 'offline', since: null } }).sentence : undefined
+  return (
+    <div ref={panel} className="ov-live">
+      {id ? (
+        <Transcript key={item.key} {...{ id, environmentId, offline, onStatus, lastPost }} />
+      ) : visible && !matches && (offline || owner ? (
+        <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
+      ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}
+    </div>
+  )
+}
