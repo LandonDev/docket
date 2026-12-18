@@ -27,6 +27,8 @@ const entry = z.object({
   // cannot import the previous choice again. Never send a local logo path.
   color: stamped(z.union([z.number().int().min(0).max(8), z.string().regex(/^#[a-fA-F0-9]{6}$/)]).nullable()).optional(),
   mascot: stamped(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).nullable()).optional(),
+  // Light or dark for this workspace. Absent means the rule's default.
+  scheme: stamped(z.enum(['dark', 'light', 'system'])).optional(),
   favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
 const schema = (key: z.ZodString) => z.object({
@@ -59,7 +61,7 @@ export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp 
       if (!row.success) continue
       // Reject future edits before they can move the removal cutoff. Zod
       // returns a copy, so filtering never changes the sender's record.
-      for (const field of ['hidden', 'color', 'mascot'] as const)
+      for (const field of ['hidden', 'color', 'mascot', 'scheme'] as const)
         if (row.data[field] && row.data[field].at > maxStamp) delete row.data[field]
       if (row.data.favorites) {
         for (const [page, choice] of Object.entries(row.data.favorites))
@@ -72,7 +74,7 @@ export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp 
 }
 
 function latest(row: LayoutEntry): number {
-  let at = Math.max(row.hidden?.at ?? 0, row.color?.at ?? 0, row.mascot?.at ?? 0)
+  let at = Math.max(row.hidden?.at ?? 0, row.color?.at ?? 0, row.mascot?.at ?? 0, row.scheme?.at ?? 0)
   for (const choice of Object.values(row.favorites ?? {})) at = Math.max(at, choice.at)
   return at
 }
@@ -116,7 +118,7 @@ function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
       else if (active.length !== flags.length || flags.length > MAX_PAGES)
         favorites = limit(Object.fromEntries(active), MAX_PAGES, choice => choice.at)
     }
-    const keep = hidden || favorites || row.color || row.mascot
+    const keep = hidden || favorites || row.color || row.mascot || row.scheme
     if (keep && hidden === row.hidden && favorites === row.favorites) continue
     if (kept === rows) kept = { ...rows }
     if (keep) kept[key] = { ...row, hidden, favorites }
@@ -138,14 +140,15 @@ export function mergeLayoutEntry(current: LayoutEntry, incoming: LayoutEntry): L
   const hidden = newest(current.hidden, incoming.hidden)
   const color = newest(current.color, incoming.color)
   const mascot = newest(current.mascot, incoming.mascot)
+  const scheme = newest(current.scheme, incoming.scheme)
   let favorites = current.favorites
   for (const [id, choice] of Object.entries(incoming.favorites ?? {})) {
     if (newest(favorites?.[id], choice) === favorites?.[id]) continue
     if (favorites === current.favorites) favorites = { ...favorites }
     favorites![id] = choice
   }
-  if (hidden === current.hidden && favorites === current.favorites && color === current.color && mascot === current.mascot) return current
-  return { hidden, favorites, color, mascot }
+  if (hidden === current.hidden && favorites === current.favorites && color === current.color && mascot === current.mascot && scheme === current.scheme) return current
+  return { hidden, favorites, color, mascot, scheme }
 }
 
 /** Returns the same object on a replay, so neither sockets nor windows echo it. */

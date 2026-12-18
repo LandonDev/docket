@@ -129,3 +129,14 @@ it('rejects paths and invalid colours on the layout wire', () => {
     expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [job]: { [field]: { value, at: 10 } } } }).success).toBe(false)
   }
 })
+
+it('keeps the newest light or dark choice per workspace and drops a future one', () => {
+  const a = { workspaces: { [job]: { scheme: { value: 'light' as const, at: 30 } } } }
+  const b = { workspaces: { [job]: { scheme: { value: 'dark' as const, at: 20 }, hidden: no } } }
+  const result = merge(a, b)
+  expect(result).toEqual(merge(b, a))
+  expect(result.workspaces?.[job]?.scheme).toEqual(a.workspaces[job].scheme)
+  expect(merge(result, merge({}, { order: { at: 1e12, value: [job] } })).workspaces?.[job]).toEqual({ scheme: a.workspaces[job].scheme })
+  expect(parseWorkspaceLayout(a, false, 25).workspaces).toBeUndefined()
+  expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [job]: { scheme: { value: 'dim', at: 10 } } } }).success).toBe(false)
+})
