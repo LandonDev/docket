@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EveryThreadAnswer, WorkspaceLink } from "@shared/contract-work-links";
 import { confirmAction } from "../../chrome/confirmQueue";
 import { HostGlyph } from "../../chrome/HostGlyph";
@@ -254,16 +254,18 @@ function EveryThreadRow({ environmentId, place }: { environmentId: string; place
   const saved = useSaved();
   const [read, setRead] = useState<EveryThreadAnswer | "failed" | null>(null);
   const [asked, setAsked] = useState(0);
+  // Only the newest read or press may set the row: an older answer arriving late is dropped.
+  const latest = useRef(0);
   const { host, workspaceId, linkId = null } = place;
   useEffect(() => {
-    let live = true;
+    const mine = ++latest.current;
     setRead(null);
     ask<EveryThreadAnswer>(environmentId, "work.links.everyThread", { host, workspaceId, linkId }).then(
-      (answer) => live && setRead(answer),
-      () => live && setRead("failed"),
+      (answer) => mine === latest.current && setRead(answer),
+      () => mine === latest.current && setRead("failed"),
     );
     return () => {
-      live = false;
+      latest.current++;
     };
   }, [environmentId, host, workspaceId, linkId, asked]);
   const box = read && read !== "failed" && read.box ? linkIdOfHost(read.box, local ?? null) : null;
@@ -278,7 +280,11 @@ function EveryThreadRow({ environmentId, place }: { environmentId: string; place
   if (!read.box) return null;
   const press = async (on: boolean): Promise<boolean> => {
     if (on && !(await confirmAction(everyThreadAsk(place.name)))) return false;
-    return saved.run(async () => setRead(await ask<EveryThreadAnswer>(box!, "work.links.setEveryThread", { host, workspaceId, linkId, on })));
+    const mine = ++latest.current;
+    return saved.run(async () => {
+      const answer = await ask<EveryThreadAnswer>(box!, "work.links.setEveryThread", { host, workspaceId, linkId, on });
+      if (mine === latest.current) setRead(answer);
+    });
   };
   return (
     <SettingRow id="ws.everyThread" saved={may ? saved : undefined} description={may ? undefined : read.on ? "On" : "Off"}>

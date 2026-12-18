@@ -166,7 +166,8 @@ export class FleetThreads {
         // Fenced by its host's stamp, or by being Work by its own word: either one fences it.
         fenced: caller.fenced === true || scope === 'work',
         sector: said.sector ?? null,
-        ...(caller.workspace ? { workspace: caller.workspace } : {}),
+        // A workspace counts only beside a fence stamp: a reader whose fence its host left unsaid is granted nothing.
+        ...(caller.workspace && caller.fenced !== undefined ? { workspace: caller.workspace } : {}),
         ...(caller.routine !== undefined ? { routine: caller.routine } : {})
       }
       if (!mayRead(reader, 'box')) throw new Error(`refused: ${this.deps.hostName(from)} does not read the threads of his other computers`)

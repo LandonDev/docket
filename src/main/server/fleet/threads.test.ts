@@ -314,6 +314,11 @@ describe('Read every Work thread across his computers', () => {
     calls.length = 0
     await f.serve({ ...asker, routine: undefined }, { op: 'list', linkId: null, reader: { scope: 'code', sector: null } }, 'env_mac')
     expect(calls.every(([, a]) => a.reader?.routine === undefined)).toBe(true)
+    // A workspace from a host that left the fence unsaid names no workspace onward, so no grant can come of it.
+    calls.length = 0
+    await f.serve({ ...asker, fenced: undefined }, { op: 'list', linkId: null, reader: { scope: 'code', sector: null } }, 'env_mac')
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every(([, a]) => a.reader?.workspace === undefined)).toBe(true)
   })
 
   it("a thread stamps its routine mark from its own start: his own thread is clean, one with a lost starter is a routine's", async () => {

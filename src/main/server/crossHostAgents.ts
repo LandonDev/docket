@@ -726,6 +726,11 @@ export class CrossHostAgents {
     return this.childOf(parent, agentId) ? agentId : null
   }
 
+  /** Whether `parent` started or holds the far thread `agentId` (its rows then come by `events`). */
+  supervises(parent: SessionMeta, agentId: string): boolean {
+    return this.childOf(this.fresh(parent), agentId) !== null
+  }
+
   /** True when the id names a thread on another host (whether or not this parent owns it). */
   isRemote(agentId: string): boolean {
     try {

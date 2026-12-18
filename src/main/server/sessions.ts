@@ -237,7 +237,7 @@ import { composePreambled, decidePreamble, normalizePreamble } from './projectPr
 import { MasterRules } from './masterRules'
 import { fencedSession, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, linkReach, marked, oneJob, reachConfirmed, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -5843,8 +5843,9 @@ export class SessionRegistry {
         // A seed a thread picked (app_start_thread's seedThreadIds) is what the reach rule gives THIS thread, its
         // recipient (work/scope.ts `reach`): its state alone writes nothing and names nothing; a Work thread's words
         // come under the material line. His own attachments keep the owner's rule.
-        // A grant for a job on another host is confirmed with that host first (A R9-S2).
-        const seen = opts?.by?.kind === 'thread' ? await reachConfirmed(this.scopeFacts(), { session: meta }, refMeta, this.linkPull) : 'words'
+        // A grant for a job on another host is confirmed with that host first (A R9-S2). Read every Work thread gives
+        // no seed: the starter chose it, and a starter without the switch would carry Work words in through it.
+        const seen = opts?.by?.kind === 'thread' ? await linkReach(this.scopeFacts(), { session: meta }, refMeta, this.linkPull) : 'words'
         if (this.closed) return 'failed'
         if (seen === 'state') {
           out = replaceTokens(out, tokens, SEED_LEFT_OUT)

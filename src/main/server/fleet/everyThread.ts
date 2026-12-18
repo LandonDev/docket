@@ -13,6 +13,10 @@ export const EVERY_THREAD_KEY = 'reach.everyThread'
 /** How long a computer waits for the box's answer, and how long one answer serves the asks of one list or search. */
 export const EVERY_THREAD_ASK_MS = 2_000
 export const KEPT_ON_THE_BOX = 'refused: Read every Work thread is kept on the box; turn it on from the box'
+/** How long his page's read waits for the box before it says the box did not answer. */
+export const EVERY_THREAD_READ_MS = 30_000
+/** The box's word to a computer that is not his own. */
+export const NOT_HIS = 'refused: only his own computers ask whether a workspace reads every Work thread'
 
 /** A workspace as the list names it: by its link id across his computers, else by its host and id. */
 export interface EveryThreadSide {
@@ -35,8 +39,8 @@ export interface EveryThreadDeps {
   kindOf(host: string): HostKind | null
   /** A computer: its link to the box, when it has one. */
   box(): string | null
-  /** A computer: the box's answer for `reader` (thread.fleet `everyThread`). */
-  ask(box: string, reader: EveryThreadReader): Promise<boolean>
+  /** A computer: the box's answer for `reader` (thread.fleet `everyThread`) within `ms`; an answer that is not one throws. */
+  ask(box: string, reader: EveryThreadReader, ms: number): Promise<boolean>
   now?(): number
 }
 
@@ -99,21 +103,26 @@ export class EveryThread {
 
   /** The box answering computer `from`'s ask: only one of his own computers is answered. */
   answer(from: string, reader: EveryThreadReader): boolean {
-    if (!his(this.deps.kindOf(from))) throw new Error('refused: only his own computers ask whether a workspace reads every Work thread')
+    if (!his(this.deps.kindOf(from))) throw new Error(NOT_HIS)
     return this.judge(reader)
   }
 
   /**
    * His page's read (`work.links.everyThread`): whether it is on for `side`, and the box his press goes to. A computer
-   * asks the box, unbounded by the read's wait, and an ask that fails fails the read: the page says so, never "off".
-   * A computer with no box has no list to read: off, and no box to press on.
+   * asks the box (`EVERY_THREAD_READ_MS`), and an ask that fails fails the read: the page says so, never "off".
+   * A computer with no box, or one the box does not answer (given or managed), has no list to read: off, and no box
+   * to press on.
    */
   async read(side: EveryThreadSide): Promise<{ on: boolean; box: string | null }> {
     if (this.deps.isBox()) return { on: this.get(side), box: this.deps.environmentId }
     const box = this.deps.box()
     if (!box) return { on: false, box: null }
-    const on = await this.deps.ask(box, { host: side.host, workspace: { id: side.workspaceId, linkId: side.linkId } })
-    return { on: on === true, box }
+    try {
+      return { on: await this.deps.ask(box, { host: side.host, workspace: { id: side.workspaceId, linkId: side.linkId } }, EVERY_THREAD_READ_MS), box }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes(NOT_HIS)) return { on: false, box: null }
+      throw err
+    }
   }
 
   /** Whether `reader` reads every Work thread now: the box judges; a computer asks it. No answer: no. */
@@ -129,7 +138,7 @@ export class EveryThread {
     for (const [k, v] of this.asked) if (now - v.at > EVERY_THREAD_ASK_MS) this.asked.delete(k)
     let timer: NodeJS.Timeout | undefined
     const late = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), EVERY_THREAD_ASK_MS)))
-    const on = Promise.race([this.deps.ask(box, reader).then((a) => a === true), late])
+    const on = Promise.race([this.deps.ask(box, reader, EVERY_THREAD_ASK_MS).then((a) => a === true), late])
       .catch(() => false)
       .finally(() => clearTimeout(timer))
     this.asked.set(key, { at: now, on })

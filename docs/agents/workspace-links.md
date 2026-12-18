@@ -485,18 +485,23 @@ work/links/LinkSections.tsx `EveryThreadRow`; it asks once before it turns on, a
   grants nothing without an answer. His turning it off holds at the next ask; a box out of reach grants nothing.
 - **His press alone.** `work.links.setEveryThread` takes `mustBeHim` (no thread, peer host, MCP key or read key) and
   is refused on a computer that is not the box (`KEPT_ON_THE_BOX`). The window reads `work.links.everyThread` from
-  the workspace's own computer, which names the box; the press goes to the box's link. No box: no row.
+  the workspace's own computer, which names the box (waiting `EVERY_THREAD_READ_MS`, 30 s); the press goes to the
+  box's link. No box, or a given or managed computer the box will not answer (`NOT_HIS`): no row.
 - **Who it grants.** A reader on the box, the giver or an own computer, by the box's bindings; the box answers only
   his own computers' asks. Never a fenced reader: a Work thread, a code thread a job started (marked), or their
   subagents and starts (`everyThreadGrant`, work/scope.ts).
 - **What it reaches.** `reachConfirmed` asks it after the links say no, so it adds reads alone: `app_list_threads`,
-  `app_read_thread`, search, here and across his computers (`fleetSees`). A thread's notes, plan and report come
-  with it. Each read opens with the line naming its job (`materialLineOf`). The sync `reach` and `withinFence` are
+  `app_read_thread`, search, here and across his computers (`fleetSees`; a far thread the reader did not start is
+  read through the box, `thread.fleet` op `read`, never `crossHost.events`). A Work thread is in no code project, so
+  a list shows it with `allProjects`. A thread's notes, plan and report come with it. Each read opens with the line naming its job (`materialLineOf`). The sync `reach` and `withinFence` are
   unchanged, so writes, starts, holds and automatic input stay where they were. No job's files, mail, LifeOS
-  sectors or add-ons: those keep the link.
+  sectors or add-ons: those keep the link. A seed is not a read: `app_start_thread`'s seeds and the seed a thread
+  picks keep the link rule (`linkReach`), since the starter chose them, not the reader.
 - **Purdue.** A reader a routine may sit above reads a Purdue thread (`EVERY_THREAD_UNATTENDED_WITHHELD`, the
-  msforms list), or a thread whose job it cannot name, as state alone. A far reader counts as a routine's unless its
-  host stamps `routine: false`; an older host that stamps nothing counts as one.
+  msforms list), a job with no sector, or a thread whose job it cannot name, as state alone. A far reader counts as a routine's unless its
+  host stamps `routine: false`; an older host that stamps nothing counts as one. This holds at the first read only:
+  what one of his own code threads read is that thread's words afterwards, and a routine's thread that reads it
+  reads it in full (the second hop, below).
 - **The refusal** with the switch off names both ways in (`OUTSIDE_READ`): link the job, or turn this on.
 
 | Attack | Check | Test |
@@ -510,7 +515,16 @@ work/links/LinkSections.tsx `EveryThreadRow`; it asks once before it turns on, a
 | Writes, starts, holds | `withinFence`, `reach`, `batchMayHold` unchanged | everyThreadReach.test.ts "reads only" |
 | Sectors, add-ons, mail, files | only the thread reads ask the grant | everyThreadReach.test.ts "reaches no sector" |
 | Automatic input | the sync `reach` gives state, as before | everyThreadReach.test.ts "reads only" |
-| A routine's reader and Purdue | state alone, here and far | everyThreadReach.test.ts "routine-started", threads.test.ts "withholds Purdue" |
+| A routine's reader and Purdue | state alone, here and far; a job with no sector too | everyThreadReach.test.ts "routine-started", threads.test.ts "withholds Purdue" |
+| A seed carries it | seeds keep the link rule (`linkReach`) | everyThreadReach.test.ts "a seed is not a read" |
+| A far id it did not start | read through the box, which judges the switch | everyThreadReach.test.ts "a far thread it did not start" |
+| A host names a workspace with no fence stamp | the box passes the workspace on only beside `fenced` | threads.test.ts "passes no workspace" |
+
+**The second hop, named not closed.** Words a reader took through the switch are its own afterwards: a plain code
+thread that reads that reader (any code thread may) reads them, with no material line, Purdue's included; so does a
+job linked to Docket. Closing it would mark every thread that ever read through the switch; he chose the reach.
+Two smaller gaps stand: a workspace that gains a `linkId` after he turned it on is named by host and id until he
+presses again, and the box trusts its own reader's host with no check of its own (no path asks it otherwise).
 
 ## Add code
 

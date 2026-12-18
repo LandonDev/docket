@@ -3,7 +3,7 @@ import type { HostKind } from '@shared/computerKind'
 import type { Caller } from '../work/modules'
 import { links } from '../work/links'
 import { ONLY_HE_LINKS } from '../work/links/rule'
-import { EVERY_THREAD_ASK_MS, EVERY_THREAD_KEY, EveryThread, KEPT_ON_THE_BOX, setEveryThread, type EveryThreadDeps } from './everyThread'
+import { EVERY_THREAD_ASK_MS, EVERY_THREAD_KEY, EVERY_THREAD_READ_MS, EveryThread, KEPT_ON_THE_BOX, NOT_HIS, setEveryThread, type EveryThreadDeps } from './everyThread'
 
 /**
  * Read every Work thread, attacked (docs/agents/workspace-links.md "Read every Work thread"): the list lives on the
@@ -178,6 +178,16 @@ describe('Read every Work thread: his press', () => {
       // A computer with no box has no list: off, and nowhere to press.
       setEveryThread(onMac(async () => true, { box: () => null }).every)
       expect(await links.handle!(request('work.links.everyThread', docket), ctx, him)).toEqual({ handled: true, result: { on: false, box: null } })
+      // A given or managed computer the box will not answer: no row, rather than a Retry that cannot work.
+      setEveryThread(onMac(async () => { throw new Error(NOT_HIS) }).every)
+      expect(await links.handle!(request('work.links.everyThread', docket), ctx, him)).toEqual({ handled: true, result: { on: false, box: null } })
+      // The page's read waits a cross-host call's while, not a list's 2 s; an answer that is not one fails it.
+      const waits: number[] = []
+      setEveryThread(onMac(async (_b, _r, ms) => (waits.push(ms), true)).every)
+      await links.handle!(request('work.links.everyThread', docket), ctx, him)
+      expect(waits).toEqual([EVERY_THREAD_READ_MS])
+      setEveryThread(onMac(async () => { throw new Error('the box answered something else') }).every)
+      await expect(links.handle!(request('work.links.everyThread', docket), ctx, him)).rejects.toThrow('something else')
     } finally {
       setEveryThread(null)
     }

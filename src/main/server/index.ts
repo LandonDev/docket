@@ -215,7 +215,7 @@ import { PortSource } from './remote/portSource'
 import { WipMirror, WipRefs } from './remote/wipRefs'
 import { StartAgain, isRetired, retire, setStartAgain, startFromWip, type StartFromWipDeps } from './startAgain'
 import { FleetThreads, type FleetPeer } from './fleet/threads'
-import { EVERY_THREAD_ASK_MS, EveryThread, setEveryThread } from './fleet/everyThread'
+import { EveryThread, setEveryThread } from './fleet/everyThread'
 import { BranchClaimer, FleetClaims } from './fleet/claims'
 import { forwardKey, lookPortsSource, setLookPorts, withdrawLookEndpoint } from './lookPorts'
 import { PORTS_OFFER, type ForwardedPort } from '@shared/contract-ports'
@@ -1927,10 +1927,11 @@ export async function startServer(
       isBox: isHeadless,
       kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
       box: fleetBox,
-      ask: async (box, reader) => {
+      ask: async (box, reader, ms) => {
         const caller = { environmentId, sessionId: 'reach', title: 'Read every Work thread', permission: 'safe' } as const
-        const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null } } }, EVERY_THREAD_ASK_MS)
-        return answer?.op === 'everyThread' && answer.on === true
+        const answer = await hostLinks.call<FleetAnswer>(box, 'thread.fleet', { caller, args: { op: 'everyThread', host: reader.host, workspace: { id: reader.workspace!.id, linkId: reader.workspace!.linkId ?? null } } }, ms)
+        if (answer?.op !== 'everyThread' || typeof answer.on !== 'boolean') throw new Error('the box answered something else')
+        return answer.on
       }
     })
   )

@@ -7,7 +7,9 @@ import type { HostKind } from '@shared/computerKind'
 import type { AgentEvent } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { materialLineOf } from '@shared/forward'
-import { appListThreadsRead, appReadThread, appStartThread, setAppToolsRegistry } from '../../apptools'
+import { encodeAgentId } from '@shared/contract-crosshost'
+import { appListThreadsRead, appReadThread, appStartThread, setAppCrossHost, setAppFleet, setAppToolsRegistry } from '../../apptools'
+import type { CrossHostAgents } from '../../crossHostAgents'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { EveryThread, setEveryThread } from '../../fleet/everyThread'
@@ -33,7 +35,9 @@ vi.mock('../../drivers', () => {
       emits.set(ctx.session.id, ctx.emit)
       return {
         confirmsSteers: true,
-        send: async () => ctx.emit({ type: 'status', status: 'running' }),
+        send: async () => {
+          ctx.emit({ type: 'status', status: 'running' })
+        },
         interrupt: () => {},
         alive: () => true,
         dispose: async () => {}
@@ -163,6 +167,9 @@ describe('Read every Work thread: the reach', () => {
     const markedThread = await registry.startWith({ threadType: 'chat', workspaceId: docket.id }, 'for the job', { linkFrom: { host: HERE, workspaceId: purdue.id, by: 'thread' } })
     expect(registry.get(markedThread.id)!.linkFrom).toMatchObject({ workspaceId: purdue.id })
     expect(await everyThreadGrant(facts(), { session: registry.get(markedThread.id)! })).toBeNull()
+    // Docket's reader lists it (it is in its own workspace) opened, its job named, not as a fenced title.
+    const rows = await appListThreadsRead(registry, registry.get(reader.id)!, true)
+    expect(rows.find((r) => r.threadId === markedThread.id)).toMatchObject({ title: registry.get(markedThread.id)!.title, material: materialLineOf('Purdue') })
     expect(await registry.reachOf(registry.get(markedThread.id)!, registry.get(acmeThread.id)!)).toBe('state')
     const markedChild = JSON.parse(await orchSpawnAgent(registry.get(markedThread.id)!, { task: 'look', provider: 'claude', model: 'claude-opus-5-5', agentType: 'explorer' })) as { agentId: string }
     expect(await registry.reachOf(registry.get(markedChild.agentId)!, registry.get(acmeThread.id)!)).toBe('state')
@@ -183,6 +190,11 @@ describe('Read every Work thread: the reach', () => {
     expect(await registry.reachOf(registry.get(routine.id)!, registry.get(acmeThread.id)!)).toEqual({ job: 'Acme' })
     expect(await listed(routine.id)).not.toContain(purdueThread.id)
     expect(await listed(routine.id)).toContain(acmeThread.id)
+    // A job with no sector cannot be told from Purdue: state for a routine's thread, words for his own.
+    const plain = await registry.createWorkspace(folder('Work/plain'), 'Plain', { kind: 'work' })
+    const plainThread = await registry.startWith({ threadType: 'chat', workspaceId: plain.id }, 'no sector')
+    expect(await registry.reachOf(registry.get(routine.id)!, registry.get(plainThread.id)!)).toBe('state')
+    expect(await registry.reachOf(registry.get(reader.id)!, registry.get(plainThread.id)!)).toEqual({ job: 'Plain' })
     // Every job Purdue's rules withhold from a routine's thread is withheld here too.
     for (const sector of MEET_UNATTENDED_WITHHELD) expect(EVERY_THREAD_UNATTENDED_WITHHELD).toContain(sector)
     // His own asks read Purdue.
@@ -201,6 +213,39 @@ describe('Read every Work thread: the reach', () => {
     expect(await reachConfirmed(facts(), { ...far, host: 'env_pc', routine: false }, registry.get(acmeThread.id)!, null)).toBe('state')
     expect(await everyThreadGrant(facts(), { ...far, fenced: true, routine: false })).toBeNull()
     expect(await reachConfirmed(facts(), { host: 'env_mac' }, registry.get(acmeThread.id)!, null)).toBe('state')
+  })
+})
+
+describe('Read every Work thread: what it does not carry', () => {
+  it('a seed is not a read: a reader he turned it on for cannot seed a Work thread into a thread it starts', async () => {
+    const { purdueThread, docket, reader } = await setup()
+    turnOn(docket.id)
+    const before = registry.list().length
+    const refused = await appStartThread(registry, registry.get(reader.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'over to you', seedThreadIds: [purdueThread.id] } as never)
+    expect(String(refused)).toMatch(/^refused: seed thread/)
+    expect(registry.list()).toHaveLength(before)
+  })
+
+  it("a far thread it did not start is read through the box, where the switch is judged, not refused as another's child", async () => {
+    const { reader } = await setup()
+    const mac = `env_${'m'.repeat(22)}`
+    const far = encodeAgentId(mac, 'job-thread')
+    const events = vi.fn(async () => 'refused: not a child')
+    const ask = vi.fn(async () => ({ op: 'read' as const, digest: 'the far roster', material: materialLineOf('Purdue') }))
+    setAppCrossHost({ isRemote: () => true, supervises: () => false, events } as unknown as CrossHostAgents)
+    setAppFleet({ ask, searchHere: async () => [] } as never)
+    try {
+      const read = await appReadThread(registry, far, registry.get(reader.id)!)
+      expect(read).toBe(`${materialLineOf('Purdue')}\n\nthe far roster`)
+      expect(events).not.toHaveBeenCalled()
+      expect(ask).toHaveBeenCalledWith(expect.anything(), { op: 'read', host: mac, sessionId: 'job-thread' })
+      // One it started is still read over its own link.
+      setAppCrossHost({ isRemote: () => true, supervises: () => true, events } as unknown as CrossHostAgents)
+      expect(await appReadThread(registry, far, registry.get(reader.id)!)).toBe('refused: not a child')
+    } finally {
+      setAppCrossHost(null)
+      setAppFleet(null)
+    }
   })
 })
 

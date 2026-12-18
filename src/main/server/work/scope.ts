@@ -361,8 +361,8 @@ export async function reachConfirmed(
   return grant ? everyThreadSees(facts, grant, thread) : 'state'
 }
 
-/** `reachConfirmed` by the links alone. */
-async function linkReach(
+/** `reachConfirmed` by the links alone: a seed a thread picks (sessions.ts), which its starter chose, not its reader. */
+export async function linkReach(
   facts: ScopeFacts,
   reader: Reader,
   thread: SessionMeta,
@@ -418,10 +418,10 @@ export async function everyThreadGrant(facts: ScopeFacts, reader: Reader): Promi
 }
 
 /** What a granted reader has of a fenced thread: its words under the line naming its job; a routine's thread, a
- *  withheld job's (or one whose job it cannot name) state alone. */
+ *  withheld job's, or one whose job has no sector this host can name, state alone. */
 export function everyThreadSees(facts: ScopeFacts, grant: EveryThreadGrant, thread: SessionMeta): Reach {
   const job = everyThreadJob(facts, thread)
-  if (grant.routine && (job.sector === undefined || EVERY_THREAD_UNATTENDED_WITHHELD.includes(job.sector ?? ''))) return 'state'
+  if (grant.routine && (!job.sector || EVERY_THREAD_UNATTENDED_WITHHELD.includes(job.sector))) return 'state'
   return { job: job.name }
 }
 

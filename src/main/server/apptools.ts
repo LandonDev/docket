@@ -642,24 +642,34 @@ export function appListThreads(
 
 /**
  * app_list_threads on this host, with Read every Work thread (work/scope.ts `everyThreadGrant`): the threads inside the
- * reader's fence as `appListThreads` lists them, then each Work thread the switch lets it read, its job named.
+ * reader's fence as `appListThreads` lists them, a fenced one among them opened, then each Work thread the switch lets
+ * it read, its job named. With no fenced thread to list, the box is not asked.
  */
 export async function appListThreadsRead(reg: SessionRegistry, caller: SessionMeta, allProjects: boolean): Promise<Record<string, unknown>[]> {
   const rows = appListThreads(reg, caller, allProjects)
+  const fenced = reg
+    .list()
+    .filter((s) => !s.parentId && !s.archived && fencedSession(s))
+    .filter((s) => allProjects || (caller.projectId && s.projectId === caller.projectId))
+  if (!fenced.length) return rows
   const facts = scopeFactsOf(reg)
   const grant = await everyThreadGrant(facts, { session: reg.get(caller.id) ?? caller })
   if (!grant) return rows
+  const opened = (s: SessionMeta): Record<string, unknown> | null => {
+    const r = everyThreadSees(facts, grant, s)
+    return typeof r === 'object' ? { ...threadRow(s, caller, facts), title: s.title, material: materialLineOf(r.job) } : null
+  }
   const listed = new Set(rows.map((r) => r.threadId))
-  const more = reg
-    .list()
-    .filter((s) => !s.parentId && !s.archived && !listed.has(s.id) && fencedSession(s))
-    .filter((s) => allProjects || (caller.projectId && s.projectId === caller.projectId))
+  const seen = rows.map((r) => {
+    const s = r.title === FENCED_TITLE ? reg.get(r.threadId as string) : null
+    return (s && fencedSession(s) && opened(s)) || r
+  })
+  const more = fenced
+    .filter((s) => !listed.has(s.id))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .flatMap((s) => {
-      const r = everyThreadSees(facts, grant, s)
-      return typeof r === 'object' ? [{ ...threadRow(s, caller, facts), title: s.title, material: materialLineOf(r.job) }] : []
-    })
-  return [...rows, ...more]
+    .map(opened)
+    .filter((r): r is Record<string, unknown> => r !== null)
+  return [...seen, ...more]
 }
 
 /** A far thread's row: its computer named, no transcript path (the file is on that computer). */
@@ -706,11 +716,11 @@ export async function appSearchThreads(reg: SessionRegistry, caller: SessionMeta
   if (!fleet) return { hits: [], notReached: ['search is not ready on this host'] }
   const reader = reg.get(caller.id) ?? caller
   const facts = scopeFactsOf(reg)
-  // With Read every Work thread, the Work threads it lets this reader read are searched too.
-  const grant = await everyThreadGrant(facts, { session: reader })
-  const mine = reg
-    .list()
-    .filter((s) => !s.parentId && !s.archived && (withinFence(facts, reader, s) || (!!grant && fencedSession(s) && everyThreadSees(facts, grant, s) !== 'state')))
+  // With Read every Work thread, the Work threads it lets this reader read are searched too: the box is asked only
+  // when one lies outside the reader's fence.
+  const live = reg.list().filter((s) => !s.parentId && !s.archived)
+  const grant = live.some((s) => fencedSession(s) && !withinFence(facts, reader, s)) ? await everyThreadGrant(facts, { session: reader }) : null
+  const mine = live.filter((s) => withinFence(facts, reader, s) || (!!grant && fencedSession(s) && everyThreadSees(facts, grant, s) !== 'state'))
   const byId = new Map(mine.map((s) => [s.id, s]))
   const [found, far] = await Promise.all([
     fleet.searchHere(q, [...byId.keys()]),
@@ -745,7 +755,8 @@ async function readThreadDigest(
   const { threadId, seq } = reg.get(asked) ? { threadId: asked, seq: null } : splitRefId(asked)
   // A `<host>:<id>` thread this caller started or spawned on another host:
   // its rows come over the link (crossHostAgents.ts) and read like a digest.
-  if (caller && crossHost?.isRemote(threadId)) {
+  // Any other far thread is read through the box (below) when this host has the fleet.
+  if (caller && crossHost?.isRemote(threadId) && (!fleet || seq !== null || crossHost.supervises(caller, threadId))) {
     const r = await crossHost.events(caller, threadId, seq === null ? 0 : Math.max(0, seq - AROUND_ROWS), CROSS_HOST_EVENTS_MAX)
     if (typeof r === 'string') return r
     // Its host asked the one reach rule: a Work thread's words come under the line naming its job.
