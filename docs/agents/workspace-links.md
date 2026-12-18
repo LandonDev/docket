@@ -624,16 +624,49 @@ presses again; the box trusts its own reader's host with no check of its own (no
 started from another computer fails closed (above); and a box's record of another computer's workspace is not
 kept, so the link id of a far workspace is the window's word.
 
+## Propose links in a thread
+
+On his own computers an unfenced code thread or master can call
+`links_propose` on Claude or the app bridge. For example,
+`{"pairs":[{"repo":"site","job":"Research"}],"rest":"Reading"}`.
+Use an empty list for rest alone. A repo can have more than one job.
+Work, marked and project threads cannot ask. Neither can a thread
+started across a link, even if the owner started it.
+
+The host asks the box for workspace and grant rows on his reachable
+computers. It groups code by `linkId` and jobs by sector. A repo accepts
+a workspace key, full path, workspace name, folder name or GitHub repo.
+A job accepts a name or sector. Names ignore case, spaces, underscores
+and hyphens. Ambiguous names stay separate. Rest skips repos that already
+have a job and all matches for a named repo, even if its job did not resolve.
+The card names computers that did not answer. The list covers the rows
+that answered at the time of the proposal.
+
+The host saves a notice in the thread. It reports the matches, existing
+links and missing names. The phone lists them and points to a computer.
+In either desktop layout, clear any ticks you want to skip and press
+**Link**. The window checks the repo and calls `work.links.set` at each
+job’s home. The home checks the job, records each new grant ID with the
+proposal and row number, and returns those receipts on
+`work.links.list {proposalId}`. Undo removes only those exact grants.
+A second window can read the same receipts after a restart. If a row
+fails, check the row and retry. Earlier successful links stay in place.
+
+Only the owner’s press can add or remove a link. The proposal creates
+no grant or Outbox item. Away, automatic approval, a tool, a peer and
+a read key cannot apply or undo it. A home without receipt support
+must update before it can accept a proposal from the card.
+
 ## Add code
 
 In [One Docket](one-docket.md#workspace-routes), open a job and choose
-**Pages → Code → Add code…**. Pick the repo. Starting from a standalone
+**Pages → Code → Add code…**. Tick one or more repos. Starting from a standalone
 repo, open its tab menu, choose **Add to a project…** and pick the job.
 The dialog names both sides and says what the threads can do. Press **Add**
 to grant access. Leaving the dialog changes nothing.
 
 Both paths use `work.links.set`. The job’s home saves the grant. The
-repo appears under the job, and the window selects it there. A repo can
+repo appears under the job, and the window selects the first repo there. A repo can
 appear under several jobs. When it has an owner, its separate tab goes
 away. Undo removes just the new grant. To unlink later, choose **Remove**
 beside that repo in Pages and confirm. If several copies have grants and
@@ -653,8 +686,8 @@ the saved links.
 
 The classic layout keeps these controls.
 
-- A job's page (work/shell/JobSettings.tsx) lists Linked code workspaces, each with Unlink, and Link a code
-  workspace… on the heading. A code workspace's Jobs lists its jobs with Unlink and Link to a job…; with none its old
+- In **Settings → Jobs**, open the job. Under **Linked code workspaces**, choose **Link a code workspace…**,
+  tick one or more repos and press **Link**. Each row has Unlink. A code workspace's Jobs lists its jobs with Unlink and Link to a job…; with none its old
   sector pick stands. Both live in work/links/LinkSections.tsx; the picker is LinkDialog.tsx.
 - A rail row's menu, code or job, has Link to… (`WorkRailPort.linkRows`).
 - A job's column lists, under its own threads, Code: the code threads that came from it. A code workspace's column

@@ -6,6 +6,7 @@ import {
   FleetReaderSchema,
   type CrossHostCaller,
   type FleetAnswer,
+  type LinkCatalog,
   type FleetArgs,
   type FleetReadArgs,
   type FleetHit,
@@ -17,6 +18,7 @@ import type { SessionMeta } from '@shared/events'
 import { materialLineOf } from '@shared/forward'
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { ownLine, readReach, routineRunUp, workHomeOfSession, type Reach, type ScopeFacts } from '../work/scope'
+import { canPropose, linkRows, refusesProposal } from '../linkProposal'
 import { everyThreadOf, KEPT_ON_THE_BOX } from './everyThread'
 
 /**
@@ -154,6 +156,40 @@ export class FleetThreads {
     return this.fan(reader, args, this.deps.environmentId, this.callerOf(session), false)
   }
 
+  ownsComputer(): boolean {
+    return ['box', 'giver', 'own'].includes(this.deps.selfTarget())
+  }
+
+  async proposalRows(session: SessionMeta): Promise<LinkCatalog> {
+    if (!this.ownsComputer() || !canPropose(session)) throw new Error(refusesProposal)
+    const caller = this.callerOf(session)
+    if (this.deps.peers) return this.collectRows(caller)
+    const box = this.deps.box?.()
+    const here = linkRows(this.deps.environmentId, this.deps.facts())
+    if (!box) return { op: 'linkRows', hosts: [here], missed: ['other computers'] }
+    const result = await this.deps.call<LinkCatalog>(box, caller, { op: 'linkRows' }, FLEET_CALL_MS)
+    if (result.op !== 'linkRows') throw new Error('Update the box to propose links.')
+    return { ...result, hosts: [...result.hosts, here] }
+  }
+
+  private async collectRows(caller: CrossHostCaller): Promise<LinkCatalog> {
+    const here = this.deps.environmentId
+    const peers = this.deps.peers!().filter(p => p.id !== caller.environmentId && (p.kind === 'own' || p.kind === 'giver'))
+    const missed: string[] = []
+    const rows = await Promise.all(peers.map(async peer => {
+      try {
+        if (peer.online) {
+          const result = await this.deps.call<LinkCatalog>(peer.id, { ...caller, environmentId: here }, { op: 'linkRows' }, 5000)
+          if (result.op === 'linkRows' && result.hosts.length === 1 && result.hosts[0].host === peer.id)
+            return result.hosts
+        }
+      } catch { /* report missing rows without a peer's error text */ }
+      missed.push(peer.name)
+      return []
+    }))
+    return { op: 'linkRows', hosts: [linkRows(here, this.deps.facts()), ...rows.flat()], missed }
+  }
+
   /** A search of this host's own threads, held to `sessionIds` (the caller's fence here). */
   searchHere(query: string, sessionIds: readonly string[]): Promise<{ sessionId: string; snippet: string; ts: number }[]> {
     return sessionIds.length ? this.deps.search(query, sessionIds) : Promise.resolve([])
@@ -168,6 +204,16 @@ export class FleetThreads {
    * named a reader would choose its own fence. The computer judges its own threads alone.
    */
   async serve(caller: CrossHostCaller, args: FleetArgs, from: string): Promise<FleetAnswer> {
+    if (args.op === 'linkRows') {
+      if (caller.environmentId !== from || caller.fenced !== false || !this.ownsComputer()) throw new Error(refusesProposal)
+      if (this.deps.peers) {
+        const kind = this.deps.peers().find(p => p.id === from)?.kind
+        if (kind !== 'own' && kind !== 'giver') throw new Error(refusesProposal)
+        return this.collectRows(caller)
+      }
+      if (from !== this.deps.box?.()) throw new Error(refusesProposal)
+      return { op: 'linkRows', hosts: [linkRows(this.deps.environmentId, this.deps.facts())], missed: [] }
+    }
     if (args.op === 'everyThread') {
       const every = this.deps.peers ? everyThreadOf() : null
       if (!every) throw new Error(KEPT_ON_THE_BOX)

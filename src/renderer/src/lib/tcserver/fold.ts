@@ -1172,6 +1172,8 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
       } else if (e.kind === "gate" && e.gate) {
         // A gate run's row: its own card, never folded into the status line.
         append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, gate: e.gate });
+      } else if (e.kind === "links" && e.proposal) {
+        append(d, { id: `notice:${row.seq}`, role: "system", text: e.message, notice: { kind: e.kind, proposal: e.proposal } });
       } else if (e.kind === "away") {
         // What the thread decided or the host answered while the person was
         // away: a row each, even when two read the same.

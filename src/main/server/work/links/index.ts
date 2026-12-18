@@ -1,6 +1,6 @@
 import { builtInSector } from '@shared/work/sectors'
 import type { LinkCall } from '@shared/contract-crosshost'
-import type { EveryThreadAnswer, LinksAnswer, WorkspaceLink } from '@shared/contract-work-links'
+import type { EveryThreadAnswer, LinksAnswer, ProposalPress, WorkspaceLink } from '@shared/contract-work-links'
 import { everyThreadOf, KEPT_ON_THE_BOX } from '../../fleet/everyThread'
 import { handled, NOT_HANDLED, workspaceKindOf, type WorkToolResult } from '@shared/work'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
@@ -8,8 +8,8 @@ import { mustBePerson } from '../outbox/person'
 import { hostReadOf } from '../peer'
 import { linkRunnerOf, linksHostOf, type LinksHost } from './host'
 import { LINK_READ_TOOLS, linkJobsOf } from './reach'
-import { linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS } from './rule'
-import { addLink, allLinks, dropLink, dropWorkspace, ensureLinksRows, onLinksChange, replaceCopies } from './store'
+import { codeSideIs, linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS } from './rule'
+import { addLink, allLinks, dropLink, dropWorkspace, ensureLinksRows, onLinksChange, receipts, replaceCopies } from './store'
 
 /**
  * The links pillar (docs/agents/workspace-links.md): a Work workspace of this
@@ -108,7 +108,7 @@ export function tellCodeHost(ctx: WorkCtx, codeHost: string): void {
   void read?.link?.(codeHost, { op: 'changed' }).catch((err: unknown) => ctx.log(`links: ${codeHost} was not told of the change: ${err instanceof Error ? err.message : String(err)}`))
 }
 
-export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; code: { host: string; workspaceId: string; linkId?: string | null; name?: string }; linked: boolean }, by: Caller): Promise<LinksAnswer> {
+export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; code: { host: string; workspaceId: string; linkId?: string | null; name?: string }; linked: boolean; proposal?: ProposalPress }, by: Caller): Promise<LinksAnswer> {
   mustBeHim(by)
   const host = hostOf(ctx)
   const work = host.workspaces().find((w) => w.id === params.workWorkspaceId)
@@ -139,10 +139,22 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
       (code.host === ctx.host && !host.workspaces().some(w => w.id === code.workspaceId && (w.linkId ?? null) === code.linkId)))
       throw new Error('Workspace access changed. Review the link again.')
   }
-  if (params.linked) addLink(ctx.db, { ...pair, ...(sectorOwner ? { sectorOwner } : {}), workName: work.name, workSector: work.sector ?? null, codeName: code.name })
+  // A proposal is never authority. The same person check above applies to every row and to Undo.
+  const press = params.proposal
+  if (press) {
+    const saved = receipts(ctx.db, press.id).find(r => r.index === press.index)
+    const rows = allLinks(ctx.db).filter(l => codeSideIs(l, code))
+    const sameJob = rows.filter(l => l.workHost === ctx.host && l.workWorkspaceId === work.id)
+    if (work.name !== press.job || (work.sector ?? null) !== press.sector || code.name !== params.code.name ||
+        code.linkId !== (params.code.linkId ?? null) || (params.linked
+          ? press.undo || saved || (press.rest && rows.length && !sameJob.length)
+          : !press.undo || saved?.grant !== press.undo || sameJob.length !== 1 || sameJob[0].id !== press.undo))
+      throw new Error('Workspace access changed. Review the link again.')
+  }
+  if (params.linked) addLink(ctx.db, { ...pair, ...(sectorOwner ? { sectorOwner } : {}), workName: work.name, workSector: work.sector ?? null, codeName: code.name }, Date.now(), press)
   else dropLink(ctx.db, pair)
   tellCodeHost(ctx, code.host)
-  return { links: allLinks(ctx.db) }
+  return { links: allLinks(ctx.db), ...(press && { receipts: receipts(ctx.db, press.id) }) }
 }
 
 /**
@@ -181,7 +193,7 @@ export const links: WorkModule = {
     switch (req.method) {
       case 'work.links.list': {
         const unreached = req.params?.refresh ? await pullLinks(ctx) : []
-        return handled({ links: allLinks(ctx.db), ...(unreached.length ? { unreached } : {}) } satisfies LinksAnswer)
+        return handled({ links: allLinks(ctx.db), ...(req.params?.proposalId && { receipts: receipts(ctx.db, req.params.proposalId) }), ...(unreached.length ? { unreached } : {}) } satisfies LinksAnswer)
       }
       case 'work.links.set':
         return handled(await setLink(ctx, req.params, by))

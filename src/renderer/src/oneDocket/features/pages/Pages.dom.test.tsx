@@ -444,7 +444,7 @@ it("uses the Code section to add a repo and enter the folded tab", async () => {
   render(<Pages ports={api} />);
   await show();
   fireEvent.click(button("Add code…"));
-  fireEvent.click(await screen.findByRole("radio", { name: "Code" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Code" }));
   fireEvent.click(button("Add"));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "workspace", workspaceKey: "code:box:repo" }));
   expect(add).toHaveBeenCalledOnce();

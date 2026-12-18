@@ -351,6 +351,7 @@ import { PeerCatalogs } from './peerCatalogs'
 import {
   appHtmlPreview,
   appHtmlRender,
+  appLinksPropose,
   appLinkedWorkspaces,
   appListThreadsRead,
   appReadThread,
@@ -7061,6 +7062,11 @@ export async function startServer(
                   ? await appListFleetThreads(registry, caller, req.params.allProjects)
                   : await appListThreadsRead(registry, caller, req.params.allProjects)
             })
+            break
+          }
+          case 'app.linksPropose': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: await appLinksPropose(sessionId, args) })
             break
           }
           case 'app.linkedWorkspaces': {

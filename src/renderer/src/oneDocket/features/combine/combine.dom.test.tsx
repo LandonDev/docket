@@ -66,10 +66,11 @@ async function add(box: FakeTransport, side: "job" | "code") {
     expect(screen.getAllByRole("menuitem").at(-1)?.textContent).toContain("Remove workspace");
     fireEvent.click(add);
   }
-  const radio = await screen.findByRole("radio", { name: side === "job" ? "Site" : "Campus" });
-  expect(screen.getAllByRole("radio")).toHaveLength(1);
+  const role = side === "job" ? "checkbox" : "radio";
+  const choice = await screen.findByRole(role, { name: side === "job" ? "Site" : "Campus" });
+  expect(screen.getAllByRole(role)).toHaveLength(1);
   expect(button("Add").hasAttribute("disabled")).toBe(true);
-  fireEvent.click(radio);
+  fireEvent.click(choice);
   expect(screen.getByRole("dialog", { name: side === "job" ? "Add code to Campus" : "Add Site to a project" })).toBeTruthy();
   expect(screen.getByText("Threads in Campus will work in Site.")).toBeTruthy();
   expect(box.pendingMethods()).toEqual([]);
@@ -129,7 +130,7 @@ it("retries a failed list, then shows a refused press without changing tabs", as
   click("Retry");
   await reply(box, []);
   click("Add code…");
-  fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
   expect(screen.getByText("Access changed.")).toBeTruthy();
@@ -180,7 +181,7 @@ it("uses the wire id of code away from the job and removes the saved pair after 
   const view = render(<Window data={{ ...input, workspaces: input.workspaces.filter((w) => w !== code) }} />);
   await reply(box, []);
   click("Add code…");
-  fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   const remote = { ...grant, codeHost: "env_mac", codeWorkspaceId: "copy" };
   const params = { workWorkspaceId: job.id, code: { host: "env_mac", workspaceId: "copy", linkId: code.linkId, name: code.name } };
@@ -202,7 +203,7 @@ it.each([[], [{ ...grant, id: "another-grant" }]].map((links) => ({ links })))("
   render(<Window />);
   await reply(box, []);
   click("Add code…");
-  fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   act(() => box.deliver({ push: "work.links", links }));
   await reply(box, [grant], true);
@@ -375,7 +376,7 @@ it.each(["Add", "Undo"])("names the project when %s loses its connection", async
   await reply(box, []);
   if (action === "Add") {
     click("Add code…");
-    fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
     click("Add");
   } else {
     await add(box, "job");
@@ -401,7 +402,7 @@ it("shows a single offline message when the project disconnects during Add", asy
   render(<Window />);
   await reply(box, []);
   click("Add code…");
-  fireEvent.click(await screen.findByRole("radio", { name: "Site" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
   click("Add");
   await act(async () => box.drop());
   const dialog = within(screen.getByRole("dialog"));
@@ -575,4 +576,23 @@ it("waits for the registry, then drops forgotten hosts but keeps registered offl
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("adds two checked repos in one press and navigates once", async () => {
+  const box = connect("box");
+  const other = { ...code, id: "web", name: "Web", linkId: "wl_web" };
+  render(<Window data={{ ...input, workspaces: [...input.workspaces, other] }} />);
+  await reply(box, []);
+  click("Add code…");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Web" }));
+  expect(box.requests).toHaveLength(0);
+  click("Add 2 repos");
+  await reply(box, [grant], true);
+  const next = box.requests.shift()!;
+  expect(next).toMatchObject({ method: "work.links.set", params: { code: { workspaceId: "web" }, linked: true } });
+  await act(async () => next.resolve({ links: [grant, { ...grant, id: "g2", codeWorkspaceId: "web", codeLinkId: "wl_web" }] }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(go).toHaveBeenCalledTimes(1);
+  expect(tabs()).toBe("job:campus");
 });

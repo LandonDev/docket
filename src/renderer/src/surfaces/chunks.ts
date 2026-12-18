@@ -112,6 +112,7 @@ export const virtualChunk = defineChunk("virtual", () => import("../chrome/railV
 export const messageListChunk = defineChunk("messageList", () => import("./TranscriptOutlineList"));
 /** A review's notice in the transcript: its line, or the held review's card (ReviewCard). */
 export const reviewChunk = defineChunk("review", () => import("./ReviewCard"));
+export const linkProposalChunk = defineChunk("linkProposal", () => import("../work/links/ProposalCard"));
 /** A harness's question in the transcript (QuestionCard): its card, asked for by the row that holds one and warmed with the first thread. */
 export const questionChunk = defineChunk("question", () => import("./QuestionCard"));
 
@@ -201,6 +202,7 @@ export const allChunks = {
   virtualChunk,
   messageListChunk,
   reviewChunk,
+  linkProposalChunk,
   questionChunk,
   computerChunk,
   workCanvasChunk,

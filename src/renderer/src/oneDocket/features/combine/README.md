@@ -6,7 +6,7 @@ Mount `useWorkspaceLinks(input)` once in the One Docket layout, above the tabs a
 - For a code tab, use `<AddToJobItem model={model} onAdded={onAdded} codeKey={code.key} {...menuProps} />` in place of its `RowsMenu`. It accepts the same props, appends Add to a project… and handles that choice. The dialog stays mounted when the menu closes.
 - In `onAdded(jobKey, codeKey)`, close Pages if open and select the code inside the job. Resolve both keys against the next identity snapshot. The old code tab may already have closed.
 
-Both entry points use the same link. The hook reads each job home once on connection and accepts whole-list pushes. A successful Add offers Undo for that grant alone. The job’s home holds its links.
+Both entry points use the same link. The hook reads each job home once on connection and accepts whole-list pushes. A job can add several checked repos with one press. The window selects the first one. Each successful Add offers Undo for that grant alone. The job’s home holds its links.
 
 The layout keeps the last confirmed links for each home in memory and in local storage by wire ID. When the home is out of reach, those links keep repos in the project. Retry asks for the home again. Add and Remove wait for a fresh answer. An empty answer clears the saved links.
 

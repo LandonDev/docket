@@ -503,6 +503,8 @@ export const FleetArgsSchema = z.discriminatedUnion('op', [
     sessionId: z.string().min(1).max(200),
     reader: FleetReaderSchema.partial().optional()
   }),
+  /** The owner's workspace names, identities and link state for a proposal. */
+  z.object({ op: z.literal('linkRows') }),
   /**
    * One of his computers asks the box whether a reader's workspace reads every Work thread (fleet/everyThread.ts):
    * `host` is the reader's computer, which the box judges by its own bindings. `lineKept`: the asker walks a reader's
@@ -511,8 +513,8 @@ export const FleetArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('everyThread'), host: z.string().min(1).max(200), workspace: z.object({ id: z.string().min(1).max(200), linkId: z.string().max(200).nullable() }), lineKept: z.literal(true).optional() })
 ])
 export type FleetArgs = z.infer<typeof FleetArgsSchema>
-/** The reads a thread asks for: every op but the box's `everyThread` answer. */
-export type FleetReadArgs = Exclude<FleetArgs, { op: 'everyThread' }>
+/** The thread reads. The host asks for link rows and everyThread separately. */
+export type FleetReadArgs = Exclude<FleetArgs, { op: 'everyThread' | 'linkRows' }>
 
 /** A thread as the fleet lists it. `job`: the line its words come under for this reader (`materialLineOf`). */
 export interface FleetThreadRow {
@@ -542,7 +544,14 @@ export interface FleetMissed {
   hostName: string
   why: string
 }
+export interface LinkRows {
+  host: string
+  workspaces: Pick<import('./domain').WorkspaceMeta, 'id' | 'name' | 'path' | 'githubRepo' | 'linkId' | 'kind' | 'home' | 'sector'>[]
+  links: import('./contract-work-links').WorkspaceLink[]
+}
+export type LinkCatalog = { op: 'linkRows'; hosts: LinkRows[]; missed: string[] }
 export type FleetAnswer =
+  | LinkCatalog
   | { op: 'list'; rows: FleetThreadRow[]; missed: FleetMissed[] }
   | { op: 'search'; hits: FleetHit[]; missed: FleetMissed[] }
   | { op: 'read'; title: string; digest: string; material?: string }

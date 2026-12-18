@@ -37,7 +37,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'scripts', 'app-mcp-bridge.mjs'), '')
   const { startServer } = await import('./index')
   const { bridgeMcpConfig } = await import('./apptools')
-  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root })
+  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, workAfter: Promise.resolve() })
   bridgeEnv = (sessionId) => (bridgeMcpConfig(sessionId) as { env: Record<string, string> }).env
 }, 60_000)
 afterAll(async () => {
@@ -83,9 +83,13 @@ describe('the app bridge token on a running host', () => {
     expect(bridgeEnv(b).TEMP_CODE_APP_TOKEN).not.toBe(tokenA)
     const me = await local()
     expect(await me.request('app.listThreads', { sessionId: a, appToken: tokenA })).toMatchObject({ ok: true })
+    expect(bridgeEnv(a).TEMP_CODE_LINKS_PROPOSE).toBe('1')
+    const proposal = await me.request('app.linksPropose', { sessionId: a, appToken: tokenA, pairs: [{ repo: 'Missing', job: 'Unknown' }] })
+    expect(proposal).toMatchObject({ ok: true, result: expect.stringContaining('was not found') })
     // A's token naming B: B's notes, B's threads, B's agents are never A's to reach
     for (const [method, params] of [
       ['app.listThreads', {}],
+      ['app.linksPropose', { pairs: [] }],
       ['app.updateNotes', { section: 'State', content: 'written as B' }],
       ['app.listAgents', {}]
     ] as const) {

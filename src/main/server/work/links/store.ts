@@ -28,11 +28,19 @@ export function ensureLinksRows(db: DatabaseSync): void {
     code_name TEXT NOT NULL,
     made_at INTEGER NOT NULL
   )`)
+  db.exec(`CREATE TABLE IF NOT EXISTS work_link_receipts (
+    proposal TEXT NOT NULL, ordinal INTEGER NOT NULL, grant_id TEXT NOT NULL, PRIMARY KEY(proposal, ordinal)
+  )`)
   if (!db.prepare(`PRAGMA table_info(${LINKS_TABLE})`).all().some(c => c.name === 'sector_owner'))
     db.exec(`ALTER TABLE ${LINKS_TABLE} ADD COLUMN sector_owner TEXT`)
 }
 
 const listeners = new Set<() => void>()
+export function receipts(db: DatabaseSync, id: string) {
+  return db.prepare('SELECT ordinal AS "index", grant_id AS "grant" FROM work_link_receipts WHERE proposal = ?')
+    .all(id) as { index: number; grant: string }[]
+}
+
 /** Hears every change to the rows on this host: the key pass and the pushes follow it. */
 export const onLinksChange = (fn: () => void): (() => void) => {
   listeners.add(fn)
@@ -52,11 +60,21 @@ const insert = (db: DatabaseSync, l: WorkspaceLink): void =>
     .run(l.id, l.workHost, l.workWorkspaceId, l.workName, l.workSector, l.codeHost, l.codeWorkspaceId, l.codeLinkId, l.codeName, l.madeAt, l.sectorOwner ?? null)
 
 /** Links a pair, once: a second press on a pair already joined (by id or across hosts) changes nothing. */
-export function addLink(db: DatabaseSync, link: Omit<WorkspaceLink, 'id' | 'madeAt'>, now = Date.now()): WorkspaceLink {
+export function addLink(db: DatabaseSync, link: Omit<WorkspaceLink, 'id' | 'madeAt'>, now = Date.now(), receipt?: { id: string; index: number }): WorkspaceLink {
   const row: WorkspaceLink = { ...link, id: randomUUID(), madeAt: now }
   const had = allLinks(db).find((l) => samePair(l, row))
   if (had) return had
-  insert(db, row)
+  if (receipt) {
+    db.exec('SAVEPOINT link_receipt')
+    try {
+      insert(db, row)
+      db.prepare('INSERT INTO work_link_receipts VALUES (?, ?, ?)').run(receipt.id, receipt.index, row.id)
+      db.exec('RELEASE link_receipt')
+    } catch (error) {
+      db.exec('ROLLBACK TO link_receipt; RELEASE link_receipt')
+      throw error
+    }
+  } else insert(db, row)
   changed()
   return row
 }

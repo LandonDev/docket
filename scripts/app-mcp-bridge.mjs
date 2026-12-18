@@ -285,9 +285,21 @@ export const TOOLS = [
     }
   },
   {
+    name: 'links_propose',
+    description: 'Suggest links for his press. Repo name/path/key, job name/sector. rest: job for unassigned repos.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pairs: { type: 'array', items: { type: 'object', properties: { repo: { type: 'string' }, job: { type: 'string' } }, required: ['repo', 'job'] } },
+        rest: { type: 'string' }
+      },
+      required: ['pairs']
+    }
+  },
+  {
     name: 'app_linked_workspaces',
     description:
-      "The workspaces linked to this one (a job and its code workspaces): each copy with its name, host and workspaceId, and on this host its folder and projects. A code workspace kept on several hosts is listed once per copy; prefer the copy on this host, since its folder is local. Pass workspaceId (and projectId, and environmentId for a copy on another host) to app_start_thread to start a thread there.",
+      "Linked jobs and repos by copy. Prefer local. Pass workspaceId, optional projectId and remote environmentId to app_start_thread.",
     inputSchema: { type: 'object', properties: {} }
   },
   {
@@ -328,12 +340,12 @@ export const TOOLS = [
         context1m: {
           type: 'boolean',
           description:
-            'Claude models only: run the thread with the 1M context window. Rejected for models that do not offer it.'
+            '1M context on supported Claude models only'
         },
         projectId: { type: 'string', description: "Defaults to this thread's project" },
         environmentId: HOST_PARAM,
         needs: NEEDS_PARAM,
-        workspaceId: { type: 'string', description: 'A linked workspace (app_linked_workspaces names them): a Work thread starts a code thread there, a code thread a Work thread' },
+        workspaceId: { type: 'string', description: 'Across a link from Work to code or back. See app_linked_workspaces.' },
         planPath: {
           type: 'string',
           description:
@@ -1252,14 +1264,14 @@ export const ASK_TOOLS = [
  * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK) {
-  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask })
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true) {
+  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose })
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
-function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened }) {
+function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose }) {
   const tools = [
-    ...table.filter((t) => (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
+    ...table.filter((t) => ((propose && !work && !marked) || t.name !== 'links_propose') && (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
     ...(ask ? ASK_TOOLS : []),
     ...(master || mayPin ? BATCH_TOOLS : []),
     ...(master ? MASTER_TOOLS : []),
@@ -1307,6 +1319,7 @@ export function workResult(result) {
 
 export const METHOD_FOR = {
   app_list_threads: 'app.listThreads',
+  links_propose: 'app.linksPropose',
   app_linked_workspaces: 'app.linkedWorkspaces',
   app_read_thread: 'app.readThread',
   app_start_thread: 'app.startThread',
@@ -1460,6 +1473,7 @@ export function bridgeFor(env, send, notify) {
     addons: env.TEMP_CODE_ADDONS === '1',
     work: env.TEMP_CODE_SCOPE === 'work',
     opened: env.TEMP_CODE_REPO_OPEN === '1',
+    propose: env.TEMP_CODE_LINKS_PROPOSE === '1',
     linked: env.TEMP_CODE_LINKED === '1',
     master: env.TEMP_CODE_MASTER === '1',
     marked: env.TEMP_CODE_SCOPE === 'marked',

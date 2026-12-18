@@ -4,6 +4,7 @@ import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
+import { Checkbox } from "../../../components/ui/checkbox";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import type { CodeKey, JobGroup, JobKey, WorkspaceGroup } from "../../identity";
 import { linkError, type Pair, type WorkspaceLinks } from "./useWorkspaceLinks";
@@ -91,7 +92,7 @@ export function AddDialog(props: Props) {
       className="[&_[data-slot=dialog-title]]:sr-only [&_[data-slot=dialog-description]]:mt-0 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_header_button]:min-w-11 pointer-coarse:[&_header_button]:-mt-2.5"
       onClose={onClose}
       busy={pending}
-      initialFocus={() => body.current?.querySelector<HTMLElement>("[data-combine-list] [role=radio], [data-retry]") ?? true}
+      initialFocus={() => body.current?.querySelector<HTMLElement>("[data-combine-list] [role=checkbox], [data-combine-list] [role=radio], [data-retry]") ?? true}
     >
       <Body {...props} body={body} pending={pending} setPending={setPending} />
     </Modal>
@@ -103,43 +104,62 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
   pending: boolean; setPending(value: boolean): void;
 }) {
   const close = useModalClose();
-  const [choice, choose] = useState(initialChoice);
+  const [keys, choose] = useState(() => initialChoice ? [initialChoice] : []);
   const [error, setError] = useState<ReturnType<typeof linkError> | null>(null);
   const lock = useRef(false);
   const { choices, unavailable } = available(model, from);
-  const selected = choices.find(({ target }) => target.key === choice)?.pair;
+  const selected = choices.filter(({ target }) => keys.includes(target.key)).map(c => c.pair);
+  const first = selected[0];
   const loading = unavailable.find((job) => model.state(job) === "loading");
   const showError = error && !(error.kind === "offline" && unavailable.some((job) =>
     job.key === error.key && model.state(job) === "offline"));
   async function add() {
-    if (!selected || lock.current) return;
+    if (!first || lock.current) return;
     lock.current = true;
     setPending(true);
     setError(null);
+    let current = first;
     try {
-      await model.add(selected);
+      for (current of selected) await model.add(current);
     } catch (err) {
-      setError(linkError(err, selected.job));
+      setError(linkError(err, current.job));
       setPending(false);
       lock.current = false;
       return;
     }
     if (close) close(onClose);
     else onClose();
-    onAdded(selected.job.key, selected.code.key);
+    onAdded(first.job.key, first.code.key);
   }
   return (
     <>
       <ModalBody ref={body} className="min-h-0 gap-3">
-        {choices.length > 0 && (
+        {choices.length > 0 && from.kind === "job" && (
+          <div data-combine-list="" role="group" aria-label="Repos" className="max-h-[min(40dvh,20rem)] min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain">
+            {choices.map(({ target }) => (
+              <label key={target.key} className={row + " flex gap-2 text-[13px] hover:bg-foreground/7 focus-within:bg-foreground/7"}>
+                <Checkbox checked={keys.includes(target.key)} disabled={pending} aria-label={target.label}
+                  onCheckedChange={checked => {
+                    choose(prev => checked ? [...prev, target.key] : prev.filter(key => key !== target.key));
+                    setError(null);
+                  }} />
+                <span className="min-w-0">{target.label}
+                  {target.kind === "code" && choices.some(c => c.target !== target && c.target.label === target.label) &&
+                    <span className="block text-xs text-muted-foreground">{target.path}</span>}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        {choices.length > 0 && from.kind === "code" && (
           <RadioGroup
             data-combine-list=""
-            aria-label={from.kind === "job" ? "Repos" : "Projects"}
+            aria-label="Projects"
             className="max-h-[min(40dvh,20rem)] min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain"
             disabled={pending}
-            value={selected ? choice : null}
+            value={first?.job.key ?? null}
             onValueChange={(value) => {
-              choose(value ?? undefined);
+              choose(value ? [value] : []);
               setError(null);
             }}
           >
@@ -149,8 +169,6 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
                 value={target.key}
                 label={target.label}
                 className={row + " hover:bg-foreground/7 focus-within:bg-foreground/7"}
-                description={target.kind === "code" && choices.some((c) => c.target !== target && c.target.label === target.label)
-                  ? target.path : undefined}
               />
             ))}
           </RadioGroup>
@@ -172,12 +190,12 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
         )}
         {choices.length > 0 && (
           <p role="status" className="min-h-5 text-[13px] leading-5 [overflow-wrap:anywhere]">
-            {selected && `Threads in ${selected.job.label} will work in ${selected.code.label}.`}
+            {first && `Threads in ${first.job.label} will work in ${new Intl.ListFormat("en").format(selected.map(p => p.code.label))}.`}
           </p>
         )}
         <ErrorLine error={showError ? error.message || "Couldn’t add the repo. Try again." : null} />
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel="Add" disabled={!selected} pending={pending} onConfirm={add} />
+      <DialogFooter onCancel={onClose} confirmLabel={selected.length > 1 ? `Add ${selected.length} repos` : "Add"} disabled={!first} pending={pending} onConfirm={add} />
     </>
   );
 }

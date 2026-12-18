@@ -170,3 +170,18 @@ describe('a given or managed computer', () => {
     expect(await appReadThread(mac.reg, `${BOX}:${boxThreads.code.id}`, macThreads.code)).toMatch(/^refused: /)
   })
 })
+
+it('reads proposal rows through the bound box, never for a given computer', async () => {
+  const boxFleet = fleetOf(box, BOX, { peers: () => [{ id: MAC, name: 'Mac', kind: peerKind, online: true }] })
+  const reader = fleetOf(mac, MAC, {
+    box: () => BOX, selfTarget: () => 'own',
+    call: async <T,>(_env: string, caller: Parameters<FleetThreads['serve']>[0], args: Parameters<FleetThreads['serve']>[1]) =>
+      (await boxFleet.serve(caller, args, MAC)) as T
+  })
+  const result = await reader.proposalRows(macThreads.code)
+  expect(result.hosts.map(h => h.host)).toEqual([BOX, MAC])
+  expect(result.hosts[0].workspaces[0]).not.toHaveProperty('preamble')
+  await expect(reader.proposalRows(macThreads.purdue)).rejects.toThrow('refused')
+  peerKind = 'given'
+  await expect(reader.proposalRows(macThreads.code)).rejects.toThrow('refused')
+})

@@ -21,6 +21,8 @@ import {
 import type { SessionMeta } from '@shared/events'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
+import { ProposalArgs } from '@shared/linkProposal'
+import { canPropose, proposalWords, refusesProposal, resolveProposal } from './linkProposal'
 import { codeToolsHidden, FENCED_TITLE, fencedSession, projectThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { ThreadTypeSchema, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
@@ -219,8 +221,8 @@ export function setAppCrossHost(c: CrossHostAgents | null): void {
   crossHost = c
 }
 // His other computers' threads, through the box (fleet/threads.ts, lane N2).
-let fleet: Pick<FleetThreads, 'ask' | 'searchHere'> | null = null
-export function setAppFleet(f: Pick<FleetThreads, 'ask' | 'searchHere'> | null): void {
+let fleet: Pick<FleetThreads, 'ask' | 'searchHere' | 'proposalRows' | 'ownsComputer'> | null = null
+export function setAppFleet(f: Pick<FleetThreads, 'ask' | 'searchHere' | 'proposalRows' | 'ownsComputer'> | null): void {
   fleet = f
 }
 export function setAppToolsRegistry(r: SessionRegistry): void {
@@ -429,7 +431,7 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
 }
 
 /** The code tools' methods: merge, a merge review's findings, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. A Work plan completes as a code plan does (`plan_complete` is not among them). */
-export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread'])
+export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.linksPropose', 'app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread'])
 
 /**
  * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
@@ -441,6 +443,7 @@ export function workBridgeRefusal(method: string, params: unknown, get: (session
   if (!WORK_HIDDEN_METHODS.has(method)) return null
   const { sessionId } = (params ?? {}) as { sessionId?: unknown }
   const caller = typeof sessionId === 'string' ? get(sessionId) : undefined
+  if (method === 'app.linksPropose') return canPropose(caller) ? null : refusesProposal
   // The gate early, and the box's deploy, are no fenced master's, a marked code master's neither (batch.ts `refusal` says why).
   if (caller && (method === 'app.batchGate' || method === 'app.deployWatch' || method === 'app.moveThread') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
   if (!caller || !codeToolsHidden(caller, method)) return null
@@ -495,6 +498,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
       // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
       ...workScopeEnv(row),
+      ...(offersProposal(row) ? { TEMP_CODE_LINKS_PROPOSE: '1' } : {}),
       // A prototype is listed pin_look and build_look (the bridge's PROTOTYPE_TOOLS), fixed at spawn: a retype reboots the harness.
       ...(isPrototype(row) ? { TEMP_CODE_PROTOTYPE: '1' } : {}),
       // A master is listed its batch's tools, needs_you and plan_threads (the bridge's BATCH_TOOLS, MASTER_TOOLS), a Work master of
@@ -1851,6 +1855,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             })
           ]
         : []),
+      ...(offersProposal(session) ? [
+        tool('links_propose', PROPOSE_DESCRIPTION, { pairs: z.array(z.object({ repo: z.string(), job: z.string() })), rest: z.string().optional() }, async args => text(await appLinksPropose(session.id, args)))
+      ] : []),
       // Only a thread whose workspace has a link is listed the links (docs/agents/workspace-links.md).
       ...(registry && hasLinks(registry, session)
         ? [
@@ -1889,7 +1896,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       ),
       tool(
         'app_start_thread',
-        'Create a new thread and send its first message — it starts working immediately, visibly. Use ONLY when the user asked for a handoff or agreed to one (e.g. plan approved → implementation thread; chat crystallized → planning thread seeded from it; a research-shaped ask → research thread, which runs on claude). A thread is the person\'s choice: any catalog model may run one, whatever the subagent model policy says.',
+        "Start a visible thread ONLY for a handoff the user requested or approved. Any catalog model, independent of subagent policy.",
         {
           ...(sessionScopeOf(session) === 'work' && master && registry && hasLinks(registry, session) ? {
             linkedTask: LinkedTaskSchema.optional().describe('One Docket Work master only. Use the chosen workspace and host. Repeat the same operation to check it.')
@@ -1905,12 +1912,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           reasoning: z
             .enum(REASONING_LEVELS)
             .optional()
-            .describe("Must be on the chosen model's ladder; defaults to the model's default"),
+            .describe("On the model's ladder"),
           context1m: z
             .boolean()
             .optional()
             .describe(
-              'Claude models only: run the thread with the 1M context window. Rejected for models that do not offer it.'
+              '1M context on supported Claude models only'
             ),
           projectId: z.string().optional().describe("Defaults to this thread's project"),
           environmentId: z.string().optional().describe(hostParamDescription()),
@@ -1918,25 +1925,25 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           workspaceId: z
             .string()
             .optional()
-            .describe('A linked workspace (app_linked_workspaces names them): a Work thread starts a code thread there, a code thread a Work thread'),
+            .describe('Across a link from Work to code or back. See app_linked_workspaces.'),
           planPath: z
             .string()
             .optional()
             .describe(
-              "implementation: the plan file to work from. Defaults to THIS thread's plan when it has one."
+              "Build from this plan file, defaulting to this thread's plan."
             ),
           seedThreadIds: z
             .array(z.string())
             .optional()
-            .describe('Digests of these threads ride along with the first message'),
+            .describe('Seed with these digests'),
           firstMessage: z
             .string()
-            .describe('The kickoff message — complete and self-contained; you write it'),
+            .describe('Self-contained brief'),
           title: z.string().optional(),
           after: z
             .string()
             .optional()
-            .describe("A master thread only: the id of a sibling batch thread this one waits for before it starts"),
+            .describe("Master only. Wait for this sibling ID."),
           master: z.boolean().optional().describe(MASTER_PARAM_DESCRIPTION),
           from: z.string().optional().describe(FROM_PARAM_DESCRIPTION),
           role: z.enum(RULE_ROLES).optional().describe(ROLE_PARAM_DESCRIPTION)
@@ -2214,10 +2221,28 @@ const ADDON_EDIT_SHAPE = {
 }
 const ADDON_RECIPE_SHAPE = { name: z.string().optional().describe(ADDON_RECIPE_PARAMS.name) }
 
+const PROPOSE_DESCRIPTION = 'Suggest links for his press. Repo name/path/key, job name/sector. rest: job for unassigned repos.'
+const offersProposal = (s?: SessionMeta | null) => canPropose(s) && (!fleet || fleet.ownsComputer())
+
+export async function appLinksPropose(sessionId: string, args: ProposalArgs): Promise<string> {
+  const reg = registry
+  const caller = reg?.get(sessionId)
+  if (!reg || !caller || !offersProposal(caller)) return refusesProposal
+  const input = ProposalArgs.parse(args)
+  const catalog = await fleet?.proposalRows(caller)
+  if (!catalog || !catalog.hosts.length) return 'The workspace list is not ready.'
+  if (!offersProposal(reg.get(sessionId))) return refusesProposal
+  const proposal = resolveProposal(input, catalog.hosts, catalog.missed)
+  const message = proposalWords(proposal)
+  reg.append(sessionId, { type: 'notice', kind: 'links', message, proposal })
+  return message
+}
+
 export const LINKED_WORKSPACES_TOOL_NAME = 'app_linked_workspaces'
-export const LINKED_WORKSPACES_DESCRIPTION = 'The workspaces linked to this one (a job and its code workspaces): each copy with its name, host and workspaceId, and on this host its folder and projects. A code workspace kept on several hosts is listed once per copy; prefer the copy on this host, since its folder is local. Pass workspaceId (and projectId, and environmentId for a copy on another host) to app_start_thread to start a thread there.'
+export const LINKED_WORKSPACES_DESCRIPTION = 'Linked jobs and repos by copy. Prefer local. Pass workspaceId, optional projectId and remote environmentId to app_start_thread.'
 
 export const APP_TOOLS = [
+  'mcp__app__links_propose',
   'mcp__app__plan_complete',
   `mcp__app__${LINKED_WORKSPACES_TOOL_NAME}`,
   'mcp__app__app_list_threads',

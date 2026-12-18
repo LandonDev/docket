@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LinkProposalSchema } from './linkProposal'
 import { GateNoticeSchema } from './gate'
 import { LandingNoticeSchema, ReviewNoticeSchema } from './review'
 import type { AgentType, ProviderId, Reasoning } from './catalog'
@@ -326,7 +327,7 @@ export type Failure = z.infer<typeof FailureSchema>
  */
 /** `harness`: what the harness did on its own that the thread should know (Codex moved the turn to another model, a
  *  background command ended with its process). */
-export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing', 'harness'])
+export const NoticeKindSchema = z.enum(['review', 'gate', 'batch', 'account-gone', 'plan-build', 'away', 'limit', 'landing', 'harness', 'links'])
 export type NoticeKind = z.infer<typeof NoticeKindSchema>
 
 /** A notice of kind `away` (src/main/server/away.ts): a decision the thread
@@ -712,6 +713,7 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     /** kind `away`: what was decided, answered or skipped while the person was away */
     away: AwayNoticeSchema.optional(),
     /** kind `landing`: a landing that ended with nothing merged and no call left to answer it (shared/review.ts) */
+    proposal: LinkProposalSchema.optional(),
     landing: LandingNoticeSchema.optional()
   })
 ])

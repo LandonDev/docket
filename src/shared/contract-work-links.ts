@@ -55,16 +55,28 @@ export type WorkspaceLink = z.infer<typeof WorkspaceLinkSchema>
 /** A code workspace as Read every Work thread names it: by its link id across his computers, else by host and id. */
 export const EveryThreadSideSchema = z.object({ host: id, workspaceId: id, linkId: id.nullable() })
 
+const ProposalPressSchema = z.object({
+  id: z.string().uuid(),
+  index: z.number().int().nonnegative(),
+  job: z.string(),
+  sector: SectorKeySchema.nullable(),
+  rest: z.boolean(),
+  undo: id.optional()
+})
+export type ProposalPress = z.infer<typeof ProposalPressSchema>
+export type LinkReceipt = { index: number; grant: string }
+
 export const LinksRequestSchemas = [
   /** → LinksAnswer: every link this host holds or keeps a copy of; `refresh` pulls the copies from their Work hosts first */
-  request('work.links.list', z.object({ refresh: z.boolean().optional() }).optional()),
+  request('work.links.list', z.object({ refresh: z.boolean().optional(), proposalId: z.string().uuid().optional() }).optional()),
   /** → LinksAnswer: his press links (or unlinks) a Work workspace of this host and a code workspace of any host */
   request(
     'work.links.set',
     z.object({
       workWorkspaceId: id,
       code: z.object({ host: id, workspaceId: id, linkId: id.nullable().optional(), name: z.string().max(200).optional() }),
-      linked: z.boolean()
+      linked: z.boolean(),
+      proposal: ProposalPressSchema.optional()
     })
   ),
   /**
@@ -100,6 +112,7 @@ export interface EveryThreadAnswer {
 }
 
 export interface LinksAnswer {
+  receipts?: LinkReceipt[]
   links: WorkspaceLink[]
   /** With `refresh`: the job hosts this host could not pull from, by name, and why; their copies stand as last pulled. */
   unreached?: { host: string; name: string; why: string }[]

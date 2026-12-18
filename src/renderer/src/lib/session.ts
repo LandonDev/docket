@@ -210,7 +210,7 @@ export type Block = {
   gate?: GateNotice;
   /** A plain notice row the host typed (a batch's merge or end, an account
    *  gone from this host): the kind it was sent with, so it draws typed. */
-  notice?: { kind: NoticeKind; away?: AwayNotice; /** A landing that ended with nothing merged, or merged and not pushed. */ landing?: LandingNotice };
+  notice?: { kind: NoticeKind; proposal?: import("@shared/linkProposal").LinkProposal; away?: AwayNotice; /** A landing that ended with nothing merged, or merged and not pushed. */ landing?: LandingNotice };
   approval?: {
     requestId: string | number;
     decided?: "allow" | "deny";

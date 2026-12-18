@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { LinksAnswer, WorkspaceLink } from "@shared/contract-work-links";
+import type { LinksAnswer, ProposalPress, WorkspaceLink } from "@shared/contract-work-links";
 
 type Unreached = NonNullable<LinksAnswer["unreached"]>[number];
 import { useHostRead, type HostRead } from "../../lib/connection/hostRead";
@@ -59,11 +59,13 @@ export function useLinkPlace(workspace: { id: string; name: string; environmentI
  * His press: links or unlinks a job and a code workspace on the job's own computer, then has the code workspace's
  * computer pull its copy, so its page and its threads see the change at once.
  */
-export async function setWorkspaceLink(job: { environmentId: string; id: string }, code: LinkPlace & { environmentId: string }, linked: boolean): Promise<void> {
-  await hostRequest<LinksAnswer>(job.environmentId, "work.links.set", {
+export async function setWorkspaceLink(job: { environmentId: string; id: string }, code: LinkPlace & { environmentId: string }, linked: boolean, proposal?: ProposalPress): Promise<LinksAnswer> {
+  const answer = await hostRequest<LinksAnswer>(job.environmentId, "work.links.set", {
     workWorkspaceId: job.id,
     code: { host: code.host, workspaceId: code.workspaceId, linkId: code.linkId ?? null, name: code.name },
     linked,
+    ...(proposal && { proposal }),
   });
   if (code.environmentId !== job.environmentId) await hostRequest<LinksAnswer>(code.environmentId, "work.links.list", { refresh: true }).catch(() => undefined);
+  return answer;
 }

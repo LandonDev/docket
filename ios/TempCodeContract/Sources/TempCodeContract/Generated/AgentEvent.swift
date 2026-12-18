@@ -920,21 +920,108 @@ public struct StatusUpdateEvent: Codable, Hashable, Sendable {
 }
 
 public struct NoticeEvent: Codable, Hashable, Sendable {
+    public struct Proposal: Codable, Hashable, Sendable {
+        public struct Row: Codable, Hashable, Sendable {
+            public struct Repo: Codable, Hashable, Sendable {
+                public let key: String
+                public let host: String
+                public let workspaceId: String
+                public let name: String
+                public let linkId: String?
+
+                public init(key: String, host: String, workspaceId: String, name: String, linkId: String?) {
+                    self.key = key
+                    self.host = host
+                    self.workspaceId = workspaceId
+                    self.name = name
+                    self.linkId = linkId
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case key, host, workspaceId, name, linkId
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(key, forKey: .key)
+                    try container.encode(host, forKey: .host)
+                    try container.encode(workspaceId, forKey: .workspaceId)
+                    try container.encode(name, forKey: .name)
+                    try container.encode(linkId, forKey: .linkId)
+                }
+            }
+            public struct Job: Codable, Hashable, Sendable {
+                public let key: String
+                public let host: String
+                public let workspaceId: String
+                public let name: String
+                public let sector: String?
+
+                public init(key: String, host: String, workspaceId: String, name: String, sector: String?) {
+                    self.key = key
+                    self.host = host
+                    self.workspaceId = workspaceId
+                    self.name = name
+                    self.sector = sector
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case key, host, workspaceId, name, sector
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(key, forKey: .key)
+                    try container.encode(host, forKey: .host)
+                    try container.encode(workspaceId, forKey: .workspaceId)
+                    try container.encode(name, forKey: .name)
+                    try container.encode(sector, forKey: .sector)
+                }
+            }
+
+            public let repo: Repo
+            public let job: Job
+            public let linked: Bool
+            public let rest: Bool
+
+            public init(repo: Repo, job: Job, linked: Bool, rest: Bool) {
+                self.repo = repo
+                self.job = job
+                self.linked = linked
+                self.rest = rest
+            }
+        }
+
+        public let id: String
+        public let rows: [Row]
+        public let unresolved: [String]
+        public let missed: [String]
+
+        public init(id: String, rows: [Row], unresolved: [String], missed: [String]) {
+            self.id = id
+            self.rows = rows
+            self.unresolved = unresolved
+            self.missed = missed
+        }
+    }
+
     public let kind: NoticeKind
     public let message: String
     public let account: String?
     public let review: ReviewNotice?
     public let gate: GateNotice?
     public let away: AwayNotice?
+    public let proposal: Proposal?
     public let landing: LandingNotice?
 
-    public init(kind: NoticeKind, message: String, account: String? = nil, review: ReviewNotice? = nil, gate: GateNotice? = nil, away: AwayNotice? = nil, landing: LandingNotice? = nil) {
+    public init(kind: NoticeKind, message: String, account: String? = nil, review: ReviewNotice? = nil, gate: GateNotice? = nil, away: AwayNotice? = nil, proposal: Proposal? = nil, landing: LandingNotice? = nil) {
         self.kind = kind
         self.message = message
         self.account = account
         self.review = review
         self.gate = gate
         self.away = away
+        self.proposal = proposal
         self.landing = landing
     }
 }

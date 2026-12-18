@@ -7,7 +7,7 @@ import type { OpenFileFn } from "../../lib/search";
 import { ErrorChip } from "../ErrorChip";
 import { CompactionCard } from "../CompactionCard";
 import { AgentSpawnRow } from "../AgentSpawnRow";
-import { reviewChunk } from "../chunks";
+import { linkProposalChunk, reviewChunk } from "../chunks";
 import { Bones } from "../../components/bones";
 import { useTurnState } from "../turnState";
 import { useTranscriptSession } from "../transcriptSession";
@@ -24,6 +24,7 @@ const NOTICE_HOLD = (
     <NoticeLine glyph={<GitMerge />} lead="Reviewing the branch" details={["master"]} />
   </Bones>
 );
+const ProposalCard = linkProposalChunk.surface("ProposalCard", <Bones label="Loading proposed links"><NoticeLine glyph={<Info />} lead="Proposed links" /></Bones>);
 const ReviewCard = reviewChunk.surface("ReviewCard", NOTICE_HOLD);
 const GateCard = reviewChunk.surface("GateCard", NOTICE_HOLD);
 
@@ -57,6 +58,7 @@ export function NoticeRow({
   if (block.planHandoff) return <PlanHandoffRow block={block} />;
   if (block.review) return <ReviewCard block={block} cwd={cwd} onOpenFile={onOpenFile} />;
   if (block.gate) return <GateCard block={block} />;
+  if (block.notice?.kind === "links" && block.notice.proposal) return <ProposalCard key={block.notice.proposal.id} proposal={block.notice.proposal} />;
   if (block.notice?.kind === "batch") return <BatchNotice text={block.text} />;
   if (block.notice?.kind === "account-gone") {
     return <NoticeLine glyph={<Users />} lead={block.text} wrap />;

@@ -64,6 +64,7 @@ import { SkillRemoveArgsSchema, SkillRequestSchemas, SkillWriteArgsSchema } from
 import { AddonGrantRequestSchemas } from './contract-addonGrants'
 import { ComputerRequestSchemas } from './contract-computer'
 import { VideoRequestSchemas } from './contract-video'
+import { ProposalArgs } from './linkProposal'
 import { LinkedTaskSchema } from './contract-work-links'
 import { WorkRequestSchemas } from './contract-work'
 import { CanvasKindSchema, CanvasSourceSchema, ContextChipSchema } from './work/canvas'
@@ -1529,6 +1530,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('app.listThreads'),
     params: z.object({ sessionId: z.string(), allProjects: z.boolean().default(false), hosts: z.enum(['all']).optional(), query: z.string().max(500).optional() })
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('app.linksPropose'),
+    params: ProposalArgs.extend({ sessionId: z.string() }).strip()
   }),
   z.object({
     id: z.string(),

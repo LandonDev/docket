@@ -150,7 +150,7 @@ export function JobCodeSection({ workspace }: { workspace: WorkspaceMeta }) {
                   name={row.codeName}
                   host={code.environmentId}
                   may={may}
-                  onUnlink={() => setWorkspaceLink(workspace, code, false)}
+                  onUnlink={async () => { await setWorkspaceLink(workspace, code, false); }}
                 />
               );
             })
@@ -165,7 +165,7 @@ export function JobCodeSection({ workspace }: { workspace: WorkspaceMeta }) {
           description={workspace.name}
           choices={codeToOffer(choices, linked)}
           empty="Every code workspace is linked"
-          onLink={(code) => setWorkspaceLink(workspace, code, true)}
+          onLink={async (code) => { await setWorkspaceLink(workspace, code, true); }}
           onClose={() => setPicking(false)}
         />
       ) : null}
@@ -214,7 +214,7 @@ export function CodeJobsSection({ workspace, children }: { workspace: WorkspaceM
               name={row.workName}
               host={jobOf(row).environmentId}
               may={may}
-              onUnlink={() => setWorkspaceLink(jobOf(row), code, false)}
+              onUnlink={async () => { await setWorkspaceLink(jobOf(row), code, false); }}
             />
           ))
         : children}
@@ -225,7 +225,7 @@ export function CodeJobsSection({ workspace, children }: { workspace: WorkspaceM
           description={workspace.name}
           choices={jobsToOffer(choices, linked)}
           empty="Every job is linked"
-          onLink={(job) => setWorkspaceLink({ environmentId: job.environmentId, id: job.workspaceId }, code, true)}
+          onLink={async (job) => { await setWorkspaceLink({ environmentId: job.environmentId, id: job.workspaceId }, code, true); }}
           onClose={() => setPicking(false)}
         />
       ) : null}
@@ -317,7 +317,7 @@ export function LinkPickerFor({ workspace, onClose }: { workspace: WorkspaceMeta
         description={workspace.name}
         choices={codeToOffer(codeChoices, codeOfJob(read.value, place))}
         empty="Every code workspace is linked"
-        onLink={(code) => setWorkspaceLink(workspace, code, true)}
+        onLink={async (code) => { await setWorkspaceLink(workspace, code, true); }}
         onClose={onClose}
       />
     );
@@ -328,7 +328,7 @@ export function LinkPickerFor({ workspace, onClose }: { workspace: WorkspaceMeta
       description={workspace.name}
       choices={jobsToOffer(jobChoices, jobsOfCode(read.value, place))}
       empty="Every job is linked"
-      onLink={(choice) => setWorkspaceLink({ environmentId: choice.environmentId, id: choice.workspaceId }, code, true)}
+      onLink={async (choice) => { await setWorkspaceLink({ environmentId: choice.environmentId, id: choice.workspaceId }, code, true); }}
       onClose={onClose}
     />
   );

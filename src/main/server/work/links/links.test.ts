@@ -110,3 +110,32 @@ describe('workspace links: the row and the rule', () => {
     expect(keySectorsOf({ id: 'job', sector: 'purdue', work: true }, rows, 'box')).toEqual(['purdue'])
   })
 })
+
+it('does not add a rest row if the repo acquired a job since the proposal', async () => {
+  const { ctx, db } = mount()
+  const proposal = { id: 'p', index: 0, job: 'Purdue', sector: 'purdue', rest: true }
+  const params = { workWorkspaceId: 'job', code: { host: 'box', workspaceId: 'code', name: 'Site', linkId: 'L1' }, linked: true }
+  replaceCopies(db, 'box', 'mac', [row({ workHost: 'mac', workWorkspaceId: 'elsewhere' })])
+  await expect(setLink(ctx, { ...params, proposal }, him)).rejects.toThrow('changed')
+  expect(allLinks(db)).toHaveLength(1)
+  db.close()
+})
+
+it('records only a grant created by the press, and Undo cannot revoke a replacement', async () => {
+  const { ctx, db } = mount()
+  const proposal = { id: 'p', index: 0, job: 'Purdue', sector: 'purdue', rest: false }
+  const params = { workWorkspaceId: 'job', code: { host: 'box', workspaceId: 'code', name: 'Site', linkId: 'L1' }, linked: true }
+  await expect(setLink(ctx, { ...params, proposal }, { kind: 'model', caps: [], sessionId: 's' })).rejects.toThrow(ONLY_HE_LINKS)
+  await expect(setLink(ctx, { ...params, proposal: { ...proposal, job: 'Changed' } }, him)).rejects.toThrow('changed')
+  const first = await setLink(ctx, { ...params, proposal }, him)
+  const undo = first.links[0].id
+  expect(first.receipts).toEqual([{ index: 0, grant: undo }])
+  expect((await setLink(ctx, { ...params, proposal: { ...proposal, id: 'another' } }, him)).receipts).toEqual([])
+  const remove = { ...params, proposal: { ...proposal, undo }, linked: false }
+  expect((await setLink(ctx, remove, him)).links).toEqual([])
+  await expect(setLink(ctx, { ...params, proposal }, him)).rejects.toThrow('changed')
+  const replacement = await setLink(ctx, params, him)
+  await expect(setLink(ctx, remove, him)).rejects.toThrow('changed')
+  expect(allLinks(db)).toEqual(replacement.links)
+  db.close()
+})
