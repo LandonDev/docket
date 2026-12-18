@@ -300,11 +300,12 @@ describe('the fence a marked code thread runs inside', () => {
     expect(claudeExtraArgs({ model: 'm' }).settings).not.toContain('disableClaudeAiConnectors')
   })
 
-  it('add-on and skill changes and the Mac treat it as fenced; the code tools are its own, and Away takes it as a code thread', async () => {
+  it('add-on and skill changes and the Mac treat it as fenced; the code tools are its own, and Away takes it by the job its repo is linked to', async () => {
     const { workBridgeRefusal, workAddonArgs, workSkillRefusal, MARKED_ADDON_REFUSAL, MARKED_SKILL_REFUSAL } = await import('../../apptools')
     const { mayUseFarDesktop } = await import('../scope')
-    const { awayKindOfSession } = await import('@shared/away')
+    const { storeWorkspaceKeys } = await import('../../workspaceKeys')
     const { workspace, workThread } = await setup().then(async (s) => ({ ...s, workspace: s.code }))
+    registry.awayKeyOf = storeWorkspaceKeys(store, HERE, () => allLinks(db))
     const into = (await start(workThread.id, { workspaceId: workspace.id })) as { threadId: string }
     const m = registry.get(into.threadId)!
     // It lands its own branch and plans (landing.test.ts): the bridge refuses it no code tool but the gate early.
@@ -314,14 +315,18 @@ describe('the fence a marked code thread runs inside', () => {
     expect(workAddonArgs(m, { scope: 'workspace' as const })).toBe(MARKED_ADDON_REFUSAL)
     expect(workSkillRefusal(m, workspace.id)).toBe(MARKED_SKILL_REFUSAL)
     expect(mayUseFarDesktop(m, 'mac')).toBe(false)
-    // For Away it is a code thread, as his own are (the owner's ruling, 2026-11-29)
-    expect(awayKindOfSession(m)).toBe('code')
+    // For Away it follows the job the repo is linked to, as his own thread in that repo does (Away by workspace)
+    expect(registry.awayKey(m.id)).toBe('job:purdue')
     // his own code thread keeps all of it
     const mine = await registry.create({ threadType: 'chat', workspaceId: workspace.id })
     expect(workBridgeRefusal('app.mergeBranch', { sessionId: mine.id }, (id) => registry.get(id))).toBeNull()
     expect(workAddonArgs(mine, { scope: 'workspace' as const })).toEqual({ scope: 'workspace' })
     expect(mayUseFarDesktop(mine, 'mac')).toBe(true)
-    expect(awayKindOfSession(mine)).toBe('code')
+    expect(registry.awayKey(mine.id)).toBe('job:purdue')
+    // the link gone, both are the repo's own again at the next ask
+    for (const link of allLinks(db)) dropLink(db, link)
+    expect(registry.awayKey(m.id)).toBe(`code:${HERE}:${workspace.id}`)
+    expect(registry.awayKey(mine.id)).toBe(`code:${HERE}:${workspace.id}`)
   })
 
   it('a marked thread in a project runs in its own worktree, never the shared checkout; a harness with no fence is refused', async () => {

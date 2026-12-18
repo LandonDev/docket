@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type {
+  MacAwayCaller,
   MacBridgePush,
   MacBridgeRequest,
   MacCallParams,
@@ -173,7 +174,14 @@ describe('asText', () => {
   })
 })
 
-function bridge(opts: { managed?: string[]; load?: { load: number; cores: number }; away?: { on: boolean; kinds?: { code: boolean; work: boolean } }; run?: ConstructorParameters<typeof MacBridge>[0]['run']; onLimits?: (envId: string) => void; forwarded?: ConstructorParameters<typeof MacBridge>[0]['forwarded'] } = {}) {
+/** The Mac's Away as server/index.ts wires it (`AwayService.forCaller`), over plain flags: a thread that names
+ *  its workspace is asked by it, one that names none by its kind. */
+const awayStub =
+  (away: { on: boolean; kinds?: { code: boolean; work: boolean }; spaces?: string[] }) =>
+  (caller: MacAwayCaller | null): boolean =>
+    away.spaces && caller?.space ? away.spaces.includes(caller.space) : away.kinds ? away.kinds[caller?.scope === 'work' ? 'work' : 'code'] : away.on
+
+function bridge(opts: { managed?: string[]; load?: { load: number; cores: number }; away?: { on: boolean; kinds?: { code: boolean; work: boolean }; spaces?: string[] }; run?: ConstructorParameters<typeof MacBridge>[0]['run']; onLimits?: (envId: string) => void; forwarded?: ConstructorParameters<typeof MacBridge>[0]['forwarded'] } = {}) {
   const settings = new Map<string, string>()
   const pushes: MacBridgePush[] = []
   const lines: string[] = []
@@ -192,7 +200,7 @@ function bridge(opts: { managed?: string[]; load?: { load: number; cores: number
     shell: '/bin/sh',
     log: (l) => lines.push(l),
     load: { sample: () => ({ ...sample }), intervalMs: 0 },
-    ...(opts.away ? { away: (kind: 'code' | 'work') => (opts.away!.kinds ? opts.away!.kinds[kind] : opts.away!.on) } : {}),
+    ...(opts.away ? { away: awayStub(opts.away) } : {}),
     ...(opts.run ? { run: opts.run } : {}),
     ...(opts.onLimits ? { onLimits: opts.onLimits } : {}),
     ...(opts.forwarded ? { forwarded: opts.forwarded } : {})
@@ -949,7 +957,7 @@ describe('MacBridge while the person is away', () => {
     throw new Error('no card')
   }
 
-  it('Code only: a code thread\'s read is allowed and marked, a Work thread\'s still asks; Work only, the reverse', async () => {
+  it("an older box's thread names no workspace: every code workspace away admits a code thread's read and leaves a Work thread's asking; every job away, the reverse", async () => {
     const away = { on: false, kinds: { code: true, work: false } }
     const b = bridge({ away })
     b.mb.setPolicy('env_box', 'read')
@@ -971,6 +979,49 @@ describe('MacBridge while the person is away', () => {
     await expect(code2).rejects.toThrow()
   })
 
+  it("a thread that names its workspace is away by that workspace alone, whatever the rest are", async () => {
+    const away = { on: false, kinds: { code: false, work: false }, spaces: ['code:l_a'] }
+    const b = bridge({ away })
+    b.mb.setPolicy('env_box', 'read')
+    const mine = await marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 's1', title: 'a', space: 'code:l_a' })
+    expect(mine).toMatchObject({ away: true, result: { content: 'private' } })
+    // Another workspace's thread asks, and so does one whose box could not name its workspace.
+    for (const thread of [{ id: 's2', title: 'b', space: 'code:l_b' }, { id: 's3', title: 'c' }]) {
+      const other = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, thread)
+      const card = await asking(b, thread.id)
+      expect(card).toMatchObject({ kind: 'read', status: 'pending' })
+      b.mb.decide(card.id, false, false)
+      await expect(other).rejects.toThrow()
+    }
+    // Every other workspace away and this one not: its thread asks.
+    away.kinds = { code: true, work: true }
+    away.spaces = ['code:l_b']
+    const back = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 's1', title: 'a', space: 'code:l_a' })
+    const card = await asking(b, 's1')
+    b.mb.decide(card.id, false, false)
+    await expect(back).rejects.toThrow()
+  })
+
+  it("a flip decides only the waiting prompts of the workspace it turned away", async () => {
+    const away = { on: false, spaces: [] as string[] }
+    const b = bridge({ away })
+    b.mb.setPolicy('env_box', 'read')
+    const a = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 's1', title: 'a', space: 'code:l_a' })
+    const other = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 's2', title: 'b', space: 'job:acme' })
+    await asking(b, 's1')
+    await asking(b, 's2')
+    let otherDone = false
+    void other.then(() => (otherDone = true), () => (otherDone = true))
+    away.spaces = ['code:l_a']
+    b.mb.awayChanged()
+    expect(await a).toMatchObject({ away: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(otherDone).toBe(false)
+    away.spaces = ['code:l_a', 'job:acme']
+    b.mb.awayChanged()
+    expect(await other).toMatchObject({ away: true })
+  })
+
   it('a flip of one kind decides only that kind\'s waiting prompts', async () => {
     const away = { on: false, kinds: { code: false, work: false } }
     const b = bridge({ away })
@@ -981,12 +1032,12 @@ describe('MacBridge while the person is away', () => {
     let codeDone = false
     void code.then(() => (codeDone = true), () => (codeDone = true))
     away.kinds = { code: false, work: true }
-    b.mb.awayChanged(['work'])
+    b.mb.awayChanged()
     expect(await work).toMatchObject({ away: true })
     await new Promise((r) => setTimeout(r, 20))
     expect(codeDone).toBe(false)
     away.kinds = { code: true, work: true }
-    b.mb.awayChanged(['code'])
+    b.mb.awayChanged()
     expect(await code).toMatchObject({ away: true })
   })
 
@@ -998,7 +1049,7 @@ describe('MacBridge while the person is away', () => {
     const read = marked<MacReadFileResult>(b, 'mac.readFile', { path: join(elsewhere, 'secret.txt') }, { id: 's2', title: 't2' })
     await b.nextRequest(1)
     away.on = true
-    b.mb.awayChanged(['code', 'work'])
+    b.mb.awayChanged()
     expect(await run).toMatchObject({ away: true, result: { stdout: 'later\n' } })
     expect(await read).toMatchObject({ away: true, result: { content: 'private' } })
     expect(b.mb.rules.list()).toEqual([])
@@ -1016,7 +1067,7 @@ describe('MacBridge while the person is away', () => {
     expect(card).toMatchObject({ kind: 'run', status: 'pending' })
     expect(card.quiet).toBeFalsy()
     // turning Away on (again) answers every other waiting prompt and leaves this one
-    b.mb.awayChanged(['code', 'work'])
+    b.mb.awayChanged()
     await new Promise((r) => setTimeout(r, 20))
     expect(b.requests().find((r) => r.id === card.id)?.status).toBe('pending')
     b.mb.decide(card.id, false, false)

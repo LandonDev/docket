@@ -36,6 +36,7 @@ vi.mock('./title', () => ({ generateTitle: async () => null }))
 
 const { openDb, Store } = await import('../db')
 const { SessionRegistry } = await import('../sessions')
+const { storeWorkspaceKeys } = await import('../workspaceKeys')
 const { setOrchestrationRegistry } = await import('../orchestration')
 const { cancelMirrors } = await import('../mirror')
 const { configureAntigravityProfiles, profileDir } = await import('../antigravityProfiles')
@@ -61,6 +62,7 @@ beforeEach(() => {
   store = new Store(db)
   registry = new SessionRegistry(store)
   registry.away = away
+  registry.awayKeyOf = storeWorkspaceKeys(store, 'env_test', () => [])
   setOrchestrationRegistry(registry)
   const ws = join(root, 'repo')
   mkdirSync(ws)
@@ -286,7 +288,7 @@ describe('the registry over the real antigravity driver', () => {
     await registry.send(id, 'write the report')
     await waitFor(() => of(id, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
     away.enabled = true
-    registry.awayChanged(['code'])
+    registry.awayChanged({ any: true, moved: true, has: () => true })
     await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
     const prompts = sent().filter((f) => f.method === 'session/prompt')
     expect(prompts).toHaveLength(2)

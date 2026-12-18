@@ -47,8 +47,9 @@ import { ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
 import type { Admission } from './admission'
-import type { AwayService } from './away'
-import { AWAY_KINDS, askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind, type AwayVerdict } from '@shared/away'
+import type { AwayChange, AwayService } from './away'
+import { askDeciderOf, awayVerdict, decideAsk, type AskDecider, type AwayVerdict } from '@shared/away'
+import type { KeyThread } from '@shared/workspaceKey'
 import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, MESSAGE_QUESTION_REPLY, UNASKED_QUESTION_REPLY, awayBlock } from './awayPrompts'
 import { decidedLine, recommendedOf } from '@shared/questions'
 import { approvalLine } from '@shared/approvalLine'
@@ -1274,6 +1275,9 @@ export class SessionRegistry {
   admission: Pick<Admission, 'cap' | 'memoryLow'> | null = null
   /** Away from computer (away.ts). Set by the server; null is never away. */
   away: Pick<AwayService, 'on' | 'count'> | null = null
+  /** The key of a thread's workspace as this host reads it now (workspaceKeys.ts, the window's rule). Set by the
+   *  server; null names no workspace, and a thread with no workspace is never away. */
+  awayKeyOf: (((thread: KeyThread) => string | undefined) & { sweep?: () => (thread: KeyThread) => string | undefined }) | null = null
 
   quietAway(id: string): boolean {
     // Without note_decision the provider’s own report is the only record.
@@ -7115,7 +7119,7 @@ export class SessionRegistry {
     // Nobody is there to answer: allowed at once (denied for a computer act
     // that spends money, and for what a Work thread may not do without the
     // owner: awayVerdict), one quiet row says what was decided. No card.
-    // Only this thread's own kind's switch counts (awayFor). Full access
+    // Only this thread's own workspace's switch counts (awayFor). Full access
     // allows what Away allows, with no row, away or not: its tools run
     // unasked anyway; what Away would deny still asks him as a card, or is
     // denied with a row while he is away (askDecider, decideAsk).
@@ -11147,16 +11151,17 @@ export class SessionRegistry {
     return 'ok'
   }
 
-  /** The flip to away for a kind: every card already waiting on a thread of
-   *  that kind is answered the same way (a question with its recommended
+  /** The flip to away for a workspace: every card already waiting on a thread
+   *  of it is answered the same way (a question with its recommended
    *  option; an approval allowed, unless it is a money act raised with
    *  awayDenies). Their rows were written, so they resolve where they
-   *  stand. A `run-skip` card (an older host's) allowed is Run now. A thread of the other
-   *  kind keeps its card. */
-  private answerWaitingCards(kinds: readonly AwayKind[]): void {
+   *  stand. A `run-skip` card (an older host's) allowed is Run now. A thread of
+   *  another workspace keeps its card: `flipped` names the threads whose
+   *  workspace's answer moved (all of them after a boot). */
+  private answerWaitingCards(flipped: (sessionId: string) => boolean): void {
     const waiting = [...this.indexOf().byId.values()].filter((s) => s.status === 'waiting' && !s.archived).map((s) => s.id)
     for (const sessionId of waiting) {
-      if (!kinds.includes(this.awayKind(sessionId)) || !this.awayFor(sessionId)) continue
+      if (!flipped(sessionId) || !this.awayFor(sessionId)) continue
       // A question kept open across a restart has no harness: its answer starts a turn (answer). An approval's call died with the process.
       // Questions by the thread's own wait (openQuestions), so an old card a dead process left open is never answered here.
       for (const req of this.openQuestions(sessionId)) {
@@ -11184,38 +11189,52 @@ export class SessionRegistry {
     }
   }
 
-  /** After a boot: a question kept open across the restart, on a thread whose kind is already away, is answered as the
-   *  flip would have answered it (the host died between his flip and the answer, or the flip came while it was down). */
+  /** After a boot: a question kept open across the restart, on a thread whose workspace is already away, is answered as
+   *  the flip would have answered it (the host died between his flip and the answer, or the flip came while it was down). */
   answerAwayWaiting(): void {
     if (this.closed) return
-    // A kind whose saved "on" another host may have turned off is not away until it is confirmed (AwayService.on):
+    // A workspace whose saved "on" another host may have turned off is not away until it is confirmed (AwayService.on):
     // its cards stay his, and its confirmation is the flip that answers them (awayChanged).
-    this.answerWaitingCards(AWAY_KINDS)
+    this.answerWaitingCards(() => true)
     // A far master's host out of reach when its thread asked is asked again now (askFarRuling).
     this.recheckWaiting()
   }
 
-  /** A thread's kind for Away, from its row's scope; a thread this host does not hold has none. */
-  private awayKind(sessionId: string): AwayKind {
-    return awayKindOfSession(this.get(sessionId))
+  /** The key of a thread's workspace, read now from its row, the workspace rows and the links (a link made or
+   *  removed moves it at this ask). None for a thread this host holds no row for, or whose workspace is gone. */
+  awayKey(sessionId: string): string | undefined {
+    const meta = this.get(sessionId)
+    return meta ? this.awayKeyOf?.(meta) : undefined
   }
 
-  /** Who answers this thread's approvals in his place: Full access for what Away allows, else Away for its kind, else Full access, else nobody (@shared/away askDeciderOf). */
+  /** The workspaces of the masters this host holds, each key once: the ones whose Away flips a timeline shows
+   *  (batchTimeline.ts `away`). */
+  masterAwayKeys(): string[] {
+    const keys = new Set<string>()
+    const keyOf = this.awayKeyOf?.sweep?.() ?? this.awayKeyOf
+    for (const s of this.indexOf().byId.values()) {
+      if (!s.isMaster || s.parentId || s.archived) continue
+      const key = keyOf?.(s)
+      if (key) keys.add(key)
+    }
+    return [...keys]
+  }
+
+  /** Who answers this thread's approvals in his place: Full access for what Away allows, else Away for its workspace, else Full access, else nobody (@shared/away askDeciderOf). */
   private askDecider(sessionId: string, verdict?: AwayVerdict): AskDecider {
     return askDeciderOf(this.awayFor(sessionId), this.get(sessionId)?.permission, verdict)
   }
 
   /**
-   * Is the person away for THIS thread: its own kind's switch (Code, or Work
-   * for a thread stamped `scope: 'work'`). An id this host holds no row for
-   * reads away only when both kinds are: the reading that never answers for
-   * him where one kind still asks.
+   * Is the person away for THIS thread: its own workspace's switch, asked
+   * now (awayKey). A thread in a repo linked to a job follows the job's; a
+   * child follows its own workspace, never its starter's. A thread with no
+   * workspace key (no row here, a workspace that is gone) is never away:
+   * the reading that never answers for him.
    */
   awayFor(sessionId: string): boolean {
-    const away = this.away
-    if (!away) return false
-    const meta = this.get(sessionId)
-    return meta ? away.on(awayKindOfSession(meta)) : away.on('code') && away.on('work')
+    const key = this.awayKey(sessionId)
+    return key ? (this.away?.on(key) ?? false) : false
   }
 
   private awayDelivery(sessionId: string): AwayDelivery {
@@ -11230,18 +11249,24 @@ export class SessionRegistry {
     return awayBlock(!!now, this.isMaster(sessionId), now ? now === 'quiet' : this.quietAway(sessionId))
   }
 
-  /** Away flipped for these kinds (away.ts): every running turn of a kind
-   *  that changed hears its own kind's state now; every other thread of it
-   *  at its next turn (takeNotices) or its next spawn (mechanicsFor). A
-   *  thread of a kind that did not change hears nothing. Turning a kind on
-   *  also answers that kind's cards already waiting. */
-  awayChanged(changed: readonly AwayKind[]): void {
-    for (const sessionId of [...this.notedDecisions.keys()]) {
-      if (changed.includes(this.awayKind(sessionId))) this.notedDecisions.delete(sessionId)
+  /** Away flipped for some workspaces (away.ts): every running turn of a
+   *  workspace whose answer moved hears its own state now; every other
+   *  thread of it at its next turn (takeNotices) or its next spawn
+   *  (mechanicsFor). A thread of a workspace that did not move hears
+   *  nothing. Turning a workspace on also answers its cards already waiting. */
+  awayChanged(change: AwayChange): void {
+    // Which threads this flip moved, by one reading of the rows and links (this pass is synchronous); what each is told is asked live (awayFor).
+    const keyOf = this.awayKeyOf?.sweep?.() ?? this.awayKeyOf
+    const flipped = (sessionId: string): boolean => {
+      const meta = this.get(sessionId)
+      return change.has(meta ? keyOf?.(meta) : undefined)
     }
-    this.answerWaitingCards(changed)
+    for (const sessionId of [...this.notedDecisions.keys()]) {
+      if (flipped(sessionId)) this.notedDecisions.delete(sessionId)
+    }
+    this.answerWaitingCards(flipped)
     for (const [sessionId, handle] of this.handles) {
-      if (!changed.includes(this.awayKind(sessionId))) continue
+      if (!flipped(sessionId)) continue
       const status = this.store.getSession(sessionId)?.status
       if (status !== 'running' && status !== 'starting' && status !== 'waiting') continue
       const delivery = this.awayDelivery(sessionId)
@@ -11273,20 +11298,20 @@ export class SessionRegistry {
         if (!taken) untold()
       }, untold)
     }
-    this.awayMasters(changed)
+    this.awayMasters(flipped)
   }
 
   /** Each thread's newest Away delivery (awayChanged): a reply is matched to the flip it answers. */
   private readonly awayGen = new Map<string, number>()
 
-  /** A master with an open batch, of a kind that flipped: on, one watching
+  /** A master with an open batch, of a workspace that flipped: on, one watching
    *  now wakes with the night order (takeNotices' catch-up) instead of
    *  reading it at its next report, so it plans the night while he is still
    *  there to see it; off, each holds STATUS_BACK_LINE for its next wake (a
    *  running one hears it now), so the first status he reads is current. */
-  private awayMasters(changed: readonly AwayKind[]): void {
+  private awayMasters(flipped: (sessionId: string) => boolean): void {
     for (const masterId of batches()?.openMasters() ?? []) {
-      if (!changed.includes(this.awayKind(masterId))) continue
+      if (!flipped(masterId)) continue
       if (!this.awayFor(masterId)) {
         this.whisper(masterId, STATUS_BACK_LINE, () => !this.awayFor(masterId))
         continue

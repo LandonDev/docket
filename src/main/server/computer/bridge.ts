@@ -96,6 +96,8 @@ export interface ComputerBridgeDeps {
   mayUseDesktop?: (session: SessionMeta, mac: string) => Promise<boolean>
   pause: Pick<MacPause, 'isPaused' | 'guard' | 'rootOf'>
   sessions: { get(id: string): SessionMeta | null | undefined; list(): SessionMeta[] }
+  /** The thread's workspace key by this host's word (sessions.ts awayKey), sent with each call for the Mac's Away switch. */
+  spaceOf?: (sessionId: string) => string | undefined
   store: { getSetting(k: string): string | null; setSetting(k: string, v: string | null): void }
   /** Where the thread's pictures land: attachmentDir(session)/computer. */
   landing: (session: SessionMeta) => string
@@ -354,6 +356,8 @@ export class ComputerBridge {
         if (present && inflight.released) void this.restore(t, inflight)
       })
     }
+    // the thread's workspace by this host's word: the Mac asks its own Away switch of that workspace
+    const space = this.deps.spaceOf?.(id)
     try {
       const raw = await this.deps.pause.guard({ sessionId: id, macPeer: mac, method: 'mac.computer', waitMs: 0, whilePaused: 'refuse' }, (callId) => {
         inflight.callId = callId
@@ -362,7 +366,7 @@ export class ComputerBridge {
         return this.deps.calls.call<unknown>(
           mac,
           'mac.computer',
-          { thread: { id, title: meta?.title ?? '', permission }, args: { call, turn: `${this.boot}:${t.turn}`, rootId: this.deps.pause.rootOf(id), features: [...BOX_READS], ...(work ? { hold: { work: true, ...(threadAsked(id) ? { asked: true } : {}) } } : {}) } } as never,
+          { thread: { id, title: meta?.title ?? '', permission, ...(space ? { space } : {}) }, args: { call, turn: `${this.boot}:${t.turn}`, rootId: this.deps.pause.rootOf(id), features: [...BOX_READS], ...(work ? { hold: { work: true, ...(threadAsked(id) ? { asked: true } : {}) } } : {}) } } as never,
           bridgedDeadlineMs(call),
           { callId, onProgress: (frame) => this.progress(t, inflight, frame.chunk) }
         )

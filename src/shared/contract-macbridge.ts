@@ -210,7 +210,16 @@ export interface MacCallThread {
    * permission and whether or not he is away. Absent for a code thread and from an older box.
    */
   scope?: 'work'
+  /**
+   * The key of the thread's workspace as its own host reads it at the call (src/shared/workspaceKey.ts): the Mac
+   * asks its own Away switch for that workspace. Absent from a host one release behind, whose thread is away
+   * here only while every workspace of its kind is (away.ts `forCaller`).
+   */
+  space?: string
 }
+
+/** What of a calling thread the Mac's Away answer reads (away.ts `forCaller`). */
+export type MacAwayCaller = Pick<MacCallThread, 'scope' | 'space'>
 
 /**
  * Whether a command of this thread must ask the owner at the Mac whatever

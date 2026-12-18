@@ -51,6 +51,12 @@ const mac = (macId: string, box: AwayService, clock: { t: number }) => {
   return { away, link: l, sync }
 }
 
+/** What the saved state says of each kind. */
+const kinds = (away: AwayService): { code: boolean; work: boolean } => {
+  const { code, work } = away.get().state
+  return { code: !!code, work: !!work }
+}
+
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 describe('AwaySync', () => {
@@ -70,8 +76,8 @@ describe('AwaySync', () => {
     m.link.connected = false
     m.away.set({ enabled: true })
     await flush()
-    expect(m.away.on('code')).toBe(true)
-    expect(box.on('code')).toBe(false)
+    expect(m.away.on('code:l_repo')).toBe(true)
+    expect(box.on('code:l_repo')).toBe(false)
     m.link.connected = true
     await m.sync.linkUp('env_box')
     expect(box.get().state).toMatchObject({ enabled: true, code: true, work: true, at: 1_000, by: 'env_mac' })
@@ -86,7 +92,7 @@ describe('AwaySync', () => {
     m.link.connected = false
     clock.t = 2_000
     box.set({ enabled: false })
-    expect(m.away.on('code')).toBe(true)
+    expect(m.away.on('code:l_repo')).toBe(true)
     m.link.connected = true
     await m.sync.linkUp('env_box')
     expect(m.away.get().state).toMatchObject({ enabled: false, code: false, work: false, at: 2_000, by: 'env_box' })
@@ -109,7 +115,7 @@ describe('AwaySync', () => {
     const m = mac('env_mac', box, clock)
     box.set({ enabled: true })
     await flush()
-    expect(m.away.on('code')).toBe(true)
+    expect(m.away.on('code:l_repo')).toBe(true)
     expect(m.link.calls).not.toContain('away.apply')
   })
 
@@ -119,7 +125,7 @@ describe('AwaySync', () => {
     const m = mac('env_mac', box, clock)
     m.away.set({ enabled: true })
     expect(m.sync.onPeerPush('env_box', { push: 'away', state: { enabled: false, at: 4_000, by: 'env_box' }, decided: { since: 0, threads: [] } })).toBe(true)
-    expect(m.away.on('code')).toBe(true)
+    expect(m.away.on('code:l_repo')).toBe(true)
   })
 
   it('passes other pushes on', () => {
@@ -134,12 +140,12 @@ describe('AwaySync', () => {
     const m = mac('env_mac', box, clock)
     m.away.set({ work: true })
     await flush()
-    expect(box.kinds()).toEqual({ code: false, work: true })
+    expect(kinds(box)).toEqual({ code: false, work: true })
     // What a peer one release behind reads: `enabled` alone, false while one kind still asks him.
     expect(box.get().state.enabled).toBe(false)
     clock.t = 2_000
     box.set({ code: true })
-    expect(m.away.kinds()).toEqual({ code: true, work: true })
+    expect(kinds(m.away)).toEqual({ code: true, work: true })
   })
 
   it('keeps each kind\'s newest flip: a Code flip made before hearing a Work flip never undoes it', async () => {
@@ -148,18 +154,18 @@ describe('AwaySync', () => {
     const m = mac('env_mac', box, clock)
     m.away.set({ code: true, work: true })
     await flush()
-    expect(box.kinds()).toEqual({ code: true, work: true })
+    expect(kinds(box)).toEqual({ code: true, work: true })
     // The link drops; the box turns Work off, then the Mac, not having heard, turns Code off.
     m.link.connected = false
     clock.t = 2_000
     box.set({ work: false })
     clock.t = 3_000
     m.away.set({ code: false })
-    expect(m.away.kinds()).toEqual({ code: false, work: true })
+    expect(kinds(m.away)).toEqual({ code: false, work: true })
     m.link.connected = true
     await m.sync.linkUp('env_box')
-    expect(box.kinds()).toEqual({ code: false, work: false })
-    expect(m.away.kinds()).toEqual({ code: false, work: false })
+    expect(kinds(box)).toEqual({ code: false, work: false })
+    expect(kinds(m.away)).toEqual({ code: false, work: false })
   })
 
   it("keeps Away's sync record with each link: behind from a flip until it reaches the box, in step after", async () => {

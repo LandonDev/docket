@@ -1,6 +1,6 @@
 import { AwayHistoryRequest } from './contract-awayHistory'
 import { z } from 'zod'
-import { AwayStateSchema, type AwayDecided, type AwayState } from './away'
+import { AwayKeySchema, AwayStateSchema, type AwayDecided, type AwayState } from './away'
 
 // Away from computer (src/shared/away.ts, src/main/server/away.ts): the
 // switch, its tally, and the peer leg remote/awaySync.ts speaks.
@@ -13,12 +13,22 @@ export const AwayRequestSchemas = [
   /** → { state, decided } */
   z.object({ id: z.string(), method: z.literal('away.get'), params: z.object({}).optional() }),
   /**
-   * → { state }: the person's flip, stamped here. `code` and `work` set
-   * their own kind and leave the other as it is; `enabled` alone (a window
-   * or phone one release behind) sets both.
+   * → { state }: the person's flip, stamped here. `space` sets one
+   * workspace's switch by its key. `enabled` sets every workspace: the
+   * "all workspaces" press, and a window or phone that knows one switch.
+   * `code` and `work` (a client one release behind) each set every
+   * workspace of their kind: repos and Chats, or jobs and Work's chats.
    */
-  request('away.set', z.object({ enabled: z.boolean().optional(), code: z.boolean().optional(), work: z.boolean().optional() })),
-  /** → { state, applied }: a peer's state, taken only when newer. */
+  request(
+    'away.set',
+    z.object({
+      enabled: z.boolean().optional(),
+      code: z.boolean().optional(),
+      work: z.boolean().optional(),
+      space: z.object({ key: AwayKeySchema, on: z.boolean() }).optional()
+    })
+  ),
+  /** → { state, applied }: a peer's state, each record taken only when newer. */
   request('away.apply', z.object({ state: AwayStateSchema }))
 ] as const
 

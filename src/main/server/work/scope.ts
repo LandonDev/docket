@@ -216,7 +216,7 @@ export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta,
  * was stamped at create, so nothing here walks to a parent: a child carries
  * its parent's workspace itself.
  */
-export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(): boolean }): WorkScope | null {
+export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | undefined, here: { host: string; away(session: SessionMeta): boolean }): WorkScope | null {
   if (!session || session.agentType === 'reviewer') return null
   const home = sessionScopeOf(session) === 'work' ? workHomeOfSession(facts, session) : projectJob(facts, session)
   if (!home) return null
@@ -226,7 +226,7 @@ export function workScopeOf(facts: ScopeFacts, session: SessionMeta | null | und
     workspaceId: workspace?.id ?? null,
     sector: workspace?.sector ?? null,
     host: here.host,
-    away: here.away(),
+    away: here.away(session),
     routineRunId: session.routineRunId ?? null,
     shared: sharedBySource
   }
@@ -887,8 +887,8 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
     rows: () => scopeLinks(deps.db)
   })
   const facts = scopeFactsOf(deps.registry)
-  // A Work scope's `away` is the Work switch alone: the Code switch never speaks for a Work thread.
-  const here = { host: deps.environmentId, away: () => deps.away?.on('work') ?? false }
+  // A Work scope's `away` is the thread's own workspace's switch (sessions.ts awayFor): no other workspace speaks for it.
+  const here = { host: deps.environmentId, away: (session: SessionMeta) => deps.registry.awayFor?.(session.id) ?? false }
   // The add-on registry reads a thread's scope from here: a Work thread sees its workspace's rows and the global ones marked for Work.
   configureAddonScope({
     scopeOf: (session) => projectThread(session) && !ctx.enabled() ? null : workAddonScope(facts, session),

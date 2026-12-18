@@ -1389,13 +1389,14 @@ export class Store {
     return !!this.stmt(`SELECT 1 FROM batch_timeline WHERE master_id = ? AND kind = ? AND session_id = ? LIMIT 1`).get(masterId, kind, sessionId)
   }
 
-  /** Up to `limit` facts of the master, and the host's Away flips of `awayKind`, newest first, older than `before` and not before `since`. */
-  batchFacts(masterId: string, before: number, since: number, limit: number, awayKind: string): { at: number; payload: string }[] {
+  /** Up to `limit` facts of the master, and the host's Away flips recorded under `awayNames` (two at most: a workspace's
+   *  key, a kind's name from before workspaces had switches), newest first, older than `before` and not before `since`. */
+  batchFacts(masterId: string, before: number, since: number, limit: number, awayNames: readonly string[]): { at: number; payload: string }[] {
     return this.stmt(
       `SELECT at, payload FROM batch_timeline
-         WHERE (master_id = ? OR (master_id = '' AND json_extract(payload, '$.text') = ?)) AND at < ? AND at >= ?
+         WHERE (master_id = ? OR (master_id = '' AND json_extract(payload, '$.text') IN (?, ?))) AND at < ? AND at >= ?
          ORDER BY at DESC, rowid DESC LIMIT ?`
-    ).all(masterId, awayKind, before, since, limit) as unknown as { at: number; payload: string }[]
+    ).all(masterId, awayNames[0] ?? '', awayNames[1] ?? awayNames[0] ?? '', before, since, limit) as unknown as { at: number; payload: string }[]
   }
 
   /** A master's facts recorded after the one numbered `afterId`, in the order they were recorded (not their own
@@ -1414,11 +1415,11 @@ export class Store {
     return (this.stmt(`SELECT MAX(rowid) AS id FROM batch_timeline WHERE master_id = ?`).get(masterId) as { id: number | null } | undefined)?.id ?? 0
   }
 
-  /** The host's newest Away flips of one kind (master ''), newest first. */
-  awayFlips(awayKind: string, limit: number): { at: number; payload: string }[] {
+  /** The host's newest Away flips recorded under these names (master ''), newest first. */
+  awayFlips(awayNames: readonly string[], limit: number): { at: number; payload: string }[] {
     return this.stmt(
-      `SELECT at, payload FROM batch_timeline WHERE master_id = '' AND json_extract(payload, '$.text') = ? ORDER BY at DESC, rowid DESC LIMIT ?`
-    ).all(awayKind, limit) as unknown as { at: number; payload: string }[]
+      `SELECT at, payload FROM batch_timeline WHERE master_id = '' AND json_extract(payload, '$.text') IN (?, ?) ORDER BY at DESC, rowid DESC LIMIT ?`
+    ).all(awayNames[0] ?? '', awayNames[1] ?? awayNames[0] ?? '', limit) as unknown as { at: number; payload: string }[]
   }
 
   deleteSessionNotes(sessionId: string): void {

@@ -10,11 +10,11 @@ import {
   MAC_APPROVAL_WAIT_MS,
   MacRunArgsSchema,
   type MacBridgeOutcome,
+  type MacAwayCaller,
   type MacBridgeRequest,
   type MacCallThread
 } from '@shared/contract-macbridge'
 import { threadRunsUnattended, workMustAsk } from '@shared/contract-macbridge'
-import { awayKindOf, type AwayKind } from '@shared/away'
 import {
   MAC_JOB_IDLE_MS,
   MAC_JOB_MAX_PER_THREAD,
@@ -270,8 +270,8 @@ export interface MacJobsDeps {
     markAway?: () => void,
     /** A Work thread's command on the always-ask list: Away leaves its card for the owner. */
     mustAsk?: boolean,
-    /** The box thread's kind: only that kind's Away switch admits the start. */
-    awayKind?: AwayKind
+    /** The box thread: only its own workspace's Away switch admits the start. */
+    awayOf?: MacAwayCaller
   ) => {
     id: string
     answer: Promise<{ allow: boolean; remember: MacDecideRemember; outcome: MacBridgeOutcome }>
@@ -431,7 +431,7 @@ export class MacJobs {
       callId,
       markAway,
       mustAsk,
-      awayKindOf(thread.scope)
+      thread
     )
     const decision = await answer
     if (!decision.allow) {

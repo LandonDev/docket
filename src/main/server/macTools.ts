@@ -98,12 +98,17 @@ export class MacThreadTokens {
   }
 }
 
+/** The `space` field of a Mac call's thread: present only when this host can name the thread's workspace. */
+export const spaceField = (space: string | undefined): { space?: string } => (space ? { space } : {})
+
 export interface MacToolsDeps {
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
   }
   sessions: { get(id: string): SessionMeta | null | undefined }
+  /** The thread's workspace key by this host's word (sessions.ts awayKey): sent with each call, so the Mac asks its own Away switch of that workspace. */
+  spaceOf?: (sessionId: string) => string | undefined
   landing: LandingLookup
   dataDir: string
   /** How a bridge host is reached: registered here, or through the box (remote/bridgeForward.ts BridgeReach). */
@@ -338,6 +343,7 @@ export class MacTools {
       title: session.title,
       permission: session.permission,
       ...(session.scope === 'work' ? { scope: 'work' as const } : {}),
+      ...spaceField(this.deps.spaceOf?.(session.id)),
       ...(isMacRead(method) && this.pause.isPaused(session.id) ? { paused: true } : {})
     }
     if (method === 'mac.writeFile')

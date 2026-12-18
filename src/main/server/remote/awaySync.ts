@@ -16,14 +16,19 @@ import { memoryStore, SyncLedger } from './syncLedger'
  *  - a peer's `away` push (the box sends one to every socket on each change,
  *    so a flip at its /ui reaches every Mac) is applied when newer and never
  *    sent back to where it came from;
- *  - on link-up each side reads the other's state and takes its newer kinds.
+ *  - on link-up each side reads the other's state and takes its newer records.
  *
- * Newest wins kind by kind (`codeAt`, `workAt`; `mergeAway`): a flip of Code
- * made before this host heard another's flip of Work never undoes it.
+ * Newest wins record by record, a workspace's own and each kind's
+ * (`mergeAwayRecords`): a flip of one workspace made before this host heard
+ * another's flip of a second never undoes it. Every change of the records is
+ * sent on, a newer stamp for the same value included, so the hosts hold the
+ * same stamps.
  *
- * The state carries both kinds' switches and `enabled` (both on), so a peer
- * one release behind takes "both" from it and sends `enabled` alone back,
- * which this side reads as both kinds at that value (AwayService.apply).
+ * The state also carries `code`, `work` and `enabled` for a peer one release
+ * behind: each on only while every workspace of it is away. Such a peer
+ * sends `code` and `work` alone back; its own press sets every workspace of
+ * the kind, and its echo of what it was told is not taken
+ * (AwayService.apply, awayRecordsOf).
  *
  * Its sync record with each link (`syncRecords`): in step once the last flip
  * here reached it, or the link-up exchange went through; behind from a flip
@@ -73,8 +78,8 @@ export class AwaySync {
 
   start(): void {
     if (this.off) return
-    this.off = this.deps.away.onChange((snapshot, changed) => {
-      if (changed.length) this.send(snapshot.state)
+    this.off = this.deps.away.onChange((snapshot, change) => {
+      if (change.moved) this.send(snapshot.state)
     })
   }
 
@@ -90,8 +95,8 @@ export class AwaySync {
     this.ledger.tried(id)
     this.linking.add(id)
     try {
-      // Each side takes the other's newer kinds (AwayService.apply merges kind by kind), so a kind flipped on
-      // each side while apart keeps both flips.
+      // Each side takes the other's newer records (AwayService.apply merges record by record), so workspaces
+      // flipped on each side while apart keep both flips.
       const theirs = (await link.request<AwaySnapshot>('away.get')).state
       this.applyFrom(id, theirs)
       await link.request('away.apply', { state: this.deps.away.get().state })

@@ -9,6 +9,7 @@ import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { DS_ADDON_MAX, DS_COMMAND_MAX, DS_DOCS_MAX, DS_LABEL_MAX, DS_NAME_MAX, DS_PATH_MAX, DS_SIZES_MAX, DS_THEMES_MAX, type DesignSystem } from '@shared/designSystem'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { storeWorkspaceKeys } from './workspaceKeys'
 import { DEFAULT_RULES } from '@shared/rules'
 import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
 import { appToolsMcp, setAppBridge, setAppToolsRegistry } from './apptools'
@@ -74,6 +75,7 @@ beforeAll(async () => {
   const ws = join(root, 'repo')
   await mkdir(ws)
   const store = (registry as unknown as { store: Store }).store
+  registry.awayKeyOf = storeWorkspaceKeys(store, 'env_test', () => [])
   store.insertWorkspace({ id: 'ws1', name: 'repo', path: ws, git: false, createdAt: 1 })
   store.insertProject({ id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local', branch: null, cwd: ws, archived: false, createdAt: 1 })
 

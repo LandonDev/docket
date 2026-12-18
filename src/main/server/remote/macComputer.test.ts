@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ComputerSessionRow } from '@shared/contract-computer'
-import { MAC_APPROVAL_WAIT_MS, type MacBridgePush, type MacBridgeRequest } from '@shared/contract-macbridge'
+import { MAC_APPROVAL_WAIT_MS, type MacAwayCaller, type MacBridgePush, type MacBridgeRequest } from '@shared/contract-macbridge'
 import {
   COMPUTER_HOLD_EXPIRED,
   COMPUTER_HOLD_STOPPED,
@@ -120,14 +120,14 @@ const untilAborted = (r: Run): Promise<ComputerToolOutcome> =>
     r.ctx.signal?.addEventListener('abort', done, { once: true })
   })
 
-function setup(opts: { unavailable?: string | null; away?: { on: boolean; kinds?: { code: boolean; work: boolean } }; policy?: string; computer?: boolean; maxComputer?: number; dataDir?: string } = {}) {
+function setup(opts: { unavailable?: string | null; away?: { on: boolean; kinds?: { code: boolean; work: boolean }; spaces?: string[] }; policy?: string; computer?: boolean; maxComputer?: number; dataDir?: string } = {}) {
   const settings = new Map<string, string>([[`${POLICY_PREFIX}${ENV}`, opts.policy ?? 'read']])
   if (opts.computer !== false) settings.set(`${COMPUTER_SWITCH_PREFIX}${ENV}`, 'on')
   if (opts.maxComputer) settings.set(`${MAX_COMPUTER_PREFIX}${ENV}`, String(opts.maxComputer))
   const fake = fakeHost()
   const pushes: MacBridgePush[] = []
   const lines: string[] = []
-  const away: { on: boolean; kinds?: { code: boolean; work: boolean } } = opts.away ?? { on: false }
+  const away: { on: boolean; kinds?: { code: boolean; work: boolean }; spaces?: string[] } = opts.away ?? { on: false }
   const mb = new MacBridge({
     environmentId: 'env_mac',
     store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
@@ -137,7 +137,8 @@ function setup(opts: { unavailable?: string | null; away?: { on: boolean; kinds?
     home: tmpdir(),
     log: (l) => lines.push(l),
     load: { sample: () => ({ load: 0, cores: 8 }), intervalMs: 0 },
-    away: (kind: 'code' | 'work') => (away.kinds ? away.kinds[kind] : away.on),
+    // as server/index.ts wires `AwayService.forCaller`: a thread that names its workspace is asked by it, else by its kind
+    away: (caller: MacAwayCaller | null) => (away.spaces && caller?.space ? away.spaces.includes(caller.space) : away.kinds ? away.kinds[caller?.scope === 'work' ? 'work' : 'code'] : away.on),
     computerHost: () => fake.host,
     computerUnavailable: () => (opts.unavailable === undefined ? null : opts.unavailable),
     ...(opts.dataDir ? { computerLanding: (key: string) => bridgedLanding(opts.dataDir!, key) } : {})
@@ -146,7 +147,7 @@ function setup(opts: { unavailable?: string | null; away?: { on: boolean; kinds?
   const progress: { thread: string; row: ComputerSessionRow }[] = []
   let callSeq = 0
   const call = (
-    args: { tool?: ComputerToolCall['tool']; args?: Record<string, unknown>; permission?: PermissionPolicy; turn?: string; thread?: string; scope?: 'work'; deadlineMs?: number; callId?: string; hold?: unknown } = {}
+    args: { tool?: ComputerToolCall['tool']; args?: Record<string, unknown>; permission?: PermissionPolicy; turn?: string; thread?: string; scope?: 'work'; space?: string; deadlineMs?: number; callId?: string; hold?: unknown } = {}
   ): Promise<ComputerPeerAnswer> => {
     const thread = args.thread ?? 's1'
     const callId = args.callId ?? `c${++callSeq}`
@@ -154,7 +155,7 @@ function setup(opts: { unavailable?: string | null; away?: { on: boolean; kinds?
       'mac.computer',
       {
         // the box names its thread's permission on the thread and on the call (computer/bridge.ts)
-        thread: { id: thread, title: `thread ${thread}`, permission: args.permission ?? 'auto', ...(args.scope ? { scope: args.scope } : {}) },
+        thread: { id: thread, title: `thread ${thread}`, permission: args.permission ?? 'auto', ...(args.scope ? { scope: args.scope } : {}), ...(args.space ? { space: args.space } : {}) },
         args: {
           call: { tool: args.tool ?? 'computer_observe', args: args.args ?? { app: 'TextEdit' }, threadId: thread, permission: args.permission ?? 'auto' },
           turn: args.turn ?? 'boot:1',
@@ -350,30 +351,45 @@ describe('MacComputer: the card', () => {
     expect(s.cards()).toHaveLength(0)
   })
 
-  it('Away for Code allows a code thread\'s card and leaves a Work thread\'s for him, until Work is away too', async () => {
+  it("a thread's card is allowed by its own workspace's switch alone, as it is made and at the flip", async () => {
+    const s = setup({ away: { on: false, spaces: ['code:l_a'] } })
+    expect(await s.call({ ...click, thread: 'a1', space: 'code:l_a' })).toMatchObject({ isError: false, away: true })
+    const other = s.settle(s.call({ ...click, thread: 'b1', space: 'code:l_b' }))
+    await until(() => s.cards().length === 1, "the other workspace's card")
+    // A flip that leaves its workspace as it was decides nothing of it.
+    s.away.spaces = ['code:l_a', 'job:acme']
+    s.mb.awayChanged()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(s.cards()).toHaveLength(1)
+    s.away.spaces = ['code:l_a', 'code:l_b']
+    s.mb.awayChanged()
+    expect(await other).toMatchObject({ ok: true, value: { isError: false, away: true } })
+  })
+
+  it("an older box's threads name no workspace: every code workspace away allows a code thread's card and leaves a Work thread's for him, until every job is away too", async () => {
     const s = setup({ away: { on: false, kinds: { code: true, work: false } } })
     expect(await s.call({ ...click, thread: 'c1' })).toMatchObject({ isError: false, away: true })
     const work = s.settle(s.call({ ...click, thread: 'w1', scope: 'work' }))
     await until(() => s.cards().length === 1, "the Work thread's card")
-    // A flip of Code again decides nothing of Work's.
-    s.mb.awayChanged(['code'])
+    // A flip that leaves the jobs as they were decides nothing of Work's.
+    s.mb.awayChanged()
     await new Promise((r) => setTimeout(r, 20))
     expect(s.cards()).toHaveLength(1)
     s.away.kinds = { code: true, work: true }
-    s.mb.awayChanged(['work'])
+    s.mb.awayChanged()
     expect(await work).toMatchObject({ ok: true, value: { isError: false, away: true } })
   })
 
-  it('Away for Work allows a Work thread\'s card and leaves a code thread\'s for him', async () => {
+  it("an older box's threads: every job away allows a Work thread's card and leaves a code thread's for him", async () => {
     const s = setup({ away: { on: false, kinds: { code: false, work: true } } })
     expect(await s.call({ ...click, thread: 'w1', scope: 'work' })).toMatchObject({ isError: false, away: true })
     const code = s.settle(s.call({ ...click, thread: 'c1' }))
     await until(() => s.cards().length === 1, "the code thread's card")
-    s.mb.awayChanged(['work'])
+    s.mb.awayChanged()
     await new Promise((r) => setTimeout(r, 20))
     expect(s.cards()).toHaveLength(1)
     s.away.kinds = { code: true, work: true }
-    s.mb.awayChanged(['code'])
+    s.mb.awayChanged()
     expect(await code).toMatchObject({ ok: true, value: { away: true } })
   })
 
@@ -386,7 +402,7 @@ describe('MacComputer: the card', () => {
     const waiting = s.settle(s.call({ ...click, thread: 's2' }))
     await until(() => s.cards().length === 1, 'the card')
     s.away.on = true
-    s.mb.awayChanged(['code', 'work'])
+    s.mb.awayChanged()
     expect(await waiting).toEqual({ ok: false, error: AWAY_PASSWORD })
     expect(s.cards()).toHaveLength(0)
   })
@@ -397,7 +413,7 @@ describe('MacComputer: the card', () => {
     const paid = s.settle(s.call({ ...click, permission: 'auto', thread: 's2', args: { ...click.args, confirm: { kind: 'pay', what: 'Buy' } } }))
     await until(() => s.cards().length === 2, 'both cards')
     s.away.on = true
-    s.mb.awayChanged(['code', 'work'])
+    s.mb.awayChanged()
     expect(await p).toMatchObject({ isError: false, away: true })
     expect(await paid).toEqual({ ok: false, error: MAC_AWAY_REFUSAL })
     expect(s.cards()).toHaveLength(0)

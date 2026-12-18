@@ -49,8 +49,7 @@ import { runMacCommand, type RunningCommand } from './macRunner'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { serveMacWrite, writeFoldersOf } from './macBridgeWrite'
 import type { MacWriteFileResult } from '@shared/contract-macbridge'
-import { threadRunsUnattended, workMustAsk, type MacCallThread } from '@shared/contract-macbridge'
-import { awayKindOf, type AwayKind } from '@shared/away'
+import { threadRunsUnattended, workMustAsk, type MacAwayCaller, type MacCallThread } from '@shared/contract-macbridge'
 import type { MacBridgeActivity, MacBridgeCall, MacCancelArgs, MacCancelResult, MacHeldArgs } from '@shared/contract-macbridge'
 import { isMacFarPeerMethod, isMacJobPeerMethod, isMacPausePeerMethod, type MacPeerMethod } from '@shared/contract-macjobs'
 import { MacFarDecideArgsSchema } from '@shared/contract-macbridge'
@@ -190,8 +189,8 @@ export interface MacBridgeDeps {
   load?: { sample?: () => LoadSample; intervalMs?: number }
   /** Mac-local threads a host started here that are live now (crossHostThreads.ts); counts toward `macBridge.maxThreads.<envId>`. */
   liveThreads?: (envId: string) => number
-  /** The person is away from the computer for threads of this kind (away.ts): a call from a box thread of that kind that would ask them is allowed at once, quiet and remembered nowhere, and its reply marked (`ctx.markAway`). */
-  away?: (kind: AwayKind) => boolean
+  /** The person is away from the computer for the calling thread's workspace (away.ts `forCaller`; null: a call that names no thread): a call that would ask them is allowed at once, quiet and remembered nowhere, and its reply marked (`ctx.markAway`). */
+  away?: (caller: MacAwayCaller | null) => boolean
   /** The host details sent with peer.register: RelayServer.registration, and the machine this install runs on (peerIdentity.ts `machineSaid`). */
   registration?: (envId: string) => import('./relayServe').RelayRegistration & import('./peerIdentity').MachineSaid
   /** peer.register to `envId` failed: what `registration` gave was not taken (RelayServer.registerFailed). */
@@ -407,6 +406,12 @@ export interface MacAnswer {
   byAway?: true
 }
 
+/** A calling thread, as much as the Away answer reads: its box's word, off the wire. */
+const callerOf = (thread: MacAwayCaller): MacAwayCaller => ({
+  ...(thread.scope === 'work' ? { scope: 'work' as const } : {}),
+  ...(typeof thread.space === 'string' && thread.space ? { space: thread.space } : {})
+})
+
 interface Pending {
   request: MacBridgeRequest
   decide: (allow: boolean, remember: Remember, byAway?: boolean) => void
@@ -414,8 +419,8 @@ interface Pending {
   awayDenies?: boolean
   /** Away leaves this card waiting for the owner: a Work thread's command on the always-ask list, a code card. */
   awayKeeps?: boolean
-  /** The asking box thread's kind: only that kind's switch decides this card at the flip; none named, only both. */
-  awayKind?: AwayKind
+  /** The asking box thread: only its own workspace's switch decides this card at the flip; none named, only every workspace's. */
+  awayOf?: MacAwayCaller
   stop?: () => void
   timer: NodeJS.Timeout
   /** The box's `peer.call` id this request serves: what a `mac.cancel` names. */
@@ -1083,26 +1088,21 @@ export class MacBridge {
     this.standingListeners.get(id)?.(held)
   }
 
-  /** Both kinds away: the reading for a card that names no thread kind. */
-  private awayBoth(): boolean {
-    return (this.deps.away?.('code') ?? false) && (this.deps.away?.('work') ?? false)
-  }
-
-  /** Is the person at this Mac away for this box thread's kind (its `scope`, by its box's word). */
-  private awayOn(thread: Pick<MacCallThread, 'scope'>): boolean {
-    return this.deps.away?.(awayKindOf(thread.scope)) ?? false
+  /** Is the person at this Mac away for this box thread's workspace (its `space`, by its box's word); a call that names no thread, only while every workspace is. */
+  private awayOn(thread: MacAwayCaller | null): boolean {
+    return this.deps.away?.(thread ? callerOf(thread) : null) ?? false
   }
 
   /**
-   * Away turned on: every card still waiting here is decided as the person
-   * would no longer be asked, allowed (denied for a money act, `awayDenies`),
-   * with nothing remembered. Its call reads `byAway` and marks its reply.
+   * Away moved: every card still waiting here whose own thread's workspace
+   * is away now is decided as the person would no longer be asked, allowed
+   * (denied for a money act, `awayDenies`), with nothing remembered. Its call
+   * reads `byAway` and marks its reply. A card of another workspace stays his.
    */
-  awayChanged(turnedOn: readonly AwayKind[]): void {
-    if (!turnedOn.length) return
+  awayChanged(): void {
     for (const p of [...this.pendingById.values()]) {
       if (p.request.status !== 'pending' || p.request.quiet || p.awayKeeps) continue
-      if (p.awayKind ? !turnedOn.includes(p.awayKind) : !(this.deps.away?.('code') && this.deps.away?.('work'))) continue
+      if (!this.awayOn(p.awayOf ?? null)) continue
       this.log(`${p.request.hostName}: ${p.request.method} ${p.awayDenies ? 'denied' : 'allowed'} (away turned on)`)
       p.decide(!p.awayDenies, false, true)
     }
@@ -1118,7 +1118,7 @@ export class MacBridge {
     until: number,
     quiet = false,
     callId?: string,
-    opts: { awayDenies?: boolean; awayKeeps?: boolean; awayKind?: AwayKind } = {}
+    opts: { awayDenies?: boolean; awayKeeps?: boolean; awayOf?: MacAwayCaller } = {}
   ): {
     id: string
     answer: Promise<MacAnswer>
@@ -1152,7 +1152,7 @@ export class MacBridge {
           ...(callId ? { callId } : {}),
           ...(opts.awayDenies ? { awayDenies: true } : {}),
           ...(opts.awayKeeps ? { awayKeeps: true } : {}),
-          ...(opts.awayKind ? { awayKind: opts.awayKind } : {}),
+          ...(opts.awayOf ? { awayOf: callerOf(opts.awayOf) } : {}),
           decide: (allow, remember, byAway) => {
             if (settled) return
             settled = true
@@ -1377,7 +1377,7 @@ export class MacBridge {
         Math.min(Date.now() + MAC_APPROVAL_WAIT_MS, ctx.deadlineAt - REPLY_MARGIN_MS),
         false,
         ctx.callId,
-        { awayKind: awayKindOf(thread.scope) }
+        { awayOf: thread }
       )
       const decision = await answer
       if (!decision.allow) {
@@ -1452,7 +1452,7 @@ export class MacBridge {
       askUntil,
       !shown.prompt && (shown.quiet || away),
       callId,
-      { awayKind: awayKindOf(thread.scope), ...(mustAsk ? { awayKeeps: true } : {}) }
+      { awayOf: thread, ...(mustAsk ? { awayKeeps: true } : {}) }
     )
     const remembered = !shown.prompt
     const decision = remembered
@@ -1509,10 +1509,10 @@ export class MacBridge {
   /** mac.run background: true and the calls on its job; the card is mac.run's, marked interactive. */
   get jobs(): MacJobs {
     this.jobsInstance ??= new MacJobs({
-      ask: (shape, until, remembered, callId, markAway, mustAsk, awayKind) => {
+      ask: (shape, until, remembered, callId, markAway, mustAsk, awayOf) => {
         // Away admits what would prompt as a remembered job is, always quiet, remembering nothing. Not a Work thread's always-ask command.
-        // Only the box thread's own kind's switch counts; a start that names none needs both.
-        const away = !remembered && !mustAsk && (awayKind ? this.deps.away?.(awayKind) ?? false : this.awayBoth())
+        // Only the box thread's own workspace's switch counts; a start that names no thread needs every workspace's.
+        const away = !remembered && !mustAsk && this.awayOn(awayOf ?? null)
         if (away) {
           this.log(`${shape.hostName}: mac.jobStart allowed (away)`)
           markAway?.()
@@ -1524,7 +1524,7 @@ export class MacBridge {
           until,
           away || (remembered && !this.showRunningOf(shape.environmentId)),
           callId,
-          { ...(awayKind ? { awayKind } : {}), ...(mustAsk ? { awayKeeps: true } : {}) }
+          { ...(awayOf ? { awayOf } : {}), ...(mustAsk ? { awayKeeps: true } : {}) }
         )
         if (remembered || away) this.pendingById.get(asked.id)?.decide(true, false)
         return {
@@ -1564,7 +1564,7 @@ export class MacBridge {
       bridge: {
         policyOf: (envId) => this.policyOf(envId),
         computerOf: (envId) => this.computerOf(envId),
-        away: (kind) => this.deps.away?.(kind) ?? false,
+        away: (caller) => this.awayOn(caller),
         askComputer: (shape, until, callId, opts) => this.ask(shape, until, false, callId, opts),
         askCode: (shape, until, callId) => this.askCode(shape, until, callId),
         finishCard: (id, outcome) => this.finish(id, outcome),
@@ -1645,7 +1645,7 @@ export class MacBridge {
   /** mac.writeFile (macBridgeWrite.ts): this bridge's prompt and log, the policy read raw (a level above read this build does not know writes). */
   private writeFile(
     env: { id: string; name: string },
-    thread: { id: string; title: string; scope?: 'work' },
+    thread: { id: string; title: string; scope?: 'work'; space?: string },
     args: unknown,
     deadlineAt: number,
     callId: string | undefined,
@@ -1664,11 +1664,11 @@ export class MacBridge {
           // Away: a quiet request, allowed at once, remembering nothing.
           if (this.awayOn(thread)) {
             markAway()
-            const asked = this.ask(shape, until, true, callId, { awayKind: awayKindOf(thread.scope) })
+            const asked = this.ask(shape, until, true, callId, { awayOf: thread })
             this.pendingById.get(asked.id)?.decide(true, false, true)
             return asked
           }
-          const asked = this.ask(shape, until, false, callId, { awayKind: awayKindOf(thread.scope) })
+          const asked = this.ask(shape, until, false, callId, { awayOf: thread })
           return {
             id: asked.id,
             answer: asked.answer.then((d) => {

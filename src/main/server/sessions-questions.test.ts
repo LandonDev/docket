@@ -14,6 +14,7 @@ import { awayStateOf } from '@shared/away'
 import { ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import { cancelMirrors } from './mirror'
 import { Looks } from './looks'
+import { storeWorkspaceKeys } from './workspaceKeys'
 
 /**
  * Question cards, the registry's side (docs/agents/away-from-computer.md
@@ -85,6 +86,7 @@ const HIM: UserTextBy = { kind: 'owner' }
 const newRegistry = (): SessionRegistry => {
   const r = new SessionRegistry(store)
   r.away = away
+  r.awayKeyOf = storeWorkspaceKeys(store, 'env_box', () => [])
   setOrchestrationRegistry(r)
   return r
 }
@@ -251,8 +253,8 @@ describe('a question he has not answered stays open', () => {
       bootedAll.push(svc)
       registry.away = svc
       // As server/index.ts: a flip, a confirmation included, reaches the registry.
-      svc.onChange((_s, changed) => {
-        if (changed.length) registry.awayChanged(changed)
+      svc.onChange((_s, change) => {
+        if (change.any) registry.awayChanged(change)
       })
       return svc
     }
@@ -292,7 +294,7 @@ describe('a question he has not answered stays open', () => {
     await restart()
     registry.turnRefusalOf = () => 'Mail did not load'
     away.enabled = true
-    registry.awayChanged(['code', 'work'])
+    registry.awayChanged({ any: true, moved: true, has: () => true })
     await flush()
     expect(resolved(id)).toEqual([])
     expect(rows(id).filter((e) => e.type === 'notice')).toEqual([])
@@ -304,7 +306,7 @@ describe('a question he has not answered stays open', () => {
     ask(id)
     await restart()
     away.enabled = true
-    registry.awayChanged(['code', 'work'])
+    registry.awayChanged({ any: true, moved: true, has: () => true })
     await flush()
     expect(resolved(id)).toEqual([{ type: 'question-resolved', requestId: 'q1', answers: [['Spaces (Recommended)'], ['3000']] }])
     expect(rows(id).filter((e) => e.type === 'notice').map((e) => (e as { message: string }).message)).toEqual([

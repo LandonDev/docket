@@ -446,7 +446,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   }
   /** A job's scope as a linked code thread's read runs under it: the job's workspace and sector, never a routine's. */
   // Its owner is the job's Files pane: a pillar's cross-host call goes as the job's own, never as the code thread (links/reach.ts linkToolCtx).
-  const linkScopeFor = (_sessionId: string, job: LinkJob): WorkScope => ({ sessionId: filesPaneOf(job.workspaceId), workspaceId: job.workspaceId, sector: job.sector, host: deps.environmentId, away: deps.away?.on('work') ?? false, routineRunId: null, shared: sharedBySource })
+  const linkScopeFor = (sessionId: string, job: LinkJob): WorkScope => ({ sessionId: filesPaneOf(job.workspaceId), workspaceId: job.workspaceId, sector: job.sector, host: deps.environmentId, away: deps.registry.awayFor?.(sessionId) ?? false, routineRunId: null, shared: sharedBySource })
   /**
    * A code thread of a linked workspace reads its jobs (docs/agents/workspace-links.md "See all"): `LINK_READ_TOOLS`
    * alone, on a harness Work offers, each under its job's scope, here or on the job's host.

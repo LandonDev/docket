@@ -168,7 +168,7 @@ it('the sessions list and the lookups by project, workspace and parent', async (
 it('batch_timeline: every read starts at the master\'s own facts', async () => {
   const facts = 'batch_timeline USING INDEX batch_timeline_master'
   // The master's facts and the host's ('') in the asked span of time, each through the index, then sorted: a span's worth.
-  expect(await planOf((s) => s.batchFacts('a', 10, 0, 5, 'away'), /FROM batch_timeline/)).toEqual({
+  expect(await planOf((s) => s.batchFacts('a', 10, 0, 5, ['code:l_a', 'code']), /FROM batch_timeline/)).toEqual({
     seeks: [`${facts} (master_id=? AND at>? AND at<?)`, `${facts} (master_id=? AND at>? AND at<?)`],
     scans: [],
     sorts: true

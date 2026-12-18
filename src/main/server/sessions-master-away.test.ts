@@ -14,6 +14,7 @@ import { STATUS_BACK_LINE } from './notesPrompts'
 import { mechanicsFor, setOrchestrationRegistry } from './orchestration'
 import { threadPreamble } from './threads'
 import { SessionRegistry } from './sessions'
+import { storeWorkspaceKeys } from './workspaceKeys'
 
 /**
  * Away and the night (lane F3), in process: the real registry, store,
@@ -71,12 +72,14 @@ beforeEach(async () => {
   setOrchestrationRegistry(registry)
   away = new AwayService({ getSetting: (k) => store.getSetting(k), setSetting: (k, v) => store.setSetting(k, v), environmentId: 'env-test' })
   registry.away = away
+  registry.awayKeyOf = storeWorkspaceKeys(store, 'env-test', () => [])
   timeline = hostBatchTimeline(registry, store)
   timeline.attach()
   // As server/index.ts: the timeline's fact first, then the registry hears the flip.
-  away.onChange((_snapshot, changed) => {
-    for (const kind of changed) timeline.away(kind, away.on(kind))
-    if (changed.length) registry.awayChanged(changed)
+  away.onChange((_snapshot, change) => {
+    if (!change.any) return
+    for (const key of registry.masterAwayKeys()) if (change.has(key)) timeline.away(key, away.on(key))
+    registry.awayChanged(change)
   })
   batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
   batches.attach()

@@ -11,6 +11,7 @@ import {
   type MacBridgeHeld,
   type MacBridgeOutcome,
   type MacBridgePolicy,
+  type MacAwayCaller,
   type MacBridgeRequest,
   type MacCallThread
 } from '@shared/contract-macbridge'
@@ -35,7 +36,7 @@ import { hostErrorLine } from '@shared/computer/hostErrors'
 import { codeCardTitle, type CodeCardInput } from '@shared/computer/codeCard'
 import type { ComputerToolCall } from '@shared/computer/tools'
 import { needsApproval } from '@shared/computer/words'
-import { askDeciderOf, awayKindOf, awayVerdict, decideAsk, type AwayKind } from '@shared/away'
+import { askDeciderOf, awayVerdict, decideAsk } from '@shared/away'
 import { MAC_AWAY_REFUSAL } from '../awayPrompts'
 import type { ComputerToolOutcome } from '../computer/result'
 import { abortedLine, AWAY_PASSWORD, type ComputerToolContext } from '../computer/run'
@@ -92,14 +93,14 @@ export type ComputerRequestShape = Omit<MacBridgeRequest, 'id' | 'createdAt' | '
 export interface MacComputerBridge {
   policyOf(envId: string): MacBridgePolicy
   computerOf(envId: string): boolean
-  /** Is the person at this Mac away for threads of this kind (its own Away state). */
-  away(kind: AwayKind): boolean
+  /** Is the person at this Mac away for this box thread: its workspace's switch here, by the key its box names; no caller, every workspace's. */
+  away(caller: MacAwayCaller | null): boolean
   askComputer(
     shape: ComputerRequestShape,
     until: number,
     callId?: string,
-    /** Away denies this card at the flip instead of allowing it (MacBridge.awayChanged): a money act; `awayKind` the box thread's kind, whose switch alone decides it */
-    opts?: { awayDenies?: boolean; awayKind?: AwayKind }
+    /** Away denies this card at the flip instead of allowing it (MacBridge.awayChanged): a money act; `awayOf` the box thread, whose workspace's switch alone decides it */
+    opts?: { awayDenies?: boolean; awayOf?: MacAwayCaller }
   ): { id: string; answer: Promise<{ allow: boolean; outcome: MacBridgeOutcome; byAway?: true }> }
   /** A code card (MacBridge.askCode): his one-time code typed on this Mac, or null; Away never answers it. */
   askCode(shape: ComputerRequestShape, until: number, callId?: string): { id: string; answer: Promise<{ code: string | null; outcome: MacBridgeOutcome }> }
@@ -171,8 +172,8 @@ interface KeyState {
   key: string
   envId: string
   threadId: string
-  /** the box thread's kind for Away, by its box's word (its scope, or the call's Work hold) */
-  kind: AwayKind
+  /** the box thread for Away, by its box's word: its workspace's key, and its kind (its scope, or the call's Work hold) */
+  caller: MacAwayCaller
   turn: string | null
   live: LiveState | null
   calls: Map<string, CallState>
@@ -350,10 +351,9 @@ export class MacComputer {
     this.states.clear()
   }
 
-  /** Is the person away for the box thread behind this key: its own kind's switch; a key with no call yet reads away only when both kinds are. */
+  /** Is the person away for the box thread behind this key: its own workspace's switch; a key with no call yet reads away only when every workspace is. */
   awayFor(key: string): boolean {
-    const st = this.states.get(key)
-    return st ? this.deps.bridge.away(st.kind) : this.deps.bridge.away('code') && this.deps.bridge.away('work')
+    return this.deps.bridge.away(this.states.get(key)?.caller ?? null)
   }
 
   // ── one call ───────────────────────────────────────────────────────
@@ -371,8 +371,11 @@ export class MacComputer {
     if (call.threadId !== thread.id) throw new Error('refused: the call names another thread')
     const key = macComputerKey(env.id, thread.id)
     const line = (decision: string): void => this.log(`${env.name} (${env.id}) thread=${thread.id} mac.computer ${call.tool} → ${decision}`)
-    // Away by the box thread's own kind: a Work thread's call reads the Work switch alone, a code thread's the Code switch.
-    const kind = awayKindOf(thread.scope === 'work' || hold?.work ? 'work' : null)
+    // Away by the box thread's own workspace, named by its box; a box that names none is asked by its kind (a Work hold counts as Work).
+    const caller: MacAwayCaller = {
+      ...(thread.scope === 'work' || hold?.work ? { scope: 'work' as const } : {}),
+      ...(typeof thread.space === 'string' && thread.space ? { space: thread.space } : {})
+    }
 
     // policy, then the switch, then whether this Mac can serve it at all
     if (this.deps.bridge.policyOf(env.id) === 'off') {
@@ -391,13 +394,13 @@ export class MacComputer {
     }
     // Away allows every card but a money act's: that one is refused before anything waits
     const awayDenies = awayVerdict({ what: 'computer', kind: (call.args as { confirm?: { kind?: string } }).confirm?.kind }, 'code') === 'deny'
-    if (awayDenies && this.deps.bridge.away(kind) && needsApproval(call.tool, call.args as Parameters<typeof needsApproval>[1], call.permission).ask) {
+    if (awayDenies && this.deps.bridge.away(caller) && needsApproval(call.tool, call.args as Parameters<typeof needsApproval>[1], call.permission).ask) {
       line('refused (away, spends money)')
       throw new Error(MAC_AWAY_REFUSAL)
     }
 
     const checkedAt = this.clock.now()
-    const st = this.stateOf(key, env.id, thread.id, kind)
+    const st = this.stateOf(key, env.id, thread.id, caller)
     st.readsFront = features?.includes('front') === true
     const callId = ctx.callId ?? `local_${++localCalls}`
     const own: CallState = { controller: new AbortController(), away: false, awayDenies, awayDenied: false, progress: null, reading: true, out: 0, waiters: new Set() }
@@ -540,7 +543,7 @@ export class MacComputer {
       own.awayDenied = true
       if (!own.awayDenies) own.awayPassword = true
     }
-    if (this.deps.bridge.away(st.kind)) {
+    if (this.deps.bridge.away(st.caller)) {
       if (denies) {
         deny()
         line(own.awayDenies ? 'card denied (away, spends money)' : 'card denied (away, password field)')
@@ -571,7 +574,7 @@ export class MacComputer {
       },
       until,
       callId,
-      { awayKind: st.kind, ...(denies ? { awayDenies: true } : {}) }
+      { awayOf: st.caller, ...(denies ? { awayDenies: true } : {}) }
     )
     st.asking = approvalLine('computer', input, req.title)
     own.progress?.poke()
@@ -693,11 +696,11 @@ export class MacComputer {
 
   // ── inside ─────────────────────────────────────────────────────────
 
-  private stateOf(key: string, envId: string, threadId: string, kind: AwayKind): KeyState {
+  private stateOf(key: string, envId: string, threadId: string, caller: MacAwayCaller): KeyState {
     let st = this.states.get(key)
-    if (st) st.kind = kind
+    if (st) st.caller = caller
     if (!st) {
-      st = { key, envId, threadId, kind, turn: null, live: null, calls: new Map(), asking: null, held: null, provisional: null }
+      st = { key, envId, threadId, caller, turn: null, live: null, calls: new Map(), asking: null, held: null, provisional: null }
       this.states.set(key, st)
     }
     return st

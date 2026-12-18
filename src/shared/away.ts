@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import { AWAY_KINDS, awayKindsOf, awayStampsOf, awayStateOf, awayWritersOf, type AwayKind } from './awayKinds'
+import { type AwayKind } from './awayKinds'
+import { MAX_AWAY_SPACES, anySpaceAway, awayRecordsOf, awayStateFrom, mergeAwayRecords } from './awaySpaces'
+import { isWindowKey } from './workspaceLayout'
 
 export {
   AWAY_KINDS,
@@ -11,23 +13,49 @@ export {
   type AwayKind,
   type AwayKinds
 } from './awayKinds'
+export {
+  AWAY_DERIVED_WRITER,
+  MAX_AWAY_SPACES,
+  anySpaceAway,
+  awayKindSeen,
+  awayOnFor,
+  awayRecordFor,
+  awayRecordsOf,
+  awayStateFrom,
+  mergeAwayRecords,
+  sameAwayRecords,
+  setAwayKinds,
+  setAwaySpace,
+  type AwayMark,
+  type AwayRecords
+} from './awaySpaces'
 
 // Away from computer (src/main/server/away.ts): the person's own state, one
 // copy per host, mirrored both ways over the peer links (remote/awaySync.ts),
-// newest wins. Two switches, one per kind of thread: while a kind's is on,
-// threads of that kind decide without asking. A thread's kind is its row's
-// scope (`sessions.scope`, stamped once at create): Work, or else Code.
+// newest wins. One switch per workspace: while a workspace's is on, its
+// threads decide without asking. A thread's workspace is named by its key
+// (src/shared/workspaceKey.ts), asked at the moment of the question, since
+// links change. The records and their rules: src/shared/awaySpaces.ts.
+
+/** A workspace's key on the wire: never a window's own name for this computer (`code:local:…`). */
+export const AwayKeySchema = z
+  .string()
+  .max(512)
+  .regex(/^(?:(?:code|job):.+|chats|workChats)$/)
+  .refine((key) => !isWindowKey(key))
+
+const AwayMarkSchema = z.object({ on: z.boolean(), at: z.number(), by: z.string().max(256) })
 
 export const AwayStateSchema = z.object({
   /**
-   * Both kinds are away. Kept for a window, a phone or a peer one release
+   * Every workspace is away. Kept for a window, a phone or a peer one release
    * behind, which reads only this: an old reader believes he is away only
-   * when no kind of thread still asks him.
+   * when no thread still asks him.
    */
   enabled: z.boolean(),
-  /** Away for Code threads; absent from an older host, which means `enabled`. */
+  /** Every repo's workspace and Chats are away: what a reader one release behind shows as Code. Absent from a far older host, which means `enabled`. */
   code: z.boolean().optional(),
-  /** Away for Work threads; absent from an older host, which means `enabled`. */
+  /** Every job's workspace and Work's chats are away: what a reader one release behind shows as Work. */
   work: z.boolean().optional(),
   /** When Code's switch last flipped; absent from an older host, which means `at`. */
   codeAt: z.number().optional(),
@@ -40,60 +68,37 @@ export const AwayStateSchema = z.object({
   /** The host where Code's switch last flipped; absent from an older host, which means `by`. */
   codeBy: z.string().optional(),
   /** The host where Work's switch last flipped; absent from an older host, which means `by`. */
-  workBy: z.string().optional()
+  workBy: z.string().optional(),
+  /**
+   * The switch of every workspace of a kind at once. Present from a host that keeps a switch per workspace: such
+   * a state is read from `all` and `spaces` alone, and the fields above are worked out from them for older readers.
+   */
+  all: z.object({ code: AwayMarkSchema, work: AwayMarkSchema }).optional(),
+  /** Each workspace's own switch, by its key, where it is newer than its kind's. */
+  spaces: z
+    .record(AwayKeySchema, AwayMarkSchema)
+    .refine((rows) => Object.keys(rows).length <= MAX_AWAY_SPACES)
+    .optional()
 })
 export type AwayState = z.infer<typeof AwayStateSchema>
 
 /**
- * Two hosts' states as one, each kind by its own stamp, newest wins: a peer
- * that flipped Code later than this host flipped Work takes Code from the
- * peer and keeps Work here, so a flip of one kind never carries a stale value
- * of the other.
+ * Two hosts' states as one, each kind's record and each workspace's by its own stamp, newest wins and off at a
+ * tie: a flip of one workspace never carries a stale value of another. A state from a host one release behind
+ * (`code` and `work` alone) is its two kind records.
  */
-export function mergeAway(current: AwayState, incoming: AwayState): AwayState {
-  const mine = awayKindsOf(current)
-  const theirs = awayKindsOf(incoming)
-  const mineAt = awayStampsOf(current)
-  const theirsAt = awayStampsOf(incoming)
-  const kinds = { ...mine }
-  const stamps = { ...mineAt }
-  const writers = awayWritersOf(current)
-  const theirWriters = awayWritersOf(incoming)
-  for (const kind of AWAY_KINDS) {
-    if (theirsAt[kind] <= mineAt[kind]) continue
-    kinds[kind] = theirs[kind]
-    stamps[kind] = theirsAt[kind]
-    writers[kind] = theirWriters[kind]
-  }
-  const newer = incoming.at > current.at
-  return awayStateOf(kinds, Math.max(current.at, incoming.at), newer ? incoming.by : current.by, stamps, writers)
-}
-
-/** The kind of a thread, from its row: a Work thread is stamped `scope: 'work'`; every other thread is Code. */
-export const awayKindOf = (scope: string | null | undefined): AwayKind => (scope === 'work' ? 'work' : 'code')
+export const mergeAway = (current: AwayState, incoming: AwayState): AwayState =>
+  awayStateFrom(mergeAwayRecords(awayRecordsOf(current), awayRecordsOf(incoming)))
 
 /**
- * A thread's kind for Away, by its scope alone: a code thread a job's thread started across a link (marked) is a
- * code thread here, as his own are, though it runs inside Work's fence (the owner's ruling, 2026-11-29;
- * docs/agents/workspace-links.md). A Work thread a code thread started is a Work thread.
+ * The fence a thread's cards are judged by (`awayVerdict`), from its row: a Work thread is stamped
+ * `scope: 'work'`; every other thread is Code. Which switch a thread follows is its workspace's
+ * (src/shared/workspaceKey.ts), never this.
  */
-export const awayKindOfSession = (session: { scope?: string | null } | null | undefined): AwayKind => awayKindOf(session?.scope)
+export const awayKindOf = (scope: string | null | undefined): AwayKind => (scope === 'work' ? 'work' : 'code')
 
-/** Whether a thread of this scope is away under this state. */
-export const isAwayFor = (state: AwayState, scope: string | null | undefined): boolean => awayKindsOf(state)[awayKindOf(scope)]
-
-/** Whether any kind is away. */
-export const anyAway = (state: AwayState): boolean => {
-  const k = awayKindsOf(state)
-  return k.code || k.work
-}
-
-/** The kinds whose switch differs between two states. */
-export const awayKindsChanged = (from: AwayState, to: AwayState): AwayKind[] => {
-  const a = awayKindsOf(from)
-  const b = awayKindsOf(to)
-  return AWAY_KINDS.filter((k) => a[k] !== b[k])
-}
+/** Whether any workspace is away. */
+export const anyAway = (state: AwayState): boolean => anySpaceAway(awayRecordsOf(state))
 
 /** This host's tally of the stretch: how many decisions each thread made while away. */
 export const AwayDecidedSchema = z.object({

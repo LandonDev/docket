@@ -19,6 +19,8 @@ import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewa
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
 import { AwayService } from './away'
+import { storeWorkspaceKeys } from './workspaceKeys'
+import { allLinks } from './work/links/rows'
 import { closeWarmPools, retireWarm, retireWarmPools, setWarmMemoryFloor, warmStatuses } from './drivers/warm'
 import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
@@ -1436,7 +1438,8 @@ export async function startServer(
       ? new NightProofs({
           checkout: () => hostJobs.publish.checkout(),
           git: (args, cwd) => hostJobs.publish.git(args, cwd),
-          away: () => away.on('code'),
+          // every code workspace away: the proofs take this Mac's screen, whichever repo he left running
+          away: () => away.every('code'),
           presence: () => presence.snapshot(),
           idleS: () => personIdle.getSystemIdleTime(),
           busy: () => (hostJobs.publish.log.status.phase === 'running' ? 'a publish is running' : null),
@@ -1837,8 +1840,8 @@ export async function startServer(
     environmentId,
     onLimits: (envId) => relayServer.limitsMoved(envId),
     store,
-    // While the person is away for the calling thread's kind, a call that would ask them here is decided at once.
-    away: (kind) => away.on(kind),
+    // While the person is away for the calling thread's workspace (the key its box names), a call that would ask them here is decided at once.
+    away: (caller) => away.forCaller(caller),
     managedRoots: () => managedRoots(),
     environments: () => listEnvironments(store).map((e) => ({ id: e.id, name: e.name })),
     link: (id) => {
@@ -2395,6 +2398,7 @@ export async function startServer(
   const macTools = new MacTools({
     store,
     sessions: registry,
+    spaceOf: (id) => registry.awayKey(id),
     landing: { getProject: (id) => registry.getProject(id), getWorkspace: (id) => registry.listWorkspaces().find((w) => w.id === id) },
     dataDir: options.dataDir ?? dirname(dbPath),
     // A bridge host registered here, or one of his computers the box lists, reached through it (lane N3).
@@ -3312,6 +3316,7 @@ export async function startServer(
       mayUseDesktop: confirmFarDesktop,
       pause: macTools.pause,
       sessions: { get: (id) => registry.get(id), list: () => registry.list() },
+      spaceOf: (id) => registry.awayKey(id),
       store,
       landing: (s) => join(attachmentDir(s), 'computer'),
       macName: (id) => hostNameOf(id) ?? id,
@@ -3620,8 +3625,10 @@ export async function startServer(
   registry.onEvent((row) => statusSummaries.row(row))
   registry.setSummaryClaim((id, order) => statusSummaries.claim(id, order))
   batchTimeline.summaryOf = (id) => statusSummaries.state(id)
-  away.onChange((_snapshot, changed) => {
-    for (const kind of changed) batchTimeline.away(kind, away.on(kind))
+  // A flip is written once under each master's workspace it moved: a master's timeline reads its own workspace's alone.
+  away.onChange((_snapshot, change) => {
+    if (!change.any) return
+    for (const key of registry.masterAwayKeys()) if (change.has(key)) batchTimeline.away(key, away.on(key))
   })
   // Each run's place in its repo's merge line is kept in the settings, and the places of the runs that waited when
   // the host last stopped are read back: one that comes back goes ahead of everyone who joined since (gateQueue.ts).
@@ -4214,11 +4221,13 @@ export async function startServer(
   })
   // Away from computer: the threads read it at spawn, and every flip reaches the running turns.
   registry.away = away
-  // Each thread hears only its own kind's switch (awayKindOf its scope).
-  away.onChange((_snapshot, changed) => {
-    if (changed.length) {
-      registry.awayChanged(changed)
-      macBridge.awayChanged(changed.filter((kind) => away.on(kind)))
+  // A thread's workspace by this host's own rows and links, read at each ask (workspaceKeys.ts): the window's rule.
+  registry.awayKeyOf = storeWorkspaceKeys(store, environmentId, () => allLinks(db))
+  // Each thread hears only its own workspace's switch.
+  away.onChange((_snapshot, change) => {
+    if (change.any) {
+      registry.awayChanged(change)
+      macBridge.awayChanged()
     }
   })
   // Warm processes count against memory, never the cap: none spawn under the floor.

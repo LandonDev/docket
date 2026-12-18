@@ -8,6 +8,9 @@ import { WORK_SETTING_KEY } from '@shared/work'
 import { openDb, Store } from './db'
 import type { ApprovalRequest } from './drivers/types'
 import { SessionRegistry } from './sessions'
+import type { AwayChange } from './away'
+import { storeWorkspaceKeys } from './workspaceKeys'
+import type { KeyLink } from '@shared/workspaceKey'
 import { AWAY_MECHANICS, AWAY_OFF, AWAY_ON, AWAY_QUESTION_REPLY } from './awayPrompts'
 import { implementerSpawnPrompt, masterMechanicsFor, MASTER_MECHANICS, setOrchestrationRegistry } from './orchestration'
 import { setAppBridge } from './apptools'
@@ -62,14 +65,27 @@ let root: string
 let db: ReturnType<typeof openDb>
 let store: Store
 let registry: SessionRegistry
-/** `enabled` flips both kinds, as the tests before Away by kind did; `kinds` set one by one. */
+/** `enabled` turns every workspace on, as the tests before Away by workspace did; `spaces` names the ones away, one by one. */
 const away = {
   enabled: false,
-  kinds: null as { code: boolean; work: boolean } | null,
-  on: (kind: 'code' | 'work'): boolean => (away.kinds ? away.kinds[kind] : away.enabled),
+  spaces: null as string[] | null,
+  on: (key?: string | null): boolean => (away.spaces ? !!key && away.spaces.includes(key) : away.enabled),
   count: vi.fn()
 }
-const BOTH = ['code', 'work'] as const
+/** A flip of every workspace, and one of the workspaces named. */
+const BOTH: AwayChange = { any: true, moved: true, has: () => true }
+const flipOf = (...keys: string[]): AwayChange => ({ any: true, moved: true, has: (key) => !!key && keys.includes(key) })
+/** The keys of the test's workspaces as this host names them: the repo, a second repo, the job. */
+const HOST = 'env_test'
+const REPO = `code:${HOST}:ws1`
+const OTHER = `code:${HOST}:ws2`
+const JOB = 'job:purdue'
+let links: KeyLink[] = []
+/** As server/index.ts: the registry names a thread's workspace from the store's rows and the links, read at each ask. */
+const keyed = (r: SessionRegistry): void => {
+  r.away = away
+  r.awayKeyOf = storeWorkspaceKeys(store, HOST, () => links)
+}
 
 beforeEach(async () => {
   sends.clear()
@@ -78,13 +94,14 @@ beforeEach(async () => {
   approvals.length = 0
   knobs.resolves = true
   away.enabled = false
-  away.kinds = null
+  away.spaces = null
+  links = []
   away.count.mockClear()
   root = await mkdtemp(join(tmpdir(), 'tc-away-reg-'))
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
-  registry.away = away
+  keyed(registry)
   setOrchestrationRegistry(registry)
   const ws = join(root, 'repo')
   await mkdir(ws)
@@ -536,7 +553,7 @@ describe('a noted decision', () => {
   })
 })
 
-describe('Away by kind', () => {
+describe('Away by workspace', () => {
   async function startWork(provider: 'claude' | 'codex' = 'claude'): Promise<string> {
     store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
     const path = join(root, 'Work', 'purdue')
@@ -550,12 +567,12 @@ describe('Away by kind', () => {
   }
   const cards = (id: string): number => rows(id).filter((e) => e.type === 'approval-request').length
 
-  it('Code only: a Code thread\'s card is allowed and recorded, a Work thread\'s still asks him', async () => {
+  it('the repo alone: its thread\'s card is allowed and recorded, the job\'s thread still asks him', async () => {
     const code = await startThread()
     const work = await startWork()
     running(code)
     running(work)
-    away.kinds = { code: true, work: false }
+    away.spaces = [REPO]
     await expect(ctx(code).requestApproval({ toolName: 'Bash', title: 'Run ls?', input: { command: 'ls' } })).resolves.toBe(true)
     ctx(work).emit(approval('w1'))
     ctx(work).emit({ type: 'status', status: 'waiting', detail: 'awaiting approval' })
@@ -569,12 +586,12 @@ describe('Away by kind', () => {
     await expect(asked).resolves.toBe(false)
   })
 
-  it('Work only: a Work thread\'s card is allowed and recorded, a Code thread\'s question still asks him', async () => {
+  it('the job alone: its thread\'s card is allowed and recorded, the repo thread\'s question still asks him', async () => {
     const code = await startThread()
     const work = await startWork('codex')
     running(code)
     running(work)
-    away.kinds = { code: false, work: true }
+    away.spaces = [JOB]
     ctx(work).emit(approval('w1'))
     ctx(code).emit(question('q1'))
     await flush()
@@ -601,12 +618,12 @@ describe('Away by kind', () => {
     return s.id
   }
 
-  it("Code only: a marked code thread follows Code's switch: its card allowed, its question answered", async () => {
+  it("the repo alone: a marked code thread of an unlinked repo follows the repo's switch: its card allowed, its question answered", async () => {
     const marked = await startMarked()
     const work = await startWork()
     running(marked)
     running(work)
-    away.kinds = { code: true, work: false }
+    away.spaces = [REPO]
     await expect(ctx(marked).requestApproval({ toolName: 'Bash', title: 'Run ls?', input: { command: 'ls' } })).resolves.toBe(true)
     ctx(marked).emit(question('q1'))
     await flush()
@@ -616,10 +633,10 @@ describe('Away by kind', () => {
     expect(away.count).not.toHaveBeenCalledWith(work)
   })
 
-  it('Work only: a marked code thread waits for him, as an unmarked code thread does', async () => {
+  it('the job alone: a marked code thread of an unlinked repo waits for him, as an unmarked one does', async () => {
     const marked = await startMarked('codex')
     running(marked)
-    away.kinds = { code: false, work: true }
+    away.spaces = [JOB]
     ctx(marked).emit(approval('m1'))
     ctx(marked).emit(question('q1'))
     await flush()
@@ -629,7 +646,7 @@ describe('Away by kind', () => {
     expect(away.count).not.toHaveBeenCalledWith(marked)
   })
 
-  it('a flip of one kind tells only threads of that kind, and answers only their waiting cards', async () => {
+  it('a flip of one workspace tells only its threads, and answers only their waiting cards', async () => {
     const code = await startThread()
     const work = await startWork()
     running(code)
@@ -637,15 +654,15 @@ describe('Away by kind', () => {
     const fromCode = ctx(code).requestApproval({ requestId: 'c1', toolName: 'Bash', title: 'Run ls?', input: {} })
     const fromWork = ctx(work).requestApproval({ requestId: 'w1', toolName: 'Bash', title: 'Run ls?', input: {} })
     await flush()
-    away.kinds = { code: true, work: false }
-    registry.awayChanged(['code'])
+    away.spaces = [REPO]
+    registry.awayChanged(flipOf(REPO))
     await flush()
     await expect(fromCode).resolves.toBe(true)
     expect(sent(code).at(-1)).toBe(AWAY_ON)
     expect(sent(work).some((t) => t.includes('<away'))).toBe(false)
     expect(cards(work)).toBe(1)
-    away.kinds = { code: true, work: true }
-    registry.awayChanged(['work'])
+    away.spaces = [REPO, JOB]
+    registry.awayChanged(flipOf(JOB))
     await flush()
     await expect(fromWork).resolves.toBe(true)
     expect(sent(work).at(-1)).toBe(AWAY_ON)
@@ -653,19 +670,76 @@ describe('Away by kind', () => {
     expect(sent(code).filter((t) => t === AWAY_ON)).toHaveLength(1)
   })
 
-  it('a thread hears its own kind\'s state at its start', async () => {
-    away.kinds = { code: false, work: true }
+  it('a thread hears its own workspace\'s state at its start', async () => {
+    away.spaces = [JOB]
     const code = await startThread('codex')
     const work = await startWork('codex')
     expect(sent(code)[0]).not.toContain('<away state="on">')
     expect(sent(work)[0]).toContain('<away state="on">')
   })
 
-  it('an id this host holds no row for reads away only while both kinds are', () => {
-    away.kinds = { code: true, work: false }
+  it("one repo's switch never makes a thread of another repo away: its card still asks him, and it hears nothing", async () => {
+    const other = join(root, 'other')
+    await mkdir(other)
+    store.insertWorkspace({ id: 'ws2', name: 'other', path: other, git: false, createdAt: 2 })
+    store.insertProject({ id: 'p2', workspaceId: 'ws2', name: 'site', mode: 'local', branch: null, cwd: other, archived: false, createdAt: 2 })
+    const mine = await startThread()
+    const theirs = await registry.create({ projectId: 'p2', threadType: 'implementation', provider: 'claude' })
+    await registry.send(theirs.id, 'build it')
+    await flush()
+    running(mine)
+    running(theirs.id)
+    expect(registry.awayKey(mine)).toBe(REPO)
+    expect(registry.awayKey(theirs.id)).toBe(OTHER)
+    const asked = ctx(theirs.id).requestApproval({ requestId: 'o1', toolName: 'Bash', title: 'Run ls?', input: {} })
+    await flush()
+    away.spaces = [REPO]
+    registry.awayChanged(flipOf(REPO))
+    await flush()
+    expect(registry.awayFor(mine)).toBe(true)
+    expect(registry.awayFor(theirs.id)).toBe(false)
+    expect(sent(mine).at(-1)).toBe(AWAY_ON)
+    expect(sent(theirs.id).some((t) => t.includes('<away'))).toBe(false)
+    expect(cards(theirs.id)).toBe(1)
+    expect(away.count).not.toHaveBeenCalledWith(theirs.id)
+    await registry.approve(theirs.id, 'o1', false)
+    await expect(asked).resolves.toBe(false)
+  })
+
+  it("a link made or removed moves a repo thread's answer at the next ask: it follows the job while linked", async () => {
+    const work = await startWork()
+    const repo = await startThread()
+    const purdue = registry.listWorkspaces().find((w) => w.kind === 'work')!
+    away.spaces = [JOB]
+    expect(registry.awayFor(work)).toBe(true)
+    expect(registry.awayFor(repo)).toBe(false)
+    links = [{ id: 'l1', workHost: HOST, workWorkspaceId: purdue.id, workSector: 'purdue', codeHost: HOST, codeWorkspaceId: 'ws1', madeAt: 5 }]
+    expect(registry.awayKey(repo)).toBe(JOB)
+    expect(registry.awayFor(repo)).toBe(true)
+    // The repo's own switch no longer speaks for it while it is the job's.
+    away.spaces = [REPO]
+    expect(registry.awayFor(repo)).toBe(false)
+    links = []
+    expect(registry.awayKey(repo)).toBe(REPO)
+    expect(registry.awayFor(repo)).toBe(true)
+    away.spaces = [JOB]
+    expect(registry.awayFor(repo)).toBe(false)
+  })
+
+  it('a thread whose workspace is gone is never away, whatever is on', async () => {
+    const id = await startThread()
+    db.prepare('DELETE FROM workspaces WHERE id = ?').run('ws1')
+    away.spaces = [REPO, JOB, 'chats']
+    expect(registry.awayKey(id)).toBeUndefined()
+    expect(registry.awayFor(id)).toBe(false)
+  })
+
+  it('an id this host holds no row for is never away, whatever is on', () => {
+    away.spaces = [REPO, JOB]
     expect(registry.awayFor('nobody')).toBe(false)
-    away.kinds = { code: true, work: true }
-    expect(registry.awayFor('nobody')).toBe(true)
+    away.spaces = null
+    away.enabled = true
+    expect(registry.awayFor('nobody')).toBe(false)
   })
 })
 
@@ -896,7 +970,7 @@ it('keeps a thread’s quiet choice across a restart and a send from an older cl
   const thread = await registry.create({ projectId: 'p1', provider: 'claude', quietAway: true }, { eager: false })
   await registry.close()
   registry = new SessionRegistry(store)
-  registry.away = away
+  keyed(registry)
   setOrchestrationRegistry(registry)
   registry.setQuietAway(thread.id, undefined)
   away.enabled = true

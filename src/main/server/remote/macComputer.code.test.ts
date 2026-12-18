@@ -229,7 +229,7 @@ describe("a box thread's code card on the Mac", () => {
     await j.start('computer_observe', { app: 'TextEdit' })
     const id = heldId(await j.start('computer_act', ASK))
     await until(() => j.codeCards().length === 1, 'the code card')
-    j.mb.awayChanged(['code', 'work'])
+    j.mb.awayChanged()
     await new Promise((r) => setTimeout(r, 100))
     expect(j.codeCards()).toHaveLength(1)
     expect(j.acts()).toHaveLength(0)

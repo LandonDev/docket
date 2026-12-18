@@ -19,9 +19,9 @@ const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', ...patch }) as SessionMeta
 
 /** The timeline over the real store, its rows written straight into the master's log at the clock's time. */
-function timeline(metas: SessionMeta[] = [meta('m', { isMaster: true })]) {
+function timeline(metas: SessionMeta[] = [meta('m', { isMaster: true })], awayKey?: (id: string) => string | undefined) {
   const byId = new Map(metas.map((m) => [m.id, m]))
-  const t = hostBatchTimeline({ get: (id) => byId.get(id) ?? null, onMeta: () => () => {} }, store)
+  const t = hostBatchTimeline({ get: (id) => byId.get(id) ?? null, onMeta: () => () => {}, ...(awayKey ? { awayKey } : {}) }, store)
   ;(t as unknown as { now: () => number }).now = () => now
   const row = (sessionId: string, event: AgentEvent, at = now): void => {
     const saved = Date.now
@@ -116,6 +116,34 @@ describe("a master's timeline", () => {
     now = 160
     t.away('code', false)
     expect((await t.page('m')).entries).toEqual([{ kind: 'away', at: 160, on: false }])
+  })
+
+  it("shows the flips of the master's own workspace, never another workspace's, and keeps its kind's from before workspaces had switches", async () => {
+    const keys: Record<string, string> = { m: 'code:l_a', n: 'code:l_b' }
+    const { t } = timeline([meta('m', { isMaster: true, createdAt: 10 }), meta('n', { isMaster: true, createdAt: 10 })], (id) => keys[id])
+    now = 20
+    t.away('code', true) // a flip an older build recorded, under the kind's name
+    now = 30
+    t.away('code:l_a', false)
+    now = 40
+    t.away('code:l_b', true)
+    now = 50
+    t.away('job:acme', true)
+    expect((await t.page('m')).entries).toEqual([
+      { kind: 'away', at: 30, on: false },
+      { kind: 'away', at: 20, on: true }
+    ])
+    expect((await t.page('m')).away).toEqual({ since: 20, until: 30 })
+    expect((await t.page('n')).entries).toEqual([
+      { kind: 'away', at: 40, on: true },
+      { kind: 'away', at: 20, on: true }
+    ])
+    // The repo linked to a job since: the master reads the job's flips from the next page on.
+    keys.m = 'job:acme'
+    expect((await t.page('m')).entries).toEqual([
+      { kind: 'away', at: 50, on: true },
+      { kind: 'away', at: 20, on: true }
+    ])
   })
 
   it("answers his newest stretch away for the master's kind: since he left, until he came back", async () => {

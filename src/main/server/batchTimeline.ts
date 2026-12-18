@@ -1,4 +1,4 @@
-import { awayKindOfSession, type AwayKind } from '@shared/away'
+import { awayKindOf } from '@shared/away'
 import {
   FeedSeenSchema,
   fitLine,
@@ -69,6 +69,9 @@ export const TIMELINE_ROWS_SQL = `(json_extract(payload, '$.type') = 'status-upd
 export interface BatchTimelineDeps {
   store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>
   meta(sessionId: string): SessionMeta | null
+  /** The key of the master's workspace as the host reads it now (sessions.ts `awayKey`): its Away flips are the ones a
+   *  timeline shows. None names no workspace. */
+  awayKey?(masterId: string): string | undefined
   /** Every row as it is appended (registry.onEvent): a batch thread's status and decisions become facts. */
   onEvent?(listener: (row: EventRow) => void): () => void
   /** The master's TIMELINE_ROWS_SQL rows older than `before` and not before `since`, newest first, `limit` at most (off the loop). */
@@ -432,9 +435,16 @@ export class BatchTimeline {
     this.add(masterId, { kind: 'eta', ...move })
   }
 
-  /** Away turned on or off for a kind of thread: the host's own fact, in the timeline of every master of that kind. */
-  away(kind: AwayKind, on: boolean): void {
-    this.add('', { kind: 'away', at: this.now(), text: kind, on })
+  /** Away turned on or off for a workspace (`space` its key): the host's own fact, in the timeline of every master of it. */
+  away(space: string, on: boolean): void {
+    this.add('', { kind: 'away', at: this.now(), text: space, on })
+  }
+
+  /** The names a master's Away flips are recorded under: its workspace's key, and its kind, the name a flip took
+   *  before each workspace had a switch (those facts stay its history; none is written under a kind any more). */
+  private awayNames(masterId: string, master: SessionMeta | null): string[] {
+    const key = this.deps.awayKey?.(masterId)
+    return [...(key ? [key] : []), awayKindOf(master?.scope)]
   }
 
   /** One page of the master's timeline, newest first, older than `before`. */
@@ -446,10 +456,10 @@ export class BatchTimeline {
     // back, or two were posted in one millisecond).
     const until = before ?? Number.MAX_SAFE_INTEGER
     const master = this.deps.meta(masterId)
-    const kind = awayKindOfSession(master)
+    const names = this.awayNames(masterId, master)
     const read = async (until: number, since: number, limit: number) => {
       const rows = await this.deps.readMasterRows(masterId, until, limit, since)
-      const facts = this.deps.store.batchFacts(masterId, until, since, limit, kind)
+      const facts = this.deps.store.batchFacts(masterId, until, since, limit, names)
       const entries = [
         ...rows.flatMap((row) => rowEntry(row) ?? []),
         ...facts.flatMap((f): TimelineEntry[] => {
@@ -466,7 +476,7 @@ export class BatchTimeline {
     }
     const first = await read(until, master?.createdAt ?? 0, n)
     const page = mergePage(first.entries, n, first.full)
-    const away = this.awayStretch(kind)
+    const away = this.awayStretch(names)
     const seen = this.seenOf(masterId)
     const summary = this.summaryOf ? { summary: await this.summaryOf(masterId) } : {}
     if (page.overflow === undefined) return { entries: page.entries, before: page.before, away, seen, ...summary }
@@ -475,10 +485,11 @@ export class BatchTimeline {
     return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow, away, seen, ...summary }
   }
 
-  /** His newest stretch away for a kind: the newest flip on, and the flip off after it, if any (the host writes a kind's flips alternating). */
-  awayStretch(kind: AwayKind): AwayStretch | null {
+  /** His newest stretch away under these names (awayNames): the newest flip on, and the flip off after it, if any (the
+   *  host writes a workspace's flips alternating, and a workspace starts from its kind's last one). */
+  awayStretch(names: readonly string[]): AwayStretch | null {
     let until: number | null = null
-    for (const flip of this.deps.store.awayFlips(kind, 2)) {
+    for (const flip of this.deps.store.awayFlips(names, 2)) {
       let on: boolean
       try {
         on = !!(JSON.parse(flip.payload) as TimelineEntry).on
@@ -575,7 +586,12 @@ export class TimelineRows {
 
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
-  registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void; onEvent?(listener: (row: EventRow) => void): () => void },
+  registry: {
+    get(id: string): SessionMeta | null
+    onMeta(listener: (meta: SessionMeta) => void): () => void
+    onEvent?(listener: (row: EventRow) => void): () => void
+    awayKey?(id: string): string | undefined
+  },
   store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows' | 'lastSeq'> & Partial<Pick<Store, 'getSetting' | 'setSetting' | 'batchFactsAfter' | 'lastBatchFactId' | 'statusClock' | 'settleStatusTimes' | 'setStatusFloor'>>,
   farWork?: BatchTimelineDeps['farWork']
 ): BatchTimeline {
@@ -584,6 +600,7 @@ export function hostBatchTimeline(
     store,
     ...(farWork ? { farWork } : {}),
     meta: (id) => registry.get(id),
+    awayKey: (id) => registry.awayKey?.(id),
     onEvent: registry.onEvent ? (listener) => registry.onEvent!(listener) : undefined,
     readMasterRows: (masterId, before, limit, since = 0) => rows.read(masterId, before, limit, since),
     onMeta: (listener) => registry.onMeta(listener)

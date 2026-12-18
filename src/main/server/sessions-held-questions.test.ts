@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta, UserTextBy } from '@shared/events'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { storeWorkspaceKeys } from './workspaceKeys'
 import { orchAnswerAgent, orchCheckAgent, setOrchestrationRegistry } from './orchestration'
 import { cancelMirrors } from './mirror'
 
@@ -47,6 +48,7 @@ beforeEach(async () => {
   store = new Store(db)
   registry = new SessionRegistry(store)
   registry.away = away
+  registry.awayKeyOf = storeWorkspaceKeys(store, 'env_test', () => [])
   setOrchestrationRegistry(registry)
   const ws = join(root, 'repo')
   await mkdir(ws)
@@ -112,7 +114,7 @@ describe('a question asked through the door', () => {
     const call = registry.askQuestions(id, QUESTIONS)
     await flush()
     away.enabled = true
-    registry.awayChanged(['code', 'work'])
+    registry.awayChanged({ any: true, moved: true, has: () => true })
     expect(await call).toEqual([['Spaces (Recommended)'], ['3000']])
   })
 

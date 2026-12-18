@@ -49,7 +49,7 @@ import { steerNote } from '@shared/threadWord'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { lookLetter, looksOfRound, newestRound, showingCount, type LooksDoc } from '@shared/looks'
 import { looks } from './looks'
-import { awayKindOfSession } from '@shared/away'
+import type { KeyThread } from '@shared/workspaceKey'
 import { plainStatus } from '@shared/statusWords'
 import { watchPhrase } from '@shared/watch'
 import type { SessionRegistry, SteerHeard } from './sessions'
@@ -2081,9 +2081,10 @@ export function mechanicsFor(session: SessionMeta): string {
   return isMasterSession(session) ? `${base}\n\n${masterMechanicsFor(session)}` : base
 }
 
-/** Is the person away right now for this thread's kind (away.ts, on the registry; Work by its row's scope, else Code)? A spawn reads it into its mechanics. */
-export function awayNow(session: Pick<SessionMeta, 'scope'>): boolean {
-  return registry?.away?.on(awayKindOfSession(session)) ?? false
+/** Is the person away right now for this thread's workspace (away.ts and the key rule, on the registry)? A spawn reads it into its mechanics. */
+export function awayNow(session: KeyThread): boolean {
+  const key = registry?.awayKeyOf?.(session)
+  return key ? (registry?.away?.on(key) ?? false) : false
 }
 
 /** Prompt appended to an orchestrator's system prompt: fixed mechanics

@@ -12,6 +12,7 @@ import { hostBoardDigests } from './boardDigest'
 import { openDb, Store } from './db'
 import { cancelMirrors } from './mirror'
 import { SessionRegistry } from './sessions'
+import { storeWorkspaceKeys } from './workspaceKeys'
 
 /**
  * The feed (lane S1): every status a batch thread posts is an entry of its
@@ -41,6 +42,7 @@ beforeEach(async () => {
   db = openDb(join(root, 'test.db'))
   store = new Store(db)
   registry = new SessionRegistry(store)
+  registry.awayKeyOf = storeWorkspaceKeys(store, 'env_test', () => [])
   const ws = join(root, 'repo')
   await mkdir(ws)
   store.insertWorkspace({ id: 'ws1', name: 'repo', path: ws, git: false, createdAt: 1 })
