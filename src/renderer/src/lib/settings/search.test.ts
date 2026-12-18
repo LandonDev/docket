@@ -161,7 +161,6 @@ describe("search", () => {
 
   it("says no old home for Away's switches: the rail's switch still stands", () => {
     expect(find("all workspaces").find((result) => result.row === "away.all")?.was).toBeUndefined();
-    expect(find("this workspace").find((result) => result.row === "away.here")?.was).toBeUndefined();
   });
 
   it("finds an add-on or a skill by its name", () => {

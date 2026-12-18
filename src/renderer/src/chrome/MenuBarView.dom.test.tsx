@@ -317,14 +317,13 @@ describe("MenuBar in a Windows desktop window", () => {
 });
 
 describe("rowsOf", () => {
-  it("ticks Away for the workspace in front as a checkbox row, and nothing else", () => {
+  it("ticks Away for all workspaces and for the workspace in front as checkbox rows, and nothing else", () => {
     const threads = inAppMenus(MENU_TREE).find((m) => m.label === "Threads")!;
     const row = (id: string, checked: Record<string, boolean>, off: string[] = []) => rowsOf(threads, new Set(off), checked).find((r) => r.kind === "item" && r.id === id);
-    expect(row("away", { away: true })).toMatchObject({ label: "Away in This Workspace", checked: true });
-    expect(row("away", {})).toMatchObject({ checked: false });
-    expect(row("away_all", { away: true }, ["away_all"])).toMatchObject({ label: "Away in All Workspaces", disabled: true });
-    expect(row("away_end", {})).toMatchObject({ label: "End Away in All Workspaces" });
-    const others = rowsOf(threads, new Set(), { away: true }).filter((r) => r.kind === "item" && r.id !== "away");
+    expect(row("away_all", { away_all: true })).toMatchObject({ label: "Away in All Workspaces", checked: true });
+    expect(row("away", { away_all: true })).toMatchObject({ label: "Away in This Workspace", checked: false });
+    expect(row("away", { away: true }, ["away"])).toMatchObject({ checked: true, disabled: true });
+    const others = rowsOf(threads, new Set(), { away: true }).filter((r) => r.kind === "item" && r.id !== "away" && r.id !== "away_all");
     for (const row of others) expect(row).not.toHaveProperty("checked");
   });
 });

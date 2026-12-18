@@ -159,9 +159,8 @@ describe('menu tree', () => {
       '—',
       ['Mark All Read'],
       '—',
-      ['Away in This Workspace'],
       ['Away in All Workspaces'],
-      ['End Away in All Workspaces'],
+      ['Away in This Workspace'],
       '—',
       ['Pause All…'],
       ['Resume All'],
@@ -384,25 +383,24 @@ describe('resolveMenu', () => {
     })
   })
 
-  it("ticks Away for the workspace in front, in its own group after Mark All Read with the two rows for all workspaces", () => {
+  it("ticks Away for all workspaces and for the workspace in front, each by itself, in their own group after Mark All Read", () => {
     const threads = MENU_TREE.find((s) => s.label === 'Threads')!.items
-    const at = threads.findIndex((i) => i.kind === 'command' && i.id === 'away')
+    const at = threads.findIndex((i) => i.kind === 'command' && i.id === 'away_all')
     expect(threads[at - 2]).toMatchObject({ kind: 'command', id: 'mark_all_read' })
     expect(threads[at - 1].kind).toBe('separator')
-    expect(threads[at]).toMatchObject({ label: 'Away in This Workspace', checkbox: true })
-    expect(threads[at + 1]).toMatchObject({ id: 'away_all', label: 'Away in All Workspaces' })
-    expect(threads[at + 2]).toMatchObject({ id: 'away_end', label: 'End Away in All Workspaces' })
-    // every workspace has the switch, a job's too: none of the rows is Work's alone
-    for (const row of threads.slice(at, at + 3)) expect(row).not.toHaveProperty('workOnly')
-    expect(threads[at + 1]).not.toHaveProperty('checkbox')
-    expect(threads[at + 3].kind).toBe('separator')
+    expect(threads[at]).toMatchObject({ label: 'Away in All Workspaces', checkbox: true })
+    expect(threads[at + 1]).toMatchObject({ id: 'away', label: 'Away in This Workspace', checkbox: true })
+    // every workspace has the switch, a job's too: neither row is Work's alone
+    for (const row of threads.slice(at, at + 2)) expect(row).not.toHaveProperty('workOnly')
+    expect(threads[at + 2].kind).toBe('separator')
     const ticked = (id: string, checked: Record<string, boolean>) =>
       (find(resolveMenu(MENU_TREE, { open: [], disabled: [], checked }), id) as { checked?: boolean }).checked
     expect(ticked('away', { away: true })).toBe(true)
+    expect(ticked('away_all', { away: true })).toBe(false)
+    expect(ticked('away_all', { away_all: true, away: true })).toBe(true)
     expect(ticked('away', {})).toBe(false)
-    expect(ticked('away_all', { away: true })).toBeUndefined()
-    const held = (id: string) => (find(resolveMenu(MENU_TREE, { open: [], disabled: ['away_end'], checked: {} }), id) as { enabled?: boolean }).enabled
-    expect([held('away_end'), held('away_all')]).toEqual([false, true])
+    const held = (id: string) => (find(resolveMenu(MENU_TREE, { open: [], disabled: ['away'], checked: {} }), id) as { enabled?: boolean }).enabled
+    expect([held('away'), held('away_all')]).toEqual([false, true])
     expect((find(resolveMenu(MENU_TREE, EMPTY_MENU_STATE), 'mark_all_read') as { checked?: boolean }).checked).toBeUndefined()
   })
 })

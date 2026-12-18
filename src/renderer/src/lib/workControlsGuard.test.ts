@@ -75,7 +75,7 @@ const SHARED = {
     "go_to_file", "toggle_sidebar", "toggle_panel", "toggle_message_list", "split_right", "split_down", "focus_left", "focus_right",
     "focus_up", "focus_down", "force_reload", "zoom_in", "zoom_out", "zoom_reset", "full_screen", "open_search", "back_tab", "forward_tab", "prev_tab",
     "next_tab", "prev_environment", "next_environment", "open_inbox", "open_masters", "open_computers", "open_screens", "open_notes", "open_model_picker", "mark_all_read",
-    "away", "away_all", "away_end", "pause_all_threads", "resume_all_threads", "stop_all_threads", "archive_done_threads", "whats_new", "show_logs",
+    "away", "away_all", "pause_all_threads", "resume_all_threads", "stop_all_threads", "archive_done_threads", "whats_new", "show_logs",
     "profile_host",
   ],
 } as const;
@@ -213,7 +213,7 @@ function panelIds(kind: Kind): string[] {
 function nativeMenuIds(kind: Kind): string[] {
   const facts: MenuFacts = {
     sidebarOpen: false, panel: "closed", dockOpen: false, messageList: false, split: false, dockUsable: true, unread: 1,
-    counts: { pause: 1, resume: 1, stop: 1, archiveDone: 1 }, away: { key: "code:link-a", here: false, any: true, all: false }, workFile: true, workOn: true, print: true, export: true, saveWord: true,
+    counts: { pause: 1, resume: 1, stop: 1, archiveDone: 1 }, away: { key: "code:link-a", here: false, all: false }, workFile: true, workOn: true, print: true, export: true, saveWord: true,
     workThread: workOf(kind),
   };
   const hidden = new Set(menuStateOf(facts).hidden ?? []);

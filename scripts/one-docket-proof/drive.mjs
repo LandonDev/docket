@@ -20,7 +20,7 @@ export function steps(input) {
 }
 
 /**
- * Away on the copy and on its paired computer: `away.get` (alone, or naming one workspace for its key) and
+ * Away on the copy and on its paired computer: `away.get` (alone, or with `places` for each workspace's key and name) and
  * `away.set` with exactly one of a workspace's key, all workspaces, or a kind. Nothing else of the host crosses.
  */
 export function awaySteps(input) {
@@ -33,8 +33,7 @@ export function awaySteps(input) {
     if (!params || typeof params !== 'object' || Array.isArray(params)) throw Error('Unsupported Away params')
     const names = Object.keys(params)
     if (step.method === 'away.get') {
-      const id = params.workspaceId
-      if (names.length > 1 || (names.length && (names[0] !== 'workspaceId' || typeof id !== 'string' || !id || id.length > 256)))
+      if (names.length > 1 || (names.length && (names[0] !== 'places' || params.places !== true)))
         throw Error('Unsupported away.get params')
     } else if (step.method === 'away.set') {
       if (names.length !== 1) throw Error('away.set takes one field')

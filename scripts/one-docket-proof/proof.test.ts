@@ -303,7 +303,7 @@ describe('a second computer in the copy network', () => {
   it('lets Away cross as a read or one flip, on the copy or its paired computer, and nothing else of the host', () => {
     const ok = [
       { host: 'box', method: 'away.get', params: {} },
-      { host: 'own', method: 'away.get', params: { workspaceId: 'w1' } },
+      { host: 'own', method: 'away.get', params: { places: true } },
       { host: 'box', method: 'away.set', params: { space: { key: 'job:studio', on: true } } },
       { host: 'own', method: 'away.set', params: { enabled: false } },
       { host: 'box', method: 'away.set', params: { code: true } }
@@ -328,7 +328,8 @@ describe('a second computer in the copy network', () => {
       step({ params: { space: { key: 7, on: true } } }),
       step({ params: { space: { key: 'job:studio', on: true, by: 'x' } } }),
       step({ method: 'away.get', params: { sessionId: 's1' } }),
-      step({ method: 'away.get', params: { workspaceId: '' } })
+      step({ method: 'away.get', params: { workspaceId: 'w1' } }),
+      step({ method: 'away.get', params: { places: false } })
     ])
       expect(() => awaySteps(input)).toThrow()
   })

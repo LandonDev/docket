@@ -12171,10 +12171,10 @@ public enum Methods {
         public static let name = "away.get"
 
         public struct Params: Codable, Hashable, Sendable {
-            public let workspaceId: String?
+            public let places: Bool?
 
-            public init(workspaceId: String? = nil) {
-                self.workspaceId = workspaceId
+            public init(places: Bool? = nil) {
+                self.places = places
             }
         }
 

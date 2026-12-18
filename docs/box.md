@@ -1598,7 +1598,11 @@ tie), and a link-up merges both ways, so a flip of one workspace made on the
 Mac before it heard the box's flip of another never undoes it. A box thread
 that calls the Mac names its workspace's key, and the Mac answers by that
 key's switch; a box one release behind names none, and its thread is away
-only while every workspace of its kind is. Wall clocks decide, so a skew of seconds matters only for flips
+only while every workspace of its kind is. While the box runs the older
+build between two updated Macs, a Mac refuses a press on one workspace
+(`AWAY_SPACE_HELD`) and takes a worked-out "off" from the box as that
+kind's off, never a worked-out "on" (docs/agents/away-from-computer.md
+"An older computer between two current ones"). Wall clocks decide, so a skew of seconds matters only for flips
 seconds apart; the next link-up settles it. `away.set` needs approve, since it
 answers approvals for a workspace's threads. Proof: `remote/awaySync.test.ts` (a flip
 with the box down then up, the box's flip reaching two Macs, no echo).

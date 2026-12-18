@@ -231,7 +231,7 @@ report that a Work Chat has no files place. Keep replies private.
 ### Away on the pair
 
 `away` reads or flips Away on the copy (`box`) or its paired computer
-(`own`): `away.get`, alone or naming one workspace for its key, and
+(`own`): `away.get`, alone or with `places` for each workspace's key and name, and
 `away.set` with exactly one of a workspace's key, `enabled` (all
 workspaces), `code` or `work`. A host's refusal comes back as that step's
 `error`. Each scripted turn also reports `away`: the state of the

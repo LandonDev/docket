@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { awayStateFrom } from "@server/shared/away";
 import { resetAwayForTest } from "../../../lib/away";
+import { showAwayPlaces } from "../../../lib/awayPlace";
+import { Moon } from "../../../chrome/icons";
 import { registry } from "../../../lib/connection";
 import * as offline from "../../../chrome/hostOffline";
 import * as scheme from "../../../chrome/schemeRows";
@@ -279,6 +281,7 @@ it.each(["~", "/other"])("restores a refused removal only if still in Chats (%s)
 });
 
 it("ticks the workspace's own Away, flips it by the tab's key alone, and nests none under a repo", async () => {
+  showAwayPlaces({ front: null, spaces: [{ key: "job:shop", label: "Shop" }, { key: "code:box:c", label: "Cart" }] });
   const request = vi.fn(async (_method: string, params: { space: { key: string; on: boolean } }) => ({
     state: awayStateFrom({ all: { code: { on: false, at: 0, by: "" }, work: { on: false, at: 0, by: "" } },
       spaces: { [params.space.key]: { on: params.space.on, at: Date.now() + 5, by: "box" } } }),
@@ -286,7 +289,9 @@ it("ticks the workspace's own Away, flips it by the tab's key alone, and nests n
   vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
   const away = () => menu().find(row => row.kind === "item" && row.id === "away");
   expect(tab.key).toBe("job:shop");
-  expect(away()).toEqual({ kind: "item", id: "away", label: "Away", checked: false });
+  expect(away()).toMatchObject({ kind: "item", id: "away", label: "Away", checked: false });
+  // It carries the moon, as its neighbours carry their glyphs.
+  expect((away() as { icon?: unknown }).icon).toBe(Moon);
   // The repo inside the job has no switch of its own: its threads are the job's.
   expect((sub() as { items: { id?: string }[] }).items.some(row => row.id?.startsWith("away"))).toBe(false);
   runWorkspaceAction("away", tab, identity, vi.fn());

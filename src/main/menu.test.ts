@@ -184,19 +184,18 @@ describe('menu state', () => {
     expect(row('View', 'toggle_terminal').label).toBe('Hide Terminal')
   })
 
-  it("builds Away for the workspace in front as a checkbox ticked as the window says, and the rows for all workspaces as plain ones", () => {
+  it("builds Away for all workspaces and for the workspace in front as checkboxes, each ticked as the window says", () => {
     const c = contents(1)
     vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(windowOf(c))
+    expect(row('Threads', 'away_all')).toMatchObject({ type: 'checkbox', checked: false, label: 'Away in All Workspaces' })
     expect(row('Threads', 'away')).toMatchObject({ type: 'checkbox', checked: false, label: 'Away in This Workspace' })
-    menuModule.receiveMenuState(c as never, { open: [], disabled: ['away_all'], checked: { away: true, junk: 'yes' } })
-    expect(row('Threads', 'away')).toMatchObject({ type: 'checkbox', checked: true })
-    expect(row('Threads', 'away_all')).toMatchObject({ label: 'Away in All Workspaces', enabled: false })
-    expect(row('Threads', 'away_end')).toMatchObject({ label: 'End Away in All Workspaces' })
-    expect(row('Threads', 'away_end').enabled).not.toBe(false)
-    expect(row('Threads', 'away_all').type).toBeUndefined()
+    menuModule.receiveMenuState(c as never, { open: [], disabled: ['away'], checked: { away_all: true, away: true, junk: 'yes' } })
+    expect(row('Threads', 'away_all')).toMatchObject({ type: 'checkbox', checked: true })
+    expect(row('Threads', 'away')).toMatchObject({ type: 'checkbox', checked: true, enabled: false })
     expect(row('Threads', 'mark_all_read').type).toBeUndefined()
-    menuModule.receiveMenuState(c as never, { open: [], disabled: [], checked: { away: false } })
-    expect(row('Threads', 'away').checked).toBe(false)
+    menuModule.receiveMenuState(c as never, { open: [], disabled: [], checked: { away_all: false, away: true } })
+    expect(row('Threads', 'away_all').checked).toBe(false)
+    expect(row('Threads', 'away').checked).toBe(true)
   })
 
   it('keeps a live Office file\'s focus, and only a true one', () => {

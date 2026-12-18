@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { awayPlace } from "../../lib/awayPlace";
+import { awayPlace, awaySpaces } from "../../lib/awayPlace";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -109,6 +109,12 @@ afterEach(() => {
 it("names the shown workspace to Away by its tab's key, and gives the word back when it goes", () => {
   const view = render(<Frame {...props} />);
   expect(awayPlace()).toEqual({ key: `job:${job.sector}`, label: job.name });
+  // Every workspace Away can name here: Chats, Work chats (Work is on) and each tab, by the tabs' own keys.
+  const keys = awaySpaces().map(space => space.key);
+  expect(keys.slice(0, 2)).toEqual(["chats", "workChats"]);
+  expect(keys).toContain(`job:${job.sector}`);
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(awaySpaces().every(space => !/^(code|job):(local|web):/.test(space.key))).toBe(true);
   view.unmount();
   // The rail's place answers again: the job's row, its key not yet asked of its computer.
   expect(awayPlace().key).not.toBe(`job:${job.sector}`);

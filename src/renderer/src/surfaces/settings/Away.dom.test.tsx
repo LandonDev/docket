@@ -12,7 +12,7 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock("../../lib/sounds", () => ({ playCue: () => {} }));
-vi.mock("../../lib/workSwitch", () => ({ useWorkOn: () => host.workOn, workSwitch: { anyOn: () => host.workOn } }));
+vi.mock("../../lib/workSwitch", () => ({ useWorkOn: () => host.workOn, workSwitch: { anyOn: () => host.workOn, subscribe: () => () => {} } }));
 vi.mock("../../components/ui/toaster", () => ({ loadToast: async () => Object.assign(() => {}, { error: () => {} }) }));
 vi.mock("../../chrome/AwayReviewDialog", () => ({
   AwayReviewDialog: ({ threads, onOpen }: { threads: { sessionId: string; count: number }[]; onOpen: (id: string, env: string) => void }) => (
@@ -53,8 +53,10 @@ vi.mock("../../lib/settings/computerName", async (original) => {
 });
 
 const { AwayPage } = await import("./Away");
-const { awayStore, resetAwayForTest, useAway, useAwayOn } = await import("../../lib/away");
-const { showAwayPlace } = await import("../../lib/awayPlace");
+const { awayStore, resetAwayForTest, useAway } = await import("../../lib/away");
+const { showAwayPlaces } = await import("../../lib/awayPlace");
+const { AWAY_SPACE_HELD } = await import("@server/shared/awayKinds");
+const SPACES = [{ key: "code:link-a", label: "Atlas" }, { key: "job:studio", label: "Studio" }];
 
 const REPO = "code:link-a";
 const off = (at: number) => awayStateOf({ code: false, work: false }, at, "mac");
@@ -72,43 +74,25 @@ beforeEach(() => {
   host.may = true;
   host.read = { value: undefined, error: null, retry: vi.fn() };
   resetAwayForTest({ hosts: { local: { state: off(1), decided: { since: 0, threads: [] } } } });
-  showAwayPlace({ key: REPO, label: "Atlas" });
+  showAwayPlaces({ front: SPACES[0], spaces: SPACES });
 });
 afterEach(cleanup);
 
 describe("Away", () => {
-  it("flipping this workspace on the page changes what the foot reads and sends one away.set, by its key", async () => {
-    host.set.mockImplementation(async () => ({ state: spaces({ [REPO]: true }, {}, 5) }));
-    const foot = renderHook(() => ({ view: useAway(), other: useAwayOn("job:studio") }));
-    render(<AwayPage />);
-    // the row is named for what it is and says which workspace that is
-    expect(row("away.here").textContent).toContain("This workspace");
-    expect(row("away.here").textContent).toContain("Atlas");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("switch", { name: "This workspace" }));
-    });
-    expect(host.set).toHaveBeenCalledTimes(1);
-    expect(host.set).toHaveBeenCalledWith({ space: { key: REPO, on: true } });
-    expect(foot.result.current.view.here).toBe(true);
-    expect(foot.result.current.other).toBe(false);
-    expect(foot.result.current.view.all).toBe(false);
-    expect(row("away.here").textContent).toContain("Saved");
-    expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("sets all workspaces with one press, and reads on only while every one is", async () => {
+  it("has one switch, All workspaces, and one press of it sets every workspace", async () => {
     host.set.mockImplementation(async () => ({ state: spaces({}, { code: true, work: true }, 5) }));
+    const foot = renderHook(() => useAway());
     render(<AwayPage />);
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(row("away.all").textContent).toContain("All workspaces");
     await act(async () => {
       fireEvent.click(screen.getByRole("switch", { name: "All workspaces" }));
     });
+    expect(host.set).toHaveBeenCalledTimes(1);
     expect(host.set).toHaveBeenCalledWith({ enabled: true });
+    expect(foot.result.current.all).toBe(true);
     expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("switch", { name: "This workspace" }).getAttribute("aria-checked")).toBe("true");
-    // one workspace turned off under it: all is no longer on
-    act(() => awayStore.setState({ hosts: { local: { state: spaces({ "job:studio": false }, { code: true, work: true }, 9), decided: { since: 0, threads: [] } } } }));
-    expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByRole("switch", { name: "This workspace" }).getAttribute("aria-checked")).toBe("true");
+    expect(row("away.all").textContent).toContain("Saved");
   });
 
   it("with no computer on Work, all workspaces is Code's alone", async () => {
@@ -122,16 +106,30 @@ describe("Away", () => {
     expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("true");
   });
 
-  it("holds this workspace's switch while the window cannot name the workspace", async () => {
-    act(() => showAwayPlace({ key: null, label: "Atlas" }));
+  it("lists under it the workspaces that are away, by name, and none while none is", () => {
     render(<AwayPage />);
-    const here = screen.getByRole("switch", { name: "This workspace" }) as HTMLButtonElement;
-    expect(here.disabled).toBe(true);
+    expect(document.querySelector("[data-setting='away.spaces']")).toBeNull();
+    act(() => awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true, "job:studio": true }), decided: { since: 0, threads: [] } } } }));
+    const list = document.querySelector("[data-setting='away.spaces']") as HTMLElement;
+    expect([...list.querySelectorAll("[data-away-space]")].map((el) => el.getAttribute("data-away-space"))).toEqual([REPO, "job:studio"]);
+    expect(list.textContent).toContain("Atlas");
+    expect(list.textContent).toContain("Studio");
+    // All is off while only some are away: the page never shows two switches that both read on for one fact.
+    expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: "Away in Atlas" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("a press on a listed workspace turns that one off and no other", async () => {
+    awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true, "job:studio": true }), decided: { since: 0, threads: [] } } } });
+    host.set.mockImplementation(async () => ({ state: spaces({ [REPO]: false, "job:studio": true }, {}, 9) }));
+    render(<AwayPage />);
     await act(async () => {
-      fireEvent.click(here);
+      fireEvent.click(screen.getByRole("switch", { name: "Away in Atlas" }));
     });
-    expect(host.set).not.toHaveBeenCalled();
-    expect((screen.getByRole("switch", { name: "All workspaces" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(host.set).toHaveBeenCalledTimes(1);
+    expect(host.set).toHaveBeenCalledWith({ space: { key: REPO, on: false } });
+    expect(screen.queryByRole("switch", { name: "Away in Atlas" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Away in Studio" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("puts a refused flip back and says the reason under its row", async () => {
@@ -140,28 +138,41 @@ describe("Away", () => {
     });
     render(<AwayPage />);
     await act(async () => {
-      fireEvent.click(screen.getByRole("switch", { name: "This workspace" }));
+      fireEvent.click(screen.getByRole("switch", { name: "All workspaces" }));
     });
-    expect(screen.getByRole("switch", { name: "This workspace" }).getAttribute("aria-checked")).toBe("false");
-    expect(row("away.here").textContent).toContain("This computer's key may not do that on this Mac.");
+    expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("false");
+    expect(row("away.all").textContent).toContain("This computer's key may not do that on this Mac.");
   });
 
-  it("says when this workspace went on, naming the day when that was not today", () => {
+  it("says the host's own reason when one workspace cannot be set alone behind an older computer", async () => {
+    awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true }), decided: { since: 0, threads: [] } } } });
+    host.set.mockImplementation(async () => {
+      throw new Error(`away.set: ${AWAY_SPACE_HELD}`);
+    });
+    render(<AwayPage />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch", { name: "Away in Atlas" }));
+    });
+    expect(document.body.textContent).toContain(AWAY_SPACE_HELD);
+    expect(screen.getByRole("switch", { name: "Away in Atlas" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("says when all went on, naming the day when that was not today", () => {
     const today = new Date().setHours(0, 5, 0, 0);
     const lastNight = new Date(today - 24 * 3_600_000).setHours(22, 12, 0, 0);
     const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(lastNight);
-    awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true }, {}, lastNight), decided: { since: lastNight, threads: [] } } } });
+    awayStore.setState({ hosts: { local: { state: spaces({}, { code: true, work: true }, lastNight), decided: { since: lastNight, threads: [] } } } });
     const { unmount } = render(<AwayPage />);
-    expect(row("away.here").textContent).toMatch(new RegExp(`Atlas, on since ${weekday} 10:12\\s?PM`));
+    expect(row("away.all").textContent).toMatch(new RegExp(`On since ${weekday} 10:12\\s?PM`));
     unmount();
+    awayStore.setState({ hosts: { local: { state: spaces({}, { code: true, work: true }, today), decided: { since: today, threads: [] } } } });
+    render(<AwayPage />);
+    expect(row("away.all").textContent).toMatch(/On since 12:05\s?AM/);
+    // only some away: the all switch says no time
+    cleanup();
     awayStore.setState({ hosts: { local: { state: spaces({ [REPO]: true }, {}, today), decided: { since: today, threads: [] } } } });
     render(<AwayPage />);
-    expect(row("away.here").textContent).toMatch(/Atlas, on since 12:05\s?AM/);
-    // another workspace's switch says nothing on this one's row
-    cleanup();
-    awayStore.setState({ hosts: { local: { state: spaces({ "job:studio": true }, {}, today), decided: { since: today, threads: [] } } } });
-    render(<AwayPage />);
-    expect(row("away.here").textContent).not.toContain("on since");
+    expect(row("away.all").textContent).not.toContain("On since");
   });
 });
 
@@ -213,7 +224,7 @@ describe("Away before and without an answer", () => {
     resetAwayForTest({ hosts: {} });
     render(<AwayPage />);
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(document.querySelectorAll("[data-slot=page-row-skeleton]")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-slot=page-row-skeleton]")).toHaveLength(1);
   });
 
   it("says a failed read once, naming the computer, with Retry, and no rows", async () => {
@@ -229,9 +240,9 @@ describe("Away before and without an answer", () => {
   it("draws the page's own read while the store has not heard", () => {
     resetAwayForTest({ hosts: {} });
     host.read = { value: { state: spaces({ [REPO]: true }, {}, 5), decided: { since: 5, threads: [] } }, error: null, retry: vi.fn() };
-    showAwayPlace({ key: REPO, label: "Atlas" });
+    showAwayPlaces({ front: SPACES[0], spaces: SPACES });
     render(<AwayPage />);
-    expect(screen.getByRole("switch", { name: "This workspace" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("switch", { name: "Away in Atlas" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("switch", { name: "All workspaces" }).getAttribute("aria-checked")).toBe("false");
   });
 
@@ -239,7 +250,6 @@ describe("Away before and without an answer", () => {
     host.may = false;
     render(<AwayPage />);
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(row("away.here").textContent).toContain("Off");
     expect(row("away.all").textContent).toContain("Off");
     expect(document.querySelector("[data-managed]")).toBeTruthy();
   });

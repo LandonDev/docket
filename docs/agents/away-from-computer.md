@@ -61,9 +61,12 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   `away:decided`; src/main/server/away.ts `AwayService`). More than 512
   workspace records turn every workspace off (`MAX_AWAY_SPACES`).
 - **The verbs** (src/shared/contract-away.ts). `away.get` (read) answers
-  the state and the tally; with `workspaceId` it also answers `key`, that
-  workspace's key as its threads read it now, or null for a row the host
-  does not hold (`placeKeyOf`, server/workspaceKeys.ts). `away.set`
+  the state and the tally; with `places` it also answers each workspace of
+  the host with the key its threads read now and the name of the
+  workspace that key names (`placesOf`, server/workspaceKeys.ts): a repo
+  linked to a job is told as the job, key and name. A caller behind the
+  path fence hears only of workspaces whose folders it may name, and of
+  no linked repo whose job's row it may not. `away.set`
   (approve) takes `space: { key, on }` for one workspace, `enabled` for
   all workspaces, and `code` or `work` (a client one release behind) for
   every workspace of that kind; `space` wins over `code`/`work`, which win
@@ -78,9 +81,33 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   behind (`awayStateFrom`, `awayKindSeen`): a kind reads on only while
   every workspace of it is away, and `enabled` only while both kinds do.
   A kind worked out this way carries the writer `derived`
-  (`AWAY_DERIVED_WRITER`), and a current host takes nothing from it when
-  an older peer sends it back. An older client's Code or Work press sets
+  (`AWAY_DERIVED_WRITER`). An older client's Code or Work press sets
   every workspace of that kind and clears their own records.
+- **An older computer between two current ones** (the box not yet
+  updated, between two Macs) keeps no workspace's record and passes on
+  only the worked-out kinds. Two rules keep his computers from ever being
+  more away than he set. First (`joinKind`, awaySpaces.ts): a worked-out
+  ON is never taken; a worked-out OFF is taken as the kind's off where it
+  is newer than what this host itself tells older readers, so one
+  workspace turned off at one Mac turns its whole kind off at the other
+  (coarse, and safe), while a host's own word coming back changes
+  nothing; once the two exchange records directly, the worked-out off
+  gives way to the records it stood for. Second (`AwayService.holdSpaces`,
+  set by remote/awaySync.ts from each linked host's own `away.get`): a
+  host that sends its state to one that answers no records refuses a
+  press on one workspace with `AWAY_SPACE_HELD` ("A linked computer runs
+  an older Docket. Until it is updated, Away is set for all workspaces at
+  once."), so his computers do not come to read differently. All
+  workspaces at once is a plain kind record and still works. Proof:
+  awaySpaces.test.ts "two current computers with an older one between
+  them", awaySync.test.ts "a host this one sends to runs the older build".
+- **A workspace removed.** When the one host a workspace lived on removes
+  it (a repo of that host alone, a job it is home to; `soleKeyOf`), its
+  own record, where it still says on, is written off (`AwayService.forget`
+  through `registry.workspaceGoing`) and travels like any record. A repo
+  whose link stamp other computers hold, and a stand-in, clear nothing:
+  the key lives on elsewhere. The window turns on only a workspace it can
+  name (`awaySpaces()`); turning one off needs no name.
 - **Between computers.** Two hosts' records join one by one, newest wins,
   off at a tie (`mergeAwayRecords`), so a flip of one workspace on one
   computer never brings back a stale value of another. A press here is
@@ -114,7 +141,11 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   cards (`awayChanged(change)` with `AwayChange { any, moved, has(key) }`).
   One workspace's switch never makes a thread of another workspace go
   unasked. What Away may answer is still judged by the thread's scope,
-  the fence, never by the switch (`awayVerdict(ask, scope)`).
+  the fence, never by the switch (`awayVerdict(ask, scope)`). The Mac
+  bridge takes the workspace a calling computer names for its thread as
+  given (`callerOf`): only his own computers reach the bridge
+  (`forwardRefusal` refuses a given or a managed one), so this is the
+  trust the old `scope` had, over a wider choice.
 - Readers with no workspace in hand take the reading that never answers
   for him where one workspace still asks. A thread this host holds no row
   for, or whose workspace is gone, is never away. A box one release
@@ -194,50 +225,57 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   the ask as its muted detail, with no colon and no question mark
   (NoticeRow.tsx `awayParts`); a decision, or an older row with no `away`
   part, is the message as one sentence.
-- **The desktop: one control.** The foot's Away row (chrome/AwayRow.tsx,
-  above Settings in the original layout's rail, at the foot of One
-  Docket's side column; a switch on lib/away.ts, its track from
-  components/ui/switch-track.ts) acts on **the workspace in front**. Its
-  press flips that workspace by its key (`away.set { space }`) and its
-  track is that workspace's. Its label is "Away", "Others away" while
-  only other workspaces are away, and "All away" while all are;
-  the moon takes the warning tone while any is. The switch keeps the name
+- **The desktop: all workspaces in one press.** The foot's Away row
+  (chrome/AwayRow.tsx, above Settings in the original layout's rail, at
+  the foot of One Docket's side column; a switch on lib/away.ts, its track
+  from components/ui/switch-track.ts) is every workspace at once. Its
+  track is on while all are away. Its press turns all on, from none or
+  from some, and all off once every one is. Its label is "Away", or "Some
+  away" while only some workspaces are, with the track off and the moon in
+  the warning tone; there is no third label. The switch keeps the name
   "Away from computer", cut at the rail's default width. Its context menu
-  (right-click, the menu key) holds "On in all workspaces" and "Off in
-  all workspaces", each greyed once it would change nothing. While no
-  computer has Work on, "all" is Code's workspaces alone
+  (right-click, the menu key) lists the workspaces that are away, each
+  ticked and pressed to turn that one off; with none away there is no
+  menu. While no computer has Work on, "all" is Code's workspaces alone
   (`away.set { code }`, else `{ enabled }`; `awayParams`): it never
   speaks for a Work thread left from when Work was on.
-- **The workspace in front** (lib/awayPlace.ts, outside `oneDocket/`).
-  One Docket names it by the shown tab's key (`showAwayPlace`, from
+- **One workspace's own switch is in that workspace's menu**
+  (chrome/awayRows.ts): a ticked "Away" row with the moon in a One Docket
+  tab's menu, after Customize and Appearance
+  (features/workspaceMenu/actions.ts; a repo inside a job has none of its
+  own, since its threads are the job's), and in the original layout's
+  workspace menu after Workspace settings and Appearance
+  (chrome/WorkspaceMenu.tsx, for the workspace in front). The top row
+  carries no Away mark.
+- **Naming a workspace** (lib/awayPlace.ts, outside `oneDocket/`). One
+  Docket names its workspaces by its tabs' keys, with Chats and Work
+  chats, and the shown tab as the one in front (`showAwayPlaces`, from
   frame/Frame.tsx; a utility page such as Settings is over the workspace
-  it was opened from). The original layout takes the place selected in
-  the rail: Chats and Work chats by their own keys, and a workspace by
-  the key its own computer answers (`away.get` with `workspaceId`), since
-  only a host reads the links, asked again when that computer's
-  `work.links` push arrives. With no key (the computer has not answered,
-  it is one release behind, or the window knows the workspace only by its
-  own name for this computer, `code:local:…`) the row is held: nothing is
-  set by a guess.
-- **Where else it shows.** A workspace tab's menu in One Docket has a
-  ticked "Away" row for that workspace, after Customize and Appearance
-  (features/workspaceMenu/actions.ts); a repo inside a job has none of its
-  own, since its threads are the job's. The top row carries no Away mark.
-  The original layout's workspace menu has none either: its workspace is
-  the one in front, which the foot's row already switches. Threads → "Away in This
-  Workspace" (a checkbox row, `MenuState.checked.away`), "Away in All
-  Workspaces" and "End Away in All Workspaces" (menuTree.ts ids `away`,
-  `away_all`, `away_end`; greyed by lib/nativeMenuState.ts). Settings →
-  Away has "This workspace", which names it, and "All workspaces", on only
-  while every one is (surfaces/settings/Away.tsx, rows `away.here` and
-  `away.all`). Work's page says where the jobs stand and opens Away. The
-  Mac's menu bar item has no Away switch.
+  it was opened from). The original layout takes what each computer
+  answers for its own workspaces (`away.get` with `places`), since only a
+  host reads the links, asked again at that computer's `work.links` and
+  `workspaces` pushes. A workspace is always said by the name of the
+  workspace its key names: a repo linked to a job reads as the job, so
+  the words say what a press sets. With no key (the computer has not
+  answered, it is one release behind, or the window knows the workspace
+  only by its own name for this computer, `code:local:…`) a workspace has
+  no switch: nothing is set by a guess.
+- **Where else it shows.** Threads → "Away in All Workspaces" and "Away
+  in This Workspace", two checkbox rows (menuTree.ts ids `away_all` and
+  `away`, `MenuState.checked`; the second held with no workspace to name).
+  Settings → Away has "All workspaces" and, under it, the workspaces that
+  are away, each with a switch that turns that one off
+  (surfaces/settings/Away.tsx, rows `away.all` and the list
+  `away.spaces`). Work's page says where the jobs stand and opens Away.
+  The Mac's menu bar item has no Away switch.
 - **A flip in the window** (`sendAway`, `setAway`): shown at once by the
   hosts' own rules (`setAwaySpace`, `setAwayKinds`) until the host
   answers, then the host's stamped state joined record by record with
   what its pushes said meanwhile. A refusal puts the row back with the
-  toast "Couldn't change Away"; the Settings page shows the host's reason
-  on its row instead (`flipAway`). Every Mac call a Work thread makes says
+  toast "Couldn't change Away", or the host's own sentence when one
+  workspace cannot be set alone behind an older computer
+  (`awayRefusalWords`); the Settings page shows the reason on its row
+  instead (`flipAway`). Every Mac call a Work thread makes says
   `scope: 'work'` and its workspace, its background jobs' too
   (macTools.ts). The original layout folds the notice into the run and
   shows one toast on return, "Decided without you in N threads" with
@@ -250,8 +288,9 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   desktop shows as off on the phone, and the phone counts no stretch for
   it. Its press sets every workspace of that kind and clears their own
   records. A phone follow-up must read `all` and `spaces`, show a switch
-  for each workspace (keys by `away.get { workspaceId }` or the shared
-  rule) and one for all, and count a stretch while any record is on. The
+  for each workspace (keys and names by `away.get` with `places`, or the shared
+  rule; `away.get` with `places` gives each key and name) and one for
+  all, and count a stretch while any record is on. The
   generated contract already carries the new fields (`bun run gen:swift`).
 - Proof: `bun run script:e2e-away` (a haiku thread asks a question while
   away and finishes without a card; `script:e2e-question-waits` is the
