@@ -24,15 +24,23 @@ afterEach(async () => {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 /** A gateway whose upstream answers every request with `body`, and the child events it raised. */
-async function gatewayOver(body: (signal: AbortSignal | undefined) => ReadableStream<Uint8Array>, status = 200): Promise<{ core: GatewayCore; events: ChildEvent[]; control: PortControl }> {
+async function gatewayOver(
+  body: (signal: AbortSignal | undefined) => ReadableStream<Uint8Array>,
+  status = 200,
+  accounts = state
+): Promise<{ core: GatewayCore; events: ChildEvent[]; control: PortControl; sent: string[] }> {
   const dir = mkdtempSync(join(tmpdir(), 'tc-gateway-relay-'))
+  const sent: string[] = []
   const upstream = new Upstream({
-    chromiumFetch: async (_url, init) => new Response(body(init?.signal ?? undefined), { status, headers: { 'content-type': 'text/event-stream' } }),
+    chromiumFetch: async (_url, init) => {
+      sent.push(String((init?.headers as Record<string, string> | undefined)?.authorization))
+      return new Response(body(init?.signal ?? undefined), { status, headers: { 'content-type': 'text/event-stream' } })
+    },
     pooled: () => false
   })
   configure({ dataDir: dir, fetch: upstream.fetch, secrets: { mode: 'fileKey' } })
   const events: ChildEvent[] = []
-  const control = new PortControl({ call: () => Promise.reject(new Error('no control RPC expected')) }, (e) => events.push(e), state)
+  const control = new PortControl({ call: () => Promise.reject(new Error('no control RPC expected')) }, (e) => events.push(e), accounts)
   vi.spyOn(control, 'credentialFor').mockResolvedValue({ authorization: 'Bearer test' })
   const core = new GatewayCore({ control, tls: null })
   await core.listen()
@@ -41,7 +49,7 @@ async function gatewayOver(body: (signal: AbortSignal | undefined) => ReadableSt
     await upstream.destroy()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { core, events, control }
+  return { core, events, control, sent }
 }
 
 /** A provider stream: one SSE event every `everyMs`, `count` of them (forever when null); `cancelled` once its reader goes. */
@@ -142,8 +150,9 @@ it('a client that hangs up mid-answer ends its request at once and cancels the u
 
 it("core's no-sign-in 503 tells the CLI not to retry; a provider's own 503 passes as it came", async () => {
   const { core, control } = await gatewayOver(() => new ReadableStream({ start: (c) => c.close() }))
-  // the vault has no account to spend an unscoped request from, nor the thread's
+  // the vault has no account to spend an unscoped request from, nor the thread's, and the host has none to name
   vi.spyOn(control, 'credentialFor').mockResolvedValue(null)
+  vi.spyOn(control, 'onNoCredential').mockResolvedValue(null)
   for (const path of ['/v1/messages', '/~t=nosign;a=a/v1/messages']) {
     const response = await fetch(`${core.url('claude')}${path}`, { method: 'POST', body: '{}' })
     expect(response.status).toBe(503)
@@ -159,4 +168,51 @@ it("core's no-sign-in 503 tells the CLI not to retry; a provider's own 503 passe
   expect(upstream.status).toBe(503)
   expect(upstream.headers.get('x-should-retry')).toBeNull()
   expect(await upstream.text()).toContain('api_error')
+})
+
+/** Two Claude accounts where `a` has no credential in the vault (no 401, no expired report says so) and `b` has one. */
+async function deadA(): Promise<{ core: GatewayCore; sent: string[]; lacked: string[]; kill: (account: string) => void }> {
+  const two: AccountsState = { profiles: { 'claude-code': ['a', 'b'] }, pinned: { 'claude-code': 'a' }, reports: {}, out: [] }
+  const g = await gatewayOver(() => new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('ok')), c.close()) }), 200, two)
+  const dead = new Set(['a'])
+  vi.spyOn(g.control, 'credentialFor').mockImplementation(async (_service, account) => (dead.has(account ?? 'a') ? null : { authorization: `Bearer ${account}` }))
+  // The host's side (index.ts `onNoCredential`): the account goes out, and the pick is the other one.
+  const lacked: string[] = []
+  vi.spyOn(g.control, 'onNoCredential').mockImplementation(async (info) => {
+    lacked.push(info.account)
+    return info.account === 'a' ? 'b' : 'a'
+  })
+  return { core: g.core, sent: g.sent, lacked, kill: (account) => void dead.add(account) }
+}
+
+it('an unpinned thread whose account has no credential moves to one that has and gets its answer', async () => {
+  const { core, sent, lacked } = await deadA()
+  const response = await fetch(`${core.url('claude')}/~t=moves;a=a/v1/messages`, { method: 'POST', body: '{"model":"claude-opus-5-5"}' })
+  expect(response.status).toBe(200)
+  expect(await response.text()).toBe('ok')
+  expect(lacked).toEqual(['a'])
+  expect(sent).toEqual(['Bearer b'])
+})
+
+it('a pinned thread whose account has no credential stays put and stops with the card, told not to retry', async () => {
+  const { core, sent, lacked } = await deadA()
+  const response = await fetch(`${core.url('claude')}/~t=pinned;a=a;pin=1/v1/messages`, { method: 'POST', body: '{}' })
+  expect(response.status).toBe(503)
+  expect(response.headers.get('x-should-retry')).toBe('false')
+  expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/no usable sign-in/)
+  // never moved, never marked: a pin is his choice of account
+  expect(lacked).toEqual([])
+  expect(sent).toEqual([])
+})
+
+it('with every account dead an unpinned thread tries each once and stops with one refusal', async () => {
+  const t = await deadA()
+  t.kill('b')
+  const response = await fetch(`${t.core.url('claude')}/~t=alldead;a=a/v1/messages`, { method: 'POST', body: '{}' })
+  expect(response.status).toBe(503)
+  expect(response.headers.get('x-should-retry')).toBe('false')
+  expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/no usable sign-in/)
+  // a, then b; b's pick names a again, already tried: no third try, no loop
+  expect(t.lacked).toEqual(['a', 'b'])
+  expect(t.sent).toEqual([])
 })

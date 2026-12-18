@@ -579,6 +579,11 @@ export class GatewayHost {
         this.pushOut()
         return next
       }
+      case 'onNoCredential': {
+        const next = await this.control.onNoCredential(call.info)
+        this.pushOut()
+        return next
+      }
       case 'pickNext': {
         const next = this.control.pickNext ? await this.control.pickNext(call.info) : null
         // A pick may end a resume's hold: the child hears it before the answer.

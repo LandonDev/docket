@@ -153,6 +153,17 @@ describe('pinClaudeRoute', () => {
     expect(settingsOf(pinClaudeRoute([], routed)).env).not.toHaveProperty('ANTHROPIC_DEFAULT_HAIKU_MODEL')
   })
 
+  it('never writes a real token into argv: a secret is pinned only as a placeholder, else as unset', () => {
+    const secrets = { ANTHROPIC_API_KEY: 'sk-ant-api03-REALKEY', ANTHROPIC_AUTH_TOKEN: 'sk-ant-oat01-REALAUTH', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-REALOAUTH' }
+    const out = pinClaudeRoute(['--settings', '{}'], { ANTHROPIC_BASE_URL: routed.ANTHROPIC_BASE_URL, ...secrets })
+    expect(out.join(' ')).not.toMatch(/REAL/)
+    const env = settingsOf(out).env as Record<string, string>
+    for (const key of Object.keys(secrets)) expect(env[key]).toBe('')
+    // the placeholders still pin: the skills store's login and a Meta row's token
+    const meta = settingsOf(pinClaudeRoute([], { ...routed, ANTHROPIC_AUTH_TOKEN: 'routed' })).env as Record<string, string>
+    expect([meta.CLAUDE_CODE_OAUTH_TOKEN, meta.ANTHROPIC_AUTH_TOKEN]).toEqual(['routed', 'routed'])
+  })
+
   it('reads the --settings=<json> form, and leaves a spawn with no route as it was', () => {
     const out = pinClaudeRoute([`--settings=${JSON.stringify({ fastMode: true })}`], routed)
     expect(out).toHaveLength(1)

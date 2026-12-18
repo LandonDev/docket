@@ -346,6 +346,9 @@ export class AccountsService {
   private failovers = new Map<string, Promise<Switched | null>>()
   /** Accounts a 401 took out of routing, with when: provider → name → marked at. */
   private out = new Map<AccountProvider, Map<string, number>>()
+  /** Of those, the ones out for want of a credential here (`markOut` with `noCredential`), as `provider\nname`: a
+   *  pinned thread is never moved off one (`substitute`). */
+  private lacking = new Set<string>()
   /** A host resume's account for a thread while it goes on (`holdRoute`): the one the host vouched for, kept as the
    *  route while it has room, so the spawn does not trade it for a higher pick nobody has read. */
   private held = new Map<string, HeldRoute>()
@@ -607,14 +610,18 @@ export class AccountsService {
    * An account answered 401: its sign-in is dead (the token lapsed and the
    * owner's refresh failed) and no thread should route to it. Returns whether
    * the mark is new, so the caller logs once. The next poll of it skips its
-   * TTL, in case the owner can learn more.
+   * TTL, in case the owner can learn more. `noCredential`: core had no
+   * sign-in for it here at all (gatewayCore.ts `noSignInRefusal`), which no
+   * 401 or expired report shows; it leaves routing the same way.
    */
-  markOut(serviceId: ServiceId, name: string): boolean {
+  markOut(serviceId: ServiceId, name: string, noCredential = false): boolean {
     const provider = PROVIDER_OF[serviceId]
     if (!provider) return false
     const marks = this.out.get(provider) ?? new Map<string, number>()
     const fresh = !this.isOut(provider, name)
     marks.set(name, this.deps.now())
+    if (noCredential) this.lacking.add(`${provider}\n${name}`)
+    else this.lacking.delete(`${provider}\n${name}`)
     this.out.set(provider, marks)
     if (fresh) this.deps.markStale(serviceId, name)
     // The account's own read is its probe: asked now, at most once per READ_ASK_MS.
@@ -625,7 +632,9 @@ export class AccountsService {
   /** The account answered: the mark lifts. */
   markAnswered(serviceId: ServiceId, name: string): void {
     const provider = PROVIDER_OF[serviceId]
-    if (provider) this.out.get(provider)?.delete(name)
+    if (!provider) return
+    this.out.get(provider)?.delete(name)
+    this.lacking.delete(`${provider}\n${name}`)
   }
 
   isOut(provider: AccountProvider, name: string): boolean {
@@ -669,14 +678,16 @@ export class AccountsService {
    * (`holdRoute`), the held account while it has room, named even when `account` is the same: the gateway takes the
    * answer as the request's pin, so the account the host checked is the one every request of the resumed turn spends
    * from, over a route the gateway kept for the thread and over an open pin in the URL. Otherwise, when `account` is out: the best pick for the model with room, the live load counted, as a
-   * first spawn would get. Null keeps the request where it is (the account is fine, or nothing else has room: the 401
+   * first spawn would get, unless `pin` and the account is out only for want of a credential here. Null keeps the request where it is (the account is fine, or nothing else has room: the 401
    * then surfaces).
    */
-  substitute(serviceId: ServiceId, account: string, model: string | null, thread?: string): string | null {
+  substitute(serviceId: ServiceId, account: string, model: string | null, thread?: string, pin = false): string | null {
     const held = this.heldOpen(serviceId, thread, model)
     if (held) return held
     const provider = PROVIDER_OF[serviceId]
     if (!provider || !this.outFor(provider).includes(account)) return null
+    // A pin is his choice: an account with no sign-in here keeps it, and the thread stops on the refusal's card.
+    if (pin && this.isOut(provider, account) && this.lacking.has(`${provider}\n${account}`)) return null
     const { route } = chooseAccount({
       pin: null,
       current: null,

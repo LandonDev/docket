@@ -20,15 +20,40 @@ routed to (aliax-core's `forward`). Two listeners:
   API key, OAuth token, the Bedrock/Vertex/Foundry/gateway switches; a key
   the env lacks as '') and a Meta row's model pins in its `--settings`,
   with `apiKeyHelper` off: flag settings rank above the user, project and
-  local files. It runs after the warm pool keys the spec, so a warm process
-  pins its own `~w=` address and shapes still match. Proof on the real CLI:
-  drivers/claudeRoute.proof.test.ts. Core's own no-credential 503 (`fail`,
-  `aliax_proxy`) leaves the gateway with `x-should-retry: false`
-  (gatewayCore.ts `noSignInRefusal`), so the CLI ends the turn at once; the
-  card says "No usable Claude sign-in on this computer" (failureKind.ts),
-  never an overload, and the host does not resume it. A 503 the CLI does
-  retry (an Aliax-owned shim's) reads "Retrying", not "Provider overloaded":
-  only a 529 is that (sessions.ts `phaseLine`).
+  local files. The flag rides in argv, which `ps` shows: a secret key is
+  pinned only as Docket's placeholder ('routed', `ROUTED_OAUTH`), a real
+  token in Docket's own env as '' (`CLAUDE_ROUTE_SECRETS`). It runs after
+  the warm pool keys the spec, so a warm process pins its own `~w=` address
+  and shapes still match. Proof on the real CLI, the fenced Work shapes
+  (`settingSources` `['user']` and `[]`) included:
+  drivers/claudeRoute.proof.test.ts.
+- **An account with no sign-in here.** Core answers a request whose account
+  has no credential in the vault (or no saved profile) with its own 503
+  (`fail`, `aliax_proxy`), never sent upstream and never failed over: no
+  401 and no expired report shows such an account. The gateway holds that
+  503 (`HeldResponse`, as a 401) and, for an unpinned scope, asks the host
+  (`onNoCredential`): index.ts marks the account out as a 401 does
+  (`markOut(…, noCredential)`), so no pick or spawn lands there while
+  the mark holds (ten minutes for Claude), and names the best account with room (`substitute`); the same
+  bytes replay there, up to four more accounts, none twice. The thread
+  answers on the new account and its row follows. A pinned thread is never
+  moved off an account out for this reason (`substitute`'s `pin`): it gets
+  the 503 at once. So does a thread with no account left. Either leaves
+  the gateway with `x-should-retry: false` (gatewayCore.ts
+  `noSignInRefusal`), so the CLI ends the turn at once; the card says "No
+  usable Claude sign-in on this computer" (failureKind.ts), never an
+  overload, and the host does not resume it. A 503 the CLI does retry (an
+  Aliax-owned shim's) reads "Retrying", not "Provider overloaded": only a
+  529 is that (sessions.ts `phaseLine`).
+- **Managed settings outrank the route.** The CLI's managed (policy)
+  settings rank above `--settings`, and Docket does not try to beat them.
+  When `managed-settings.json` or a `managed-settings.d/*.json` drop-in
+  (/Library/Application Support/ClaudeCode on a Mac, /etc/claude-code on
+  Linux, C:\Program Files\ClaudeCode on Windows) sets a route env key or
+  `apiKeyHelper`, the Doctor's Claude Code row says so in Settings → Agent
+  apps (drivers/claudeManaged.ts `managedRouteNote`): threads there go out
+  unrouted. A Mac's MDM profile (`com.anthropic.claudecode`) is not read:
+  a known gap.
 - **One https port per codex thread.** Codex 0.158+ refuses an http
   `chatgpt_base_url` and keeps only the ORIGIN of an https one for the
   sampling call (`<origin>/backend-api/codex/responses`), so a path scope is

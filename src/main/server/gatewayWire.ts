@@ -120,6 +120,7 @@ export type MainCall =
   | { m: 'credentialFor'; service: string; account: string | null; serviceId?: ServiceId | null }
   | { m: 'substitute'; info: ScopedRequest }
   | { m: 'onUnauthorized'; info: ScopedRequest }
+  | { m: 'onNoCredential'; info: ScopedRequest }
   | { m: 'pickNext'; info: LimitInfo }
   | { m: 'usage'; serviceId: ServiceId; force: boolean }
 

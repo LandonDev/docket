@@ -4136,7 +4136,7 @@ export async function startServer(
       // the account leaves routing until it answers again, the request
       // replays under the best account with room, and with none left the
       // thread gets one row naming the account instead of codex's wording.
-      substitute: (info) => accounts.substitute(info.serviceId, info.account, info.model, info.thread),
+      substitute: (info) => accounts.substitute(info.serviceId, info.account, info.model, info.thread, info.pin),
       onUnauthorized: (info) => {
         registry.noteRefusal(info.thread, { status: 401, code: refusalCodeOf(info.body), account: info.account })
         if (accounts.markOut(info.serviceId, info.account)) console.log(`[gateway] ${info.service}: ${info.account} answered 401; out of routing until it answers again`)
@@ -4146,6 +4146,13 @@ export async function startServer(
         const provider = PROVIDER_OF[info.serviceId]
         if (!next) registry.signInNeeded(info.thread, provider && accounts.outFor(provider).includes(info.own) ? info.own : info.account)
         return next
+      },
+      // Core had no credential for an unpinned thread's account (a sign-in gone from the vault, never a 401 nor an
+      // expired report): the account leaves routing as a 401 takes it, so no pick lands there, and the request
+      // replays under the best account with room. With none, the refusal's own card ends the turn.
+      onNoCredential: (info) => {
+        if (accounts.markOut(info.serviceId, info.account, true)) console.log(`[gateway] ${info.service}: no sign-in for ${info.account} here; out of routing until it answers again`)
+        return accounts.substitute(info.serviceId, info.account, info.model, info.thread)
       },
       // Unscoped (terminal) traffic moved the global pin: the footer follows.
       onFailedOver: (info) => {

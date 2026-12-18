@@ -11,6 +11,7 @@ import { setAntigravityHost } from '@shared/antigravity'
 import { hasAppBridge } from '../apptools'
 import { INSTALL_LIMIT_MS, whileInstalling } from './installGate'
 import { retireWarm } from './warm'
+import { managedRouteNote } from './claudeManaged'
 import { unpacked } from '../appRoot'
 import { afterLaunch, readLaunchFact, writeLaunchFact } from '../launchFacts'
 import { commandShell, gitBash, pathOf, shellLine, withPath } from '../loginShell'
@@ -499,10 +500,14 @@ export function resolveClaude(): Promise<ClaudeChoice> {
 export async function checkProvider(provider: ProviderId): Promise<DoctorReport> {
   if (provider === 'claude') {
     const choice = await resolveClaude()
-    if (choice.path) return { found: true, path: choice.path, version: choice.version ?? undefined }
+    // Managed settings that move a thread off its route are the row's warning (claudeManaged.ts).
+    const managed = managedRouteNote()
+    const note = managed ? { error: managed } : {}
+    if (choice.path) return { found: true, path: choice.path, version: choice.version ?? undefined, ...note }
     return {
       found: true,
-      version: choice.version ? `${choice.version} (bundled)` : 'bundled Agent SDK'
+      version: choice.version ? `${choice.version} (bundled)` : 'bundled Agent SDK',
+      ...note
     }
   }
   if (provider === 'antigravity') return agyDoctorRow()

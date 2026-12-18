@@ -48,7 +48,7 @@ afterAll(async () => {
 })
 
 /** One turn under a config dir whose settings.json holds `settingsEnv`; the paths the stand-in saw. */
-async function turn(name: string, settings: Record<string, unknown>, pinned: boolean): Promise<Seen[]> {
+async function turn(name: string, settings: Record<string, unknown>, pinned: boolean, settingSources?: Options['settingSources']): Promise<Seen[]> {
   const configDir = join(dir, name)
   mkdirSync(join(configDir), { recursive: true })
   writeFileSync(join(configDir, 'settings.json'), JSON.stringify(settings))
@@ -68,6 +68,7 @@ async function turn(name: string, settings: Record<string, unknown>, pinned: boo
     },
     ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     extraArgs: { settings: JSON.stringify({ autoCompactEnabled: true }) },
+    ...(settingSources ? { settingSources } : {}),
     permissionMode: 'bypassPermissions',
     allowDangerouslySkipPermissions: true,
     ...(pinned
@@ -109,6 +110,27 @@ describe("the person's settings.json cannot unroute a thread", () => {
       expect(s.authorization).toBe('Bearer routed')
     }
   }, 90_000)
+
+  // A fenced Work or marked code thread reads only the user file, or none (claude.ts `fenceWorkOptions`); the flag's
+  // settings apply under either.
+  it('the control for a fenced Work thread: reading the user file alone, unpinned, it goes unscoped', async () => {
+    const got = await turn('control-user', personSettings(), false, ['user'])
+    expect(got.length).toBeGreaterThan(0)
+    expect(got.every((s) => s.path.startsWith('/unscoped/'))).toBe(true)
+  }, 90_000)
+
+  for (const [label, sources] of [['the user file alone', ['user']], ['no settings files', []]] as const) {
+    it(`a fenced thread that reads ${label} still arrives scoped under its routed sign-in`, async () => {
+      const name = `F${sources.length}`
+      const got = await turn(name, personSettings(), true, [...sources])
+      expect(got.length).toBeGreaterThan(0)
+      for (const s of got) {
+        expect(s.path.startsWith(`/claude/~t=${name};a=work/`)).toBe(true)
+        expect(s.apiKey).toBeUndefined()
+        expect(s.authorization).toBe('Bearer routed')
+      }
+    }, 90_000)
+  }
 
   it('a file that turns on Bedrock or a socket of its own still leaves the thread on its route', async () => {
     const got = await turn('T2', personSettings({ CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_UNIX_SOCKET: join(dir, 'nobody.sock') }), true)

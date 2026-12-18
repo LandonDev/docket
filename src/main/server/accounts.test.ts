@@ -413,6 +413,23 @@ describe('AccountsService', () => {
     expect(svc.markOut('claude-code', 'a@x.com')).toBe(true)
   })
 
+  it('an account the gateway had no credential for, with no expired report, leaves routing for unpinned threads and keeps its pins', async () => {
+    ;({ cleanup } = fixture())
+    const { svc } = service({ load: () => ({}) })
+    await svc.list()
+    // what index.ts `onNoCredential` does with core's no-sign-in refusal for an unpinned thread on a@x.com
+    expect(svc.markOut('claude-code', 'a@x.com', true)).toBe(true)
+    expect(svc.substitute('claude-code', 'a@x.com', 'claude-fable-5-1', 'T')).toBe('b@x.com')
+    const meta = { id: 'new', provider: 'claude', model: 'claude-fable-5-1', account: null } as never
+    expect(svc.routeFor(meta, null).route).toEqual({ account: 'b@x.com', pin: false })
+    // a pin never moves, at the spawn or at the gateway: the thread stays on it and stops with the refusal's card
+    expect(svc.routeFor(meta, { name: 'a@x.com', level: 'project' }).route).toEqual({ account: 'a@x.com', pin: true })
+    expect(svc.substitute('claude-code', 'a@x.com', 'claude-fable-5-1', 'P', true)).toBeNull()
+    // a 401 on it later is a dead sign-in like any other, where the gateway's rule for out accounts applies to pins too
+    svc.markOut('claude-code', 'a@x.com')
+    expect(svc.substitute('claude-code', 'a@x.com', 'claude-fable-5-1', 'P', true)).toBe('b@x.com')
+  })
+
   it('a Codex 401 holds until the account\'s own usage read answers: past ten minutes it is still out, a 200 lifts it (G8)', async () => {
     ;({ cleanup } = fixture())
     vault.upsertProfile('codex', { name: 'd@x.com', accountId: '4', email: 'd@x.com', createdAt: 4 })

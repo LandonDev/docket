@@ -64,6 +64,8 @@ export interface ScopedRequest {
   account: string
   /** The account the thread's own scope names. */
   own: string
+  /** The thread's scope is a pin (his choice of account). */
+  pin?: boolean
   /** The request body's `model`, when it had one. */
   model: string | null
   /** On a 401: the upstream body's first bytes, for its error code (never logged, never stored). */
@@ -80,6 +82,9 @@ export interface RoutingHooks {
   substitute?: (info: ScopedRequest) => string | null
   /** A scoped request answered 401 under `account`: the account to replay it under, or null to pass the 401 through. */
   onUnauthorized?: (info: ScopedRequest) => string | null
+  /** Core refused an unpinned scoped request for want of a credential under `account` (`noSignInRefusal`): the account
+   *  to replay it under, or null to pass the refusal through. */
+  onNoCredential?: (info: ScopedRequest) => string | null
   /** The upstream fetch rejected (no answer at all): the limits log keeps a `network` record of it. */
   onNetwork?: (info: NetworkInfo) => void
   /** A forwarded request went out; the registry starts the thread's provider wait on it. */
@@ -166,6 +171,7 @@ export interface ControlPlane {
   usage(serviceId: ServiceId, force: boolean): Promise<UsageReport[]>
   substitute(info: ScopedRequest): Promise<string | null>
   onUnauthorized(info: ScopedRequest): Promise<string | null>
+  onNoCredential(info: ScopedRequest): Promise<string | null>
   /** A real limit: the account to replay under. Absent, a 429 passes through and nothing is charged (core's rule). */
   pickNext?(info: LimitInfo): Promise<string | null>
   /** A 429 charged one of the account's windows. */
@@ -551,7 +557,11 @@ export class GatewayCore {
    * then it goes out under the substitute, as a pin, so core drops any
    * override it held for the thread. A 401 is held back and the same bytes
    * replay once under whatever the host names next; with nothing to name the
-   * 401 goes through as it came.
+   * 401 goes through as it came. Core's own refusal for want of a credential
+   * (`noSignInRefusal`: a sign-in gone from the vault, which no 401 and no
+   * expired report ever shows) is held the same way: an unpinned thread
+   * replays under each account the host names that it has not tried, and a
+   * pinned one, which never moves, gets the refusal at once.
    */
   private async forwardScoped(req: IncomingMessage, res: ServerResponse, service: string, serviceId: ServiceId, scope: RouteScope): ReturnType<typeof forward> {
     const c = this.options.control
@@ -562,8 +572,9 @@ export class GatewayCore {
     const model = scanModel(body) ?? scope.model ?? null
     // The measuring seam alone parses a body; the byte path never does.
     const shaped = startShape(this.shape, url, body, req.headers['content-encoding'], (line) => console.log(`${this.label} ${line}`))
-    const info = (account: string, body?: string): ScopedRequest => ({ service, serviceId, thread: scope.thread, account, own: scope.account, model, ...(body !== undefined ? { body } : {}) })
+    const info = (account: string, body?: string): ScopedRequest => ({ service, serviceId, thread: scope.thread, account, own: scope.account, ...(scope.pin ? { pin: true } : {}), model, ...(body !== undefined ? { body } : {}) })
     let substitute = await c.substitute(info(routeOf(scope.thread) ?? scope.account))
+    const lacking: string[] = []
     for (let attempt = 0; ; attempt++) {
       // A substitute keeps the scope's service: a Meta key stands in for a Meta key.
       const effective: RouteScope = substitute ? { ...scope, account: substitute, pin: true } : scope
@@ -589,6 +600,15 @@ export class GatewayCore {
           continue
         }
       }
+      if (held.status === 503 && !scope.pin && noSignInRefusal(held.heldBody())) {
+        // Core sent nothing: the account it would have spent from is core's route for the thread, else the scope's.
+        lacking.push(routeOf(scope.thread) ?? effective.account)
+        const next = await c.onNoCredential(info(lacking.at(-1)!))
+        if (next && !lacking.includes(next) && lacking.length <= MAX_NO_CREDENTIAL_REPLAYS) {
+          substitute = next
+          continue
+        }
+      }
       held.flush()
       if (shaped) {
         shaped.tap.end()
@@ -600,10 +620,14 @@ export class GatewayCore {
 
 }
 
+/** How many accounts an unpinned request tries after the first one core had no credential for. */
+const MAX_NO_CREDENTIAL_REPLAYS = 4
+
 /**
  * The response forward writes to while the request may still replay: a 401
- * is kept whole (it is small) until the caller decides, anything else goes
- * straight through. Mirrors the surface forward and `fail` use.
+ * or a 503 is kept whole (each is small: a provider's error, or core's own
+ * `fail`) until the caller decides, anything else goes straight through.
+ * Mirrors the surface forward and `fail` use.
  */
 export class HeldResponse {
   status: number | null = null
@@ -622,7 +646,7 @@ export class HeldResponse {
 
   writeHead(status: number, headers: Record<string, string> = {}): this {
     this.status = status
-    if (status === 401) this.held = { headers, chunks: [] }
+    if (status === 401 || status === 503) this.held = { headers, chunks: [] }
     else {
       this.through = true
       this.res.writeHead(status, headers)
@@ -661,13 +685,18 @@ export class HeldResponse {
     return Buffer.concat(this.held.chunks).subarray(0, 4096).toString('utf8')
   }
 
+  /** The held body whole (`noSignInRefusal` reads only a short one). */
+  heldBody(): Buffer | undefined {
+    return this.held ? Buffer.concat(this.held.chunks) : undefined
+  }
+
   /** Send what was held, if anything was. */
   flush(): void {
     if (!this.held) return
     const { headers, chunks } = this.held
     this.held = null
     this.through = true
-    this.res.writeHead(401, headers)
+    this.res.writeHead(this.status ?? 401, headers)
     this.res.end(Buffer.concat(chunks))
   }
 }

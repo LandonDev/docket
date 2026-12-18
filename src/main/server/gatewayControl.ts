@@ -46,6 +46,10 @@ export class InProcessControl implements ControlPlane {
     return this.hooks.onUnauthorized?.(info) ?? null
   }
 
+  async onNoCredential(info: ScopedRequest): Promise<string | null> {
+    return this.hooks.onNoCredential?.(info) ?? null
+  }
+
   observeLimit(...[serviceId, name, limit]: Parameters<ControlPlane['observeLimit']>): void {
     // Both gateway modes land here: the child's event through the host, the in-process core directly.
     observingLimit(limit, () => localAccounts.observeLimit(serviceId, name, limit))

@@ -126,6 +126,10 @@ export class PortControl implements ControlPlane {
     return this.calls.call({ m: 'onUnauthorized', info })
   }
 
+  async onNoCredential(info: ScopedRequest): Promise<string | null> {
+    return this.calls.call({ m: 'onNoCredential', info })
+  }
+
   pickNext(info: LimitInfo): Promise<string | null> {
     return this.calls.call({ m: 'pickNext', info })
   }
