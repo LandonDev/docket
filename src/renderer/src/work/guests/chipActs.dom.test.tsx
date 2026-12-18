@@ -107,7 +107,7 @@ describe("a draft's guest link chip", () => {
     await waitFor(() => expect(calls.asked.find((c) => c.method === "work.guests.setDownloads")?.params).toEqual({ linkId: "kenlink01", downloads: ["pdf"] }));
   });
 
-  it("Manage… on a Purdue job's link opens the sheet as Purdue's: purdue.edu first, and the line beside Create link", async () => {
+  it("Manage… on a Purdue job's link opens the sheet as Purdue's: purdue.edu first, and the line under the form", async () => {
     calls.links = [link({ sector: "purdue" })];
     render(<ManageLinkHost />);
     await act(async () => chipLinkActs(() => undefined).manage("kenlink01"));

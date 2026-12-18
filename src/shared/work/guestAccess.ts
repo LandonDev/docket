@@ -250,6 +250,9 @@ export const PURDUE_DOMAIN = 'purdue.edu'
  */
 export function purdueLine(access: GuestAccess | null | undefined): string {
   const rule = tidyAccess(access)
-  const domains = !rule ? [] : rule.kind === 'domain' ? rule.domains : rule.emails.map((e) => (readEmail(e) ? domainOf(e) : ''))
-  return domains.length && domains.every((d) => d === PURDUE_DOMAIN) ? "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in." : "Purdue's data: this shares it outside Purdue."
+  if (!rule || accessRefusal(rule)) return "Purdue's data: this shares it outside Purdue."
+  const domains = rule.kind === 'domain' ? rule.domains : rule.emails.map(domainOf)
+  if (!domains.every((d) => d === PURDUE_DOMAIN)) return "Purdue's data: this shares it outside Purdue."
+  const who = rule.kind === 'domain' ? 'a purdue.edu mailbox' : 'one of these purdue.edu mailboxes'
+  return `Purdue's data: anyone who can read ${who} can open this. A mailed code is not Purdue's sign-in.`
 }

@@ -129,27 +129,40 @@ src/shared/work/guestAccess.ts) gets four things no other job does:
   (`PURDUE_DOMAIN`), and New link starts there again. He may pick anyone
   else; nothing stops him.
 - **The line says what a code proves.** Beside Create link,
-  `purdueLine(rule)` reads the rule as chosen. A rule that names purdue.edu
-  alone, as a domain or as addresses at it, says "Purdue's data: anyone who
-  can read a purdue.edu mailbox can open this. A mailed code is not
-  Purdue's sign-in." Any other rule, anyone with the link included, says
-  "Purdue's data: this shares it outside Purdue." A mailed code proves the
+  `purdueLine(rule)` reads the rule as chosen. The domain purdue.edu alone
+  says "Purdue's data: anyone who can read a purdue.edu mailbox can open
+  this. A mailed code is not Purdue's sign-in."; addresses all at
+  purdue.edu say "anyone who can read one of these purdue.edu mailboxes"
+  in its place. Any other rule, anyone with the link included, and a rule
+  no link could stand on, says "Purdue's data: this shares it outside
+  Purdue." A mailed code proves the
   guest can read that mailbox now: not that they are who the university
   says, nor that they still work there, nor that no one else reads the
   box. The line does not soften until a sign-in Purdue runs exists.
 - **A proof lasts a week**, not 30 days (`PURDUE_PASS_MS`), so a person who
   leaves the university loses the link within a week of their mailbox.
-  `links.admit` asks LifeOS for the link's job at each proof; a job it
-  cannot read then counts as Purdue, since the shorter pass is the safer
-  one.
+  `links.admit` asks LifeOS for the link's job at each proof and waits
+  1.5 s at most; a job it cannot read in that time counts as Purdue, since
+  the shorter pass is the safer one. It then reads the link again, so a
+  rule tightened or a revoke during the wait holds.
 - **Downloads start off** (`defaultDownloads`, "Downloads" below). The
   phone sends no downloads, so its links allow none.
 
 How the window knows: each row of `work.guests.list` carries `sector`, the
-job LifeOS names for its item (`GuestLinkRow.sector`, read through
-`sectorOf`, kept ten minutes, at most 1.5 s of waiting, a miss kept a
-minute). Absent means no job holds it or LifeOS did not answer; Manage then
-shows no Purdue line. A thread's answer reads the sector of its own scope.
+job LifeOS names for its item (`GuestLinkRow.sector`, `sectorKept` in
+links.ts). A job read serves ten minutes. One read per item runs at a time,
+and every list shares it; a list waits on it 1.5 s at most and is answered
+meanwhile with the job last read. A read that fails keeps that job and is
+tried again in a minute; only LifeOS's answer of no job takes it away.
+Absent means no job holds the item or LifeOS has never answered. The
+sheet reads `work.guests.forItem` too, whose rows carry the same `sector`:
+a sheet opened without the word (Manage… from a chip whose list timed
+out) becomes Purdue's when its rows say so, and starts its draft on
+purdue.edu with downloads off unless he has changed them. At a proof, a
+file LifeOS answers is in no job gets 30 days: that is an answer, not a
+failure. A thread's rows and a key that is not his carry
+no `sector` (`forThread`); a thread's answer reads the sector of its own
+scope.
 
 ## A person under a link
 
@@ -346,7 +359,7 @@ Each row is a check and a test. The tests are in
 | A probe without the secret learns a gate stands | A wrong secret answers the uniform 403 `gone`, on `/open` and on the three code routes | "a wrong secret never shows the gate"; "the code routes ask main for nothing a caller has no right to, and hold a caller to its limits" |
 | A forwarded code is typed in another browser | A code works only with the handle of the browser that asked, once, for ten minutes | `codes.test.ts` "a code is refused without its asker’s handle", "proves the mailbox it was mailed to and is used once", "works for ten minutes" |
 | A guessed code | Five tries a code, three codes in 15 minutes, 20 wrong a day a mailbox, ten wrong a caller in ten minutes; constant-time compare | `codes.test.ts` "the sixth guess finds no code", "the day’s wrong codes lock the address" |
-| A reused pass | Bound to its link and person by hash; useless without the secret; ends at Remove, a tightened rule, Replace address, Revoke, 30 days | "a pass opens only its own link", "an ended pass gets the gate" |
+| A reused pass | Bound to its link and person by hash; useless without the secret; ends at Remove, a tightened rule, Replace address, Revoke, 30 days, a week in a Purdue job (a job LifeOS cannot name in 1.5 s counts as Purdue; a file in no job gets 30 days; a pass made before a file moved into Purdue keeps its end) | "a pass opens only its own link", "an ended pass gets the gate", "a Purdue job's link holds a proof a week, never past the link's end", "a job LifeOS cannot name at the proof gets the week, the shorter pass", "a proof waits on LifeOS for the link's job no more than a moment, …" |
 | A look-alike domain | Exact match on an ASCII domain; a non-ASCII one is no address | `guestAccess.test.ts`, the table of look-alikes |
 | A plus-address | A named rule matches the address as typed; a person's key drops the `+tag` | `guestAccess.test.ts` "a plus-address is its mailbox"; "the 51st person is refused" |
 | A mail that never arrives | The gate stays shut; resend after 30 seconds within the caps; "Use another address"; a failed mail says so; one tell a day | `codes.test.ts` "no mail, no entry"; `hosted/guest/gate/gate.dom.test.tsx` "the gate offers no way round" |
@@ -647,8 +660,9 @@ Now:
   what to do: put the chip, as written, where the link should go (its reply,
   a mail draft, a chat reply, a document); he sees the link and its address
   goes in when he sends. A Purdue job's answer adds the Share sheet's line
-  for the rule it made (`purdueLine`), and its `domain` field asks for
-  purdue.edu when he names no one; the tool's own default stays anyone.
+  for the rule it made (`purdueLine`), and its `domain` field says to use
+  purdue.edu unless he gives an address outside it; the tool's own default
+  stays anyone.
   `emails` (20 at most, `THREAD_EMAILS_MAX`) or one `domain`, never both,
   makes it a gated link ("Who can open"); the answer then says who it opens
   for and that no code is mailed until he sends it. A thread sets a rule only
@@ -1583,7 +1597,7 @@ main frame alone (ios HostedItemView.swift).
   a Word file or a workbook says "Share this file from where it lives", never
   a Save As that offers no Docket kind;
   a mail's attachment draws no Share. A Purdue workspace's sheet starts on
-  anyone at purdue.edu and says beside Create link what that rule lets out
+  anyone at purdue.edu, and one wrapping line under the form says what the rule as chosen lets out; New link starts there again, downloads off
   (`purdueLine`, "Purdue" under "Who can open"); it does not stop him. A project has the same sheet from its page's bar
   (`ProjectShare`) and from the Sharing row of its settings sheet (the same `ProjectShare`,
   one row, never a second list of links); its sheet has no Can row.

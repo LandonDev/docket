@@ -43,7 +43,7 @@ import {
   type GuestSource,
 } from "./api";
 import { downloadKindOfSource, keepDownloads, keptDownloads } from "./downloads";
-import { gated, PURDUE_DOMAIN, purdueLine } from "@shared/work/guestAccess";
+import { gated, PURDUE_DOMAIN, PURDUE_SECTOR, purdueLine } from "@shared/work/guestAccess";
 import { PeopleDialog } from "./PeopleDialog";
 import { ANYONE, ruleOf, WhoCanOpen, WhoCanOpenDialog, whoRefusal, type Who } from "./WhoCanOpen";
 
@@ -58,7 +58,7 @@ export type ShareTarget = { source: GuestSource } | { why: string };
  * last opened and ends, and its menu: Replace address…, Who can open…, People… (a link with a rule: who proved an
  * email under it, PeopleDialog.tsx), the role, Revoke. Where no link can be made, one line says what to do
  * instead, in the form's place. A Purdue workspace's file is university data: a new link starts on anyone at
- * purdue.edu, and one line over Create link says what the rule as chosen lets out (`purdueLine`).
+ * purdue.edu, and one line under the form says what the rule as chosen lets out (`purdueLine`).
  * Making or widening a link is his press here; a thread only asks (`guest_link`, held in the Outbox). `focus` names the
  * link it opened for (a draft's chip, Manage…): that row's menu is open on it, where its access and downloads change.
  */
@@ -81,7 +81,7 @@ export default function ShareSheet({ env, target, title, purdue = false, focus, 
             <DialogFooter confirmLabel="Done" onConfirm={close} />
           </>
         ) : source ? (
-          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} startWho={who ?? (purdue ? PURDUE_WHO : ANYONE)} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
+          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} who={who} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
         ) : null}
       </ModalPanel>
     </Dialog>
@@ -92,9 +92,9 @@ function Sharing({
   env,
   source,
   title,
-  purdue,
+  purdue: told,
   focus,
-  startWho,
+  who: given,
   made,
   onMade,
   pending,
@@ -107,7 +107,7 @@ function Sharing({
   title: string;
   purdue: boolean;
   focus: string | undefined;
-  startWho: Who;
+  who: Who | undefined;
   made: { url: string; link: GuestLinkRow } | null;
   onMade(made: { url: string; link: GuestLinkRow } | null): void;
   pending: boolean;
@@ -115,6 +115,13 @@ function Sharing({
   onRefused(why: string): void;
   onClose(): void;
 }) {
+  // The caller's word, or the host's: an item whose links' rows say Purdue's job is Purdue's, though the caller did not know
+  // (Manage… from a chip whose list timed out).
+  const [hostPurdue, setHostPurdue] = useState(false);
+  const purdue = told || hostPurdue;
+  const startWho = given ?? (purdue ? PURDUE_WHO : ANYONE);
+  // He changed the rule or the downloads: a late word from the host leaves his draft as it is.
+  const touched = useRef(false);
   const roles = guestRolesOf(source);
   // What the guest may download: a document's or a sheet's formats (a project's link takes none), his last choice for the kind.
   const kind = downloadKindOfSource(source);
@@ -123,6 +130,7 @@ function Sharing({
   const [role, setRole] = useState<GuestRole>("view");
   const [days, setDays] = useState<string>("30");
   const [who, setWho] = useState<Who>(startWho);
+  const hasGiven = given !== undefined;
   // Create pressed: what is wrong with the rule is said from then on.
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,6 +148,13 @@ function Sharing({
         if (n !== reads.current) return true;
         setListError(null);
         setHome(got.env);
+        if (!told && (got.value ?? []).some((l) => l.sector === PURDUE_SECTOR)) {
+          setHostPurdue(true);
+          if (!touched.current) {
+            if (!hasGiven) setWho(PURDUE_WHO);
+            if (kind) setDownloads(keptDownloads(kind, true));
+          }
+        }
         setRows((got.value ?? []).filter((l) => isLive(l)));
         return true;
       },
@@ -151,7 +166,7 @@ function Sharing({
         return false;
       },
     );
-  }, [env, source, onRefused]);
+  }, [env, source, onRefused, told, hasGiven, kind]);
   useEffect(() => void load(), [load]);
   // A link made, changed or revoked anywhere (a held request he created in the Outbox): the host says so.
   useEffect(() => registry.linkOf(home).onPush((push) => push.push === "work.guests" && void load()), [home, load]);
@@ -171,8 +186,11 @@ function Sharing({
       const got = await guestsCall<GuestCreated>(env, "work.guests.create", { source, title, name: name.trim(), role, expiresAt: at(Number(days)), ...(kind ? { downloads } : {}), ...(gated(access) ? { access } : {}) });
       if (kind) keepDownloads(kind, downloads, purdue);
       onMade({ url: got.value.url, link: got.value.link });
+      // New link starts where this sheet started: the rule, and the downloads (none again in a Purdue job).
       setName("");
       setWho(startWho);
+      if (kind) setDownloads(keptDownloads(kind, purdue));
+      touched.current = false;
       setTried(false);
       void load();
     } catch (err) {
@@ -191,15 +209,14 @@ function Sharing({
           // The row as last read, so a rule changed below shows here at once.
           <MadeAddress url={made.url} link={rows?.find((r) => r.id === made.link.id) ?? made.link} />
         ) : (
-          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} who={who} onWho={setWho} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
+          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={(d) => { touched.current = true; setDownloads(d); }} name={name} onName={setName} who={who} onWho={(w) => { touched.current = true; setWho(w); }} tried={tried} role={role} onRole={setRole} days={days} onDays={setDays} error={error} note={purdue ? purdueLine(ruleOf(who)) : null} onSubmit={(event) => void submit(event)} />
         )}
         <LiveLinks env={home} rows={rows} focus={focus} error={listError} onRetry={() => load()} onChanged={() => load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
       </Region>
       {made ? (
         <DialogFooter start={<Button variant="ghost" size="sm" onClick={() => onMade(null)}>New link</Button>} confirmLabel="Done" onConfirm={onClose} />
       ) : (
-        // A Purdue workspace's file is university data: what the rule as chosen lets out, said once beside the press that shares it.
-        <DialogFooter note={purdue ? purdueLine(ruleOf(who)) : undefined} onCancel={onClose} confirmLabel="Create link" pending={pending} disabled={loading || !name.trim()} onConfirm={() => void submit()} />
+        <DialogFooter onCancel={onClose} confirmLabel="Create link" pending={pending} disabled={loading || !name.trim()} onConfirm={() => void submit()} />
       )}
     </>
   );
@@ -223,6 +240,7 @@ function ShareForm({
   days,
   onDays = NO_CHANGE,
   error,
+  note = null,
   onSubmit,
   bones = false,
 }: {
@@ -242,6 +260,8 @@ function ShareForm({
   days: string;
   onDays?(days: string): void;
   error: string | null;
+  /** A Purdue workspace's file is university data: what the rule as chosen lets out, under the rows, wrapping. */
+  note?: string | null;
   onSubmit?(event: FormEvent): void;
   bones?: boolean;
 }) {
@@ -287,6 +307,11 @@ function ShareForm({
           <ChoiceSelect size="sm" label="Ends" value={days} options={ENDS.map((d) => ({ value: String(d), label: dayOf(at(d)) }))} onChange={onDays} />
         </FieldRow>
       </div>
+      {note ? (
+        <p data-share-note="" className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      ) : null}
       <ErrorLine error={error} />
     </form>
   );

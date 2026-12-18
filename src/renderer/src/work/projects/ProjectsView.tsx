@@ -149,7 +149,7 @@ export function View(props: WorkViewProps) {
             {linking ? <LinkPicker env={env} workspaceId={workspace.id} project={linking.project} kind={linking.kind} onClose={() => setLinking(null)} /> : null}
             {sharing ? (
               <Suspense fallback={null}>
-                <ShareSheet env={env} target={{ source: { at: "lifeos", table: "projects", id: sharing.id } }} title={sharing.name} onClose={() => setSharing(null)} />
+                <ShareSheet env={env} target={{ source: { at: "lifeos", table: "projects", id: sharing.id } }} title={sharing.name} purdue={sector === "purdue"} onClose={() => setSharing(null)} />
               </Suspense>
             ) : null}
           </KitWaits>

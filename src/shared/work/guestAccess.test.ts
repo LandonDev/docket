@@ -186,6 +186,7 @@ describe('words', () => {
 describe("Purdue's line", () => {
   const OUTSIDE = "Purdue's data: this shares it outside Purdue."
   const INSIDE = "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in."
+  const NAMED = "Purdue's data: anyone who can read one of these purdue.edu mailboxes can open this. A mailed code is not Purdue's sign-in."
   it('says a link for anyone, or for any mailbox outside purdue.edu, shares outside Purdue', () => {
     expect(purdueLine(null)).toBe(OUTSIDE)
     expect(purdueLine({ kind: 'anyone' })).toBe(OUTSIDE)
@@ -196,11 +197,13 @@ describe("Purdue's line", () => {
   })
   it('says what a mailed code proves for purdue.edu alone or named purdue.edu mailboxes', () => {
     expect(purdueLine({ kind: 'domain', domains: ['Purdue.EDU'] })).toBe(INSIDE)
-    expect(purdueLine({ kind: 'emails', emails: ['pete@purdue.edu', 'Ana@Purdue.edu'] })).toBe(INSIDE)
+    expect(purdueLine({ kind: 'emails', emails: ['pete@purdue.edu', 'Ana@Purdue.edu'] })).toBe(NAMED)
   })
   it('never calls a rule that names nobody, or cannot be read, inside Purdue', () => {
     expect(purdueLine({ kind: 'emails', emails: [] })).toBe(OUTSIDE)
     expect(purdueLine({ kind: 'domain', domains: [] })).toBe(OUTSIDE)
     expect(purdueLine({ kind: 'emails', emails: ['not an email'] })).toBe(OUTSIDE)
+    // A rule no link can stand on says the same on the desktop and the phone (`ShareRules.purdueLine`): outside.
+    expect(purdueLine({ kind: 'emails', emails: Array.from({ length: 51 }, (_, i) => `p${i}@purdue.edu`) })).toBe(OUTSIDE)
   })
 })

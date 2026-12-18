@@ -577,11 +577,11 @@ describe('a person under a link', () => {
     expect(rows.find((l) => l.id === life.id)?.sector).toBe('life')
   })
 
-  it("a Purdue job's thread hears what its link's rule lets out, and the tool says to prefer purdue.edu there", async () => {
+  it("a Purdue job's thread hears what its link's rule lets out, and the tool says to use purdue.edu there", async () => {
     const r = await rig()
     r.convex.docs.set(OTHER, { _id: OTHER, sector: 'purdue', seq: 0, title: OTHER, shared: false, markdown: '', plain: '' })
     const tool = guestsTools.find((t) => t.name === 'guest_link')!
-    expect((tool.input as unknown as { shape: { domain: { description?: string } } }).shape.domain.description).toContain('In a Purdue job, prefer purdue.edu')
+    expect((tool.input as unknown as { shape: { domain: { description?: string } } }).shape.domain.description).toContain('In a Purdue job, use purdue.edu unless he gives an address outside it.')
     const ctx = { ...r.ctx, sessionId: 't1', scope: { sector: 'purdue', workspaceId: null }, canvas: { paneOf: (id: string) => id } } as never
     const say = async (args: Record<string, unknown>) => ((await tool.run({ docId: OTHER, name: 'Purdue staff', role: 'view', days: 7, ...args }, ctx)).content as { text: string }[])[0]!.text
     expect(await say({ domain: 'purdue.edu' })).toContain("Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in. Say so to him.")
@@ -594,6 +594,56 @@ describe('a person under a link', () => {
     r.convex.docs.delete(DOC)
     const ken = await proved(r, pu.id, KEN, 'Ken')
     expect(r.rt.store.session(pu.id, ken.pass, Date.now() + 7 * DAY + 60_000)).toBeNull()
+  })
+
+  it("a proof waits on LifeOS for the link's job no more than a moment, and holds to the link as it is after the wait", async () => {
+    const r = await rig()
+    const a = await make(r, 'view', acme)
+    const b = await make(r, 'view', acme)
+    // LifeOS never answers: each proof goes on after the wait, with the week.
+    ;(r.rt as unknown as { sectorOf: () => Promise<string | null> }).sectorOf = () => new Promise(() => {})
+    const started = Date.now()
+    const got = await r.rt.admit(a.id, proof(KEN), 'Ken Ito')
+    expect(got.ok).toBe(true)
+    expect(Date.now() - started).toBeLessThan(3_000)
+    if (got.ok) expect(r.rt.store.session(a.id, got.pass, Date.now() + 7 * DAY + 60_000)).toBeNull()
+    // A rule tightened while the proof waited holds: the person is not let in under the rule they no longer fit.
+    const waiting = r.rt.admit(b.id, proof(ANA), 'Ana')
+    r.rt.store.setAccess(b.id, { kind: 'emails', emails: [KEN] })
+    expect(await waiting).toEqual({ ok: false, why: 'rule' })
+    expect(r.rt.store.people(b.id)).toEqual([])
+  })
+
+  it("a link's row carries its item's job from one read shared by every list, kept when a read fails or is slow", async () => {
+    const r = await rig()
+    const a = await make(r, 'view', acme)
+    let calls = 0
+    let answer: () => Promise<string | null> = async () => 'purdue'
+    ;(r.rt as unknown as { sectorOf: () => Promise<string | null> }).sectorOf = () => (calls++, answer())
+    const sectorOfRow = async () => (await r.rt.list()).find((l) => l.id === a.id)?.sector
+    expect(await sectorOfRow()).toBe('purdue')
+    expect(await sectorOfRow()).toBe('purdue')
+    expect(calls).toBe(1)
+    const expire = () => ((r.rt as unknown as { sectorAt: Map<string, { until: number }> }).sectorAt.forEach((e) => (e.until = 0)))
+    // A failed read keeps the job last read, and is not tried again for a minute.
+    expire()
+    answer = async () => Promise.reject(new Error('LifeOS is down'))
+    expect(await sectorOfRow()).toBe('purdue')
+    expect(await sectorOfRow()).toBe('purdue')
+    expect(calls).toBe(2)
+    // A slow read: lists at once wait on one read, a moment at most, and are answered with the job last read.
+    expire()
+    let land: (sector: string | null) => void = () => {}
+    answer = () => new Promise((resolve) => (land = resolve))
+    const started = Date.now()
+    expect(await Promise.all([sectorOfRow(), sectorOfRow(), sectorOfRow()])).toEqual(['purdue', 'purdue', 'purdue'])
+    expect(Date.now() - started).toBeLessThan(3_000)
+    expect(calls).toBe(3)
+    // Once it lands, the next list has it; LifeOS's own answer of no job takes the job away.
+    land(null)
+    await sleep(0)
+    expect(await sectorOfRow()).toBeUndefined()
+    expect(calls).toBe(3)
   })
 
   it('a link with no rule takes no pass and makes no person', async () => {
@@ -1033,6 +1083,8 @@ describe('who is under a link', () => {
     const listed = (await handle(r, 'work.guests.list', {}, THREAD)).result as GuestLinkRow[]
     expect(listed[0]).toMatchObject({ id: a.id, access: named(KEN, ANA), peopleCount: 1 })
     expect(listed[0]).not.toHaveProperty('people')
+    // Nor the item's job: a thread knows its own.
+    expect(listed[0]).not.toHaveProperty('sector')
     expect(((await handle(r, 'work.guests.forItem', { source }, THREAD)).result as GuestLinkRow[])[0]).not.toHaveProperty('people')
     const tool = guestsTools.find((t) => t.name === 'guest_link_list')!
     const said = await tool.run({}, { ...r.ctx, sessionId: 't1', scope: { sector: 'life', workspaceId: null }, canvas: { paneOf: (id: string) => id } } as never)
@@ -1041,6 +1093,7 @@ describe('who is under a link', () => {
     expect(line).not.toContain('Ken Ito')
     // His own list carries them, and so does a paired window of his that may manage his links.
     const mine = (await handle(r, 'work.guests.list', {})).result as GuestLinkRow[]
+    expect(mine[0]!.sector).toBe('life')
     expect(mine[0]!.people).toMatchObject([{ id: ken.person, email: KEN, name: 'Ken Ito', via: 'code', open: 0, removedAt: null }])
     const paired = { kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'ui', keyId: 'k1' } as never
     expect(((await handle(r, 'work.guests.list', {}, paired)).result as GuestLinkRow[])[0]!.people).toHaveLength(1)

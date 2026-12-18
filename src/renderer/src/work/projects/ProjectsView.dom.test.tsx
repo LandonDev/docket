@@ -319,7 +319,7 @@ describe("the Projects view", () => {
     expect(client.acts.some((a) => a.startsWith("createProject"))).toBe(false);
   });
 
-  it("a project's ⋯ holds Share…, which opens the Share sheet on the LifeOS project", async () => {
+  it("a project's ⋯ holds Share…, which opens the Share sheet on the LifeOS project, in a Purdue job on anyone at purdue.edu", async () => {
     render(<Screen {...props()} />);
     fireEvent.click(await screen.findByText("Spring LAN"));
     // Share is no longer a bar verb.
@@ -332,6 +332,8 @@ describe("the Projects view", () => {
       fireEvent.click(await screen.findByRole("menuitem", { name: "Share…" }));
     });
     await waitFor(() => expect(hostCalls.some((c) => c.method.startsWith("work.guests"))).toBe(true));
+    expect(await screen.findByText("Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in.")).toBeTruthy();
+    expect(screen.getByDisplayValue("purdue.edu")).toBeTruthy();
   });
 
   it("a column card's Open project stands the view on that project, once", async () => {

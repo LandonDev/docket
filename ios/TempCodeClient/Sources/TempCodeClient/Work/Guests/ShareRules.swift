@@ -81,9 +81,9 @@ public enum ShareRules {
     /// Beside Create link in a Purdue workspace: what the rule as chosen lets out (`purdueLine`, guestAccess.ts).
     /// Only a rule that names purdue.edu alone stays inside, and a mailed code proves a mailbox, not Purdue's sign-in.
     public static func purdueLine(_ rule: GuestRule) -> String {
-        rule.onlyAt(GuestRule.purdueDomain)
-            ? "Purdue's data: anyone who can read a purdue.edu mailbox can open this. A mailed code is not Purdue's sign-in."
-            : "Purdue's data: this shares it outside Purdue."
+        guard rule.onlyAt(GuestRule.purdueDomain) else { return "Purdue's data: this shares it outside Purdue." }
+        let who = rule.kind == .domain ? "a purdue.edu mailbox" : "one of these purdue.edu mailboxes"
+        return "Purdue's data: anyone who can read \(who) can open this. A mailed code is not Purdue's sign-in."
     }
 
     /// Why a file is not shared by link (`SHARE_REFUSALS`), each saying what to do instead; held to the host's by

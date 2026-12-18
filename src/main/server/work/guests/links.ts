@@ -76,6 +76,15 @@ const READY_KEPT_MS = 60_000
 const SECTOR_KEPT_MS = 10 * 60_000
 const SECTOR_WAIT_MS = 1_500
 const withSector = (row: GuestLinkRow, sector: string | null | undefined): GuestLinkRow => (sector ? { ...row, sector } : row)
+/** `read`'s answer, or `fallback` once `ms` pass first; `read` must not reject. */
+const orAfter = <T>(read: Promise<T>, ms: number, fallback: T): Promise<T> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    void read.then((got) => {
+      clearTimeout(timer)
+      resolve(got)
+    })
+  })
 /** The next whole second: a token's `iat` is in seconds, so a cut there kills everything signed up to now. */
 const cutEdge = (now = Date.now()): number => (Math.floor(now / 1000) + 1) * 1000
 
@@ -198,7 +207,7 @@ export class GuestRuntime {
   private viewWaiters: (() => void)[] = []
   readonly store: GuestStore
   /** each item's job, as last read, until when it serves (`sectorKept`) */
-  private readonly sectorAt = new Map<string, { until: number; sector: string | null }>()
+  private readonly sectorAt = new Map<string, { until: number; sector: string | null; reading?: Promise<string | null> }>()
   /** whether each item's job could mail a code, as last read (`READY_KEPT_MS`) */
   private readonly readyAt = new Map<string, { at: number; got: { sector: string } | { why: NoCodeWhy } }>()
   /** LifeOS's part of a mailed code (`guestPublic:*`); a test's own */
@@ -255,25 +264,28 @@ export class GuestRuntime {
 
   /**
    * An item's job for a row ("purdue" starts the Share sheet on Purdue's rule): kept a while, since rows are read at
-   * every push. A list waits on LifeOS no more than `SECTOR_WAIT_MS`; an item it could not read is asked again in a
-   * minute, and its rows carry no job meanwhile.
+   * every push. One read per item at a time, which every list waiting on it shares; a list waits on it no more than
+   * `SECTOR_WAIT_MS`, and is answered meanwhile with the job last read. A read that fails keeps that job and is tried
+   * again in a minute: only LifeOS's own answer of no job takes a job away.
    */
-  private async sectorKept(source: GuestLinkSource): Promise<string | null> {
+  private sectorKept(source: GuestLinkSource): Promise<string | null> {
     const key = sourceKey(source)
     const kept = this.sectorAt.get(key)
-    if (kept && Date.now() < kept.until) return kept.sector
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), SECTOR_WAIT_MS)))
-    const read = this.sectorOf(source).catch(() => null)
-    const sector = await Promise.race([read, late])
-    clearTimeout(timer)
-    if (sector === undefined) {
-      // Too slow for this answer: kept for the next once it lands.
-      void read.then((got) => this.sectorAt.set(key, { until: Date.now() + (got ? SECTOR_KEPT_MS : READY_KEPT_MS), sector: got }))
-      return null
+    if (kept && Date.now() < kept.until) return Promise.resolve(kept.sector)
+    return orAfter(kept?.reading ?? this.readSector(key, source), SECTOR_WAIT_MS, kept?.sector ?? null)
+  }
+
+  private readSector(key: string, source: GuestLinkSource): Promise<string | null> {
+    const keep = (sector: string | null, ms: number): string | null => {
+      this.sectorAt.set(key, { until: Date.now() + ms, sector })
+      return sector
     }
-    this.sectorAt.set(key, { until: Date.now() + (sector ? SECTOR_KEPT_MS : READY_KEPT_MS), sector })
-    return sector
+    const reading = this.sectorOf(source).then(
+      (sector) => keep(sector, sector ? SECTOR_KEPT_MS : READY_KEPT_MS),
+      () => keep(this.sectorAt.get(key)?.sector ?? null, READY_KEPT_MS)
+    )
+    this.sectorAt.set(key, { until: 0, sector: null, ...this.sectorAt.get(key), reading })
+    return reading
   }
 
   /**
@@ -692,10 +704,13 @@ export class GuestRuntime {
    * the service told of them before this answers, so the token they next ask for names someone it knows.
    */
   async admit(linkId: string, visitor: ProvenVisitor, typedName?: string): Promise<Admitted> {
+    const asked = this.store.get(linkId)
+    if (!asked) return { ok: false, why: 'gone' }
+    // A Purdue job's link proves for a week; a job LifeOS cannot read in time counts as Purdue's, the shorter pass.
+    const sector = await orAfter(this.sectorOf(asked.source).catch(() => PURDUE_SECTOR), SECTOR_WAIT_MS, PURDUE_SECTOR)
+    // The link as it is now, not as it was before the wait: a rule tightened or a revoke meanwhile holds.
     const link = this.store.get(linkId)
     if (!link) return { ok: false, why: 'gone' }
-    // A Purdue job's link proves for a week; a job LifeOS did not name now counts as Purdue's, the shorter pass.
-    const sector = await this.sectorOf(link.source).catch(() => PURDUE_SECTOR)
     const got = admit(this.store, link, visitor, { typedName, owner: this.ownerName(), passMs: sector === PURDUE_SECTOR ? PURDUE_PASS_MS : GUEST_PASS_MS })
     if (got.ok) {
       await this.sync()

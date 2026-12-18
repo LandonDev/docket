@@ -19,8 +19,7 @@ struct ShareLinkSheet: View {
     var purdue = false
     /// The host that keeps this item's links: the one asked, or the one it named (`served elsewhere`).
     @State private var home: EnvironmentClient?
-    @State private var draft = GuestLinkDraft()
-    @State private var ruleStarted = false
+    @State private var draft: GuestLinkDraft
     @State private var days = ShareRules.defaultDays
     @State private var made: ShareRules.Made?
     /// An address the host made for this item or one of its links that no screen showed yet (`GuestAttempts.unseen`):
@@ -51,6 +50,16 @@ struct ShareLinkSheet: View {
 
     /// The serving host has answered the item's links: only then is Create offered (a redirect may still come).
     private var settled: Bool { links != nil }
+
+    init(client: EnvironmentClient, source: ShareSource, title: String, purdue: Bool = false) {
+        self.client = client
+        self.source = source
+        self.title = title
+        self.purdue = purdue
+        var draft = GuestLinkDraft()
+        draft.rule = purdue ? .purdue : GuestRule()
+        _draft = State(initialValue: draft)
+    }
 
     /// A Purdue job's link starts on anyone at purdue.edu; every other on anyone with the link.
     private var startRule: GuestRule { purdue ? .purdue : GuestRule() }
@@ -151,10 +160,9 @@ struct ShareLinkSheet: View {
         }
         // While a lost Create is read back, the form keeps what that press sent: a change now would be dropped.
         .disabled(phase == .checking || saving)
-        .onAppear {
-            if !source.roles.contains(draft.role) { draft.role = source.roles[0] }
-            if !ruleStarted { ruleStarted = true; draft.rule = startRule }
-        }
+        .onAppear { if !source.roles.contains(draft.role) { draft.role = source.roles[0] } }
+        // A workspace list that lands after the sheet opened still starts an untouched form on Purdue's rule.
+        .onChange(of: purdue) { if draft.rule == GuestRule() { draft.rule = startRule } }
     }
 
     /// The item's live links: nothing at all while there are none.
@@ -475,11 +483,11 @@ private struct GuestRuleFields: View {
 
     var body: some View {
         PageRow("Who Can Open") {
-            Picker("Who Can Open", selection: $rule.kind) {
+            // His pick of another kind starts its field empty; a rule set for him (Purdue's start) keeps its text.
+            Picker("Who Can Open", selection: Binding(get: { rule.kind }, set: { if $0 != rule.kind { rule = GuestRule(kind: $0, text: "") } })) {
                 ForEach(GuestRule.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .labelsHidden()
-            .onChange(of: rule.kind) { rule.text = "" }
         }
         .tcRow()
         if rule.kind != .anyone {

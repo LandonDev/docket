@@ -92,8 +92,8 @@ function linkLine(l: GuestLinkRow, zone: string, now = Date.now()): string {
   return `${chipOf(l.id)}: ${l.name}, ${thing(l.source)} ${l.title}, can ${roleWords(l.role)}${who}, ${state}, ${opened}, made by ${l.by === 'owner' ? 'him' : 'a thread'}`
 }
 
-/** A link as a thread reads it: its rule and a count, never the people who proved an email under it. */
-const forThread = ({ people: _people, ...row }: GuestLinkRow): GuestLinkRow => row
+/** A link as a thread reads it: its rule and a count, never the people who proved an email under it, nor its item's job. */
+const forThread = ({ people: _people, sector: _sector, ...row }: GuestLinkRow): GuestLinkRow => row
 
 export const guestsTools: WorkTool[] = [
   {
@@ -115,7 +115,7 @@ export const guestsTools: WorkTool[] = [
         .optional()
         .describe('What the guest may download from the page: a document docx, pdf, md; a sheet xlsx, csv, pdf; [] for none. Leave it out for the default: every format, none in a Purdue job.'),
       emails: z.array(z.string().max(254)).max(THREAD_EMAILS_MAX).optional().describe(`Only these addresses may open it (${THREAD_EMAILS_MAX} at most), each after a mailed code. Give emails or domain, not both; neither means anyone with the address.`),
-      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after a mailed code. In a Purdue job, prefer purdue.edu when he names no one.")
+      domain: z.string().max(253).optional().describe("Anyone with a mailbox at this domain may open it (an organisation's own, like purdue.edu), each after a mailed code. In a Purdue job, use purdue.edu unless he gives an address outside it.")
     }),
     readOnly: false,
     run: async (args, ctx) => {

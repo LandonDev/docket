@@ -432,21 +432,39 @@ describe("Share", () => {
     expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
     const inside = purdueLine({ kind: "domain", domains: ["purdue.edu"] });
     expect(inside).toContain("A mailed code is not Purdue's sign-in.");
-    expect(screen.getByText(inside).closest("[data-slot=dialog-footer]")).toBeTruthy();
+    expect(screen.getByText(inside).closest("form")).toBeTruthy();
     // Another domain beside it shares outside Purdue, and the line says so at once.
     fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu, acme.com" } });
-    expect(screen.getByText("Purdue's data: this shares it outside Purdue.").closest("[data-slot=dialog-footer]")).toBeTruthy();
+    expect(screen.getByText("Purdue's data: this shares it outside Purdue.").closest("form")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu" } });
     fireEvent.change(screen.getByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
+    // Downloads start off in a Purdue job; he may turn one on for this link.
+    const pressed = () => ["Word", "PDF", "Markdown"].filter((f) => screen.getByRole("button", { name: f }).getAttribute("aria-pressed") === "true");
+    expect(pressed()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "purdue.edu, acme.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Create link" }));
     await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
     const made = calls.list.filter((c) => c.method === "work.guests.create").at(-1)!.params;
-    expect(made.access).toEqual({ kind: "domain", domains: ["purdue.edu"] });
-    // Downloads stay off in a Purdue job under every rule.
-    expect(made.downloads).toEqual([]);
-    // New link starts on purdue.edu again.
+    expect(made.access).toEqual({ kind: "domain", domains: ["purdue.edu", "acme.com"] });
+    expect(made.downloads).toEqual(["pdf"]);
+    // New link starts where the sheet did: purdue.edu, and no downloads.
     fireEvent.click(screen.getByRole("button", { name: "New link" }));
     expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone at");
+    expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
+    expect(pressed()).toEqual([]);
+  });
+
+  it("starts as Purdue's when the item's links say its job is Purdue's, though the caller did not", async () => {
+    const { ShareButton } = await import("./Share");
+    calls.links = [{ ...LINK, sector: "purdue" }];
+    render(<ShareButton env="box" source={{ at: "file", host: "box", path: "/w/Plan.tcdoc" }} kind="document" title="Plan" />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await screen.findByRole("textbox", { name: "For" });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Who can open" }).textContent).toBe("Anyone at"));
+    expect((screen.getByRole("textbox", { name: "Domains" }) as HTMLInputElement).value).toBe("purdue.edu");
+    expect(["Word", "PDF", "Markdown"].filter((f) => screen.getByRole("button", { name: f }).getAttribute("aria-pressed") === "true")).toEqual([]);
+    expect(screen.getByText(/^Purdue's data: anyone who can read a purdue\.edu mailbox can open this\./).closest("form")).toBeTruthy();
   });
 
   it("opens from File → Share… or More through the item's own button", async () => {

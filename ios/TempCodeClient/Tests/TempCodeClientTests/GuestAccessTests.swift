@@ -81,7 +81,10 @@ import TempCodeContract
         #expect(GuestRule.purdue.refusal == nil)
         #expect(ShareRules.purdueLine(.purdue) == inside)
         #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "@Purdue.edu")) == inside)
-        #expect(ShareRules.purdueLine(GuestRule(kind: .emails, text: "ana@purdue.edu, ken@purdue.edu")) == inside)
+        #expect(ShareRules.purdueLine(GuestRule(kind: .emails, text: "ana@purdue.edu, ken@purdue.edu")) ==
+            "Purdue's data: anyone who can read one of these purdue.edu mailboxes can open this. A mailed code is not Purdue's sign-in.")
+        let many = (0...50).map { "p\($0)@purdue.edu" }.joined(separator: ", ")
+        #expect(ShareRules.purdueLine(GuestRule(kind: .emails, text: many)) == outside)
         #expect(ShareRules.purdueLine(GuestRule()) == outside)
         #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "purdue.edu, acme.com")) == outside)
         #expect(ShareRules.purdueLine(GuestRule(kind: .domain, text: "mail.purdue.edu")) == outside)
