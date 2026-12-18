@@ -420,6 +420,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     <div className="ov" data-view={view}>
       <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
       <div className="ov-body">
+        {/* The side list replaces .ov-list here while peeking. */}
         <div
           className="ov-list"
           ref={list}
