@@ -16,6 +16,19 @@ size, text size and motion.
   `code:<linkId>`, or one computer's `job:`/`code:<host>:<id>`).
   `src/renderer/src/lib/workspaceScheme.ts` reads and writes it for both
   layouts (`workspaceChoice`, `setWorkspaceScheme`, `workspaceKeyOf`).
+- A key that moves keeps its choice. The record keeps a choice under the key
+  it was made on; `workspaceChoice` folds the record's `links` hints and the
+  identity's moves (`moveSchemeKeys`, from One Docket's `moveKeys`) over the
+  entries with `mergeLayoutEntry` before the lookup, as the layout snapshot
+  does, and `setWorkspaceScheme` writes under the folded key. So a Light picked
+  on a repo of one computer is still worn once the repo gains a `linkId`, and
+  a newer choice under the link key wins.
+- The window keeps a copy of the record's choices (`docket.workspaceSchemes.v1`,
+  30 days, the layout record's cache rule; dropped with the record, on a
+  `follow` record and on the clear push). Until the record answers,
+  `workspaceChoice` reads the copy, so a new window or a deep link wears its
+  workspace's theme at the first render. The copy never makes a row
+  editable.
 - No choice is a rule, not a write (`defaultScheme`): `job:purdue` is light,
   every other workspace dark. His choice wins over it.
 - A place in no workspace is dark with no setting: Chats, Work Chats,
@@ -150,7 +163,10 @@ A window wears the theme of the workspace it shows.
 - `placeKey(projectCwd, catalog)` names the workspace at a place in Classic:
   null for Chats, Work Chats and a folder of no workspace (dark); undefined
   while the catalog or the host's wire id cannot say yet, and the window then
-  keeps the theme it wears. A repo linked into a job keeps its own key there.
+  keeps the theme it wears.
+- Classic's limit: a repo linked into a job has no job tab there, so it wears
+  its own key's choice (`code:…`), not the job's. One Docket shows it inside
+  the job's tab, which wears the job's choice.
 - `watchPlace()` follows the project store and the workspace catalog in
   Classic. Either can be the late one. The stores call back before React
   commits, so a place and its theme land in one frame.
@@ -277,9 +293,12 @@ the Work view.
   when the address, else `docket.placeScheme`, says `light`; anything else is
   dark. `boot.dom.test.ts` runs every combination of address, saved theme
   and system.
-- So a cold launch paints the workspace he left in its theme. The first
-  launch after the change wears what the window last wore and may flip once
-  when the record answers (Purdue from dark to light).
+- So a cold launch paints the workspace he left in its theme. boot.js cannot
+  know a new window's or a deep link's workspace (the link arrives after
+  load), so the splash wears what the window last wore and the first render
+  wears the window's copy of the choices (above). Only a window with no copy
+  yet (the first launch after the change) waits for the record and may flip
+  once (Purdue from dark to light).
 - The splash (src/renderer/index.html) draws its logo as a mask in the
   theme's ink, so it shows in light. Light's ground is `sidebar`, the
   window's own backing (`BACKING.light`), so a light launch steps once,
