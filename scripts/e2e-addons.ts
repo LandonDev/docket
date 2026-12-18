@@ -506,6 +506,14 @@ try {
       const m = line ? /delivered=\d+\(mcp=(\d+)\)/.exec(line) : null
       return m ? Number(m[1]) : null
     }
+    // A proof home holds no Codex sign-in and no account reaches it, so the driver refuses the thread before its
+    // harness starts (codexSignIn.ts `CODEX_NO_ACCOUNT`) and no gate line is written. An empty sign-in file, whose
+    // presence alone the driver asks, puts it on the path this leg times; the turn still ends for want of a token.
+    const signIn = join(mac.home, '.codex', 'auth.json')
+    if (mac.home !== homedir() && !existsSync(signIn)) {
+      mkdirSync(dirname(signIn), { recursive: true })
+      writeFileSync(signIn, '{}\n')
+    }
     const bareProj = join(mac.work, 'bare')
     mkdirSync(bareProj, { recursive: true })
     const bareWs = await rpc<{ id: string }>(mac, 'workspace.create', { path: bareProj, name: 'bare' })
