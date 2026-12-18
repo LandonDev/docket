@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { AWAY_SPACE_HELD } from '@shared/away'
 import { AwayService } from '../away'
 import { AwaySync } from './awaySync'
 
@@ -198,5 +199,77 @@ describe('AwaySync', () => {
     clock.t = 5_000
     box.set({ enabled: false })
     expect(record().state).toBe('in-step')
+  })
+})
+
+describe('a host this one sends to runs the older build', () => {
+  /** A link to an older box: it holds and answers the two kinds alone, as its schema drops everything else. */
+  const olderBox = () => {
+    let state: Record<string, unknown> = { enabled: false, code: false, work: false, at: 0, by: '' }
+    let updated = false
+    const strip = (s: Record<string, unknown>) => Object.fromEntries(Object.entries(s).filter(([key]) => key !== 'all' && key !== 'spaces'))
+    const l = {
+      id: 'env_box',
+      env: { name: 'box' },
+      connected: true,
+      update: () => void (updated = true),
+      request: vi.fn(async (method: string, params?: unknown) => {
+        // Updated, it speaks in records, though nobody has pressed anything there yet.
+        const never = { on: false, at: 0, by: '' }
+        if (method === 'away.get') return { state: updated ? { all: { code: never, work: never }, ...state } : strip(state), decided: { since: 0, threads: [] } }
+        if (method === 'away.apply') {
+          state = (params as { state: Record<string, unknown> }).state
+          return { state, applied: true }
+        }
+        throw new Error(`unknown method ${method}`)
+      })
+    }
+    return l
+  }
+
+  it('one workspace is not set alone, with the reason; all workspaces still is; an updated box lifts it', async () => {
+    const clock = { t: 1_000 }
+    const away = host('env_mac', clock)
+    const box = olderBox()
+    const sync = new AwaySync({ environmentId: 'env_mac', away, peers: { get: () => box as never, all: () => [box as never] }, now: () => clock.t, log: () => {} })
+    sync.start()
+    // Before the link has spoken nothing is known of it: the press goes through (awaySpaces.ts keeps it safe).
+    away.set({ space: { key: 'chats', on: true } })
+    away.set({ space: { key: 'chats', on: false } })
+    await sync.linkUp('env_box')
+    expect(() => away.set({ space: { key: 'job:studio', on: true } })).toThrow(AWAY_SPACE_HELD)
+    expect(away.on('job:studio')).toBe(false)
+    expect(Object.keys(away.get().state.spaces ?? {})).not.toContain('job:studio')
+    // All workspaces, and an older client's kind, are plain kind records the older box passes on whole.
+    clock.t = 2_000
+    away.set({ enabled: true })
+    expect([away.on('job:studio'), away.on('chats')]).toEqual([true, true])
+    away.set({ code: false })
+    expect([away.on('job:studio'), away.on('chats')]).toEqual([true, false])
+    expect(() => away.set({ space: { key: 'chats', on: true } })).toThrow(AWAY_SPACE_HELD)
+    // The box is updated: its next word carries records, and one workspace can be set alone again.
+    box.update()
+    await sync.linkUp('env_box')
+    clock.t = 3_000
+    away.set({ space: { key: 'chats', on: true } })
+    expect([away.on('chats'), away.on('code:l_repo')]).toEqual([true, false])
+  })
+
+  it("an older box's push holds it too, and a link that is gone holds nothing", async () => {
+    const clock = { t: 1_000 }
+    const away = host('env_mac', clock)
+    const box = olderBox()
+    let links = [box]
+    const sync = new AwaySync({ environmentId: 'env_mac', away, peers: { get: () => links[0] as never, all: () => links as never }, now: () => clock.t, log: () => {} })
+    sync.start()
+    sync.onPeerPush('env_box', { push: 'away', state: { enabled: false, code: false, work: false, at: 0, by: '' }, decided: { since: 0, threads: [] } })
+    expect(() => away.set({ space: { key: 'chats', on: true } })).toThrow(AWAY_SPACE_HELD)
+    // Another link speaks in records while the older one is gone: nothing holds.
+    const newer = { ...olderBox(), id: 'env_other' }
+    newer.update()
+    links = [newer]
+    await sync.linkUp('env_other')
+    away.set({ space: { key: 'chats', on: true } })
+    expect(away.on('chats')).toBe(true)
   })
 })

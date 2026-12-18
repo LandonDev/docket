@@ -183,18 +183,25 @@ describe('an older peer or client', () => {
     // What the older host now holds for Code: off, as told, written by nobody.
     const echo: AwayState = { enabled: false, code: mine.code, work: mine.work, codeAt: mine.codeAt, workAt: mine.workAt, at: mine.at, by: mine.by, codeBy: mine.codeBy, workBy: mine.workBy }
     expect(sameAwayRecords(awayRecordsOf(mergeAway(mine, echo)), awayRecordsOf(mine))).toBe(true)
-    // Even under a later stamp, and even when it says on: a worked-out value is nobody's press.
-    for (const code of [true, false]) {
-      const later = { ...echo, code, codeAt: 9_999, at: 9_999 }
-      expect(KEYS.filter((key) => awayOnFor(mergeAway(mine, later), key)), String(code)).toEqual(CODE_KEYS.filter((k) => k !== REPO))
-    }
+    // A worked-out ON is nobody's press, under any stamp: it never turns the workspace he turned off back on.
+    const on = { ...echo, code: true, codeAt: 9_999, at: 9_999 }
+    expect(KEYS.filter((key) => awayOnFor(mergeAway(mine, on), key))).toEqual(CODE_KEYS.filter((k) => k !== REPO))
+    // A worked-out OFF newer than what this host itself tells older readers is news from another computer behind
+    // the older one: the kind turns off here. Coarse, and never more away than he set.
+    const off = { ...echo, code: false, codeAt: 9_999, at: 9_999 }
+    expect(KEYS.filter((key) => awayOnFor(mergeAway(mine, off), key))).toEqual([])
+    // At or under this host's own told stamp it is this host's own word coming back.
+    const stale = { ...echo, code: false, codeAt: mine.codeAt! - 1, at: mine.at }
+    expect(sameAwayRecords(awayRecordsOf(mergeAway(mine, stale)), awayRecordsOf(mine))).toBe(true)
   })
 
   it('an older host that updates holding a worked-out kind starts that kind from nothing and takes the records', () => {
     const truth = space(kinds(NONE, { code: true }, 10, 'env_box'), REPO, false, 20, 'env_box')
     const told = awayStateFrom(truth)
     const saved: AwayState = { enabled: false, code: told.code, work: told.work, codeAt: told.codeAt, workAt: told.workAt, at: told.at, by: told.by, codeBy: told.codeBy, workBy: told.workBy }
-    expect(awayRecordsOf(saved).all.code).toEqual({ on: false, at: 0, by: '' })
+    // Off as told, at the stamp it was told under, by nobody: the records it stood for win at the first join.
+    expect(awayRecordsOf(saved).all.code).toEqual({ on: false, at: told.codeAt, by: AWAY_DERIVED_WRITER })
+    expect(awayRecordsOf({ ...saved, code: true }).all.code).toEqual({ on: false, at: 0, by: '' })
     const joined = mergeAwayRecords(awayRecordsOf(saved), truth)
     expect(sameAwayRecords(joined, truth)).toBe(true)
     // and the other way round, the box keeps every workspace as it was
@@ -209,6 +216,107 @@ describe('an older peer or client', () => {
     const flipped = awayStateFrom(space(kinds(NONE, { code: true }, 10), REPO, false, 100))
     expect(awayOnFor(mergeAway(flipped, press), REPO)).toBe(false)
     expect(awayOnFor(mergeAway(flipped, press), SOLO)).toBe(true)
+  })
+})
+
+describe('two current computers with an older one between them', () => {
+  /** The older build: it keeps the old fields alone (its schema drops the rest) and joins each kind by its stamp. */
+  const strip = (s: AwayState): AwayState => ({ enabled: s.enabled, code: s.code, work: s.work, codeAt: s.codeAt, workAt: s.workAt, at: s.at, by: s.by, codeBy: s.codeBy, workBy: s.workBy })
+  const olderJoin = (mine: AwayState, theirs: AwayState): AwayState => {
+    const on = awayKindsOf(mine)
+    const at = awayStampsOf(mine)
+    const by = awayWritersOf(mine)
+    for (const kind of ['code', 'work'] as const) {
+      if (awayStampsOf(theirs)[kind] <= at[kind]) continue
+      on[kind] = awayKindsOf(theirs)[kind]
+      at[kind] = awayStampsOf(theirs)[kind]
+      by[kind] = awayWritersOf(theirs)[kind]
+    }
+    return awayStateOf(on, Math.max(mine.at, theirs.at), theirs.at > mine.at ? theirs.by : mine.by, at, by)
+  }
+  /** Three hosts, the hub the older build: every change goes mac → hub → the other mac, and back, until nothing moves. */
+  function fleet() {
+    const host = { mac1: NONE, mac2: NONE, hub: { enabled: false, at: 0, by: '' } as AwayState }
+    const settle = (): void => {
+      for (let round = 0; round < 6; round++) {
+        for (const mac of ['mac1', 'mac2'] as const) {
+          host.hub = olderJoin(host.hub, strip(awayStateFrom(host[mac])))
+          host[mac] = mergeAwayRecords(host[mac], awayRecordsOf(host.hub))
+        }
+      }
+    }
+    const on = (mac: 'mac1' | 'mac2'): string[] => KEYS.filter((key) => awayOnFor(awayStateFrom(host[mac]), key))
+    return { host, settle, on }
+  }
+
+  it('one workspace turned off at one computer never stays away at the other: its kind turns off there', () => {
+    const f = fleet()
+    f.host.mac1 = kinds(f.host.mac1, { code: true, work: true }, 1_000, 'mac1')
+    f.settle()
+    expect(f.on('mac2')).toEqual(KEYS)
+    // He turns Chats off at the first computer. The hub passes on no record of it, only "Code is off".
+    f.host.mac1 = space(f.host.mac1, 'chats', false, 2_000, 'mac1')
+    f.settle()
+    expect(f.on('mac1')).toEqual(KEYS.filter((key) => key !== 'chats'))
+    expect(awayKindsOf(f.host.hub)).toEqual({ code: false, work: true })
+    // The second computer is never more away than he set: Chats is off there. Coarsely: all of Code is.
+    expect(f.on('mac2')).not.toContain('chats')
+    expect(f.on('mac2')).toEqual(WORK_KEYS)
+    // And the first computer's own word coming back through the hub took nothing from it.
+    expect(f.on('mac1')).toEqual(KEYS.filter((key) => key !== 'chats'))
+  })
+
+  it('one workspace turned on at one computer turns nothing on at the other', () => {
+    const f = fleet()
+    f.host.mac1 = space(f.host.mac1, JOB, true, 1_000, 'mac1')
+    f.settle()
+    expect(f.on('mac1')).toEqual([JOB])
+    expect(awayKindsOf(f.host.hub)).toEqual({ code: false, work: false })
+    expect(f.on('mac2')).toEqual([])
+    // Nor when every workspace he can see there is on one by one: "all on" is only ever his press of all.
+    for (const [i, key] of WORK_KEYS.entries()) f.host.mac1 = space(f.host.mac1, key, true, 2_000 + i, 'mac1')
+    f.settle()
+    expect(f.on('mac2')).toEqual([])
+  })
+
+  it('at no step is either computer more away than what he set, press by press', () => {
+    const f = fleet()
+    // What he set: every press in order on one set of records, as if no older computer stood between.
+    let set = NONE
+    const presses: [(records: AwayRecords, now: number) => AwayRecords, 'mac1' | 'mac2'][] = [
+      [(r, now) => kinds(r, { code: true, work: true }, now, 'he'), 'mac1'],
+      [(r, now) => space(r, REPO, false, now, 'he'), 'mac1'],
+      [(r, now) => space(r, JOB, false, now, 'he'), 'mac2'],
+      [(r, now) => space(r, REPO, true, now, 'he'), 'mac1'],
+      [(r, now) => kinds(r, { work: true }, now, 'he'), 'mac2'],
+      [(r, now) => space(r, 'workChats', false, now, 'he'), 'mac1'],
+      [(r, now) => space(r, SOLO, false, now, 'he'), 'mac2'],
+      [(r, now) => kinds(r, { code: false, work: false }, now, 'he'), 'mac2'],
+      [(r, now) => space(r, SOLO, true, now, 'he'), 'mac2'],
+      [(r, now) => kinds(r, { code: true }, now, 'he'), 'mac1'],
+      [(r, now) => space(r, 'chats', false, now, 'he'), 'mac2']
+    ]
+    for (const [i, [press, at]] of presses.entries()) {
+      const now = 1_000 * (i + 1)
+      const pressed = press(f.host[at], now)
+      // A press that changes nothing on the computer he is at is no press: its switch already reads that way.
+      if (pressed === f.host[at]) continue
+      f.host[at] = pressed
+      set = press(set, now)
+      f.settle()
+      const meant = new Set(KEYS.filter((key) => awayOnFor(awayStateFrom(set), key)))
+      for (const mac of ['mac1', 'mac2'] as const) expect(f.on(mac).filter((key) => !meant.has(key)), `press ${i} at ${at}, ${mac}`).toEqual([])
+    }
+  })
+
+  it('once the two exchange records directly, the worked-out off gives way to the records it stood for', () => {
+    const f = fleet()
+    f.host.mac1 = space(kinds(f.host.mac1, { code: true, work: true }, 1_000, 'mac1'), 'chats', false, 2_000, 'mac1')
+    f.settle()
+    expect(f.host.mac2.all.code).toMatchObject({ on: false, by: AWAY_DERIVED_WRITER })
+    const joined = mergeAwayRecords(f.host.mac2, f.host.mac1)
+    expect(sameAwayRecords(joined, f.host.mac1)).toBe(true)
+    expect(sameAwayRecords(mergeAwayRecords(f.host.mac1, f.host.mac2), f.host.mac1)).toBe(true)
   })
 })
 

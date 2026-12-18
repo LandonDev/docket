@@ -1,5 +1,5 @@
 import type { ServerPush } from '@shared/contract'
-import type { AwayState } from '@shared/away'
+import { AWAY_SPACE_HELD, type AwayState } from '@shared/away'
 import type { AwaySnapshot } from '@shared/contract-away'
 import type { AwayService } from '../away'
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
@@ -39,7 +39,7 @@ export const AWAY_STATUS_KEY = 'away-sync.status'
 
 export interface AwaySyncDeps {
   environmentId?: string
-  away: Pick<AwayService, 'get' | 'apply' | 'onChange'>
+  away: Pick<AwayService, 'get' | 'apply' | 'onChange' | 'holdSpaces'>
   peers: Pick<Peers, 'get' | 'all'>
   /** Where the ledger is kept; in memory without one. */
   store?: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
@@ -98,6 +98,7 @@ export class AwaySync {
       // Each side takes the other's newer records (AwayService.apply merges record by record), so workspaces
       // flipped on each side while apart keep both flips.
       const theirs = (await link.request<AwaySnapshot>('away.get')).state
+      this.heard(id, theirs)
       this.applyFrom(id, theirs)
       await link.request('away.apply', { state: this.deps.away.get().state })
       this.ledger.done(id)
@@ -113,10 +114,27 @@ export class AwaySync {
   /** A peer's `away` push: applied when newer. Consumes it. */
   onPeerPush(from: string, push: ServerPush): boolean {
     if (push.push !== 'away') return false
+    this.heard(from, push.state)
     this.applyFrom(from, push.state)
     // Its newest state is here now.
     this.ledger.done(from)
     return true
+  }
+
+  /** The links whose host last spoke in the older build's shape: no records, the two kinds alone. */
+  private readonly older = new Set<string>()
+
+  /**
+   * A linked host's own state, as it said it. One with no records runs the older build: it would pass this host's
+   * state on to his other computers as "all of a kind" alone, so one workspace is not set alone while such a link
+   * stands (AwayService.holdSpaces). A link that is gone holds nothing; one that is down keeps its last word.
+   */
+  private heard(id: string, state: AwayState): void {
+    if (state.all) this.older.delete(id)
+    else this.older.add(id)
+    const links = new Set(this.deps.peers.all().map((link) => link.id))
+    for (const known of this.older) if (!links.has(known)) this.older.delete(known)
+    this.deps.away.holdSpaces(this.older.size ? AWAY_SPACE_HELD : null)
   }
 
   private applyFrom(id: string, state: AwayState): void {

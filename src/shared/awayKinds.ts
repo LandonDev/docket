@@ -50,3 +50,10 @@ export const awayStateOf = (
 })
 
 export const AWAY_OFF_STATE: AwayState = { enabled: false, code: false, work: false, at: 0, by: '' }
+
+/**
+ * What a host answers a press on one workspace while a computer it sends its state to runs the older build: that
+ * computer keeps no workspace's switch and passes on only "all of a kind", so his other computers would not hear
+ * the press as he made it. All workspaces at once still works.
+ */
+export const AWAY_SPACE_HELD = 'A linked computer runs an older Docket. Until it is updated, Away is set for all workspaces at once.'

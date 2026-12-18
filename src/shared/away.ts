@@ -6,6 +6,7 @@ import { isWindowKey } from './workspaceLayoutMerge'
 export {
   AWAY_KINDS,
   AWAY_OFF_STATE,
+  AWAY_SPACE_HELD,
   awayKindsOf,
   awayStampsOf,
   awayStateOf,

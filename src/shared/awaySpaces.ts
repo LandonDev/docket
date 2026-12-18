@@ -29,8 +29,11 @@ export const MAX_AWAY_SPACES = 512
 
 /**
  * The writer of an old reader's `code` or `work` when it is worked out from several records ("every workspace of
- * this kind is away"): no press of anyone's, so a host that gets it back from an older peer, or finds it saved
- * from before its own update, takes nothing from it.
+ * this kind is away"): no press of anyone's. Worked out as ON it is never taken: an older peer sending it back
+ * would turn on a workspace he turned off. Worked out as OFF it is taken as the kind's off where it is newer than
+ * what this host itself tells older readers (`joinKind`): an older hub between two current computers passes on
+ * nothing else of a workspace he turned off, and the other computer must never stay more away than he set. That
+ * is coarse (the whole kind turns off there) and safe; this host's own told value coming back changes nothing.
  */
 export const AWAY_DERIVED_WRITER = 'derived'
 
@@ -66,14 +69,16 @@ function pruned(records: AwayRecords): AwayRecords {
 /**
  * A state's records. One saved or sent before workspaces had switches holds `code` and `work` alone: each is its
  * kind's record, so every workspace starts from its kind's value and no thread changes at the update. A kind an
- * older host holds as worked out (AWAY_DERIVED_WRITER) is nobody's press and reads as never written.
+ * older host holds as worked out (AWAY_DERIVED_WRITER) is nobody's press: on, it reads as never written; off, it
+ * is an off of that kind at its stamp, which a join takes only where it is news (`joinKind`).
  */
 export function awayRecordsOf(state: AwayState): AwayRecords {
   if (state.all) return pruned({ all: { code: state.all.code, work: state.all.work }, spaces: state.spaces ?? {} })
   const on = awayKindsOf(state)
   const at = awayStampsOf(state)
   const by = awayWritersOf(state)
-  const mark = (kind: AwayKind): AwayMark => (by[kind] === AWAY_DERIVED_WRITER ? NEVER : { on: on[kind], at: at[kind], by: by[kind] })
+  const mark = (kind: AwayKind): AwayMark =>
+    by[kind] !== AWAY_DERIVED_WRITER ? { on: on[kind], at: at[kind], by: by[kind] } : on[kind] ? NEVER : { on: false, at: at[kind], by: AWAY_DERIVED_WRITER }
   return { all: { code: mark('code'), work: mark('work') }, spaces: {} }
 }
 
@@ -132,11 +137,29 @@ export function awayStateFrom(given: AwayRecords): AwayState {
   }
 }
 
-/** Two hosts' records as one: each kind and each workspace by its own stamp, newest wins, off at a tie. */
+const workedOut = (mark: AwayMark): boolean => mark.by === AWAY_DERIVED_WRITER
+
+/**
+ * One kind's record of two hosts' as one. Two presses, or two worked-out values: the newer, off at a tie. A
+ * worked-out value against the other side's own records: an on is never taken; an off is taken only when it is
+ * newer than what those records themselves tell an older reader for the kind. So a host's own told value coming
+ * back through an older hub changes nothing, a second current computer behind that hub turns the kind off (never
+ * more away than he set), and once the two exchange records directly the worked-out off gives way to the records
+ * it stood for.
+ */
+function joinKind(a: AwayRecords, b: AwayRecords, kind: AwayKind): AwayMark {
+  const x = a.all[kind]
+  const y = b.all[kind]
+  if (workedOut(x) === workedOut(y)) return newer(x, y)
+  const [told, records] = workedOut(x) ? [x, b] : [y, a]
+  return !told.on && told.at > awayKindSeen(records, kind).at ? told : records.all[kind]
+}
+
+/** Two hosts' records as one: each kind and each workspace by its own stamp, newest wins, off at a tie (a worked-out kind by `joinKind`). */
 export function mergeAwayRecords(mine: AwayRecords, theirs: AwayRecords): AwayRecords {
   const spaces: Record<string, AwayMark> = { ...mine.spaces }
   for (const key of Object.keys(theirs.spaces)) spaces[key] = Object.hasOwn(spaces, key) ? newer(spaces[key], theirs.spaces[key]) : theirs.spaces[key]
-  return pruned({ all: { code: newer(mine.all.code, theirs.all.code), work: newer(mine.all.work, theirs.all.work) }, spaces })
+  return pruned({ all: { code: joinKind(mine, theirs, 'code'), work: joinKind(mine, theirs, 'work') }, spaces })
 }
 
 /** A stamp for a press now: past everything this host holds for the kind, the stamp older readers were told included. */

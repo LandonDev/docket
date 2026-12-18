@@ -206,8 +206,22 @@ export class AwayService {
     return { state: this.state, decided: this.decided }
   }
 
-  /** The person's flip. A flip that leaves every workspace it names as it was changes nothing. */
+  /** Why one workspace cannot be set alone now, or null while it can (`holdSpaces`). */
+  private spacesHeld: string | null = null
+
+  /**
+   * AwaySync's word that a host this one sends its state to runs the older build (its `away.get` holds no
+   * records), or that none does any more. While one does, a press on one workspace is refused with `reason`: that
+   * host would pass on only "all of a kind", and his other computers would read the press coarsely or not at all
+   * (awaySpaces.ts `joinKind` keeps them from ever reading MORE away; this keeps them from reading differently).
+   */
+  holdSpaces(reason: string | null): void {
+    this.spacesHeld = reason
+  }
+
+  /** The person's flip. A flip that leaves every workspace it names as it was changes nothing. Throws while one workspace alone is held. */
   set(flip: AwayFlip): AwayState {
+    if (flip.space && this.spacesHeld) throw new Error(this.spacesHeld)
     this.change(() => {
       const at = this.now()
       const by = this.deps.environmentId
