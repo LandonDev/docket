@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
-import { HostGlyph } from './HostGlyph'
+import { HostGlyph, hostMarkMenuIcon } from './HostGlyph'
 import { resetHostFactsForTest, takeMarks } from '../lib/hostFacts'
-import { defaultColorIndex } from '../lib/hostMarks'
+import { hashedColorIndex } from '../lib/hostMarks'
 import { TAB_GROUP_COLORS } from '../lib/tabGroups'
 
 /** The registry as the glyph reads it: the hosts, each one's saved platform and live hello. */
@@ -56,7 +56,7 @@ describe('HostGlyph', () => {
     const { container, rerender } = render(<HostGlyph environmentId="env_box" />)
     const svg = () => glyph(container)!.querySelector('svg')!
     expect(svg().style.color).not.toBe('')
-    expect(TAB_GROUP_COLORS[defaultColorIndex('env_box')]).not.toBe(TAB_GROUP_COLORS[0])
+    expect(TAB_GROUP_COLORS[hashedColorIndex('env_box')]).not.toBe(TAB_GROUP_COLORS[0])
     act(() => takeMarks('env_box', { env_box: { color: '#12ab9f', symbol: 'ghost' } }))
     rerender(<HostGlyph environmentId="env_box" />)
     // A mascot drawn in his colour: the pixel sprite, not the server icon.
@@ -132,5 +132,12 @@ describe('HostGlyph', () => {
     h.transports.set('env_box', 'unauthorized')
     expect(glyph(render(<HostGlyph environmentId="env_box" />).container)!.getAttribute('aria-label')).toBe('The box no longer lets this computer in')
     expect(glyph(render(<HostGlyph environmentId="local" />).container)!.getAttribute('aria-label')).toBe('This Mac')
+  })
+})
+
+describe('hostMarkMenuIcon', () => {
+  it('gives one component per computer for the window, so a menu keeps its glyphs across renders', () => {
+    expect(hostMarkMenuIcon('env_box')).toBe(hostMarkMenuIcon('env_box'))
+    expect(hostMarkMenuIcon('env_box')).not.toBe(hostMarkMenuIcon('env_mini'))
   })
 })

@@ -21,9 +21,9 @@ vi.mock("../../../lib/hostMarks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../lib/hostMarks")>()),
   useHostMark: () => h.mark,
   useOwnEnvironmentId: (id: string) => (id === "local" ? "env_giver" : id),
+  useDefaultColorIndex: () => 2,
 }));
 
-import { defaultColorIndex } from "../../../lib/hostMarks";
 import { MarkRow, markOf } from "./MarkRow";
 
 afterEach(() => {
@@ -65,9 +65,8 @@ describe("MarkRow", () => {
 
 describe("markOf", () => {
   it("keeps only what differs from the default, the grey swatch as a pick", () => {
-    const id = "env_mini";
-    expect(markOf(id, { colorIndex: defaultColorIndex(id), customColor: null, mascot: "" })).toBeNull();
-    expect(markOf(id, { colorIndex: null, customColor: null, mascot: "" })).toEqual({ color: 0 });
-    expect(markOf(id, { colorIndex: null, customColor: "#12ab9f", mascot: "cat" })).toEqual({ color: "#12ab9f", symbol: "cat" });
+    expect(markOf({ colorIndex: 3, customColor: null, mascot: "" }, 3)).toBeNull();
+    expect(markOf({ colorIndex: null, customColor: null, mascot: "" }, 3)).toEqual({ color: 0 });
+    expect(markOf({ colorIndex: null, customColor: "#12ab9f", mascot: "cat" }, 3)).toEqual({ color: "#12ab9f", symbol: "cat" });
   });
 });

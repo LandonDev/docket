@@ -69,9 +69,10 @@ function ComputersSection() {
   const blocked = homeNote(state.home).blocked;
   const computers = inOrder(state.settings.order, state.computers);
   const nameFor = (id: string): string => nameOf(id, state.computers.find((c) => c.id === id)?.name).name;
-  const write = async (settings: HostSettings): Promise<void> => {
+  // The marks are not this section's: a set without them keeps them where they are kept (MarkRow writes them).
+  const write = async ({ marks: _marks, ...settings }: HostSettings): Promise<void> => {
     await link.request("hosts.set", { settings });
-    read.set({ ...state, settings, overridden: true });
+    read.set({ ...state, settings: { ...state.settings, ...settings }, overridden: true });
   };
   const macs = computers.filter((c) => c.platform === "darwin");
   const releaseMac = state.settings.releaseMac;

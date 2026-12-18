@@ -6249,7 +6249,7 @@ this line by chrome/icons.test.ts), so no call site writes 1.5; a glyph that
 reads too thin takes the next size up, never a heavier stroke. No icon takes a
 `strokeWidth` prop outside chrome/icons and the charts (the same test refuses one). An icon never carries meaning alone where a word fits; a
 tool row in the transcript keeps its tool icon beside its humanized verb.
-Three glyphs carry colour: `StatusMark`'s, for a state, the type glyph
+Four glyphs carry colour: a host's mark, in its computer's colour (below), `StatusMark`'s, for a state, the type glyph
 (`TypeGlyph`), in its type's tint ("Type tints"), and a file's kind glyph
 (`KindGlyph`), in its kind's tint ("File kind tints"), in the Files place's
 rows, tiles and file headers and on a template's tile only; every canvas tab row draws it muted, so no
@@ -6259,7 +6259,8 @@ A host's glyph is not an icon: it is the computer's mark (`HostMarkGlyph`,
 chrome/HostGlyph.tsx; docs/agents/several-computers.md "Marks"), the symbol
 he picked or its platform's icon, in the computer's colour, as a workspace's
 glyph is drawn; 12px on a row, the name on hover, drawn only with two or more
-hosts. The symbol, not the colour, tells two computers apart.
+hosts. Until he picks a symbol, two computers of one platform share an icon and
+differ by colour, up to eight of them; once he picks one, the symbol tells them apart.
 A workspace's glyph is not an icon: `WorkspaceGlyph` (chrome/WorkspaceGlyph.tsx)
 draws the person's logo, the repo's icon or the mascot in the workspace's own
 colour, 16px in a rail row and 14px beside text, an image on the 4px radius,

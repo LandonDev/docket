@@ -33,7 +33,7 @@ const NO_ORDER: readonly string[] = [];
 
 /** The order a linked computer gives (the box keeps his settings), the first by link id, before this one's own: it
  *  never hangs on which link answered first. */
-function hisOrder(orders: State["orders"]): readonly string[] {
+export function hisOrder(orders: State["orders"]): readonly string[] {
   const linked = Object.keys(orders)
     .filter((id) => id !== LOCAL_ENVIRONMENT_ID && orders[id].length > 0)
     .sort()[0];

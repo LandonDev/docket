@@ -12,11 +12,11 @@ export { defaultMac, inOrder, ownComputer, registeredAsMac } from './hostOrderRu
  */
 /**
  * A computer's mark where a thread shows the computer it runs on (docs/agents/several-computers.md "Marks"): a
- * colour of the group palette by index or a custom hex, and a symbol, a mascot's name. Absent parts take the
+ * colour of the group palette by index (one past the palette, from a newer Docket, reads as the default) or a custom hex, and a symbol, a mascot's name. Absent parts take the
  * default (the renderer's lib/hostMarks.ts): a colour by the computer's id, the icon of its platform.
  */
 export const HostMarkSchema = z.object({
-  color: z.union([z.number().int().min(0).max(8), z.string().regex(/^#[a-fA-F0-9]{6}$/)]).nullable().optional(),
+  color: z.union([z.number().int().min(0), z.string().regex(/^#[a-fA-F0-9]{6}$/)]).nullable().optional(),
   symbol: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).nullable().optional()
 })
 export type HostMark = z.infer<typeof HostMarkSchema>
@@ -38,8 +38,9 @@ export const HOSTS_MARKS_KEY = 'hosts.marks'
 export const HostSettingsSchema = z.object({
   order: z.array(z.string()).default([]),
   releaseMac: z.string().nullable().default(null),
-  /** His mark for each computer, by environment id; a computer with none takes the default. */
-  marks: z.record(z.string(), HostMarkSchema).default({})
+  /** His mark for each computer, by environment id; a computer with none takes the default. Absent from a set an
+   *  older Docket or the order's own editor sends: the marks kept stay (`setHostSettings`); `{}` clears them. */
+  marks: z.record(z.string(), HostMarkSchema).optional()
 })
 export type HostSettings = z.infer<typeof HostSettingsSchema>
 export const NO_HOST_SETTINGS: HostSettings = { order: [], releaseMac: null, marks: {} }

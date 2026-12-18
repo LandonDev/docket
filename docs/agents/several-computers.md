@@ -450,16 +450,24 @@ Customize dialog a workspace's look uses (chrome/CustomizeGroupDialog.tsx with
 - Kept in the same `hosts` set as the order: `marks`, a record by environment
   id of `{ color?, symbol? }` (`HostMarkSchema` in src/shared/hostOrder.ts:
   a palette index or a hex, a mascot's name), stored as `hosts.marks`. The
-  row reads `hosts.get` and writes the whole set back with its mark changed
+  row reads `hosts.get` and writes the set back with its mark changed
   (`hosts.set`), so it follows the box and every computer as the order does,
   and `hosts.facts` and `hosts-order` carry `marks` to each window
   (`HostsTable`, lib/hostFacts.ts `takeMarks`, `hisMarks`).
 - A part he did not pick is the default (lib/hostMarks.ts `hostMarkLook`):
-  the platform's icon (laptop, desktop, server) and a palette colour hashed
-  from the computer's own environment id, never the grey, so three Macs
-  differ before he picks. A mark equal to the default is not kept
-  (`markOf`). This window's own computer takes a colour once its id is known
-  (its hello or `hosts.facts`), so no colour changes on the first paint.
+  the platform's icon (laptop, desktop, server) and a palette colour, never
+  the grey, dealt over the computers the window knows in his order then by
+  id (`defaultColors`, `rosterOf`): each takes the colour hashed from its id
+  unless one before it holds it, then the next free one, so up to eight
+  computers differ by colour and a computer joining moves only one it met.
+  Until he picks a symbol, two Macs differ by colour alone, with the name on
+  hover. A pick equal to the default is not kept (`markOf`). This window's
+  own computer takes a colour once its id is known (its hello or
+  `hosts.facts`), so no colour changes on the first paint.
+- A set with no `marks` (an older Docket, or the order's own editor in
+  ThreadDefaults.tsx, which leaves them out) keeps the marks stored; `{}`
+  clears them (`setHostSettings`). A colour index past this palette, from a
+  newer Docket, reads as the default.
 - One drawing: `HostMarkGlyph` (chrome/HostGlyph.tsx). `HostGlyph` draws it
   on every thread row, header, the rail, the board, search and the Agents
   rows; `HostMarkIcon` on Overview's names, the Screens list and the computer

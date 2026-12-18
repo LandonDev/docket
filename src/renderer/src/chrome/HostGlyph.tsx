@@ -15,7 +15,6 @@ export const HOST_ICON: Record<HostKind, typeof Laptop> = { mac: Laptop, pc: Des
  * name. Colour never stands alone: the symbol tells the computers apart without it. `size-3` by default.
  */
 export function HostMarkGlyph({ mark, kind, environmentId, className = "size-3" }: { mark: HostMarkLook; kind: HostKind; environmentId: string; className?: string }) {
-  "use no memo";
   const style = mark.color ? { color: mark.color } : undefined;
   if (mark.symbol) return <ProjectMascot project={environmentId} name={mark.symbol} color={mark.color ?? undefined} className={`shrink-0 ${className}`} />;
   const Icon = HOST_ICON[kind];
@@ -25,6 +24,7 @@ export function HostMarkGlyph({ mark, kind, environmentId, className = "size-3" 
 /** A computer's mark by its link or environment id, beside its name where the name is said already (a Computers
  *  row, a picker's item): no tooltip, no label. */
 export function HostMarkIcon({ environmentId, kind, className }: { environmentId: string; kind: HostKind; className?: string }) {
+  // One per row, as HostGlyph: out of the compiler's memo output.
   "use no memo";
   const mark = useHostMark(environmentId);
   return <HostMarkGlyph mark={mark} kind={kind} environmentId={environmentId} className={className} />;

@@ -4564,8 +4564,14 @@ export class SessionRegistry {
   setHostSettings(settings: HostSettings | null): void {
     const order = settings ? JSON.stringify(settings.order) : null
     const releaseMac = settings?.releaseMac ?? null
-    // A set from an older caller has no marks: none kept, as an empty record.
-    const marks = settings?.marks && Object.keys(settings.marks).length ? JSON.stringify(settings.marks) : null
+    // A set with no marks (an older Docket, the order's own editor) keeps those stored; an empty record clears them.
+    const marks = !settings
+      ? null
+      : settings.marks === undefined
+        ? this.store.getSetting(HOSTS_MARKS_KEY)
+        : Object.keys(settings.marks).length
+          ? JSON.stringify(settings.marks)
+          : null
     if (
       this.store.getSetting('hosts.order') === order &&
       this.store.getSetting('hosts.releaseMac') === releaseMac &&

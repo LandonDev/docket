@@ -5,7 +5,7 @@ import { CustomizeGroupDialog, type GroupLook } from "../../../chrome/CustomizeG
 import { HostMarkGlyph } from "../../../chrome/HostGlyph";
 import { PageSection } from "../../../components/page";
 import { registry, useEnvironments } from "../../../lib/connection";
-import { defaultColorIndex, useHostMark, useOwnEnvironmentId } from "../../../lib/hostMarks";
+import { useDefaultColorIndex, useHostMark, useOwnEnvironmentId } from "../../../lib/hostMarks";
 import { hostKind, useHostPlatform } from "../../../lib/hostPlatform";
 import { useLinkMay } from "../../../lib/linkMay";
 import { useHostKind } from "../../../lib/settings/computerKind";
@@ -24,6 +24,7 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
   const hereKind = useHostKind(here ?? "");
   const id = useOwnEnvironmentId(environmentId);
   const mark = useHostMark(environmentId);
+  const fallback = useDefaultColorIndex(id);
   const kind = hostKind(useHostPlatform(environmentId));
   const name = useEnvironments().find((e) => e.id === environmentId)?.name ?? "This computer";
   const [open, setOpen] = useState(false);
@@ -34,7 +35,7 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
     if (!id) return;
     const state = await link.request<HostsState>("hosts.get", {});
     const marks = { ...state.settings.marks };
-    const chosen = markOf(id, look);
+    const chosen = markOf(look, fallback);
     if (chosen) marks[id] = chosen;
     else delete marks[id];
     await link.request("hosts.set", { settings: { ...state.settings, marks } });
@@ -75,10 +76,10 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
  * no index (a workspace's default); here every swatch is a pick, so none is the first. A colour equal to the default is
  * not kept, so the default follows a change of rule.
  */
-export function markOf(environmentId: string, look: Pick<GroupLook, "colorIndex" | "customColor" | "mascot">): HostMark | null {
+export function markOf(look: Pick<GroupLook, "colorIndex" | "customColor" | "mascot">, fallback: number | null): HostMark | null {
   const color = look.customColor ?? look.colorIndex ?? 0;
   const mark: HostMark = {};
-  if (color !== defaultColorIndex(environmentId)) mark.color = color;
+  if (color !== fallback) mark.color = color;
   if (look.mascot) mark.symbol = look.mascot;
   return Object.keys(mark).length ? mark : null;
 }

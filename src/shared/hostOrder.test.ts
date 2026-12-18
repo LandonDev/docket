@@ -62,7 +62,8 @@ describe('inOrder', () => {
 
 describe('HostSettingsSchema', () => {
   it('reads an empty set as no order and no release Mac', () => {
-    expect(HostSettingsSchema.parse({})).toEqual({ order: [], releaseMac: null, marks: {} })
+    // No marks: a set without them keeps those stored (sessions.ts setHostSettings).
+    expect(HostSettingsSchema.parse({})).toEqual({ order: [], releaseMac: null })
   })
 
   it('takes a mark of a palette colour or a hex and a symbol, and refuses a colour by name', () => {
@@ -76,7 +77,7 @@ describe('HostSettingsSchema', () => {
 
 describe('readMarks', () => {
   it('keeps each well-formed mark of a stored record and leaves out the rest', () => {
-    expect(readMarks({ a: { color: 9 }, b: { symbol: 'cat' }, c: 'x' })).toEqual({ b: { symbol: 'cat' } })
+    expect(readMarks({ a: { color: -1 }, b: { symbol: 'cat' }, c: 'x', d: { color: 'red' } })).toEqual({ b: { symbol: 'cat' } })
     expect(readMarks(null)).toEqual({})
     expect(readMarks([1])).toEqual({})
   })

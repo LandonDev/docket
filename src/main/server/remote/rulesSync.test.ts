@@ -567,3 +567,21 @@ describe('the catalogs', () => {
     expect(w.logs.filter((l) => l.includes('no catalog exchange'))).toHaveLength(1)
   })
 })
+
+describe("his computers' marks in the hosts set", () => {
+  it('keeps the stored marks for a set without them, clears them for an empty record, and reads a set of marks alone', () => {
+    const { registry, db } = host('m', '/tmp/marks', false)
+    try {
+      registry.setHostSettings({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
+      expect(registry.getHostSettings()).toEqual({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
+      // The order's editor, or an older Docket, sends no marks: his marks stay.
+      registry.setHostSettings({ order: ['env_box', 'env_mini'], releaseMac: 'env_mini' })
+      expect(registry.getHostSettings()?.marks).toEqual({ env_mini: { color: 3, symbol: 'cat' } })
+      expect(registry.getHostSettings()?.order).toEqual(['env_box', 'env_mini'])
+      registry.setHostSettings({ order: ['env_box', 'env_mini'], releaseMac: 'env_mini', marks: {} })
+      expect(registry.getHostSettings()?.marks).toEqual({})
+    } finally {
+      db.close()
+    }
+  })
+})
