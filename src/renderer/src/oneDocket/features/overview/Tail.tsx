@@ -139,7 +139,7 @@ export function Tail({ item, visible, onStatus }: TailProps) {
   const away = !host || host.state === 'offline' || host.state === 'stale'
   const state = visible && away ? hostStateNow(environmentId) : null
   const offline = away ? hostWords(state && state.link.is !== 'online' && state.link.is !== 'locked' ? state :
-    { name: host?.name || 'This computer', own: false, link: { is: 'offline', since: null } }).sentence : undefined
+    { name: state?.name || 'The computer', own: false, link: { is: 'offline', since: null } }).sentence : undefined
   return (
     <div ref={panel} className="ov-live">
       {id ? (

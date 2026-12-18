@@ -2,6 +2,7 @@
 import '../../../lib/tcserver/workspaces'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as hosts from '../../../lib/hostState'
 import { devRenders } from '../../../lib/devRenders'
 import { sessionStore, type Link } from '../../../lib/tcserver/store'
 import type { EventRow, SessionMeta } from '../../../lib/tcserver/types'
@@ -10,7 +11,7 @@ import { Tail } from './Tail'
 
 const item = (id: string, state = 'online', environmentId = 'far') => ({
   key: id,
-  host: { state, name: 'Studio Mac', host: environmentId, environmentId },
+  host: { state },
   row: { environmentId, ref: { sessionId: id, host: environmentId } }
 }) as Item
 const row = (sessionId: string, seq: number, event: EventRow['event']): EventRow => ({
@@ -66,6 +67,9 @@ it('shows transcript bones until the far host answers and keeps the text through
   await screen.findByText('rose message 2')
   expect(onStatus).toHaveBeenLastCalledWith('Step 3')
   expect(request.mock.calls.filter(([method]) => method === 'session.events')).toHaveLength(1)
+  vi.spyOn(hosts, 'hostStateNow').mockReturnValue({
+    id: 'far', name: 'Studio Mac', own: false, link: { is: 'offline', since: null }
+  })
   view.rerender(<Tail item={item('rose', 'offline')} visible onStatus={onStatus} />)
   expect(screen.getAllByText('Studio Mac is offline')).toHaveLength(1)
   expect(screen.getByText('rose message 2')).toBeTruthy()
@@ -77,7 +81,7 @@ it('shows transcript bones until the far host answers and keeps the text through
 
 it('gives an offline host a line instead of endless bones even without a session', () => {
   const view = render(<Tail item={item('rose', 'stale')} visible onStatus={vi.fn()} />)
-  expect(view.container.textContent).toBe('Studio Mac is offline')
+  expect(view.container.textContent).toBe('The computer is offline')
   expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
 })
 
