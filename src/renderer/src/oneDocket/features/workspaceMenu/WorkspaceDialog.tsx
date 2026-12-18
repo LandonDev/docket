@@ -31,7 +31,7 @@ function RemoveFolder({ row, close, confirm }: { row: WorkspaceMeta; close(): vo
     <ConfirmDialog key="retry" title={title} body="Couldn’t count the threads in this workspace."
       confirmLabel="Retry" onCancel={close} onConfirm={() => {}} onDone={() => setCount(null)} />
   );
-  const contents = count ? `, its projects and ${count === 1 ? "1 thread" : count + " threads"}` : " and its projects";
+  const contents = count ? ` and ${count === 1 ? "1 thread" : count + " threads"}` : "";
   return <ConfirmDialog title={title} holding={count === null}
     body={count === null ? "Checking the workspace…" : `Docket deletes the workspace${contents} but keeps the files on disk.`}
     confirmLabel="Remove" danger onCancel={close} onDone={close} onConfirm={confirm} />;

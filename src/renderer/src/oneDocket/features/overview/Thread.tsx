@@ -4,7 +4,7 @@ import { Tip, TruncateTip } from '../../../components/tip'
 import { StatusMark, threadStateOf, STATUS_WORD } from '../../../components/ui/status'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
-import { clockTime, duration } from '../../../lib/duration'
+import { clockTime, dayTime, duration } from '../../../lib/duration'
 import { chordKey } from '../../../lib/keys'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
@@ -41,7 +41,6 @@ export function attention({ row, state }: Item) {
   const mark = ['idle', 'done', 'working', 'watching'].includes(own) && state === 'Needs you' ? 'waiting' : own
   return ['waiting', 'failed', 'queued', 'stopped', 'paused'].includes(mark) ? mark : null
 }
-const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 export function Timing({ item, now, grouped = false }: { item: Item; now: number; grouped?: boolean }) {
   const { row, host, state } = item
   const offline = !host || host.state === 'offline' || host.state === 'stale'
@@ -82,11 +81,7 @@ export function Timing({ item, now, grouped = false }: { item: Item; now: number
         </span>
       ) : state === 'Finished' ? (
         <Tip label={new Date(row.updatedAt).toLocaleDateString() + ' ' + clockTime(row.updatedAt)}>
-          <span>
-            {new Date(row.updatedAt).toDateString() === new Date(now).toDateString()
-              ? clockTime(row.updatedAt)
-              : day.format(row.updatedAt)}
-          </span>
+          <span>{dayTime(row.updatedAt, now)}</span>
         </Tip>
       ) : (
         noEstimate && row.activeElapsed == null && <span>No estimate</span>
@@ -144,6 +139,7 @@ export function Thread({
     <div className="ov-line" data-active={active || undefined}>
       <ItemButton
         className="ov-row"
+        data-resting={(grouped && !context && item.state === 'Finished' && row.activeElapsed == null) || undefined}
         data-overview-key={item.key}
         aria-keyshortcuts="Space"
         onClick={open}

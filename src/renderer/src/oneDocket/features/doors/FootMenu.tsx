@@ -7,7 +7,6 @@ import { linkMay } from "../../../lib/linkMayCore";
 import { copiesOf } from "../../../lib/projectHostChoice";
 import { findProjectTerminal } from "../../../lib/projectTerminal";
 import { useSessionMetasWhere } from "../../../lib/tcserver/metaSelect";
-import { useSessionChrome } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { pausableRoots } from "../../../lib/threadStripModel";
 import { useWorkSessionId } from "../../../lib/workRow";
@@ -23,7 +22,6 @@ export function FootMenu({ actions }: { actions: TitleActions }) {
   const events = actions.headerEvents;
   const model = useStore(headerStore, state => state.model);
   const id = model.activeId;
-  const active = useSessionChrome(id);
   const work = useWorkSessionId(id);
   const menu = useThreadMenu({
     onArchive: events.onArchive, onDelete: events.onDelete,
@@ -52,7 +50,7 @@ export function FootMenu({ actions }: { actions: TitleActions }) {
     <div className="one-thread-menu">
       <ThreadMenu
         host={null}
-        cost={active?.thread?.cost ?? null}
+        cost={null}
         rows={id && connected() ? menu.rowsFor(id) : []}
         onOpen={() => { if (connected()) menu.onOpenChange(id, true); }}
         onPick={pick => { if (id && connected()) menu.onPick(id, pick); }}

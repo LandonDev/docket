@@ -15,10 +15,7 @@ export function ReturnControls({ ports }: { ports: FramePorts }) {
     if (position && index >= 0) commitResult(ports, position, index)
   }, [ports, position, index])
   const places = useResultPlaces(ports)
-  const current = position?.order[index]
-  const place = current && places.get(threadKey(current.thread))
   return createElement(ReturnBar, {
-    place,
     sequence: position && index >= 0 ? { ...position, index } : undefined,
     back: ports.back,
     open: ({ thread, target, anchor, workspaceKey }: Result) => {

@@ -52,7 +52,7 @@ it("hides a local stand-in with a thread, or an unresolved Outbox", async () => 
   vi.spyOn(sessionStore, "metas").mockReturnValue([{ environmentId: "local", workspaceId: "s" }] as never);
   vi.spyOn(outbox, "useOutbox").mockReturnValue({ complete: false, waiting: [] } as never);
   mount(home, { own: true });
-  await screen.findByText("Lives on Desk");
+  await screen.findByText("Lives on the box");
   expect(screen.queryByText("Unused stand-in")).toBeNull();
 });
 it("removes only the unused local stand-in after a separate press", async () => {
@@ -72,11 +72,17 @@ it("never contacts a missing link for either action", async () => {
   await expect(releaseHome("gone", { ...home, status: "missing" })).rejects.toThrow(/again/);
 });
 
-it.each(["box", "Studio"])("shows the home label %s without a claim or a facts row", name => {
-  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name }] as never);
+it("uses the box name even when the connection label is a raw hostname", () => {
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "box", name: "school-srv.local" }] as never);
   mount(home, { list: undefined });
-  expect(screen.getByText("Lives on " + name)).toBeTruthy();
+  expect(screen.getByText("Lives on the box")).toBeTruthy();
   expect(screen.getAllByText(/^Lives on /)).toHaveLength(1);
+});
+
+it.each([["darwin", "Studio"], ["win32", "Office PC"]])("keeps the named %s home", (platform, name) => {
+  vi.spyOn(registry, "environmentsSnapshot").mockReturnValue([{ id: "office", name, platform }] as never);
+  mount({ ...home, home: "office" });
+  expect(screen.getByText("Lives on " + name)).toBeTruthy();
 });
 
 it("puts the computer name in the middle of a sentence", () => {
@@ -111,7 +117,7 @@ const second = { sector: home.sector, home: home.home, computer: identity.wireHo
 
 it("asks once for the exact local copy and sends nothing on Cancel", async () => {
   const { request, close, link } = mount(home, { own: true, list: { homes: [home], copies: [second] } });
-  const open = () => fireEvent.click(screen.getByRole("button", { name: "Fold into Desk…" }));
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Fold into the box…" }));
   open();
   const confirm = await screen.findByRole("alertdialog");
   expect(confirm.textContent).toContain("own add-ons, settings, rules, links and grants stop applying");

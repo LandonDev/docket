@@ -22,12 +22,13 @@ function Counts({ item }: { item: Item }) {
   const total = batch ? children.length + pending.length : row.total;
   const done = batch ? children.filter(finished).length : row.done;
   if (total == null || total <= 0 || done == null) return null;
-  if (!batch && done === total && finished(item)) return null;
+  const complete = done === total && finished(item);
+  if (!batch && complete) return null;
   return (
     <span className="local-pair">
-      <span className="local-segments" aria-hidden style={{ maskSize: 100 / Math.min(total, 48) + "% 100%" }}>
+      {!complete && <span className="local-progress" aria-hidden>
         <span style={{ width: Math.min(100, (100 * done) / total) + "%" }} />
-      </span>
+      </span>}
       <span>
         {done} of {total} {batch ? (total === 1 ? "thread" : "threads") : total === 1 ? "task" : "tasks"}
       </span>
@@ -80,7 +81,8 @@ export function ActivityLine({
   lines.delete(title);
   lines.delete(section);
   const done = finished(item);
-  const finishTime = done && <span className="ml-auto shrink-0 tabular-nums">{dayTime(row.updatedAt)}</span>;
+  const besideTitle = done && !item.project && !showHost && row.activeElapsed == null;
+  const finishTime = done && <span className={cn("shrink-0 tabular-nums", (!showHost || row.activeElapsed != null) && "ml-auto")}>{dayTime(row.updatedAt)}</span>;
   if (editing && rename) return (
     <div className="px-2 py-2" data-thread-row="">
       <InlineRename
@@ -95,7 +97,7 @@ export function ActivityLine({
     <>
       <div className="local-entry" data-thread-row="" data-current={current || undefined} data-offline={offline && !showHost || undefined}>
         <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(row.ref)}>
-          <span className="local-pair local-heading">
+          <span className="local-pair local-heading" data-resting={besideTitle || undefined}>
             {row.isMaster ? (
               <Star aria-label="Master" className="size-4 shrink-0" />
             ) : (
@@ -105,6 +107,7 @@ export function ActivityLine({
               <span className={cn("local-title", unread ? "font-semibold" : "font-medium")}>{title}</span>
             </TruncateTip>
             <ModelMark meta={row} />
+            {besideTitle && finishTime}
           </span>
           <span className="local-details">
             {marked ? (
@@ -145,7 +148,7 @@ export function ActivityLine({
                 )}
               </span>
             )}
-            {(item.project || showHost || (done && row.activeElapsed == null)) && (
+            {(item.project || showHost) && (
               <span className="local-pair">
                 {item.project && (
                   <TruncateTip text={item.project}>

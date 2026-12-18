@@ -152,6 +152,10 @@ it("keeps Move and Open on in the foot menu and delegates a pick for the shown t
   warmMenus();
   vi.spyOn(registry, "holds").mockReturnValue(true);
   const id = "menu-thread";
+  sessionStore.hydrate([{ environmentId: "box", sessions: [{
+    id, title: "Menu", provider: "codex", status: "idle", cwd: "/repo", cost: 12.34,
+    createdAt: 1, updatedAt: 1, parentId: null, archived: false,
+  } as never] }]);
   headerStore.setState({ model: { live: [{ id, thread: { id, environmentId: "box" } } as never], activeId: id, dormant: [] } });
   const onPick = vi.fn();
   const onOpenChange = vi.fn();
@@ -163,6 +167,7 @@ it("keeps Move and Open on in the foot menu and delegates a pick for the shown t
   const view = render(<FootMenu actions={{ headerEvents: {} } as never} />);
   fireEvent.click(screen.getByLabelText("Thread menu"));
   const move = await screen.findByText("Move to other…");
+  expect(screen.queryByText("$12.34")).toBeNull();
   expect(screen.getByText("Open on")).toBeTruthy();
   expect(onOpenChange).toHaveBeenCalledWith(id, true);
   fireEvent.click(move);

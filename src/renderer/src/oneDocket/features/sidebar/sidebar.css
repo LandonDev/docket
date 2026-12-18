@@ -37,7 +37,7 @@
 .local-entry[data-current] {
   background: var(--sidebar-group-selected);
 }
-.local-entry[data-offline] :is(.local-title, .local-details, .local-details .text-foreground) {
+.local-entry[data-offline] :is(.local-title, .local-details, .local-details .text-foreground, .local-heading .tabular-nums) {
   color: var(--faint-foreground);
 }
 @media (hover: hover) {
@@ -68,6 +68,24 @@
   max-width: 48%;
   flex-shrink: 0;
 }
+.local-heading[data-resting] {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) fit-content(48%);
+  row-gap: 0;
+}
+.local-heading[data-resting] .local-title {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.local-heading[data-resting] [data-model] {
+  grid-area: 1 / 3;
+  max-width: 100%;
+}
+.local-heading[data-resting] .tabular-nums {
+  grid-area: 2 / 3;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
 .local-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -78,13 +96,12 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
-.local-segments {
+.local-progress {
   height: 4px;
   flex: 1;
   background-color: var(--border);
-  mask-image: linear-gradient(to left, transparent 1px, black 1px);
 }
-.local-segments > span {
+.local-progress > span {
   display: block;
   height: 100%;
   background: var(--muted-foreground);

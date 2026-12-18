@@ -1,11 +1,11 @@
-import { coverFrame } from "../../lib/paneCover";
+import { coverFrame, frameCovered, onCoverChange } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
 import { unreadByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
 import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Blocks, ChevronLeft, ChevronRight, Inbox, Layers, Activity, Plus, Search, Settings } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { IconButton, TrafficLightSpacer } from "../../chrome/TitleBar";
@@ -199,6 +199,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   // Keep the same cover through an Overview to Activity switch. Even a synchronous
   // reveal between those screens could mark the hidden pane read on the host.
   const covered = overview || activityOpen;
+  const paneCovered = useSyncExternalStore(onCoverChange, frameCovered);
   useLayoutEffect(() => {
     if (!covered) return;
     return coverFrame(() => {
@@ -551,7 +552,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             layout={layout}
             rows={rows}
             active={active ?? ""}
-            covered={overview}
+            covered={covered || paneCovered || route.kind === "utility"}
             home={cwd === "~" || cwd === WORK_CHATS}
             chatCount={(counts.byKey.get("chats") ?? 0) + (counts.byKey.get("workChats") ?? 0)}
             onChats={() => navigate(chats)}

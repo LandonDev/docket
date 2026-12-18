@@ -6,7 +6,7 @@ import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { Dialog } from "../../../components/ui/dialog";
-import { nameInLine } from "../../../lib/hostWords";
+import { BOX_NAME, nameInLine } from "@shared/hostState";
 import { useHostState } from "../../../lib/hostState";
 import { hostFactsStore } from "../../../lib/hostFacts";
 import { sectorName } from "../../../work/shell/actions";
@@ -49,7 +49,7 @@ export function SettingsSheet({ name, sector, job, homes, links, onAdded, close,
   const env = job?.home?.environmentId;
   const label = useHostState(env && links.identity.wireHost(env) === wire ? env : wire)?.name;
   const fact = useStore(hostFactsStore, s => wire && Object.values(s.rows).find(rows => rows[wire])?.[wire]?.name);
-  const computer = [label, fact, home?.name].map(n => n?.trim()).find(n =>
+  const computer = wire && wire === links.identity.boxHost ? BOX_NAME : [label, fact, home?.name].map(n => n?.trim()).find(n =>
     n && !/^(?:od-|env_|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(n));
   const display = job?.label && job.label !== name ? job.label : sectorName(sector);
   const showSector = display !== sector && display.toLocaleLowerCase() !== name.toLocaleLowerCase();
@@ -76,7 +76,7 @@ export function SettingsSheet({ name, sector, job, homes, links, onAdded, close,
                       <>
                         <span>This computer has a second copy.</span>
                         <Button size="sm" variant="secondary" className="max-w-full" onClick={() => askFold(copy)}>
-                          <span className="truncate">Fold into {computer}…</span>
+                          <span className="truncate">Fold into {nameInLine(computer)}…</span>
                         </Button>
                       </>
                     ) : <span>A second copy of this project exists.</span>}
@@ -93,8 +93,8 @@ export function SettingsSheet({ name, sector, job, homes, links, onAdded, close,
           {children}
         </ModalBody>
       </ModalPanel>
-      {fold && (
-        <ConfirmDialog title={"Fold this copy into " + computer + "?"}
+      {fold && computer && (
+        <ConfirmDialog title={"Fold this copy into " + nameInLine(computer) + "?"}
           body="Files and threads stay here, but this copy’s own add-ons, settings, rules, links and grants stop applying and pending sends wait for your approval."
           confirmLabel="Fold" onCancel={() => askFold(undefined)} onDone={() => { homes.reload(); close(); }}
           onConfirm={() => foldCopy(fold)} />

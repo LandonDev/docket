@@ -264,14 +264,15 @@ two chat homes, new drafts and closing a footer tab.
 ## Overview
 
 **Workspaces** pairs the model with the title and the time with the
-project. **Catch-up** pairs the workspace with the time or status.
+project. A lone finish time sits under the model. **Catch-up** pairs the workspace with the time or status.
 Narrow Inspector and Timeline rows give the title a full line.
 **Inspector** shows details beside the list when there is room.
 **Timeline** shows elapsed time and the forecast. Expand a batch to see
 its children in place. A child keeps its own model, host and results.
 
 Enter opens the full thread. Space or Info previews it without marking it
-read. **Review later** saves a specific event. The return line’s Previous
+read. **Review later** saves a specific event. The return line shows Back,
+thread type, title and rank. Its Previous
 and Next use the order at the time of the press. The rank covers all
 matches. To reach unloaded rows, return and choose **Show more threads**.
 

@@ -123,9 +123,14 @@
   background: var(--sidebar-group-selected);
 }
 @media (hover: hover) and (pointer: fine) {
-  .ov-row:hover,
+  .ov-line:not([data-active]):hover,
   .ov-group:hover {
     background: var(--hover-fill);
+  }
+}
+@container overview (min-width: 720px) {
+  .ov[data-view='Inspector'] .ov-line[data-active] > [data-slot='button'] {
+    visibility: hidden;
   }
 }
 .ov-line .ov-row {
@@ -204,6 +209,9 @@
 }
 .ov[data-view='Workspaces'] .ov-row {
   grid-template-areas: 'title model' 'step step' 'context time' 'progress progress';
+}
+.ov[data-view='Workspaces'] .ov-row[data-resting] {
+  grid-template-areas: 'title model' 'title time' 'step step';
 }
 .ov[data-view='Workspaces'] .ov-row:has(.ov-duration) {
   grid-template-areas: 'title model' 'step step' 'context context' 'time time' 'progress progress';

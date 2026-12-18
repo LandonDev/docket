@@ -6,8 +6,7 @@ import { WorkspaceGlyph } from "../../chrome/WorkspaceGlyph";
 import { Tip, useTruncated } from "../../components/tip";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { bareKey } from "../../lib/keys";
-import { TabName, lastWord } from "../../work/canvas/TabName";
-import { tabEnds } from "../../work/canvas/tabShrink";
+import { TabName } from "../../work/canvas/TabName";
 import { workspaceLayout, type LayoutSnapshot } from "../features/layout";
 import type { FramePorts } from "../ports";
 import { useSortable } from "../../hooks/useSortable";
@@ -30,6 +29,8 @@ function menuRow(row: Row): Extract<MenuRow, { kind: "item" }> {
   };
 }
 
+const unreadCount = (count: number) => count > 99 ? "99+" : String(count);
+
 // Find the longest contiguous interval containing the current workspace.
 // Prefer the first such interval so selecting a visible tab keeps its neighbours.
 export function visibleRows(rows: Row[], active: string, room: number, widths: number[] = [], more = 0, reserve = false) {
@@ -47,7 +48,7 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
     for (const i of [first + length, first - 1]) {
       const extra = rows[i];
       if (!extra) continue;
-      const countWidth = extra.count ? 12 + 8 * String(extra.count).length : 0;
+      const countWidth = extra.count ? 12 + 8 * unreadCount(extra.count).length : 0;
       if (spare < 88 + countWidth) continue;
       return { visible: i < first ? [extra, ...visible] : [...visible, extra], extra };
     }
@@ -127,18 +128,17 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
   return { rail, measure, ...fit };
 }
 
-function TabContents({ row, keep, titleRef }: {
+function TabContents({ row, titleRef }: {
   row: Row;
-  keep?: number | null;
   titleRef?: (node: HTMLElement | null) => void;
 }) {
   return (
     <>
       {titleRef ? glyph(row, "size-4 shrink-0") : <span className="size-4 shrink-0" />}
       <span className="one-name min-w-0" data-label={row.label}>
-        {titleRef && <TabName name={row.label} keep={keep} titleRef={titleRef} />}
+        {titleRef && <TabName name={row.label} titleRef={titleRef} />}
       </span>
-      {row.count > 0 && <span className="one-count shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{row.count}</span>}
+      {row.count > 0 && <span className="one-count shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(row.count)}</span>}
     </>
   );
 }
@@ -146,12 +146,11 @@ function TabContents({ row, keep, titleRef }: {
 type Sortable = ReturnType<typeof useSortable>;
 type TabMenu = { row: Row; fromMore: boolean; left: number; top: number; open: boolean };
 
-function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect, sortable, index, options }: {
+function WorkspaceButton({ row, selected, focusable, extra, onSelect, sortable, index, options }: {
   sortable?: Sortable;
   index: number;
   options?: (row: Row, origin: HTMLElement) => void;
   row: Row;
-  keep: number | null;
   selected: boolean;
   focusable: boolean;
   extra: boolean;
@@ -186,7 +185,7 @@ function WorkspaceButton({ row, keep, selected, focusable, extra, onSelect, sort
           options(row, event.currentTarget);
         })}
       >
-        <TabContents row={row} keep={keep} titleRef={ref} />
+        <TabContents row={row} titleRef={ref} />
         {drop !== 0 && <span aria-hidden className={`pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-accent ${drop > 0 ? "-left-0.5" : "-right-0.5"}`} />}
       </Button>
     </Tip>
@@ -241,8 +240,6 @@ export function WorkspaceRow({
   );
   const { visible, extra } = visibleRows(rows, active, room, widths, moreWidth, reserve);
   const more = rows.filter((row) => !visible.includes(row));
-  const names = rows.map((row) => row.label);
-  const cuts = tabEnds(names);
   const current = !home && visible.some((row) => row.key === active);
   const optionOrigin = useRef<HTMLElement | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -365,7 +362,7 @@ export function WorkspaceRow({
             <span className="one-name" data-label="Chats">
               Chats
             </span>
-            {chatCount > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{chatCount}</span>}
+            {chatCount > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(chatCount)}</span>}
           </Button>
         </Tip>
         <div ref={rail} onKeyDownCapture={overflowOptions} onContextMenuCapture={overflowOptions} className="flex min-w-0 flex-1 items-center gap-1">
@@ -386,7 +383,6 @@ export function WorkspaceRow({
             <WorkspaceButton
               key={row.key}
               row={row}
-              keep={cuts[rows.indexOf(row)] ?? lastWord(row.label)}
               selected={!covered && active === row.key}
               extra={row === extra}
               index={index}

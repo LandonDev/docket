@@ -112,6 +112,15 @@ it("keeps fragments in More until about four letters fit beside the glyph and co
   expect(fit(tabs[0].key, 340).extra).toBeUndefined();
 });
 
+it("keeps the start of a single-word name at 88px and caps its unread badge", () => {
+  const label = "InfrastructureObservabilityWorkspace";
+  renderRow([{ ...rows()[0]!, label, count: 1234 }], [], false, 88);
+  const button = screen.getByRole("button", { name: label });
+  expect(button.querySelector("[data-tab-name] .truncate")?.textContent).toBe(label);
+  expect(button.querySelector("[data-middle-cut]")).toBeNull();
+  expect(button.querySelector(".one-count")?.textContent).toBe("99+");
+});
+
 it("only tips a cut label or a repeated name that needs the repo", () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     return new DOMRect(0, 0, this.matches(".one-sample") ? 100 : 600, 32);

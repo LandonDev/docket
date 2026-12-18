@@ -292,6 +292,21 @@ it("reserves space for whole tabs and puts only the selected workspace in the Ta
   expect(screen.getByRole("button", { name: /Repository/ }).querySelector("[data-tab-name]")).toBeTruthy();
 });
 
+it.each(["Overview", "Search", "Settings", "Away history"])("clears the current tab while %s covers the pane", async cover => {
+  project.setProjectCwd("~");
+  const { container } = render(<div className="one-window"><Frame {...props} /></div>);
+  const selected = () => container.querySelector("nav .one-choice[aria-current=true]");
+  expect(selected()?.getAttribute("aria-label")).toBe("Chats");
+  if (cover === "Settings") act(() => shell.openSettings());
+  else if (cover === "Search") act(() => shell.openSearchView());
+  else fireEvent.click(await screen.findByRole("button", { name: cover }));
+  expect(selected()).toBeNull();
+  if (cover === "Away history") {
+    fireEvent.click(screen.getByLabelText("Back from Away history"));
+    expect(selected()?.getAttribute("aria-label")).toBe("Chats");
+  }
+});
+
 it("uncovers a native search shortcut even when Overview has parked the board", () => {
   render(<Frame {...props} />);
   fireEvent.click(screen.getByRole("button", { name: /Overview/ }));

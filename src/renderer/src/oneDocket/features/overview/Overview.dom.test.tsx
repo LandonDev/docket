@@ -4,7 +4,7 @@ import '../../../lib/tcserver/workspaces'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { clockTime } from '../../../lib/duration'
+import { clockTime, dayTime } from '../../../lib/duration'
 import * as clock from '../../../lib/turnClock'
 import * as marks from '../../../lib/sessionSeen'
 import { sessionStore } from '../../../lib/tcserver/store'
@@ -144,6 +144,13 @@ it('restores the nearest row when the unread thread leaves the captured order', 
   await waitFor(() => expect(document.activeElement).toBe(row('Tomorrow')))
   expect(overviewPosition(ports)?.order.map((t) => t.thread)).toEqual([result.ref, next.ref])
 })
+it('places the shared finish date under the model for a row without a project', () => {
+  const updatedAt = Date.now() - 2 * 86400000
+  setup([{ ...result, updatedAt }])
+  expect(row('Report').hasAttribute('data-resting')).toBe(true)
+  expect(row('Report').querySelector('.ov-time')?.textContent).toContain(dayTime(updatedAt))
+})
+
 it('pages deep lists, supports keyboard movement, and clears an empty search', () => {
   const { screen: view } = setup(Array.from({ length: 108 }, (_, i) => item('Thread ' + i)))
   fireEvent.click(screen.getByText('Show more threads'))

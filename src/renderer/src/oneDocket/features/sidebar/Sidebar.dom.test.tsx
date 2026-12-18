@@ -210,7 +210,7 @@ it("folds a remote child, replaces its pointer and keeps its saved anchors disti
   fireEvent.click(screen.getByText("Running"));
   expect(interest).toHaveBeenLastCalledWith([]);
 });
-it("places the finish time beside the project or alone at the right", () => {
+it("places the finish time beside the project or under the model beside the title", () => {
   const { ports } = setup([
     row("With project", { status: "done", projectName: "Pine" }),
     row("Without project", { status: "idle" }),
@@ -219,9 +219,9 @@ it("places the finish time beside the project or alone at the right", () => {
   const times = screen.getAllByText(dayTime(200));
   expect(times).toHaveLength(2);
   expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
-  const alone = screen.getByText("Without project").closest("button")!.querySelector(".local-details")!;
-  expect(alone.textContent).toBe(dayTime(200));
-  expect(alone.querySelector(".local-pair > .ml-auto:only-child")).toBeTruthy();
+  const alone = screen.getByText("Without project").closest("button")!;
+  expect(alone.querySelector(".local-heading[data-resting] .tabular-nums")?.textContent).toBe(dayTime(200));
+  expect(alone.querySelector(".local-details")?.textContent).toBe("");
 });
 
 it("drops only a finished checklist and keeps a completed batch fold", () => {
@@ -235,6 +235,8 @@ it("drops only a finished checklist and keeps a completed batch fold", () => {
   render(<Sidebar ports={ports} />);
   expect(screen.queryByText("7 of 7 tasks")).toBeNull();
   expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
+  expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
+  expect(screen.getByText("1 of 1 thread").parentElement?.querySelector(".local-progress")).toBeNull();
   fireEvent.click(screen.getByText("1 of 1 thread"));
   expect(screen.getByText("Child")).toBeTruthy();
 });

@@ -94,7 +94,8 @@ it('shows the open thread and its full rank at the end of a loaded page', () => 
     identities: [identity], ranks: [137], total: 420
   }} />)
   expect(screen.getByText('Review schedule')).toBeTruthy()
-  expect(screen.getByText('Planning')).toBeTruthy()
+  expect(screen.queryByText('Planning')).toBeNull()
+  expect(screen.getByRole('group').querySelector('[data-model]')).toBeNull()
   expect(screen.queryByText('Studio')).toBeNull()
   expect(screen.getByRole('status').textContent).toBe('137 of 420')
   expect(screen.getByRole('status').style.minWidth).toBe('calc(6ch + var(--ov-between, 4ch))')

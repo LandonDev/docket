@@ -240,7 +240,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
               </section>
             )}
             {showRead && (
-              <div className="shrink-0 border-t pt-2">
+              <div className="shrink-0 border-t border-border pt-2">
                 <Button size="sm" variant="ghost" className="px-1 font-normal" onClick={() => visit(markRead)}>
                   {markRead.label}
                 </Button>

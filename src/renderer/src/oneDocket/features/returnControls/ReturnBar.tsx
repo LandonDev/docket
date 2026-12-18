@@ -1,15 +1,12 @@
 import { useLayoutEffect, useRef } from 'react'
-import { ChevronLeft, ChevronRight, MessageMultiple, Star } from '../../../chrome/icons'
-import { ModelMark, modelMarkName } from '../../../surfaces/threads/ModelMark'
+import { ChevronLeft, ChevronRight, Star } from '../../../chrome/icons'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
-import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
-import { HostGlyph } from '../../../chrome/HostGlyph'
 import { Tip } from '../../../components/tip'
 import { Button } from '../../../components/ui/button'
 import { adjacent, type Result, type Sequence } from './sequence'
 import './return.css'
 
-export function ReturnBar({ place, sequence, back, open }: { place?: { label: string; mixed: boolean }; sequence?: Sequence; back: () => void; open: (result: Result) => void }) {
+export function ReturnBar({ sequence, back, open }: { sequence?: Sequence; back: () => void; open: (result: Result) => void }) {
   const button = useRef<HTMLButtonElement>(null)
   const previous = sequence && adjacent(sequence, -1)
   const next = sequence && adjacent(sequence, 1)
@@ -63,29 +60,9 @@ export function ReturnBar({ place, sequence, back, open }: { place?: { label: st
           ) : (
             <TypeGlyph type={item.threadType} className="size-4 shrink-0" />
           )}
-          <Tip
-            side="bottom"
-            label={[title, place?.label ?? item.space, modelMarkName(item.provider, item.model)].filter(Boolean).join(', ')}
-          >
+          <Tip side="bottom" label={title}>
             <span className="ov-return-title min-w-0 flex-1 truncate font-medium">{title}</span>
           </Tip>
-          <span className="ov-return-facts flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              {item.glyph && item.workspaceId ? (
-                <WorkspaceGlyph
-                  {...workspaceLook(item.glyph)}
-                  projectKey={item.glyph}
-                  workspaceId={item.workspaceId}
-                  className="size-3.5"
-                />
-              ) : (
-                <MessageMultiple className="size-3.5" />
-              )}
-              <span className="max-w-40 truncate">{place?.label ?? item.space}</span>
-            </span>
-            {place?.mixed && <HostGlyph environmentId={item.environmentId} />}
-            <ModelMark meta={item} />
-          </span>
         </>
       )}
       {sequence && (

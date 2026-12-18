@@ -6601,8 +6601,9 @@ includes the pane. Keep the conversation, composer, master board and Work
 screens intact. One Docket owns the space for the Mac window controls.
 It never draws the classic sidebar. Start the top row with Back, then
 Forward when available, then Activity on wide screens. Keep Activity’s
-28px slot even when there is no list. While Overview covers the pane,
-only Overview reads as selected. Away history keeps its own Back and
+28px slot even when there is no list. While Overview, Search, Away history
+or Settings covers the pane, clear the workspace selection. Only the
+cover’s own control reads as selected. Away history keeps its own Back and
 hides the top row’s navigation buttons in place. Keep the Panel toggle
 at the pane’s top right. Native pages keep Back.
 
@@ -6615,8 +6616,8 @@ It moves no rows.
 
 The top row is 40px plus a hairline. Leave 12px between the workspace,
 favorite, tool and action groups and 4px within each. Measure names at
-the selected weight. A workspace name gets up to 184px before a middle
-cut. Give up Overview counts, the Away history label, favorite labels
+the selected weight. Give a workspace name up to 184px and cut it at
+the end. Cap unread badges at 99+. Give up Overview counts, the Away history label, favorite labels
 and the Pages label in that order, only as far as needed to fit another
 whole workspace. Put remaining tabs under More workspaces,
 keeping the current one in view. Show one tab per job with its linked
@@ -6646,8 +6647,10 @@ the step and model on each thread. Add a host glyph only when the list
 spans computers. Keep that choice through filters and folds. Chats and
 Work Chats use plain headings. An empty Work Chats list needs one muted
 line. Leave off the zero. On a finished row, put the project on the
-left and the time on the right of one line. Drop a full task bar.
-Keep the batch count so the reader can expand it. If all threads share
+left and the time on the right of one line. Without a project, put a
+lone finish time under the model beside the title. Use the same continuous
+progress bar as Overview. Drop full bars on finished rows and keep the
+batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a
 mixed list put Offline beside the computer glyph.
 
@@ -6676,11 +6679,12 @@ In Workspaces, put the model beside the title and the time beside
 the project. Give a running clock its own line. In Catch-up, pair the
 workspace with the time or status. In Timeline, align the model mark
 with the title text and end the Now rule above the step. In narrow
-Inspector and Timeline rows, give the title the full width and put the
-status below it at the right.
+Inspector and Timeline rows, give the title the full width for up to two
+lines and put the status below it at the right.
 
-An Overview result adds a 36px return line and hairline. Back, type and
-title come first. Workspace, computer and model yield in that order.
+An Overview result adds a 36px return line and hairline. Back and the
+thread title come first, with the type glyph beside the title. Leave
+workspace, computer and model details to the thread.
 Filter counts stay fixed. Previous and Next flank the rank and total
 for the entire filtered order, including expanded children in place.
 Keep the order from the press. Step among loaded

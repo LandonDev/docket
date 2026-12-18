@@ -17,6 +17,7 @@ export type WorkspaceTab = {
 };
 
 export type WorkspaceIdentity = WorkspaceGroups & {
+  boxHost: string | null;
   tabs: readonly WorkspaceTab[];
   tabsFor(ref: MemberRef): readonly WorkspaceTab[];
 };
@@ -66,7 +67,7 @@ export function workspaceIdentity(input: GroupInput & { links: readonly Workspac
     const group = groupFor(ref);
     return (group && owners.get(group)) ?? [];
   }
-  return { ...snapshot, tabs, tabsFor };
+  return { ...snapshot, boxHost: input.box && snapshot.wireHost(input.box), tabs, tabsFor };
 }
 
 export function chatKey(scope: "work" | "code"): "chats" | "workChats" {

@@ -220,7 +220,7 @@ it("waits for the host, counts active and archived roots over every page, and re
   });
   openRemoval(request);
   expect(document.querySelector<HTMLButtonElement>("[data-slot=alert-dialog-action]")?.disabled).toBe(true);
-  expect(await screen.findByText(/projects and 3 threads/)).toBeTruthy();
+  expect(await screen.findByText(/workspace and 3 threads/)).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(4);
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [repo], projects: [] }]);
   await expect(removeWorkspace(standalone, rail)).rejects.toThrow("no longer available");
@@ -231,6 +231,7 @@ it.each([0, 1])("uses the host’s unpaged count of %i instead of the two cached
   openRemoval(vi.fn(async (method, params) =>
     method === "session.list" && !params.archived && n ? [{ id: "a", workspaceId: folder.id }] : []));
   const body = await screen.findByText(/keeps the files on disk/);
+  expect(body.textContent).not.toContain("its projects");
   if (n) expect(body.textContent).toContain("1 thread but");
   else expect(body.textContent).not.toContain("thread");
 });

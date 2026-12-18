@@ -30,7 +30,7 @@ export function ProjectSettingsPreview({ scene = "owner" }: { scene?: Scene }) {
   const status = scene === "missing" || scene === "offline" ? scene : undefined;
   const homes: Homes = {
     list: {
-      homes: [{ sector, home: computer, name: "The box", status }],
+      homes: [{ sector, home: computer, name: "garden-srv.local", status }],
       copies: scene === "second" ? [{ sector, home: computer, computer: "desk", workspaceId: "garden2" }] : [],
     },
     loading: false, releaseOn: computer, own: scene === "standIn", local: "local", reload: idle,

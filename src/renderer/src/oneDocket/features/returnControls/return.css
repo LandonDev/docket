@@ -1,18 +1,7 @@
 .ov-return {
   min-height: calc(36px + 1px);
 }
-@media (max-width: 1080px) {
-  .ov-return-facts > :first-child {
-    display: none;
-  }
-}
-@media (max-width: 900px) {
-  .ov-return-facts > :nth-child(2):not(:last-child) {
-    display: none;
-  }
-}
 @media (max-width: 760px) {
-  .ov-return .ov-return-facts,
   .ov-return .ov-back-long {
     display: none;
   }

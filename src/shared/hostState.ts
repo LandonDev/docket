@@ -116,6 +116,9 @@ export type HostWords = {
   tone: HostTone
 }
 
+/** The headless host's display name, independent of its network hostname. */
+export const BOX_NAME = 'The box'
+
 /** A computer's name as it reads mid-line (docs/DESIGN.md, one name a thing): "The box" is "the box" and "This Mac"
  *  is "this Mac", a host's name and not a proper noun; "MacBook" and "The Purdue Office" stay. */
 export const nameInLine = (name: string): string => (/^(The [a-z]|This )/.test(name) ? `t${name.slice(1)}` : name)

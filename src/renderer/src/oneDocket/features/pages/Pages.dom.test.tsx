@@ -532,6 +532,7 @@ it("keeps empty search and Mark all read out of Enter navigation", async () => {
   fireEvent.change(input, { target: { value: "mark" } });
   fireEvent.keyDown(input, { key: "Enter" });
   const read = button("Mark all read");
+  expect(read.parentElement?.classList.contains("border-border")).toBe(true);
   expect(read.closest(".page-items")).toBeNull();
   expect(read.parentElement?.nextElementSibling).toBeNull();
   expect(screen.queryByText("No matching pages")).toBeNull();
@@ -610,7 +611,8 @@ it("opens project settings from Pages and reports another copy without a pretend
   expect(screen.getAllByText("Operations")).toHaveLength(1);
   expect(settings.textContent).toContain("Sector Purdue");
   expect(screen.queryByRole("heading", { name: "Code" })).toBeNull();
-  expect(settings.textContent).toContain("Lives on Office");
+  expect(settings.textContent).toContain("Lives on the box");
+  expect(settings.textContent).not.toContain("Lives on Office");
   expect(settings.textContent).toContain("A second copy");
   expect(settings.textContent).not.toMatch(/Fold|Release|Remove stand-in/);
 });
