@@ -17,7 +17,7 @@ const MANAGER = 'Changed from a computer that manages box.'
 const PAGE = '[data-computers-place="computer"]'
 const COMPUTER = PAGE + ' [data-computer-line="open"]'
 const CODE = DIALOG + ' [data-pairing-code]'
-const AWAY = '[data-setting="away.work"] [role="switch"]'
+const AWAY = '[data-setting="away.all"] [role="switch"]'
 const RAIL_AWAY = '[data-menu-id="away"]'
 const PRIVATE_IP = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/
 const row = (id: string) => '[data-setting=' + JSON.stringify(id) + ']'
@@ -165,20 +165,21 @@ export default journey({
         await openWithKey(pair, owner, true)
       }
     }),
-    step('Away for Work agrees on the page, the rail and the box', async ({ pair }) => {
+    step('Away for all workspaces agrees on the page, the rail and the box', async ({ pair }) => {
       const { page, box } = pair
       const read = async () => (await pair.rpc<AwaySnapshot>(box, 'away.get')).state
-      assert.equal((await read()).work, false, 'Work threads must start with Away off on the box')
+      assert.equal((await read()).enabled, false, 'Away must start off for all workspaces on the box')
       await settings(page, 'Away')
       await page.clickOn(AWAY + '[aria-checked="false"]')
-      await expectRead(page, 'the Work threads switch to show on', () => page.eval(
+      await expectRead(page, 'the All workspaces switch to show on', () => page.eval(
         'document.querySelector(' + JSON.stringify(AWAY) + ')?.getAttribute("aria-checked")'
       ), 'true')
       await page.press('button', 'Back')
-      await expectRead(page, 'Away for Work in the rail', () => page.eval(
+      await expectRead(page, 'Away everywhere in the rail', () => page.eval(
         'document.querySelector(' + JSON.stringify(RAIL_AWAY) + ')?.innerText.trim()'
-      ), 'Away for Work')
-      await expectRead(page, 'box away.get work', async () => (await read()).work, true)
+      ), 'Away everywhere')
+      // `enabled` is what a reader one release behind is told: on only while every workspace is away.
+      await expectRead(page, 'box away.get enabled', async () => (await read()).enabled, true)
     }),
     step('Screens opens on its list and asks for no picture', async ({ pair }) => {
       const { page } = pair

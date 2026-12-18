@@ -4,14 +4,14 @@
  * tools from a Mac thread, our tools from a box thread over the bridge, Codex's own cua_repl from a Codex
  * thread on the Mac — as one JSON file and one short markdown table.
  */
-import { AwayStateSchema, awayKindsOf } from '../../src/shared/away'
+import { AwayStateSchema, awayKindSeen, awayRecordsOf } from '../../src/shared/away'
 import type { BenchReport, BenchRun } from './computerBench'
 
 // ── may it start ────────────────────────────────────────────────────────
 
 /** The Mac's state the bench reads before it starts, and again between its ways. */
 export interface ChorePreflight {
-  /** the installed app's Away switch for Code threads; null when it could not be read */
+  /** whether the installed app has Away on for every Code workspace (repos and Chats); null when it could not be read */
   awayCode: boolean | null
   /** seconds since the Mac's last input (HIDIdleTime) */
   idleSeconds: number
@@ -31,12 +31,12 @@ export function choreRefusal(p: ChorePreflight): string | null {
   return null
 }
 
-/** Away for Code from the settings row the installed app keeps (`away`, src/main/server/away.ts); null when unreadable. */
+/** Away for every Code workspace, from the settings row the installed app keeps (`away`, src/main/server/away.ts): one workspace's own switch is not enough for the bench. Null when unreadable. */
 export function awayCodeOf(raw: string | null | undefined): boolean | null {
   if (!raw) return false
   try {
     const parsed = AwayStateSchema.safeParse(JSON.parse(raw))
-    return parsed.success ? awayKindsOf(parsed.data).code : null
+    return parsed.success ? awayKindSeen(awayRecordsOf(parsed.data), 'code').on : null
   } catch {
     return null
   }

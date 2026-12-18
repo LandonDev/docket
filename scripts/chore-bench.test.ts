@@ -95,6 +95,14 @@ describe('the chore bench', () => {
   it('reads Away for Code from the settings row, an older row by `enabled`', () => {
     expect(awayCodeOf(JSON.stringify({ enabled: false, code: true, work: false, at: 1, by: 'mac' }))).toBe(true)
     expect(awayCodeOf(JSON.stringify({ enabled: true, at: 1, by: 'mac' }))).toBe(true)
+    // by workspace: one repo's own switch is not every Code workspace, and one repo turned off under "all" is not either
+    const mark = (on: boolean, at: number) => ({ on, at, by: 'mac' })
+    const state = (all: boolean, spaces: Record<string, boolean>) =>
+      JSON.stringify({ enabled: false, at: 1, by: 'mac', all: { code: mark(all, 1), work: mark(false, 1) }, spaces: Object.fromEntries(Object.entries(spaces).map(([key, on]) => [key, mark(on, 2)])) })
+    expect(awayCodeOf(state(false, { 'code:link-a': true }))).toBe(false)
+    expect(awayCodeOf(state(true, {}))).toBe(true)
+    expect(awayCodeOf(state(true, { 'code:link-a': false }))).toBe(false)
+    expect(awayCodeOf(state(true, { 'job:studio': false }))).toBe(true)
     expect(awayCodeOf(JSON.stringify({ enabled: true, code: false, at: 1, by: 'mac' }))).toBe(false)
     expect(awayCodeOf(null)).toBe(false)
     expect(awayCodeOf('{nope')).toBeNull()

@@ -1,18 +1,22 @@
 /**
- * Away by kind, end to end on one isolated windowed instance (src/shared/away.ts,
+ * Away by workspace, end to end on one isolated windowed instance (src/shared/awaySpaces.ts,
  * src/main/server/away.ts, sessions.ts `awayFor`/`requestApproval`/`interceptAway`,
- * src/renderer/src/chrome/AwayRow.tsx). A scripted fake Anthropic provider behind
- * the loopback gateway makes each thread's first turn call Bash (`touch …`) in a
- * `safe` thread, so the harness asks. Proves:
- *   A. Away for Code only, switched on by a press on the rail foot's row: the Code
- *      thread's ask is allowed with one quiet `allowed` notice, no card, never
- *      `waiting`, the file written; the Work thread's ask at the same time is a
- *      card (approval-request row, status `waiting`), the file not written.
- *   B. Away for Work only, set through the row's context menu: the reverse.
- *   C. Pictures of the rail foot's row in the four states, dark and light, taken
- *      from the real window over CDP (Page.captureScreenshot), and the menu open.
- * Run: heavy bun scripts/e2e-away-by-kind.ts   (needs a built out/)
- * Env: AWAY_SHOTS=<dir> where the PNGs go (default .temp-code/plans/landed/F-away-by-kind).
+ * src/renderer/src/chrome/AwayRow.tsx, lib/awayPlace.ts). A scripted fake Anthropic provider
+ * behind the loopback gateway makes each thread's first turn call Bash (`touch …`) in a
+ * `safe` thread, so the harness asks. Three workspaces: two repos and a job. Proves:
+ *   A. Away for the repo in front, switched on by a press on the foot's row: its thread's
+ *      ask is allowed with one quiet `allowed` notice, no card, never `waiting`, the file
+ *      written; the other repo's thread and the job's thread, asked at the same time, each
+ *      get a card (approval-request row, status `waiting`), no file.
+ *   B. Away for the job alone, set by its key as another computer or its tab's menu would:
+ *      the job's thread decides, both repos' threads ask; the row of the repo in front reads
+ *      "Away elsewhere" with its track off.
+ *   C. A key no workspace has, and a window's own name for this computer, set nothing.
+ *   D. All workspaces by the row's menu, then off: every key reads on, then off.
+ *   E. Pictures of the foot's row in each state, dark and light, taken from the real window
+ *      over CDP (Page.captureScreenshot), and the menu open.
+ * Run: heavy bun scripts/e2e-away-by-workspace.ts   (needs a built out/)
+ * Env: AWAY_SHOTS=<dir> where the PNGs go (default .temp-code/plans/landed/F-away-by-workspace).
  * Nothing touches the real data: its own userData, HOME, Aliax vault and WINVM_DIR
  * under /tmp, its own debug port, TEMP_CODE_REMOTE_PORT=0; it ends only its own pids.
  */
@@ -23,10 +27,11 @@ import { Database } from 'bun:sqlite'
 import { freePort, sleep } from './e2e-work-lib'
 import { fakeMessage, seedFakeAccount } from './journeys/lib/fakeProvider'
 import { Window, until } from './journeys/lib/window'
+import { awayOnFor, type AwayState } from '../src/shared/away'
 import type { AgentEvent } from '../src/shared/events'
 
 const repo = resolve(import.meta.dirname, '..')
-const shots = resolve(process.env.AWAY_SHOTS ?? join(repo, '..', '..', '..', '.temp-code/plans/landed/F-away-by-kind'))
+const shots = resolve(process.env.AWAY_SHOTS ?? join(repo, '..', '..', '..', '.temp-code/plans/landed/F-away-by-workspace'))
 const started = Date.now()
 let failures = 0
 const check = (name: string, ok: boolean, detail = ''): void => {
@@ -135,7 +140,7 @@ const cards = (evs: AgentEvent[]) => evs.filter((e): e is Extract<AgentEvent, { 
 const waited = (evs: AgentEvent[]) => evs.some((e) => e.type === 'status' && e.status === 'waiting')
 const finished = (evs: AgentEvent[]) => evs.some((e) => e.type === 'turn-complete')
 
-type Snapshot = { state: { enabled: boolean; code?: boolean; work?: boolean; at: number; by: string }; decided: { threads: { sessionId: string; count: number }[] } }
+type Snapshot = { state: AwayState; decided: { threads: { sessionId: string; count: number }[] }; key?: string | null }
 
 async function main(): Promise<void> {
   proc = spawn(argv[0]!, argv.slice(1), { cwd: repo, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -166,17 +171,33 @@ async function main(): Promise<void> {
   check('the isolated instance started and its window connected', true, `debug ${debug}, userData ${data}`)
 
   await rpc('work.set', { enabled: true })
-  const codePath = join(home, 'code-practice')
-  mkdirSync(codePath, { recursive: true })
-  const codeWs = await rpc<{ id: string; path: string }>('workspace.create', { path: codePath, name: 'Code practice' })
-  const workWs = await rpc<{ id: string; path: string }>('workspace.create', { kind: 'work', name: 'Away Work', sector: 'away-work' })
+  type Place = { name: string; ws: { id: string; path: string }; scope?: 'work'; key: string }
+  const repoAt = async (dir: string, name: string): Promise<{ id: string; path: string }> => {
+    const path = join(home, dir)
+    mkdirSync(path, { recursive: true })
+    return rpc('workspace.create', { path, name })
+  }
+  const keyOf = async (ws: { id: string }): Promise<string> => (await rpc<Snapshot>('away.get', { workspaceId: ws.id })).key ?? ''
+  const front = await repoAt('code-practice', 'Code practice')
+  const other = await repoAt('code-other', 'Other code')
+  const job = await rpc<{ id: string; path: string }>('workspace.create', { kind: 'work', name: 'Away Work', sector: 'away-work' })
+  const places: Place[] = [
+    { name: 'the repo in front', ws: front, key: await keyOf(front) },
+    { name: 'the other repo', ws: other, key: await keyOf(other) },
+    { name: 'the job', ws: job, scope: 'work', key: await keyOf(job) }
+  ]
+  check('the host names each workspace by its own key', /^code:[^:]+:.+$/.test(places[0]!.key) && /^code:[^:]+:.+$/.test(places[1]!.key) && places[0]!.key !== places[1]!.key && places[2]!.key === 'job:away-work', places.map((p) => p.key).join(' | '))
+  check('the host answers no key for a workspace it does not hold', (await rpc<Snapshot>('away.get', { workspaceId: 'no-such-workspace' })).key === null)
+
   const ROW = '[data-menu-id="away"]'
   const SWITCH = `${ROW} [role="switch"]`
-  await wait('the Away row with its kind menu (Work on)', 30_000, () => page.eval<boolean>(`!!document.querySelector(${JSON.stringify(SWITCH)})`))
+  await wait('the Away row', 30_000, () => page.eval<boolean>(`!!document.querySelector(${JSON.stringify(SWITCH)})`))
   const label = (): Promise<string> => page.eval<string>(`document.querySelector(${JSON.stringify(ROW)})?.textContent?.trim() ?? ''`)
-  const kinds = async (): Promise<{ code: boolean; work: boolean }> => {
+  const checked = (): Promise<string> => page.eval<string>(`document.querySelector(${JSON.stringify(SWITCH)}).getAttribute('aria-checked')`)
+  /** Which of the three workspaces the host holds away, in order, and Chats after them. */
+  const held = async (): Promise<string> => {
     const { state } = await rpc<Snapshot>('away.get')
-    return { code: state.code ?? state.enabled, work: state.work ?? state.enabled }
+    return [...places.map((p) => p.key), 'chats', 'workChats'].map((key) => (awayOnFor(state, key) ? '1' : '0')).join('')
   }
   const off = (): Promise<void> => page.hover({ x: 900, y: 400 })
   const menuPick = async (text: string): Promise<void> => {
@@ -185,77 +206,94 @@ async function main(): Promise<void> {
     await page.clickOn('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]', text)
     await wait('the menu to close', 5_000, () => page.eval<boolean>(`![...document.querySelectorAll('[role="menu"]')].some((m) => m.getClientRects().length && !m.hasAttribute('data-ending-style'))`))
   }
-  check('Away starts off for both kinds', JSON.stringify(await kinds()) === '{"code":false,"work":false}', await label())
+  check('Away starts off for every workspace', (await held()) === '00000', await label())
 
-  /** One round: start a Code and a Work thread, send both their marked turn together, and read what came of each. */
-  const round = async (tag: string, awayKind: 'code' | 'work'): Promise<void> => {
-    const create = (ws: { id: string }, title: string, scope?: 'work') =>
-      rpc<{ id: string }>('session.create', { workspaceId: ws.id, title, provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low', permission: 'safe', threadType: 'chat', ...(scope ? { scope } : {}) })
-    const code = await create(codeWs, `Code ${tag}`)
-    const workT = await create(workWs, `Work ${tag}`, 'work')
+  // The repo comes in front: the row acts on it, once its computer has said its key.
+  await page.clickOn('[data-rail-row] button', 'Code practice')
+  await wait('the row to take the repo in front', 30_000, () => page.eval<boolean>(`document.querySelector(${JSON.stringify(SWITCH)})?.disabled === false`))
+
+  /** One round: a thread in each workspace, all sent their marked turn together; only `awayAt`'s may decide. */
+  const round = async (tag: string, awayAt: number): Promise<void> => {
+    const threads = [] as { place: Place; id: string; file: string }[]
+    for (const [i, place] of places.entries()) {
+      const { id } = await rpc<{ id: string }>('session.create', { workspaceId: place.ws.id, title: `${place.name} ${tag}`, provider: 'claude', model: 'claude-haiku-5-5', reasoning: 'low', permission: 'safe', threadType: 'chat', ...(place.scope ? { scope: place.scope } : {}) })
+      threads.push({ place, id, file: join(place.ws.path, `away-${tag}-${i}.txt`) })
+    }
     const scopes = new Database(join(data, 'temp-code.db'), { readonly: true })
     const scopeOf = (id: string) => scopes.query<{ scope: string | null }, [string]>('SELECT scope FROM sessions WHERE id = ?').get(id)?.scope ?? null
-    check(`[${tag}] the threads' kinds: Code thread scope not 'work', Work thread scope 'work'`, scopeOf(code.id) !== 'work' && scopeOf(workT.id) === 'work', `${scopeOf(code.id)} / ${scopeOf(workT.id)}`)
+    check(`[${tag}] the threads' scopes: the repos' not 'work', the job's 'work'`, threads.every((t) => (scopeOf(t.id) === 'work') === (t.place.scope === 'work')), threads.map((t) => scopeOf(t.id)).join(' / '))
     scopes.close()
     const t0 = Date.now()
-    await Promise.all([
-      rpc('session.send', { sessionId: code.id, text: `This is a test of the app. AWAY-PROOF:${tag}-code` }),
-      rpc('session.send', { sessionId: workT.id, text: `This is a test of the app. AWAY-PROOF:${tag}-work` })
-    ])
-    const away = awayKind === 'code' ? code : workT
-    const asks = awayKind === 'code' ? workT : code
-    const awayFile = join(awayKind === 'code' ? codeWs.path : workWs.path, `away-${tag}-${awayKind}.txt`)
-    const askKind = awayKind === 'code' ? 'work' : 'code'
-    const askFile = join(askKind === 'code' ? codeWs.path : workWs.path, `away-${tag}-${askKind}.txt`)
+    await Promise.all(threads.map((t, i) => rpc('session.send', { sessionId: t.id, text: `This is a test of the app. AWAY-PROOF:${tag}-${i}` })))
+    const away = threads[awayAt]!
+    const asking = threads.filter((_, i) => i !== awayAt)
     try {
-      await wait(`[${tag}] the away thread's turn and the other thread's card`, 120_000, () => finished(rows(away.id)) && cards(rows(asks.id)).length > 0 && waited(rows(asks.id)))
+      await wait(`[${tag}] the away thread's turn and the other threads' cards`, 180_000, () => finished(rows(away.id)) && asking.every((t) => cards(rows(t.id)).length > 0 && waited(rows(t.id))))
     } catch (e) {
-      check(`[${tag}] both threads settled`, false, String(e))
+      check(`[${tag}] every thread settled`, false, String(e))
     }
     const a = rows(away.id)
-    const b = rows(asks.id)
     const allowed = awayNotices(a).filter((n) => n.away?.kind === 'allowed')
-    const K = awayKind === 'code' ? 'Code' : 'Work'
-    const O = awayKind === 'code' ? 'Work' : 'Code'
-    check(`[${tag}] ${K} thread: its ask was allowed with one quiet 'allowed' notice`, allowed.length === 1, allowed.map((n) => n.message).join(' | ') || JSON.stringify(awayNotices(a)))
-    check(`[${tag}] ${K} thread: no approval-request row`, cards(a).length === 0)
-    check(`[${tag}] ${K} thread: never 'waiting'`, !waited(a), a.filter((e) => e.type === 'status').map((e) => (e as { status: string }).status).join(','))
-    check(`[${tag}] ${K} thread: the turn finished and the Bash call ran (file written)`, finished(a) && existsSync(awayFile), awayFile)
-    check(`[${tag}] ${O} thread: its ask is a card (approval-request row for Bash)`, cards(b).length === 1 && cards(b)[0]!.toolName === 'Bash', cards(b).map((c) => c.toolName).join(','))
-    check(`[${tag}] ${O} thread: status 'waiting'`, waited(b))
-    check(`[${tag}] ${O} thread: no away notice, no file while it waits`, awayNotices(b).length === 0 && !existsSync(askFile))
+    check(`[${tag}] ${away.place.name}: its ask was allowed with one quiet 'allowed' notice`, allowed.length === 1, allowed.map((n) => n.message).join(' | ') || JSON.stringify(awayNotices(a)))
+    check(`[${tag}] ${away.place.name}: no approval-request row`, cards(a).length === 0)
+    check(`[${tag}] ${away.place.name}: never 'waiting'`, !waited(a), a.filter((e) => e.type === 'status').map((e) => (e as { status: string }).status).join(','))
+    check(`[${tag}] ${away.place.name}: the turn finished and the Bash call ran (file written)`, finished(a) && existsSync(away.file), away.file)
     const tally = (await rpc<Snapshot>('away.get')).decided.threads
-    check(`[${tag}] the tally counts the ${K} thread alone`, tally.some((t) => t.sessionId === away.id && t.count >= 1) && !tally.some((t) => t.sessionId === asks.id), JSON.stringify(tally))
-    // Settle the waiting thread so nothing is left hanging: deny its card.
-    const card = cards(b)[0]
-    if (card) {
-      await rpc('session.approve', { sessionId: asks.id, requestId: card.requestId, allow: false })
-      await wait(`[${tag}] the ${O} thread to finish after the deny`, 60_000, () => finished(rows(asks.id))).catch(() => {})
+    check(`[${tag}] the tally counts ${away.place.name}'s thread alone`, tally.some((t) => t.sessionId === away.id && t.count >= 1) && !asking.some((t) => tally.some((row) => row.sessionId === t.id)), JSON.stringify(tally))
+    for (const t of asking) {
+      const b = rows(t.id)
+      check(`[${tag}] ${t.place.name}: its ask is a card (approval-request row for Bash)`, cards(b).length === 1 && cards(b)[0]!.toolName === 'Bash', cards(b).map((c) => c.toolName).join(','))
+      check(`[${tag}] ${t.place.name}: status 'waiting'`, waited(b))
+      check(`[${tag}] ${t.place.name}: no away notice, no file while it waits`, awayNotices(b).length === 0 && !existsSync(t.file))
+      // Settle the waiting thread so nothing is left hanging: deny its card.
+      const card = cards(b)[0]
+      if (card) {
+        await rpc('session.approve', { sessionId: t.id, requestId: card.requestId, allow: false })
+        await wait(`[${tag}] ${t.place.name}'s thread to finish after the deny`, 60_000, () => finished(rows(t.id))).catch(() => {})
+      }
     }
     console.log(`      round ${tag} took ${((Date.now() - t0) / 1000).toFixed(1)} s`)
   }
 
-  // ── A. Code only, flipped by a press on the row (this place is code) ──
-  console.log('\n[A] Away for Code only, by a press on the rail row')
-  const placeKind = await page.eval<string>(`localStorage.getItem('docket.placeKind') ?? 'code'`)
-  check('the window is in a code place', placeKind === 'code', placeKind)
+  // ── A. the repo in front alone, flipped by a press on the row ──
+  console.log('\n[A] Away for the repo in front, by a press on the foot\'s row')
   await page.clickOn(SWITCH)
-  await wait('the host to hold Code only', 10_000, async () => JSON.stringify(await kinds()) === '{"code":true,"work":false}')
-  check('the press set Away for Code only on the host', JSON.stringify(await kinds()) === '{"code":true,"work":false}')
-  check('the row reads "Away for Code" and its switch is on', (await label()) === 'Away for Code' && (await page.eval<string>(`document.querySelector(${JSON.stringify(SWITCH)}).getAttribute('aria-checked')`)) === 'true', await label())
-  await round('a', 'code')
+  await wait('the host to hold the repo in front alone', 10_000, async () => (await held()) === '10000')
+  check('the press set Away for the repo in front alone on the host', (await held()) === '10000', await held())
+  check('the row reads "Away" and its switch is on', (await label()) === 'Away' && (await checked()) === 'true', await label())
+  await round('a', 0)
 
-  // ── B. Work only, through the row's context menu ──
-  console.log('\n[B] Away for Work only, through the row\'s context menu')
-  await menuPick('Work threads')
-  await menuPick('Code threads')
-  await wait('the host to hold Work only', 10_000, async () => JSON.stringify(await kinds()) === '{"code":false,"work":true}')
-  check('the menu set Away for Work only on the host', JSON.stringify(await kinds()) === '{"code":false,"work":true}')
-  check('the row reads "Away for Work"; this code place\'s switch is off', (await label()) === 'Away for Work' && (await page.eval<string>(`document.querySelector(${JSON.stringify(SWITCH)}).getAttribute('aria-checked')`)) === 'false', await label())
-  await round('b', 'work')
+  // ── B. the job alone, by its key ──
+  console.log('\n[B] Away for the job alone, set by its key; the repo in front turned off by its row')
+  await rpc('away.set', { space: { key: places[2]!.key, on: true } })
+  await page.clickOn(SWITCH)
+  await wait('the host to hold the job alone', 10_000, async () => (await held()) === '00100')
+  check('the job alone is away on the host', (await held()) === '00100', await held())
+  await wait('the row to say elsewhere', 10_000, async () => (await label()) === 'Away elsewhere')
+  check('the row reads "Away elsewhere"; the repo in front\'s switch is off', (await label()) === 'Away elsewhere' && (await checked()) === 'false', await label())
+  await round('b', 2)
 
-  // ── C. pictures of the foot, in the real window ──
-  console.log('\n[C] the rail foot in each state, dark and light')
+  // ── C. keys that name no workspace set nothing ──
+  console.log('\n[C] a key no workspace has, and a window\'s own name for this computer')
+  const before = await held()
+  await rpc('away.set', { space: { key: 'repo', on: true } }).catch(() => {})
+  await rpc('away.set', { space: { key: 'code:local:w1', on: true } }).catch(() => {})
+  check('neither changed any workspace', (await held()) === before, await held())
+
+  // ── D. all workspaces, by the row's menu ──
+  console.log('\n[D] all workspaces, on then off, through the row\'s menu')
+  await menuPick('On in all workspaces')
+  await wait('the host to hold every workspace', 10_000, async () => (await held()) === '11111')
+  check('the menu set every workspace away', (await held()) === '11111', await held())
+  check('the row reads "Away everywhere" and its switch is on', (await label()) === 'Away everywhere' && (await checked()) === 'true', await label())
+  const older = (await rpc<Snapshot>('away.get')).state
+  check('a reader one release behind is told both kinds are on', older.enabled === true && older.code === true && older.work === true, JSON.stringify({ enabled: older.enabled, code: older.code, work: older.work }))
+  await menuPick('Off in all workspaces')
+  await wait('the host to hold none', 10_000, async () => (await held()) === '00000')
+  check('the menu turned every workspace off', (await held()) === '00000' && (await label()) === 'Away', await label())
+
+  // ── E. pictures of the foot, in the real window ──
+  console.log('\n[E] the foot in each state, dark and light')
   mkdirSync(shots, { recursive: true })
   const clip = () => page.eval<{ x: number; y: number; width: number; height: number }>(`(() => {
     const row = document.querySelector(${JSON.stringify(ROW)});
@@ -269,34 +307,35 @@ async function main(): Promise<void> {
     const { data: png } = (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...c, scale: 2 } })) as { data: string }
     writeFileSync(join(shots, name), Buffer.from(png, 'base64'))
   }
+  const here = places[0]!.key
+  const elsewhere = places[2]!.key
   const STATES = [
-    { name: 'off', set: { code: false, work: false }, text: 'Away' },
-    { name: 'code-only', set: { code: true, work: false }, text: 'Away for Code' },
-    { name: 'work-only', set: { code: false, work: true }, text: 'Away for Work' },
-    { name: 'both', set: { code: true, work: true }, text: 'Away for both' }
+    { name: 'off', set: [{ enabled: false }], text: 'Away' },
+    { name: 'here', set: [{ enabled: false }, { space: { key: here, on: true } }], text: 'Away' },
+    { name: 'elsewhere', set: [{ enabled: false }, { space: { key: elsewhere, on: true } }], text: 'Away elsewhere' },
+    { name: 'everywhere', set: [{ enabled: true }], text: 'Away everywhere' }
   ] as const
   for (const theme of ['dark', 'light'] as const) {
     if (theme === 'light') {
       await page.eval(`localStorage.setItem('docket.colorScheme', 'light')`)
       await page.reload()
       await ready()
-      await wait('the Away row after the reload', 30_000, () => page.eval<boolean>(`!!document.querySelector(${JSON.stringify(SWITCH)})`))
+      await wait('the Away row after the reload', 30_000, () => page.eval<boolean>(`document.querySelector(${JSON.stringify(SWITCH)})?.disabled === false`))
     }
     const isLight = await page.eval<boolean>(`document.documentElement.classList.contains('theme-light')`)
     check(`the window is in ${theme}`, isLight === (theme === 'light'))
     for (const s of STATES) {
-      if (theme === 'dark' && s.name === 'both') await menuPick('Both')
-      else await rpc('away.set', s.set)
-      await wait(`the row to read "${s.text}"`, 10_000, async () => (await label()) === s.text)
+      for (const params of s.set) await rpc('away.set', params)
+      await wait(`the row to read "${s.text}"`, 10_000, async () => (await label()) === s.text && (await checked()) === String(s.name === 'here' || s.name === 'everywhere'))
       await off()
       await sleep(400)
       await shoot(`away-${s.name}-${theme}.png`)
       check(`picture: ${s.name} ${theme}`, (await label()) === s.text, `away-${s.name}-${theme}.png`)
     }
-    // The kind menu open, both kinds away.
+    // The row's menu open, every workspace away.
     const at = await page.steadyPoint('the Away row', () => page.centre(SWITCH))
     await page.click(at, 1, 'right')
-    await wait('the kind menu', 5_000, () => page.centre('[role="menuitemcheckbox"], [role="menuitem"]', 'Code threads'))
+    await wait('the row\'s menu', 5_000, () => page.centre('[role="menuitemcheckbox"], [role="menuitem"]', 'Off in all workspaces'))
     await sleep(400)
     const menu = await page.eval<{ x: number; y: number; width: number; height: number }>(`(() => {
       const m = [...document.querySelectorAll('[role="menu"]')].find((e) => e.getClientRects().length).getBoundingClientRect();
@@ -309,7 +348,7 @@ async function main(): Promise<void> {
     await page.key('Escape')
   }
   await page.eval(`localStorage.removeItem('docket.colorScheme')`)
-  await rpc('away.set', { code: false, work: false })
+  await rpc('away.set', { enabled: false })
   page.close()
 }
 
