@@ -22,6 +22,7 @@ import { FIRST_MAIL, SECTOR } from './lib/lifeosSeed'
 import { mainCheckout } from './lib/record'
 import { Pair, type Workspace } from './lib/shape'
 import type { Window } from './lib/window'
+import { schemeSource } from '../lib/seedScheme'
 
 const { values } = parseArgs({
   args: process.argv.slice(2),
@@ -192,7 +193,7 @@ async function main(): Promise<void> {
     log(`window and host open; LifeOS answers ${DELAY} ms late each way, and the host answers the window ${DELAY} ms late`)
     await pair.checkSeededMail(workspace)
     for (const theme of THEMES) {
-      await page.eval(`localStorage.setItem('docket.colorScheme', ${js(theme)})`)
+      await page.eval(schemeSource({ code: theme, work: theme }))
       for (const [i, view] of VIEWS.entries()) {
         // Opened, then the window reloaded on it: the chunk, the session and every read come cold.
         await (SCENES[view] ? SCENES[view].open(pair, workspace) : pair.showWork(workspace, view))

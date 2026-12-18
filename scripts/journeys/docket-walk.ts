@@ -11,6 +11,7 @@ import { APPROVAL, QUESTION, STREAM, STREAM_START, startWalkProvider } from './l
 import { sendPrompt } from './lib/lifeosJourney'
 import { instancePids, KEY_CAPS, Pair, words } from './lib/shape'
 import type { Window } from './lib/window'
+import { schemeSource } from '../lib/seedScheme'
 
 const SCENES = [
   '01-start', '02-new-thread', '03-thread-empty', '04-thread-real-turn', '05-transcript-full',
@@ -265,8 +266,8 @@ async function walk(page: Window, pass: Pass, theme: Theme, f: Fixtures, keyId?:
   }
 
   const keepDeskPanel = wanted(pass, '40-desk-files') || wanted(pass, '41-desk-changes')
+  await page.eval(schemeSource({ code: theme, work: theme }))
   await page.eval(`(() => {
-    localStorage.setItem('docket.colorScheme', ${js(theme)})
     if (${keepDeskPanel}) {
       // Start the desk scene with the panel already open, as on reopening
       // a thread whose last view was its files.

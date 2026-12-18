@@ -151,6 +151,7 @@ const SOAK_PATHS = [
   'src/shared/**',
   'scripts/measure-renderer-soak.ts',
   'scripts/perf/lib/themes.ts',
+  'scripts/lib/seedScheme.ts',
   'scripts/perf/rows/navTrace.ts',
   'scripts/profile-summary.ts',
   'scripts/lib/packagedApp.ts',

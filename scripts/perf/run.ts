@@ -242,14 +242,15 @@ async function main(): Promise<number> {
       own: [pair.win.port]
     })
     const counter = new Counter(pair.page, kindOf)
-    // Reopen the sockets under the counter and read both themes before the first row.
+    // Reopen the sockets under the counter before the first row.
     const reload = async (): Promise<void> => {
       await pair.page.reload()
       await pair.page.until('the window link to box again', 60_000, () => pair.page.eval(
         `window.__docket?.registry.has(${JSON.stringify(pair.box.host)}) && window.__docket.registry.statusOf(${JSON.stringify(pair.box.host)}).transport === 'open'`))
     }
-    if (themes) await pair.page.eval(themeSource(themes))
     await reload()
+    // Each workspace's theme, set once every host is linked; the window takes it from the host's push.
+    if (themes) await pair.page.eval(themeSource(themes))
     let activeThemes = themes
     if (pair.sandbox && !code) await pair.checkSeededMail(workspace)
     if (f.load > 0) {

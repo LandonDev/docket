@@ -18,6 +18,7 @@ import { freePort } from '../lib/devInstance'
 import { startWalkProvider } from './lib/docketWalkProvider'
 import { instancePids, Pair, words } from './lib/shape'
 import { Window } from './lib/window'
+import { schemeSource } from '../lib/seedScheme'
 
 const { values } = parseArgs({
   args: process.argv.slice(2),
@@ -146,8 +147,8 @@ async function main(): Promise<void> {
   for (const theme of THEMES) {
     const thread = await fresh(theme)
     // The thread's panel opens on Changes with it, so one film holds the shell's wait and a list's.
+    await page.eval(schemeSource({ code: theme, work: theme }))
     await page.eval(`(() => {
-      localStorage.setItem('docket.colorScheme', ${js(theme)})
       const panels = JSON.parse(localStorage.getItem('docket.rightPanel') ?? '{"width":320,"threads":{}}')
       panels.threads[${js(thread.id)}] = { open: true, section: 'changes' }
       localStorage.setItem('docket.rightPanel', JSON.stringify(panels))

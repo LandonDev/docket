@@ -131,10 +131,11 @@ export async function recordNav(c: Cdp, seed: NavSeed, environment: string, port
   }
 
   try {
-    await c.eval(themeSource(NAV_THEMES))
     await c.eval("window.__docket.registry.primary().request('work.set', { enabled: true }).then(() => true)")
     await c.send('Page.reload')
     await wait(`window.__docket?.registry.has(${JSON.stringify(environment)}) && window.__docket.registry.statusOf(${JSON.stringify(environment)}).transport === 'open'`, 'synthetic host linked', 12_000)
+    // The jobs light and the repos dark, on each workspace, once the synthetic host's are listed.
+    if (!await c.eval<number>(themeSource(NAV_THEMES))) throw new Error('no workspace took a theme')
     await c.eval(PROBE)
     await c.eval(NAV_PROBE)
   } catch (cause) {

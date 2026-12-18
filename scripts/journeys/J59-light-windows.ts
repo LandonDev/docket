@@ -8,13 +8,12 @@ import { openRow } from './lib/files'
 import { fileAt } from './lib/place'
 import { previewFormat } from './lib/preview'
 import { journey, step, type Context } from './lib/record'
-import { settings } from './lib/settings'
 import { words } from './lib/shape'
 import { json, shown } from './lib/tierThree'
 import { Window } from './lib/window'
 import { revealView } from './lib/more'
+import { schemeSource } from '../lib/seedScheme'
 
-const KEY = 'docket.colorScheme.work'
 const DECK = 'Practice theme.pptx'
 const SHEET = 'Practice theme.xlsx'
 const DOC = 'Practice print.tcdoc'
@@ -35,7 +34,7 @@ export function wearsDark(theme: Theme): boolean {
 }
 
 /**
- * What each surface promises under Work's Light. The audience window stays dark whatever the theme
+ * What each surface promises under a job's Light. The audience window stays dark whatever the theme
  * (work/slides/show/places.ts `themeOf`: the room sees the slides on black), so it is checked dark. In shape U the
  * phone's /ui has no Capture window and no Full editor (it cannot carry the editor's own loopback origin): those two
  * are expected "not walked", with the reason in surfaces.json.
@@ -202,11 +201,11 @@ const checks = new WeakMap<Context, Check[]>()
 
 export default journey({
   id: 'J59',
-  title: 'Set Work to Light and check the surfaces it opens, the audience window dark',
+  title: 'Set a job to Light and check the surfaces it opens, the audience window dark',
   tier: 3,
   shapes: ['A', 'U'],
   steps: [
-    step('Set Work to Light from Appearance and take a picture of each surface', async (context) => {
+    step('Set the job to Light and take a picture of each surface', async (context) => {
       const { pair, folder, workspace } = context
       const visit = context.shape === 'U' ? await phone(pair, join(folder, 'ui-profile'), 'owner') : null
       const page = visit?.page ?? pair.page
@@ -217,13 +216,9 @@ export default journey({
         [DOC, 'resources/work-files/blank/blank.tcdoc']
       ] as const) copyFileSync(join(pair.repo, fixture), fileAt(context, name))
       await pair.showWork(workspace, 'Files', page)
-      await settings(page, 'Appearance')
-      await page.clickOn('[role="combobox"]', 'Work')
-      await page.clickOn('[role="option"]', 'Light')
-      await page.until('Light selected and saved by Appearance', 15_000, () => page.eval(
-        `document.querySelector('[role="combobox"][aria-label="Work"]')?.textContent.trim() === 'Light' && localStorage.getItem(${JSON.stringify(KEY)}) === 'light'`))
-      await page.shot(join(folder, 'appearance.png'))
-      await page.press('button', 'Back')
+      await page.eval(schemeSource({ work: 'light' }))
+      await page.until('the job wearing Light', 15_000, () => page.eval(`document.documentElement.classList.contains('theme-light')`))
+      await page.shot(join(folder, 'job-light.png'))
       const surfaces: [string, () => Promise<Surface>][] = [
         ['slideshow', () => show(context, page, 'audience')],
         ['presenter', () => show(context, page, 'presenter')],
