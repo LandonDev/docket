@@ -10,10 +10,10 @@ import { RailRow } from "./RailRow";
 /** The switch's name and its tooltip's word; the row draws the short word, since the long one is cut at the rail's default width. */
 export const AWAY_LABEL = "Away from computer";
 
-/** The row's label: the short name, and where Away is on when the track beside it cannot say (it speaks for the workspace in front alone). */
+/** The row's label: the short name, and where Away is on when the track beside it cannot say (it speaks for the workspace in front alone). Each fits the rail's default width whole. */
 export function awayLabel({ here, any, all }: Pick<AwayView, "here" | "any" | "all">): string {
-  if (all) return "Away everywhere";
-  if (any && !here) return "Away elsewhere";
+  if (all) return "All away";
+  if (any && !here) return "Others away";
   return "Away";
 }
 

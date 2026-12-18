@@ -10,7 +10,7 @@
  *      get a card (approval-request row, status `waiting`), no file.
  *   B. Away for the job alone, set by its key as another computer or its tab's menu would:
  *      the job's thread decides, both repos' threads ask; the row of the repo in front reads
- *      "Away elsewhere" with its track off.
+ *      "Others away" with its track off.
  *   C. A key no workspace has, and a window's own name for this computer, set nothing.
  *   D. All workspaces by the row's menu, then off: every key reads on, then off.
  *   E. Pictures of the foot's row in each state, dark and light, taken from the real window
@@ -270,8 +270,8 @@ async function main(): Promise<void> {
   await page.clickOn(SWITCH)
   await wait('the host to hold the job alone', 10_000, async () => (await held()) === '00100')
   check('the job alone is away on the host', (await held()) === '00100', await held())
-  await wait('the row to say elsewhere', 10_000, async () => (await label()) === 'Away elsewhere')
-  check('the row reads "Away elsewhere"; the repo in front\'s switch is off', (await label()) === 'Away elsewhere' && (await checked()) === 'false', await label())
+  await wait('the row to say elsewhere', 10_000, async () => (await label()) === 'Others away')
+  check('the row reads "Others away"; the repo in front\'s switch is off', (await label()) === 'Others away' && (await checked()) === 'false', await label())
   await round('b', 2)
 
   // ── C. keys that name no workspace set nothing ──
@@ -286,7 +286,7 @@ async function main(): Promise<void> {
   await menuPick('On in all workspaces')
   await wait('the host to hold every workspace', 10_000, async () => (await held()) === '11111')
   check('the menu set every workspace away', (await held()) === '11111', await held())
-  check('the row reads "Away everywhere" and its switch is on', (await label()) === 'Away everywhere' && (await checked()) === 'true', await label())
+  check('the row reads "All away" and its switch is on', (await label()) === 'All away' && (await checked()) === 'true', await label())
   const older = (await rpc<Snapshot>('away.get')).state
   check('a reader one release behind is told both kinds are on', older.enabled === true && older.code === true && older.work === true, JSON.stringify({ enabled: older.enabled, code: older.code, work: older.work }))
   await menuPick('Off in all workspaces')
@@ -313,8 +313,8 @@ async function main(): Promise<void> {
   const STATES = [
     { name: 'off', set: [{ enabled: false }], text: 'Away' },
     { name: 'here', set: [{ enabled: false }, { space: { key: here, on: true } }], text: 'Away' },
-    { name: 'elsewhere', set: [{ enabled: false }, { space: { key: elsewhere, on: true } }], text: 'Away elsewhere' },
-    { name: 'everywhere', set: [{ enabled: true }], text: 'Away everywhere' }
+    { name: 'elsewhere', set: [{ enabled: false }, { space: { key: elsewhere, on: true } }], text: 'Others away' },
+    { name: 'everywhere', set: [{ enabled: true }], text: 'All away' }
   ] as const
   for (const theme of ['dark', 'light'] as const) {
     // Light or dark is each workspace's own (scripts/lib/seedScheme.ts): the repo in front wears what it is given, with no reload.

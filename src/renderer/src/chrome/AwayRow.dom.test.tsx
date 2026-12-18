@@ -79,7 +79,7 @@ describe("AwayRow", () => {
     act(() => awayStore.setState({ hosts: host(spaces({ [OTHER]: true })) }));
     expect(switchRow().getAttribute("aria-checked")).toBe("false");
     expect(track().dataset.on).toBe("false");
-    expect(switchRow().textContent).toBe("Away elsewhere");
+    expect(switchRow().textContent).toBe("Others away");
     // Its name stays the switch's own (council 5 F1.1): the words say where, not what the switch flips.
     expect(switchRow().getAttribute("aria-label")).toBe("Away from computer");
     // the other workspace comes in front: the same state, its track on
@@ -91,11 +91,14 @@ describe("AwayRow", () => {
   it("says where Away is on in words: here by the track, elsewhere, or everywhere", () => {
     expect(awayLabel({ here: false, any: false, all: false })).toBe("Away");
     expect(awayLabel({ here: true, any: true, all: false })).toBe("Away");
-    expect(awayLabel({ here: false, any: true, all: false })).toBe("Away elsewhere");
-    expect(awayLabel({ here: true, any: true, all: true })).toBe("Away everywhere");
+    expect(awayLabel({ here: false, any: true, all: false })).toBe("Others away");
+    expect(awayLabel({ here: true, any: true, all: true })).toBe("All away");
+    // Each is drawn whole at the rail's default 200px: none is longer than the 13 characters that fit there.
+    for (const view of [{ here: false, any: true, all: false }, { here: true, any: true, all: true }, { here: false, any: false, all: false }])
+      expect(awayLabel(view).length).toBeLessThanOrEqual(13);
     render(<AwayRow />);
     act(() => awayStore.setState({ hosts: host(spaces({}, { code: true, work: true })) }));
-    expect(switchRow().textContent).toBe("Away everywhere");
+    expect(switchRow().textContent).toBe("All away");
     expect(switchRow().getAttribute("aria-checked")).toBe("true");
   });
 

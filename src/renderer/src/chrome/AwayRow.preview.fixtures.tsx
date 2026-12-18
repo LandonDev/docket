@@ -5,6 +5,6 @@ export default [
   { name: "Off: muted like the foot's other rows", props: {} },
   { name: "This workspace: the track on", props: { here: true, at } },
   { name: "Another workspace: the moon and the label say so, this one's track stays off", props: { any: true } },
-  { name: "Every workspace: the label says everywhere", props: { here: true, all: true, at } },
+  { name: "Every workspace: the label says all", props: { here: true, all: true, at } },
   { name: "Held: the workspace's key is not known yet", props: { held: true } },
 ];

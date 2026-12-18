@@ -175,9 +175,9 @@ export default journey({
         'document.querySelector(' + JSON.stringify(AWAY) + ')?.getAttribute("aria-checked")'
       ), 'true')
       await page.press('button', 'Back')
-      await expectRead(page, 'Away everywhere in the rail', () => page.eval(
+      await expectRead(page, 'All away in the rail', () => page.eval(
         'document.querySelector(' + JSON.stringify(RAIL_AWAY) + ')?.innerText.trim()'
-      ), 'Away everywhere')
+      ), 'All away')
       // `enabled` is what a reader one release behind is told: on only while every workspace is away.
       await expectRead(page, 'box away.get enabled', async () => (await read()).enabled, true)
     }),

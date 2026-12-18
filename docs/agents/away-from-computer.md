@@ -199,8 +199,8 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   Docket's side column; a switch on lib/away.ts, its track from
   components/ui/switch-track.ts) acts on **the workspace in front**. Its
   press flips that workspace by its key (`away.set { space }`) and its
-  track is that workspace's. Its label is "Away", "Away elsewhere" while
-  only other workspaces are away, and "Away everywhere" while all are;
+  track is that workspace's. Its label is "Away", "Others away" while
+  only other workspaces are away, and "All away" while all are;
   the moon takes the warning tone while any is. The switch keeps the name
   "Away from computer", cut at the rail's default width. Its context menu
   (right-click, the menu key) holds "On in all workspaces" and "Off in
