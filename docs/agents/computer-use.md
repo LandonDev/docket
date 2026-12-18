@@ -198,6 +198,23 @@ The service uses physical pixels for window geometry and input at every Windows 
   the root out, and search reports nothing from it): `computer.history.read`,
   `computer.history.step` and the `computer-history` push to the sockets
   that read the key (computer/historyRpc.ts).
+- **A picture in the transcript** (surfaces/transcript/ComputerShotRow.tsx
+  `readShot`, the code dialog's too) is the shot the model asked for, landed
+  in the thread's attachments on its host, read by `fs.media` from that host.
+  The address `fs.media` mints is fetched by the window's main process over
+  its own peer links (main/assets.ts `serveRemoteMedia`), which are only the
+  hosts it saved, the box. A computer the window reaches through the box (a
+  relayed lane, lib/farHosts.ts `via`: a thread on the Mac mini or a PC read
+  on the 14-inch) has no such link, so its address never loaded: "Couldn't
+  load this picture", and Retry asked the same dead address again. Its
+  bytes now come over the window's own lane by the token `fs.media` minted
+  (`media.read`, 2 MB parts, at most 32 MB, the phone's path), held as an
+  object URL, the newest 64 (lib/farMedia.ts); a far host the window does
+  link to keeps its address and falls back to the lane when it does not
+  load. Nothing new crosses the fence: the token exists only for a path the
+  host's `fs.media` admitted. While the host is offline, asleep or signed
+  out its sentence (`hostWords`) stands in place of Retry, and the pictures
+  are read again when it is back.
 - **The app tools.** The four `computer_*` tools on every Mac thread,
   subagents too: deferred on Claude (computer/mcp.ts) unless the thread is
   bridged to a Mac with computer use on or has acted before

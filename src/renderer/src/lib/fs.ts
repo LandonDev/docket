@@ -1,4 +1,4 @@
-import type { FsFileDigest, FsMedia, GitFileMedia } from "@server/shared/contract-fsgit";
+import type { FsFileDigest, FsMedia, GitFileMedia, MediaRange } from "@server/shared/contract-fsgit";
 import { invoke, invokeOn, open } from "./native";
 
 export type FsEntry = {
@@ -348,6 +348,11 @@ export type FileMedia = FsMedia;
 /** What the viewer shows for an image, video or audio file; null for anything else. */
 export function fileMedia(environmentId: string, path: string): Promise<FileMedia | null> {
   return invokeOn<FileMedia | null>(environmentId, "file_media", { path });
+}
+
+/** Bytes [offset, offset + length) of a media file by the token its host's `fs.media` minted (lib/farMedia.ts). */
+export function mediaRange(environmentId: string, token: string, offset: number, length: number): Promise<MediaRange | null> {
+  return invokeOn<MediaRange | null>(environmentId, "media_read", { token, offset, length });
 }
 
 /** Both sides of a changed media file for the review view; `base` is the index or a ref. */

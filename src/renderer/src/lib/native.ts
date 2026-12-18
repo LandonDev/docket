@@ -32,6 +32,7 @@ export type ServerCommand =
   | "delete_path"
   | "file_digest"
   | "file_media"
+  | "media_read"
   | "git_branches"
   | "git_checkout"
   | "git_commit"
@@ -241,6 +242,7 @@ const serverMethods: Record<PassthroughCommand, string> = {
   read_text_file: "fs.readText",
   file_digest: "fs.digest",
   file_media: "fs.media",
+  media_read: "media.read",
   rename_path: "fs.renamePath",
   search_project: "search.project",
   search_sessions: "session.search",

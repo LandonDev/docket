@@ -7068,7 +7068,10 @@ gone: however many of a line failed, one red line under it says so
 ("Couldn't load this picture", "Couldn't load these pictures") with one
 Retry, which asks every failed picture again and spins until they answer,
 the pictures that loaded staying in the line; an image that does not load
-after its host answered is such a failed read too. A running
+after its host answered is such a failed read too. While the host cannot
+answer at all (offline, asleep, signed out), its sentence ("Mac mini is
+offline") stands muted in the red line's place, with no Retry, and the
+pictures are read again when it is back. A running
 computer call is told by the working line in the host's words ("Clicking
 Save in TextEdit"), and a held one says the scheduler's line whole.
 

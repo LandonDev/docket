@@ -4,16 +4,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatShotLine } from "@shared/computer/tools";
 import type { Block } from "../../lib/session";
 
-const { fileMedia, openLightbox } = vi.hoisted(() => ({ fileMedia: vi.fn(), openLightbox: vi.fn() }));
-vi.mock("../../lib/fs", () => ({ fileMedia }));
+const { fileMedia, mediaRange, openLightbox, hostState } = vi.hoisted(() => ({
+  fileMedia: vi.fn(),
+  mediaRange: vi.fn(),
+  openLightbox: vi.fn(),
+  hostState: vi.fn((_id: string): unknown => null),
+}));
+vi.mock("../../lib/fs", () => ({ fileMedia, mediaRange }));
+vi.mock("../../lib/hostState", () => ({ useHostState: (id: string) => hostState(id) }));
 vi.mock("../../chrome/lightboxStore", () => ({ openLightbox }));
 vi.mock("./ToolCall", () => ({ ToolCall: ({ block }: { block: Block }) => <div data-slot="tool-line">{block.tool?.name}</div> }));
 
 import { registry } from "../../lib/connection";
+import { forgetFarMedia } from "../../lib/farMedia";
 import { ComputerShotRow, pictureGoneText } from "./ComputerShotRow";
 
 afterEach(() => {
   cleanup();
+  forgetFarMedia();
+  hostState.mockImplementation(() => null);
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
@@ -242,5 +251,117 @@ describe("ComputerShotRow", () => {
     expect(screen.getByText("The box no longer has this picture")).toBeTruthy();
     // No path, no "No such file", no period on a one-line label; this computer's own reads as itself.
     expect(pictureGoneText(null)).toBe("This computer no longer has this picture");
+  });
+
+  // The owner's report (2026-12-17): a thread on another computer, read through the box, drew "Couldn't load this
+  // picture" for every step, and Retry changed nothing. Such a computer is a relayed lane of this window's: fs.media
+  // answers over it, but the asset address is fetched by this window's main process over links of its own, and it
+  // has none to that computer. The bytes come over the window's own lane (`media.read`, by fs.media's token).
+  describe("a computer this window reaches through the box", () => {
+    const TOKEN = "0123456789abcdef0123456789abcdef";
+    const far = { kind: "image", mime: "image/jpeg", size: 6, mtimeMs: 1, url: `tempcode-asset://file/${TOKEN}/0001.jpg?v=1&host=env_mini` };
+    const slice = (bytes: string, size = 6) => ({ dataBase64: btoa(bytes), mime: "image/jpeg", size, mtimeMs: 1 });
+    let urls = 0;
+    const blobs = new Map<string, Blob>();
+
+    function stubObjectUrls(): void {
+      urls = 0;
+      blobs.clear();
+      // jsdom has neither.
+      Object.assign(URL, {
+        createObjectURL: (blob: Blob) => {
+          const url = `blob:far/${++urls}`;
+          blobs.set(url, blob);
+          return url;
+        },
+        revokeObjectURL: () => undefined,
+      });
+    }
+
+    function relayed(): void {
+      vi.spyOn(registry, "environment").mockImplementation((id: string) => (id === "env_mini" ? ({ id, name: "Mac mini", via: "env_box" } as never) : undefined));
+    }
+
+    it("reads the picture's bytes over the window's own lane, never the address its main process cannot fetch", async () => {
+      stubObjectUrls();
+      relayed();
+      fileMedia.mockResolvedValue(far);
+      mediaRange.mockImplementation(async (_host: string, _token: string, offset: number) => (offset === 0 ? slice("abc") : slice("def")));
+      render(<ComputerShotRow block={block([shot(1)])} host="env_mini" />);
+      await flush();
+      await flush();
+      expect(fileMedia).toHaveBeenCalledWith("env_mini", shot(1).path);
+      // Over the far computer's own lane, in parts, by the token fs.media minted: no path crosses.
+      expect(mediaRange).toHaveBeenCalledWith("env_mini", TOKEN, 0, expect.any(Number));
+      expect(mediaRange).toHaveBeenCalledWith("env_mini", TOKEN, 3, expect.any(Number));
+      const img = screen.getByRole("button", { name: "Screenshot of TextEdit" }).querySelector("img")!;
+      expect(img.getAttribute("src")).toBe("blob:far/1");
+      expect(await blobs.get("blob:far/1")!.text()).toBe("abcdef");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("Retry reads over the lane again and draws the picture that comes", async () => {
+      stubObjectUrls();
+      relayed();
+      fileMedia.mockResolvedValue(far);
+      mediaRange.mockRejectedValueOnce(new Error("timeout"));
+      render(<ComputerShotRow block={block([shot(1)])} host="env_mini" />);
+      await flush();
+      await flush();
+      expect(screen.getByRole("alert").textContent).toBe("Couldn't load this picture");
+      let answer!: (value: unknown) => void;
+      mediaRange.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await flush();
+      // It spins while it asks, and the line stays.
+      expect(screen.getByRole("button", { name: "Retry" }).getAttribute("aria-busy")).toBe("true");
+      answer(slice("abcdef"));
+      await flush();
+      await flush();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: "Screenshot of TextEdit" }).querySelector("img")!.getAttribute("src")).toBe("blob:far/1");
+    });
+
+    it("a computer that is offline says so in the pictures' place, with no Retry, and they are read again when it is back", async () => {
+      stubObjectUrls();
+      relayed();
+      const offline = { id: "env_mini", name: "Mac mini", own: false, link: { is: "offline", since: null } };
+      hostState.mockImplementation(() => offline);
+      fileMedia.mockRejectedValue(new Error("unavailable: the Mac is unreachable"));
+      const view = render(<ComputerShotRow block={block([shot(1), shot(2)])} host="env_mini" />);
+      await flush();
+      expect(screen.getByText("Mac mini is offline")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      // It comes back: the pictures are asked for again, unpressed.
+      fileMedia.mockResolvedValue(far);
+      mediaRange.mockResolvedValue(slice("abcdef"));
+      hostState.mockImplementation(() => ({ ...offline, link: { is: "online" } }));
+      view.rerender(<ComputerShotRow block={block([shot(1), shot(2)])} host="env_mini" />);
+      await flush();
+      await flush();
+      expect(screen.queryByText("Mac mini is offline")).toBeNull();
+      expect(view.container.querySelectorAll("img")).toHaveLength(2);
+    });
+
+    it("a far computer with a link of its own keeps its address, and falls back to the lane when that does not load", async () => {
+      stubObjectUrls();
+      vi.spyOn(registry, "environment").mockReturnValue({ id: "env_box", name: "The box" } as never);
+      const decode = vi.fn(function (this: HTMLImageElement) {
+        return this.src.startsWith("tempcode-asset:") ? Promise.reject(new Error("503")) : Promise.resolve();
+      });
+      Object.defineProperty(HTMLImageElement.prototype, "decode", { configurable: true, value: decode });
+      try {
+        fileMedia.mockResolvedValue({ ...far, url: `tempcode-asset://file/${TOKEN}/0001.jpg?v=1&host=env_box` });
+        mediaRange.mockResolvedValue(slice("abcdef"));
+        render(<ComputerShotRow block={block([shot(1)])} host="env_box" />);
+        await flush();
+        await flush();
+        expect(mediaRange).toHaveBeenCalledWith("env_box", TOKEN, 0, expect.any(Number));
+        expect(screen.getByRole("button", { name: "Screenshot of TextEdit" }).querySelector("img")!.getAttribute("src")).toBe("blob:far/1");
+      } finally {
+        delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+      }
+    });
   });
 });

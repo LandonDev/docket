@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { hostWords } from "@shared/hostState";
 import { Bone, Region } from "../../components/bones";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { openLightbox, type LightboxItem } from "../../chrome/lightboxStore";
 import { cn } from "../../lib/cn";
-import { registry } from "../../lib/connection";
-import { fileMedia } from "../../lib/fs";
+import { LOCAL_ENVIRONMENT_ID, registry } from "../../lib/connection";
+import { dropFarMedia, farMediaUrl, reachedThroughBox } from "../../lib/farMedia";
+import { fileMedia, type FileMedia } from "../../lib/fs";
+import { useHostState } from "../../lib/hostState";
 import { assetHref } from "../../lib/nativeWeb";
 import type { Block } from "../../lib/session";
 import type { ApprovalDecision } from "../../lib/harness";
@@ -15,7 +18,8 @@ import { ToolCall } from "./ToolCall";
 /**
  * A computer call that returned a picture the model asked for (docs/DESIGN.md
  * "The transcript"): its action line as a lone step draws it, then 8px under
- * it the picture, read through `fs.media` from the thread's own host. One
+ * it the picture, read through `fs.media` from the thread's own host (a far computer's bytes over this window's own
+ * lane, lib/farMedia.ts). One
  * picture takes the column's width and its own shape, at most 320px tall;
  * two to four sit in one line 8px apart, each at most 240px tall. The shape
  * is set from the shot line before a byte arrives, so the row's height is
@@ -29,13 +33,15 @@ const SEVERAL_MAX = 240;
 const LINE_MAX = 4;
 
 /** `missing`: its host answered that it has no such picture. `failed`: the read itself did not answer (the host out
- *  of reach, a dropped call): nothing is known of the picture, and `retry` asks again; `retrying` while it does. */
+ *  of reach, a dropped call): nothing is known of the picture, and `retry` asks again; `retrying` while it does.
+ *  `away`: the host cannot answer now (offline, asleep, signed out), said as its sentence ("Mac mini is offline"),
+ *  in place of a Retry that cannot work; the picture is read again when it is back. */
 export type ShotMedia =
   | { status: "pending" }
   /** `fail`: the image itself did not load (the host answered, then dropped): the picture becomes a failed read. */
   | { status: "ready"; url: string; fail?: () => void }
   | { status: "missing" }
-  | { status: "failed"; retry: () => void; retrying?: boolean };
+  | { status: "failed"; retry: () => void; retrying?: boolean; away?: string | null };
 
 /** What a picture's host answers: the picture, none (it no longer has it), or no answer at all (`failed`). */
 type ShotRead = { status: "ready"; url: string } | { status: "missing" } | { status: "failed" };
@@ -57,17 +63,40 @@ function imageDecodes(url: string): Promise<boolean> {
   );
 }
 
+/** A far picture's bytes over this window's own lane; a held one that no longer loads is read once more. */
+async function readOverLane(host: string, m: FileMedia): Promise<ShotRead> {
+  for (let tries = 0; tries < 2; tries++) {
+    const url = await farMediaUrl(host, m).catch(() => null);
+    if (!url) return { status: "failed" };
+    if (await imageDecodes(url)) return { status: "ready", url };
+    dropFarMedia(host, m);
+  }
+  return { status: "failed" };
+}
+
 function readShot(host: string, path: string): Promise<ShotRead> {
   return fileMedia(host, path).then(
     async (m): Promise<ShotRead> => {
       if (!m || m.kind !== "image") return { status: "missing" };
+      // A computer this window reaches through the box: its address is one this window's main process has no link
+      // to fetch (lib/farMedia.ts), so the bytes come over the lane that answered.
+      if (reachedThroughBox(host)) return readOverLane(host, m);
       const url = assetHref(m.url);
-      // The host answered with the address and the image never came: a failed read, never a blank frame.
-      return (await imageDecodes(url)) ? { status: "ready", url } : { status: "failed" };
+      if (await imageDecodes(url)) return { status: "ready", url };
+      // The host answered with the address and the image never came: a failed read, never a blank frame. A far
+      // host's may still come over the lane (its link from this window's main process is down while the lane is up).
+      return host === registry.primaryEnvironmentId || host === LOCAL_ENVIRONMENT_ID ? { status: "failed" } : readOverLane(host, m);
     },
     // A read that did not answer is not a picture that is gone: say so, with the way to ask again.
     (): ShotRead => ({ status: "failed" }),
   );
+}
+
+/** The host's sentence while it cannot answer at all (DESIGN "A computer's state"); null while a read may work. */
+function awaySentence(state: ReturnType<typeof useHostState>): string | null {
+  if (!state || state.own) return null;
+  const { is } = state.link;
+  return is === "offline" || is === "asleep" || is === "refused" ? hostWords(state).sentence : null;
 }
 
 const NO_READS: Readonly<Record<string, ShotRead>> = {};
@@ -82,7 +111,7 @@ export function useShotsMedia(
   host: string,
   paths: readonly string[],
   known?: Readonly<Record<string, ShotMedia>>,
-): { media: (path: string) => ShotMedia; failed: readonly string[]; retry: () => void; retrying: boolean } {
+): { media: (path: string) => ShotMedia; failed: readonly string[]; retry: () => void; retrying: boolean; away: string | null } {
   const key = paths.join("\n");
   // What the caller already holds is never asked for; the effect keys on which paths those are, not on the object.
   const knownKey = paths.filter((path) => known?.[path]).join("\n");
@@ -141,17 +170,31 @@ export function useShotsMedia(
       ),
     ).then(() => setAskingIn((was) => (was === cycle ? null : was)));
   };
+  const away = awaySentence(useHostState(host));
   const media = (path: string): ShotMedia => {
-    if (broken.has(path)) return { status: "failed", retry, retrying };
+    if (broken.has(path)) return { status: "failed", retry, retrying, away };
     const m = given(path);
-    if (m) return m.status === "failed" ? { ...m, retry, retrying } : m.status === "ready" ? { ...m, fail: () => fail(path) } : m;
+    if (m) return m.status === "failed" ? { ...m, retry, retrying, away } : m.status === "ready" ? { ...m, fail: () => fail(path) } : m;
     const read = reads[path];
     if (!read) return { status: "pending" };
     if (read.status === "ready") return { ...read, fail: () => fail(path) };
-    return read.status === "failed" ? { status: "failed", retry, retrying } : read;
+    return read.status === "failed" ? { status: "failed", retry, retrying, away } : read;
   };
   const failed = paths.filter((path) => media(path).status === "failed");
-  return { media, failed, retry, retrying };
+  // The host came back: what failed while it was away is asked again, unpressed, once.
+  const latestRetry = useRef(retry);
+  useEffect(() => {
+    latestRetry.current = retry;
+  });
+  const [wasAway, setWasAway] = useState(false);
+  useEffect(() => {
+    if (away) setWasAway(true);
+    else if (wasAway) {
+      setWasAway(false);
+      latestRetry.current();
+    }
+  }, [away, wasAway]);
+  return { media, failed, retry, retrying, away };
 }
 
 /** One picture as its host answers (the code dialog's window). */
@@ -181,9 +224,17 @@ export function ShotImage({ media }: { media: Extract<ShotMedia, { status: "read
 /**
  * Pictures whose read did not answer: one red line with Retry (DESIGN "Loading and empty states"), however many of
  * a line failed, so the same words are never said twice. The Retry pressed spins until every picture it asked for
- * answers, and the line stays while it does.
+ * answers, and the line stays while it does. While their host cannot answer at all (`away`), its sentence stands in
+ * the line's place, muted, with no Retry: asking again could not work, and they are read again when it is back.
  */
-export function PictureReadFailed({ retry, retrying = false, count = 1 }: { retry: () => void; retrying?: boolean; count?: number }) {
+export function PictureReadFailed({ retry, retrying = false, count = 1, away }: { retry: () => void; retrying?: boolean; count?: number; away?: string | null }) {
+  if (away) {
+    return (
+      <p data-slot="computer-shot-away" className="min-w-0 text-xs text-muted-foreground">
+        {away}
+      </p>
+    );
+  }
   return (
     <p data-slot="computer-shot-failed" className="flex min-w-0 items-center gap-2 text-xs">
       <span role="alert" className="min-w-0 text-destructive">
@@ -299,7 +350,7 @@ export function ComputerShotRow({
       {/* However many of the line failed, one line under it says so, with one Retry for them all. */}
       {reads.failed.length ? (
         <div className="mt-2 min-w-0">
-          <PictureReadFailed retry={reads.retry} retrying={reads.retrying} count={reads.failed.length} />
+          <PictureReadFailed retry={reads.retry} retrying={reads.retrying} count={reads.failed.length} away={reads.away} />
         </div>
       ) : null}
     </div>
