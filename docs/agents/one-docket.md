@@ -291,6 +291,15 @@ thread. Keep a result outside a batch until the reader opens it or marks it
 read. Read results leave the list once the reader moves on. Badges, unread
 counts and the separate Chats and Work Chats lists use the full set.
 
+A master whose own turn is over (watching, or idle) reads Running while
+any thread of its batch, at any depth, is starting, running, watching or
+queued (`masterRunning`, src/shared/mastersRules.ts). `projectActivity`
+writes that onto the row's `status`, so its word and mark, the tab's
+running count, the side column, Overview's filters and order, the panel,
+tile, mini board and Peek all follow; the footer reads the same brief
+(`shownStatus`, footer/details.ts). Needs you still comes first; a paused,
+failed or stopped child keeps the board's word.
+
 In the side column, **Show 12 finished** reveals the hidden rows.
 **Hide 12 finished** hides them again. Each list remembers the choice by workspace and window slot
 in `features/activity/reveal.ts`. Search includes hidden titles and batch

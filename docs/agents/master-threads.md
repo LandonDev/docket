@@ -1033,6 +1033,16 @@ this is the short one.
   (`Batches.checkStalls`, every minute, the stamp on the row), and again
   only after the batch moves and goes quiet again; a blocked batch is not
   a stall.
+- **A resting master over a batch at work reads running.** One rule
+  (`masterRunning`, `batchAtWork`, src/shared/mastersRules.ts): a master
+  watching or idle counts as running while a thread of its batch is
+  starting, running, watching or queued (`threadAtWork`), a step of its
+  end runs, or a sub-master's batch is at work (`subsOf`, by `parent`, any
+  depth). It falls back the moment the last one is done. A waiting thread
+  is Needs you, a paused one is his pause, a failed or stopped one is what
+  the board says: none of them count. One Docket's rows, the Masters
+  page's `working` and `restWords` (Working, not "Waiting on its batch")
+  and the menu bar read it. The phone's MastersPage.swift does not yet.
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
   paused, `queueAdd` whispers it into the live turn as a `<user-steer>`
@@ -1824,7 +1834,7 @@ stuck. It is no second board.
   news, since his own Stop blocks a batch too, and a batch he stopped on
   purpose, or one left from last month, must not sit on the page. A master
   that is listed anyway and stands still (it watches, or its threads are
-  paused or queued) says its blocker the same way while it has one. And a
+  paused) says its blocker the same way while it has one. And a
   master no longer at work whose batch the engine
   finished after he last looked at it (`finishedUnseen`: the host's read
   mark is older than the batch's `finishedAt`; a host with no mark never
@@ -1837,8 +1847,9 @@ stuck. It is no second board.
 - **The order** is by need, with no headings: something only he can do;
   then at work; then still (paused, queued); then finished. At work is its
   own turn on, or a thread of its batch with a turn on or watching work of
-  its own. A master that only watches says nothing by itself, since it
-  watches its batch: with paused and queued threads alone it stands still,
+  its own, or, for a master at rest, queued (`masterRunning`). A master that
+  only watches says nothing by itself, since it watches its batch: with
+  paused threads alone it stands still,
   and with no thread out it watches work of its own (a build, a deploy,
   the batch's gate) and is at work, unless the engine names a thread that
   blocks the batch: then it watches a batch that cannot go on, and stands
