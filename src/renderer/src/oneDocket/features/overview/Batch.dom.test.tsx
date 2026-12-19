@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+import '../../../lib/tcserver/workspaces'
+import { cleanup, fireEvent, render, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { BatchEta } from '@server/shared/contract-eta'
+import { dueClock } from '@shared/etaWords'
+import { TooltipProvider } from '../../../components/ui/tooltip'
+import { registry } from '../../../lib/connection'
+import { devRenders } from '../../../lib/devRenders'
+import { sessionStore } from '../../../lib/tcserver/store'
+import { HeadCells } from '../../../surfaces/threads/master/boardTimes'
+import { selectActivity, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
+import { Batch } from './Batch'
+import { dataset, needing, type Item } from './model'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+const now = Date.UTC(2026, 11, 19, 21, 42)
+const minute = 60000
+const host = { host: 'box', environmentId: 'box', name: 'Box', state: 'online', asOf: now } as const
+const ref = (sessionId: string) => ({ host: 'box', sessionId })
+// What the host answers for the board (`eta.board`): the batch's finish and how far through its work the pass is.
+const batch: BatchEta = {
+  finish: { at: now + 38 * minute, low: now + 30 * minute, high: now + 55 * minute, asOf: now - 3 * minute, basis: { from: 'history', samples: 9 } },
+  progress: { worked: 109 * minute, total: 200 * minute, rate: 1 },
+  coming: []
+}
+function row(id: string, extra: Partial<ActivityRow> = {}): ActivityRow {
+  return {
+    ref: ref(id), environmentId: 'box', workspace: { host: 'box', workspaceId: 'Garden' }, title: id, status: 'done',
+    threadType: 'implementation', createdAt: now - 90 * minute, updatedAt: now - minute, readAt: now, pendingChildren: [], ...extra
+  } as ActivityRow
+}
+const member = (id: string, extra: Partial<ActivityRow> = {}) => row(id, { master: ref('Lead'), ...extra })
+const time = (minutes: number) => ({ at: now + minutes * minute, low: now, high: now + 2 * minutes * minute, asOf: now }) as ActivityRow['forecast']
+// The rows as the window holds them: a master's time is its batch's finish with the batch's progress (eta.summaries).
+function rows(lead: Partial<ActivityRow> = {}): ActivityRow[] {
+  return [
+    row('Lead', {
+      isMaster: true, status: 'running', latestStep: 'Six chapters are set and two are in review.',
+      // The batch was last all done an hour ago: a thread at rest before then is an earlier pass's.
+      passFloor: now - 60 * minute,
+      forecast: { ...batch.finish!, progress: batch.progress } as ActivityRow['forecast'],
+      pendingChildren: [{ ref: ref('Cover'), title: 'Cover', status: 'running' }, { ref: ref('Errata'), title: 'Errata', status: 'queued' }],
+      ...lead
+    }),
+    member('Slow', { status: 'running', latestStep: 'Drawing the maps', forecast: time(40) }),
+    member('Quick', { status: 'running', latestStep: 'Checking names', forecast: time(5) }),
+    member('Asks', { status: 'waiting', needsYou: true, latestStep: 'Which licence?', clear: [{ ref: ref('Asks'), own: 'waiting' }] }),
+    member('Queued', { status: 'queued' }),
+    member('Landed'),
+    member('Earlier', { updatedAt: now - 80 * minute })
+  ]
+}
+function items(lead: Partial<ActivityRow> = {}) {
+  const snapshot: ActivitySnapshot = { version: 1, revision: 1, hosts: [host], rows: rows(lead) }
+  // The window's own clock on the rows, as the activity port applies it.
+  const timed = { ...snapshot, rows: selectActivity(snapshot, {}, now) }
+  return dataset(timed, undefined, undefined, {}, 0)
+}
+const acts = () => ({ open: vi.fn(), pick: vi.fn(), inspect: vi.fn() })
+function mount(item: Item, extra: Partial<React.ComponentProps<typeof Batch>> = {}) {
+  const props = acts()
+  const view = render(<TooltipProvider><Batch item={item} now={now} picked={[]} {...props} {...extra} /></TooltipProvider>)
+  return { ...view, ...props, block: view.container.querySelector<HTMLElement>('.ov-batch')! }
+}
+
+it('says the batch’s percent and finish as the board’s own head cells say them', () => {
+  const lead = items().items[0]
+  // The board's head, from the board's own answer.
+  const board = render(<TooltipProvider><HeadCells eta={batch} now={now} /></TooltipProvider>)
+  const percent = board.container.querySelector('[data-head-percent]')!.textContent!
+  const clock = dueClock(batch.finish!.at, now)
+  expect(board.container.textContent).toContain(clock)
+  expect(percent).toMatch(/^\d+%$/)
+  board.unmount()
+  const { block } = mount(lead)
+  const line = block.querySelector('.ov-batch-progress')!
+  expect(line.querySelector('strong')!.textContent).toBe('Estimated progress ' + percent)
+  expect(line.querySelector<HTMLElement>('.ov-bar > span')!.style.width).toBe(percent)
+  expect(line.textContent).toContain('~' + clock)
+  // The pass's count in words, once: the thread done in an earlier pass is no part of it. Nothing else is on the line.
+  expect(line.textContent).toBe('1/7 threads' + 'Estimated progress ' + percent + 'Estimated finish ~' + clock)
+})
+
+it('fills the bar by the host’s percent for a pass of unequal threads, not by the threads done', () => {
+  // One of seven is done; the host says the pass is far along.
+  const far = { ...batch.progress!, worked: 180 * minute }
+  const lead = items({ forecast: { ...batch.finish!, progress: far } as ActivityRow['forecast'] }).items[0]
+  const { block } = mount(lead)
+  const filled = block.querySelector<HTMLElement>('.ov-bar > span')!.style.width
+  expect(lead.pass).toEqual({ done: 1, total: 7 })
+  expect(Number.parseInt(filled)).toBeGreaterThan(85)
+  expect(block.querySelector('.ov-batch-progress strong')!.textContent).toBe('Estimated progress ' + filled)
+})
+
+it('draws no fill and no percent while the batch has no estimate, and invents no time', () => {
+  const lead = items({ forecast: null }).items[0]
+  const { block } = mount(lead)
+  const line = block.querySelector('.ov-batch-progress')!
+  expect(line.querySelector<HTMLElement>('.ov-bar > span')!.style.width).toBe('0%')
+  expect(line.textContent).toBe('1/7 threads')
+})
+
+it('lists the threads at work as the board groups them, and none that wait their turn or are at rest', () => {
+  const { block } = mount(items().items[0])
+  const list = within(block).getByRole('list', { name: 'Threads at work in Lead' })
+  const titles = [...list.querySelectorAll('.ov-chip .ov-title')].map((node) => node.textContent)
+  // The one that needs him, then the ones at work, the soonest finish first, then the one with no row yet.
+  expect(titles).toEqual(['Asks', 'Quick', 'Slow', 'Cover'])
+  for (const gone of ['Queued', 'Landed', 'Earlier', 'Errata']) expect(within(block).queryByText(gone)).toBeNull()
+  // Each says its step and its own time.
+  const quick = within(list).getByText('Quick').closest('.ov-chip')!
+  expect(quick.textContent).toContain('Checking names')
+  expect(quick.textContent).toContain('~' + dueClock(now + 5 * minute, now))
+})
+
+it('says a need once, on the thread that has it, and in the head only when it is the master’s own', async () => {
+  const data = items()
+  const lead = data.items[0]
+  expect(lead.state).toBe('Needs you')
+  const { block, unmount } = mount(lead)
+  expect(block.textContent!.match(/Needs you/g)).toHaveLength(1)
+  expect(within(block).getByText('Asks').closest('.ov-chip')!.textContent).toContain('Which licence?')
+  expect(block.querySelector('.ov-batch-head [data-slot="status-mark"]')).toBeNull()
+  unmount()
+  // The master's own failed step: its head says it, in the board's words.
+  const own = mount(lead, { own: { item: lead, words: 'Gate failed' } })
+  expect(own.block.querySelector('.ov-batch-head')!.textContent).toContain('Gate failed')
+  // With no brief the thread listed under it is not said again by its master.
+  expect(needing(data.items, data.spaces).map((need) => need.item.row.title)).toEqual(['Asks'])
+})
+
+it('clears a thread’s need from its own row, for that thread alone', async () => {
+  const request = vi.fn(async () => ({}))
+  vi.spyOn(registry, 'holds').mockReturnValue(true)
+  vi.spyOn(registry, 'link').mockReturnValue({ request } as never)
+  vi.spyOn(sessionStore, 'environmentOf').mockReturnValue('box')
+  const { block, open, pick } = mount(items().items[0])
+  expect(within(block).queryByRole('button', { name: 'Clear Needs you for Lead' })).toBeNull()
+  fireEvent.click(within(block).getByRole('button', { name: 'Clear Needs you for Asks' }))
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+  expect(request).toHaveBeenCalledWith('session.clearNeed', { items: [{ sessionId: 'Asks', own: 'waiting' }] }, { retry: false })
+  expect(open).not.toHaveBeenCalled()
+  expect(pick).not.toHaveBeenCalled()
+})
+
+it('opens the master on a press of the block, picks a thread on a press of its row, and peeks by Space', () => {
+  const lead = items().items[0]
+  const quick = lead.children.find((child) => child.row.title === 'Quick')!
+  const { block, open, pick, inspect, rerender } = mount(lead)
+  fireEvent.click(block.querySelector('.ov-batch-head .ov-hit')!)
+  expect(open).toHaveBeenCalledWith(lead)
+  const chip = within(block).getByText('Quick').closest('button')!
+  expect(chip.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(chip)
+  expect(pick).toHaveBeenCalledWith(quick.key)
+  fireEvent.keyDown(chip, { key: ' ' })
+  expect(inspect).toHaveBeenCalledWith(quick.row.ref)
+  // A thread with no row yet has no transcript to hold: its press peeks.
+  fireEvent.click(within(block).getByText('Cover').closest('button')!)
+  expect(inspect).toHaveBeenLastCalledWith(ref('Cover'))
+  expect(pick).toHaveBeenCalledOnce()
+  // Picked, its row is pressed.
+  rerender(<TooltipProvider><Batch item={lead} now={now} picked={[quick.key]} open={open} pick={pick} inspect={inspect} /></TooltipProvider>)
+  expect(within(block).getByText('Quick').closest('button')!.getAttribute('aria-pressed')).toBe('true')
+})
+
+it('draws again only for a change of its own data', () => {
+  const first = items().items[0]
+  const props = acts()
+  const view = render(<Batch item={first} now={now} picked={[]} {...props} />)
+  const before = devRenders.overviewBatch
+  // The same facts in new objects, as a push that changed another thread hands over.
+  view.rerender(<Batch item={items().items[0]} now={now} picked={[]} {...props} />)
+  expect(devRenders.overviewBatch).toBe(before)
+  view.rerender(<Batch item={items({ latestStep: 'Seven chapters are set.' }).items[0]} now={now} picked={[]} {...props} />)
+  expect(devRenders.overviewBatch).toBe(before + 1)
+})

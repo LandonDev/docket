@@ -11,7 +11,7 @@ import { project } from '../../../stores/project'
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from '../../../stores/workspace'
 import Frame from '../../frame/Frame'
 import { scope, section, sections } from '../sidebar/scope'
-import { dataset, initial, select } from './model'
+import { dataset, needing, running } from './model'
 import { workspaceIdentity } from '../../identity'
 import type { WorkspaceMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
@@ -28,7 +28,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-it('shares batch priority with the sidebar and keeps global counts independent of the selected workspace', () => {
+it('lists under Running and Needs you the families the side column puts in those sections', () => {
   const target = { host: 'box', workspaceId: 'a' }
   const elsewhere = { host: 'mac', workspaceId: 'b' }
   function item(id: string, extra: Partial<ActivityRow> = {}) {
@@ -66,9 +66,6 @@ it('shares batch priority with the sidebar and keeps global counts independent o
   })
   const held = [{ ref: { at: 'host', id: 'h1' }, sessionId: 'send', environmentId: 'box', sector: 'school', state: 'held' }] as HostItem[]
   const data = dataset(activity, identity, undefined, {}, 0, [], held)
-  const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
-  const { counts } = select(data.items, criteria, 20)
-  expect(counts).toMatchObject({ All: 7, Running: 2, Waiting: 2, 'Needs you': 2, Unread: 1 })
   // The job holds a linked repo, so its list is divided by project, not by state.
   const states = (waiting: HostItem[]) => {
     const view = scope('job:school', identity, activity, undefined, {}, 0, true, waiting)
@@ -80,11 +77,14 @@ it('shares batch priority with the sidebar and keeps global counts independent o
   expect(sidebar.ids('Needs you')).toContain('send')
   expect(data.items.find(i => i.row.ref.sessionId === 'send')).toMatchObject({ state: 'Needs you', held: 1 })
   expect(states([]).ids('Recent')).toContain('send')
-  for (const name of sections) expect(counts[name]).toBe(sidebar.ids(name).length)
-  expect(sidebar.all).toHaveLength(counts.All)
   expect(data.spaces.map(s => s.key)).toEqual(['job:school'])
-  expect(select(data.items, initial, 20).counts.Running).toBe(2)
-  expect(select(data.items, { ...criteria, query: 'model-only-on-child' }, 20).selected.map((i) => i.row)).toEqual([child])
+  // Overview's two lists are the side column's own two sections of the tab, family for family.
+  const ids = (items: { row: ActivityRow }[]) => items.map(i => i.row.ref.sessionId).sort()
+  const places = running(data.items, data.spaces)
+  expect(ids(places.flatMap(place => [...place.masters, ...place.threads]))).toEqual([...sidebar.ids('Running')].sort())
+  expect(ids(places.flatMap(place => place.masters))).toEqual(['Batch'])
+  expect(ids(needing(data.items, data.spaces).map(need => need.item))).toEqual([...sidebar.ids('Needs you')].sort())
+  expect(sections).toContain('Running')
 })
 
 it('uses the registered frame slots and live result and activity stores for an anchored round trip', async () => {
@@ -182,50 +182,37 @@ it('uses the registered frame slots and live result and activity stores for an a
   }, { timeout: 5000 })
   const percent = await within(sidebar).findByText(/\d+%/)
   const estimate = percent.textContent!.match(/\d+%/)![0]
-  await waitFor(() => expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running1 unread/))
+  // The button counts what the page lists first: the threads at work. Unread is the tabs' to say.
+  await waitFor(() => expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running$/))
   fireEvent.click(screen.getByRole('button', { name: /Overview/ }))
   const overview = within(screen.getByRole('region', { name: 'Overview' }))
-  await overview.findByLabelText('Running 2')
-  expect(overview.getByLabelText('Unread 1')).toBeTruthy()
+  await waitFor(() => expect(overview.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Running2', 'Needs you']))
+  // The same estimate the side column said.
   expect(await overview.findByText(estimate)).toBeTruthy()
-  fireEvent.click(overview.getByLabelText('Preview Final report'))
-  expect(overview.getByLabelText('Review later')).toBeTruthy()
+  // The batch reads as its board; the thread with no master is a live panel.
+  expect(overview.getByRole('list', { name: 'Threads at work in master' })).toBeTruthy()
+  fireEvent.click(overview.getByLabelText('Preview Build tools'))
+  expect(overview.getByLabelText('Thread peek')).toBeTruthy()
   expect(thread).not.toHaveBeenCalled()
   fireEvent.keyDown(overview.getByLabelText('Close peek'), { key: 'Escape' })
   expect(document.activeElement?.getAttribute('aria-current')).toBe('true')
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
   expect(overview.queryByLabelText('Thread peek')).toBeNull()
-  expect(overview.getByLabelText('Unread 1')).toBeTruthy()
   expect(request.mock.calls.some(([method]) => method === 'session.markRead' || method === 'reviewPins.set')).toBe(false)
-  // The root's seat can remember a child even when a different tab is active.
-  subagentPort.openSubagent('report', { id: 'child', environmentId: 'box' })
-  fireEvent.click(overview.getByLabelText('Review later 1'))
-  fireEvent.click(overview.getByText('Final report'))
-  expect(thread).not.toHaveBeenCalled()
-  fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
-  await waitFor(() => expect(thread.mock.calls[0]?.slice(0, 2)).toEqual(['report', 41]))
+  // Enter opens the thread whole, with the page's order behind it.
+  fireEvent.keyDown(overview.getByRole('button', { name: 'Build tools' }), { key: 'Enter' })
+  await waitFor(() => expect(thread.mock.calls[0]?.[0]).toBe('build'))
   await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
-  await waitFor(() => expect(subagentPort.shownOf('report')).toBeNull())
-  expect(within(screen.getByRole('group', { name: 'Overview results' })).getByRole('status').textContent).toBe('1 of 1')
-  fireEvent.click(screen.getByLabelText('Back to Overview'))
-  await waitFor(() => expect(document.activeElement?.textContent).toContain('Final report'))
-  expect(overview.getByLabelText('Review later 1').getAttribute('aria-pressed')).toBe('true')
-  fireEvent.click(overview.getByLabelText('All 3'))
-  fireEvent.click(overview.getByLabelText('Preview Final report'))
-  fireEvent.click(overview.getByLabelText('Review later'))
-  fireEvent.click(await screen.findByText(/Saved result/))
   const controls = within(await screen.findByRole('group', { name: 'Overview results' }))
   expect(controls.getByRole('status').textContent).toBe('3 of 3')
   fireEvent.click(controls.getByLabelText('Previous result'))
   await waitFor(() => expect(controls.getByRole('status').textContent).toBe('2 of 3'))
+  await waitFor(() => expect(thread).toHaveBeenLastCalledWith('child', undefined, expect.any(Number)))
   fireEvent.click(controls.getByLabelText('Next result'))
   await waitFor(() => expect(controls.getByRole('status').textContent).toBe('3 of 3'))
-  expect(thread).toHaveBeenLastCalledWith('report', 41, expect.any(Number))
-  fireEvent.click(controls.getByLabelText('Previous result'))
-  await waitFor(() => expect(controls.getByRole('status').textContent).toBe('2 of 3'))
-  const last = thread.mock.calls.at(-1)![0]
   fireEvent.keyDown(controls.getByLabelText('Back to Overview'), { key: 'Escape' })
-  await waitFor(() => expect((document.activeElement as HTMLElement).dataset.overviewKey).toBe(JSON.stringify(['box', last])))
+  await waitFor(() => expect((document.activeElement as HTMLElement).dataset.overviewKey).toBe(JSON.stringify(['box', 'build'])))
+  expect(overview.getByRole('tab', { name: /^Running/ }).getAttribute('aria-selected')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   await waitFor(() => expect(workspaceTabsStore.getState().activeTabId).toBe(tabs[0].id))
 }, 12000)

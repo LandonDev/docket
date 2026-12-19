@@ -1,5 +1,5 @@
 .ov {
-  /* Only the results and preview scroll. A second scroll can hide the filters. */
+  /* Only the list and the peek scroll. A second scroll can hide the two views. */
   overflow: clip;
   container: overview / inline-size;
   display: flex;
@@ -13,170 +13,61 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
-.ov-tools,
-.ov-compact {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.ov-filter[aria-pressed='true'] {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.ov-tools .ov-search {
-  width: min(34%, 400px);
-  margin-left: auto;
-  height: 28px;
-}
-.ov-filters {
-  margin-top: 8px;
-  gap: 4px;
-}
-.ov-filters .ov-filter {
-  padding-inline: 8px;
-  gap: 4px;
-}
-.ov-filters > [role='combobox']:first-of-type,
-.ov-compact + [role='combobox'],
-.ov-read {
-  margin-left: auto;
-}
-/* Mark all read heads the right-hand group: the range keeps its place when the button leaves. */
-.ov-filters .ov-read + [role='combobox'] {
-  margin-left: 0;
-}
-.ov-filters .ov-read {
-  flex: none;
-  padding-inline: 8px;
-}
-.ov-compact {
-  display: none;
+/* The one number a view's name carries: how many it lists. */
+.ov-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
 }
 .ov-body {
+  /* A live panel takes its height from the room the page has. */
+  container: ov-body / size;
   position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.ov-list,
-.ov-preview {
-  min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
 .ov-list {
   --info-size: 28px;
   container: results / inline-size;
+  position: relative;
   flex: 1;
-  padding: 8px 12px 20px;
-}
-.ov-columns {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.ov-columns section {
   min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 20px;
 }
-.ov[data-view='Workspaces'] .ov-columns {
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: 16px 0;
+/* A different section must not become the browser's scroll anchor. */
+.ov-list:has([data-overview-key]:focus) {
+  overflow-anchor: none;
 }
-.ov[data-view='Workspaces'] .ov-columns > section {
-  container: workspace-column / inline-size;
-  padding: 0 12px;
-  border-inline-start: 1px solid var(--border);
-}
-.ov[data-view='Workspaces'] .ov-columns > section:first-child {
-  border: 0;
-}
-.ov-columns .ov-group,
-.ov-columns h3 {
+
+/* A workspace: one quiet heading, then its masters and its threads. More room above the heading than under it. */
+.ov-workspace {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  padding: 8px;
   gap: 8px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  font-size: 13px;
+  min-width: 0;
+  padding: 20px 16px 8px;
   font-weight: 600;
 }
-.ov-group svg {
+.ov-section:first-child .ov-workspace {
+  padding-top: 12px;
+}
+.ov-workspace > svg {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
 }
-.ov-group > svg:last-child {
-  margin-inline-start: auto;
-}
-.ov-columns h4 {
-  display: flex;
-  gap: 4px;
-  margin: 16px 8px 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-.ov-line {
-  display: flex;
-  align-items: flex-start;
-  border-radius: var(--radius-md);
-}
-.ov-line > [data-slot='button'] {
-  margin-top: 4px;
-  color: var(--muted-foreground);
-}
-/* The row's button and what lies over its top right corner (Clear, over the model mark). */
-.ov-main {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-}
-.ov-clear {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-}
-/* Timeline's title runs the row's whole width: it stops short of Clear. */
-.ov[data-view='Timeline'] .ov-main:has(.ov-clear) .ov-title {
-  margin-inline-end: 24px;
-}
-.ov-line[data-active] {
-  background: var(--sidebar-group-selected);
-}
-@media (hover: hover) and (pointer: fine) {
-  .ov-line:not([data-active]):hover,
-  .ov-group:hover {
-    background: var(--hover-fill);
-  }
-}
-.ov-line .ov-row {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(42%, 136px);
-  grid-template-areas: 'title model' 'step time';
-  align-items: start;
-  gap: 2px 8px;
-  padding: 8px;
-  border: 0;
-  font-size: 13px;
-  line-height: 20px;
-}
+
 .ov-title,
-.ov-time,
-.ov-model {
+.ov-time {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
 }
 .ov-title {
-  grid-area: title;
   gap: 8px;
   align-items: flex-start;
 }
@@ -184,24 +75,14 @@
   margin-top: 0;
   flex-shrink: 0;
 }
-.ov-title > span:first-of-type,
-.ov-detail {
+.ov-title > span:first-of-type {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.ov-model {
-  grid-area: model;
-  justify-content: flex-end;
-  min-height: 20px;
-}
-.ov-detail {
-  grid-area: step;
-}
 .ov-space {
-  grid-area: space;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -215,23 +96,13 @@
 .ov-space > .truncate {
   min-width: 0;
 }
-/* Under a workspace's heading the icon column stays free for the project's glyph. */
-.ov-space[data-grouped]:not(:has([data-project-mark])) {
-  margin-left: 24px;
-}
-.ov-detail {
-  margin-left: 24px;
-}
 .ov-time,
-.ov-detail,
-.ov-space,
-.ov-legend {
+.ov-space {
   font-size: 12px;
   line-height: 16px;
   color: var(--muted-foreground);
 }
 .ov-time {
-  grid-area: time;
   flex-wrap: wrap;
   justify-content: flex-end;
   font-variant-numeric: tabular-nums;
@@ -239,424 +110,6 @@
 .ov-time span {
   white-space: nowrap;
 }
-.ov-row .ov-time {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  text-align: end;
-  gap: 4px;
-  overflow: hidden;
-}
-.ov-row .ov-title > span:first-of-type {
-  -webkit-line-clamp: 1;
-}
-.ov-row .ov-model {
-  overflow: hidden;
-  white-space: nowrap;
-}
-/* Leave the timing track intact. Only the first line gives its space to the title. */
-@container workspace-column (width < 380px) {
-  .ov-row .ov-title {
-    grid-column: 1 / -1;
-    margin-inline-end: 20px;
-  }
-  .ov-row .ov-model {
-    justify-self: end;
-  }
-  .ov-row .ov-model [data-model-name] {
-    display: none;
-  }
-}
-.ov-progress {
-  grid-column: 1 / -1;
-  margin-inline-start: 24px;
-  height: 3px;
-  margin-top: 4px;
-  background: var(--border);
-}
-.ov-progress span {
-  display: block;
-  height: 100%;
-  background: var(--muted-foreground);
-}
-.ov-line .ov-row:has(.ov-space) {
-  grid-template-areas: 'title model' 'space time' 'step time';
-}
-.ov[data-view='Catch-up'] .ov-line,
-.ov[data-view='Timeline'] .ov-line {
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-}
-.ov[data-view='Catch-up'] .ov-row {
-  padding-block: 12px;
-}
-.ov[data-view='Workspaces'] .ov-row .ov-detail {
-  -webkit-line-clamp: 1;
-  max-height: 16px;
-}
-@container results (min-width: 780px) {
-  .ov[data-view='Catch-up'] .ov-columns:has(section + section) {
-    grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
-    gap: 32px;
-  }
-}
-@container results (min-width: 650px) {
-  .ov[data-view='Inspector'] :is(.ov-row, .ov-inspector-head) {
-    grid-template-columns: 14% minmax(0, 1fr) 20% max(22%, 205px);
-  }
-  .ov[data-view='Inspector'] .ov-time[data-held] [data-slot='status-detail'] {
-    white-space: nowrap;
-  }
-  .ov[data-view='Inspector'] .ov-row {
-    align-items: center;
-    grid-template-areas: 'space title model time' 'space step model time';
-  }
-  .ov[data-view='Inspector'] .ov-batch {
-    padding-inline-start: calc(16px + 14% - 0.14 * (var(--info-size) + 16px));
-  }
-  .ov[data-view='Inspector'] .ov-space {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    row-gap: 4px;
-  }
-  .ov[data-view='Inspector'] .ov-space > [aria-hidden='true']:not(svg, [data-project-mark]) {
-    display: none;
-  }
-  .ov[data-view='Inspector'] .ov-project {
-    grid-column: 2;
-  }
-  .ov[data-view='Inspector'] .ov-model {
-    justify-content: flex-start;
-  }
-}
-.ov-legend {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 8px;
-}
-
-.ov-elapsed,
-.ov-forecast {
-  color: var(--foreground);
-}
-.ov-legend span::before {
-  content: '';
-  display: inline-block;
-  width: 24px;
-  height: 4px;
-  vertical-align: middle;
-  margin-right: 8px;
-  background: currentColor;
-}
-.ov[data-view='Timeline'] .ov-row {
-  grid-template-columns: minmax(0, 1fr) min(42%, 136px);
-  grid-template-areas: 'title title' 'space space' 'model time' 'axis axis';
-  align-items: center;
-}
-.ov[data-view='Timeline'] .ov-detail {
-  display: none;
-}
-.ov[data-view='Timeline'] :is(.ov-space, .ov-model) {
-  justify-content: flex-start;
-  margin-left: 0;
-}
-.ov[data-view='Timeline'] .ov-model {
-  margin-left: 24px;
-}
-.ov-axis-head,
-.ov-inspector-head {
-  display: grid;
-  grid-template-columns: 42% minmax(0, 1fr) 28%;
-  gap: 8px;
-  margin-right: var(--info-size);
-  padding: 4px 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.ov-ticks {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ov-ticks small {
-  display: block;
-  font: inherit;
-}
-.ov-ticks span:last-child {
-  text-align: right;
-}
-.ov-ticks span:nth-child(2),
-.ov-ticks span:nth-child(3) {
-  position: absolute;
-  left: 33.3333%;
-  translate: -50% 0;
-}
-.ov-ticks span:nth-child(3) {
-  left: 66.6667%;
-}
-.ov-axis-head > span:last-child,
-.ov-inspector-head span:last-child {
-  text-align: right;
-}
-.ov-inspector-head {
-  display: none;
-}
-@container results (min-width: 650px) {
-  .ov-inspector-head {
-    display: grid;
-  }
-}
-.ov-axis {
-  grid-area: axis;
-  position: relative;
-  align-self: stretch;
-  color: var(--muted-foreground);
-}
-.ov-axis::before {
-  content: '';
-  position: absolute;
-  left: 66.6667%;
-  inset-block: -8px 0;
-  width: 1px;
-  background: var(--muted-foreground);
-}
-.ov-axis > span {
-  position: absolute;
-  height: 4px;
-  top: 50%;
-  translate: 0 -50%;
-  background: currentColor;
-}
-.ov-elapsed {
-  right: 33.3333%;
-}
-.ov-forecast {
-  left: 66.6667%;
-}
-.ov-axis .ov-forecast,
-.ov-legend span:nth-child(2)::before {
-  background: repeating-linear-gradient(-55deg, currentColor 0 1px, transparent 1px 3px);
-}
-.ov-dot {
-  width: 4px;
-  border-radius: 50%;
-}
-@container results (width < 680px) {
-  .ov-axis-head {
-    display: block;
-  }
-  .ov-axis-head > span:not(.ov-ticks) {
-    display: none;
-  }
-  .ov-axis {
-    height: 16px;
-  }
-  .ov-axis::before {
-    display: none;
-  }
-}
-@container results (width < 300px) {
-  .ov-ticks span:nth-child(2) {
-    display: none;
-  }
-}
-@container results (min-width: 680px) {
-  .ov-axis-head {
-    grid-template-columns: 24% min(22%, 164px) minmax(0, 1fr) 20%;
-  }
-  .ov-ticks {
-    grid-column: 3;
-  }
-  .ov[data-view='Timeline'] .ov-row {
-    grid-template-columns: 24% min(22%, 164px) minmax(0, 1fr) 20%;
-    grid-template-areas: 'title space axis time' 'model model step time';
-  }
-  .ov[data-view='Timeline'] .ov-detail {
-    display: block;
-    margin: 0;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-}
-.ov-preview {
-  width: clamp(300px, 32%, 480px);
-  background: var(--sidebar);
-  padding: 16px;
-  overflow-wrap: anywhere;
-}
-.ov-preview > * + * {
-  margin-top: 12px;
-}
-.ov-preview h2 {
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-size: 16px;
-  line-height: 24px;
-}
-.ov-preview .ov-title > span:first-of-type {
-  display: block;
-}
-.ov-preview .ov-time {
-  justify-content: flex-start;
-}
-.ov-preview dl {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 12px;
-  font-size: 12px;
-}
-.ov-preview dt {
-  color: var(--muted-foreground);
-}
-/* Mark all read never pushes the row past its edge: its words leave while the filters still
-   stand in full, and the Timeline, whose row also holds Scale, folds its filters a little sooner. */
-@container overview (min-width: 931px) and (max-width: 970px) {
-  .ov-read .ov-action-label {
-    display: none;
-  }
-}
-@container overview (min-width: 931px) and (max-width: 1080px) {
-  .ov[data-view='Timeline'] .ov-read .ov-action-label {
-    display: none;
-  }
-}
-@container overview (max-width: 930px) {
-  .ov-compact {
-    display: flex;
-  }
-  .ov-header .ov-filter {
-    display: none;
-  }
-}
-@container overview (max-width: 970px) {
-  .ov[data-view='Timeline'] .ov-compact {
-    display: flex;
-  }
-  .ov[data-view='Timeline'] .ov-header .ov-filter {
-    display: none;
-  }
-}
-@container overview (max-width: 719px) {
-  .ov-preview[data-explicit='false'] {
-    display: none;
-  }
-  .ov-preview[data-explicit='true'] {
-    position: absolute;
-    inset: 0;
-    width: auto;
-    z-index: 1;
-  }
-  .ov-body:has(.ov-preview[data-explicit='true']) .ov-list {
-    visibility: hidden;
-  }
-  .ov-tools {
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .ov-tools:first-child {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .ov-tools:first-child [aria-label='Workspace'] {
-    grid-column: 2 / -1;
-    width: 100%;
-  }
-  .ov-tools:first-child .ov-search {
-    grid-column: 1 / 3;
-    width: 100%;
-  }
-  .ov-list .ov-line[data-active] {
-    background: transparent;
-  }
-
-
-  .ov-tools > [aria-label='Workspace'] {
-    max-width: none;
-  }
-}
-@container results (max-width: 599px) {
-  .ov[data-view='Workspaces'] .ov-columns > section {
-    border: 0;
-    padding: 0;
-  }
-  .ov[data-view='Inspector'] .ov-row {
-    grid-template-columns: minmax(0, 1fr) min(42%, 136px);
-    grid-template-areas: 'title model' 'step time' 'space time';
-  }
-  .ov[data-view='Inspector'] .ov-model {
-    margin-left: 24px;
-    justify-content: flex-start;
-  }
-}
-@media (pointer: coarse) {
-  .ov-list {
-    --info-size: 44px;
-  }
-  .ov-line > [data-slot='button'] {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .ov-header [role='combobox'] {
-    min-height: 44px;
-  }
-}
-
-.ov .ov-batch {
-  padding: 4px 8px;
-  flex-wrap: nowrap;
-  font-size: 12px;
-  line-height: 20px;
-  color: var(--muted-foreground);
-  font-variant-numeric: tabular-nums;
-  gap: 8px;
-}
-.ov-batch svg {
-  width: 14px;
-  height: 14px;
-}
-/* The batch's whole count beside its pass, parted by a hairline as in the side column. */
-.ov-batch .ov-all {
-  padding-left: 8px;
-  box-shadow: inset 1px 0 var(--border);
-}
-.ov-child > .ov-batch {
-  padding-inline-start: calc(8px + var(--ov-indent));
-}
-.ov:is([data-view='Workspaces'], [data-view='Catch-up']) .ov-child > .ov-line {
-  padding-inline-start: var(--ov-indent);
-  box-shadow: inset 1px 0 var(--border);
-}
-/* Keep every data column and time bar on its header's grid. */
-.ov[data-view='Timeline'] .ov-child :is(.ov-title, .ov-model) {
-  padding-inline-start: var(--ov-indent);
-}
-@container results (min-width: 650px) {
-  .ov[data-view='Inspector'] .ov-child .ov-space {
-    padding-inline-start: var(--ov-indent);
-  }
-}
-@container results (width < 650px) {
-  .ov[data-view='Inspector'] .ov-child .ov-title {
-    padding-inline-start: var(--ov-indent);
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  .ov .ov-batch:hover {
-    background: var(--hover-fill);
-  }
-}
-@media (pointer: coarse) {
-  .ov .ov-batch {
-    min-height: 44px;
-  }
-}
-/* A different workspace column must not become the browser's scroll anchor. */
-.ov-list:has([data-overview-key]:focus) {
-  overflow-anchor: none;
-}
-
 .ov-time [data-slot='status-mark'] {
   max-width: 100%;
   white-space: normal;
@@ -665,24 +118,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.ov[data-view='Catch-up'] .ov-detail {
-  font-size: 13px;
-  line-height: 20px;
-  -webkit-line-clamp: 4;
-}
 
-/* The grid owns the dividing lines. Each tile decides where its facts fit. */
-.ov-tile {
-  container: tile / inline-size;
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  line-height: 20px;
-}
-.ov-tile .ov-hit {
+/* One press target under a block's words: the words take no pointer, its own controls do. */
+.ov-hit {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -694,6 +132,196 @@
 .ov-hit:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+.ov-acts {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ov-bar {
+  min-width: 8px;
+  flex: 1;
+  height: 3px;
+  background: var(--border);
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+.ov-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--muted-foreground);
+}
+
+/* A master as its board reads: one surface under a hairline, no box inside it. */
+.ov-batch {
+  container: batch / inline-size;
+  border-top: 1px solid var(--border);
+  padding-bottom: 12px;
+}
+.ov-batch-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 16px;
+  padding: 12px 8px 0 16px;
+}
+.ov-batch-words {
+  position: relative;
+  min-width: 0;
+  pointer-events: none;
+}
+.ov-batch-words .ov-title > span:first-of-type {
+  -webkit-line-clamp: 1;
+}
+/* What the title's text edge holds under it: the place, a need of the master's own, its status in its own words, its progress. */
+.ov-batch-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin-left: 24px;
+}
+/* One progress line: the bar, the pass's count, the percent, about when. Nothing of it stands apart across the page. */
+.ov-batch-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.ov-batch-progress .ov-bar {
+  flex: 0 1 200px;
+  min-width: 64px;
+}
+.ov-batch-head .ov-acts {
+  color: var(--muted-foreground);
+}
+/* The batch's threads at work, on the title's text edge: the type, the name and the time, the step under the name. */
+.ov-threads {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  column-gap: 8px;
+  margin: 8px 8px 0 32px;
+}
+.ov-chip-cell {
+  position: relative;
+  min-width: 0;
+}
+.ov .ov-chip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'title time' 'step place';
+  align-items: start;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+}
+.ov-chip .ov-title {
+  grid-area: title;
+}
+/* The master's name leads its threads' by weight: a read thread of the batch is regular. */
+.ov-chip .ov-title > span.font-medium {
+  font-weight: 400;
+}
+.ov-chip .ov-time {
+  grid-area: time;
+  flex-wrap: nowrap;
+  min-height: 20px;
+}
+.ov-chip-step {
+  grid-area: step;
+  min-width: 0;
+  margin-left: 24px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+/* The repo a thread of the batch runs in, where the tab holds more than one place: its mark and name, under the time. */
+.ov-chip .ov-space {
+  grid-area: place;
+  justify-self: end;
+  max-width: 100%;
+  gap: 4px;
+}
+.ov-chip-clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.ov .ov-chip[aria-pressed='true'] {
+  background: var(--sidebar-group-selected);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ov-hit:hover,
+  .ov .ov-chip:not([aria-pressed='true']):hover {
+    background: var(--hover-fill);
+  }
+}
+@container batch (width < 640px) {
+  .ov-threads {
+    margin-left: 8px;
+  }
+}
+
+/* Threads as panels: the grid owns the dividing lines, a tile decides where its facts fit. */
+.ov-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 296px), 1fr));
+  overflow: clip;
+  border-top: 1px solid var(--border);
+}
+/* Live panels: one column when narrow, two from 840px, three across for three from 1260px; four stand two by two.
+   An odd one out takes the whole row, so no cell stands empty. */
+.ov-panels[data-live] {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container results (width >= 840px) {
+  .ov-panels[data-live]:not([data-live='1']) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ov-panels[data-live='3'] > .ov-cell:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@container results (width >= 1260px) {
+  .ov-panels[data-live='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ov-panels[data-live='3'] > .ov-cell:last-child {
+    grid-column: auto;
+  }
+}
+.ov-cell {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: clip;
+  /* The last column's line falls outside the grid, which cuts it. */
+  margin-right: -1px;
+  border-inline-end: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.ov-panels[data-live] > .ov-cell {
+  height: clamp(380px, 46cqh, 560px);
+}
+.ov-tile {
+  container: tile / inline-size;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  line-height: 20px;
 }
 .ov-tile[data-active] {
   background: var(--sidebar-group-selected);
@@ -720,7 +348,7 @@
 .ov-head .ov-title > span:first-of-type {
   -webkit-line-clamp: 1;
 }
-.ov-head button, .ov-place, .ov-finish, .ov-busy, .ov-tallies dt {
+.ov-head button, .ov-place, .ov-finish, .ov-busy {
   color: var(--muted-foreground);
 }
 .ov-place, .ov-finish, .ov-busy {
@@ -769,36 +397,6 @@
   height: 100%;
   background: var(--muted-foreground);
 }
-.ov-board {
-  border-top: 1px solid var(--border);
-  padding-block: 8px;
-  font-variant-numeric: tabular-nums;
-}
-.ov-tallies {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-}
-.ov-tallies:has(+ button) { margin-bottom: 8px }
-.ov-tallies > div { display: flex; flex-direction: column-reverse }
-.ov-tallies dd { font-weight: 600 }
-.ov-tallies [data-group='zero'] { font-weight: 400; color: var(--muted-foreground) }
-.ov-board [data-group='needs'] { color: var(--warning) }
-.ov-tallies dt, .ov-board .ov-kid {
-  font-size: 12px;
-  line-height: 16px;
-}
-.ov-board .ov-kid {
-  display: grid;
-  grid-template-columns: 76px minmax(0,1fr) auto;
-  align-items: center;
-  width: 100%;
-  min-height: 26px;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-}
-.ov-kid > :nth-child(3) { color: var(--muted-foreground) }
 .ov-tail {
   min-height: 0;
   min-width: 0;
@@ -807,52 +405,79 @@
   border-top: 1px solid var(--border);
   margin-inline: 40px 16px;
 }
-@container tile (width < 880px) {
-  .ov-board .ov-kid:nth-of-type(n+4),
-  .ov-tile[data-two] .ov-kid:nth-of-type(n+3) { display: none }
-}
+/* A wide panel keeps one column: its step and progress stand on the transcript's own edges, over it. */
 @container tile (width >= 880px) {
-  .ov-tile[data-panel] .ov-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 380px;
-    grid-template-rows: minmax(0, 1fr);
-    margin-top: 12px;
-    border-top: 1px solid var(--border);
-  }
-  .ov-tile[data-panel] .ov-summary {
-    grid-column: 2;
-    grid-row: 1;
-    padding-inline: 20px;
-    border-inline-start: 1px solid var(--border);
-  }
-  .ov-tail {
-    grid-column: 1;
-    grid-row: 1;
-    width: 100%;
-    max-width: 800px;
+  .ov-tile[data-panel] .ov-summary,
+  .ov-tile[data-panel] .ov-tail {
+    width: min(100% - 80px, 800px);
     margin-inline: auto;
-    border: 0;
+    padding-inline: 0;
   }
 }
 @container tile (width < 340px) {
   .ov-summary { padding-inline: 12px }
-  .ov-tallies { grid-template-columns: repeat(2,minmax(0,1fr)) }
 }
-.ov-list[data-tiles] { padding: 0 }
-.ov-grid {
-  display: grid;
-  min-height: 100%;
-  align-content: start;
+/* Under the title on its text edge: the place a thread names beyond its workspace, then its model. */
+.ov-head .ov-place {
+  justify-content: flex-start;
+  gap: 12px;
+  padding-inline: 24px 8px;
 }
-.ov-cell {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0,1fr);
-  grid-template-rows: minmax(0,1fr);
-}
-.ov-cell:not([data-first]) { border-inline-start: 1px solid var(--border) }
-.ov-cell:not([data-top]) { border-top: 1px solid var(--border) }
 
-.ov-list[data-form='briefs'] .ov-cell { border-bottom: 1px solid var(--border); border-top: 0 }
-.ov-list { position: relative }
-.ov-cell { position: relative; overflow: clip }
+/* Needs you: one row a thread. Its name, what it needs in words, the act and Clear, each on its own edge. */
+.ov-need {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  min-height: 44px;
+  padding: 8px 8px 8px 16px;
+}
+.ov-need-name,
+.ov-need-words {
+  position: relative;
+  min-width: 0;
+  pointer-events: none;
+}
+.ov-need-name .ov-title > span:first-of-type {
+  -webkit-line-clamp: 1;
+}
+.ov-need-name .ov-space {
+  margin-left: 24px;
+}
+.ov-need-words {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.ov-need .ov-acts {
+  justify-content: flex-end;
+}
+@container results (width < 720px) {
+  .ov-need {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+  .ov-need-words {
+    margin-left: 24px;
+  }
+  .ov-need .ov-acts {
+    justify-content: flex-start;
+    margin-left: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ov-list {
+    --info-size: 44px;
+  }
+  .ov .ov-chip,
+  .ov-acts > [data-slot='button'],
+  .ov-header [role='tab'] {
+    min-height: 44px;
+  }
+  .ov-acts > [data-slot='button'] {
+    min-width: 44px;
+  }
+}

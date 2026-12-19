@@ -26,12 +26,12 @@ export function SpaceGlyph({ space }: { space: Item['space'] }) {
  * second name follows only where the workspace cannot say it: the master of
  * a batch thread listed apart from its batch, else another repo of the tab
  * with its mark, else a LifeOS project. A code project is named nowhere.
- * Under a workspace's own heading (`grouped`) the line holds the repo or the
- * LifeOS project alone, and a thread with neither has no line.
+ * Under a workspace's own heading (`grouped`) the line holds that second name
+ * alone, and a thread with none has no line.
  */
 export function Place({ item, grouped = false }: { item: Item; grouped?: boolean }) {
   const { space } = item
-  const master = !grouped && item.apart && item.master !== item.row.title ? item.master : undefined
+  const master = item.apart && item.master !== item.row.title ? item.master : undefined
   const second = master ?? (item.project && item.project !== space.name ? item.project : undefined)
   if (grouped && !second) return null
   return (

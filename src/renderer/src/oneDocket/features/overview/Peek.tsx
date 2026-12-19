@@ -6,7 +6,6 @@ import { Check, ChevronLeft, Pin, X } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { Kbd } from '../../../components/ui/kbd'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuGroup } from '../../../components/ui/lazy-menus'
-import { borrowComposerDraft } from '../../../lib/composerDrafts'
 import { clockTime } from '../../../lib/duration'
 import { DUR } from '../../../lib/ease'
 import { bareKey, keyHint } from '../../../lib/keys'
@@ -27,8 +26,9 @@ import type { FramePorts, ResultRef } from '../../ports'
 import { ClearNeed, useClear } from '../clearNeed'
 import { PendingStatus } from '../PendingStatus'
 import type { ResultsSnapshot } from '../results/entry'
+import { CoveredDraft } from './Composer'
 import { useLivePeek } from './live'
-import { owner } from './markRead'
+import { owner } from './owner'
 import { flatten, type Item } from './model'
 import { peekKey } from './SideList'
 import { Title } from './Thread'
@@ -179,21 +179,6 @@ function ResultActions({
       {message && <p className="ov-action-message" role="status">{message}</p>}
     </>
   )
-}
-
-// The covered tab can still own a mounted field. Read it just before
-// the shared composer takes its draft. After the composer saves on
-// unmount, return edits to that same field if it is still there.
-function CoveredDraft({ id }: { id: string }) {
-  const release = useRef<() => void>(undefined)
-  useLayoutEffect(() => {
-    release.current = borrowComposerDraft(id)
-  }, [id])
-  useEffect(() => () => {
-    release.current?.()
-    release.current = undefined
-  }, [id])
-  return null
 }
 
 const noop = () => {}

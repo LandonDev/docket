@@ -16,7 +16,7 @@ import { SessionActionsContext, type SessionActions } from '../../../surfaces/th
 import { useRef, useState } from 'react'
 import type { FramePorts, ThreadRef } from '../../ports'
 import type { ResultsSnapshot } from '../results/entry'
-import { initial, select, type Item } from './model'
+import type { Item } from './model'
 import { Peek } from './Peek'
 import { threadKey } from '../../navigation/routes'
 
@@ -367,13 +367,12 @@ it('holds an archived result without reintroducing it after close', () => {
   expect(button('Second')).toBeUndefined()
 })
 
-it('keeps a just-read thread in Peek without changing Active or adding to its count', () => {
+it('keeps a thread that left the list in Peek until he closes it, and adds no row for it after', () => {
   const { start, press, button, update, list } = listHarness()
   fireEvent.click(button('Second'))
   const all = start.map((thread, i) => i === 1 ? { ...thread, unread: false } : thread)
-  const { selected, counts } = select(all, initial, 1000)
-  expect(counts.Active).toBe(2)
-  update(selected, all)
+  // Read, it leaves the list the page draws; the peek holds it until he moves on.
+  update(all.filter(thread => thread.unread), all)
   expect(button('Second')).toBe(document.activeElement)
   expect(list.querySelectorAll('button')).toHaveLength(3)
   press('Escape')

@@ -6712,7 +6712,7 @@ It moves no rows.
 The top row is 40px plus a hairline. Leave 12px between the workspace,
 favorite, tool and action groups and 4px within each. Measure names at
 the selected weight. Give a workspace name up to 184px and cut it at
-the end. Cap unread badges at 99+. Give up Overview counts, the label of Away history’s way back, favorite labels
+the end. Cap unread badges at 99+. Give up Overview's count, the label of Away history’s way back, favorite labels
 and the Pages label in that order, only as far as needed to fit another
 whole workspace. Put remaining tabs under More workspaces,
 keeping the current one in view. Show one tab per job with its linked
@@ -6820,20 +6820,46 @@ Keep Go to file and Find in Files on the tree toolbar. Dim Terminal and
 explain why when the repo has no local copy. Workspace, chat tab and
 keyboard moves take effect without animation.
 
-In Workspaces, put the model beside the title and the time beside
-the place a row names, when it names one. Give a running clock its own line. In Catch-up, pair the
-workspace with the time or status. In Timeline, align the model mark
-with the title text and end the Now rule above the step. In narrow
-Inspector and Timeline rows, give the title the full width for up to two
-lines and put the status below it at the right.
+Overview has two views, Running and Needs you, as one segmented `Tabs`
+in its header; each name carries its count in muted tabular figures and
+none at zero. Nothing else is in the header. It opens on Running.
+Running reads by workspace under one quiet heading (the tab's glyph and
+name, 13/20 semibold, 20px above and 8px below). Inside a heading
+nothing is a card: a master's block and the panel grids are flat, parted
+by hairlines. Everything of a master hangs on its title's text edge
+(40px in): its place, a need of its own, its status in its own words
+(13/20), one progress line (12/16: a bar up to 200px, the pass's count
+as "2/11 threads", the percent, about when), then its threads at work.
+The bar's fill and the percent are one number, the host's estimate for
+the pass, never the share of threads done; with no estimate the track is
+empty and no percent is said. Nothing else goes on that line. A batch
+thread's row holds its type glyph and name with its percent and time on
+the right of the same line, and under them its step on the left and its
+repo's mark and name on the right. A master's name is medium and a read
+thread's regular, so the master leads by weight. Say a need once, on the
+thread that has it; the master's head says one only when it is its own.
+A picked thread's row keeps the muted fill.
+
+A panel is its title, then the place it names and its model on the
+title's text edge, its step, one progress line and a hairline, then the
+transcript's tail and the thread's own composer on the transcript's
+edges. A wide panel keeps that one column, 800px at most, and never a
+side column. Live panels and briefs stand in separate grids. Four
+panels are live at most. Order by workspace, masters first, then by
+when a run began: never by finish time, so no panel moves under a field
+he types in.
+
+A Needs you row is one line from 720px of list width: the name and its
+place, what it needs in words after the amber mark, then the act and
+Clear at the row's end, both at rest. Below 720px the three stack on
+the name's text edge. Empty views say one plain line: “Nothing
+running”, “Nothing needs you”.
 
 An Overview result adds a 36px return line and hairline. Back and the
 thread title come first, with the type glyph beside the title. Leave
 workspace, computer and model details to the thread.
-Filter counts stay fixed. Previous and Next flank the rank and total
-for the entire filtered order, including expanded children in place.
-Keep the order from the press. Step among loaded
-results only. On phones, allow two title lines and reserve one character
+Previous and Next flank the rank and total for the page's order at the
+press: each master, its threads at work, then the panels. On phones, allow two title lines and reserve one character
 for the slash between the numbers.
 
 The activity column is 288px up to a third of the window. Align the
@@ -6844,12 +6870,12 @@ the chat strip on one hairline over a 36px row. Reserve 28px for Close
 and 12px at the start of a chat tab. A phone shows one title. Touch
 controls need at least 44px of height.
 
-All four Overview views use a 12px inset, 8px row padding and 13/20
-semibold column heads. The preview uses 16px insets and 12px gaps.
-Pressed filters use muted fill and foreground ink. Use StatusMark for
+Overview's blocks, panels and rows start 16px in, with their words 40px
+in, and the peek uses 16px insets and 12px gaps. The pressed view and a
+picked thread use muted fill and foreground ink. Use StatusMark for
 thread states across Overview, Activity and the chat picker. Each list
 takes one Tab stop. Arrow keys move focus, Home and End reach the ends,
-Enter opens and Space previews an Overview result.
+Enter opens and Space peeks an Overview thread.
 
 ## The transcript
 

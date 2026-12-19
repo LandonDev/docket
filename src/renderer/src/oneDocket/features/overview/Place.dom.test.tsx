@@ -73,9 +73,10 @@ it('names the workspace alone, and after it only another repo, a LifeOS project 
   expect(line({ master: 'Sow the beds', apart: true })).toEqual({ text: 'Garden', mark: null })
 })
 
-it('holds the repo or the LifeOS project alone under a workspace’s heading, and draws no line for a thread with neither', () => {
+it('holds the second name alone under a workspace’s heading, and draws no line for a thread with none', () => {
   expect(line({}, true)).toBeNull()
-  expect(line({ master: 'Plant out', apart: true }, true)).toBeNull()
+  // A batch thread listed apart from its batch names its master there too.
+  expect(line({ master: 'Plant out', apart: true }, true)).toEqual({ text: 'Plant out', mark: null })
   expect(line({ project: 'Seeds', mark }, true)).toEqual({ text: 'Seeds', mark: 'code:wl_a' })
   expect(line({ project: 'Spring plan' }, true)).toEqual({ text: 'Spring plan', mark: null })
 })

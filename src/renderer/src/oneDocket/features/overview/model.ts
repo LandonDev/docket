@@ -1,23 +1,20 @@
-import { activityRoots, batchPass, passWords, section as sidebarSection, type Item as ActivityItem } from '../sidebar/scope'
-import { modelLabel } from '../../../lib/threads/agents'
+import type { MasterNeed } from '@shared/mastersRules'
+import { SessionStatusSchema } from '@shared/events'
+import { activityRoots, batchPass, passWords, section as sidebarSection, working, type Item as ActivityItem } from '../sidebar/scope'
+import { boardGroupOf, type BoardGroupId } from '../../../surfaces/threads/master/boardModel'
 import { threadKey } from '../../navigation/routes'
-import type { WorkspaceRef } from '../../ports'
+import type { ThreadRef, WorkspaceRef } from '../../ports'
 import { threadWorkspace, type CodeGroup, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
-import { visibleByDefault } from '../activity/membership'
 import { withHeldSends } from '../activity/heldSends'
-import { elapsedAt, type ActivityHost, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
+import type { ActivityHost, ActivityRow, ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 
-export const views = ['Workspaces', 'Catch-up', 'Inspector', 'Timeline'] as const
+/** Overview's two views, and nothing else: what is at work, and what waits on him. It opens on the first. */
+export const views = ['Running', 'Needs you'] as const
 export type View = (typeof views)[number]
-export const filters = ['Active', 'All', 'Running', 'Unread', 'Review later', 'Waiting', 'Needs you', 'Finished'] as const
-export type Filter = (typeof filters)[number]
-export type Sort = 'Activity' | 'Newest' | 'Oldest'
-export type Criteria = { query: string; scope: string; filter: Filter; minutes: number; sort: Sort }
-export const initial: Criteria = { query: '', scope: '', filter: 'Active', minutes: 0, sort: 'Activity' }
-type Space = { key: WorkspaceKey; name: string; target?: WorkspaceRef }
+export type Space = { key: WorkspaceKey; name: string; target?: WorkspaceRef }
 type Pin = ResultsSnapshot['pins'][number]
 export type Item = {
   key: string
@@ -30,19 +27,19 @@ export type Item = {
   held?: number
   /** What its place line names after the workspace: another repo of the tab, else a LifeOS project. Never a code project. */
   project?: string
-  /** Its project's name, code or LifeOS: the search finds by it, and no row draws a code one. */
-  filed?: string
   master?: string
-  /** Listed apart from its batch, by a search or a save: its place line names its master. */
+  /** Listed apart from its batch, in Needs you or a panel he picked: its place line names its master. */
   apart?: true
   pins: Pin[]
   children: Item[]
   pending: ActivityRow['pendingChildren']
   /** What its batch row says: the pass while one runs, the whole count at rest (sidebar/scope.ts `passWords`). */
   batch: ReturnType<typeof passWords>
-  /** Its threads at rest since before the pass now on: no part of what the mini board counts. Empty with no pass on. */
-  earlier: readonly string[]
+  /** The pass now on, counted: its threads at rest with their result, of its threads. Zero of zero with none on. */
+  pass: { done: number; total: number }
   group: ReturnType<typeof sidebarSection>
+  /** Something of its family is at work, whatever else it asks of him (sidebar/scope.ts `working`). */
+  working: boolean
   state: 'Needs you' | 'Running' | 'Waiting' | 'Finished'
   orphanResult: boolean
   unseen: boolean
@@ -99,8 +96,8 @@ export function dataset(
       key,
       row,
       group,
+      working: working(source),
       project: repo ?? (project?.lifeosProjectId && project.name !== space.name ? project.name : undefined),
-      filed: project?.name,
       orphanResult: source.orphanResult,
       unseen: source.unseen,
       unread,
@@ -115,7 +112,7 @@ export function dataset(
       pins: [...(pins.get(key)?.values() ?? [])].sort((a, b) => b.ts - a.ts),
       children: [],
       batch: passWords(pass),
-      earlier: pass.total ? source.children.map((child) => threadKey(child.row.ref)).filter((id) => !pass.ids.has(id)) : []
+      pass: { done: pass.done, total: pass.total }
     }
     item.children = source.children.map((child) => build(child, item))
     return item
@@ -134,99 +131,121 @@ export function flatten(items: Item[], expanded?: Set<string>): Item[] {
   return rows
 }
 
-function matches(item: Item, terms: string[]) {
-  const { row, space, repo, project, filed, master } = item
-  const text = [
-    row.title,
-    row.currentTask,
-    row.latestStep,
-    project,
-    filed,
-    space.name,
-    repo,
-    master,
-    row.provider,
-    row.model,
-    modelLabel(row.provider, row.model),
-    row.reasoning,
-    row.threadType
-  ]
-    .join(' ')
-    .toLowerCase()
-  return terms.every((term) => text.includes(term))
-}
 export function section(item: Item) {
   return item.group ?? 'Finished'
 }
-const order = ['Needs you', 'Running', 'Unread', 'Waiting', 'Review later', 'Finished']
-// A list holds a batch thread of its own only when a search or a save found it there.
-const alone = (item: Item): Item => (item.master ? { ...item, apart: true } : item)
-export function select(items: Item[], criteria: Criteria, now: number, openKey?: string) {
-  const { scope, filter, minutes, sort } = criteria
-  const terms = criteria.query.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  const counts = Object.fromEntries(filters.map((f) => [f, 0])) as Record<Filter, number>
-  const selected: Item[] = []
-  // Unfiltered lists count a batch once. Search and saved links must reach
-  // the actual child directly, including a child on a different computer.
-  const candidates = terms.length ? flatten(items) : items
-  for (const item of candidates) {
-    if (scope && item.space.key !== scope) continue
-    if (terms.length && !matches(item, terms)) continue
-    const saved = terms.length ? [item] : flatten([item])
-    for (const owner of saved) {
-      if (!owner.pins.length || (minutes && owner.pins[0].ts < now - minutes * 60000)) continue
-      counts['Review later']++
-      if (filter === 'Review later') selected.push(alone(owner))
-    }
-    if (minutes && item.state === 'Finished' && item.row.updatedAt < now - minutes * 60000) continue
-    // A title or model search reaches settled rows without changing the saved filter.
-    const active = terms.length > 0 || visibleByDefault(item, openKey)
-    if (active) counts.Active++
-    counts.All++
-    counts[item.state]++
-    if (item.unread) counts.Unread++
-    if ((filter === 'Active' && active) || filter === 'All' || filter === item.state || (filter === 'Unread' && item.unread)) selected.push(alone(item))
+
+/** A batch thread listed apart from its batch names its master on its place line. */
+export const alone = (item: Item): Item => (item.master && !item.apart ? { ...item, apart: true } : item)
+
+export type BatchThread = { key: string; ref: ThreadRef; title: string; group: BoardGroupId; item?: Item; status?: string }
+
+/**
+ * A master's threads of the pass now on, in the board's own groups (`boardGroupOf`): the ones that need him, then
+ * the ones at work with the soonest finish first, are drawn; the ones waiting are a count. A thread at rest is on
+ * the board alone, and one finished in an earlier pass is in the whole count and nowhere here (batchPass.ts).
+ */
+export function batchThreads(item: Item): { shown: BatchThread[]; waiting: number } {
+  const rows: BatchThread[] = []
+  for (const child of item.children) {
+    const { row } = child
+    const group = boardGroupOf(row, { wait: row.wait?.kind ?? null, blocked: row.needsYou, between: row.job?.between })
+    if (group === 'landed') continue
+    rows.push({ key: child.key, ref: row.ref, title: row.title, group, item: child })
   }
-  selected.sort((a, b) => {
-    const rank = sort === 'Activity' ? order.indexOf(section(a)) - order.indexOf(section(b)) : 0
-    const stamp = (i: Item) => (filter === 'Review later' ? i.pins[0].ts : i.row.updatedAt)
-    return rank || (sort === 'Oldest' ? 1 : -1) * (stamp(a) - stamp(b)) || a.key.localeCompare(b.key)
-  })
-  // Include the open thread even on a later page or under a folded master.
-  const ancestors = new Set<string>()
-  function containsOpen(item: Item): boolean {
-    if (item.key === openKey) return true
-    if (!item.children.some(containsOpen)) return false
-    ancestors.add(item.key)
+  for (const child of item.pending) {
+    const status = SessionStatusSchema.safeParse(child.status)
+    const group = boardGroupOf({ status: status.success ? status.data : 'queued' }, { wait: null, blocked: false })
+    if (group !== 'landed') rows.push({ key: threadKey(child.ref), ref: child.ref, title: child.title, group, status: child.status })
+  }
+  const rank = (row: BatchThread) => (row.group === 'needs' ? 0 : 1)
+  const due = (row: BatchThread) => (row.item && liveForecast(row.item)?.at) ?? Infinity
+  const shown = rows
+    .filter((row) => row.group !== 'waiting')
+    .sort((a, b) => rank(a) - rank(b) || due(a) - due(b) || a.key.localeCompare(b.key))
+  return { shown, waiting: rows.length - shown.length }
+}
+
+/** A master drawn as its board: one whose batch has a thread out. A master at work alone is a thread like any other. */
+export const leads = (item: Item) => item.row.isMaster && item.children.length + item.pending.length > 0
+
+export type Place = { space: Space; masters: Item[]; threads: Item[] }
+
+/**
+ * Running, by workspace in the tab bar's order: each workspace's masters whose batch is at work, newest made
+ * first, then its other threads at work in the order their runs began. The order never follows a finish time
+ * or a status, so no block moves under a field he types in.
+ */
+export function running(items: readonly Item[], spaces: readonly Space[]): Place[] {
+  const places = new Map<string, Place>(spaces.map((space) => [space.key, { space, masters: [], threads: [] }]))
+  for (const item of items) {
+    if (!item.working) continue
+    if (!places.has(item.space.key)) places.set(item.space.key, { space: item.space, masters: [], threads: [] })
+    const place = places.get(item.space.key)!
+    if (leads(item)) place.masters.push(item)
+    else place.threads.push(item)
+  }
+  const began = (item: Item) => item.row.busySince ?? item.row.createdAt ?? 0
+  for (const place of places.values()) {
+    place.masters.sort((a, b) => (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0) || a.key.localeCompare(b.key))
+    place.threads.sort((a, b) => began(a) - began(b) || a.key.localeCompare(b.key))
+  }
+  return [...places.values()].filter((place) => place.masters.length + place.threads.length > 0)
+}
+
+/** The live transcripts Overview holds at once (live.ts shares the same four with a peek and the Work docks). */
+export const LIVE_MAX = 4
+
+/**
+ * Which threads are live panels: the ones he picked, newest pick first, then the threads at work with no
+ * master in the page's order, four in all. A pick names a thread on the page: one that left is dropped.
+ */
+export function livePanels(picks: readonly string[], places: readonly Place[]): string[] {
+  const loose = places.flatMap((place) => place.threads.map((item) => item.key))
+  const batch = places.flatMap((place) => place.masters.flatMap((master) => batchThreads(master).shown.filter((t) => t.item).map((t) => t.key)))
+  const known = new Set([...loose, ...batch])
+  return [...new Set([...picks.filter((key) => known.has(key)), ...loose])].slice(0, LIVE_MAX)
+}
+
+export type Need = { item: Item; words?: string }
+
+/**
+ * Needs you: every thread that itself waits on him, across every workspace, each once. A thread's own need is
+ * what a press of Clear writes for it (its question, its failed or stopped turn, its agents' questions, its
+ * held sends). A master is listed too for what its board raised (an item, a failed step) and for a thread of its
+ * batch this window holds no row of; a batch thread listed on its own row is not said again by its master.
+ * Workspaces keep the tab bar's order, and within one the newest need is first.
+ */
+export function needing(
+  items: readonly Item[],
+  spaces: readonly Space[],
+  needsOf: (item: Item) => readonly MasterNeed[] | undefined = () => undefined,
+  words: (need: MasterNeed) => string = () => ''
+): Need[] {
+  const listed = new Set<string>()
+  const found: Need[] = []
+  function walk(item: Item): boolean {
+    let below = false
+    for (const child of item.children) below = walk(child) || below
+    const own = (item.row.clear?.length ?? 0) > 0 || !!item.held
+    const raised = needsOf(item)?.find((n) => n.kind !== 'thread' || !listed.has(n.id))
+    const queued = item.pending.some((child) => child.status === 'waiting')
+    // The side column's own rule for a family that needs him: one that says so and names no thread under it is listed itself.
+    const asks = item.row.needsYou || (item.row.status === 'waiting' && !item.row.needCleared) || queued
+    if (!own && !raised && !(asks && !below)) return below
+    listed.add(item.row.ref.sessionId)
+    found.push({ item: alone(item), ...(raised && !own ? { words: words(raised) } : {}) })
     return true
   }
-  const current = openKey && filter === 'Active' && !terms.length ? selected.find(containsOpen) : undefined
-  return { selected, counts, current, ancestors }
+  for (const item of items) walk(item)
+  const order = new Map(spaces.map((space, i) => [space.key as string, i]))
+  const at = (need: Need) => order.get(need.item.space.key) ?? order.size
+  return found.sort((a, b) => at(a) - at(b) || b.item.row.updatedAt - a.item.row.updatedAt || a.item.key.localeCompare(b.item.key))
 }
 
-export function groupBy(items: Item[], key: (item: Item) => string) {
-  const groups = new Map<string, Item[]>()
-  for (const item of items) {
-    const id = key(item)
-    if (!groups.has(id)) groups.set(id, [])
-    groups.get(id)!.push(item)
-  }
-  return groups
-}
+/** The row's computer is in reach: its times and its percent are current. */
+export const reachable = ({ host }: Pick<Item, 'host'>) => !!host && host.state !== 'offline' && host.state !== 'stale'
 
-export function liveForecast({ row, host }: Item) {
-  return host && host.state !== 'offline' && host.state !== 'stale' && !row.heldBy ? row.forecast : null
-}
-
-/** Keep the same third of the axis for the future, even when an estimate expires. */
-export function timeline(item: Item, now: number, minutes: number) {
-  const span = minutes * 60000
-  const elapsed = elapsedAt(item.row, now)
-  const eta = liveForecast(item)
-  const end = item.state === 'Running' && eta ? eta.at : now
-  return {
-    elapsed: elapsed == null ? 0 : Math.min(2 / 3, Math.max(0, elapsed / span)),
-    forecast: Math.min(1 / 3, Math.max(0, (end - now) / span)),
-    completed: Math.min(2 / 3, Math.max(0, 2 / 3 - (now - item.row.updatedAt) / span))
-  }
+export function liveForecast(item: Item) {
+  return reachable(item) && !item.row.heldBy ? item.row.forecast : null
 }

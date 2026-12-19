@@ -33,7 +33,7 @@ import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { ownWork } from "@shared/mastersRules";
 import { needCleared } from "@shared/needEnds";
-import { activityRoots, section as activitySection } from "../features/sidebar/scope";
+import { activityRoots, working as activityWorking } from "../features/sidebar/scope";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
 import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
@@ -212,25 +212,18 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       });
   }, [metas, activity, identity, projects, workspaces, seen, floor, host]);
   const counts = useMemo(() => {
-    let unread = 0,
-      running = 0;
+    // Overview lists what is at work and what needs him: its button counts the first, by the page's own rule.
+    let running = 0;
     // A tab counts every thread at work under the same roots as Overview once
     // its provider and slot register, retaining the native fallback.
     const roots = activity && activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
     const working = workingByTab(identity, roots ? roots.values() : threads);
     if (slots.overview && !(overview && fallbackVisit) && roots) {
-      for (const item of roots.values()) {
-        const group = activitySection(item);
-        if (item.unread) unread++;
-        if (group === "Running") running++;
-      }
-      return { working, byKey: unreadByTab(identity, roots.values()), unread, running };
+      for (const item of roots.values()) if (activityWorking(item)) running++;
+      return { working, byKey: unreadByTab(identity, roots.values()), running };
     }
-    for (const t of threads) {
-      if (t.unread) unread++;
-      if (t.running) running++;
-    }
-    return { working, byKey: unreadByTab(identity, threads), unread, running };
+    for (const t of threads) if (t.running) running++;
+    return { working, byKey: unreadByTab(identity, threads), running };
   }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
   const recents = useRailRecents();
   const candidates = useMemo(() => {
@@ -722,11 +715,6 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
               {counts.running > 0 && (
                 <span className="one-extra ms-2 font-normal text-muted-foreground">
                   <span className="font-medium tabular-nums text-foreground">{counts.running}</span> running
-                </span>
-              )}
-              {counts.unread > 0 && (
-                <span className="one-extra ms-2 font-normal text-muted-foreground">
-                  <span className="font-medium tabular-nums text-foreground">{counts.unread}</span> unread
                 </span>
               )}
             </Button>

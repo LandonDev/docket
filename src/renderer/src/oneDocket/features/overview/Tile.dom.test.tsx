@@ -3,13 +3,11 @@ import '../../../lib/tcserver/workspaces'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { registry } from '../../../lib/connection'
-import { masterFeed } from '../../../lib/masters'
 import { sessionStore } from '../../../lib/tcserver/store'
 import { threadKey } from '../../navigation/routes'
 import type { Item } from './model'
 import { Tile } from './Tile'
 import { Panel } from './Panel'
-import { boardRows } from './MiniBoard'
 import { facts } from './facts'
 
 afterEach(() => {
@@ -28,7 +26,9 @@ function item(title: string, status = 'running'): Item {
     pins: [],
     children: [],
     pending: [],
-    earlier: []
+    working: true,
+    batch: { count: '', all: null },
+    pass: { done: 0, total: 0 }
   } as unknown as Item
 }
 const props = { visible: true, now: 1234, open: vi.fn(), inspect: vi.fn() }
@@ -44,38 +44,6 @@ it('uses the latest posted status and says each distinct line once', () => {
   expect(facts(a, undefined, 'Confirm')).toMatchObject({ mark: 'waiting', reason: 'Confirm', status: undefined })
   a.row.wait = { kind: 'limit' }
   expect(facts(a).reason).toContain('limit')
-})
-it('leaves a thread finished in an earlier pass off the mini board, and keeps one of then that still needs him', () => {
-  const a = item('Guide')
-  a.row.isMaster = true
-  a.children = [item('Old', 'done'), item('Broken', 'error'), item('Tonight', 'done'), item('Working')]
-  a.earlier = [a.children[0].key, a.children[1].key]
-  expect(boardRows(a).map((r) => r.title).sort()).toEqual(['Broken', 'Tonight', 'Working'])
-  a.earlier = []
-  expect(boardRows(a)).toHaveLength(4)
-})
-it('shows master needs from the matching host, counts pending rows and previews children', () => {
-  const a = item('Guide')
-  a.row.isMaster = true
-  a.children = [item('Last', 'done'), item('Slow'), item('First', 'waiting'), item('Fast')]
-  a.children[1].row.forecast = { at: 5000 } as Item['row']['forecast']
-  a.children[3].row.forecast = { at: 4000 } as Item['row']['forecast']
-  a.pending = [{ title: 'Pending', ref: item('Pending').row.ref, status: 'queued' }]
-  const masters = ['other', 'server'].map((hostId) => ({
-    hostId,
-    brief: { id: 'Guide', needs: [], threads: [{ status: 'waiting', title: hostId }] }
-  }))
-  vi.spyOn(masterFeed, 'getSnapshot').mockReturnValue({ masters } as unknown as ReturnType<typeof masterFeed.getSnapshot>)
-  expect(boardRows(a).map((r) => r.title)).toEqual(['First', 'Fast', 'Slow', 'Pending', 'Last'])
-  const view = render(<Tile {...props} item={a} />)
-  expect(view.getByText('server needs you')).toBeTruthy()
-  expect([...view.container.querySelectorAll('dd')].map((node) => node.textContent)).toEqual(['1', '2', '1', '1'])
-  expect(view.container.querySelector('.ov-kid')).toBeNull()
-  view.rerender(<Panel {...props} item={a} />)
-  fireEvent.click(view.getByLabelText('Preview Pending'))
-  expect(props.inspect).toHaveBeenCalledWith(a.pending[0].ref)
-  expect(props.open).not.toHaveBeenCalled()
-  expect(view.container.querySelector('.ov-tail')).toBeTruthy()
 })
 it('shows a forecast only while connected and leaves actions on separate buttons', () => {
   const a = item('Map')
@@ -113,17 +81,6 @@ it('seats Clear before Preview in the head of a brief and a panel that need him,
   expect(open).not.toHaveBeenCalled()
 })
 
-it('uses three briefs for the first read and replaces the bones with the answer', async () => {
-  const { bonesReady } = await import('../../../components/bones')
-  const { Results } = await import('./Grid')
-  await bonesReady()
-  const view = render(<Results loading>Ready</Results>)
-  expect(view.container.querySelector('[aria-busy="true"]')).toBeTruthy()
-  expect(view.queryByText('Ready')).toBeNull()
-  view.rerender(<Results loading={false}>Ready</Results>)
-  expect(view.getByText('Ready')).toBeTruthy()
-})
-
 it('shows a finished row’s available result once in both tile sizes', () => {
   const a = item('Checks', 'done')
   a.state = 'Finished'
@@ -135,18 +92,18 @@ it('shows a finished row’s available result once in both tile sizes', () => {
   expect(view.getAllByText('All labels read cleanly')).toHaveLength(1)
 })
 
-it('puts the workspace glyph, its name and the project in the same place line of a panel and a brief', () => {
+it('names under the title only what the workspace heading cannot: the project in a panel and a brief, and nothing for a thread with none', () => {
   const a = { ...item('Names'), project: 'Seeds' } as Item
   for (const tail of [<div key="tail" />, undefined]) {
     const view = render(<Tile item={a} {...props}>{tail}</Tile>)
     const place = view.container.querySelector('.ov-place > .ov-space')!
-    expect(place.firstElementChild?.tagName.toLowerCase()).toBe('svg')
-    expect(place.querySelector('.ov-space-name')?.textContent).toBe('Garden')
-    expect(place.querySelector('.ov-project')?.textContent).toBe('Seeds')
+    // The heading over the panel names the workspace: the line holds the project alone.
+    expect(place.querySelector('.ov-space-name')).toBeNull()
+    expect(place.textContent).toBe('Seeds')
     view.unmount()
   }
   const view = render(<Tile item={{ ...a, project: 'Garden' }} {...props} />)
-  expect(view.container.querySelector('.ov-space')?.textContent).toBe('Garden')
+  expect(view.container.querySelector('.ov-space')).toBeNull()
   view.unmount()
 })
 

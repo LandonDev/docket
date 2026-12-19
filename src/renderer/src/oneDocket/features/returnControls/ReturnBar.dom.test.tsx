@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { initial } from '../overview/model'
 import { openFromOverview, overviewPosition } from '../overview/navigation'
 import type { FramePorts } from '../../ports'
 import { ReturnControls } from './entry'
@@ -45,11 +44,7 @@ it('retains source order, computer and event until a new native pane commits', (
   const first = { thread: { host: 'mac', sessionId: 'same' }, target: { host: 'mac', workspaceId: 'job' }, anchor: 41 }
   const second = { thread: { host: 'box', sessionId: 'same' }, target: { host: 'box', workspaceId: 'repo' }, anchor: 29 }
   const position = {
-    view: 'Inspector' as const,
-    criteria: initial,
-    scale: 30,
-    expanded: [],
-    collapsed: [],
+    view: 'Running' as const,
     index: 0,
     order: [first, second],
     offset: 340,

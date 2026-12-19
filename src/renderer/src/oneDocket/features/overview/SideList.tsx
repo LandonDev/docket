@@ -6,7 +6,8 @@ import { StatusMark } from '../../../components/ui/status'
 import { threadKey } from '../../navigation/routes'
 import type { FramePorts, ThreadRef } from '../../ports'
 import { PendingStatus } from '../PendingStatus'
-import { liveForecast, type Item } from './model'
+import { estimatedPercent } from '../activity/progress'
+import { reachable, type Item } from './model'
 import { capturePlace } from './navigation'
 import { detail, facts, useMasterNeed } from './facts'
 import { Timing, Title } from './Thread'
@@ -63,7 +64,7 @@ function Summary({ item, now }: { item: Item; now: number }) {
   const { mark, shown, reason, busy, status } = facts(item, useMasterNeed(item, now, true))
   const explained = !!(row.heldBy || row.wait)
   const line = explained ? detail(item) : busy || status || item.state
-  const percent = liveForecast(item) && row.estimatedPercent
+  const percent = estimatedPercent(row, reachable(item))
   return (
     <>
       <Title item={item} />

@@ -11,8 +11,6 @@ import type { Item } from './model'
 import { Panel } from './Panel'
 import { Tail } from './Tail'
 
-const inspect = vi.fn()
-
 const item = (id: string, state = 'online', environmentId = 'far') => ({
   key: id,
   host: { state },
@@ -65,7 +63,7 @@ it('shows transcript bones until the far host answers and keeps the text through
   const pending = new Promise<EventRow[]>(resolve => { answer = resolve })
   const request = await attach(['rose'], () => pending)
   const onStatus = vi.fn()
-  const view = render(<Tail inspect={inspect} item={item('rose')} visible onStatus={onStatus} />)
+  const view = render(<Tail item={item('rose')} visible onStatus={onStatus} />)
   expect(view.container.querySelector('[data-surface-skeleton="transcript"]')).toBeTruthy()
   await act(async () => answer([post('rose', 1), message('rose', 2), post('rose', 3)]))
   await screen.findByText('rose message 2')
@@ -74,24 +72,24 @@ it('shows transcript bones until the far host answers and keeps the text through
   vi.spyOn(hosts, 'hostStateNow').mockReturnValue({
     id: 'far', name: 'Studio Mac', own: false, link: { is: 'offline', since: null }
   })
-  view.rerender(<Tail inspect={inspect} item={item('rose', 'offline')} visible onStatus={onStatus} />)
+  view.rerender(<Tail item={item('rose', 'offline')} visible onStatus={onStatus} />)
   expect(screen.getAllByText('Studio Mac is offline')).toHaveLength(1)
   expect(screen.getByText('rose message 2')).toBeTruthy()
   expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
-  view.rerender(<Tail inspect={inspect} item={item('rose')} visible={false} onStatus={onStatus} />)
+  view.rerender(<Tail item={item('rose')} visible={false} onStatus={onStatus} />)
   expect(onStatus).toHaveBeenLastCalledWith(undefined)
   expect(sessionStore.shownApart().size).toBe(0)
 })
 
 it('gives an offline host a line instead of endless bones even without a session', () => {
-  const view = render(<Tail inspect={inspect} item={item('rose', 'stale')} visible onStatus={vi.fn()} />)
+  const view = render(<Tail item={item('rose', 'stale')} visible onStatus={vi.fn()} />)
   expect(view.container.textContent).toBe('The computer is offline')
   expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
 })
 
 it('keeps a session with the same id on a different host out of the panel', async () => {
   const request = await attach(['rose'], id => [message(id, 1)])
-  render(<Tail inspect={inspect} item={item('rose', 'online', 'other')} visible onStatus={vi.fn()} />)
+  render(<Tail item={item('rose', 'online', 'other')} visible onStatus={vi.fn()} />)
   expect(screen.getByText('Transcript unavailable')).toBeTruthy()
   expect(sessionStore.shownApart().size).toBe(0)
   expect(request.mock.calls.some(([method]) => method === 'session.events')).toBe(false)
@@ -100,7 +98,7 @@ it('keeps a session with the same id on a different host out of the panel', asyn
 it('uses the newest local post without a second read and clears it on release', async () => {
   const request = await attach(['ivy'], id => [post(id, 1), post(id, 2), message(id, 3)], 'local')
   const onStatus = vi.fn()
-  const view = render(<Tail inspect={inspect} item={item('ivy', 'online', 'local')} visible onStatus={onStatus} />)
+  const view = render(<Tail item={item('ivy', 'online', 'local')} visible onStatus={onStatus} />)
   await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('Step 2'))
   act(() => sessionStore.injectPush({ push: 'event', row: post('ivy', 4) }, 'local'))
   await waitFor(() => expect(onStatus).toHaveBeenLastCalledWith('Step 4'))
@@ -109,13 +107,17 @@ it('uses the newest local post without a second read and clears it on release', 
   expect(onStatus).toHaveBeenLastCalledWith(undefined)
 })
 
-it('paints one tail for a push, without sending focus or changing any read mark', async () => {
+it('paints one tail for a push, with four composers mounted, without sending focus or changing any read mark', async () => {
   const ids = ['rose', 'ivy', 'mint', 'sage']
   const request = await attach(ids, id => [message(id, 1)])
   const marks = () => ids.map(id => sessionStore.metaOf(id)?.readAt)
   expect(marks()).toEqual([14, 14, 14, 14])
-  const view = render(<>{ids.map(id => <Tail inspect={inspect} key={id} item={item(id)} visible onStatus={vi.fn()} />)}</>)
+  // With a way to send, each of the four live panels holds its thread's own composer.
+  const view = render(<SessionActionsContext.Provider value={{ onSubmit: vi.fn() } as never}>
+    {ids.map(id => <Tail key={id} item={item(id)} visible onStatus={vi.fn()} />)}
+  </SessionActionsContext.Provider>)
   await waitFor(() => expect(screen.getAllByText(/message 1/)).toHaveLength(4))
+  expect(view.container.querySelectorAll('.ov-composer [data-composer-input]')).toHaveLength(4)
   expect([...sessionStore.shownApart()]).toEqual(ids)
   const before = devRenders.overviewTail
   act(() => sessionStore.injectPush({ push: 'event', row: message('mint', 2) }, 'far'))
@@ -132,7 +134,7 @@ it('fills the panel with all loaded blocks and pins the newest at the bottom', a
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000)
   const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(2250)
   await attach(['fern'], id => Array.from({ length: 15 }, (_, i) => message(id, i + 1)))
-  const view = render(<Tail inspect={inspect} item={item('fern')} visible onStatus={vi.fn()} />)
+  const view = render(<Tail item={item('fern')} visible onStatus={vi.fn()} />)
   await screen.findByText('fern message 15')
   const messages = screen.getAllByText(/^fern message /)
   expect(messages).toHaveLength(15)
@@ -150,7 +152,7 @@ it('fills the panel with all loaded blocks and pins the newest at the bottom', a
 
 it('keeps a short reply at the top without a fade', async () => {
   await attach(['bay'], id => [message(id, 1)])
-  const view = render(<Tail inspect={inspect} item={item('bay')} visible onStatus={vi.fn()} />)
+  const view = render(<Tail item={item('bay')} visible onStatus={vi.fn()} />)
   await screen.findByText('bay message 1')
   const transcript = view.container.querySelector<HTMLElement>('.agent-transcript')!
   expect(transcript.scrollTop).toBe(0)
@@ -160,7 +162,7 @@ it('keeps a short reply at the top without a fade', async () => {
 it('reads exactly one older page if the loaded text still fits, even across a hide and return', async () => {
   let count = 0
   const request = await attach(['bay'], id => [message(id, ++count === 1 ? 701 : 700)], 'remote', true)
-  const panel = (visible: boolean) => <Tail inspect={inspect} item={item('bay')} visible={visible} onStatus={vi.fn()} />
+  const panel = (visible: boolean) => <Tail item={item('bay')} visible={visible} onStatus={vi.fn()} />
   const view = render(panel(true))
   await screen.findByText('bay message 700')
   expect(screen.getByText('bay message 701')).toBeTruthy()
@@ -178,7 +180,7 @@ it('reads exactly one older page if the loaded text still fits, even across a hi
 it('leaves older history alone when the loaded rows already overflow', async () => {
   vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
   const request = await attach(['bay'], id => [message(id, 701)], 'remote', true)
-  render(<Tail inspect={inspect} item={item('bay')} visible onStatus={vi.fn()} />)
+  render(<Tail item={item('bay')} visible onStatus={vi.fn()} />)
   await screen.findByText('bay message 701')
   await act(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))))
   expect(request.mock.calls.filter(([method]) => method === 'session.events')).toHaveLength(1)
@@ -186,7 +188,7 @@ it('leaves older history alone when the loaded rows already overflow', async () 
 
 it('stops showing bones when the server confirms that the thread is empty', async () => {
   await attach(['empty'], () => [])
-  const view = render(<Tail inspect={inspect} item={item('empty')} visible onStatus={vi.fn()} />)
+  const view = render(<Tail item={item('empty')} visible onStatus={vi.fn()} />)
   await waitFor(() => expect(sessionStore.get('empty')?.loaded).toBe(true))
   expect(view.container.querySelector('[data-surface-skeleton], .agent-transcript')).toBeNull()
 })
@@ -196,7 +198,7 @@ it('keeps a post that arrived during the remote read, even after scrolling away 
   const pending = new Promise<EventRow[]>(resolve => { answer = resolve })
   const request = await attach(['fern'], () => pending)
   const onStatus = vi.fn()
-  const tail = (visible: boolean) => <Tail inspect={inspect} item={item('fern')} visible={visible} onStatus={onStatus} />
+  const tail = (visible: boolean) => <Tail item={item('fern')} visible={visible} onStatus={onStatus} />
   const view = render(tail(true))
   await waitFor(() => expect(request.mock.calls.some(([method]) => method === 'session.events')).toBe(true))
   act(() => sessionStore.injectPush({ push: 'event', row: post('fern', 3) }, 'far'))
@@ -213,7 +215,7 @@ it('keeps a post that arrived during the remote read, even after scrolling away 
 
 it('replaces the loading skeleton with a recovery line after a failed load', async () => {
   await attach(['fern'], async () => { throw new Error('Read failed') })
-  const view = render(<Tail inspect={inspect} item={item('fern')} visible onStatus={vi.fn()} />)
+  const view = render(<Tail item={item('fern')} visible onStatus={vi.fn()} />)
   await screen.findByText(/Open the thread to retry/)
   expect(view.container.querySelector('[data-surface-skeleton]')).toBeNull()
 })
@@ -224,8 +226,8 @@ it('falls back to the activity step when a post leaves the latest sixty events',
   const warm = vi.fn()
   const active = vi.fn()
   const panels = (visible: boolean) => <>
-    <Tail inspect={inspect} item={item('warm')} visible={visible} onStatus={warm} />
-    <Tail inspect={inspect} item={item('active')} visible={visible} onStatus={active} />
+    <Tail item={item('warm')} visible={visible} onStatus={warm} />
+    <Tail item={item('active')} visible={visible} onStatus={active} />
   </>
   const view = render(panels(true))
   await screen.findByText('warm message 61')
@@ -271,11 +273,11 @@ it('shows only saved blocks in panels waiting behind two Work docks', async () =
   sessionStore.showApart('dock2', true)
   try {
     const view = render(<SessionActionsContext.Provider value={{ onSubmit: vi.fn() } as never}>
-      {ids.map(id => <Tail inspect={inspect} item={item(id)} key={id} visible onStatus={vi.fn()} />)}
+      {ids.map(id => <Tail item={item(id)} key={id} visible onStatus={vi.fn()} />)}
     </SessionActionsContext.Provider>)
     await screen.findByText('ivy message 701')
-    // Only a live panel takes a reply; a waiting one shows saved text alone.
-    expect([...view.container.querySelectorAll('.ov-live')].map(live => !!live.querySelector('.ov-reply:not([hidden])')))
+    // Only a live panel holds the thread's composer; a waiting one shows saved text alone.
+    expect([...view.container.querySelectorAll('.ov-live')].map(live => !!live.querySelector('.ov-composer [data-composer-input]')))
       .toEqual([true, true, false, false])
     expect(screen.getByText('mint message 701')).toBeTruthy()
     expect(view.container.querySelectorAll('.ov-live')[3].textContent).toBe('')

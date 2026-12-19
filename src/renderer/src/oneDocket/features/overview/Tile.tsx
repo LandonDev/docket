@@ -1,20 +1,18 @@
 import { memo, type ReactNode, useId } from 'react'
-import { dueClock, weakRange } from '@shared/etaWords'
 import { PanelRight } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
 import { StatusMark } from '../../../components/ui/status'
-import { dayTime } from '../../../lib/duration'
 import { clocked } from '../activity/activity'
 import { Elapsed } from '../activity/Elapsed'
 import { sameData } from '../../../lib/keptValue'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import type { ThreadRef } from '../../ports'
-import { liveForecast, type Item } from './model'
+import type { Item } from './model'
+import { Finish } from './Finish'
 import { Title, previewKeyDown } from './Thread'
-import { MiniBoard } from './MiniBoard'
 import { Place } from './Place'
-import { facts, timingStatus, useMasterNeed } from './facts'
+import { facts, useMasterNeed } from './facts'
 import { ClearNeed, useClear } from '../clearNeed'
 import { reveal } from '../../../components/ui/reveal'
 import { cn } from '../../../lib/cn'
@@ -24,40 +22,8 @@ export type TileProps = {
   now: number
   visible: boolean
   active?: boolean
-  twoRows?: boolean
   open: (item: Item) => void
   inspect: (ref: ThreadRef) => void
-}
-
-function Finish({ item, now, elapsed, panel }: Pick<TileProps, 'item' | 'now'> & { elapsed: boolean; panel: boolean }) {
-  const { row } = item
-  const eta = liveForecast(item)
-  const percent = eta && row.estimatedPercent
-  const status = timingStatus(item)
-  const state = panel && status === 'Offline' ? null : status
-  const when = eta
-    ? weakRange(eta, row.job?.weak, now) || '~' + dueClock(eta.at, now)
-    : item.state === 'Finished'
-      ? dayTime(row.updatedAt, now)
-      : !status && item.state === 'Running'
-        ? 'No estimate'
-        : null
-  if (!state && !when && !elapsed) return null
-  return (
-    <div className="ov-finish">
-      {state && <span>{state}</span>}
-      {elapsed && <Elapsed row={row} />}
-      {percent != null && (
-        <>
-          <strong className="text-foreground">{percent}%</strong>
-          <span className="ov-bar">
-            <span style={{ width: percent + '%' }} />
-          </span>
-        </>
-      )}
-      {when && <span>{when}</span>}
-    </div>
-  )
 }
 
 export const Tile = memo(
@@ -66,7 +32,6 @@ export const Tile = memo(
     now,
     visible,
     active,
-    twoRows,
     open,
     inspect,
     status,
@@ -83,7 +48,6 @@ export const Tile = memo(
       <div
         className={cn('ov-tile', clear && 'group/row')}
         data-panel={!!children || undefined}
-        data-two={twoRows || undefined}
         data-active={active || undefined}
       >
         <ItemButton
@@ -110,7 +74,7 @@ export const Tile = memo(
             </Button>
           </div>
           <div className="ov-place">
-            <Place item={item} />
+            <Place item={item} grouped />
             <ModelMark meta={row} />
           </div>
         </div>
@@ -128,7 +92,6 @@ export const Tile = memo(
               )}
               <Finish item={item} now={now} panel={!!children} elapsed={!lines.busy && clocked(row)} />
             </div>
-            {row.isMaster && <MiniBoard {...{ item, now, inspect }} panel={!!children} />}
           </div>
           {children}
         </div>

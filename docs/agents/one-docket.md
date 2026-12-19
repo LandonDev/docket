@@ -392,7 +392,7 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move → Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
-| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. Overview’s Unread filter marks the threads it lists. |
+| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. |
 | 20 | Pause, Resume, Stop and Archive done | Each uses the rail’s confirmation rules. The tab’s own rows cover the whole workspace. Each linked repo has its own submenu, scoped by its path. |
 | 21 | Archive workspace | Hide tab and Show replace the local archive list so all windows agree. |
 | 22 | Remove | Only a single unlinked code folder can be deleted. Wait for the host to count active and archived threads. Show the count only when positive. Leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
@@ -457,7 +457,7 @@ narrow window when a top bar shortcut drops out.
 | Chats and Work Chats (51, 52) | Open Chats in the tab row. Find Work Chats below Chats when Work is on, or under Across Work. |
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |
 | Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read sits at the foot of Pages. |
-| A workspace’s Mark all read and fleet switches (19, 20) | The tab’s menu, or Thread actions at the head of Activity. Overview → Unread has Mark all read for the threads it lists. |
+| A workspace’s Mark all read and fleet switches (19, 20) | The tab’s menu, or Thread actions at the head of Activity. |
 | New thread, thread list and chat tabs (67, 69, 70) | New thread at the head of the side column, and in the top bar while that column is off screen. Select a row in Activity or return to an open chat in the footer. **All chats** searches history. |
 | Working (72) | Overview → Running. |
 | Window controls and development label (74, 76) | The frame reserves room for window controls. The development label belongs to development builds. |
@@ -732,10 +732,8 @@ time spent leads the line; a thread with neither says its finish beside
 the working mark, so the line reads as one fact. The checklist is
 words and the bar is the percent's, so the two never read as one
 measure. At rest a master says the whole count alone
-("57 threads") and draws no bar. Overview's panel head says the
-same words. Its mini board leaves out the threads that finished before
-the pass began (`earlier` on the item); one of those that still needs
-him stays. The host's percent and "Waiting on 3 of 5 threads" follow the
+("57 threads") and draws no bar. Overview's master block says the same
+progress line, word for word (`Batch.tsx`). The host's percent and "Waiting on 3 of 5 threads" follow the
 same rule, so the footer, the board, the Masters page, the menu bar and
 the phone agree: the phone's Live Activity counts the pass too
 (`batchTally`, batch.ts), and the whole batch when no pass is on. This
@@ -791,8 +789,9 @@ The side column's card and Overview's panels and tiles use the same
 leaf, and each mounts it only for a row that has a time (`clocked`), so
 the leaf's span is there to be watched from its first render.
 
-Workspace lists and Overview share `visibleByDefault` in
-`features/activity/membership.ts`. Keep working, queued and waiting threads,
+Workspace lists use `visibleByDefault` in
+`features/activity/membership.ts`. Overview lists only what is at work
+and what needs him. Keep working, queued and waiting threads,
 open questions and approvals, unseen failures, every master and the open
 thread. Keep a result outside a batch until the reader opens it or marks it
 read. Read results leave the list once the reader moves on. Badges, unread
@@ -803,8 +802,8 @@ any thread of its batch, at any depth, is starting, running, watching or
 queued, or rests over its own landing or live subagents (`masterRunning`,
 `batchThreadStatus`, src/shared/mastersRules.ts). `projectActivity`
 writes that onto the row's `status`, so its word and mark, the tab's
-running count, the side column, Overview's filters and order, the panel,
-tile, mini board and Peek all follow; the footer reads the same brief
+running count, the side column, Overview's Running view, its master
+block, panel and Peek all follow; the footer reads the same brief
 (`useFooterMasters`, footer/details.ts). Needs you still comes first. A
 paused, failed or stopped child lifts nothing: the row says Watching.
 
@@ -832,8 +831,9 @@ two chat homes, new drafts and closing a footer tab.
 
 He can put a Needs you away without doing what it asks. **Clear Needs
 you** stands where the amber mark stands: a small cross at the top
-right of a row in the side column and of Overview’s rows and briefs,
-shown on hover or focus; a seat in a panel’s head; first in the row’s
+right of a row in the side column and of a thread's row in an Overview
+master block, shown on hover or focus; a seat in a panel’s and a brief's
+head; in words, at rest, on each Needs you row of Overview; first in the row’s
 menu; in words in Peek’s head, where a cross means Close; and after
 the words of the line above the composer. In the side column that is
 every row with the mark: a master among its place’s masters, a folded
@@ -907,8 +907,8 @@ and a crash dump of this boot holds it.
 
 A cleared thread reads its true state without the mark (`needMark`,
 `features/needMark.ts`): a thread waiting on a question or approval
-reads **Waiting** in muted ink and stays under Overview’s Waiting
-filter, a failed one Failed, a stopped one Stopped. The tab’s count, the
+reads **Waiting** in muted ink and leaves Overview's Needs you, a
+failed one Failed, a stopped one Stopped. The tab’s count, the
 side column and Overview’s counts drop with it. A master’s own failed
 turn is its thread’s need: the same record clears it, here and in the
 brief (`ClearedOfMaster.failure`, `needsOf`), until the status moves. A
@@ -919,80 +919,111 @@ yet.
 
 ## Overview
 
-**Active** starts with the same threads as the workspace lists. **All**
-includes the rest. **Finished** keeps its own count, including finished
-masters and unread results. Choose **Active** or **All** in the filter row
-or the compact picker. Overview remembers that choice for each workspace
-and for **All workspaces**. Clearing a search keeps the saved choice.
+Overview has two views and nothing else: **Running** and **Needs you**
+(`features/overview/model.ts` `views`). It opens on Running at each
+fresh visit. A return from a thread it opened keeps the view he left.
+Each view's name carries the one count worth showing: how many it
+lists. The page has no other filter, no view picker, no search, no time
+range, no pager and no list of saved or finished threads. The table
+below says where each of those lives now.
 
-**Workspaces** orders the filtered threads by workspace and section.
-**Catch-up** puts In progress before Results. Each master counts once.
-**Timeline** always shows rows with elapsed time and a forecast.
-**Inspector** keeps its table. From 960px, one live panel follows the
-focused row. It starts on the first row.
+| Left Overview | Where it is |
+| --- | --- |
+| Unread threads and **Mark all read** | Each tab's badge and its thread list. Mark all read is in the tab's menu, in Thread actions at the head of Activity, and at the foot of Pages. |
+| Finished threads | **Show N finished** in a tab's thread list. |
+| Waiting and queued threads | The tab's thread list, and a master's board. |
+| Saved results (Review later) | A thread's row in its tab lists each **Saved result**. Peek still saves one and lists a thread's saved results. |
+| Search across threads | The footer's Search and the app's search (Cmd+K). |
+| Timeline, Inspector, Catch-up | Gone. A thread's time is on its row, its panel and its master's board. |
+| The Overview button's unread count | Gone with the Unread view. The tabs carry unread. The button counts threads at work. |
 
-On the **Unread** filter, **Mark all read** leads the right-hand group
-of the filter row. One press marks every unread thread the filter
-lists, on every page, in the workspace scope chosen
-(`features/overview/markRead.ts`). It sends each thread’s listed
-`updatedAt`, so a thread that changed since it was listed stays unread.
-A listed master may hold the mark of a thread of its batch (`hushed`,
-read-and-unread.md): the unread threads under a listed row are marked
-with it. It skips a thread whose computer is out of reach and holds the button
-when none is in reach. It has no Undo, as in Classic.
+### Running
 
-### Live panels
+Running lists what is at work, by workspace
+(`running` in model.ts). A workspace is one quiet heading: its tab's
+glyph and name. Workspaces keep the order he gave the tabs
+(`workspaceLayout.order`); one he has not placed keeps the catalog's
+order. Under a heading come the workspace's masters whose batch is at
+work, newest made first, then its other threads at work in the order
+their runs began. The order never follows a finish time or a status, so
+nothing moves under a field he types in. A family is listed when
+something in it works (`working` in `sidebar/scope.ts`, the side column's
+own Running rule), whatever else it asks: a master that needs him while
+its batch works is on both views.
 
-`features/overview/form.ts` picks the layout from the list’s width, height
-and root count. One thread fills the list. Two sit side by side from
-680px and stack below that. Three and four use briefs below 680px.
-From 680px, three use two columns and a full row below until 1020px.
-Four use two rows until 1360px. Each panel row gets at least 300px.
+**A master's block** (`Batch.tsx`) reads as its board at a glance. It
+is one flat surface under a hairline, with no box inside it:
 
-Five to eight threads use briefs, one per 340px of width, up to four
-across. At 1360px wide with at least 640px of list height, the first
-four get panels above the briefs. Nine or more use rows.
-Workspace rows keep the title and model on one line, the step and time
-on the next, and the progress bar below both columns. In workspace columns
-narrower than 380px, the mark keeps its tooltip and the title takes the
-space the model name usually fills. Forecasts take
-priority over elapsed time. Catch-up shows up to four lines of result text.
-A finished thread can show its latest step or task. The activity feed
-has no separate result summary.
+- Its title, then on the title's text edge its place where the tab
+  holds more than one, and its newest status in its own words
+  (`StatusWords`, the board's part).
+- One progress line and nothing else on it (`PassProgress`,
+  `features/activity/progress.tsx`): the bar, the pass's count
+  ("2/11 threads"), the percent and about when the batch is done. The
+  bar's fill and the percent are one number: the host's estimate for the
+  pass now on (`estimatedPercent`). It is the percent the master's board
+  prints: `percentOf(progress, asOf, now)` over the batch's
+  `progress`, which weighs each thread by its expected work and leaves
+  out threads done in an earlier pass (`batchProgress` in
+  `eta/host.ts`, `passOf` in `src/shared/batchPass.ts`). It is never the
+  share of threads done. With no estimate the track has no fill and no
+  percent is said. The side column's master card draws the same part.
+- Its threads at work as rows (`batchThreads`, the board's own
+  `boardGroupOf`): the type glyph, the name, the step under it, the
+  thread's own percent and time, and the repo it runs in with its mark.
+  A thread that needs him comes first and says what it needs; Clear is
+  on that row. The rows fit as many columns as hold 380px each, so a
+  name is cut last. Threads that wait their turn and threads at rest
+  are the board's alone.
+
+A need is said once, on the thread that has it. The block's head says a
+need only when it is the master's own row in Needs you: an item or a
+failed step its board raised, its own question, or a thread this window
+holds no row of.
+
+A press on the block opens the master. A press on a thread's row makes
+that thread a live panel right under the block; a second press puts it
+away. Space peeks, Enter opens.
+
+**A thread at work with no master** is a panel (`Panel.tsx`): its title,
+the place it names beyond its workspace and its model, its step, one
+progress line (`Finish.tsx`: elapsed, percent and bar from
+`EstimatedProgress`, about when), the transcript's tail, and the
+thread's own composer. A master at work with no thread out is a panel
+too, so he can read and answer it.
+
+Four panels are live at once (`livePanels`, `LIVE_MAX`): the threads he
+picked, newest pick first, then the threads with no master in the
+page's order. The rest are briefs: the same head and facts with no
+transcript. A press on a brief makes it live, and the last live one
+becomes a brief. Live panels and briefs stand in separate grids, so a
+row never mixes the two heights.
+
+How it fits the window: live panels are one column below 840px of list
+width, two from 840px, three across for three from 1260px, and two by
+two for four. An odd one out takes the whole row. A panel is 380px to
+560px tall, 46% of the page's height. A wide panel keeps one column:
+its step and progress stand on the transcript's own edges, 800px at
+most. Briefs and a block's thread rows fill as many columns as fit
+(296px and 380px each). At 390px everything is one column.
 
 If the first snapshot takes more than five seconds, Overview shows
-“Activity unavailable” until the feed responds. Hidden rows release
-their subscriptions to the master feed.
+“Activity unavailable” until the feed responds. While it waits it draws
+bones from three sample briefs. With nothing running it says “Nothing
+running” and nothing else. A hidden Overview releases its interest in
+the rows and its subscription to the master feed.
 
-The tiles show what needs attention, the latest step, current work,
-elapsed time and the available forecast. A master’s tallies come from
-its activity rows, including pending children. Panels also show the
-first three child rows, two in a two-row grid. At 880px of tile width,
-the facts move to the right of the transcript area and up to eight
-children fit. The board makes no batch request.
+`Place.tsx` names whose a thread is. Under a workspace's heading the
+line holds only what the heading cannot say: another repo of the tab
+with its mark, a Work thread's LifeOS project, or its master's title
+for a batch thread listed apart from its batch (`apart`, set by `alone`
+in model.ts: a Needs you row and a picked panel). A thread with none
+has no line. A code project's name is on no line. The peek's head and
+its side list name the workspace too. The glyph is the tab’s:
+`SpaceGlyph` reads the tab row from `SpaceLooks` (`workspaceRows`, as
+the tab bar does) and the synced look from `workspaceLayout`.
 
-`Place.tsx` names whose a thread is on one line under its title, the same
-in a panel, a brief and a row: the workspace’s glyph in the title’s icon
-column, then its name. A second name follows the slash only when it adds
-something: another repo of the tab with its mark (a tab of several
-places), a Work thread's LifeOS project, or its master's title for a batch
-thread listed apart from its batch (`apart`, set by `select` in model.ts
-when a search or a save finds the thread on its own). A code project's
-name is on no line, though the search still finds a thread by it (`filed`).
-Under a workspace’s own heading the line holds that second name alone, and
-a thread with none has no line. Overview keeps its own order and its state
-headings: it sorts by need, and the tab holds still.
-The line is muted, so the title leads and the glyph carries the identity.
-The glyph is the tab’s: `SpaceGlyph` reads the tab row from `SpaceLooks`
-(`workspaceRows`, as the tab bar does) and the synced look from
-`workspaceLayout`, then draws `tabAppearance` of the two. The Workspaces
-headings draw the same glyph.
-The project’s own glyph goes before `.ov-project`, where the comment says.
-
-Tiles keep their places within a section. Filter, search, sort, workspace
-and size changes take effect at once. A count from a live update must
-hold for 1.5 seconds. A press can hold off a roomier layout until release.
-Arrows follow the grid. Home and End reach the first and last tile.
+### Live panels
 
 A panel gives the reader all loaded blocks. If the first page leaves
 room and the host has older rows, a live panel asks for one more page.
@@ -1004,83 +1035,87 @@ Looking at a panel leaves focus and the read mark alone.
 Peek. Scrolling a panel out of view, hiding Overview or opening Peek
 releases its hold. Work docks count toward the limit. Each surface
 releases only its own hold. A panel waiting for a slot shows any text
-already in memory without loading more. The store keeps its usual
-recent history.
+already in memory without loading more, and has no composer.
 
 `Tail.tsx` subscribes to one session. The transcript alone shows bones
 while it loads. If the computer goes offline, its name and state appear
 above any text already in view. The newest status post in the last 60
-events replaces the activity row’s latest step. The store keeps the
-latest post alongside the event cursor while folding cached rows,
-new pages and pushes. A panel makes no extra request for status.
+events replaces the activity row’s latest step. A panel makes no extra
+request for status.
 
-### Reply in a panel
+### The composer in a panel
 
-A panel holding a live slot ends in one line, **Reply** (`Reply.tsx`).
-It is always there, muted under a hairline, and grows up to 132px as he
-types. The send control shows once there are words. A panel waiting for a
-slot, a brief and a row have none: Peek is their composer. A panel that
-loses its slot while its field holds words keeps the field until they go.
+A panel that holds a live slot ends in the thread's own composer
+(`Composer.tsx` `PanelComposer`): the one its page has, from
+`useThreadChat`, with the + menu for files, the model and access row,
+steer and queue while a turn runs, and Stop. It is not a second
+composer and not a one-line field. A brief, a panel waiting for a slot
+and a thread this window has not loaded have none.
 
-The field holds the thread’s one draft from `lib/composerDrafts.ts` while
-the panel shows. One layout effect takes the saved draft, then borrows
-from a composer mounted underneath and takes what that gave, and
-registers as the draft’s field. The order matters: a borrow saves the
-parked composer’s draft over the stored one, and an empty draft deletes
-it. Its cleanup saves the words and hands them back, so Peek and the
-full thread open with them. The field shows words alone. A draft with
-files or chips stays whole for the thread’s composer: the line reads
-**Open draft**, and a press opens the peek on it.
-
-A send goes through `SessionActions.onSubmit`, as the composer’s does,
-with the intent from `decideComposerAction`: Enter sends, Shift+Enter
-adds a line, the modifier swaps queue and steer while the thread runs,
-and Option+Enter compacts first where the harness can. A refused send
-keeps the words and says why under the hairline. A Work or project
-thread’s send meets the same holds. A send moves no read mark.
+The composer holds the thread's one draft from `lib/composerDrafts.ts`
+while the panel is live. `CoveredDraft` borrows first from the thread's
+own composer when that one stays mounted under Overview, and hands the
+edits back when the panel leaves. A panel that gives up its slot saves
+its words under its own thread; the peek, the thread's page and the
+panel when it returns open with them. A send goes through
+`SessionActions.onSubmit` to the panel's thread alone, and moves no read
+mark. While the thread's computer is out of reach the bar shows and
+takes nothing.
 
 Overview’s keys skip a text field, so typing peeks, opens and moves
-nothing. Escape returns focus to the panel. `useReplyFocus` in the grid
-gives the caret back when a re-formed grid moves the field in the
-document. A panel that leaves saves its words to its own thread.
+nothing.
 
-No field shows for an archived thread, a computer that is not online, a
-link that may not send, or a harness the computer lacks
-(`useComposerAsks`). When one of these turns true under words he typed,
-the field stays, read-only, with the reason under the hairline: Archived,
-the computer’s state in `hostWords`, the refusal, or “Not available”
-when the computer is in no named state. The words stay in the thread’s
-draft.
+### Needs you
+
+Needs you lists every thread that itself waits on him, across every
+workspace, each once (`needing` in model.ts), under the same workspace
+headings. A thread's own need is what a press of Clear writes for it:
+its question, its failed or stopped turn, its agents' questions, its
+held sends. A master is listed too for what its board raised (an item,
+a failed step, its own question) and for a thread of its batch this
+window holds no row of. A batch thread listed on its own row is not
+said again by its master, and its row names its master.
+
+A row (`Need.tsx`) holds the thread's name and place, what it needs in
+words (the row's own line, as its tab says it), one act and Clear. The
+act is **Answer** for a question and **Open** otherwise, both opening
+the thread where the question or the held item is; a paused or stopped
+thread gets **Continue** or **Resume**, pressed on the row. Clear shows
+at rest, in words, on every row his window may clear, and puts away
+that thread's own need (see "Clearing a Needs you"). With nothing to
+list the view says “Nothing needs you”.
 
 ### Peek
 
-Click a row, tile, board child or preview button, or press Space. The
-thread opens beside a single list. Below 640px it covers the list.
-Peek leaves the current tab, last place and read mark alone. It uses
-the thread’s own transcript, composer and draft. A queued child shows
+Press Space on a block, a thread's row, a panel or a Needs you row, or
+press its preview button. The thread opens beside a single list. Below
+640px it covers the list. Peek leaves the current tab, last place and
+read mark alone. It uses the thread’s own transcript, composer and
+draft, and takes the live slots while it is open. A queued thread shows
 its status until it starts. Offline threads keep their loaded text.
 
-Focus stays in the list. Up and Down move the peek, as do Left and
-Right in tile layouts. Home and End jump to the ends. Tab moves into
-the header, transcript and composer. Escape there returns focus to the
-list. Escape or Space in the list closes Peek on the last row you viewed.
-If that row fits at the original scroll position, Overview restores it.
-Otherwise it scrolls just far enough to show the row.
+Focus stays in the list. Up and Down move the peek. Home and End jump
+to the ends. Tab moves into the header, transcript and composer. Escape
+there returns focus to the list. Escape or Space in the list closes Peek
+on the last row you viewed. If that row fits at the original scroll
+position, Overview restores it. Otherwise it scrolls just far enough to
+show the row.
 
 Enter in the list, a double-click or **Open** opens the full thread.
 Back returns to the row with Peek closed. **Mark read** marks just the
-result you saw. **Review later** saves the newest result and lists saved
-events by time. In the Review later filter, Peek jumps to the saved event.
+result you saw. **Review later** saves the newest result and lists the
+thread's saved results by time. **Clear Needs you** stands in the head
+of a thread that needs him.
 
 The return line shows Back, thread type, title and rank. Its Previous
-and Next use the order at the time of the press. The rank covers all
-matches. To reach unloaded rows, return and choose **Show more threads**.
+and Next use the page's order at the time of the press: each block,
+its threads at work, then the panels.
 
-`features/overview/navigation.ts` keeps the order, index and scroll offset.
-`navigation/overviewCaller.ts` keeps the calling route. Back or an
-unhandled Escape returns to the list with the same filters and selection.
-If a row leaves Unread, focus moves to the next surviving row or the one
-before it. See [read and unread](read-and-unread.md).
+`features/overview/navigation.ts` keeps the view, the order, the index
+and the scroll offset. `navigation/overviewCaller.ts` keeps the calling
+route. Back or an unhandled Escape returns to the list on the same view.
+If the row has left the list, focus moves to the next surviving row or
+the list itself. See [read and unread](read-and-unread.md).
 
 ## Pages and favorites
 
@@ -1145,8 +1180,7 @@ outside the repository. For a code change, run the relevant tests with
   and `features/clearNeed.dom.test.tsx`; the window’s secret in
   `src/main/windowSecret.test.ts`, `src/shared/windowProof.test.ts` and
   `lib/connection/transport.test.ts`; the second card in
-  `src/main/server/sessions-held-questions.test.ts`. Mark all read on Unread lives in
-  `features/overview/markRead.test.ts`. The tab’s thread controls live in
+  `src/main/server/sessions-held-questions.test.ts`. The tab’s thread controls live in
   `features/workspaceMenu/actions.dom.test.tsx`.
 - Layout tests cover reconnects, followers and old stars in
   `features/pages/legacy.dom.test.ts`, `features/layout/layout.dom.test.ts`,

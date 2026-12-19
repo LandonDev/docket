@@ -68,6 +68,15 @@ export function passWords(pass: Pick<Pass, "done" | "total" | "all">): { count: 
 export const passCount = (pass: Pick<Pass, "done" | "total" | "all">): string =>
   pass.total ? pass.done + "/" + threads(pass.total) : threads(pass.all);
 
+/** A thread at work on its own account: running or with a finish expected, not held in a queue or stopped. */
+const works = ({ row, pending }: Pick<Item, "row" | "pending">): boolean =>
+  (!row.wait && !waiting(row.status) && (running(row.status) || !!row.forecast)) || pending.some((c) => running(c.status));
+
+/** Something of the family is at work, whatever else it asks of him: Overview's Running lists by this alone. */
+export function working(item: Item): boolean {
+  return works(item) || item.children.some(working);
+}
+
 export function section(item: Item): Section | undefined {
   const family = [item];
   for (const member of family) for (const child of member.children) family.push(child);
@@ -78,14 +87,7 @@ export function section(item: Item): Section | undefined {
     )
   )
     return "Needs you";
-  if (
-    family.some(
-      ({ row, pending }) =>
-        (!row.wait && !waiting(row.status) && (running(row.status) || row.forecast)) ||
-        pending.some((c) => running(c.status)),
-    )
-  )
-    return "Running";
+  if (family.some(works)) return "Running";
   if (item.unread) return "Unread";
   // A need he cleared by hand still waits: it stands here until its status moves.
   if (family.some(({ row, pending }) => row.wait || waiting(row.status) || row.needCleared || pending.length)) return "Waiting";

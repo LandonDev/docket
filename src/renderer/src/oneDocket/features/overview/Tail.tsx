@@ -8,7 +8,7 @@ import { AgentTranscript } from '../../../surfaces/AgentTranscript'
 import { SurfaceSkeleton } from '../../../surfaces/SurfaceSkeleton'
 import type { TailProps } from './Panel'
 import { snapshot, useLivePanel } from './live'
-import { Reply } from './Reply'
+import { PanelComposer } from './Composer'
 import './tail.css'
 
 type Props = Pick<TailProps, 'onStatus'> & {
@@ -95,7 +95,7 @@ const Transcript = memo(function Transcript(props: Props) {
   )
 })
 
-export function Tail({ item, visible, inspect, onStatus }: TailProps) {
+export function Tail({ item, visible, onStatus }: TailProps) {
   const panel = useRef<HTMLDivElement>(null)
   const paged = useRef<string | null>(null)
   const { environmentId, ref } = item.row
@@ -115,7 +115,7 @@ export function Tail({ item, visible, inspect, onStatus }: TailProps) {
       ) : visible && !matches && (offline || owner ? (
         <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
       ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}
-      {slot && <Reply item={item} live={slot !== snapshot} away={offline} onOpen={inspect} />}
+      {slot && slot !== snapshot && <PanelComposer id={ref.sessionId} environmentId={environmentId} offline={!!offline} />}
     </div>
   )
 }

@@ -402,8 +402,8 @@ Read the file a task touches before changing that subject.
   [docket-perf.md](docs/agents/docket-perf.md), [work-perf.md](docs/agents/work-perf.md), [navigation.md](docs/agents/navigation.md)
 - [One Docket](docs/agents/one-docket.md) — Classic by default. Switch in Settings, restart.
   One tab per job with repos or standalone repo. Tabs count threads at work (`workingByTab`).
-  Lists and Overview start on Active (activity/membership.ts). Overview fits panels, briefs or rows.
-  Up to four live panels; none moves a read mark. Space peeks, Enter opens.
+  Lists start on Active (activity/membership.ts). Overview is Running and Needs you alone.
+  Up to four live panels with composers; none moves a read mark. Space peeks, Enter opens.
   Only his window's press clears a Needs you (`needClear.ts`). Order, visibility, colour, mascot, stars, places and folds sync by key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private

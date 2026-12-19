@@ -1,13 +1,9 @@
 import type { FramePorts } from '../../ports'
 import type { Result, Sequence } from '../returnControls/sequence'
-import type { Criteria, View } from './model'
+import type { View } from './model'
 
 export type OverviewPosition = Sequence & {
   view: View
-  criteria: Criteria
-  collapsed: string[]
-  expanded: string[]
-  scale: number
   order: Result[]
   offset: number
   scroll: number

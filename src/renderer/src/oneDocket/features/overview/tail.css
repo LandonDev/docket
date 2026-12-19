@@ -40,54 +40,15 @@
   .ov-tile .ov-tail { margin-inline: 12px }
 }
 
-/* The reply field: one line at the tail's foot, on the transcript's edges. */
-.ov-reply {
-  position: relative;
+/* The thread's own composer at the tail's foot, on the transcript's edges. */
+.ov-composer {
   flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  column-gap: 8px;
   width: min(100%, 800px);
   margin-inline: auto;
-  border-top: 1px solid var(--border);
+  padding-bottom: 8px;
   pointer-events: auto;
-  transition: border-color var(--dur-fast) var(--ease-out);
 }
-.ov-reply textarea {
-  field-sizing: content;
-  min-height: 36px;
-  max-height: 132px;
-  padding-block: 8px;
-  border: 0;
-  background: none;
-  color: var(--foreground);
-  font: inherit;
-  line-height: 20px;
-  resize: none;
-  outline: none;
-  caret-color: var(--primary);
-}
-.ov-reply textarea::placeholder { color: var(--muted-foreground) }
-.ov-reply:focus-within { border-top-color: var(--ring) }
-.ov-reply button:not(.ov-reply-open) {
-  margin-bottom: 4px;
-  transition: opacity var(--dur-fast) var(--ease-out);
-}
-.ov-reply:not([data-filled]) button:not(.ov-reply-open) { opacity: 0 }
-.ov-reply[hidden] { display: none }
-.ov-reply textarea:read-only { color: var(--muted-foreground) }
-.ov-reply-note {
-  grid-column: 1 / -1;
-  padding-top: 8px;
-  color: var(--destructive);
-}
-/* Why a field that holds words cannot send now. */
-.ov-reply-note[data-quiet] { color: var(--muted-foreground) }
-/* A draft with files or chips: one muted line that opens it whole. */
-.ov-reply-open {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin-block: 4px;
-  margin-left: -8px;
+/* The panel already supplies the inset the transcript's column keeps. */
+.ov-composer [data-chat-footer] {
+  padding-inline: 0;
 }
