@@ -12,7 +12,10 @@ export function bindBrowserPane(): () => void {
   const b = typeof window === "undefined" ? undefined : window.tcBrowser;
   if (!b) return () => {};
   browserPanePort.Seat = BrowserSeat;
+  // Where pages cannot open (an instance with a DevTools port), a port's Open stays the system browser's.
+  void b.state("none").then((s) => s && browserStore.setServers("none", [], s.refusal));
   browserPanePort.openPort = (threadId, port) => {
+    if (browserStore.get().refusal) return false;
     void openHere(threadId, port);
     return true;
   };

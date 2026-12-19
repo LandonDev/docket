@@ -270,7 +270,8 @@ export async function openHere(threadId: string, port: number, path = "/"): Prom
   if (!b) return;
   const answer = await b.open(threadId, port, path);
   if (!answer.ok) {
-    toast(answer.error);
+    // his words, as the failed page says it; main's reason is the thread's
+    toast(`Can't reach localhost:${String(port)}`);
     return;
   }
   browserStore.seat(threadId, { open: true, float: false, page: answer.pageId });
