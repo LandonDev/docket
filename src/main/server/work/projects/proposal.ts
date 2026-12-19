@@ -74,7 +74,9 @@ export function editProjects(data: Inventory, projects: WorkspaceProject[], edit
 export function propose(data: Inventory, life: LifeosProject[], review: ProjectReview, now: number): ProjectProposal {
   const cutoff = now - (review.days ?? 120) * 86_400_000
   const earlier: ProjectProposal['earlier'] = []
-  const projects = structuredClone(data.projects)
+  // Earlier rows retain their own group for history and search. Reconsider them
+  // on every review in case one was reopened or used since the last press.
+  const projects = structuredClone(data.projects.filter(p => p.state !== 'earlier'))
   const used = (row: ProjectMember) => projects.some(p => p.members.some(m => byKey(row, m)))
   const candidates: ProjectMember[] = []
   const code = data.rows.filter(m => m.kind === 'code')
@@ -106,20 +108,28 @@ export function propose(data: Inventory, life: LifeosProject[], review: ProjectR
       match.threads = count(match)
     } else {
       const project = draft(data.sector, row.name, member)
-      if (mirror?.archived || code.some(m => m.archived && same(m.name, row.name))) project.state = 'done'
+      const retired = code.filter(m => m.archived && (same(m.name, row.name) ||
+        (/\s+\d+$/.test(m.name) && row.name.toLowerCase().endsWith(' ' + m.name.toLowerCase()))))
+      if (mirror?.archived || retired.length === 1) project.state = 'done'
       projects.push(project)
     }
   }
   for (const m of mirrors) {
     if (used(m)) continue
-    // Keep a mirror with its own LifeOS identity even when the project is finished.
-    const project = draft(data.sector, m.name, m)
-    project.state = 'done'
-    projects.push(project)
+    earlier.push({ ...m, reason: 'finished' })
   }
   editProjects(data, projects, review.edits ?? [])
   const list = { ...listOf(data), projects }
   const toCreate = projects.filter(p => !p.lifeosProjectId && p.state === 'active' && !p.pending.length)
     .map(p => ({ projectId: p.id, name: p.name }))
-  return { ...list, revision: digest([revision(list), data.revision, review, toCreate]), earlier, toCreate }
+  return { ...list, revision: digest([revision(list), data.revision, review, toCreate, earlier.map(m => [m.kind, m.ref, m.reason])]), earlier, toCreate }
+}
+
+export function withEarlier(proposal: ProjectProposal): WorkspaceProject[] {
+  const history = proposal.earlier.map(({ reason: _reason, ...m }) => {
+    const group = draft(proposal.sector, m.name, m)
+    group.state = 'earlier'
+    return group
+  })
+  return [...proposal.projects, ...history]
 }
