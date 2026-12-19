@@ -399,6 +399,33 @@ export function openDb(path: string): DatabaseSync {
       payload    TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS batch_timeline_master ON batch_timeline(master_id, at);
+    -- A master's run plan (src/shared/runPlan.ts, server/runPlan/store.ts): the document as JSON with its rev; each
+    -- thread's brief apart, as the host's copy a start sends; and every change, who made it and through what, kept for good.
+    CREATE TABLE IF NOT EXISTS run_plans (
+      master_id  TEXT PRIMARY KEY,
+      rev        INTEGER NOT NULL,
+      json       TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS run_plan_briefs (
+      master_id TEXT NOT NULL,
+      item_id   TEXT NOT NULL,
+      text      TEXT NOT NULL,
+      sha       TEXT NOT NULL,
+      by        TEXT NOT NULL,
+      at        INTEGER NOT NULL,
+      PRIMARY KEY (master_id, item_id)
+    );
+    CREATE TABLE IF NOT EXISTS run_plan_changes (
+      id        INTEGER PRIMARY KEY,
+      master_id TEXT NOT NULL,
+      rev       INTEGER NOT NULL,
+      at        INTEGER NOT NULL,
+      by        TEXT NOT NULL,
+      via       TEXT,
+      op        TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS run_plan_changes_master ON run_plan_changes(master_id, rev);
   `)
   // Migrations for databases created before these columns existed.
   for (const stmt of [
