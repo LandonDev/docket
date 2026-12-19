@@ -199,8 +199,16 @@ workspace keeps a file of its own, `plans/project-<thread>.md`, since
 such threads share one folder (`ownProjectPlanPathFor`,
 src/shared/projectPlan.ts); a chat outside every workspace gets the same.
 
-Still to do: the phone offers Chat and Research for a job
-(ios/TempCodeClient/Sources/TempCodeClient/Rendering/ThreadChoices.swift).
+Still to do:
+
+- The phone offers Chat and Research for a job and for Work Chats
+  (ios/TempCodeClient/Sources/TempCodeClient/Rendering/ThreadChoices.swift).
+  Its `ProjectPlan.isPlanPath` (Rendering/ProjectPlan.swift) knows
+  `plans/project.md` and not a thread's own `plans/project-<thread>.md`;
+  nothing calls it today.
+- In a job and in Work Chats the place (the filing control) leads row one;
+  in a repo the place leads row two. Moving it to row two would match the
+  two layouts control for control, and needs new rules for a narrow row.
 
 ## Tab order and page stars
 
