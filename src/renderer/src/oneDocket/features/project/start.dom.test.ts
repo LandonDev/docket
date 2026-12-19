@@ -232,10 +232,17 @@ it("files a job's repo draft in the home project on the job's home computer, wit
   const at = place(p, { projectId: null, workspaceId: "site", cwd: "/site" });
   expect(at).toEqual({ projectId: "old-box", workspaceId: "copy", cwd: "/copy" });
   expect(p.origin({ id: "marked", ...at }, "box")).toEqual({ host: "box", workspaceId: "team" });
-  // The home project has no copy on the job's home: the repo's folder there, as before.
+  // The home project has no copy on the job's home: that computer's own root project, by the same rule.
   await standIn([{ id: "t", environmentId: "local", projectId: "new", createdAt: 5 }]);
   expect(place(p, { projectId: null, workspaceId: "site", cwd: "/site" }))
-    .toEqual({ projectId: null, workspaceId: "copy", cwd: "/copy" });
+    .toEqual({ projectId: "old-box", workspaceId: "copy", cwd: "/copy" });
+});
+
+it("keeps a repo draft in the root project it is filed in, though another is home", async () => {
+  await standIn([{ id: "t", environmentId: "local", projectId: "old", createdAt: 5 }]);
+  const draft = { projectId: "new", workspaceId: "site", cwd: "/site" };
+  expect(place(unlinked(), draft)).toEqual(draft);
+  expect(place(unlinked("t"), draft)).toEqual(draft);
 });
 
 it("gives a job's own draft and a Work Chat no project", async () => {

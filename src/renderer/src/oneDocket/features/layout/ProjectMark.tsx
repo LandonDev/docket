@@ -77,11 +77,14 @@ export function ProjectMark({ group, tab, size = "md", className }: {
 
 const icons = new WeakMap<WorkspaceGroup, WeakMap<object, ComponentType>>();
 
-/** The mark as a menu row's glyph: one component per project and tab, so a menu that draws again keeps it mounted. */
+/**
+ * The mark as a menu row's glyph: one component per project and tab, so a menu that draws again keeps it mounted.
+ * It takes the menu's 14px glyph slot, so its row's name starts where a row without a mark starts its own.
+ */
 export function projectMarkIcon(group: WorkspaceGroup, tab?: ProjectTab): ComponentType {
   let byTab = icons.get(group);
   if (!byTab) icons.set(group, byTab = new WeakMap());
   let icon = byTab.get(tab ?? group);
-  if (!icon) byTab.set(tab ?? group, icon = () => <ProjectMark group={group} tab={tab} size="sm" />);
+  if (!icon) byTab.set(tab ?? group, icon = () => <ProjectMark group={group} tab={tab} size="sm" className="-mx-0.5" />);
   return icon;
 }

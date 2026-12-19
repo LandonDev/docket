@@ -92,10 +92,11 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
         ? homeProject({ repo: repo.copies, projects, threads: sessionStore.metas(), standing: stood }) : [];
       if (!owner) {
         // No job holds the repo: the computer is the one a linked project's new thread always takes.
+        // With no copy in reach the draft stays filed, and the send names the computer that is away.
         const copy = chooseCopy({
           copies: homes, active: stood, startOn: startOnOf(homes, globalStartOn()), platformOf,
           connected: id => registry.statusOf(id).transport === "open", own: LOCAL_ENVIRONMENT_ID,
-        });
+        }) ?? homes[0];
         return copy && { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd };
       }
       // The project stamp is issued on the job's home. Pick that copy
@@ -107,7 +108,10 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
       const copy = projects.find(p => !p.archived && p.environmentId === env && p.workspaceId === home.id &&
         link.some(f => (f.id === p.id && f.environmentId === env) || (f.linkId && p.linkId === f.linkId)));
       if (copy) return { ...ctx, projectId: copy.id, workspaceId: home.id, cwd: copy.cwd };
-      return filed ? ctx : { ...ctx, workspaceId: home.id, cwd: home.path };
+      if (filed) return ctx;
+      // The home project has no copy on the job's home: the home computer's own root project, by the same rule.
+      const own = homeProject({ repo: [home], projects, threads: sessionStore.metas(), standing: stood })[0];
+      return own ? { ...ctx, projectId: own.id, workspaceId: home.id, cwd: own.cwd } : { ...ctx, workspaceId: home.id, cwd: home.path };
     },
     prepare(draft) {
       const host = draft.environmentId;

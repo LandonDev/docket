@@ -261,10 +261,14 @@ features/project/home.ts), by the first of three steps that answers:
 
 A root project is unarchived, `mode: 'local'`, and at the repo's own
 folder. A worktree project or one in a subfolder is never home. Copies
-of a linked project are one project (`linkId`), so every computer names
-the same home; `chooseCopy` still picks the computer, as it does for a
-draft that names its project. A draft already filed in a project keeps
-it. A repo with no root project starts in its folder, as before.
+of a linked project are one project (`linkId`), so the rule names one
+project for every copy; `chooseCopy` still picks the computer, as it
+does for a draft that names its project, and with no copy in reach the
+draft stays filed and the send names the computer that is away. The
+rule reads the threads this window holds: a window that cannot reach a
+computer may choose differently in a repo with several root projects.
+A draft already filed in a project keeps it. A repo with no root
+project starts in its folder, as before.
 
 So a One Docket master makes no project of its own. It is filed in the
 repo's home project, and a Classic window or the phone lists it there.
@@ -273,8 +277,9 @@ footer's draft choices.
 
 `place` in features/project/start.ts applies the rule. A job's repo
 draft takes the home project's copy on the job's home computer and
-keeps the job's mark (`origin`); with no copy there it starts in the
-repo's folder on that computer. A job's own draft and a Work Chat get
+keeps the job's mark (`origin`); with no copy there it takes that
+computer's own root project by the same rule, and the repo's folder
+only where it has none. A job's own draft and a Work Chat get
 no project.
 
 The footer's **New thread in** lists the tab and, where the tab holds
