@@ -1,3 +1,4 @@
+import { projectsPart } from './projects/host'
 import { toolNotice } from './toolNotice'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -238,6 +239,7 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
     // Not a member: the Work threads' rows and the thread index, for Work search.
     part('search/host.ts', [], () => (searchHostPart(deps), {})),
     // Not a member: the mirrors of LifeOS's projects follow LifeOS while Work is on.
+    part('projects/host.ts', [], () => (projectsPart(ctx, deps), {})),
     part('projects/mirrors.ts', [], () => (mirrorsPart(ctx, deps), {})),
     // Not a member: what each thread left him, folded into its session summary (threads/record.ts).
     part('threads/record.ts', [], () => (threadRecordsPart(ctx, deps), {}))

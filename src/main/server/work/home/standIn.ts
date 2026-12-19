@@ -1,3 +1,5 @@
+import { inventory, listOf } from '../projects/catalog'
+import type { ProjectList } from '@shared/work/workspaceProjects'
 import { foldCopy, localOwner, previous } from './fold'
 import { activeRules } from '../rules/store'
 import { outboxHostOf } from '../outbox/ctx'
@@ -20,7 +22,7 @@ import { WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 
-type Answer = { claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[] }
+type Answer = { claim: Home; settings?: WorkspaceWorkSettings; links?: WorkspaceLink[]; rules?: string[]; projects?: ProjectList }
 const denied = 'Only your own computers can run this job.'
 const wrong = 'This job belongs to another LifeOS account or sector.'
 const unavailable = (name: string) => new Error(`Cannot reach this job on ${name}. Check that Work is on there and try again.`)
@@ -143,6 +145,14 @@ export class StandIns {
     return { sector, sectorOwner: ownerTag(account) }
   }
 
+  /** A built-in job can still create its local half while LifeOS is offline. */
+  async checkProjectHome(row: WorkspaceMeta, job: Job): Promise<void> {
+    const claim = await this.locationOnBox(job)
+    const current = this.row(job.sector)
+    if (!claim || claim.home !== this.ctx.host || !current || current.id !== row.id || current.home || foldedHere(this.ctx.db, row.id))
+      throw new Error('Open this workspace on its home computer.')
+  }
+
   async checkStart(row: WorkspaceMeta): Promise<void> {
     const job = this.checkLocal(row)
     if (this.route.box || this.route.link?.()?.connected) await this.locate(job)
@@ -160,6 +170,7 @@ export class StandIns {
     const row = this.row(job.sector)
     if (!this.ctx.enabled() || !this.route.ownHost?.() || !row || row.home || read === 'claim' || read === 'locate') throw new Error(denied)
     if (!builtInSector(job.sector) && this.ctx.lifeos.sectorGrant?.(row.id, job.sector) !== job.sectorOwner) throw new Error(wrong)
+    if (read === 'projects') return { projects: listOf(inventory(this.ctx.db, { ...job, workspaceId: row.id, host: this.ctx.host })) }
     if (read === 'rules') return { rules: activeRules(this.ctx.db, row.id) }
     if (read === 'settings') return { settings: this.ctx.settings.workspace(row.id) }
     return { links: allLinks(this.ctx.db).filter(l => l.workHost === this.ctx.host && l.workWorkspaceId === row.id &&
@@ -200,7 +211,7 @@ export class StandIns {
     return answer
   }
 
-  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules'): Promise<Answer> {
+  async read(row: WorkspaceMeta, read: 'settings' | 'links' | 'rules' | 'projects'): Promise<Answer> {
     const job = this.checkLocal(row)
     if (!row.home) throw new Error(wrong)
     try {
