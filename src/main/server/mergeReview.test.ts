@@ -3397,6 +3397,76 @@ describe('a marked thread lands only while it may: its access and its link, read
     reg.registry.checkOpenedRepo = vi.fn(async () => {})
   }
 
+  function twoRepos(opts: { sector?: string; ahead?: number; gate?: () => void; files?: string[] } = {}) {
+    const sector = opts.sector ?? 'unify'
+    const first = { workspaceId: 'one', projectId: 'p1', sector, linkId: 'first', cwd: '/read', base: '/first', target: 'main' }
+    const impl = reg.add({ scope: 'work', cwd: '/job', projectId: null, openedRepo: first, status: 'running' })
+    const branch = `tc/link-${impl.id}-second`
+    const second = { workspaceId: 'two', projectId: 'p2', sector, linkId: 'second', cwd: '/wt', base: '/repo',
+      target: 'master', mode: 'write' as const, branch }
+    impl.openedRepos = [{ ...first, mode: 'read', branch: null }, second]
+    const { git, bundle, calls, pinned } = fakeGit({ branchOf: async () => branch,
+      unpushedOn: async () => opts.ahead ?? 0, changedPaths: async () => opts.files ?? [] })
+    bundle.branch = branch
+    const check = reg.registry.checkOpenedRepo = vi.fn(async (row: SessionMeta) => {
+      expect(row.openedRepo).toMatchObject(second)
+    })
+    const settings = vi.spyOn(reg.registry, 'effectiveReview')
+    const { runs, runGate } = fakeGate(() => { opts.gate?.(); return {} })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    return { reviews, impl, calls, check, settings, branch, runs, pinned, bundle }
+  }
+
+  it('selects the write repo by ID and rejects reads, unknown repos and other branches before the gate', async () => {
+    const { reviews, impl, calls, settings, branch, runs, pinned, bundle } = twoRepos({ files: ['CLAUDE.md'] })
+    expect(await reviews.mergeBranch(impl, {})).toContain('read checkout')
+    expect(await reviews.mergeBranch(impl, { repo: 'one' })).toContain('read checkout')
+    expect(await reviews.mergeBranch(impl, { repo: 'outside' })).toContain('repo_open')
+    expect(await reviews.mergeBranch(impl, { repo: 'two', branch: 'other' })).toContain(branch)
+    expect(runs).toEqual([])
+    expect(await reviews.mergeBranch(impl, { repo: 'two' })).toContain('pushed to origin')
+    expect(impl.openedRepo?.workspaceId).toBe('one')
+    expect(settings).toHaveBeenCalledWith('p2')
+    expect(reg.reviewer()).toBeFalsy()
+    expect(calls).toEqual([`merge ${branch}->master@/repo push`])
+    expect(pinned).toEqual([bundle.head])
+    expect(runs).toHaveLength(1)
+  })
+
+  it('uses the selected repo for review, concurrent calls, and the later override', async () => {
+    reg.setReview(ON)
+    const { reviews, impl, check, settings, calls } = twoRepos()
+    const pending = reviews.mergeBranch(impl, { repo: 'two' })
+    await tick()
+    expect(await reviews.mergeBranch(impl, { repo: 'one' })).toContain('another repo')
+    expect(settings).toHaveBeenCalledWith('p2')
+    reviews.reportFindings(reg.reviewer()!, { findings: [finding()] })
+    expect(await pending).toContain('HELD')
+    const runId = reg.notices(impl.id).find(n => n.review)!.review!.runId
+    check.mockRejectedValueOnce(Error('grant revoked'))
+    await expect(reviews.override(impl.id, runId)).rejects.toThrow(/grant revoked/)
+    expect(calls).toEqual([])
+  })
+
+  it('cannot push the owner’s unpushed commits or land an instruction file in a strict workspace', async () => {
+    const a = twoRepos({ ahead: 1 })
+    expect(await a.reviews.mergeBranch(a.impl, { repo: 'two' })).toContain('origin does not have')
+    expect(a.calls).toEqual([])
+    const b = twoRepos({ sector: 'purdue', files: ['pkg/CLAUDE.md'] })
+    expect(await b.reviews.mergeBranch(b.impl, { repo: 'two' })).toContain('pkg/CLAUDE.md')
+    expect(b.calls).toEqual([])
+  })
+
+  it('refuses a head changed during the gate and a grant revoked after the gate', async () => {
+    const a = twoRepos({ gate: () => { a.bundle.head = 'different' } })
+    expect(await a.reviews.mergeBranch(a.impl, { repo: 'two' })).toContain('moved while')
+    expect(a.calls).toEqual([])
+    const b = twoRepos({ gate: () => { b.check.mockRejectedValue(Error('taken off shelf')) } })
+    expect(await b.reviews.mergeBranch(b.impl, { repo: 'two' })).toContain('taken off shelf')
+    await expect(b.reviews.landHeld(b.impl, { ...b.bundle, push: true })).rejects.toThrow(/taken off shelf/)
+    expect(b.calls).toEqual([])
+  })
+
   it('lands a project workspace chat from its private tree into the local linked checkout', async () => {
     const { reviews, impl, merge } = markedSetup()
     reg.setReview(ON)
