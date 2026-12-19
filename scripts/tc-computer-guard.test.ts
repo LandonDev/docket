@@ -11,6 +11,8 @@ const targets = [
   'AXText',
   'Input',
   'Capture',
+  'AimKit',
+  'Aim',
   'ComputerServiceKit',
   'ComputerService',
   'tc-computer'

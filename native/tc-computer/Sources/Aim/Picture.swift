@@ -1,0 +1,85 @@
+#if canImport(AppKit)
+import AimKit
+import ComputerProtocol
+import CoreGraphics
+import CoreText
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// The capture's picture from the frozen display shots (§32.5): the extent's part of each display, its long edge
+/// cut to 1,600 px, each mark drawn as a numbered outline outside its rect; and the clean crops.
+enum Picture {
+    static let quality = 0.85
+
+    /// The extent drawn from the frozen shots, with the marks on it when `marks` is given.
+    static func render(_ extent: PictureRule.Extent, displays: [AimDisplay], frozen: [UInt32: ImageRef], marks: [AimMark]) -> CGImage? {
+        let frame = extent.frame
+        let scale = displays.filter { PictureRule.overlaps($0.frame, frame) }.map(\.scale).max() ?? 1
+        let size = PictureRule.size(points: frame, scale: scale)
+        guard let ctx = context(size.width, size.height) else { return nil }
+        let s = size.scale
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: size.width, height: size.height))
+        for d in displays where PictureRule.overlaps(d.frame, frame) {
+            guard let image = frozen[d.id]?.image else { continue }
+            ctx.draw(image, in: pixels(d.frame, in: frame, scale: s, height: size.height))
+        }
+        for m in marks { drawMark(m, ctx: ctx, picture: frame, scale: s, height: size.height) }
+        return ctx.makeImage()
+    }
+
+    /// A clean crop at the display's full size: the crop rect cut out of the display shot holding its centre.
+    static func crop(_ r: Rect, displays: [AimDisplay], frozen: [UInt32: ImageRef]) -> CGImage? {
+        let centre = AimPoint(x: r.x + r.w / 2, y: r.y + r.h / 2)
+        guard let d = displays.first(where: { WindowPick.contains($0.frame, centre) }), let image = frozen[d.id]?.image,
+              let inside = PictureRule.intersect(r, d.frame) else { return nil }
+        let k = Double(image.width) / d.frame.w
+        let px = CGRect(x: (inside.x - d.frame.x) * k, y: (inside.y - d.frame.y) * k, width: inside.w * k, height: inside.h * k).integral
+        return image.cropping(to: px)
+    }
+
+    static func jpeg(_ image: CGImage, to url: URL) -> Bool {
+        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(dest)
+    }
+
+    private static func context(_ w: Int, _ h: Int) -> CGContext? {
+        CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    /// A global rect as the context's pixels: its origin is the bottom left.
+    private static func pixels(_ r: Rect, in picture: Rect, scale s: Double, height: Int) -> CGRect {
+        CGRect(x: (r.x - picture.x) * s, y: Double(height) - (r.y - picture.y + r.h) * s, width: r.w * s, height: r.h * s)
+    }
+
+    private static func drawMark(_ m: AimMark, ctx: CGContext, picture: Rect, scale s: Double, height: Int) {
+        let unit = max(1, s)
+        let r = pixels(m.frame, in: picture, scale: s, height: height).insetBy(dx: -3 * unit, dy: -3 * unit)
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        ctx.setLineWidth(4 * unit)
+        ctx.stroke(r)
+        ctx.setStrokeColor(CGColor(gray: 0.1, alpha: 1))
+        ctx.setLineWidth(2 * unit)
+        ctx.stroke(r)
+        let c = MarkBook.badgeCentre(m.frame)
+        let centre = CGPoint(x: (c.x - picture.x) * s, y: Double(height) - (c.y - picture.y) * s)
+        let radius = MarkBook.badgeRadius * unit
+        let badge = CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2)
+        ctx.setFillColor(CGColor(gray: 0.1, alpha: 1))
+        ctx.fillEllipse(in: badge)
+        ctx.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        ctx.setLineWidth(2 * unit)
+        ctx.strokeEllipse(in: badge)
+        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, 12 * unit, nil)
+        let text = NSAttributedString(string: "\(m.n)", attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font as Any,
+                                                                   NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)])
+        let line = CTLineCreateWithAttributedString(text)
+        let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
+        ctx.textPosition = CGPoint(x: centre.x - bounds.width / 2 - bounds.minX, y: centre.y - bounds.height / 2 - bounds.minY)
+        CTLineDraw(line, ctx)
+    }
+}
+#endif

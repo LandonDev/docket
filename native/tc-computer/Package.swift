@@ -34,10 +34,21 @@ let package = Package(
             dependencies: ["ComputerCore"],
             linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Carbon"), .linkedFramework("ApplicationServices")]
         ),
+        // Capture's aim rules (docs/computer-protocol.md §32): the window under a point, click or drag, the marks, the
+        // picture and its crops, the line a mark reads, the never-captured apps. Foundation only, so the box tests it.
+        .target(name: "AimKit", dependencies: ["ComputerProtocol", "AXText"]),
+        // `tc-computer aim`: the panels, the event tap, the hover loop, the frozen pictures, the wire (§32).
+        .target(
+            name: "Aim",
+            dependencies: ["AimKit", "ComputerProtocol", "ComputerCore", "AXReader", "Input"],
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("ScreenCaptureKit"), .linkedFramework("ApplicationServices")]
+        ),
+        // S0's timings on the engine's own parts (docs/agents/capture-aim-handoff.md); never shipped, as capture-proof.
+        .executableTarget(name: "aim-measure", dependencies: ["Aim", "AimKit", "ComputerProtocol"]),
         // Window screenshots, the preview stream and the pixel watch (ScreenCaptureKit).
         .target(name: "Capture", dependencies: ["ComputerProtocol", "ComputerCore"]),
         // The stdio server, the smart wait, the clipboard lock, TCC, the lifecycle.
-        .target(name: "ComputerService", dependencies: ["ComputerServiceKit", "ComputerProtocol", "ComputerCore", "AXReader", "Input", "Capture"]),
+        .target(name: "ComputerService", dependencies: ["ComputerServiceKit", "ComputerProtocol", "ComputerCore", "AXReader", "Input", "Capture", "Aim"]),
         .executableTarget(name: "tc-computer", dependencies: ["ComputerService"]),
         // Capture's live proof on the Mac (scripts/mac/proof-computer-capture.sh); never shipped:
         // the app's build makes --product tc-computer alone.
@@ -46,6 +57,8 @@ let package = Package(
         .executableTarget(name: "tc-input-proof", dependencies: ["Input"]),
         .testTarget(name: "ComputerProtocolTests", dependencies: ["ComputerProtocol"]),
         .testTarget(name: "ComputerServiceKitTests", dependencies: ["ComputerServiceKit", "ComputerProtocol"]),
+        // The aim rules; runs on the box and the Mac.
+        .testTarget(name: "AimKitTests", dependencies: ["AimKit", "AXText", "ComputerProtocol"]),
         .testTarget(name: "CaptureTests", dependencies: ["Capture", "ComputerCore", "ComputerProtocol"]),
         // Input's offline suites; fixtures are read by path from the repository through #filePath.
         .testTarget(name: "InputTests", dependencies: ["Input"]),

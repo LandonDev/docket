@@ -590,3 +590,7 @@ Later high-load attempts remain failures. On 2026-11-11 the row passed
 60/60 in 90 s at 652f9dac with the gate-r2 fixes, added p50/p90 1/21 ms
 observe, 5/31 ms with a picture and −13/29 ms `set_value`; §18 has the
 full record.
+
+## Capture's aim
+
+`tc-computer aim` is capture's native engine (docs/computer-protocol.md §32): the double ⌘, the panels, the event tap, hover, marks, the frozen pictures and the lines Electron reads. Its rules are `AimKit` (tested on the box by scripts/computer-text-test.sh), its live parts `Aim`; `aim-measure` is the live harness for the timings and the proofs (`--proof`), never shipped. The appshot helper stays until slice S2 shows parity. S0's numbers, what S1 does and does not do yet, and each choice: [capture-aim-handoff.md](capture-aim-handoff.md).

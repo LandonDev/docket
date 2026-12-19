@@ -43,6 +43,13 @@ struct WindowIDLookup: Sendable {
     }
 }
 
+/// An AX window's CGWindowID for capture's aim (§32.3): the private symbol, else nil (the caller matches by frame).
+public enum AXWindowNumber {
+    public static func of(_ window: AXUIElement) -> Int? {
+        WindowIDLookup.live.lookup(window).map(Int.init)
+    }
+}
+
 enum WindowList {
     /// Every window CG knows of, on screen or not.
     static func entries() -> [WindowListEntry] {

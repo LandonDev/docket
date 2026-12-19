@@ -307,7 +307,7 @@ Read the file a task touches before changing that subject.
   right panel's Computer section. Work holds edits in desktop Office and on listed
   co-authoring hosts (`coauthorRead`, src/shared/computer/outward.ts), with a fresh
   browser read and no grant. A slow app is asked once more with a longer wait (`slowAt`, `axTimeoutMs`), and a lost
-  element, window or name is found again (§31). No browser page is refused (the check came out 2026-12-08, §25.12).
+  element, window or name is found again (§31). No browser page is refused (§25.12). Capture aims: §32.
   A one-time code is his on a card, a box thread's on the Mac, never in a record (`code: true`, §17.6); `wait`
   takes `until` (§7.1); under `brief` a step that cannot work in the background takes the front for a moment
   (frontFall.ts, §26.17). The screen proofs run at night under Away, never in a publish (release-gate.md);
