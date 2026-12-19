@@ -114,7 +114,9 @@ describe('a proof client’s name', () => {
     expect(long.length).toBeLessThanOrEqual(63)
     for (const name of [plain, named, long, clientName('-IsLjZ16j5ON')]) expect(name).toMatch(CLIENT)
     expect(clientName('a')).not.toBe(clientName('a'))
-    for (const bad of ['', 'a b', 'a/b', '../x', 'a'.repeat(41), 'a\nb'])
+    // The longest thread still makes a hostname: at most 63 characters.
+    expect(clientName('a'.repeat(39))).toHaveLength(63)
+    for (const bad of ['', 'a b', 'a/b', '../x', 'a'.repeat(40), 'a\nb'])
       expect(() => clientName(bad)).toThrow('Invalid thread')
     for (const bad of ['od-', 'od-xyz', 'regular', 'od-' + 'a'.repeat(19), 'od-a_b-' + 'a'.repeat(20)])
       expect(CLIENT.test(bad)).toBe(false)

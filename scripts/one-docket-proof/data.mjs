@@ -13,9 +13,9 @@ export function runMode(name) {
 
 // A proof client's name, and so its key's: od-, the thread that opened it when
 // there is one, and twenty random digits. A hostname takes no underscore.
-export const CLIENT = /^od-(?:[A-Za-z0-9-]{1,40}-)?[a-f0-9]{20}$/
+export const CLIENT = /^od-(?:[A-Za-z0-9-]{1,39}-)?[a-f0-9]{20}$/
 export function clientName(thread) {
-  if (thread !== undefined && !/^[A-Za-z0-9_-]{1,40}$/.test(thread)) throw Error('Invalid thread')
+  if (thread !== undefined && !/^[A-Za-z0-9_-]{1,39}$/.test(thread)) throw Error('Invalid thread')
   const slug = thread ? thread.replaceAll('_', '-') + '-' : ''
   return 'od-' + slug + randomBytes(10).toString('hex')
 }

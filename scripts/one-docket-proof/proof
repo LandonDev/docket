@@ -42,7 +42,7 @@ case ${1:-} in
       [[ $# == 3 ]]
       name=window-$3
       # The thread that opens a window names its key. It is a label, never a grant.
-      [[ ${TEMP_CODE_THREAD:-} =~ ^[A-Za-z0-9_-]{1,40}$ ]] && thread=$TEMP_CODE_THREAD
+      [[ ${TEMP_CODE_THREAD:-} =~ ^[A-Za-z0-9_-]{1,39}$ ]] && thread=$TEMP_CODE_THREAD
     else
       [[ $# == 4 && $name =~ ^$1-[a-z0-9][a-z0-9-]{0,19}$ ]] ||
         { echo "Use a unique $1-NAME for this run." >&2; exit 1; }
