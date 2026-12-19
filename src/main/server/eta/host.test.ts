@@ -1,3 +1,4 @@
+import type { PlanThread, RunPlan } from '@shared/runPlan'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BatchStep } from '@shared/contract-batch'
@@ -673,6 +674,50 @@ describe('a batch on the host', () => {
       console.warn = warn
     }
     expect(r.etas.plannedOf('m').map((p) => p.title)).toEqual(['The phone board'])
+  })
+
+  describe('a run plan as the planned list', () => {
+    const plan = (threads: Partial<PlanThread>[], rounds = [{ id: 'r1', begins: 'rest' as const }]): RunPlan => ({
+      masterId: 'm',
+      rev: 1,
+      rounds,
+      threads: threads.map((t, i) => ({ id: `t${i}`, round: 'r1', title: `T${i}`, threadType: 'implementation', brief: { sha: 's', chars: 1, by: 'master' }, by: 'master', at: 1, runs: [], ...t }) as PlanThread)
+    })
+
+    it('shows the threads still to start as coming rows, with their round and waits by title, and drops the started and the dropped', () => {
+      const r = rig()
+      batch(r)
+      r.etas.setRunPlan(
+        'm',
+        plan(
+          [
+            { id: 'a', title: 'Looks', round: 'r1' },
+            { id: 'b', title: 'Build', round: 'r2', after: ['a'], minutes: 90 },
+            { id: 'c', title: 'Gone', dropped: { by: 'him', at: 2 } },
+            { id: 'd', title: 'Running', runs: [{ sessionId: 's-d', host: 'here', at: 2, by: 'host' }] }
+          ],
+          [{ id: 'r1', name: 'Looks', begins: 'rest' }, { id: 'r2', begins: 'press' }]
+        )
+      )
+      expect(r.etas.plannedOf('m')).toEqual([
+        { id: 'a', title: 'Looks', threadType: 'implementation', round: 'Looks' },
+        { id: 'b', title: 'Build', threadType: 'implementation', after: ['Looks'], minutes: 90, round: 'Round 2' }
+      ])
+      expect(r.etas.batch('m').coming.filter((c) => c.kind === 'planned').map((c) => [c.title, c.round])).toEqual([
+        ['Looks', 'Looks'],
+        ['Build', 'Round 2']
+      ])
+    })
+
+    it('says no round in a one-round plan, and writes nothing when the list did not move', () => {
+      const r = rig()
+      batch(r)
+      r.etas.setRunPlan('m', plan([{ id: 'a', title: 'Only' }]))
+      expect(r.etas.plannedOf('m')).toEqual([{ id: 'a', title: 'Only', threadType: 'implementation' }])
+      const once = r.etas.batch('m').coming
+      r.etas.setRunPlan('m', plan([{ id: 'a', title: 'Only', approved: { hash: 'h', at: 3, by: 'him' } }]))
+      expect(r.etas.batch('m').coming).toEqual(once)
+    })
   })
 
   describe('plan_threads', () => {

@@ -333,16 +333,16 @@ Read the file a task touches before changing that subject.
   run at the turn's end, a watch's too), ⌥⏎ compacts then sends
   (stopSteer.ts; box.md "Stop with a steer waiting").
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
-- **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
+- **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
   master's report fold, streaming reveal, worker markdown and file links, remote
   tail cache (`tailCache.ts`), a far jump's window (`openWindow`, LaterPager).
-  [docs/agents/desktop-transcript.md](docs/agents/desktop-transcript.md)
+  [desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **Send to thread** — a message into another thread; Report to Docket.
-  [docs/agents/send-to-thread.md](docs/agents/send-to-thread.md)
+  [send-to-thread.md](docs/agents/send-to-thread.md)
 - **The interactive lane** — `session.focus`, request lanes and the push
   coalescer (src/main/server/lane.ts, focus.ts).
-  [docs/agents/interactive-lane.md](docs/agents/interactive-lane.md)
+  [interactive-lane.md](docs/agents/interactive-lane.md)
 - **The renderer over time** — React 19.3.1, the renderer soak and its gate
   rows, the rules that keep a push re-rendering only what it changed.
   [docs/agents/renderer-over-time.md](docs/agents/renderer-over-time.md)
@@ -353,7 +353,7 @@ Read the file a task touches before changing that subject.
 - [iOS](docs/agents/ios-client.md) — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md,
   MasterBoard, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
   `tempcode://` handoff links and simulator checks.
-- **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [docs/agents/ipad-layout.md](docs/agents/ipad-layout.md)
+- **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. [ipad-layout.md](docs/agents/ipad-layout.md)
 - [Read marks](docs/agents/read-and-unread.md) — The host owns the mark. iOS calls
   `session.markRead` with observed `updatedAt` as `at` and any `unreadVersion`.
   `session.markUnread` bumps it. Review later uses `reviewPins.list` and `reviewPins.set`.
@@ -364,22 +364,23 @@ Read the file a task touches before changing that subject.
   thread (`FileAsk`), Save to TempCode (`TempCodeShare`, `ShareInbox`, `ShareUploader`), the clicker's screen. [docs/agents/work-phone-files.md](docs/agents/work-phone-files.md)
 - **Native chat source research** — lessons for the phone from chat apps. [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
-  [docs/agents/menu-bar.md](docs/agents/menu-bar.md)
-- **Masters in the Mac's menu bar** — src/main/tray.ts, mastersWatch.ts. [docs/agents/menu-bar-masters.md](docs/agents/menu-bar-masters.md)
+  [menu-bar.md](docs/agents/menu-bar.md)
+- **Masters in the Mac's menu bar** — src/main/tray.ts, mastersWatch.ts. [menu-bar-masters.md](docs/agents/menu-bar-masters.md)
 - **Fleet switches** — Pause, Resume, Stop, Archive done (`session.batch`, lib/threadBatch.ts).
   Archive by type or batch. Git checks branch tips. [Fleet actions](docs/agents/fleet-switches.md)
-- **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [docs/agents/plans-auto-start.md](docs/agents/plans-auto-start.md)
+- **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [plans-auto-start.md](docs/agents/plans-auto-start.md)
 - **One build per plan, the project plan** — the `project-plan` thread type
-  (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
+  (docs/PROJECT-PLAN.md). [plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Prototype threads** — show looks, never land: `pin_look`, rounds, notes, Build this; a workspace's design system (shared/designSystem.ts) in
-  their first message; live looks in a fenced frame (main/lookLive.ts); the Prototypes page. [docs/agents/prototype-threads.md](docs/agents/prototype-threads.md)
+  their first message; live looks in a fenced frame (main/lookLive.ts); the Prototypes page. [prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`), board
   (active planners, `boardOrders.ts`, selection), status, timeline, Needs you
   (`needEnds.ts`, local checks in `needCheck.ts`, wake reminders), Also send to,
   Masters (shared/mastersPage.ts), orchestration retired, Master drafts (chrome/DraftType.tsx),
   still the pin; a chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; `restart_elsewhere` (startAgain.ts); "New master from this…" carries rules,
-  steps, notes and folder (masterSuccessor.ts); the end waits for a far host; `<batch-context>` (batchContext.ts). [docs/agents/master-threads.md](docs/agents/master-threads.md)
+  steps, notes and folder (masterSuccessor.ts); the end waits for a far host; `<batch-context>` (batchContext.ts). [master-threads.md](docs/agents/master-threads.md)
+- [Run plans](docs/agents/run-plan.md) — `plan_threads` kept per master (runPlan/), started by the host on his press (`hisPress`).
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

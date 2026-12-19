@@ -29,6 +29,7 @@ import { ProjectPlanRequestSchemas } from './contract-projectplan'
 import { BatchRequestSchemas, BatchRulesSchema } from './contract-batch'
 import { ReviewPinsRequestSchemas, type ReviewPinsPush } from './contract-reviewPins'
 import { EtaRequestSchemas } from './contract-eta'
+import { AppPlanThreadsRequestSchema, RunPlanRequestSchemas } from './contract-runplan'
 import { LooksRequestSchemas } from './looks'
 import { DesignSystemRequestSchemas } from './designSystem'
 import { MacJobRequestSchemas } from './contract-macjobs'
@@ -307,6 +308,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...BatchRequestSchemas,
   // Expected times (contract-eta.ts): a thread's, a batch's, a known kind of wait's, and the two tools over the bridge.
   ...EtaRequestSchemas,
+  // A master's run plan (contract-runplan.ts): read it, his presses, and plan_threads over the bridge.
+  ...RunPlanRequestSchemas,
+  AppPlanThreadsRequestSchema,
   ...ReviewPinsRequestSchemas,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
@@ -1964,6 +1968,8 @@ export type ServerPush =
   // brief that reads no board (the Masters page, the menu bar) keeps `MasterBrief.eta` current. Rare: a held
   // finish says nothing. The phone's Masters page asks again when it hears one.
   | { push: 'master-eta'; masterId: string; eta: import('./contract-eta').Eta | null }
+  // A master's run plan moved, or how it reads (contract-runplan.ts): a window that shows it asks `runPlan.get`.
+  | import('./contract-runplan').RunPlanPush
   // A master's status line the host could read only once its reader came back (boardDigest.ts `onLineRead`): to the
   // sockets that asked `batch.masters`, so a brief answered without it (the Mac's menu bar, the Masters pages) takes
   // it with no new post. Rare: only a read that was pending.

@@ -5,7 +5,11 @@ import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import { StandingPatchSchema, modeRefusal } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
-import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
+import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_TOOL } from '@shared/contract-eta'
+import { PLAN_THREADS_SHAPE, type PlanThreadsArgs } from '@shared/contract-runplan'
+import { isRunPlanCall, runPlans } from './runPlan'
+import type { StartOutcome } from './runPlan/runner'
+import type { PlanThread } from '@shared/runPlan'
 import { etas } from './eta/host'
 import { unpacked } from './appRoot'
 import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
@@ -19,7 +23,7 @@ import {
   type Reasoning
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
-import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RuleRole } from '@shared/standingRules'
+import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RolePick, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
 import { ProposalArgs } from '@shared/linkProposal'
 import { canPropose, proposalWords, refusesProposal, resolveProposal } from './linkProposal'
@@ -197,7 +201,7 @@ import {
   harnessDeniedOf,
   narrowedMethodRefusal
 } from './orchestration'
-import { CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
+import { ANY_HOST_ALIAS, MAC_HOST_ALIAS, CROSS_HOST_EVENTS_MAX, encodeAgentId, decodeAgentId, FLEET_HITS_MAX, type FleetMissed, type FleetThreadRow, type ThreadEventsResult } from '@shared/contract-crosshost'
 import type { FleetThreads } from './fleet/threads'
 
 /**
@@ -1016,6 +1020,61 @@ export async function appStartThread(
   return typeof started === 'string' ? started : { ...started, typeNote: started.pending || started.starting ? ORCHESTRATION_ASKED : ORCHESTRATION_RETIRED }
 }
 
+/** A run plan's thread as app_start_thread's arguments, on the model he approved it on (runPlan/runner.ts). */
+function plannedArgs(master: SessionMeta, t: PlanThread, pick: RolePick | null, brief: string): StartThreadArgs {
+  const far = t.computer && t.computer !== 'here' ? t.computer : undefined
+  return {
+    threadType: t.threadType,
+    // No pick: no recipe row names one, so the master's own provider on its default model, as a bare call would run.
+    provider: (pick?.provider ?? (pick ? 'claude' : master.provider)) as ProviderId,
+    ...(pick ? { model: pick.model, ...(pick.reasoning ? { reasoning: pick.reasoning } : {}), ...(pick.context1m ? { context1m: true } : {}) } : {}),
+    ...(t.context1m ? { context1m: true } : {}),
+    title: t.title,
+    firstMessage: brief,
+    ...(far ? { environmentId: far } : {}),
+    ...(t.needs?.length ? { needs: t.needs } : {}),
+    ...(t.master ? { master: true } : {}),
+    ...(t.role ? { role: t.role } : {}),
+    ...(t.projectId ? { projectId: t.projectId } : {}),
+    ...(t.workspaceId ? { workspaceId: t.workspaceId } : {}),
+    ...(t.linkedTask ? { linkedTask: t.linkedTask as LinkedTask } : {}),
+    ...(t.planPath ? { planPath: t.planPath } : {}),
+    ...(t.seedThreadIds?.length ? { seedThreadIds: t.seedThreadIds } : {})
+  }
+}
+
+/**
+ * A run plan thread checked at the proposal as its start would be (`startRefusal`): the catalog of the computer it
+ * names, the effort, the window, the far-host rules. Where the computer is chosen at the start (`any`, `mac`, needs),
+ * a model this host does not serve passes when a computer in reach does.
+ */
+export function planStartCheck(master: SessionMeta, t: PlanThread, pick: RolePick | null): string | null {
+  const args = plannedArgs(master, t, pick, '')
+  const named = args.environmentId && args.environmentId !== ANY_HOST_ALIAS && args.environmentId !== MAC_HOST_ALIAS ? args.environmentId : undefined
+  const view = hostCatalogView(master.id, named)
+  if (typeof view === 'string') return view
+  const checked = startRefusal({ ...args, environmentId: named }, view)
+  if (typeof checked !== 'string') return args.master && args.environmentId ? MASTER_HERE_ONLY : null
+  if (!named && (args.environmentId || args.needs?.length) && args.model && hostServing(args.model)) return null
+  return checked
+}
+
+/**
+ * The host's own start of a run plan thread, as the master (runPlan/runner.ts): the same path the master's own
+ * `app_start_thread` takes, so membership, the fence, the rules block, the preamble and the relay apply unchanged.
+ * `sessionId` is the id the host named first ('' where the path cannot take one: across a link, a linked task).
+ */
+export async function startPlanned(reg: SessionRegistry, masterId: string, t: PlanThread, pick: RolePick | null, brief: string, sessionId: string): Promise<StartOutcome> {
+  const master = reg.get(masterId)
+  if (!master || !master.isMaster || master.archived) return { refused: 'its master is gone or archived' }
+  const named = sessionId && !t.workspaceId && !t.linkedTask ? sessionId : undefined
+  const started = await appStartThread(reg, master, { ...plannedArgs(master, t, pick, brief), ...(named ? { plannedId: named } : {}) })
+  if (typeof started === 'string') return { refused: started }
+  const far = started.host && started.host !== hostOf(scopeFactsOf(reg)) ? started.host : null
+  const id = far ? (decodeAgentId(started.threadId)?.sessionId ?? started.threadId) : started.threadId
+  return { sessionId: id, host: far ?? 'here', ...(pick ? { pick } : {}) }
+}
+
 /** The same, for a start whose answer never came: what was asked, not what started. */
 export const ORCHESTRATION_ASKED = 'Orchestration threads are retired: this asked for an implementation thread, which has the same spawn tools.'
 
@@ -1538,12 +1597,20 @@ export function appNoteDecision(reg: Pick<SessionRegistry, 'awayNotice'>, caller
   return reg.awayNotice(caller.id, 'decision', decision) ? 'noted' : 'already noted'
 }
 
-/** plan_threads (eta/host.ts): the threads a master will start. */
-export const PLAN_THREADS_SHAPE = {
-  threads: z
-    .array(z.object({ title: z.string(), type: z.string().optional(), minutes: z.number().optional(), after: z.array(z.string()).optional() }))
-    .max(PLANNED_MAX)
-    .describe(PLAN_THREADS_PARAMS.threads)
+/** plan_threads: the run plan's tool (contract-runplan.ts, runPlan/tool.ts), and its old form, the ETA's list (eta/host.ts). */
+export { PLAN_THREADS_SHAPE } from '@shared/contract-runplan'
+
+/**
+ * `plan_threads` for any harness: a run plan call goes to the host's run plans (runPlan/index.ts), a call in today's
+ * form (titles alone) to the ETA's list of what is coming, as before.
+ */
+export function planThreadsTool(caller: SessionMeta, args: PlanThreadsArgs): string {
+  if (isRunPlanCall(args)) {
+    const plans = runPlans()
+    return plans ? plans.propose(caller, args) : 'refused: run plans are not available here'
+  }
+  const e = etas()
+  return e ? e.planThreads(caller, { threads: (args.threads ?? []).map(({ title, type, threadType, minutes, after }) => ({ title, type: type ?? threadType, minutes, after })) }) : 'refused: expected times are not available here'
 }
 
 export const NOTE_DECISION_SHAPE = {
@@ -2108,13 +2175,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
                 return text(b ? b.needsYouTool(live, args) : 'refused: batches are not available here')
               })
             ),
-            // plan_threads: the threads a master will start and has not, so the board can show what is coming (eta/host.ts).
+            // plan_threads: the master's run plan, which waits for his Start (runPlan/), or titles alone for the board (eta/host.ts).
             batchTool(
-              tool(PLAN_THREADS_TOOL, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_SHAPE, async (args) => {
-                const e = etas()
-                const live = registry?.get(session.id) ?? session
-                return text(e ? e.planThreads(live, args) : 'refused: expected times are not available here')
-              })
+              tool(PLAN_THREADS_TOOL, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_SHAPE, async (args) => text(planThreadsTool(registry?.get(session.id) ?? session, args)))
             )
           ]
         : []),

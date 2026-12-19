@@ -5,7 +5,7 @@ import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
 import { antigravityRowName, vault, type ServiceId } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
 import { hubFromEnv, type HubClient } from './hub'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve, basename } from 'node:path'
 import { handleM3a } from './m3a'
 import { withinRoots } from './fspaths'
@@ -274,6 +274,9 @@ import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
 import { localRefusal, markOwnerKey, operatorOpen, ownerPressRefusal, pressesAsHim } from './localCaller'
+import { hisPress } from './hisPress'
+import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
+import { PLAN_BRIEF_MAX, type PlanThread, type RunFact } from '@shared/runPlan'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -382,8 +385,12 @@ import {
   setAppToolsRegistry,
   setAppAddons,
   setAppWork,
-  setProjectPlans
+  setProjectPlans,
+  planThreadsTool,
+  planStartCheck,
+  startPlanned
 } from './apptools'
+import { roleOfStart, type RolePick } from '@shared/standingRules'
 import type { RevealWindow } from './work/reveal'
 import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
@@ -3852,6 +3859,64 @@ export async function startServer(
   etas.attach()
   etas.prune()
   setEtas(etas)
+  // A master's run plan (docs/agents/run-plan.md): kept here, proposed by the master's plan_threads, started by the
+  // host on his press (runPlan/). It looks again whenever a thread of a planned batch moves, and each 20 s for what
+  // no thread's move says (a landing, a far thread's state).
+  const runPlanPickOf = (masterId: string, t: PlanThread): RolePick | null => t.pick ?? registry.masterRules?.pickFor(masterId, roleOfStart(t.threadType, t.role ?? null)) ?? null
+  const runPlans = new RunPlans(new RunPlanStore(db), {
+    now: () => Date.now(),
+    pickOf: runPlanPickOf,
+    runFact: (masterId, run) => {
+      const local = registry.get(run.sessionId)
+      if (local) {
+        const owes = batchRuns.owesChecks(masterId, local)
+        const at: RunFact['at'] = local.status === 'queued' ? 'queued' : registry.scheduler.afterState({ after: local.id }).met ? 'rest' : 'running'
+        return { at, lands: owes !== null, landed: (owes ?? 0) > 0 }
+      }
+      const far = crossHostAgents.children(masterId).find((r) => r.sessionId === run.sessionId)
+      if (!far) return run.host === 'here' ? { at: 'gone' } : undefined
+      const lands = canLand({ threadType: (far.threadType ?? null) as SessionMeta['threadType'], scope: far.work ? 'work' : undefined })
+      const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
+      const stale = !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
+      return { at: far.pending || far.placing || far.status === 'queued' ? 'queued' : rest ? 'rest' : 'running', lands, landed: !!far.landedSha, ...(stale ? { stale } : {}) }
+    },
+    ended: (masterId) => registry.get(masterId)?.archived !== false,
+    masterHere: (masterId) => {
+      const m = registry.get(masterId)
+      return !!m?.isMaster && !m.archived
+    },
+    names: (t) => !t.workspaceId && !t.linkedTask,
+    startedAs: (masterId, sessionId) => {
+      if (registry.get(sessionId) && registry.hasUserText(sessionId)) return { host: 'here' }
+      const far = crossHostAgents.children(masterId).find((r) => r.sessionId === sessionId)
+      return far ? { host: far.environmentId } : null
+    },
+    start: (masterId, t, brief, sessionId) => startPlanned(registry, masterId, t, runPlanPickOf(masterId, t), brief, sessionId),
+    tell: (masterId, line) => registry.whisper(masterId, line),
+    check: (caller, t) => planStartCheck(registry.get(caller.id) ?? (caller as SessionMeta), t, runPlanPickOf(caller.id, t)),
+    readFile: (path) => {
+      try {
+        return statSync(path).isFile() && statSync(path).size <= PLAN_BRIEF_MAX * 4 ? readFileSync(path, 'utf8') : null
+      } catch {
+        return null
+      }
+    }
+  })
+  setRunPlans(runPlans)
+  // The board's coming rows read the plan: each change, and each plan kept from before this boot (eta/host.ts `setRunPlan`).
+  runPlans.store.onChange((plan) => etas.setRunPlan(plan.masterId, plan))
+  for (const id of runPlans.store.masters()) {
+    const plan = runPlans.store.get(id)
+    if (plan) etas.setRunPlan(id, plan)
+  }
+  const runPlanMasters = (): Set<string> => new Set(runPlans.store.masters())
+  const offRunPlanMeta = registry.onMeta((m) => {
+    if (m.masterId && runPlanMasters().has(m.masterId)) void runPlans.runner.tick(m.masterId)
+  })
+  const runPlanTick = setInterval(() => {
+    for (const id of runPlanMasters()) void runPlans.runner.tick(id)
+  }, 20_000)
+  runPlanTick.unref?.()
   const offGateRuns = gateQueue().onRun((run) => {
     etas.gateRan(run.ms, run)
     // A batch step's own run: how long it ran, for its length once the step is marked over.
@@ -4924,6 +4989,8 @@ export async function startServer(
     })
     // A batch's finish moved: every socket hears it, for the briefs that follow a master with no board open.
     const offMasterEta = etas.onFinish((masterId, eta) => emitPush({ push: 'master-eta', masterId, eta }))
+    // A master's run plan moved: every socket hears it (small: the rev, the state and the presses owed).
+    const offRunPlan = runPlans.onPush((p) => emitPush(p))
     // A master's line read only once the reader came back: to a socket that asked for the briefs (a peer's menu bar,
     // a Masters page), whose answer may have gone out without it or still be on its way (G R5-S1).
     let askedMasters = false
@@ -6010,6 +6077,35 @@ export async function startServer(
             registry.markUnread(req.params.sessionIds, true)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          // A master's run plan (runPlan/): reads for any key that reads; Start, a release and a go only as his press.
+          case 'runPlan.get':
+            sendFrame({ id: req.id, ok: true, result: runPlans.get(req.params.masterId, req.params.since) })
+            break
+          case 'runPlan.brief':
+            sendFrame({ id: req.id, ok: true, result: runPlans.brief(req.params.masterId, req.params.itemId) })
+            break
+          case 'runPlan.start':
+          case 'runPlan.release':
+          case 'runPlan.sendGo': {
+            const press = hisPress(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }, req.method === 'runPlan.sendGo' ? 'A go with his message' : req.method === 'runPlan.start' ? 'Start' : 'Starting a round')
+            if ('refused' in press) throw new Error(press.refused)
+            if (req.method === 'runPlan.start') sendFrame({ id: req.id, ok: true, result: runPlans.start(req.params.masterId, req.params.rev, req.params.scope, press.via) })
+            else if (req.method === 'runPlan.release') sendFrame({ id: req.id, ok: true, result: runPlans.release(req.params.masterId, req.params.rev, req.params.round, press.via) })
+            else {
+              const target = registry.get(req.params.sessionId)
+              if (!target?.isMaster) throw new Error('refused: a go goes with a message to a master')
+              // The go first, so the turn his message starts reads it; a send that fails takes it back.
+              const approved = runPlans.go(target.id, press.via)
+              try {
+                await registry.send(target.id, req.params.text, { attachments: req.params.attachments, by: userTextByOf(principal) })
+              } catch (err) {
+                runPlans.heardHim(target.id, press.via)
+                throw err
+              }
+              sendFrame({ id: req.id, ok: true, result: { approved } })
+            }
+            break
+          }
           case 'session.clearNeed': {
             // His press alone: nothing that can raise a need may hide one (needClear.ts).
             const refusal = needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
@@ -6621,7 +6717,10 @@ export async function startServer(
             else sendFrame({ id: req.id, ok: false, error: `no row ${req.params.seq} in session ${req.params.sessionId}` })
             break
           }
-          case 'session.send':
+          case 'session.send': {
+            // His own message to a master without the go: a go he gave before and the master has not spent is taken back.
+            const said = hisPress(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }, 'A message')
+            if ('via' in said) runPlans.heardHim(req.params.sessionId, said.via)
             registry.setQuietAway(req.params.sessionId, req.params.quietAway)
             await registry.send(req.params.sessionId, req.params.text, {
               provider: req.params.provider,
@@ -6634,6 +6733,7 @@ export async function startServer(
             })
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          }
           case 'session.forward':
             sendFrame({
               id: req.id,
@@ -6823,7 +6923,8 @@ export async function startServer(
           case 'app.planThreads': {
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
-            sendFrame({ id: req.id, ok: true, result: etas.planThreads(caller, req.params) })
+            const { sessionId: _s, ...planArgs } = req.params
+            sendFrame({ id: req.id, ok: true, result: planThreadsTool(caller, planArgs) })
             break
           }
           case 'app.askUser': {
@@ -7726,6 +7827,7 @@ export async function startServer(
       offBoardStatus()
       offBoardEta()
       offMasterEta()
+      offRunPlan()
       offMasterLine()
       offBoardSeen()
       boardWatch.drop(connection)
@@ -7871,6 +7973,8 @@ export async function startServer(
   if (limitWaits.length) registry.limitWaits = limitWaits
   registry.startLimitResumer(Number(process.env.TEMP_CODE_LIMIT_TICK_MS) || undefined)
   registry.scheduler.holdUntil(bootResume)
+  // A run plan starts nothing before the boot resume either; then it settles the starts a restart cut (runner.ts).
+  runPlans.runner.holdUntil(bootResume)
   // The boot's hold on every start ends with it: the forecasts that had no start to count on look again.
   void bootResume.finally(() => etasNow()?.waitsChanged()).catch(() => undefined)
   // A batch's deploy that restarted this process: closed from the trigger's files, then `then` (batch.ts).
@@ -8193,6 +8297,9 @@ export async function startServer(
       etas.dispose()
       offGateRuns()
       setEtas(null)
+      clearInterval(runPlanTick)
+      offRunPlanMeta()
+      setRunPlans(null)
       runWatch.dispose()
       heldUpdates.close()
       reviewPins.dispose()

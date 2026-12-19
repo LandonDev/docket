@@ -16,7 +16,9 @@ import { NOTES_STREAK_STOP, POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, POST_ST
 import { ThreadTypeSchema } from '@shared/domain'
 import { REASONING_LEVELS } from '@shared/catalog'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
-import { EtaRequestSchemas, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
+import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL } from '@shared/contract-eta'
+import { AppPlanThreadsRequestSchema } from '@shared/contract-runplan'
+import { PLAN_THREADS_MAX } from '@shared/runPlan'
 import {
   ADOPT_THREAD_PARAMS,
   ADOPT_THREAD_TOOL_DESCRIPTION,
@@ -682,16 +684,20 @@ describe('app-mcp-bridge plan_threads', () => {
     expect(bridge.METHOD_FOR.plan_threads).toBe('app.planThreads')
   })
 
-  it('holds one limit on the list for every harness: the bridge listing, the claude tool and the RPC schema', () => {
+  it('holds one limit on the plan for every harness: the bridge listing, the claude tool and the RPC schema', () => {
     const tool = bridge.MASTER_TOOLS.find((x) => x.name === PLAN_THREADS_TOOL)!
-    expect((tool.inputSchema.properties.threads as { maxItems?: number }).maxItems).toBe(PLANNED_MAX)
-    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Thread ${i}` }))
-    expect(PLAN_THREADS_SHAPE.threads.safeParse(list(PLANNED_MAX)).success).toBe(true)
-    expect(PLAN_THREADS_SHAPE.threads.safeParse(list(PLANNED_MAX + 1)).success).toBe(false)
-    const rpc = EtaRequestSchemas.find((s) => s.shape.method.value === 'app.planThreads')!
-    const ask = (n: number) => rpc.safeParse({ id: '1', method: 'app.planThreads', params: { sessionId: 's', threads: list(n) } }).success
-    expect(ask(PLANNED_MAX)).toBe(true)
-    expect(ask(PLANNED_MAX + 1)).toBe(false)
+    expect((tool.inputSchema.properties.threads as { maxItems?: number }).maxItems).toBe(PLAN_THREADS_MAX)
+    for (const [name, schema] of Object.entries(tool.inputSchema.properties)) expect((schema as { description?: string }).description, name).toBe(PLAN_THREADS_PARAMS[name as keyof typeof PLAN_THREADS_PARAMS])
+    const list = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `Thread ${i}`, brief: 'b' }))
+    expect(PLAN_THREADS_SHAPE.threads.safeParse(list(PLAN_THREADS_MAX)).success).toBe(true)
+    expect(PLAN_THREADS_SHAPE.threads.safeParse(list(PLAN_THREADS_MAX + 1)).success).toBe(false)
+    const ask = (n: number) => AppPlanThreadsRequestSchema.safeParse({ id: '1', method: 'app.planThreads', params: { sessionId: 's', threads: list(n) } }).success
+    expect(ask(PLAN_THREADS_MAX)).toBe(true)
+    expect(ask(PLAN_THREADS_MAX + 1)).toBe(false)
+    // Every field a thread takes on the claude tool, the bridge's copy takes too.
+    const item = tool.inputSchema.properties.threads as { items: { properties: Record<string, unknown> } }
+    const claude = (PLAN_THREADS_SHAPE.threads.unwrap().element as { shape: Record<string, unknown> }).shape
+    expect(Object.keys(item.items.properties).sort()).toEqual(Object.keys(claude).sort())
   })
 })
 

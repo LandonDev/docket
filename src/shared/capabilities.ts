@@ -448,6 +448,12 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'session.markUnread': 'operate',
   // Clearing a Needs you hides what asks for him: the key that may answer an approval, and only as his press (server/needClear.ts).
   'session.clearNeed': 'approve',
+  // A master's run plan (contract-runplan.ts): reads, and his presses, which also pass only his press (server/hisPress.ts).
+  'runPlan.get': 'read',
+  'runPlan.brief': 'read',
+  'runPlan.start': 'approve',
+  'runPlan.release': 'approve',
+  'runPlan.sendGo': 'approve',
   // A master thread's batch (contract-batch.ts): reads, the rules a person may set, the batch's membership and its end.
   'batch.get': 'read',
   'batch.board': 'read',

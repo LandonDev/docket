@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import { ThreadTypeSchema } from './domain'
+import { AttachmentSchema } from './events'
 import { RolePickSchema } from './rules'
 import { RULE_ROLES } from './standingRules'
 import { BatchStepSpecSchema } from './contract-batch'
+import { PLAN_THREADS_PARAMS } from './contract-eta'
 import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_NOTE_MAX, PLAN_ROUNDS_MAX, PLAN_THREADS_MAX, PLAN_TITLE_MAX, type PlanView, type RunPlan } from './runPlan'
 
 /**
@@ -165,7 +167,11 @@ export const RunPlanRequestSchemas = [
   // → RunPlanPress. His press alone. `rev` is the plan he saw: the host starts nothing when the plan has moved since.
   request('runPlan.start', z.object({ masterId: z.string(), rev: z.number().int(), scope: StartScopeSchema })),
   // → RunPlanPress. His press alone: a later round begins now, past its rule. Only what he approved in it starts.
-  request('runPlan.release', z.object({ masterId: z.string(), rev: z.number().int(), round: id }))
+  request('runPlan.release', z.object({ masterId: z.string(), rev: z.number().int(), round: id })),
+  // → { approved: string[] }. His own message to a master with "go" on: the send and the go are one press, stamped
+  //   by the host as his (his answer 10). A plan waiting for Start starts now; with none, the master's next
+  //   proposal starts without a press. His next message without it takes the go back.
+  request('runPlan.sendGo', z.object({ sessionId: z.string(), text: z.string().min(1).max(200_000), attachments: z.array(AttachmentSchema).optional() }))
 ] as const
 
 /** The `run-plan` push: a master's plan, or how it reads, moved. A window that shows it asks `runPlan.get`. */
@@ -218,39 +224,34 @@ const PlanRoundArgSchema = z.object({ id: id.optional(), name: z.string().max(80
 
 const PlanEndArgSchema = z.object({ steps: z.array(BatchStepSpecSchema).max(20), land: z.string().max(40).optional(), then: z.string().max(40).optional() })
 
-const PlanChangeArgSchema = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('add'), thread: PlanThreadArgSchema, before: id.optional() }),
-  z.object({ op: z.literal('drop'), id }),
-  z.object({ op: z.literal('set'), id, fields: z.object({ title: title.optional(), ...draftShape }) }),
-  z.object({ op: z.literal('move'), id, round: id.optional(), before: id.optional() }),
-  z.object({ op: z.literal('addRound'), id: id.optional(), name: z.string().max(80).optional(), note: z.string().max(PLAN_NOTE_MAX).optional(), begins: RoundBeginsSchema.optional(), before: id.optional() }),
-  z.object({ op: z.literal('setRound'), id, name: z.string().max(80).nullable().optional(), note: z.string().max(PLAN_NOTE_MAX).nullable().optional(), begins: RoundBeginsSchema.optional() }),
-  z.object({ op: z.literal('dropRound'), id })
-])
+/** One change, flat so the tool's schema stays small: `op` says which fields it reads (runPlan/tool.ts `opsOf`). */
+const PlanChangeArgSchema = z.object({
+  op: z.enum(['add', 'drop', 'set', 'move', 'addRound', 'setRound', 'dropRound']),
+  /** the thread's or the round's id; for add, the new thread's own id is `thread.id` */
+  id: id.optional(),
+  /** add and set: the thread's fields */
+  thread: PlanThreadArgSchema.partial().optional(),
+  /** move: the round it goes to */
+  round: id.optional(),
+  /** add, move, addRound: before this thread or round; absent, at the end */
+  before: id.optional(),
+  name: z.string().max(80).optional(),
+  note: z.string().max(PLAN_NOTE_MAX).optional(),
+  begins: RoundBeginsSchema.optional()
+})
 export type PlanChangeArg = z.infer<typeof PlanChangeArgSchema>
 
-export const PLAN_THREADS_PARAM_WORDS = {
-  basedOn: 'The plan rev you last read. Refused when he changed the plan after it: the answer carries his changes.',
-  threads:
-    'The whole plan: every thread still to start. Each: title, threadType, brief (its first message) or briefPath (a file read once), and where it differs from your rules: round, model with reasoning, review, computer, after (ids or titles it waits for), minutes.',
-  rounds: 'With threads: the rounds in order, each {id, name, begins: landed | rest | press}. None: one round.',
-  changes: 'In place of threads: add, drop, set, move, addRound, setRound, dropRound. By id, as the last answer gave them.',
-  end: 'The end steps you propose, as batch_rules takes them. They wait for his Start with the rest.',
-  note: 'One line on why this shape.',
-  atOnce: 'At most this many of the plan threads live at once.',
-  ifLimited: 'The model to use when one is out.'
-} as const
 
 /** plan_threads' arguments: the claude tool's shape, and the body of `app.planThreads` on the bridge. */
 export const PLAN_THREADS_SHAPE = {
-  basedOn: z.number().int().optional().describe(PLAN_THREADS_PARAM_WORDS.basedOn),
-  threads: z.array(PlanThreadArgSchema).max(PLAN_THREADS_MAX).optional().describe(PLAN_THREADS_PARAM_WORDS.threads),
-  rounds: z.array(PlanRoundArgSchema).max(PLAN_ROUNDS_MAX).optional().describe(PLAN_THREADS_PARAM_WORDS.rounds),
-  changes: z.array(PlanChangeArgSchema).max(PLAN_THREADS_MAX).optional().describe(PLAN_THREADS_PARAM_WORDS.changes),
-  end: PlanEndArgSchema.optional().describe(PLAN_THREADS_PARAM_WORDS.end),
-  note: z.string().max(PLAN_NOTE_MAX).optional().describe(PLAN_THREADS_PARAM_WORDS.note),
-  atOnce: z.number().int().min(1).max(PLAN_THREADS_MAX).optional().describe(PLAN_THREADS_PARAM_WORDS.atOnce),
-  ifLimited: RolePickSchema.optional().describe(PLAN_THREADS_PARAM_WORDS.ifLimited)
+  basedOn: z.number().int().optional().describe(PLAN_THREADS_PARAMS.basedOn),
+  threads: z.array(PlanThreadArgSchema).max(PLAN_THREADS_MAX).optional().describe(PLAN_THREADS_PARAMS.threads),
+  rounds: z.array(PlanRoundArgSchema).max(PLAN_ROUNDS_MAX).optional().describe(PLAN_THREADS_PARAMS.rounds),
+  changes: z.array(PlanChangeArgSchema).max(PLAN_THREADS_MAX).optional().describe(PLAN_THREADS_PARAMS.changes),
+  end: PlanEndArgSchema.optional().describe(PLAN_THREADS_PARAMS.end),
+  note: z.string().max(PLAN_NOTE_MAX).optional().describe(PLAN_THREADS_PARAMS.note),
+  atOnce: z.number().int().min(1).max(PLAN_THREADS_MAX).optional().describe(PLAN_THREADS_PARAMS.atOnce),
+  ifLimited: RolePickSchema.optional().describe(PLAN_THREADS_PARAMS.ifLimited)
 }
 export const PlanThreadsArgsSchema = z.object(PLAN_THREADS_SHAPE)
 export type PlanThreadsArgs = z.infer<typeof PlanThreadsArgsSchema>

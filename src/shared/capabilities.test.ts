@@ -127,6 +127,10 @@ describe('METHOD_CAPABILITY', () => {
         'session.clearNeed',
         // his one-time code for a code card answers it, as session.approve does
         'computer.code',
+        // a run plan's Start, a round's release and a go with his message decide what starts (server/hisPress.ts)
+        'runPlan.start',
+        'runPlan.release',
+        'runPlan.sendGo',
         'computer.preview.start',
         'computer.preview.ack',
         'computer.preview.stop',

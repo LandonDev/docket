@@ -106,3 +106,10 @@ export class RunPlans {
     })
   }
 }
+
+let current: RunPlans | null = null
+/** This host's run plans, once server/index.ts has made them; null before, and in a test that makes none. */
+export const runPlans = (): RunPlans | null => current
+export function setRunPlans(plans: RunPlans | null): void {
+  current = plans
+}
