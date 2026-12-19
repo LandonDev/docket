@@ -100,6 +100,8 @@ finish() {
   set +e
   if [[ -n $trial ]]; then systemctl stop "$trial.service"; fi
   if [[ -n $scratch ]]; then rm -rf -- "$scratch"; fi
+  # An ask left behind (the update died between it and the restart) is taken back: the host opens again.
+  drain_clear
   if ((flipped)); then
     echo "ERROR: update of $ref failed after flip (exit $status)" >&2
     rollback || status=1
@@ -261,7 +263,12 @@ flipped=1
 if [[ -n $old ]]; then link_to previous "$old"; else rm -f "$builds/previous"; fi
 link_to current "$candidate"
 echo "COMMIT: current=$(basename "$candidate") previous=$(basename "$old")"
+# Running work reaches a stopping point first (box-update-lib.sh drain_before_restart: the host parks each turn at
+# the end of its call, and a gate, a release, a landing or a publish holds the restart until it ends). The ask stays
+# in place through the restart, so the host never takes it for called off; it is cleared once the new build answers.
+if [[ -n $old ]]; then drain_before_restart "$ref" "$data"; fi
 systemctl restart temp-code.service
+drain_clear
 wait_ready "$candidate" "$data" 7677 temp-code.service
 # Root-only one-shot fault file for proving rollback after a healthy restart.
 if [[ -f /run/temp-code-update-force-post-flip-failure ]]; then

@@ -130,6 +130,30 @@ describe('DeployTrigger', () => {
     trigger.dispose()
   })
 
+  it('a second ask for the deploy running joins it: the same tag, or master bound to the same commit; any other is refused', async () => {
+    const dir = triggerDir()
+    const trigger = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5 })
+    const first = await trigger.deploy('v1.0.273', 'first')
+    expect(first.id).toBe('first')
+    // The step asked again after the restart its own deploy made: no new request, the answer names the run it joined.
+    const again = await trigger.deploy('v1.0.273', 'second')
+    expect(again.id).toBe('first')
+    expect(again.phase).toBe('pending')
+    expect(trigger.log.snapshot().text).toContain('asked for again; joined the one running')
+    await expect(trigger.deploy('v1.0.274', 'third')).rejects.toThrow('in progress')
+    runnerStart(dir)
+    runnerLog(dir, '== box-update v1.0.273\n')
+    runnerExit(dir, 0)
+    await new Promise((r) => setTimeout(r, 30))
+    // master bound to a commit: the same commit joins, another, or master unbound, is refused.
+    const sha = 'a'.repeat(40)
+    await trigger.deploy('master', 'bound', sha)
+    expect((await trigger.deploy('master', 'other-master', sha)).id).toBe('bound')
+    await expect(trigger.deploy('master', 'moved', 'b'.repeat(40))).rejects.toThrow('in progress')
+    await expect(trigger.deploy('master', 'plain')).rejects.toThrow('in progress')
+    trigger.dispose()
+  })
+
   it('reads a deploy in flight or finished from the files alone (this process restarted into the new build)', async () => {
     const dir = triggerDir()
     writeFileSync(join(dir, 'ref'), 'master\n')

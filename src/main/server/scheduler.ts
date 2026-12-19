@@ -174,6 +174,20 @@ export class ThreadScheduler {
     return this.detach
   }
 
+  /** The host starts no turn for now, and why, as each waiting row says it (an update's drain, updateDrain.ts). */
+  private closedLine: QueuedLine | null = null
+
+  /** Close the door to new turns with the words a waiting row shows, or open it (null) and start what waited. */
+  close(detail: string | null): void {
+    const was = this.closedLine
+    this.closedLine = detail === null ? null : queuedLine(detail)
+    if (was?.line !== this.closedLine?.line) this.schedule()
+  }
+
+  get closed(): boolean {
+    return this.closedLine !== null
+  }
+
   /** Hold every start until the promise settles (the boot resume), then tick. */
   holdUntil(until: Promise<unknown>): void {
     this.held = true
@@ -237,7 +251,7 @@ export class ThreadScheduler {
    * queue.
    */
   hasRoom(): boolean {
-    if (this.held || this.reg.memoryLow?.()) return false
+    if (this.held || this.closedLine || this.reg.memoryLow?.()) return false
     if (this.reg.queued().length > 0) return false
     return this.slots() < this.cap()
   }
@@ -286,12 +300,18 @@ export class ThreadScheduler {
    * boot. `first` and `optIn` (the create asked to queue, or a master made
    * it) bring `after` and the boot hold in; the cap applies to every start
    * that needs a harness (`harness`: one is already up or booting, so its
-   * slot is held).
+   * slot is held). While the door is closed (an update drains), every send
+   * that would open a turn waits, a harness up or not; `opens: false` is a
+   * message into a turn already open, which goes in.
    */
   admit(
     session: Pick<SessionMeta, 'id' | 'after' | 'parentId'>,
-    opts: { first?: boolean; optIn?: boolean; harness?: boolean } = {}
+    opts: { first?: boolean; optIn?: boolean; harness?: boolean; opens?: boolean } = {}
   ): Admission {
+    if (this.closedLine && opts.opens !== false) {
+      this.noteQueued(session.id)
+      return 'queue'
+    }
     if (!session.parentId && opts.optIn && opts.first !== false) {
       // The boot resume is still bringing threads back: wait for the picture to settle.
       if (this.held) return 'queue'
@@ -488,7 +508,7 @@ export class ThreadScheduler {
    * short: a pass then gives out no slot, however many are free).
    */
   line(): { queued: SessionMeta[]; closed: boolean } {
-    return { queued: this.ordered(), closed: this.held || (this.reg.memoryLow?.() ?? false) }
+    return { queued: this.ordered(), closed: this.held || this.closedLine !== null || (this.reg.memoryLow?.() ?? false) }
   }
 
   private async pass(): Promise<void> {
@@ -540,6 +560,10 @@ export class ThreadScheduler {
       }
       if (this.held) {
         lines.set(s.id, QUEUED)
+        continue
+      }
+      if (this.closedLine) {
+        lines.set(s.id, this.closedLine)
         continue
       }
       if (free <= 0) {
@@ -662,6 +686,7 @@ export class ThreadScheduler {
     const after = this.afterState(session)
     if (!after.met) return waitingLine(after)
     if (this.held) return QUEUED
+    if (this.closedLine) return this.closedLine
     return capLine(this.slots(), this.cap(), this.reg.memoryLow?.() ?? false)
   }
 

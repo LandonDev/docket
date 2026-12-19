@@ -47,6 +47,8 @@ import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, QUEUE_LEFT_BEHIND, runSessionBatch, type SessionBatchAction } from './sessionBatch'
 import { SLOT_WAIT_WORDS, ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
+import { OpenCalls, type DrainThread } from './updateDrain'
+import { DRAIN_PARKED_SETTING, DRAIN_QUEUED_DETAIL, parkedNudge, readParked } from '@shared/updateDrain'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
 import type { Admission } from './admission'
 import type { AwayChange, AwayService } from './away'
@@ -1212,6 +1214,12 @@ export class SessionRegistry {
   private readonly steers = new Map<string, Map<string, { state: SteerState; fallback: boolean; pointed?: number; carried?: boolean; uncertain?: boolean }>>()
   /** The shell and subagent calls open in each thread's turn, for a steer to move aside (steerMove.ts). */
   private readonly callsInFlight = new CallsInFlight()
+  /** The calls open in each turn, as an update's drain reads them (updateDrain.ts): a thread between two calls stands at a stopping point. */
+  private readonly openCalls = new OpenCalls()
+  /** A thread's working call ended with none left open. Set by the server (the drain's `callEnded`). */
+  onCallEnded?: (sessionId: string) => void
+  /** Threads an update's drain parked in this process, with the background commands that ended with each harness. */
+  private readonly updateParked = new Map<string, string[]>()
   /** A steer sits unread behind a call still under the floor: the timer that moves the call when it gets there. */
   private readonly steerMoveTimers = new Map<string, NodeJS.Timeout>()
   /** Calls the harness is being asked to move right now, by call id: the answer every caller shares. */
@@ -2619,6 +2627,69 @@ export class SessionRegistry {
     return freed
   }
 
+  // ── an update's drain (updateDrain.ts) ─────────────────────────────────
+
+  /** Every thread with a harness at work, as the drain reads it: its turn open (running, or starting while its
+   *  message is on its way) or over with its own commands still running (watching). A turn waiting on him is left as
+   *  it is: a restart keeps its card. */
+  drainThreads(): DrainThread[] {
+    const out: DrainThread[] = []
+    for (const id of new Set([...this.handles.keys(), ...this.starting.keys()])) {
+      const meta = this.row(id)
+      if (!meta || meta.archived) continue
+      if (meta.status !== 'running' && meta.status !== 'starting' && meta.status !== 'watching') continue
+      const jobs = (this.watching.get(id) ?? []).filter((t) => !t.foreground).map((t) => ({ label: t.label, startedAt: t.startedAt, kind: t.kind }))
+      const status = meta.status === 'watching' ? 'watching' : meta.status === 'starting' || this.starting.has(id) ? 'starting' : 'running'
+      out.push({ id, status, ...this.openCalls.counts(id), jobs })
+    }
+    return out
+  }
+
+  /** Whether the host starts no new turn (the drain's): a send that would open one waits queued with its words kept,
+   *  and starts when the door opens or after the restart. */
+  closeTurns(closed: boolean): void {
+    this.scheduler.close(closed ? DRAIN_QUEUED_DETAIL : null)
+  }
+
+  /** Park a thread for an update: its harness is put down where it stands, between two steps, and its row stays
+   *  running with its place in the restart ledger, so the boot brings it back as it does a cut turn, told it was
+   *  parked. `at`: when the drain began (one record a drain). Throws when its turn is no longer open. */
+  async parkForUpdate(sessionId: string, jobs: string[], at: number): Promise<void> {
+    const meta = this.row(sessionId)
+    if (!meta || (meta.status !== 'running' && meta.status !== 'starting')) throw new Error('its turn is over')
+    // The marks first: with no harness behind the row, the liveness sweep and the limit resumer leave it alone, a
+    // shutdown records it, and its dead harness's last words are dropped.
+    this.updateParked.set(sessionId, jobs)
+    this.resumePending.add(sessionId)
+    const record = readParked(this.store.getSetting(DRAIN_PARKED_SETTING))
+    const next = record && record.at === at ? record : { at, threads: {} }
+    next.threads[sessionId] = jobs
+    this.store.setSetting(DRAIN_PARKED_SETTING, JSON.stringify(next))
+    this.recordMidTurn(sessionId, Date.now())
+    await this.dropHandle(sessionId, { replacing: true })
+  }
+
+  /** The update did not come: a parked thread goes on, on a fresh harness, told the update was called off. */
+  async resumeParked(sessionId: string): Promise<void> {
+    if (!this.updateParked.has(sessionId)) return
+    await this.resumeStopped(sessionId, { calledOff: true })
+  }
+
+  /** What ended with a parked thread's harness, once: this process's mark, else (after the restart) the drain's
+   *  record on disk. Null for a thread no drain parked. `consume`: the resume that tells it. */
+  private takeParked(sessionId: string, consume: boolean): string[] | null {
+    const here = this.updateParked.get(sessionId)
+    if (!consume) return here ?? null
+    this.updateParked.delete(sessionId)
+    const record = readParked(this.store.getSetting(DRAIN_PARKED_SETTING))
+    const kept = record?.threads[sessionId]
+    if (record && kept) {
+      delete record.threads[sessionId]
+      this.store.setSetting(DRAIN_PARKED_SETTING, Object.keys(record.threads).length ? JSON.stringify(record) : null)
+    }
+    return here ?? kept ?? null
+  }
+
   /** Shutdown (SIGTERM, before-quit): every thread whose turn is in flight,
    *  with a harness behind it (or one queued for a resume that this process
    *  never got to), so the next boot can resume it (resumeAfterBoot.ts). A
@@ -2672,7 +2743,7 @@ export class SessionRegistry {
    *  Throws when the harness cannot boot or refuses the nudge; the row then
    *  reads error, as a failed Continue does. */
   /** `still`: a queued boot nudge's own last check (`startQueued`), asked with this one at the driver's dispatch. */
-  async resumeStopped(sessionId: string, opts: { restartedAt?: number; still?: () => boolean } = {}): Promise<boolean> {
+  async resumeStopped(sessionId: string, opts: { restartedAt?: number; still?: () => boolean; calledOff?: boolean } = {}): Promise<boolean> {
     if (this.closed) return false
     // A sister's cut answer stays cut: the host never nudges her; he asks again.
     if (this.store.sisterOf(sessionId)) return false
@@ -2718,6 +2789,8 @@ export class SessionRegistry {
     // What it waited on when the host went down, when its turn was over and only its commands kept it alive.
     const lost = this.lostWatches.get(sessionId)
     this.lostWatches.delete(sessionId)
+    // Parked by an update's drain between two steps, not cut: its one line says so, and names what ended with its harness.
+    const parked = this.takeParked(sessionId, opts.restartedAt !== undefined || opts.calledOff === true)
     // A cut turn goes on as the turn it was; a watching thread's nudge is the app's.
     this.nextTurnBy.set(sessionId, meta.status === 'watching' || lost ? 'app' : this.turnStartedBy(sessionId))
     this.append(sessionId, { type: 'status', status: 'starting' })
@@ -2735,7 +2808,9 @@ export class SessionRegistry {
       await this.sendCarryingRules(
         handle,
         sessionId,
-        lost
+        parked && !lost
+          ? parkedNudge(parked, when, opts.calledOff === true)
+          : lost
           ? lostWatchNudge(lost, when)
           : `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. A command that was running, in the foreground or the background, died with the harness: start it again if it is still needed. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`,
         { still: opts.still ? () => still() && opts.still!() : still }
@@ -2762,7 +2837,7 @@ export class SessionRegistry {
     this.append(sessionId, {
       type: 'status',
       status: 'running',
-      detail: when ? `Resumed after the host restarted at ${when}` : 'Resumed on a fresh harness'
+      detail: parked && !lost ? (opts.calledOff ? 'Resumed: the update was called off' : 'Resumed after the update') : when ? `Resumed after the host restarted at ${when}` : 'Resumed on a fresh harness'
     })
     this.lastActivity.set(sessionId, Date.now())
     return true
@@ -2828,6 +2903,8 @@ export class SessionRegistry {
     if (this.starting.has(sessionId) && this.stopBooting.has(sessionId)) return true
     const handle = this.handles.get(sessionId)
     if (handle && handle.alive?.() !== false) return false
+    // Put down by an update's drain, on purpose: its row waits for the boot's resume, never read as a crash.
+    if (!handle && this.updateParked.has(sessionId)) return false
     this.harnessGoneSince.delete(sessionId)
     const status = this.store.getSession(sessionId)?.status
     // Parked: no harness by the sweep's choice, and the wake resumes it.
@@ -5920,7 +5997,9 @@ export class SessionRegistry {
     // its stamp are stored exactly as a held-back boot stores them; the
     // message waits at the front of the queue and `startQueued` sends it.
     const harness = this.handles.has(sessionId) || this.starting.has(sessionId)
-    if (!opts?.echoed && !sisterTurn && this.scheduler.admit(meta, { first, optIn: this.wantsQueue(meta), harness }) === 'queue') {
+    // A message into a turn already open goes in; one that would open a turn waits while an update drains (`opens`).
+    const turnOpen = ((at) => at === 'running' || at === 'starting' || at === 'waiting')(this.row(sessionId)?.status)
+    if (!opts?.echoed && !sisterTurn && this.scheduler.admit(meta, { first, optIn: this.wantsQueue(meta), harness, opens: !turnOpen }) === 'queue') {
       this.spans.drop(sessionId)
       this.queueOptIn.delete(sessionId)
       this.append(sessionId, { type: 'status', status: 'queued' })
@@ -9161,6 +9240,7 @@ export class SessionRegistry {
     this.starting.delete(sessionId)
     // The process takes its calls with it: nothing of them is left to move for a steer.
     this.callsInFlight.forget(sessionId)
+    this.openCalls.forget(sessionId)
     this.runsInFlight.forget(sessionId)
     this.callTasks.delete(sessionId)
     this.disarmSteerMove(sessionId)
@@ -9308,6 +9388,8 @@ export class SessionRegistry {
     }
     const existing = this.handles.get(sessionId)
     if (existing) return existing
+    // A thread an update's drain parked gets a harness again (his message, the release, the boot): the sweep reads it as any other.
+    if (this.updateParked.has(sessionId) && !this.starting.has(sessionId)) this.resumePending.delete(sessionId)
     const inflight = this.starting.get(sessionId)
     if (inflight) {
       // A boot started for another model than this turn's (a nudge's Opus 5.5 whose loan has ended): put down, and this
@@ -9395,6 +9477,8 @@ export class SessionRegistry {
           accountOf: () => this.store.getSession(sessionId)?.account ?? current,
           emit: (event) => {
             if (this.closed) return
+            // A harness an update's drain put down says nothing more of its turn: the row waits as it stood.
+            if (this.updateParked.has(sessionId) && !this.handles.has(sessionId) && !this.starting.has(sessionId)) return
             // A kickoff in flight owns its outcome: the driver's idle waits for it (`startQueued`).
             const kicking = event.type === 'status' && event.status === 'idle' ? this.kicking.get(sessionId) : undefined
             if (kicking) {
@@ -9784,6 +9868,7 @@ export class SessionRegistry {
     if (event.type === 'turn-complete' || (event.type === 'status' && (event.status === 'idle' || event.status === 'error'))) this.steersSettled(sessionId)
     // The calls a steer may move aside; one the model starts with a steer still unread is timed from here.
     this.callsInFlight.observe(sessionId, event, row.ts)
+    if (this.openCalls.observe(sessionId, event)) this.onCallEnded?.(sessionId)
     // The commands the open turn waits on, as rows of what it runs; a task that settled, kept a while with how it ended.
     // A row that leaves (its command returned) or an ending that arrives is said at once, not at the next push.
     const closed = this.runsInFlight.closed(sessionId, event, row.ts)

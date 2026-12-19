@@ -1675,6 +1675,9 @@ describe('Batches: publish and deploy', () => {
     w.deploy.line('MODULES: reused from build-1 (bun.lock unchanged, abc)')
     expect(b.get('m').steps[4].progress).toEqual({ done: 2, total: 7, label: 'modules' })
     w.deploy.line('BUILD: skipped; v1.0.277 abc is prebuilt and its modules are reused')
+    // The box drains before its restart: the step's line on the board says so in the host's words.
+    w.deploy.line('DRAIN: Updating after 3 threads reach a stopping point, within 2 minutes')
+    expect(steps(b.get('m')).deploy).toEqual(['running', 'Updating after 3 threads reach a stopping point, within 2 minutes'])
     w.deploy.line('TRIAL PASS: build-2 port=7690 sha=abc')
     w.deploy.line('COMMIT PASS: build-2 sha=abc')
     expect(b.get('m').steps[4].progress).toEqual({ done: 5, total: 7, label: 'commit' })
@@ -1689,6 +1692,70 @@ describe('Batches: publish and deploy', () => {
     // The deploy of a v1.0.N says so again (the publish may have run elsewhere).
     expect(w.announced).toEqual(['1.0.277', '1.0.277'])
     expect(await b.stopStep('m', 'publish')).toEqual({ stopped: false })
+  })
+
+  it('a deploy of what the box already runs passes at once: no request, no restart', async () => {
+    const w = world()
+    const b = w.make()
+    b.setRules('m', { steps: FIVE })
+    w.set('b', { status: 'idle' })
+    // The box already runs the release this publish makes (a publish retried after its deploy, another master's).
+    w.deploy.set({ version: '1.0.277', phase: 'done', exit: 0, target: 'v1.0.277' })
+    b.landed(w.landed('a'))
+    const review = b.review('m')
+    await flush()
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await review
+    await flush()
+    expect(w.deploy.requested).toEqual([])
+    expect(steps(b.get('m')).deploy).toEqual(['passed', 'the box already runs v1.0.277'])
+    expect(b.get('m').steps[4].log).toContain('== the box already runs v1.0.277; nothing to deploy, no restart')
+  })
+
+  it('a deploy step that finds the same deploy running joins it, follows it by its id and takes its outcome', async () => {
+    const w = world()
+    // The trigger joins a second ask for the running deploy, and answers with that run (hostJobs.ts `sameAsRunning`).
+    const b = w.make({ deploy: { ...w.deploy, deploy: async () => w.deploy.status() } as BatchesDeps['deploy'] })
+    b.setRules('m', { steps: FIVE })
+    w.set('b', { status: 'idle' })
+    w.deploy.set({ phase: 'running', target: 'v1.0.277', id: 'theirs' })
+    b.landed(w.landed('a'))
+    const review = b.review('m')
+    await flush()
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await flush()
+    expect(steps(b.get('m')).deploy[0]).toBe('running')
+    expect(b.get('m').steps[4].log).toContain('== the deploy of v1.0.277 was already running; following it to its end')
+    expect(JSON.parse(w.store.getSetting('batch:m')!).deployId).toBe('theirs')
+    w.deploy.line('COMMIT PASS: build-2 sha=abc')
+    w.deploy.exit(0)
+    await review
+    await flush()
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
+  })
+
+  it('a deploy step that finds another deploy running waits for it to end, then asks for its own', async () => {
+    const w = world()
+    const b = w.make()
+    b.deployPollMs = 5
+    b.setRules('m', { steps: FIVE })
+    w.set('b', { status: 'idle' })
+    w.deploy.set({ phase: 'running', target: 'v1.0.276', id: 'other-master' })
+    b.landed(w.landed('a'))
+    const review = b.review('m')
+    await flush()
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await flush()
+    expect(steps(b.get('m')).deploy).toEqual(['running', 'waiting for the deploy of v1.0.276 to end'])
+    expect(w.deploy.requested).toEqual([])
+    w.deploy.exit(0)
+    await new Promise((r) => setTimeout(r, 40))
+    await flush()
+    expect(w.deploy.requested).toEqual(['v1.0.277'])
+    w.deploy.exit(0)
+    await review
+    await flush()
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
   })
 
   it('a red proof after a live release is a notice to the master that names the row and its log; the step stays passed', async () => {

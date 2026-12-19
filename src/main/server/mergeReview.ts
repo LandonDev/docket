@@ -889,6 +889,12 @@ export class MergeReviews {
     return `refused: this thread's landing of ${this.what(flight)} is still running (${this.where(flight)}), and a thread lands one branch at a time. Nothing was started for ${asked}. Wait for the <merge-report>, then call ${MERGE_BRANCH_TOOL_NAME} for ${asked}.`
   }
 
+  /** The threads with a landing in flight here now (its review, its gate, its merge), for an update's drain
+   *  (updateDrain.ts): a restart would cut each. */
+  inFlight(): string[] {
+    return [...new Set([...this.flights.keys(), ...this.pressed.keys()])]
+  }
+
   /** Where the thread's landing stands, in words; null with none in
    *  flight. A batch reads it: a child whose landing still runs is not done
    *  (batch.ts), however idle its row. So do its host's reads and its at-rest

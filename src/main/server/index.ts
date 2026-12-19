@@ -92,7 +92,9 @@ import type { Letter } from '@shared/devices/envelope'
 import { GivenComputer, givenComputerHooks, givenSetupHooks, storedKind, storedManaged } from './devices/given'
 import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harnessSync'
 import { PeerHomes } from './remote/peerHomes'
-import { DeployTrigger, Publisher, enforcesCommit, handleHost, scriptsEnv, type HostJobs } from './hostJobs'
+import { DeployTrigger, Publisher, enforcesCommit, handleHost, scriptsEnv, updaterDrains, type HostJobs } from './hostJobs'
+import { BOX_DATA_DIR, DrainDoor, LogDrain, UpdateDrain, sameDir } from './updateDrain'
+import { drainTimes, type DrainFact } from '@shared/updateDrain'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
 import { loginShell } from './loginShell'
 import { MemorySync, handleMemory, nudgeInTurn, takesMemoryNudge } from './remote/memorySync'
@@ -1089,7 +1091,11 @@ export async function startServer(
   // This computer's facts (hostFacts.ts), sent with its presence when a part moved; read on the running cap's own
   // 15 s memory read, started below once the cap is up.
   let screenDriveRef: ScreenDrive | null = null
+  // An update draining here before its restart (updateDrain.ts, made below once the engines it asks exist).
+  let drainFact: DrainFact | null = null
+  let logDrain: LogDrain | null = null
   const hostFacts = new HostFactsCollector({
+    drain: () => drainFact,
     admission: () => admission.state(),
     roomFor: (envId) =>
       crossHostThreads.capOf(envId) - crossHostThreads.liveThreadsOf(envId),
@@ -1456,7 +1462,7 @@ export async function startServer(
   harnessSync.start()
   // Deploy and publish from the app (hostJobs.ts): the box's trigger
   // directory and the Mac's release scripts, each a log sockets may tail.
-  const hostJobs: HostJobs = { deploy: new DeployTrigger({ version: build.version }), publish: new Publisher({ store, selfUpdate: options.selfUpdate }) }
+  const hostJobs: HostJobs = { deploy: new DeployTrigger({ version: build.version, heard: (lines) => logDrain?.heard(lines), ended: () => logDrain?.ended() }), publish: new Publisher({ store, selfUpdate: options.selfUpdate }) }
   // The computer proofs a publish left due, run on the installed app's Mac while he is away (nightProofs.ts).
   const personIdle = options.personIdle
   const nightProofs =
@@ -4444,6 +4450,37 @@ export async function startServer(
   convergeRef = converge
   // The box looks at its own want once it is up; a computer at each link-up to its box and on the box's word.
   if (fleetWants) setTimeout(() => void converge.kick(), 10_000).unref?.()
+  // An update lets running work reach a stopping point before it restarts this host (updateDrain.ts): no new turn
+  // starts, each running turn is parked at the end of its call, and a gate, a release, a landing or a publish holds
+  // the restart until it ends. The updater asks through the deploy trigger's folder; one older than the ask is seen
+  // coming in the deploy's log, on the box's own host alone.
+  let drainBegan = 0
+  const updateDrain = new UpdateDrain({
+    threads: () => registry.drainThreads(),
+    park: (id, jobs) => registry.parkForUpdate(id, jobs, drainBegan),
+    resume: (id) => registry.resumeParked(id),
+    holds: () => [
+      ...batchRuns.heldSteps(),
+      ...(mergeReviews()?.inFlight() ?? []).map((id) => ({ kind: 'landing' as const, ...(registry.get(id)?.title ? { of: registry.get(id)!.title } : {}) })),
+      ...(hostJobs.publish.log.status.phase === 'running' ? [{ kind: 'publish' as const }] : [])
+    ],
+    closeAdmission: (closed) => {
+      if (closed) drainBegan = Date.now()
+      registry.closeTurns(closed)
+    },
+    times: () => drainTimes((key) => store.getSetting(key)),
+    onFact: (fact, line) => {
+      drainFact = fact
+      hostFacts.drainMoved()
+      drainDoor.state(line)
+    },
+    log: (line) => console.log(line)
+  })
+  registry.onCallEnded = (id) => updateDrain.callEnded(id)
+  const ownDataDir = options.dataDir ?? dirname(dbPath)
+  const drainDoor = new DrainDoor(hostJobs.deploy.dir, ownDataDir, updateDrain, { log: (line) => console.log(line) })
+  drainDoor.start()
+  if (sameDir(ownDataDir, BOX_DATA_DIR)) logDrain = new LogDrain(updateDrain, () => updaterDrains(), () => hostJobs.deploy.log.status.target)
   hostFacts.start()
   checkouts.start()
   admission.start()
@@ -8279,6 +8316,8 @@ export async function startServer(
       harnessSync.close()
       hostJobs.deploy.dispose()
       hostJobs.publish.dispose()
+      drainDoor.dispose()
+      updateDrain.dispose()
       nightProofs?.dispose()
       memorySync.close()
       projectLinker.close()

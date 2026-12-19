@@ -1,6 +1,8 @@
 import { LimitLineView } from "../../../chrome/LimitStrip";
 import { SignInRow } from "../../../chrome/SignInRow";
 import { UpdateRow } from "../../../chrome/UpdateRow";
+import { RefreshCw } from "../../../chrome/icons";
+import { RailRow } from "../../../chrome/RailRow";
 import { Closable, LimitNotice, NoticeBar, NoticeClose, WatchNotice } from "./Notices";
 
 const shut = () => {};
@@ -73,5 +75,18 @@ function Stopped({ two = false }: { two?: boolean }) {
         presses={[]} onPress={() => {}}
         end={<NoticeClose of="Opus resets 4:00 PM" onClose={shut} />} />}
     </LimitNotice>
+  );
+}
+
+/** An update draining the box and this computer: the line each says (DrainNotice.tsx), under the update row it follows. */
+export function Draining() {
+  return (
+    <div className="one-window bg-sidebar text-[13px]">
+      <NoticeBar>
+        <RailRow icon={RefreshCw} label="Updating the box in 2 min" tooltip="Updating the box after 3 threads reach a stopping point, within 2 minutes" onClick={() => {}} />
+        <RailRow icon={RefreshCw} label="Updating in 18 min" tooltip="Updating after a gate ends, within 18 minutes" onClick={() => {}} />
+        <Closable of="sign-in notice" onClose={shut}><SignInRow provider="claude" /></Closable>
+      </NoticeBar>
+    </div>
   );
 }
