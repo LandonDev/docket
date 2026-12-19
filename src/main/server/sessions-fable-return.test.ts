@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@shared/events'
-import { resumedWords } from '@shared/limitResume'
+import { RESUME_BACKOFF_MS, resumedWords } from '@shared/limitResume'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
 import { STAYS_ON_OPUS_WORDS } from '@shared/fableReturn'
 import { openDb, Store } from './db'
@@ -47,6 +47,8 @@ let store: Store
 let registry: SessionRegistry
 /** The fake gateway: Fable's room and Opus's room, on any account. */
 let room: { fable: boolean; opus: boolean }
+/** The resumer's clock. */
+let now: number
 
 function gateway(): AccountRouter {
   const of = (model: string | null): boolean => (model === OPUS ? room.opus : room.fable)
@@ -70,6 +72,8 @@ beforeEach(async () => {
   store = new Store(db)
   registry = new SessionRegistry(store)
   registry.limits = gateway()
+  now = Date.now()
+  registry.limitClock = () => now
 })
 afterEach(async () => {
   await registry.close()
@@ -93,13 +97,19 @@ async function thread(model = FABLE): Promise<string> {
   return session.id
 }
 
-/** Fable runs out under it: the fallback moves it to Opus 5.5 and its nudge's turn ends. */
-async function fall(id: string): Promise<void> {
+/** Fable runs out under it: the fallback moves it to Opus 5.5 and its nudge's turn ends. A later resume of the night
+ *  waits out its clock first (`later`). */
+async function fall(id: string, later = false): Promise<void> {
   const emit = emits.get(id)!
   emit({ type: 'status', status: 'running' })
   emit(FABLE_OUT)
   emit({ type: 'status', status: 'idle' })
   await settle()
+  if (later) {
+    now += RESUME_BACKOFF_MS[2]
+    await registry.resumer.tick()
+    await sleep(50)
+  }
   expect(registry.get(id)?.model).toBe(OPUS)
   await settled(id)
 }
@@ -175,7 +185,7 @@ describe('back to Fable', () => {
     expect(registry.get(id)?.model).toBe(FABLE)
     // The room read was wrong: Fable refuses the turn.
     room.fable = false
-    await fall(id)
+    await fall(id, true)
     expect(store.fableFall(id)).toMatchObject({ again: true, returnedAt: null })
     expect(notices(id).at(-1)).toBe(`${resumedWords('fallback', 2)}${STAYS_ON_OPUS_WORDS}`)
     // Room again before any reset is known to have passed: it stays on Opus.
