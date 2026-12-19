@@ -11,6 +11,7 @@ import type { ThreadRef } from '../../ports'
 import { liveForecast, type Item } from './model'
 import { Title, previewKeyDown } from './Thread'
 import { MiniBoard } from './MiniBoard'
+import { Place } from './Place'
 import { facts, timingStatus, useMasterNeed } from './facts'
 
 export type TileProps = {
@@ -66,7 +67,7 @@ export const Tile = memo(
     status,
     children
   }: TileProps & { status?: string; children?: ReactNode }) {
-    const { row, space, project } = item
+    const { row } = item
     const id = useId()
     const need = useMasterNeed(item, now, visible)
     const lines = facts(item, need, status)
@@ -95,10 +96,7 @@ export const Tile = memo(
             <PanelRight />
           </Button>
           <div className="ov-place">
-            <span className="truncate">
-              {space.name}
-              {project && project !== space.name && ' / ' + project}
-            </span>
+            <Place item={item} />
             <ModelMark meta={row} />
           </div>
         </div>

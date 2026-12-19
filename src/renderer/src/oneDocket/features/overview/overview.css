@@ -177,6 +177,25 @@
 }
 .ov-space {
   grid-area: space;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.ov-space > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.ov-space > .truncate {
+  min-width: 0;
+}
+.ov-space-name {
+  color: var(--foreground);
+}
+/* Under a workspace's heading the icon column stays free for the project's glyph. */
+.ov-space[data-grouped] {
+  margin-left: 24px;
 }
 .ov-detail {
   margin-left: 24px;
@@ -237,11 +256,8 @@
   height: 100%;
   background: var(--muted-foreground);
 }
-.ov:not([data-view='Workspaces']) .ov-row {
-  grid-template-areas: 'title model' 'step time' 'space time';
-}
-.ov:not([data-view='Workspaces']) .ov-space {
-  margin-left: 24px;
+.ov-line .ov-row:has(.ov-space) {
+  grid-template-areas: 'title model' 'space time' 'step time';
 }
 .ov[data-view='Catch-up'] .ov-line,
 .ov[data-view='Timeline'] .ov-line {
@@ -276,7 +292,15 @@
     padding-inline-start: calc(16px + 14% - 0.14 * (var(--info-size) + 16px));
   }
   .ov[data-view='Inspector'] .ov-space {
-    margin-left: 0;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+  .ov[data-view='Inspector'] .ov-space > [aria-hidden='true']:not(svg) {
+    display: none;
+  }
+  .ov[data-view='Inspector'] .ov-project {
+    grid-column: 2;
   }
   .ov[data-view='Inspector'] .ov-model {
     justify-content: flex-start;
@@ -304,7 +328,7 @@
 }
 .ov[data-view='Timeline'] .ov-row {
   grid-template-columns: minmax(0, 1fr) min(42%, 136px);
-  grid-template-areas: 'title title' 'model time' 'space space' 'axis axis';
+  grid-template-areas: 'title title' 'space space' 'model time' 'axis axis';
   align-items: center;
 }
 .ov[data-view='Timeline'] .ov-detail {
@@ -657,7 +681,7 @@
 }
 .ov-place {
   grid-column: 1/-1;
-  padding-inline: 24px 8px;
+  padding-inline: 0 8px;
   justify-content: space-between;
   overflow: hidden;
 }

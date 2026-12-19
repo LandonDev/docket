@@ -45,7 +45,6 @@ it('keeps the forecast together and puts the progress track across the row', () 
   expect(row.querySelector('.ov-time strong')?.textContent).toBe('47%')
   expect(row.querySelector('.ov-duration')).toBeNull()
   expect(row.querySelector<HTMLElement>(':scope > .ov-progress > span')?.style.width).toBe('47%')
-  expect(row.querySelector('.ov-detail')?.textContent).toBe('Garden')
   const result = 'All the labels read cleanly. '.repeat(5).trim()
   view.rerender(<Thread item={{...item, state: 'Finished', row: {...item.row, status: 'done', latestStep: result, forecast: undefined}}} view="Catch-up" {...props} />)
   expect(row.querySelector('.ov-detail')?.textContent).toBe(result)
@@ -76,4 +75,28 @@ it('keeps the full model name on the mark when the column hides the label', asyn
   } finally {
     view.unmount()
   }
+})
+
+it('names the workspace then the project under the title, and the project alone under a workspace heading', () => {
+  const item = {
+    key: 'work', state: 'Running', pins: [], space: { name: 'Home' }, host: { state: 'online' }, project: 'Garden',
+    row: { status: 'running', title: 'Check work' }
+  } as unknown as Item
+  const props = { now: 0, scale: 60, active: false, visible: true, open: vi.fn(), preview: vi.fn() }
+  const view = render(<Thread item={item} view="Inspector" {...props} />)
+  const row = view.container.querySelector('.ov-row')!
+  const place = row.querySelector('.ov-space')!
+  expect(row.querySelector('.ov-title')!.nextElementSibling).toBe(place)
+  expect(place.querySelector('svg')).not.toBeNull()
+  expect(place.textContent).toBe('Home/Garden')
+  view.rerender(<Thread item={item} view="Workspaces" {...props} />)
+  const grouped = row.querySelector('.ov-space')!
+  expect(grouped.textContent).toBe('Garden')
+  expect(grouped.querySelector('svg')).toBeNull()
+  expect(row.querySelector('.ov-detail')).toBeNull()
+  view.rerender(<Thread item={{ ...item, project: undefined }} view="Workspaces" {...props} />)
+  expect(row.querySelector('.ov-space')).toBeNull()
+  view.rerender(<Thread item={{ ...item, master: 'Ship it' }} view="Workspaces" {...props} />)
+  expect(row.querySelector('.ov-detail')?.textContent).toBe('Ship it')
+  view.unmount()
 })

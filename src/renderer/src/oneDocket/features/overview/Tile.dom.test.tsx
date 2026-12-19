@@ -99,3 +99,18 @@ it('shows a finished row’s available result once in both tile sizes', () => {
   view.rerender(<Panel {...props} item={a} />)
   expect(view.getAllByText('All labels read cleanly')).toHaveLength(1)
 })
+
+it('puts the workspace glyph, its name and the project in the same place line of a panel and a brief', () => {
+  const a = { ...item('Names'), project: 'Seeds' } as Item
+  for (const tail of [<div key="tail" />, undefined]) {
+    const view = render(<Tile item={a} {...props}>{tail}</Tile>)
+    const place = view.container.querySelector('.ov-place > .ov-space')!
+    expect(place.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+    expect(place.querySelector('.ov-space-name')?.textContent).toBe('Garden')
+    expect(place.querySelector('.ov-project')?.textContent).toBe('Seeds')
+    view.unmount()
+  }
+  const view = render(<Tile item={{ ...a, project: 'Garden' }} {...props} />)
+  expect(view.container.querySelector('.ov-space')?.textContent).toBe('Garden')
+  view.unmount()
+})

@@ -1,6 +1,5 @@
 import { memo, type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
-import { ChevronRight, PanelRight, MessageMultiple } from '../../../chrome/icons'
+import { ChevronRight, PanelRight } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { DISCLOSURE_CHEVRON } from '../../../components/ui/disclosure'
 import { Empty, EmptyTitle, EmptyDescription, EmptyHeader } from '../../../components/ui/empty'
@@ -31,6 +30,7 @@ import { dataset, flatten, groupBy, initial, section, select, views, type Criter
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { Peek } from './Peek'
 import { Panel } from './Panel'
+import { GlyphKey, SpaceGlyph } from './Place'
 import { keyOf, SideList, usePeekList, type SideRow } from './SideList'
 import { previewKeyDown, Thread } from './Thread'
 import { bareKey } from '../../../lib/keys'
@@ -435,12 +435,6 @@ export function Overview({ ports }: { ports: FramePorts }) {
       ...capturePlace(container, node, peek.origin.current)
     })
   }
-  function glyph(id: string) {
-    const workspaceId = data.spaces.find((space) => space.key === id)?.target?.workspaceId
-    if (!workspaceId) return <MessageMultiple aria-hidden />
-    const key = aliases.workspaceId(workspaceId)
-    return <WorkspaceGlyph {...workspaceLook(key)} projectKey={key} workspaceId={workspaceId} />
-  }
   const peekItem = useRowAction((item: Item) => inspect(item.row.ref))
   const inspectItem = useRowAction(inspect)
   function thread(item: Item, depth = 0) {
@@ -494,6 +488,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }
   const filtered = data.items.length > 0 && !sameData(criteria, initial)
   return (
+    <GlyphKey value={aliases.workspaceId}>
     <div className="ov" data-view={view}>
       <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
       <div className="ov-body" ref={body} {...peek.handlers}>
@@ -569,7 +564,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
                         aria-expanded={!collapsed.includes(id)}
                         onClick={() => fold(collapsed.includes(id) ? collapsed.filter((k) => k !== id) : [...collapsed, id])}
                       >
-                        {glyph(id)}
+                        <SpaceGlyph space={data.spaces.find((space) => space.key === id) ?? { key: 'chats', name: label }} />
                         <span className="truncate">{label}</span>
                         <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, !collapsed.includes(id) && 'rotate-90')} />
                       </ItemButton>
@@ -613,5 +608,6 @@ export function Overview({ ports }: { ports: FramePorts }) {
         )}
       </div>
     </div>
+    </GlyphKey>
   )
 }

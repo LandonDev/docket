@@ -11,6 +11,7 @@ import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
 import { attention, detail, timingStatus, facts, useMasterNeed } from './facts'
 export { attention, detail } from './facts'
 import { liveForecast, timeline, type Item, type View } from './model'
+import { Place } from './Place'
 
 export function Title({ item }: { item: Item }) {
   const { row, unread } = item
@@ -123,7 +124,8 @@ export function Thread({
   const title = row.title || 'Untitled thread'
   const context = item.master || item.project
   const {mark, reason, busy, status} = facts(item, useMasterNeed(item, now, visible))
-  const step = busy || status || (grouped && context !== row.title ? context : undefined)
+  // The place line names the project. A batch thread's row falls back to its master.
+  const step = busy || status || (grouped && item.master !== row.title ? item.master : undefined)
   const percent = liveForecast(item) ? row.estimatedPercent : undefined
   return (
     <div className="ov-line" data-active={active || undefined}>
@@ -135,12 +137,8 @@ export function Thread({
         onClick={open}
         onKeyDown={(event) => previewKeyDown(event, preview)}
       >
-        {!grouped && (
-          <TruncateTip text={item.space.name}>
-            <span className="ov-space truncate">{item.space.name}</span>
-          </TruncateTip>
-        )}
         <Title item={item} />
+        <Place item={item} grouped={grouped} />
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>

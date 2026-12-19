@@ -75,7 +75,7 @@ export function OverviewPreview({ view = 'Workspaces', count = 6, width = 1440 }
     const restore = (['offsetWidth','offsetHeight'] as const).map(name => {
       const descriptor = Object.getOwnPropertyDescriptor(prototype,name)!
       Object.defineProperty(prototype,name,{...descriptor,get(this:HTMLElement) {
-        if (this.matches('.ov-list')) return name === 'offsetWidth' ? width : width < 640 ? 744 : 780
+        if (this.matches('.ov-list, .ov-body')) return name === 'offsetWidth' ? width : width < 640 ? 744 : 780
         return descriptor.get!.call(this)
       }})
       return () => Object.defineProperty(prototype,name,descriptor)
