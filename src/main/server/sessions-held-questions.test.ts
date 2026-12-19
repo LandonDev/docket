@@ -130,6 +130,38 @@ describe('a question asked through the door', () => {
     expect(await call).toEqual([['Tabs'], ['3000']])
   })
 
+  it('a second card raised under a need he cleared shows as a need again, though the status never moved', async () => {
+    const id = await startThread()
+    void registry.askQuestions(id, QUESTIONS)
+    await flush()
+    registry.clearNeed([{ sessionId: id, own: 'waiting', sends: ['item-1'] }])
+    expect(store.getSession(id)?.clearedNeed).toMatchObject({ own: 'waiting', sends: ['item-1'] })
+    const heard: (string | undefined)[] = []
+    const off = registry.onMeta((meta, producer) => {
+      if (meta.id === id && producer === 'read') heard.push(meta.clearedNeed?.own)
+    })
+    // A second question through the door: the first is still open, so the thread only stays waiting.
+    void registry.askQuestions(id, QUESTIONS.slice(1))
+    await flush()
+    expect(cards(id)).toHaveLength(2)
+    expect(status(id)).toBe('waiting')
+    expect(store.getSession(id)?.clearedNeed).toEqual({ at: expect.any(Number), sends: ['item-1'] })
+    expect(heard).toEqual([undefined])
+    // The same for an approval the driver raises.
+    registry.clearNeed([{ sessionId: id, own: 'waiting' }])
+    expect(store.getSession(id)?.clearedNeed?.own).toBe('waiting')
+    ctxs.get(id)!.emit({ type: 'approval-request', requestId: 'ap-2', toolName: 'Bash', input: { command: 'ls' } })
+    await flush()
+    expect(status(id)).toBe('waiting')
+    expect(store.getSession(id)?.clearedNeed?.own).toBeUndefined()
+    // A row that is no card leaves his clear alone.
+    registry.clearNeed([{ sessionId: id, own: 'waiting' }])
+    ctxs.get(id)!.emit({ type: 'assistant-text', text: 'still here', delta: false, msgId: 'm9', blockIndex: 0 })
+    await flush()
+    expect(store.getSession(id)?.clearedNeed?.own).toBe('waiting')
+    off()
+  })
+
   it('his message into the thread answers the card with his words', async () => {
     const id = await startThread()
     const call = registry.askQuestions(id, QUESTIONS)

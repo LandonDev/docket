@@ -1275,6 +1275,17 @@ export class Store {
     return this.rowWritten(id)
   }
 
+  /** A new question or approval card was raised on this thread. A second card under an open first one leaves
+   *  the status at `waiting`, so the status move above never sees it: the cleared own need lapses here too,
+   *  and the card shows as a need. Cleared sends stay. Null when there was no own clear to drop. */
+  needCardRaised(id: string): SessionMeta | null {
+    const cur = this.getSession(id)
+    if (!cur?.clearedNeed?.own) return null
+    const kept = clearedAfterMove(cur.clearedNeed)
+    this.stmt(`UPDATE sessions SET need_cleared = ? WHERE id = ?`).run(kept ? JSON.stringify(kept) : null, id)
+    return this.rowWritten(id)
+  }
+
   /** The person saw the thread up to `at` (its updatedAt as a client saw
    *  it; absent = as it stands). Never moves back and never past the row's
    *  updatedAt; not an edit, so updated_at stays put (the mark would

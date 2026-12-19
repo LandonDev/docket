@@ -94,6 +94,29 @@ describe('sessions: need_cleared', () => {
     db.close()
   })
 
+  it('lets a second card show: a card raised under the same waiting status drops the own mark, not the sends', () => {
+    const db = openDb(path)
+    const store = new Store(db)
+    store.insertSession(meta('a'))
+    store.insertSession(meta('b'))
+    store.insertSession(meta('c'))
+    store.clearSessionNeed('a', { own: 'waiting', sends: ['item-1'] })
+    store.clearSessionNeed('b', { own: 'waiting' })
+    store.clearSessionNeed('c', { sends: ['item-2'] })
+    const before = store.getSession('a')!.updatedAt
+    expect(store.needCardRaised('a')?.clearedNeed).toEqual({ at: expect.any(Number), sends: ['item-1'] })
+    expect(store.needCardRaised('b')?.clearedNeed).toBeUndefined()
+    expect(store.getSession('b')?.clearedNeed).toBeUndefined()
+    expect(store.getSession('b')?.status).toBe('waiting')
+    // No own clear to drop: nothing is written and nothing is told.
+    expect(store.needCardRaised('c')).toBeNull()
+    expect(store.needCardRaised('b')).toBeNull()
+    expect(store.needCardRaised('no-such-thread')).toBeNull()
+    expect(store.getSession('c')?.clearedNeed).toEqual({ at: expect.any(Number), sends: ['item-2'] })
+    expect(store.getSession('a')!.updatedAt).toBe(before)
+    db.close()
+  })
+
   it('takes a clear back', () => {
     const db = openDb(path)
     const store = new Store(db)

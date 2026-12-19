@@ -9459,6 +9459,11 @@ export class SessionRegistry {
     const prev = this.folds.get(sessionId) ?? toFoldRow(sessionId, newFoldState())
     const row = this.store.appendEvent(sessionId, event)
     this.keepOpenCards(sessionId, event)
+    // A card raised while he had cleared this thread's need is a new need, whatever the status says.
+    if (event.type === 'question-request' || event.type === 'approval-request') {
+      const shown = this.store.needCardRaised(sessionId)
+      if (shown) this.notifyMeta(shown, 'read')
+    }
     this.spans.contentRow(row)
     this.lastActivity.set(sessionId, row.ts)
     if (event.type === 'user-text') this.lastUserSeq.set(sessionId, row.seq)
