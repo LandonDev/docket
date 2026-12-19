@@ -231,7 +231,7 @@ env -u ELECTRON_RUN_AS_NODE \
   and edits to files others can open go through `ctx.held.create` and need his
   press; Away releases nothing. [Scope](docs/agents/work-scope.md),
   [service](docs/agents/work-service.md), [proofs](docs/agents/work-proofs.md).
-- **Work's pillars** — each owns its folder and reaches the frame through `WorkCtx`:
+- **Work's pillars** — each owns its folder and uses `WorkCtx`:
   [outbox](docs/agents/work-outbox.md), [canvas](docs/agents/work-canvas.md),
   [subagent files](docs/agents/work-subagent-file.md), [LifeOS](docs/agents/work-lifeos.md),
   [routines](docs/agents/work-routines.md), [rules](docs/agents/work-rules.md),
@@ -247,7 +247,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [frameio](docs/agents/work-frameio.md), [meetings](docs/agents/work-meetings.md),
   [prep](docs/agents/work-prep.md), [forms](docs/agents/work-forms.md),
   [dashboards](docs/agents/work-dashboards.md), [browser](docs/agents/work-browser.md),
-  [projects](docs/agents/work-projects.md), [tracker](docs/agents/work-tracker.md),
+  [workspace projects](docs/agents/work-projects.md), [tracker](docs/agents/work-tracker.md),
   [Connections](docs/agents/work-connections.md), [capture](docs/agents/work-capture.md),
   [files](docs/agents/work-files.md), [search](docs/agents/work-search.md),
   [clashes](docs/agents/work-clashes.md), [templates](docs/agents/work-templates.md),
