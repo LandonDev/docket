@@ -166,6 +166,8 @@ export function opsOf(plan: RunPlan, args: PlanThreadsArgs, caller: ToolCaller, 
     // What the plan held that the call leaves out goes, unless it has begun.
     for (const t of live) if (!kept.has(t.id) && !begun(t)) ops.push({ op: 'drop', id: t.id })
     for (const { arg, id, existing } of resolved) {
+      // A thread that has begun is named so the call keeps it; nothing of it changes, its brief least of all.
+      if (existing && begun(existing)) continue
       const brief = briefOf(arg, arg.title)
       if (!existing && !brief) no(`"${arg.title}": every thread of a run plan needs a brief or a briefPath.`)
       if (brief) briefs.push({ itemId: id, text: brief.text })
@@ -173,7 +175,6 @@ export function opsOf(plan: RunPlan, args: PlanThreadsArgs, caller: ToolCaller, 
       const draft: ThreadDraft = { ...draftOf(arg), ...(brief ? { brief: { sha: brief.sha, chars: brief.chars } } : {}), ...(after ? { after } : {}) }
       const round = arg.round ?? existing?.round ?? defaultRound
       if (!roundIds.includes(round)) no(`"${arg.title}" names round "${round}", which is not in the plan.`)
-      if (existing && begun(existing)) continue
       if (existing) {
         ops.push({ op: 'set', id, fields: draft })
         ops.push({ op: 'move', id, round })

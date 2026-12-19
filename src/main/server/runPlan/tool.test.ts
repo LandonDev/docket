@@ -100,6 +100,10 @@ describe('plan_threads, the run plan form', () => {
     plans.propose(master, call({ basedOn: store.get('m')!.rev, threads: [{ title: 'C', brief: 'c' }, { title: 'B', minutes: 20 }] }))
     const plan = store.get('m')!
     expect(plan.threads.map((t) => [t.id, t.runs.length, t.minutes])).toEqual([['a', 1, undefined], ['c', 0, undefined], ['b', 0, 20]])
+    // Named again with other words, a started thread keeps its title and the brief it started on.
+    expect(plans.propose(master, call({ threads: [{ title: 'A', brief: 'a new brief', minutes: 9 }, { title: 'B' }, { title: 'C' }] }))).toMatch(/^noted/)
+    expect(store.brief('m', 'a')!.text).toBe('a')
+    expect(store.get('m')!.threads.find((t) => t.id === 'a')!.minutes).toBeUndefined()
   })
 
   it('takes changes by id: add, set, move, drop, and rounds', () => {
