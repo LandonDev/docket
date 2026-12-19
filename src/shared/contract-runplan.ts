@@ -170,8 +170,8 @@ export const RunPlanRequestSchemas = [
   request('runPlan.release', z.object({ masterId: z.string(), rev: z.number().int(), round: id })),
   // → { approved: string[] }. His own message to a master with "go" on: the send and the go are one press, stamped
   //   by the host as his (his answer 10). A plan waiting for Start starts now; with none, the master's next
-  //   proposal starts without a press. His next message without it takes the go back.
-  request('runPlan.sendGo', z.object({ sessionId: z.string(), text: z.string().min(1).max(200_000), attachments: z.array(AttachmentSchema).optional() }))
+  //   proposal starts without a press. His next message without it takes the go back, and it lapses in an hour.
+  request('runPlan.sendGo', z.object({ sessionId: z.string(), text: z.string().min(1).max(200_000), attachments: z.array(AttachmentSchema).optional(), /** the plan he saw waiting, when one was on his screen: refused `moved:` when it moved since */ rev: z.number().int().optional() }))
 ] as const
 
 /** The `run-plan` push: a master's plan, or how it reads, moved. A window that shows it asks `runPlan.get`. */

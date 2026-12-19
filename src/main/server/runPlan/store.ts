@@ -66,9 +66,17 @@ export class RunPlanStore {
     return plan
   }
 
-  /** The masters that have a plan. */
+  private known: Set<string> | null = null
+
+  /** The masters that have a plan: read once, then kept in step by every write (the runner asks on each thread's move). */
   masters(): string[] {
-    return (this.db.prepare(`SELECT master_id FROM run_plans`).all() as { master_id: string }[]).map((r) => r.master_id)
+    this.known ??= new Set((this.db.prepare(`SELECT master_id FROM run_plans`).all() as { master_id: string }[]).map((r) => r.master_id))
+    return [...this.known]
+  }
+
+  has(masterId: string): boolean {
+    this.masters()
+    return this.known!.has(masterId)
   }
 
   brief(masterId: string, itemId: string): RunPlanBrief {
@@ -130,6 +138,7 @@ export class RunPlanStore {
       throw err
     }
     this.cache.set(masterId, next)
+    this.known?.add(masterId)
     for (const l of this.listeners) l(next)
     return next
   }
@@ -140,5 +149,6 @@ export class RunPlanStore {
     this.db.prepare(`DELETE FROM run_plan_briefs WHERE master_id = ?`).run(masterId)
     this.db.prepare(`DELETE FROM run_plan_changes WHERE master_id = ?`).run(masterId)
     this.cache.delete(masterId)
+    this.known?.delete(masterId)
   }
 }

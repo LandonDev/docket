@@ -227,6 +227,16 @@ describe('RunPlanRunner', () => {
     expect(w.calls).toEqual([])
   })
 
+  it('folds looks asked for while one waits its turn into that one', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest']], [['A', 'r1']])
+    const first = w.runner.tick('m')
+    expect(w.runner.tick('m')).toBe(first)
+    await first
+    // Once a look has begun, the next ask is a new look: it reads what moved since.
+    expect(w.runner.tick('m')).not.toBe(first)
+  })
+
   it('never runs two looks of one master at once, so a thread is never started twice by a race', async () => {
     const w = world()
     propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])

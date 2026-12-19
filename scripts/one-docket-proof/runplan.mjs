@@ -155,6 +155,94 @@ export async function runPlanProof(dir, turn, resting) {
   await second.result()
   const left = await host('runPlan.get', { masterId: waiting.id })
   results.push({ case: 'a plan left for the window', masterId: waiting.id, rev: left.plan?.rev, state: left.view?.state, turns: Object.values(later).map((t) => t.text) })
+  results.push(await bigPlan(dir, host, turn, base, repo))
   for (const key of made) await host('remote.keys.revoke', { id: key.key.id }).catch(() => {})
   return { results }
+}
+
+const TYPES = ['chat', 'planning', 'project-plan', 'implementation', 'research', 'prototype']
+const PROVIDERS = ['claude', 'codex', 'cursor', 'grok', 'opencode', 'pi', 'omp', 'fx', 'muse', 'antigravity']
+const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
+
+/**
+ * A plan the size of a real batch, on the copy's own names, left unstarted for the card's window proof: the threads
+ * of the copy's newest large batch (40 members or more), by title and type, each on the model its thread ran on.
+ * Looks, research and plans are round one; the first 40 builds wait for a press; the rest begin once those land.
+ * Its names are private: this returns counts and ids, never a title.
+ */
+async function bigPlan(dir, host, turn, base, repo) {
+  const db = new DatabaseSync(dir + '/data/docket.db', { readOnly: true })
+  let rows
+  try {
+    const big = db
+      .prepare(
+        `SELECT master_id id, count(*) n, max(created_at) newest FROM sessions
+         WHERE master_id IS NOT NULL AND parent_id IS NULL GROUP BY master_id HAVING n >= 40 ORDER BY newest DESC LIMIT 1`
+      )
+      .get()
+    if (!big) return { case: 'a real-sized plan left for the window', skipped: 'no batch of 40 threads on the copy' }
+    rows = db
+      .prepare('SELECT title, thread_type type, provider, model, reasoning FROM sessions WHERE master_id = ? AND parent_id IS NULL ORDER BY created_at LIMIT 86')
+      .all(big.id)
+  } finally {
+    db.close()
+  }
+  const early = (type) => type !== 'implementation'
+  let builds = 0
+  const threads = rows
+    .filter((r) => typeof r.title === 'string' && r.title.trim())
+    .map((r) => {
+      const type = TYPES.includes(r.type) ? r.type : 'implementation'
+      const round = early(type) ? 'r1' : builds++ < 40 ? 'r2' : 'r3'
+      const pick = PROVIDERS.includes(r.provider) && r.model ? { provider: r.provider, model: r.model, ...(EFFORTS.includes(r.reasoning) ? { reasoning: r.reasoning } : {}) } : {}
+      return { title: r.title.replace(/\s+/g, ' ').trim().slice(0, 120), threadType: type, round, brief: turn(dir, []).text, ...pick }
+    })
+  // Two of round two wait for another thread of round two, named by id so a repeated title names one thread.
+  const second = threads.filter((t) => t.round === 'r2')
+  second.forEach((t, i) => (t.id = 'build-' + (i + 1)))
+  if (second.length >= 3) {
+    second[1].after = [second[0].id]
+    second[2].after = [second[0].id]
+  }
+  const master = await host('session.create', { ...base, master: true, permission: 'auto', title: 'Proof master: a real-sized plan', projectId: repo.id })
+  const rounds = [{ id: 'r1', name: 'Looks and plans' }, { id: 'r2', name: 'Builds', begins: 'press' }, { id: 'r3', name: 'More builds', begins: 'landed' }]
+  // A model this copy does not serve is refused at the proposal, by title: that thread falls to the recipe, and the plan is said again.
+  let unpicked = 0
+  let said = ''
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const proposing = turn(dir, [{ tool: 'plan_threads', args: { rounds, threads } }])
+    await host('session.send', { sessionId: master.id, text: proposing.text })
+    const result = (await proposing.result()).results[0].result
+    said = result.content.map((c) => c.text).join(' ')
+    if (!said.startsWith('refused:')) break
+    const named = said.match(/^refused: "(.+?)": /)?.[1]
+    const at = threads.findIndex((t) => t.title === named && t.model)
+    if (at < 0) return { case: 'a real-sized plan left for the window', masterId: master.id, refused: said.replace(/"[^"]*"/g, '"…"').slice(0, 200) }
+    const { provider: _p, model: _m, reasoning: _r, ...rest } = threads[at]
+    threads[at] = rest
+    unpicked++
+    await until('Master at rest', () => !['running', 'starting'].includes(sessionStatus(dir, master.id)))
+  }
+  const left = await host('runPlan.get', { masterId: master.id })
+  const count = (round) => left.plan?.threads.filter((t) => t.round === round).length ?? 0
+  return {
+    case: 'a real-sized plan left for the window',
+    masterId: master.id,
+    rev: left.plan?.rev,
+    state: left.view?.state,
+    threads: left.plan?.threads.length,
+    rounds: { r1: count('r1'), r2: count('r2'), r3: count('r3') },
+    ownPicks: left.view?.threads.filter((t) => t.ownPick).length,
+    fellToRecipe: unpicked,
+    toApprove: left.view?.toApprove
+  }
+}
+
+function sessionStatus(dir, id) {
+  const db = new DatabaseSync(dir + '/data/docket.db', { readOnly: true })
+  try {
+    return db.prepare('SELECT status FROM sessions WHERE id = ?').get(id)?.status
+  } finally {
+    db.close()
+  }
 }
