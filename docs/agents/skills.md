@@ -67,8 +67,15 @@ and .temp-code/plan-JBpcLz-eGMhp.md (the drivers).
   home SKILL.md disabled per process (`-c skills.config`), the scope's
   generation as its extra root (`skills/extraRoots/set`), and `needsReboot`
   when a home SKILL.md appeared since the spawn. A `/skill` named in a
-  message reaches Codex, Muse and agy as one line pointing at the skill and its
-  SKILL.md path, never the body (slash.ts `expandSlashRefs`; the Muse and
+  message reaches Claude Code, Codex, Muse and agy as one line pointing at the
+  skill and its SKILL.md path, never the body, with one line more saying a
+  compaction drops a skill's text and the rules a thread keeps go in its notes
+  (`SKILL_NOTES_LINE`). Claude Code read by path because a skill run through
+  its Skill tool is attached again after every compaction, up to 20,000
+  characters each (docs/agents/prompt-overhead.md "Skills across a
+  compaction"); a Work thread's Claude Code keeps the Skill tool, which reads
+  for it inside the fence (`skillTool`). A leading `/skill` is Claude Code's
+  own to run, as before (slash.ts `expandSlashRefs`; the Muse and
   Antigravity drivers call it too, and the slash menu lists their threads'
   store skills); agy reads `<profile>/config/skills`, which each account's
   profile links to its global view (antigravityProfiles.ts

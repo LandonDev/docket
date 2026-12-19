@@ -113,7 +113,10 @@ for an older release shows “No release notes for this version”.
    --since release-N` (the commits since the last release decide whether
    the `publish` tier joins), bumps release.json to N and package.json to
    `1.0.N`, commits both, and tags `release-N`, using your commit subject
-   as the release notes. That is bookkeeping: no user sees it, with one
+   as the release notes. The release commit's subject is "release: vN — "
+   and the notes' first 100 characters; the notes go whole in its body
+   (releaseCheck.ts `releaseMessage`): Claude Code puts the last five
+   subjects into every new thread's first request. That is bookkeeping: no user sees it, with one
    exception: right after the tag release.ts packs the gate's `out/` as a
    code-only update (`bun scripts/code-pack.ts`) and the host on that
    machine offers it to the owner's linked Mac app, staged there until he

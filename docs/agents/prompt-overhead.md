@@ -311,3 +311,69 @@ saw no first request on either tree.
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
 know before it touches the subject, and the link: about 150 bytes for a new subject, at most a five-word gloss per
 link in a list; the detail goes to the linked file.
+
+## A real thread (2026-12-19)
+
+`script:measure-first-request` measures a bare thread: no skills, add-ons, servers of his, batch or master. A real
+thread's first request was 77k to 83k tokens in December, not the 45.9k above. `bun run
+script:measure-real-first-request -- "<label>=<file>@<window>" …` reads a thread that really ran, from the record
+its own harness keeps: Claude Code writes each request's system blocks and tools (`api-request-shape`) and its
+messages (`api-request-blob`) into its transcript (`<config dir>/projects/<cwd>/<native_id>.jsonl`); Codex writes
+every input item into its rollout (`~/.codex/sessions/Y/M/D/rollout-…-<native_id>.jsonl`). Nothing is sent and the
+app's database is not opened. Each part's tokens are its share of the bytes times the input tokens the first answer
+reported. `--budget` holds a Claude thread to `REAL_REQUEST_BUDGET` and `REAL_REQUEST_TOKENS`
+(src/shared/promptBudget.ts) and exits 1 naming the parts over: run it on a thread started after a change to what a
+first request carries. The parser is scripts/lib/realFirstRequest.ts, its test beside it.
+
+### Before, batch build threads of this repo
+
+| Part | Fable 5.2, 200k | Fable 5.2, 1M | Opus 5.5, 200k | Opus 5.5, 1M | GPT-6.3 Astra |
+|---|---:|---:|---:|---:|---:|
+| System prompt | 8.2k | 7.9k | 6.5k | 6.1k | 4.9k |
+| Tool schemas | 19.1k | 19.5k | 19.2k | 18.7k | 7.2k |
+| Deferred tool names | 2.0k | 3.2k | 2.0k | 1.6k | 945 |
+| Skills listing | 11.4k | 11.7k | 11.7k | 11.8k | 2.1k |
+| MCP servers | 444 | 1.2k | 448 | 1.1k | 0 |
+| Instruction files | 17.4k | 17.8k | 17.5k | 17.7k | 714 |
+| Memory | 6.9k | 7.0k | 6.9k | 6.8k | 0 |
+| First message | 9.6k | 8.9k | 9.1k | 7.5k | 6.2k |
+| Context | 6.7k | 720 | 6.8k | 644 | 0 |
+| Environment | 349 | 357 | 351 | 331 | 88 |
+| **Whole request** | **82.1k** | **78.2k** | **80.7k** | **72.4k** | **22.1k** |
+
+Where the bytes were, on Claude: tool schemas 50.7 KB (Claude Code's own 30.1, the app's 12.2, the orchestrator's
+8.4); the project CLAUDE.md 40.1 KB; the skills listing 30.3 KB (85 skills, each description up to 1,536
+characters); the first message 23 to 25 KB, 2.1 KB of it the spawning words the system prompt already holds; the
+memory index 18.3 KB; and in 67 of 298 threads a git status of 6 to 18 KB, the last release commit's subject (16 KB
+for v537's notes).
+
+### What was cut, and what holds it
+
+| Part | The change | Held by |
+|---|---|---|
+| The index | CLAUDE.md is an 18 KB index: 400 bytes of words an entry. The names its entries carried (files, functions, flags) moved whole to [index-names.md](index-names.md) | scripts/claudeMdBudget.test.ts |
+| The skills listing | `skillListingMaxDescChars: 120` in the settings the driver passes (drivers/claude.ts `SKILL_LISTING_DESC_CHARS`): every skill listed by name and a description cut at 120 characters; measured with the real CLI and his 82 skills, 30,106 bytes to 10,760 | userServers.test.ts |
+| The app's tools | app_start_thread, html_preview, html_render, links_propose and app_linked_workspaces go by name on a thread that builds, plans, researches or runs for a parent, and load on its first tool search for them; a master and a root chat keep them loaded (apptools.ts `frontThread`). Of 500 threads, 11 started a thread and 18 showed a page | `claude.appTools.loaded`, `.loaded.front` |
+| The orchestrator's tools | answer_agent and list_hosts by name; a spawn batch entry says its fields once (`spawnEntryShape`): 8,403 bytes to 6,479 | `claude.orchestratorTools.loaded` |
+| The first message | A Claude thread's spawn note says the rule and points at its system prompt for the models and supervising (threads.ts `spawnNote`): 8,852 bytes to 6,233. Codex, Muse and agy still read both there | `firstMessage.claude.implementation` |
+| The git status | A release commit's subject holds the notes' first 100 characters, the notes go in its body (releaseCheck.ts `releaseMessage`) | releaseCheck.test.ts |
+
+Nothing was taken out of reach: every tool is listed by name and loads on a tool search, every skill is listed and
+opens by its path, and the index's names are one grep away.
+
+### Skills across a compaction
+
+A skill run through Claude Code's Skill tool is attached again after every compaction (`invoked_skills`), up to
+20,000 characters each. The thread "Clear a Needs you…" compacted 45 times in 5 hours with emil-design-eng (27 KB,
+cut to 20,000 characters), impeccable and better-ui attached after each: 40 KB, about 15k tokens of each fresh
+window, and it ran the cut skill again 22 times. A `/skill` in a message now points Claude Code at the skill's file,
+as it did Codex, Muse and agy: a tool result, which a compaction's summary replaces. One line under the pointers
+(slash.ts `SKILL_NOTES_LINE`, held by `message.skillNotesLine`) says so and asks the thread to keep the rules it means
+to follow under a "Skills" heading in its notes, which come back after every compaction. A leading `/skill` is still
+Claude Code's own to run, and a Work thread's Claude Code keeps the Skill tool, which reads inside the fence.
+
+### Notes after a compaction
+
+The `<thread-notes>` block a fresh window opens with holds at most 16 KB of notes (shared/notes.ts `boundNotes`,
+`NOTES_AFTER_COMPACTION_MAX`; held by `afterCompaction.notes`). Nine notes files in ten were under 4.1 KB and go
+whole; two masters' had reached 196 KB and 490 KB, sent whole into every window a compaction had just emptied.

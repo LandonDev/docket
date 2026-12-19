@@ -76,7 +76,12 @@
   resets it, a host line, `note_decision` or `post_status` does not).
 - After a compaction (`compaction` phase `done`) the thread's notes go to
   the harness as a `<thread-notes>` block, into the live turn or ahead of
-  the next message; it asks for no write. Successors: a thread digest (`renderMirror`, so
+  the next message; it asks for no write. The block holds at most
+  `NOTES_AFTER_COMPACTION_MAX` (16 KB) of notes (shared/notes.ts
+  `boundNotes`): every heading stays, a long section keeps its first and
+  newest lines with the bytes left out named between, and the last line
+  names the file. Nine files in ten are smaller and go whole; a master's
+  had reached 196 KB, sent whole into each fresh window. Successors: a thread digest (`renderMirror`, so
   `app_read_thread`, `seedThreadIds` and `@thread:` references) carries
   `## Notes` verbatim between the frontmatter and `## Outcome`, and a build
   thread's first message carries its planning thread's notes
