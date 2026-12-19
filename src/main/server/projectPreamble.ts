@@ -42,6 +42,7 @@ export interface DecideInput {
   text: string
   /** the spawner said `preamble: false` */
   optOut?: boolean
+  workspaceProjectRules?: (row: import('@shared/domain').ProjectMeta) => string | undefined
   /** this machine's name; defaults to the OS hostname */
   host?: string
   /**
@@ -90,7 +91,8 @@ function projectPreamble(input: DecideInput): string | null {
     if (parent && (!opened || ownHeaded(opened.text))) return null
   }
   const workspace = store.listWorkspaces().find((w) => w.id === project.workspaceId) ?? null
-  const template = effectivePreamble(project, workspace)
+  const extra = project.preambleEnabled === false ? undefined : input.workspaceProjectRules?.(project)
+  const template = [effectivePreamble(project, workspace), extra].filter(Boolean).join('\n')
   if (!template) return null
   const title = session.title.trim() || input.text.trim().split('\n')[0]
   return substitutePreamble(template, {

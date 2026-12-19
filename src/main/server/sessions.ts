@@ -4493,6 +4493,15 @@ export class SessionRegistry {
     return meta
   }
 
+  /** Finish the LifeOS half of a newly created code project after a retry. */
+  fileCodeProject(id: string, lifeosProjectId: string): void {
+    const row = this.store.getProject(id)
+    if (!row || row.lifeosProjectId === lifeosProjectId) return
+    if (row.lifeosProjectId) throw new Error('This project already belongs to another LifeOS project.')
+    this.store.setProjectLifeosId(id, lifeosProjectId)
+    this.notifyCatalog('projects')
+  }
+
   listProjects(): ProjectMeta[] {
     return this.store.listProjects()
   }
@@ -5448,6 +5457,9 @@ export class SessionRegistry {
     const project = params.projectId ? this.store.getProject(params.projectId) : null
     const parent = [params.parentId, params.startedBy].map(key => key ? this.store.getSession(key) : null)
       .find(row => row && projectThread(row))
+    // Work opening a project made in a repo takes the same checked start as an explicit pick.
+    if (project?.lifeosProjectId && params.scope === 'work' && !params.fromJob && !params.parentId && !params.startedBy)
+      params.fromJob = this.workspaceProject?.(project)?.fromJob
     const requestedJob = params.scope === 'work' && params.fromJob && !params.parentId && !params.startedBy ? params.fromJob : null
     const source = requestedJob ?? (internal.linkFrom?.projectSector ? internal.linkFrom : parent?.linkFrom)
     const named = project?.workspaceId ?? params.workspaceId
@@ -6656,6 +6668,7 @@ export class SessionRegistry {
       text,
       optOut: opts?.preamble === false,
       work: this.workPreambleOf(meta),
+      workspaceProjectRules: row => this.workspaceProject?.(row, meta)?.rules,
       // A thread of a master's batch reads the master's standing rules after the project's (masterRules.ts).
       master: this.masterRules.blockFor(meta, opts?.standing),
       // A successor master reads who it follows and where that one's transcript is (masterSuccessor.ts).
@@ -6737,6 +6750,7 @@ export class SessionRegistry {
   }
 
   /** What the Work modules add to a Work thread's preamble, in module order; set by Work (work/threads.ts). Unset, the fixed head stands alone. */
+  workspaceProject?: (row: ProjectMeta, session?: SessionMeta) => { fromJob?: { host: string; workspaceId: string }; rules: string } | undefined
   workPreambleParts: ((session: SessionMeta) => string[]) | null = null
 
   /** A Work thread's preamble (work/preamble.ts): the fixed head for its workspace, then the modules' parts. Null for a code thread. */
