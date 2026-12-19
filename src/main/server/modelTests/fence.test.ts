@@ -99,7 +99,7 @@ describe('an attempt starts and sends nothing', () => {
   })
 
   it('runs helpers on the attempt\'s own seat, here, in its folder, whatever the spawn asked', () => {
-    const seat = { provider: 'claude' as const, model: 'claude-opus-5-5', reasoning: 'high', context1m: true }
+    const seat = { provider: 'claude' as const, model: 'claude-opus-5-5', reasoning: 'high' as const, context1m: true }
     const asked = { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'low', environmentId: 'mac', needs: ['mac'], useWorktree: true, task: 'x', agents: [{ provider: 'cursor', model: 'auto', task: 'y', environmentId: 'pc' }] }
     const out = trialSpawn(asked as never, seat) as typeof asked & { context1m: boolean }
     expect(out).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', context1m: true, useWorktree: false, task: 'x' })

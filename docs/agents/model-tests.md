@@ -54,7 +54,7 @@ at full access in its scratch folder.
 | Push or open a PR | The scratch clone has no remote. `trialEnv` takes out every git, GitHub and other token, `SSH_AUTH_SOCK` and git's askpass and ssh commands. It points `GH_CONFIG_DIR` and `GIT_CONFIG_GLOBAL` at empty files and sets `protocol.allow=never` by env, so git reaches no repository by any transport, a local path included | fence.test.ts, scratch.test.ts |
 | Start or write to a thread, write a plan, show a page, change an add-on or skill | Claude lists only `TRIAL_APP_TOOLS` (`trialListed` in apptools.ts), and a PreToolUse hook (`fenceTrialOptions`) refuses every other app tool and any MCP server but `app` and `orchestrator`. The bridge lists `TRIAL_TOOLS` (`TEMP_CODE_TRIAL`), and `bridgeCallRefusal` refuses every method outside `TRIAL_BRIDGE_METHODS` | fence.registry.test.ts, fence.test.ts |
 | Use Claude's own outward tools | `TRIAL_DENIED_BUILTINS`: AskUserQuestion, Cron*, RemoteTrigger, ScheduleWakeup, SendMessage, ListAgents, Task, Agent, Workflow, PushNotification | fence.test.ts |
-| Load his MCP servers, plugins or connectors | Claude: `strictMcpConfig` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Codex: every server of his config off (`userServerNames`), and plugins, apps and hooks off (`codexWorkArgs`, `workFeatures`) | by construction; the hook is tested |
+| Load his MCP servers, plugins or connectors | Claude: `strictMcpConfig` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Codex: every server his config.toml names, any transport, off (`userServerNames`, read from the file), and plugins, apps and hooks off (`codexWorkArgs`, `workFeatures`) | fence.test.ts; the live proof reads every process under an attempt |
 | Send through an add-on | Its scope is `~trial:<attempt>` and holds only the add-ons its task names (addons/scope.ts). The gate (work/outbox/catch.ts) runs only a tool its server lists as read-only, on an add-on the task names | fence.test.ts |
 | Drive a computer or a Mac | `offersComputerTools` is false, there is no computer token in its bridge, and no Mac tools | fence.registry.test.ts |
 | Use another model | `orchSpawnAgent` passes its spawn through `trialSpawn`: the attempt's own seat, no other host, no worktree | fence.registry.test.ts |
@@ -107,8 +107,9 @@ rather than guess. `progressOf` restates the run from what its attempts cost. At
 ## Judging, blind
 
 modelTests/judge.ts. A task's letters are a shuffle made once all its attempts ended, kept on the run (never
-sent before Reveal). `tests.judge.get` answers letters, results and his brief, each scrubbed by `scrub` (the
-catalog's names and `MAKER_WORDS`). It sends no model, provider, thread, attempt id, time or tokens.
+sent before Reveal). `tests.judge.get` answers letters, results and his brief, each scrubbed by `scrub` (catalog
+names with a version in them, `MAKER_WORDS`, `GLUED_MAKERS` even inside a longer token) and cleared of the run's
+attempt and thread ids. It sends no model, provider, thread, attempt id, time or tokens.
 judge.test.ts searches the answer for every catalog id and label. A judgement is ranks per letter (ties are
 equal ranks), picks, unusable letters, a reason and notes per letter. It may be part done (`complete` false).
 One saved after Reveal reads `blind: false`.
