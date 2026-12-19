@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, existsSync, readFileSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { checkRun, unfinished } from './audit.mjs'
-import { read, root, runMode, servicePid } from './data.mjs'
+import { read, root, runMode, save, servicePid } from './data.mjs'
 import { lockNow, lockWait, note } from './line.mjs'
 import { revoke } from './window.mjs'
 
@@ -12,17 +12,39 @@ export function finishDead(base, name, how = 'swept') {
   const dir = base + '/' + name
   if (runMode(name) !== 'window' || !existsSync(dir)) return false
   if (realpathSync(dir) !== dir) throw Error('Unexpected run path')
+  // A runner killed between making its folder and writing run.json had no
+  // client name yet, so no pairing or key: finished with nothing to revoke.
+  if (!existsSync(dir + '/run.json')) {
+    if (existsSync(dir + '/revoked.json')) return false
+    save(dir + '/revoked.json', { revoked: [], remaining: 0, noRun: true })
+    scrub(dir)
+    note(base, { event: 'end', run: name, id: null, how: 'never ran' })
+    return true
+  }
   const run = read(dir + '/run.json')
   if (run.mode !== 'window' || (run.name ?? name) !== name) throw Error('Unexpected run record')
   const owed = !existsSync(dir + '/revoked.json')
   revoke(dir, run)
+  scrub(dir)
   checkRun(dir, { ...run, name })
   if (owed) note(base, { event: 'end', run: name, id: run.started, thread: run.thread, how })
   return owed
 }
 
-// Every window whose runner died before it recorded its revocation. Live runs are left alone.
-export function sweep(base = root, finish = finishDead) {
+// A revoked window's profile: his mail, files and threads as the app cached
+// them. Evidence (run, audit, revoked, evidence, pictures, log) stays. Only a
+// holder of the free run lock calls it (the keeper, the sweep), so no app of
+// the run is alive to write there.
+export function scrub(dir) {
+  if (!existsSync(dir + '/revoked.json')) throw Error('Scrub follows revocation')
+  for (const folder of ['data', 'home', 'aliax']) rmSync(dir + '/' + folder, { recursive: true, force: true, maxRetries: 3 })
+}
+
+// Every window whose runner died before it recorded its revocation. Live runs
+// are left alone. One folder that fails is said and passed over, so it never
+// keeps the sweep from the folders after it; it stays unfinished, and new
+// windows stay refused until it is put right.
+export function sweep(base = root, finish = finishDead, say = console.error) {
   const swept = []
   for (const { name, live } of unfinished(base)) {
     if (live) continue
@@ -30,6 +52,8 @@ export function sweep(base = root, finish = finishDead) {
     if (fd === null) continue // Its keeper or its owner's stop is at work.
     try {
       if (finish(base, name)) swept.push(name)
+    } catch (error) {
+      say(new Date().toISOString() + ' ' + name + ': ' + error.message)
     } finally {
       closeSync(fd)
     }
@@ -65,16 +89,26 @@ export function withSweep(table) {
 export async function ensureSweep(run = spawnSync, base = root) {
   const lock = lockWait(base + '/cron.lock')
   if (!(await lock.held)) throw Error('Lost the cron lock')
-  try {
+  // No crontab yet answers 1 with "no crontab for"; anything else is a failure.
+  const table = () => {
     const now = run('crontab', ['-l'], { encoding: 'utf8' })
-    // No crontab yet answers 1 with "no crontab for"; anything else is a failure.
     if (now.status !== 0 && !/no crontab for/.test(now.stderr ?? ''))
       throw Error('Cannot read the crontab. No window opens without its sweep.')
-    const next = withSweep(now.status === 0 ? now.stdout : '')
-    if (next === null) return false
-    const wrote = run('crontab', ['-'], { input: next, encoding: 'utf8' })
-    if (wrote.status !== 0) throw Error('Cannot write the crontab. No window opens without its sweep.')
-    return true
+    return now.status === 0 ? now.stdout : ''
+  }
+  try {
+    // cron.lock orders the kit's own writers alone. Read again just before
+    // writing, and start over if anyone else changed the table in between.
+    for (let tries = 0; tries < 5; tries++) {
+      const was = table()
+      const next = withSweep(was)
+      if (next === null) return false
+      if (table() !== was) continue
+      const wrote = run('crontab', ['-'], { input: next, encoding: 'utf8' })
+      if (wrote.status !== 0) throw Error('Cannot write the crontab. No window opens without its sweep.')
+      return true
+    }
+    throw Error('The crontab kept changing. No window opens without its sweep.')
   } finally {
     closeSync(lock.fd)
   }

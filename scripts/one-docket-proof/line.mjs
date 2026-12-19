@@ -217,6 +217,36 @@ export function totals(rows) {
   }
 }
 
+// What a window needs to start without pressing the box: its app took about
+// 1 GB on the live box, and the service shares the slice that memory.high throttles.
+export const MEMORY_ROOM = 4 * 1024 ** 3
+
+// The least room under memory.high of this process's cgroup and every one above
+// it, in bytes. Null when no level sets a limit or the files cannot be read.
+export function memoryRoom(fs = '/sys/fs/cgroup', self = '/proc/self/cgroup') {
+  let path
+  try {
+    path = /^0::(\/.*)$/m.exec(readFileSync(self, 'utf8'))?.[1]
+  } catch {
+    return null
+  }
+  if (!path) return null
+  let least = null
+  for (let at = path; ; at = at.slice(0, at.lastIndexOf('/')) || '/') {
+    try {
+      const high = readFileSync(fs + at + '/memory.high', 'utf8').trim()
+      const current = Number(readFileSync(fs + at + '/memory.current', 'utf8').trim())
+      if (high !== 'max' && Number.isFinite(current)) {
+        const room = Number(high) - current
+        if (Number.isFinite(room) && (least === null || room < least)) least = room
+      }
+    } catch {}
+    if (at === '/') return least
+  }
+}
+
+const gb = (bytes) => (bytes / 1024 ** 3).toFixed(1) + ' GB'
+
 // Resolves with the first lock taken, or null when every try ended without one.
 async function first(tries) {
   return new Promise((resolve) => {
@@ -231,7 +261,11 @@ async function first(tries) {
 
 // Join the line and return once a slot is ours. The caller keeps `fd` and
 // `shared` open for as long as the window lives. Aborting ends the wait.
-export async function take(base, me, { ceiling = WINDOW_CEILING, signal, say = () => {} } = {}) {
+export async function take(
+  base,
+  me,
+  { ceiling = WINDOW_CEILING, signal, say = () => {}, room = memoryRoom, pause = 15000 } = {}
+) {
   folders(base)
   let waiter
   const abort = () => void waiter?.cancel()
@@ -293,16 +327,45 @@ export async function take(base, me, { ceiling = WINDOW_CEILING, signal, say = (
     }
     // An older kit's single window and ours never run together.
     kept.push(await wait(base + '/window.lock', { shared: true }))
-    // First of the line: sleep on every slot at once and keep the first to come free.
-    if (signal?.aborted) throw Error('Stopped')
-    const tries = []
-    for (let n = 1; n <= ceiling; n++)
-      tries.push({ n, lock: lockWait(slotPath(base, n) + '.lock') })
-    waiter = { cancel: () => Promise.all(tries.map((t) => t.lock.cancel())) }
-    const won = await first(tries)
-    waiter = undefined
-    for (const t of tries) if (t !== won) await t.lock.cancel()
-    if (!won) throw Error('Stopped')
+    // First of the line. While the box is short of memory, wait here, still
+    // first, and say why; then sleep on every slot at once and keep the first
+    // to come free. With a slot, look again: memory may have gone meanwhile.
+    let won
+    for (let said = false; ; ) {
+      const free = room()
+      if (free !== null && free < MEMORY_ROOM) {
+        if (!said)
+          say(
+            'Waiting for memory: ' + gb(free) + ' left under the slice’s limit, a window needs ' +
+              gb(MEMORY_ROOM)
+          )
+        said = true
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', done)
+            resolve()
+          }
+          const timer = setTimeout(done, pause)
+          signal?.addEventListener('abort', done)
+        })
+        if (signal?.aborted) throw Error('Stopped')
+        continue
+      }
+      if (signal?.aborted) throw Error('Stopped')
+      const tries = []
+      for (let n = 1; n <= ceiling; n++)
+        tries.push({ n, lock: lockWait(slotPath(base, n) + '.lock') })
+      waiter = { cancel: () => Promise.all(tries.map((t) => t.lock.cancel())) }
+      won = await first(tries)
+      waiter = undefined
+      for (const t of tries) if (t !== won) await t.lock.cancel()
+      if (!won) throw Error('Stopped')
+      const after = room()
+      if (after === null || after >= MEMORY_ROOM) break
+      closeSync(won.lock.fd)
+      won = undefined
+    }
     kept.push(won.lock.fd)
     if (signal?.aborted) throw Error('Stopped')
     save(slotPath(base, won.n) + '.json', { ...me, at: Date.now() })

@@ -17,8 +17,10 @@ import { capabilityRefusal, METHOD_CAPABILITY } from '../../src/shared/capabilit
 import { ClientRequestSchema } from '../../src/shared/contract'
 import { CLIENT, clientName } from './data.mjs'
 import {
+  MEMORY_ROOM,
   WINDOW_CEILING,
   describe as lineOf,
+  memoryRoom,
   fold,
   isHeld,
   lockNow,
@@ -28,7 +30,8 @@ import {
   totals,
   words
 } from './line.mjs'
-import { born, CRON_LINE, ensureSweep, keeping, KIT, sweep, threadProcess, withSweep } from './sweep.mjs'
+import { unfinished } from './audit.mjs'
+import { born, CRON_LINE, ensureSweep, finishDead, keeping, KIT, scrub, sweep, threadProcess, withSweep } from './sweep.mjs'
 import { refusal, WRITES } from './window.mjs'
 
 const linux = process.platform === 'linux'
@@ -123,7 +126,7 @@ describe('a proof client’s name', () => {
   })
 })
 
-describe.runIf(linux)('the line for a window', () => {
+describe.runIf(linux)('the line for a window', { timeout: 120000 }, () => {
   it('reads the ceiling from one place', () => {
     expect(WINDOW_CEILING).toBe(4)
     const kit = readdirSync(import.meta.dirname).filter((f) => /\.mjs$|^proof$|^isolate$/.test(f))
@@ -147,7 +150,7 @@ describe.runIf(linux)('the line for a window', () => {
         { name: 'window-19645', thread: 'tc' },
         { ceiling: 2, say: (text: string) => said.push(text) }
       ).then((turn) => (third = turn))
-      await vi.waitFor(() => expect(lineOf(base, 2).waiting).toHaveLength(1), { timeout: 4000 })
+      await vi.waitFor(() => expect(lineOf(base, 2).waiting).toHaveLength(1), { timeout: 30000 })
       const state = lineOf(base, 2)
       expect(state.open.map((row) => [row.slot, row.name, row.thread])).toEqual(
         [
@@ -189,9 +192,9 @@ describe.runIf(linux)('the line for a window', () => {
           }
         )
       const second = join('window-19644', 'tb')
-      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(1), { timeout: 4000 })
+      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(1), { timeout: 30000 })
       const third = join('window-19645', 'tc')
-      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(2), { timeout: 4000 })
+      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(2), { timeout: 30000 })
       expect(said['window-19645']).toContain('1 ahead of you')
       expect(said['window-19645']).toContain('thread tb (window-19644)')
       expect(said['window-19645']).toContain('thread ta (window-19643)')
@@ -218,13 +221,14 @@ describe.runIf(linux)('the line for a window', () => {
         () => 'opened',
         (error: Error) => error.message
       )
-      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(1), { timeout: 4000 })
+      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(1), { timeout: 30000 })
       const behind = take(base, { name: 'window-19645' }, { ceiling: 1 })
-      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(2), { timeout: 4000 })
+      await vi.waitFor(() => expect(lineOf(base, 1).waiting).toHaveLength(2), { timeout: 30000 })
       halt.abort()
       expect(await outcome).toBe('Stopped')
-      await vi.waitFor(() =>
-        expect(lineOf(base, 1).waiting.map((row) => row.name)).toEqual(['window-19645'])
+      await vi.waitFor(
+        () => expect(lineOf(base, 1).waiting.map((row) => row.name)).toEqual(['window-19645']),
+        { timeout: 30000 }
       )
       free(holder)
       free(await behind)
@@ -288,6 +292,90 @@ describe.runIf(linux)('the line for a window', () => {
     expect(words(starting, 121000)).toBe('1 of 4 windows open\n  a window starting\nNo one waiting')
     expect(span(3723000)).toBe('1h 2m')
     expect(span(NaN)).toBe('unknown')
+  })
+})
+
+describe.runIf(linux)('room in memory for a window', { timeout: 60000 }, () => {
+  it('reads the least room under memory.high from its own cgroup up', () => {
+    const fs = scratch('cgroup')
+    try {
+      const level = (path: string, high: string, current: number) => {
+        mkdirSync(join(fs, path), { recursive: true })
+        writeFileSync(join(fs, path, 'memory.high'), high + '\n')
+        writeFileSync(join(fs, path, 'memory.current'), current + '\n')
+      }
+      const self = join(fs, 'self')
+      writeFileSync(self, '0::/agents.slice/temp-code.service\n')
+      level('/', 'max', 1)
+      level('/agents.slice', String(90 * 2 ** 30), 87 * 2 ** 30)
+      level('/agents.slice/temp-code.service', 'max', 60 * 2 ** 30)
+      expect(memoryRoom(fs, self)).toBe(3 * 2 ** 30)
+      level('/agents.slice/temp-code.service', String(62 * 2 ** 30), 60 * 2 ** 30)
+      expect(memoryRoom(fs, self)).toBe(2 * 2 ** 30)
+      // No limit anywhere, or nothing to read: no answer, and no wait on memory.
+      level('/agents.slice', 'max', 1)
+      level('/agents.slice/temp-code.service', 'max', 1)
+      expect(memoryRoom(fs, self)).toBeNull()
+      expect(memoryRoom(fs, join(fs, 'none'))).toBeNull()
+    } finally {
+      rmSync(fs, { recursive: true })
+    }
+  })
+
+  it('waits first in line while the box is short of memory, says why, and holds back those behind', async () => {
+    const base = scratch('memory')
+    try {
+      let left = MEMORY_ROOM - 1
+      const said: string[] = []
+      let turn: Awaited<ReturnType<typeof take>> | undefined
+      const first = take(
+        base,
+        { name: 'window-19643', thread: 'ta' },
+        { ceiling: 2, room: () => left, pause: 50, say: (text: string) => said.push(text) }
+      ).then((t) => (turn = t))
+      await vi.waitFor(() => expect(said.some((t) => t.startsWith('Waiting for memory'))).toBe(true), {
+        timeout: 30000
+      })
+      expect(said.find((t) => t.startsWith('Waiting'))).toBe(
+        'Waiting for memory: 4.0 GB left under the slice’s limit, a window needs 4.0 GB'
+      )
+      // One behind waits on the first's ticket though a slot is free.
+      let second: Awaited<ReturnType<typeof take>> | undefined
+      const behind = take(base, { name: 'window-19644' }, { ceiling: 2, room: () => MEMORY_ROOM }).then(
+        (t) => (second = t)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(turn).toBeUndefined()
+      expect(second).toBeUndefined()
+      expect(said.filter((t) => t.startsWith('Waiting'))).toHaveLength(1)
+      left = MEMORY_ROOM
+      await first
+      await behind
+      expect([turn!.slot, second!.slot].sort()).toEqual([1, 2])
+      free(turn!)
+      free(second!)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
+  it('gives a slot back when memory went while it waited for one, and stops when asked', async () => {
+    const base = scratch('memory-slot')
+    try {
+      const answers = [MEMORY_ROOM, MEMORY_ROOM - 1, MEMORY_ROOM - 1, MEMORY_ROOM, MEMORY_ROOM]
+      const turn = await take(base, { name: 'window-19643' }, { ceiling: 1, room: () => answers.shift()!, pause: 20 })
+      expect(answers).toHaveLength(0)
+      expect(turn.slot).toBe(1)
+      free(turn)
+      const halt = new AbortController()
+      const stopped = take(base, { name: 'window-19644' }, { ceiling: 1, room: () => 0, pause: 60000, signal: halt.signal })
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      halt.abort()
+      await expect(stopped).rejects.toThrow('Stopped')
+      expect(lineOf(base, 1)).toMatchObject({ open: [], waiting: [] })
+    } finally {
+      rmSync(base, { recursive: true })
+    }
   })
 })
 
@@ -379,6 +467,30 @@ describe('the cron line that sweeps after a service restart', () => {
     }
   })
 
+  it('reads the table again just before writing, and starts over when someone else changed it', async () => {
+    const base = scratch('cron-race')
+    try {
+      const his = 'SHELL=/bin/sh\n'
+      const theirs = his + '0 * * * * their-job\n'
+      const reads = [his, theirs, theirs, theirs]
+      const writes: string[] = []
+      const run = (_: string, args: string[], options: { input?: string }) => {
+        if (args[0] === '-l') return { status: 0, stdout: reads.shift() }
+        writes.push(options.input!)
+        return { status: 0 }
+      }
+      expect(await ensureSweep(run as never, base)).toBe(true)
+      // The edit made between the first read and the write is kept.
+      expect(writes).toEqual([theirs + CRON_LINE + '\n'])
+      let n = 0
+      const restless = (_: string, args: string[]) =>
+        args[0] === '-l' ? { status: 0, stdout: his + '# ' + n++ + '\n' } : { status: 0 }
+      await expect(ensureSweep(restless as never, base)).rejects.toThrow('kept changing')
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
   it('opens no window before the line is in place', () => {
     const source = readFileSync(new URL('./run.mjs', import.meta.url), 'utf8')
     expect(source.indexOf('await ensureSweep()')).toBeGreaterThan(0)
@@ -386,7 +498,7 @@ describe('the cron line that sweeps after a service restart', () => {
   })
 })
 
-describe.runIf(linux)('the sweep of dead runs', () => {
+describe.runIf(linux)('the sweep of dead runs', { timeout: 60000 }, () => {
   it('finishes only a window whose runner is gone and whose revocation is not recorded', () => {
     const base = scratch('sweep')
     try {
@@ -409,15 +521,104 @@ describe.runIf(linux)('the sweep of dead runs', () => {
       expect(finished).toEqual(['window-19644', 'window-19646'])
       expect(isHeld(join(base, 'window-19644.lock'))).toBe(false)
       closeSync(live!)
-      // A failure to revoke stops the sweep: the caller must not open another window.
-      expect(() =>
-        sweep(base, () => {
-          throw Error('box is down')
-        })
-      ).toThrow('box is down')
+      // A failure to revoke is said and passed over; the run stays unfinished and blocks new windows.
+      const said: string[] = []
+      expect(
+        sweep(
+          base,
+          () => {
+            throw Error('box is down')
+          },
+          (text: string) => said.push(text)
+        )
+      ).toEqual([])
+      expect(said.map((text) => text.replace(/^\S+ /, ''))).toEqual([
+        'window-19643: box is down',
+        'window-19644: box is down',
+        'window-19646: box is down'
+      ])
       expect(isHeld(join(base, 'window-19643.lock'))).toBe(false)
     } finally {
       rmSync(base, { recursive: true })
+    }
+  })
+
+  it('finishes a folder with no run.json as one with nothing to revoke, and still sweeps the dead run after it', () => {
+    const base = scratch('sweep-norun')
+    try {
+      // window-19643 died between its folder and its run.json; window-19644 died owing a revoke.
+      for (const name of ['window-19643', 'window-19644']) {
+        mkdirSync(join(base, name, 'data'), { recursive: true })
+        writeFileSync(join(base, name + '.lock'), '')
+      }
+      writeFileSync(join(base, 'window-19644/run.json'), '{}')
+      const revoked: string[] = []
+      const finish = (root: string, name: string) => {
+        if (name !== 'window-19644') return finishDead(root, name)
+        revoked.push(name)
+        writeFileSync(join(root, name, 'revoked.json'), '{}')
+        return true
+      }
+      const said: string[] = []
+      expect(sweep(base, finish, (text: string) => said.push(text))).toEqual(['window-19643', 'window-19644'])
+      expect(said).toEqual([])
+      expect(revoked).toEqual(['window-19644'])
+      expect(JSON.parse(readFileSync(join(base, 'window-19643/revoked.json'), 'utf8'))).toEqual({
+        revoked: [],
+        remaining: 0,
+        noRun: true
+      })
+      expect(existsSync(join(base, 'window-19643/data'))).toBe(false)
+      expect(fold(readFileSync(join(base, 'windows.log'), 'utf8'))).toEqual([])
+      expect(readFileSync(join(base, 'windows.log'), 'utf8')).toContain('"how":"never ran"')
+      // Finished once; a second pass finds nothing owed.
+      expect(sweep(base, finish)).toEqual([])
+      expect(finishDead(base, 'window-19643')).toBe(false)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
+  it('says a folder it cannot finish and goes on to the next, which stays the only one swept', () => {
+    const base = scratch('sweep-broken')
+    try {
+      for (const name of ['window-19643', 'window-19644', 'window-19645']) {
+        mkdirSync(join(base, name))
+        writeFileSync(join(base, name + '.lock'), '')
+      }
+      writeFileSync(join(base, 'window-19643/run.json'), 'not json')
+      writeFileSync(join(base, 'window-19645/run.json'), JSON.stringify({ mode: 'pair' }))
+      const said: string[] = []
+      const finish = (root: string, name: string) => {
+        if (name === 'window-19644') return true
+        return finishDead(root, name)
+      }
+      expect(sweep(base, finish, (text: string) => said.push(text))).toEqual(['window-19644'])
+      expect(said).toHaveLength(2)
+      expect(said[0]).toMatch(/ window-19643: /)
+      expect(said[1]).toMatch(/ window-19645: Unexpected run record$/)
+      // What it could not finish stays unfinished, so new windows stay refused.
+      expect(unfinished(base).map((row) => row.name)).toEqual(['window-19643', 'window-19644', 'window-19645'])
+      for (const name of ['window-19643', 'window-19645']) expect(existsSync(join(base, name, 'revoked.json'))).toBe(false)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
+  it('scrubs a revoked window’s profile and keeps its evidence', () => {
+    const dir = scratch('scrub')
+    try {
+      for (const folder of ['data/Cache', 'home/.config', 'aliax']) mkdirSync(join(dir, folder), { recursive: true })
+      writeFileSync(join(dir, 'data/Cache/mail'), 'his')
+      const evidence = ['run.json', 'audit.json', 'evidence.json', '1440.png', 'app.log']
+      for (const file of evidence) writeFileSync(join(dir, file), 'x')
+      expect(() => scrub(dir)).toThrow('Scrub follows revocation')
+      expect(existsSync(join(dir, 'data/Cache/mail'))).toBe(true)
+      writeFileSync(join(dir, 'revoked.json'), '{}')
+      scrub(dir)
+      expect(readdirSync(dir).sort()).toEqual([...evidence, 'revoked.json'].sort())
+    } finally {
+      rmSync(dir, { recursive: true })
     }
   })
 

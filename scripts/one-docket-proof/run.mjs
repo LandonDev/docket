@@ -147,7 +147,7 @@ try {
     revoke = win.revoke
     // No key without the keeper that revokes it should this process die.
     if (!keeping(keeper, name)) throw Error('The keeper is not running. Check keeper.log.')
-    evidence = { ...(await win.pair(dir, run, () => stopped)), ...line }
+    evidence = { ...(await win.pair(dir, run, () => stopped)), ...line, watch: watch ? 'thread' : null }
   }
   if (stopped || Date.now() >= until) throw Error('App exited or missed the Ready deadline')
   save(dir + '/evidence.json', { ...evidence, name, port })

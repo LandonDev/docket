@@ -302,8 +302,10 @@ Up to four threads hold a window on the live box at once. Each window is its
 thread's own: its own read key, profile, private network, debug port and run
 folder. `WINDOW_CEILING` in `line.mjs` is the count. Past it, a launch waits
 in line and prints who holds each window, who is ahead and for how long.
-Nothing polls: the wait sleeps on file locks the kernel frees when a holder
-dies.
+The wait sleeps on file locks the kernel frees when a holder dies. The first
+in line also waits while the box's service slice has less than 4 GB under its
+`memory.high` (`MEMORY_ROOM`), says so once, and looks again every 15 s: the
+live service shares that slice, and a window's app takes about 1 GB.
 
 Make a fresh owner marker as above. Leave out the port: the launcher takes
 the first free name from `window-19643` up and prints it. The port is
@@ -331,7 +333,7 @@ that the key's row holds `read` alone as a client, that the paired hello says
 write needs: a send (operate), an approval (approve), a Needs you clear
 (approve), a theme setting (admin), a layout save (admin) and the key list
 (admin). Each request is harmless had it run. `evidence.json` keeps the list
-as `refused`. Test writes on the copy.
+as `refused`, and `watch` says whether the run found its thread to watch. Test writes on the copy.
 
 Turn on One Docket in the fresh profile. Wait for the reload before the
 second check. Expect `true` for the new shell and `false` for the old sidebar.
@@ -377,9 +379,16 @@ A window's key is revoked whichever way it ends:
 
 The sweep finishes only a window whose run lock is free and that has no
 `revoked.json`. It revokes the pairing and key the run made, audits it and
-records the end. It never signals a process and needs no owner marker,
-because it only takes access away. A window that cannot be finished, as when
-the box is down, blocks every new window until a sweep succeeds.
+records the end. A folder with no `run.json` died before it had a client name,
+so it holds no key: the sweep writes `revoked.json` with nothing revoked. It
+never signals a process and needs no owner marker, because it only takes
+access away. A folder it cannot finish is said in `sweep.log` and passed over,
+so it never keeps the sweep from the next one; it stays unfinished and blocks
+every new window until a sweep succeeds.
+
+Once a window's key is revoked, the keeper or the sweep removes its profile
+(`data`, `home`, `aliax`): the app's cached copies of his mail, files and
+threads. The run's evidence stays until `clean`.
 
 ## Check the result
 
