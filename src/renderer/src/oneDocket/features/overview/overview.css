@@ -510,11 +510,31 @@
 .ov-preview dt {
   color: var(--muted-foreground);
 }
+/* Mark all read never pushes the row past its edge: its words leave while the filters still
+   stand in full, and the Timeline, whose row also holds Scale, folds its filters a little sooner. */
+@container overview (min-width: 931px) and (max-width: 970px) {
+  .ov-read .ov-action-label {
+    display: none;
+  }
+}
+@container overview (min-width: 931px) and (max-width: 1080px) {
+  .ov[data-view='Timeline'] .ov-read .ov-action-label {
+    display: none;
+  }
+}
 @container overview (max-width: 930px) {
   .ov-compact {
     display: flex;
   }
   .ov-header .ov-filter {
+    display: none;
+  }
+}
+@container overview (max-width: 970px) {
+  .ov[data-view='Timeline'] .ov-compact {
+    display: flex;
+  }
+  .ov[data-view='Timeline'] .ov-header .ov-filter {
     display: none;
   }
 }
