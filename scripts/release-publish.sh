@@ -11,8 +11,10 @@
 # What to publish is already decided by the local train: every green commit
 # on master runs scripts/release.ts, which bumps release.json to N and
 # package.json to 1.0.N and tags release-N. This script publishes whatever
-# 1.0.N HEAD carries — it bumps nothing, and refuses a version the feed
-# already serves.
+# 1.0.N HEAD carries — it bumps nothing. Asked for a version the feed already
+# serves, it says so and exits 0 at once (the release went out; nothing is
+# built or uploaded twice); a release that exists but is a draft, or that the
+# feed does not serve, is refused.
 #
 # The fast path, about five minutes on the Mac: signed but NOT notarized
 # (Squirrel validates an update against the installed app's designated
@@ -180,6 +182,17 @@ else
   [ -z "$(git status --porcelain)" ] || { echo "working tree is dirty — commit first" >&2; exit 1; }
   git merge-base --is-ancestor HEAD master || { echo "HEAD is not on master" >&2; exit 1; }
   if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
+    # Asked again for a release that already went out (the run that made it
+    # died after the feed served it, or its report never arrived): out of
+    # draft and served by the feed, it passed. Nothing is built, signed or
+    # uploaded a second time; a draft, or a release the feed does not serve,
+    # is still refused.
+    if [ "$(gh release view "v$VERSION" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" = false ] &&
+      [ "$(feed_version latest-mac.yml 20 || true)" = "$VERSION" ]; then
+      echo "v$VERSION is already published and the feed serves it: nothing built, nothing uploaded"
+      echo "phase ✓ total $(fmt $(( $(now) - T0 ))) $VERSION"
+      exit 0
+    fi
     echo "v$VERSION is already published — commit something and let the train bump first" >&2
     exit 1
   fi

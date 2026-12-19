@@ -194,21 +194,53 @@ describe('release-publish-win.sh', () => {
   })
 
   it("adds files only to a published release, from that release's own tag, and uploads nothing on a dry run", () => {
-    expect(win).toContain('fail "v$VERSION is not a published release"')
+    // "v1.0.N is not a published release" is the uploader's own refusal (scripts/lib/releaseUpload.ts), read before anything is built.
+    const check = win.indexOf('bun scripts/release-upload.ts check --tag "v$VERSION"')
+    expect(check).toBeGreaterThan(-1)
     expect(win).toContain('[ "$(git rev-parse -q --verify "v$VERSION^{commit}")" = "$SHA" ]')
-    expect(win).not.toMatch(/gh release (create|delete)|--draft/)
+    expect(win).not.toMatch(/gh release (create|delete|upload|edit)|--draft/)
     const dry = win.indexOf('if [ "$DRY" = 1 ]; then\n  echo "phase ✓ windows')
     expect(dry).toBeGreaterThan(-1)
-    expect(win.indexOf('exit 0', dry)).toBeLessThan(win.indexOf('gh release upload'))
+    const put = win.indexOf('bun scripts/release-upload.ts put ')
+    expect(check).toBeLessThan(dry)
+    expect(win.indexOf('exit 0', dry)).toBeLessThan(put)
+    // A dry run asks GitHub nothing: every call of the uploader before the build sits under DRY = 0.
+    const asked = win.slice(win.indexOf('if [ "$DRY" = 0 ]; then'), win.indexOf('\nfi\n', win.indexOf('if [ "$DRY" = 0 ]; then')))
+    expect(asked).toContain('release-upload.ts check')
+    expect(asked).toContain('release-upload.ts live')
   })
 
-  it('reads Latest before and after the upload and puts it back if it moved', () => {
-    const before = win.indexOf('LATEST=$(gh api "repos/$REPO/releases/latest"')
-    const upload = win.indexOf('gh release upload')
-    const after = win.indexOf('AFTER=$(gh api "repos/$REPO/releases/latest"')
-    expect(before).toBeGreaterThan(-1)
-    expect(before).toBeLessThan(upload)
-    expect(after).toBeGreaterThan(upload)
-    expect(win).toContain('gh release edit "$LATEST" --repo "$REPO" --latest')
+  it('leaves a release that already has its Windows files alone', () => {
+    const live = win.indexOf('if bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml')
+    expect(live).toBeGreaterThan(-1)
+    expect(win.slice(live, win.indexOf('\n  fi\n', live))).toContain('exit 0')
+    expect(live).toBeLessThan(win.indexOf('bun install --frozen-lockfile'))
+  })
+
+  it('never hands the real token to a stand-in for GitHub', () => {
+    expect(win).toMatch(/if \[ -n "\$TEMP_CODE_RELEASE_API" \]; then\n\s+GH_TOKEN=\$\{GH_TOKEN:-stand-in\}\n\s+else\n\s+GH_TOKEN=\$\{GH_TOKEN:-\$\(gh auth token/)
+  })
+
+  it("fails on the uploader's exit, not on what it printed", () => {
+    expect(win).toContain('echo $? >"$RC"')
+    expect(win).toContain('[ "$(cat "$RC")" = 0 ] || fail "$(tail -1 "$WHY")"')
+  })
+})
+
+describe('release-publish.sh asked for a release that is already out', () => {
+  it('passes at once when the release is public and the feed serves it, and builds nothing', () => {
+    const found = at('if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then')
+    const pass = code.indexOf('echo "v$VERSION is already published and the feed serves it: nothing built, nothing uploaded"', found)
+    expect(pass).toBeGreaterThan(found)
+    const block = code.slice(found, code.indexOf('exit 1\n  fi', found))
+    expect(block).toContain('--json isDraft --jq .isDraft 2>/dev/null)" = false ]')
+    expect(block).toContain('[ "$(feed_version latest-mac.yml 20 || true)" = "$VERSION" ]')
+    expect(block).toContain('echo "phase ✓ total $(fmt $(( $(now) - T0 ))) $VERSION"\n      exit 0')
+    // before the tag is moved, the draft made or anything built
+    expect(pass).toBeLessThan(at('git tag -f "v$VERSION"'))
+    expect(pass).toBeLessThan(at('gh release create'))
+    expect(pass).toBeLessThan(at('begin build'))
+    // a draft, or a release the feed does not serve, is still refused
+    expect(block).toContain('is already published — commit something and let the train bump first')
   })
 })
