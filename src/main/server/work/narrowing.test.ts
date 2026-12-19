@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DENIED_UNCHECKED, harnessDeniedOf, narrowedToolRefusal } from './narrowing'
+import { DENIED_UNCHECKED, harnessDeniedOf, narrowedMethodRefusal, narrowedToolRefusal } from './narrowing'
 
 /**
  * A narrowed thread (a mail chat) on Claude Code's fence: the Work tools, LifeOS and a few app tools, nothing else of
@@ -16,6 +16,15 @@ describe('a narrowed thread', () => {
       expect(narrowedToolRefusal(tool), tool).toBe(`${tool} is not available in this thread.`)
   })
 
+
+  // A Work thread may be any type (work/scope.ts WORK_THREAD_TYPES); a narrowed one gains nothing by its type: the
+  // tools a type adds (a plan's, a prototype's) are outside its allow-list on both harness paths.
+  it('keeps to its allow-list whatever its type: no plan tool, no look tool', () => {
+    for (const tool of ['mcp__app__plan_complete', 'mcp__app__pin_look', 'mcp__app__build_look', 'mcp__app__batch_rules'])
+      expect(narrowedToolRefusal(tool), tool).toBe(`${tool} is not available in this thread.`)
+    for (const method of ['app.planComplete', 'app.pinLook', 'app.buildLook', 'app.batchRules', 'app.startThread'])
+      expect(narrowedMethodRefusal(method), method).toBe(`forbidden: ${method} is not available to this thread`)
+  })
 
   it('starts narrowed when a module cannot say', () => {
     const lines: string[] = []
