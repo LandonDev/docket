@@ -124,8 +124,9 @@ export const ActivityLine = memo(function ActivityLine({
   const quiet = dormant(item);
   // A dormant row is its name and when it rested: no step, no model, no clock.
   const ticking = !quiet && clocked(row);
-  // A row names the repo it runs in where that is not its heading's, else the place no heading gives it.
-  const mark = item.mark ?? place;
+  // A row names the repo it runs in where that is not its heading's, or the LifeOS project it is filed under, else
+  // the place no heading gives it. A mark and a name go together: a LifeOS project has no mark of its own.
+  const mark = item.mark ?? (item.project ? undefined : place);
   const project = item.project ?? place?.label;
   const besideTitle = done && !project && !showHost && !ticking;
   const working = !quiet && workOf(item) > 0;

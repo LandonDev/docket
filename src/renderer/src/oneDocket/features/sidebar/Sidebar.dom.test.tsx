@@ -1407,3 +1407,20 @@ it("steps with the arrow keys through the whole column in the order it reads", (
   }
   expect(seen).toEqual(titles());
 });
+
+it("names a row in the group by a mark and name that go together: a repo's, or a LifeOS project's name alone", () => {
+  const { at, show } = linked();
+  show([
+    row("Filed", { ...at("job"), scope: "work", status: "waiting", projectName: "Pine", lifeosProject: true, busySince: 1 }),
+    row("Loose", { ...at("job"), scope: "work", status: "waiting", busySince: 2 }),
+    row("Code", { ...at("api"), status: "waiting", busySince: 3 }),
+  ]);
+  const place = (title: string) => {
+    const line = screen.getByText(title).closest(".local-thread")!.querySelector(".local-details > .local-pair:last-child")!;
+    return [line.querySelector<HTMLElement>("[data-project-mark]")?.dataset.projectMark ?? null, line.textContent];
+  };
+  // A LifeOS project has no mark of its own, and takes none from the job it is filed in.
+  expect(place("Filed")).toEqual([null, "Pine"]);
+  expect(place("Loose")).toEqual(["job:lab", "Lab"]);
+  expect(place("Code")).toEqual(["code:box:api", "API"]);
+});
