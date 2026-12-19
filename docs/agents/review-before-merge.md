@@ -571,7 +571,11 @@ landed again (.temp-code/reports/workflow-batch-flow.md, sections 3 and 5).
   is judged is the commit that lands" above), at the same point, in the
   same turn of the gate queue: the two start together and the landing waits
   for both (`MergeReviews.gate`), so a landing never queues twice and the
-  guards add no wait beside a typecheck that takes longer. Both run to
+  guards add no wait beside a typecheck that takes longer. A warm checkout's
+  typecheck is shorter: measured on the box on 2026-12-19, a small change's
+  landing went from 12 s to about 62 to 72 s, and a cold one from 388 s to
+  446 s. The pair peaked at 11.3 GiB cold (9.1 for the typecheck, 3.2 for
+  the guards) and 6.7 GiB warm. Both run to
   their end, so one answer names every break. The checkout is read once
   more after both (`treeMoved`) before a pass counts.
 - **The tree is the one the landing would leave.** The landing rebases the
