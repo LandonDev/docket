@@ -155,4 +155,16 @@ describe('milestone briefs', () => {
     expect(build).toContain('Build milestone 2')
     expect(build).toContain('build this one milestone and land it')
   })
+
+  it("a job's milestone is planned in steps and done, with nothing to build or land", () => {
+    const m = milestoneAt(DOC, 2)!
+    const brief = milestonePlanningBrief('/job/.temp-code/plans/project.md', m, true)
+    expect(brief).toContain('Plan milestone 2 of the project plan at /job/.temp-code/plans/project.md: "API"')
+    expect(brief).toContain('Done when: e2e passes')
+    expect(brief).toContain('what to do, in what order, with the steps a thread will work through')
+    const done = milestoneBuildBrief('/job/.temp-code/plans/project.md', m, true)
+    expect(done).toContain('Do milestone 2 of the project plan')
+    expect(done).toContain('then do this one milestone')
+    for (const text of [brief, done]) expect(text).not.toMatch(/\b(build|land|implementation)\b/i)
+  })
 })

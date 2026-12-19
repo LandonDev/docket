@@ -34,6 +34,7 @@ vi.mock("../../../lib/projectHostChoice", async (importOriginal) => ({
 vi.mock("../../../chrome/ModelPicker", () => ({ ModelPicker: () => <span /> }));
 
 import { AddThreadDialog, firstChoice, hostChoices } from "./AddThreadDialog";
+import { registerWorkspacePolicy } from "../../../lib/workspacePolicy";
 import { tooltipChunk, warmTooltips } from "@renderer/components/ui/tooltip";
 
 const ws = (over: Partial<WorkspaceMeta>): WorkspaceMeta =>
@@ -246,6 +247,24 @@ describe("AddThreadDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await flush();
     expect(h.startThread.mock.calls[0][0]).toMatchObject({ threadType: "chat", masterId: "m" });
+  });
+
+  it("a Work master offers Chat and Research, and every type where its job takes them all", async () => {
+    const work = { ...(master as object), scope: "work", projectId: null, workspaceId: "job" } as never;
+    const offered = () => within(screen.getByRole("group", { name: "Type" })).getAllByRole("button").map((b) => b.textContent);
+    render(<AddThreadDialog master={work} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
+    await flush();
+    expect(offered()).toEqual(["Chat", "Research"]);
+    cleanup();
+    document.body.innerHTML = "";
+    const stop = registerWorkspacePolicy({ job: () => undefined, heading: () => undefined, needsPress: () => false, place: () => undefined, origin: () => undefined, everyType: (row) => row.workspaceId === "job" });
+    try {
+      render(<AddThreadDialog master={work} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
+      await flush();
+      expect(offered()).toEqual(["Chat", "Implement", "Plan", "Research", "Prototype", "Project plan"]);
+    } finally {
+      stop();
+    }
   });
 
   it("opens on the master's recipe row for the type and follows the type until he picks a model himself", async () => {

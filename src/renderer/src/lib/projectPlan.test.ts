@@ -13,7 +13,7 @@ vi.mock("./tcserver/projects", () => ({
 }));
 
 import type { Session } from "./session";
-import { startMilestoneBuild } from "./projectPlan";
+import { startMilestoneBuild, startMilestonePlanning } from "./projectPlan";
 
 const plan = {
   id: "pp",
@@ -41,5 +41,30 @@ describe("startMilestoneBuild", () => {
     expect(params).not.toHaveProperty("planPath");
     expect(brief).toContain('Build milestone 2 of the project plan at /repo/.temp-code/plans/project.md: "API"');
     expect(calls.links).toEqual([{ sessionId: "build-m2", projectId: "p1", milestone: 2 }]);
+  });
+
+  // A job's project plan filed under no project (docs/agents/one-docket.md "One set of thread types"): its milestone
+  // buttons start job threads all the same; the link and the tick need a project's row, so none is asked for.
+  it("a job's plan with no project starts the milestone's thread in the job, in a job's words, and keeps no link", async () => {
+    const job = { ...plan, scope: "work", projectId: null, workspaceId: "job", cwd: "/work/job", planPath: "/work/job/.temp-code/plans/project.md" } as unknown as Session;
+    const milestone = { index: 2, title: "Venue", done: false, doneWhen: "the room is booked" } as never;
+    await startMilestoneBuild(job, milestone);
+    await startMilestonePlanning(job, milestone);
+    const [[build, did], [planning, planned]] = calls.starts as [[Record<string, unknown>, string], [Record<string, unknown>, string]];
+    expect(build).toMatchObject({ threadType: "implementation", workspaceId: "job", projectId: null, goal: "the room is booked" });
+    expect(build).not.toHaveProperty("planPath");
+    // The window names no scope: the host stamps the thread by its workspace.
+    expect(build).not.toHaveProperty("scope");
+    expect(did).toContain('Do milestone 2 of the project plan at /work/job/.temp-code/plans/project.md: "Venue"');
+    expect(planning).toMatchObject({ threadType: "planning", workspaceId: "job", projectId: null });
+    expect(planned).toContain("the steps a thread will work through");
+    expect(calls.links).toEqual([]);
+  });
+
+  it("a code plan with no project still starts nothing", async () => {
+    const loose = { ...plan, projectId: null } as unknown as Session;
+    await expect(startMilestoneBuild(loose, { index: 1, title: "x", done: false } as never)).rejects.toThrow("no file or project");
+    await expect(startMilestonePlanning(loose, { index: 1, title: "x", done: false } as never)).rejects.toThrow("no file or project");
+    expect(calls.starts).toEqual([]);
   });
 });
