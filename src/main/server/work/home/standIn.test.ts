@@ -1,3 +1,4 @@
+import { projects } from '../projects'
 import { claimLanding, dropLanding, MoveExport, MoveImports, setMovingTo, tombstone, type MoveHost } from '../../sessionMove'
 import { prepareBranch } from '../../sessionMoveBranch'
 import { snapshot } from '../../remote/wipRefs'
@@ -77,7 +78,7 @@ function host(environmentId: string, route: HomeRoute) {
   const registry = new SessionRegistry(store)
   const addons = new AddonStore(db)
   const deps: WorkDeps = { db, store, addons, registry, environmentId, dataDir: root, homeRoute: route, log: () => {} }
-  const work = mountStandInCalls(startWork(deps, [links, outbox, rules, {
+  const work = mountStandInCalls(startWork(deps, [links, outbox, rules, projects, {
     id: 'files', ensure() {}, tools: () => ['files_list', 'office_open'].map(name => ({
       name, description: 'Check local access', input: z.object({}), readOnly: true,
       async run(_, ctx) {
@@ -1229,4 +1230,17 @@ it('checks a matching server and its home rule anew on each stand-in call', asyn
   await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
   expect(client.visible(jobHere, server)).toBe(false)
   expect(() => client.change(jobHere.id, server.id, true, local)).toThrow()
+})
+
+it('reads the project list from the home and keeps both writes and copies off the stand-in', async () => {
+  const row = await peer.service.ensure(job, 'box')
+  const workspaceId = box.store.listWorkspaces()[0].id
+  const params = { workspaceId, name: 'Autumn', requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123' }
+  await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+  const read = () => peer.work.handle({ id: 'b', method: 'work.projects.list', params: { workspaceId: row.id } }, LOCAL_PRINCIPAL)
+  expect(await read()).toMatchObject({ result: { host: 'box', projects: [{ name: 'Autumn' }] } })
+  await expect(peer.work.handle({ id: 'c', method: 'work.projects.create', params: { ...params, workspaceId: row.id } }, LOCAL_PRINCIPAL)).rejects.toThrow('home')
+  expect(peer.db.prepare('SELECT * FROM workspace_projects').all()).toEqual([])
+  kind = 'managed'
+  await expect(read()).rejects.toThrow()
 })
