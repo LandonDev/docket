@@ -175,12 +175,14 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
     setError(null);
     setAlone(null);
     setNote(null);
-    for (const pair of selected) {
+    for (const [at, pair] of selected.entries()) {
       try {
         await model.add(pair);
       } catch (err) {
         setError(linkError(err, pair.job));
-        if (made.includes(pair.code.key)) setAlone(pair.code.label);
+        // Every folder made here that this press left unlinked: the refused one and those after it.
+        const left = selected.slice(at).filter(p => made.includes(p.code.key)).map(p => p.code.label);
+        if (left.length) setAlone(`${new Intl.ListFormat("en").format(left)} ${left.length > 1 ? "were added as their own workspaces" : "was added as its own workspace"}.`);
         setPending(false);
         lock.current = false;
         return;
@@ -192,7 +194,7 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
   }
   // One line: what became of a folder made here, then why the link failed.
   const words: string[] = [];
-  if (alone) words.push(`${alone} was added as its own workspace.`);
+  if (alone) words.push(alone);
   if (showError) words.push(error.message || "Couldn’t add the repo. Try again.");
   if (note) words.push(note);
   return (

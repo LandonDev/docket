@@ -640,6 +640,32 @@ it("makes a workspace of a new folder, ticks it and links it only at Add", async
   await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith("job:campus", "code:wl_tools"));
 });
 
+it("names every new folder a refused Add left unlinked", async () => {
+  const box = connect("box");
+  const docs = { ...fresh, id: "new2", name: "Docs", linkId: "wl_docs", path: "/srv/docs" };
+  let path = fresh.path;
+  const pick = vi.fn<NonNullable<WorkspaceLinks["pickFolder"]>>((_env, onPick) => onPick(path, "box"));
+  vi.mocked(createWorkspace).mockResolvedValueOnce(fresh).mockResolvedValueOnce(docs);
+  const view = render(<Picker pick={pick} />);
+  await reply(box, []);
+  click("Add code…");
+  click("New code folder…");
+  click("Add workspace");
+  view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Tools" }).getAttribute("aria-checked")).toBe("true"));
+  await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+  path = docs.path;
+  click("New code folder…");
+  click("Add workspace");
+  view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh, docs] }} />);
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Docs" }).getAttribute("aria-checked")).toBe("true"));
+  await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+  click("Add 2 repos");
+  await act(async () => box.requests.shift()!.reject(new Error("refused: access changed.")));
+  expect(screen.getByText("Docs and Tools were added as their own workspaces. Access changed.")).toBeTruthy();
+  expect(box.pendingMethods()).toEqual([]);
+});
+
 it("ticks a folder Docket already knows without making a workspace, and says when it is already in", async () => {
   const box = connect("box");
   vi.spyOn(workspaceStore, "workspaces", "get").mockReturnValue([code as never]);
