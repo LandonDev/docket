@@ -8,6 +8,8 @@ import { planView, type PlanView } from "./planModel";
 import { PlanCard, PlanLine, type CardPresses } from "./RunPlanCard";
 import { MOVED_WORDS } from "./usePlan";
 
+/** The fold control, drawn as the page draws it (a press here does nothing). */
+const fold = () => undefined;
 const idle: CardPresses = { pressing: null, refused: null, press: () => undefined, held: null };
 
 function Moment({ label, children }: { label: string; children: React.ReactNode }) {
@@ -48,7 +50,7 @@ function OpenGroup({ view }: { view: PlanView }) {
         }
       }}
     >
-      <PlanCard view={view} presses={idle} />
+      <PlanCard view={view} presses={idle} onFold={fold} />
     </div>
   );
 }
@@ -58,25 +60,25 @@ export function RunPlanStates() {
     <TooltipProvider>
       <div className="flex w-full max-w-[768px] flex-col gap-8 p-6">
         <Moment label="3 threads in two rounds">
-          <PlanCard view={small} presses={idle} />
+          <PlanCard view={small} presses={idle} onFold={fold} />
         </Moment>
         <Moment label="86 threads in three rounds, groups shut">
-          <PlanCard view={large} presses={idle} />
+          <PlanCard view={large} presses={idle} onFold={fold} />
         </Moment>
         <Moment label="A group opened">
           <OpenGroup view={large} />
         </Moment>
         <Moment label="A warning from the host">
-          <PlanCard view={warned} presses={idle} />
+          <PlanCard view={warned} presses={idle} onFold={fold} />
         </Moment>
         <Moment label="Start pressed, the host answering">
-          <PlanCard view={small} presses={{ ...idle, pressing: "Start" }} />
+          <PlanCard view={small} presses={{ ...idle, pressing: "Start" }} onFold={fold} />
         </Moment>
         <Moment label="The plan moved while he looked">
-          <PlanCard view={small} presses={{ ...idle, refused: { words: MOVED_WORDS, moved: true } }} />
+          <PlanCard view={small} presses={{ ...idle, refused: { words: MOVED_WORDS, moved: true } }} onFold={fold} />
         </Moment>
         <Moment label="Round 1 running, round 2 waits on his word">
-          <PlanCard view={running} presses={idle} />
+          <PlanCard view={running} presses={idle} onFold={fold} />
         </Moment>
         <Moment label="Folded while it waits: Start stays on the line">
           <PlanLine view={large} presses={idle} onOpen={() => undefined} />
@@ -94,9 +96,9 @@ export function RunPlanNarrow() {
   return (
     <TooltipProvider>
       <div className="flex w-[390px] flex-col gap-8 p-4">
-        <PlanCard view={large} presses={idle} />
-        <PlanCard view={small} presses={idle} />
-        <PlanCard view={running} presses={idle} />
+        <PlanCard view={large} presses={idle} onFold={fold} />
+        <PlanCard view={small} presses={idle} onFold={fold} />
+        <PlanCard view={running} presses={idle} onFold={fold} />
       </div>
     </TooltipProvider>
   );
