@@ -795,7 +795,10 @@ one only as an isolated instance, with `TEMP_CODE_USER_DATA` set
 opens none from `TEMP_CODE_DEBUG_PORT` alone. The guard holds for the
 boot it runs in. A thread that changes the app or the way it starts
 before a restart is outside it: its files, both variables in its
-environment, or Chromium’s own `--remote-debugging-port` switch.
+environment, or Chromium’s own `--remote-debugging-port` switch. So is
+one that reads the secret off the wire or out of memory: a capture of
+loopback traffic shows the frame (on macOS that needs access to bpf),
+and a crash dump of this boot holds it.
 
 A cleared thread reads its true state without the mark (`needMark`,
 `features/needMark.ts`): a thread waiting on a question or approval
