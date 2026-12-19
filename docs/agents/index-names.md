@@ -407,7 +407,7 @@ Read the file a task touches before changing that subject.
   `mentionReachOf` (work-canvas.md). Find `WORK_VIEWS` in the classic column or Pages.
   Work and project threads keep their birth fence on Claude Code, Codex, Muse and
   Antigravity. In a linked repo, `scope: 'work'` and `fromJob` request one job’s tools.
-  A job thread can open a linked repo with `repo_open`. Each diff needs review.
+  `repo_open` reads or writes linked repos. `merge_branch {repo}` checks each.
   Project moves need `threads.projectMove`, his own computers and a live home link.
   Only he may move a protected thread. The batch tool checks every row at the source.
   Plain masters cannot adopt protected threads. Protected members skip the

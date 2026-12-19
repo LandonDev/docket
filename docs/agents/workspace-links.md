@@ -63,31 +63,47 @@ removes a link. Nothing reaches a workspace that is not linked. The plan was `.t
 
 ## A job opens a repo
 
-A Work thread in a job with links can call `repo_open` with a `workspaceId`
-from `app_linked_workspaces` and an optional local `projectId`. A Work Chat
-or a job without links has no such tool. A master can still start separate
-threads across a link.
+A thread can read or change several repos on one workspace’s shelf.
+`app_linked_workspaces` lists them for a job thread. A thread that starts
+in a repo uses `repo_list`. It needs its stamped job or a single link back
+to a job. A shared repo connects no two shelves. A reviewer, a Work Chat
+without a job and a thread with no link get no such tools.
 
-`work/repoOpen.ts` asks the box to confirm the job and reads the links
-from its home. Only the box, giver and his own registered computers can
-open a repo. A stand-in needs the live home too. The host finds the code
-workspace by its home id or shared link id. For a missing copy it asks
-the linked computer for a project and uses `ensureLinked` with its GitHub
-repo. The tool accepts no path, URL, branch, host or permission.
+`repo_open` takes a `workspaceId`, optional local `projectId` and `mode`.
+It takes no path, URL, host or branch. Only his own computers may open.
+`work/repoOpen.ts` asks the job’s home for the current links and resolves
+the checkout by local ID or shared link ID. A missing copy can come from
+the linked computer through `ensureLinked`. The source repo must still
+belong to the same job too.
 
-`linkWorktreeFor` cuts `tc/link-<thread id>` from the project branch or
-the repo default. The thread keeps its job folder, Work scope and fence.
-`sessions.opened_repo` pins the grant, sector, local workspace, project,
-target, base folder and private checkout. The same request returns that
-checkout. Another repo needs another thread. The host records the stricter
-policy as soon as Git creates the tree, even if the last link check fails.
-A revoked link blocks opening and landing. The checkout stays on disk.
+- `read` fetches origin’s HEAD by commit and checks it out detached.
+  This copy has no branch. The tool cannot land it. The shell can still
+  change files there.
+- `write` (the default) cuts a private `tc/link-<thread>-<grant>` branch
+  from the project’s origin ref when known, else its local branch.
+  A write after a read leaves the detached files alone and opens a fresh
+  worktree. Another call in the same mode returns the same checkout.
+  A thread cannot switch an existing write checkout to another project.
+- Without a project ID, the host chooses a root project as `homeProject`
+  does on this computer. It prefers the thread’s own project, then the one
+  with the newest independent thread, then the oldest. With no root project,
+  it uses the repo’s default branch and global review setting.
 
-The same app controls and shell limits as for a repo-side project thread
-apply below. The host checks the link and private branch again at landing.
-The thread gets the job material rule and checkout path at open and on
-later messages. His grants stop releasing its acts and its children’s acts.
-The rule follows the thread and its children when they move.
+`session_repos` holds the grant, sector, local workspace and project,
+base, target, checkout, branch and mode. `SessionMeta.openedRepos` lists
+them. `sessions.opened_repo` and `SessionMeta.openedRepo` keep the first
+checkout in the old shape. Older rows keep their `tc/link-<thread>` branch.
+The host records the press rule for the thread and its descendants as
+soon as the tree exists. Losing the link stops the next open or landing.
+It leaves the files on disk.
+
+Pass the returned `repo` ID to `merge_branch`. With no ID a job thread
+uses its first checkout and a repo-side thread keeps its original target.
+The host checks the selected branch and live link at each step, including
+after a restart or a held review. Each project’s own review switch applies.
+A batch that lands all at once can hold one repo per thread. A second
+repo cannot replace that hold. A remote batch owner cannot verify a
+private shelf checkout for a hold, so that call stops before its first push.
 
 ## Moving a project thread
 
@@ -113,7 +129,9 @@ If Git would omit a changed secret from the snapshot the move stops.
 The receiver takes Git objects only. During restore it disables hooks,
 filter drivers, file monitors and submodule recursion. The snapshot
 cannot supply Git settings.
-The receiver restores the saved tree on `tc/link-<thread>`, with the
+A move carries one private branch. A detached read or extra checkout
+stops the move. The receiver restores the branch named by the verified
+ticket, including the grant suffix on new write checkouts, with the
 original branch tip and uncommitted edits. A return trip leaves the old
 tree in place under a different branch name. Work keeps its job folder
 and a separate checkout for `repo_open`. A project thread runs in its
@@ -165,8 +183,8 @@ A Work child and its descendants inherit that restriction through
 `projectPress`. This flag grants no tools and survives the starter’s deletion.
 A message or answer carries the [same restriction](work-outbox.md) to its
 recipient before the app delivers it, even across a link or another computer.
-`merge_branch` accepts only the thread’s own branch. Each new diff needs
-review, even with optional review off. The reviewer keeps the fence and
+`merge_branch` accepts only the thread’s own branch. The project’s
+review switch applies. The reviewer keeps the fence and
 gets no Work tools, token or LifeOS key.
 
 **What the thread must follow.** The preamble and review brief tell it to
@@ -299,10 +317,10 @@ his Work master could start code work but not run it as he runs code (.temp-code
   of his.
 - As a master, `batch_rules` ("A batch that came from a job" below). Never `batch_gate` or `deploy_watch`.
 
-`merge_branch` from a marked thread holds five rules of its own (mergeReview.ts `mergeBranchNow`, `markedBar`,
+`merge_branch` from a marked thread holds these rules (mergeReview.ts `mergeBranchNow`, `markedBar`,
 `land`, `landHeld`, `override`; the words are links/rule.ts):
 
-- **Its own branch alone.** It lands `tc/link-<id>`, the branch its root's worktree was made on (`linkBranch`), and
+- **Its own branch alone.** It lands its root’s `tc/link-<id>` or the selected checkout’s `tc/link-<id>-<grant>` branch, and
   only while its folder is on that branch. A `branch` argument naming another is refused, so is a thread with no
   project (it runs in the shared checkout, on a branch of his). It can land neither a branch of his nor the project
   branch's unpushed commits.
@@ -326,7 +344,9 @@ his Work master could start code work but not run it as he runs code (.temp-code
   refused until he has (`markedUnpushedWords`), since its push would carry them. It is asked of a landing that
   pushes: the merge's own, or a far batch thread's, which pushes its branch whatever `push` says (`pushesFirst`). An
   origin whose branch was rewound since this checkout last looked is not noticed.
-- **Code, never a file his own threads load.** A branch that changes a `CLAUDE.md` or `AGENTS.md` at any depth,
+- **Instruction files in strict workspaces.** Purdue and old marks with no
+  known sector keep this check. Other workspaces use the project’s review
+  setting for these files. In a strict workspace a branch that changes a `CLAUDE.md` or `AGENTS.md` at any depth,
   `.mcp.json`, `.cursorrules`, or anything under or named as a `.claude`, `.codex`, `.cursor`, `.agents`,
   `.temp-code`, `.githooks` or `.husky` folder is refused by name (`harnessConfigFiles`), with what to take out. The
   paths are git's own bytes (`changedPaths`: NUL-delimited, renames off), so a name git would quote is still read;

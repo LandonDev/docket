@@ -33,9 +33,10 @@ Work Chat). A start across a link into a repo makes a marked code thread.
 **Where a project thread lives.** A project thread can start on any of
 his own computers with the linked checkout or a way to fetch it. The box
 identifies the home. The home confirms the live link before the computer
-creates a stand-in. Both a repo-side thread and a Work thread after
-[repo_open](workspace-links.md#a-job-opens-a-repo) can
-[move](workspace-links.md#moving-a-project-thread) with their private tree.
+creates a stand-in. A repo-side thread or a Work thread with one private write checkout can
+[move](workspace-links.md#moving-a-project-thread) with that tree.
+The move protocol carries one branch. The host refuses a move with a
+detached read or extra checkout so it cannot leave work behind.
 A given or managed computer cannot take one.
 
 **What the app enforces for [project threads](workspace-links.md#project-threads).**

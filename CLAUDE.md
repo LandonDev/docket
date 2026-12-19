@@ -52,7 +52,7 @@ env -u ELECTRON_RUN_AS_NODE \
 - **A new thread's access and model** — his New threads settings on every start path
   (`newThreadPermission`, `newThreadAccess`, `withNewThreadModel`).
   [new-thread-access.md](docs/agents/new-thread-access.md)
-- **Workspace links** — `links_propose` suggests; only he links. Mail stays held.
+- **Workspace links** — Only he links. `repo_open` reads or writes repos.
   [workspace-links.md](docs/agents/workspace-links.md)
 - **Project preambles** — house rules on the project row, added to a thread's first
   message by `decidePreamble`. [project-preambles.md](docs/agents/project-preambles.md)
