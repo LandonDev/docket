@@ -2445,7 +2445,7 @@ describe('the master edits until a thread is live', () => {
   })
 
   it('the master block says so, and the pin notice with it', () => {
-    expect(MASTER_MECHANICS).toContain('While a batch thread is live you do not edit code')
+    expect(MASTER_MECHANICS).toContain('While a batch thread is live you edit no code')
     expect(MASTER_MECHANICS).toContain('with none live, a small fix is yours')
     expect(MASTER_MECHANICS).not.toContain('never edit code yourself')
   })

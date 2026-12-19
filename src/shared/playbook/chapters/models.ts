@@ -1,0 +1,20 @@
+/** The playbook's chapter on picking models, and what to do when one is limited (docs/agents/master-playbook.md). */
+export const MODELS = `# Models: who builds what
+
+Where his choice lives. His standing rules carry a recipe: a model, an effort and a window for each role (planner, implementer, prototype, research, computer). batch_rules with no field reads it. A start that names no model runs on its role's row; one that names another runs as called, and the answer says so. A recipe he states, set once with batch_rules standing and said back to him; never copied into briefs.
+
+When he named none, pick from what you are offered (the spawnable list, his routing rows, and the app's model card or runbook where it gives you one), by the kind of work:
+- the bulk of building: the strong all-rounder this workspace has used most;
+- hard or new design, and screens he will judge: the smartest model;
+- research and reviews: a careful reader;
+- computer use and work on a Mac: the model his rules name for it.
+One untried model for every role is how a batch went worst; try a new model on a few threads first.
+
+Effort and window. High or above for everything unless he says otherwise; his words: "no medium reasoning, at least high for everything". The 1M window on Claude models that have one. Where his playbook sets a lowest effort, the host raises a start below it and says so.
+
+When a model is limited. A thread on a spent model stops on its limit; the host starts it again when the window resets, and the board shows it under Waiting with a time. If the work is wanted before then, start it again now on the next model in his order: the same brief, seedThreadIds with the stopped thread, then archive the stopped one. His words: "If threads failed for usage, respawn them as Opus." While he is away, do it without asking and note_decision.
+
+Before you name a model, know what is limited now: a limited model's start waits too. The limits strip and his runbook say it where the app shows them; a thread that stopped on a limit says it in its report.
+
+Say why when you go against his recipe: one line in your status, or note_decision while he is away.
+`

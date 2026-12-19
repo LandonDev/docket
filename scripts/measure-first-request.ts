@@ -6,10 +6,13 @@
  * An isolated headless instance of the BUILT tree (electron-vite preview,
  * fresh userData under /tmp/tc-measure-first, TEMP_CODE_REMOTE_PORT=0) with
  * the gateway's shape trace on (TEMP_CODE_GATEWAY_SHAPE=1, gatewayShape.ts),
- * reading this host's own vault read-only (an isolated instance never
- * refreshes a token). A detached worktree of the tree's HEAD is its project,
+ * on a copy of this host's vault made for the run and deleted after it
+ * (TEMP_CODE_ALIAX_DATA_DIR; an isolated instance never refreshes a token,
+ * so the copy's sign-ins are the host's as they stood). The hub's and the
+ * phone's keys are taken out of its environment: a measure tells no phone.
+ * A detached worktree of the tree's HEAD is its project,
  * as real threads run, with the house preamble as the project's rules. One
- * thread per model, low effort, each sent "Reply with the word ok and
+ * thread per model, low effort unless --reasoning says another, each sent "Reply with the word ok and
  * nothing else." The first shape line of each thread's own model is its
  * first request; each part's bytes are scaled to the input tokens the
  * answer reported. One real request per thread.
@@ -22,6 +25,10 @@
  *        [--warm]               warming on; each model runs twice, one after the other,
  *                               so the second thread adopts the first's warm process
  *        [--fresh-codex-home]   a scratch CODEX_HOME with the login and config but no models cache
+ *        [--reasoning high]     the effort each thread runs at (low when unsaid; the request's size does not move with it)
+ *        [--master]             each thread is pinned as a master from its first spawn
+ *                               (`session.create { master: true }`), so the request is a master's:
+ *                               its block in the prompt and its batch's tools in the list
  * The Codex fallback check (docs/agents/prompt-overhead.md): a first request
  * on fallback model metadata shows as a 258,400 window with every tool inline
  * (`function` tools), the real metadata as 475,000 with tools in code mode.
@@ -30,7 +37,7 @@
  * Nothing here touches /Applications/TempCode.app, the box's
  * temp-code.service or its data; the instance is stopped by its pids.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, resolve } from 'node:path'
 import { HOUSE_PREAMBLE } from '../src/main/server/projectPreamble'
@@ -53,6 +60,8 @@ const MODELS = (arg('models') ?? 'claude:claude-sonnet-5-5,claude:claude-opus-5-
 })
 const WARM = process.argv.includes('--warm')
 const FRESH_CODEX_HOME = process.argv.includes('--fresh-codex-home')
+const MASTER = process.argv.includes('--master')
+const REASONING = arg('reasoning') ?? 'low'
 const OUT = '/tmp/tc-measure-first'
 const MESSAGE = 'Reply with the word ok and nothing else.'
 
@@ -72,9 +81,16 @@ const head = (await sh(['git', '-C', project, 'rev-parse', '--short', 'HEAD'], {
 // ── the instance ──
 const data = join(OUT, 'data')
 mkdirSync(data, { recursive: true })
+// The run's own vault: a copy of the host's, so nothing the instance writes reaches the real one.
+const home = process.env.HOME ?? ''
+const hostVault = process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'aliax') : join(process.env.XDG_CONFIG_HOME ?? join(home, '.config'), 'aliax')
+const vault = join(OUT, 'aliax')
+if (existsSync(hostVault)) cpSync(hostVault, vault, { recursive: true })
+else mkdirSync(vault, { recursive: true })
 const env: Record<string, string> = {
   ...(process.env as Record<string, string>),
   TEMP_CODE_HEADLESS: '1',
+  TEMP_CODE_ALIAX_DATA_DIR: vault,
   WINVM_DIR: `${data}/no-vm`,
   TEMP_CODE_USER_DATA: data,
   TEMP_CODE_REMOTE_PORT: '0',
@@ -95,6 +111,8 @@ if (FRESH_CODEX_HOME) {
 }
 delete env.ELECTRON_RUN_AS_NODE
 delete env.TEMP_CODE_CLAIM_SHIM
+// A thread's shell carries the service's hub and phone keys, and the thread's own marks: none is the instance's.
+for (const key of Object.keys(env)) if (/^TEMP_CODE_(HUB|APNS)_|^TEMP_CODE_(THREAD|INSTANCE|CALL)$/.test(key)) delete env[key]
 const logFile = join(OUT, 'instance.log')
 const logFd = openSync(logFile, 'a')
 const proc = Bun.spawn([join(TREE, 'node_modules', '.bin', 'electron-vite'), 'preview', '--skipBuild'], { cwd: TREE, env, stdout: logFd, stderr: logFd })
@@ -158,10 +176,11 @@ try {
       projectId: proj.id,
       provider,
       model,
-      reasoning: 'low',
+      reasoning: REASONING,
       threadType: 'chat',
       permission: 'auto',
-      title: `measure ${model}`
+      title: `measure ${model}`,
+      ...(MASTER ? { master: true } : {})
     })
     await local.request('session.send', { sessionId: created.id, text: MESSAGE })
     threads.push({ provider, model, id: created.id, label })
@@ -170,14 +189,14 @@ try {
   }
   const busy = (m: Meta | undefined): boolean => !!m && ['starting', 'running', 'queued'].includes(m.status)
   for (const { provider, model } of MODELS) {
-    const first = await startOne(provider, model, WARM ? ' (cold)' : '')
+    const first = await startOne(provider, model, `${MASTER ? ' (master)' : ''}${WARM ? ' (cold)' : ''}`)
     if (!WARM) continue
     // The second thread of the shape adopts the warm process the first one's start refilled.
     await until(`${model} settles`, 300_000, async () => !busy((await all()).find((m) => m.id === first)))
     await sleep(10_000)
     const pools = await local.request<{ driver: string; adopted: number }[]>('harness.warm')
     const before = pools.find((p) => p.driver === provider)?.adopted ?? 0
-    await startOne(provider, model, ' (warm)')
+    await startOne(provider, model, `${MASTER ? ' (master)' : ''} (warm)`)
     await sleep(3_000)
     const after = (await local.request<{ driver: string; adopted: number }[]>('harness.warm')).find((p) => p.driver === provider)?.adopted ?? 0
     log(`${model}: ${after > before ? 'adopted the warm process' : 'did not adopt a warm process'}`)
@@ -213,6 +232,8 @@ try {
     }
   }
   await sh(['git', '-C', TREE, 'worktree', 'remove', '--force', project], { quiet: true }).catch(() => undefined)
+  // The copy holds his sign-ins: it does not outlive the run.
+  rmSync(vault, { recursive: true, force: true })
 }
 
 const versions = await Promise.all(
@@ -221,9 +242,9 @@ const versions = await Promise.all(
     ['codex', '--version']
   ].map((cmd) => sh(cmd, { quiet: true }).then((v) => v.trim().split('\n')[0], () => `${cmd[0]} not found`))
 )
-const heading = `${LABEL}${WARM ? ', warm' : ''}${FRESH_CODEX_HOME ? ', fresh CODEX_HOME' : ''} on ${HOST}`
+const heading = `${LABEL}${MASTER ? ', a master' : ''}${WARM ? ', warm' : ''}${FRESH_CODEX_HOME ? ', fresh CODEX_HOME' : ''} on ${HOST}`
 const body = [
-  `${new Date().toISOString().slice(0, 10)}, ${hostname()}, tree ${head}, ${versions.join(', ')}. One thread per model at low effort, its first request.`,
+  `${new Date().toISOString().slice(0, 10)}, ${hostname()}, tree ${head}, ${versions.join(', ')}. One ${MASTER ? 'master' : 'thread'} per model at ${REASONING} effort, its first request.`,
   '',
   ...results.map(overheadMarkdown)
 ].join('\n')

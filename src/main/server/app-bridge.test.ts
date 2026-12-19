@@ -48,7 +48,8 @@ import * as addons from '@shared/addons'
 import { offeredProviders } from '@shared/catalog'
 import { setAntigravityHost } from '@shared/antigravity'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
-import { BUILD_LOOK_SHAPE, PIN_LOOK_SHAPE, bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
+import { BUILD_LOOK_SHAPE, PIN_LOOK_SHAPE, PLAYBOOK_SHAPE, bridgeMcpConfig, setAppAddons, setAppBridge } from './apptools'
+import { PLAYBOOK_PARAMS, PLAYBOOK_TOOL_DESCRIPTION, PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
 import { computerBridgeHooks, type ComputerBridge } from './computer/bridge'
 import { MacThreadTokens } from './macTools'
 import {
@@ -715,6 +716,23 @@ describe('app-mcp-bridge needs_you', () => {
       expect(schema.description).toBe(NEEDS_YOU_PARAMS[name as keyof typeof NEEDS_YOU_PARAMS])
     }
     expect(bridge.METHOD_FOR.needs_you).toBe('app.needsYou')
+  })
+})
+
+describe('app-mcp-bridge playbook', () => {
+  it('the bridge lists playbook to a master alone, matching the shared description and params, and maps it to app.playbook', () => {
+    expect(bridge.TOOLS.some((x) => x.name === PLAYBOOK_TOOL_NAME)).toBe(false)
+    expect(bridge.listedTools('', false, false, false, false).some((x) => x.name === PLAYBOOK_TOOL_NAME)).toBe(false)
+    // A chat that may pin itself is listed the batch's tools, not a master's own: it reads no core yet.
+    expect(bridge.listedTools('', false, false, false, false, false, false, true).some((x) => x.name === PLAYBOOK_TOOL_NAME)).toBe(false)
+    expect(bridge.listedTools('', false, false, false, true).some((x) => x.name === PLAYBOOK_TOOL_NAME)).toBe(true)
+    const t = bridge.MASTER_TOOLS.find((x) => x.name === PLAYBOOK_TOOL_NAME)!
+    expect(t.description).toBe(PLAYBOOK_TOOL_DESCRIPTION)
+    expect(Object.keys(t.inputSchema.properties)).toEqual(Object.keys(PLAYBOOK_SHAPE))
+    for (const [name, schema] of Object.entries(t.inputSchema.properties)) {
+      expect(schema.description).toBe(PLAYBOOK_PARAMS[name as keyof typeof PLAYBOOK_PARAMS])
+    }
+    expect(bridge.METHOD_FOR.playbook).toBe('app.playbook')
   })
 })
 

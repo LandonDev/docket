@@ -33,7 +33,7 @@
  *                      threads it started across a workspace link;
  *                      'marked' for a code thread a job's thread started: batch_gate
  *                      and deploy_watch are not listed
- *   TEMP_CODE_MASTER   '1' for a master: the batch's tools, needs_you and plan_threads are listed
+ *   TEMP_CODE_MASTER   '1' for a master: the batch's tools, needs_you, plan_threads and playbook are listed
  *   TEMP_CODE_MAY_PIN  '1' for a chat that may pin itself by starting a thread (a code chat, a Work chat): the
  *                      batch's tools are listed (BATCH_TOOLS)
  *   TEMP_CODE_REVIEWER '1' for a reviewer thread: report_findings is listed
@@ -1095,7 +1095,7 @@ export const BATCH_TOOLS = [
     // A copy of src/shared/gate.ts's BATCH_RULES_TOOL_DESCRIPTION and BATCH_RULES_PARAMS; app-bridge.test.ts keeps them equal.
     name: 'batch_rules',
     description:
-      "Read or set what the app does when every thread of your batch is done. Only a master thread may call it. With no field it answers the rules as they stand; with fields it sets those and keeps the rest. Set them when you open a batch and state them to the person in one line. `steps` is the whole list, in order: the built-in kinds land, gate (bun run gate --tier commit on the project head), release (scripts/release.ts: the tag, pushed), publish (the Mac's release job) and deploy (the box's deploy trigger), and `shell` steps of your own (a build, a deploy to a dev server, a smoke test: `run` through the login shell in `cwd`, default the project checkout; exit 0 passes). Write the steps that fit the project: a Minecraft plugin wants build, deploy to the dev server, smoke test; this app wants gate, release, publish, deploy. Default: land, gate, release. The app runs them in order on the host's gate queue when the last thread is done (idle after a turn, done, archived or deleted; one that errored or stopped blocks the end and you are told); a red step stops the rest and you are told; a new landing runs them again.",
+      "Read or set what the app does when every thread of your batch is done. Master only. With no field it answers the rules as they stand; with fields it sets those and keeps the rest. Set them when you open a batch and say them to the person in one line. `steps` is the whole list, in order: land, gate, release, publish, deploy, and `shell` steps of your own (`run` in `cwd`, default the project checkout; exit 0 passes). Default: land, gate, release. They run in order on the host's gate queue when the last thread is done; one that errored or stopped blocks the end, a red step stops the rest, and you are told; a new landing runs them again. playbook('ending') has the full account.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1194,6 +1194,18 @@ export const MASTER_TOOLS = [
         expiresInMinutes: { type: 'number', description: 'Drop the item on its own after this many minutes (a code that lapses).' },
         check: { type: 'string', minLength: 1, maxLength: 1024, description: 'Cheap read-only shell command in this folder every minute. Exit 0 clears. Unfenced full access only.' },
         clear: { type: 'string', description: 'The id of an item to clear, as the raise answered it.' }
+      }
+    }
+  },
+  {
+    // A copy of src/shared/playbook/tool.ts's PLAYBOOK_TOOL_DESCRIPTION and PLAYBOOK_PARAMS; app-bridge.test.ts keeps them equal.
+    name: 'playbook',
+    description:
+      'Master only. One chapter of your playbook: the full account of one moment of a batch. Your prompt lists the chapters and when to open each; no chapter answers the list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        chapter: { type: 'string', maxLength: 200, description: 'The chapter to read, e.g. "rounds".' }
       }
     }
   },
@@ -1437,6 +1449,7 @@ export const METHOD_FOR = {
   restart_elsewhere: 'app.restartElsewhere',
   move_thread: 'app.moveThread',
   needs_you: 'app.needsYou',
+  playbook: 'app.playbook',
   pin_look: 'app.pinLook',
   build_look: 'app.buildLook',
   skill_list: 'app.skillList',

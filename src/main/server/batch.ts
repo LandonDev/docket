@@ -38,6 +38,7 @@ import {
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { DEPLOY_HELPERS_HINT, type DeployStatus, type HostJobStatus, type HostLogPush } from '@shared/contract-host'
 import { StandingPatchSchema } from '@shared/rules'
+import { PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
 import type { SessionMeta } from '@shared/events'
 import { passOf, passThread } from '@shared/batchPass'
@@ -601,6 +602,15 @@ const DEPLOY_WATCH_CONNECTION = -8
 const PUSH_EVERY_MS = 250
 /** How often the stall watch looks (checkStalls). */
 export const STALL_CHECK_MS = 60_000
+
+
+/** Where the master's playbook says the next move (src/shared/playbook): a report names the chapter for its moment. */
+export const pointer = (chapter: 'trouble' | 'computers' | 'ending'): string => `(${PLAYBOOK_TOOL_NAME}: ${chapter})`
+
+/** A report's text with its chapter: a failed or blocked one points at trouble unless it names its own. */
+export function withPointer(status: 'done' | 'failed' | 'blocked', text: string): string {
+  return status === 'done' || text.includes(`(${PLAYBOOK_TOOL_NAME}: `) ? text : `${text} ${pointer('trouble')}`
+}
 
 /** `run` through the login shell in `cwd`, detached so Stop kills the whole process group. */
 export function spawnShellStep(run: string, cwd: string, onLine: (line: string) => void, shellOrFile: ShellSpec | string = commandShell()): ShellRun {
@@ -2656,7 +2666,7 @@ export class Batches {
                 this.memberDone(who)
                   ? `The batch's end waits: batch thread "${who.title}" (${who.id})${where} was last seen done, but its host is out of reach (the link is down) and it may have started again unseen. The batch's steps run once the host answers and every thread is done.`
                   : `The batch cannot finish yet: batch thread "${who.title}" (${who.id})${where} is out of reach (the link to its host is down). It stays in the batch; the batch's steps run once the host is back and every thread is done.`
-              } ${wayOut}`
+              } ${wayOut} ${pointer('computers')}`
             : `The batch cannot finish: batch thread "${who.title}" (${who.id})${where} ${blockReason(blocked.why as BlockWhy, who)}. ${wayOut}; the batch's steps run once every thread is done.`,
         blocked.why === 'unreachable'
       )
@@ -3821,7 +3831,7 @@ export class Batches {
     this.tell(
       master,
       'done',
-      `The batch is done: ${line}.${olderWords} Tell the person what landed and what is left, then end your turn.`
+      `The batch is done: ${line}.${olderWords} Tell the person what landed and what is left, then end your turn. ${pointer('ending')}`
     )
   }
 
@@ -3837,7 +3847,7 @@ export class Batches {
       agentId: master.id,
       title: 'Batch',
       status,
-      text: `<batch-report>\n${text}\n</batch-report>`,
+      text: `<batch-report>\n${withPointer(status, text)}\n</batch-report>`,
       // One parked per watch (its key), the master's id shown: a second watch in the same turn keeps the first's report.
       ...(once ? { settle: true, settleKey: once } : {})
     })

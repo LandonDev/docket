@@ -1649,10 +1649,10 @@ fresh batches before drawing conclusions about a model or effort.
   with or without a time on the board, never a master): with a clock an agent
   judges how long a thing took almost exactly, without one it misses by
   2.6 to 5.4 times (public-knowledge.md TL;DR 5). One line in
-  `MASTER_MECHANICS`: `plan_threads` names what it will start, again when
-  work is added, and "when" comes from its reports' times; the master's
-  prompt had 25 bytes left, so what a master's minutes need is in the
-  tool's answer (below). `plan_threads` is listed to a master alone.
+  `MASTER_MECHANICS` (the playbook's core since 2026-12-19): `plan_threads`
+  names every thread before the first start, again when work is added, and
+  "when" comes from its reports' times; what a master's minutes need is in
+  the tool's answer (below). `plan_threads` is listed to a master alone.
 
 - **History and the seed.** `bun scripts/eta-history.ts` reads every
   finished root thread of a host's database (read only, by session id, hot

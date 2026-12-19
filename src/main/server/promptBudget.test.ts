@@ -15,7 +15,7 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { storeWorkspaceKeys } from './workspaceKeys'
 import { DEFAULT_RULES } from '@shared/rules'
-import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorMcp, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
+import { chatSpawnPrompt, implementerSpawnPrompt, MASTER_MECHANICS, masterMechanicsFor, orchestratorMcp, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
 import { appToolsMcp, setAppBridge, setAppToolsRegistry } from './apptools'
 import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
@@ -26,6 +26,7 @@ import { notesAfterCompaction } from './notesPrompts'
 import { boundNotes, NOTES_AFTER_COMPACTION_MAX } from '@shared/notes'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
 import { loadClaudeSdk } from './claudeSdk'
+import { CHAPTERS } from '@shared/playbook/chapters'
 
 vi.mock('./drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
@@ -139,6 +140,11 @@ beforeAll(async () => {
   loadedNames.set('front', (await listed(appToolsMcp(chat).instance)).filter(loaded).map((t) => t.name))
   loadedNames.set('orchDeferred', orchTools.filter((t) => !loaded(t)).map((t) => t.name))
   spawnSchema = orchTools.find((t) => t.name === 'spawn_agent')?.inputSchema
+  // The same server as a master lists it: its batch's tools, needs_you, plan_threads and playbook, every one loaded.
+  measured.set('claude.appTools.master', bytes(JSON.stringify(await listed(appToolsMcp(registry.get(master.id)!).instance))))
+  // The master's block (the playbook's core and Away's report line), held to what the block before it weighed; each chapter, read whole when opened.
+  measured.set('playbook.core', bytes(MASTER_MECHANICS))
+  measured.set('playbook.chapter', Math.max(...CHAPTERS.map((c) => bytes(c.text))))
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
   // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).
@@ -176,6 +182,9 @@ beforeAll(async () => {
   measured.set('firstMessage.subagentBrief', bytes(subBrief({ parent: 1440, past: { role: roleWords('orchestrator'), middle: 1440, low: 1440, high: 1440 } })))
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
   measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
+  // A Codex or Muse master reads its block once, in its first message, after its type's words (sessions.ts).
+  const codexMaster = registry.get((await make({ provider: 'codex', model: 'gpt-6.1-sol', threadType: 'chat', master: true })).id)!
+  measured.set('firstMessage.codex.master', bytes(`${threadPreamble(codexMaster) ?? ''}\n\n${masterMechanicsFor(codexMaster)}`))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
   // The batch block at its fullest: every row it may name, each title past its cap, a master on another computer.
   const mate = (i: number): SessionMeta => ({ ...impl, id: `thread-id-${String(i).padStart(2, '0')}`, masterId: 'master-id-00', title: 'W'.repeat(200), threadType: 'project-plan', status: 'watching', updatedAt: 1 })

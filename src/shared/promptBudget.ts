@@ -36,6 +36,12 @@ export const PROMPT_BUDGET = {
   /** The orchestrator server's loaded tools (orchestration.ts): measured 6,479 once a batch entry stopped repeating the spawn's descriptions (8,403 before). */
   'claude.orchestratorTools.loaded': 7_168,
   /**
+   * The same server as a master lists it, every batch tool loaded (apptools.ts). 35,305 before the playbook; 32,797 on
+   * 2026-12-19 with the playbook tool, once batch_rules' standing listed as an open object and its words moved to a chapter.
+   * Held under what it weighed before.
+   */
+  'claude.appTools.master': 34_816,
+  /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.
    * Lowered from 34,304 and 41,984 on 2026-12-07, when the batch's tools left every thread but a master's and a chat
@@ -84,6 +90,8 @@ export const PROMPT_BUDGET = {
   /** The line a subagent's task ends with (eta/brief.ts `subBrief`), at its fullest with four-digit minutes. */
   'firstMessage.subagentBrief': 320,
   'firstMessage.codex.chat': 3_072,
+  /** A Codex or Muse master's first message: its type's words and its block (sessions.ts). 5,737 before the playbook, 5,385 after (2026-12-19). */
+  'firstMessage.codex.master': 6_144,
   /** A prototype's first message (threads.ts): measured 3,293 on 2026-12-06. */
   'firstMessage.codex.prototype': 4_096,
   'firstMessage.housePreamble': 2_048,
@@ -99,7 +107,14 @@ export const PROMPT_BUDGET = {
    */
   'sister.prompt': 3_072,
   'sister.tools': 3_072,
-  'firstMessage.sisterNow': 3_072
+  'firstMessage.sisterNow': 3_072,
+  /**
+   * The master's block on every request: the playbook's core and Away's report line (src/shared/playbook/core.ts),
+   * held to the 3,293 bytes of the block it replaced. 2,941 on 2026-12-19.
+   */
+  'playbook.core': 3_293,
+  /** One chapter of the playbook, read whole when a master opens it (src/shared/playbook/chapters.ts). */
+  'playbook.chapter': 4_096
 } as const satisfies Record<string, number>
 
 export type PromptPart = keyof typeof PROMPT_BUDGET

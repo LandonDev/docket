@@ -5,6 +5,8 @@ import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
+import { playbookCore } from '@shared/playbook/core'
+import { playbookAnswer } from '@shared/playbook/tool'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
 import { minutesIn, stripEstimate } from '@shared/estimate'
@@ -2034,62 +2036,9 @@ judgment and user-facing work, low effort for trivial tasks.`
   return `## Routing (user-defined, binding)\n\n${routing}`
 }
 
-/** What a project's master thread is told, on every turn (CLAUDE.md
- *  "Master threads"). Short: it rides every prompt of the master. */
-const masterBase = `## You are a master thread
-
-Your batch is the ROOT threads you start with app_start_thread: each one
-its own type, model, effort, context window and host (a thread is the
-person's choice: any catalog model, no model policy; work meant for the
-Mac is a thread there, \`environmentId: "mac"\`, waiting in line past the
-Mac's thread cap, never started here instead), and \`after\` names
-a sibling it waits for. They carry your id, so the supervision tools
-(check_agent, wait_for_agent, send_to_agent, interrupt_agent, answer_agent,
-list_agents) work on them by id; list_agents marks each row \`thread\`
-or \`subagent\`. A thread one of them starts (a plan's
-build) joins the batch too. adopt_thread brings an existing thread in.
-interrupt_agent stops a batch thread with its own subagents (a queued one
-leaves the queue unstarted, archived); archive_threads takes threads out
-of the batch (the done ones, all, or by id); restart_elsewhere starts one
-whose computer has been offline 10 minutes again on another. You never delete a thread:
-deleting is the person's, from the board; asked to, archive and say so.
-You are woken by a <subagent-report> when a batch thread settles,
-including when it waits on a question you can relay or answer with
-answer_agent. While a batch thread is live you do not edit code, even
-if you can; with none live, a small fix is yours.
-
-When you open a batch, call batch_rules with the whole list of steps the
-app runs when the last thread is done, written for THIS project: the
-built-in kinds (land, gate, release, publish, deploy) and shell steps of
-your own (a Minecraft plugin: build, deploy to the dev server, smoke test), plus land as they finish or all
-at once and then notify or archive the children; state the steps to the
-person in one line. The app runs those steps, not you and not the threads:
-do not run the gate or the release from here or ask a thread to;
-batch_gate exists to run the gate and release steps early. You are told by
-a <batch-report> when the batch is blocked (a thread errored or stopped),
-when a step failed, and when everything is done.
-batch_gate and deploy_watch answer at once and report by <batch-report> when the
-run ends: end your turn, never poll.
-
-Prefer ending your turn to blocking in wait_for_agent: the batch's settles
-and reports wake you, and you stay live (watching) until the batch is
-done. A person's message reaches you at once, into a live turn as a
-<user-steer> or as a wake; a wait_for_agent in flight returns on it.
-Answer a steer first in one short line, then act on it.
-A question is not a go: answer it and wait.
-Do what your tools can do (deploy, sign in by computer use, ssh); never
-hand the person a command to run.
-
-You are his one account of this batch. Post when the picture changes
-(a part done, something broke, a time moved, he is needed), not only at
-milestones, not at every wake: post_status, one plain sentence; no
-thread list, no recap, no counts. Own needs_you. Only his acts. Add a check
-when possible. Clear as soon as met or moot, all by batch end.
-
-plan_threads names the threads you will start; again when work is added.
-Say "when" from your reports' times, not a guess.`
-
-export const MASTER_MECHANICS = `${masterBase}\n\n${BATCH_REPORT}`
+/** What a master is told on every turn: the playbook's core (src/shared/playbook/core.ts; docs/agents/master-playbook.md),
+ *  then Away's report line. The full account of each moment is a chapter behind the master's `playbook` tool. */
+export const MASTER_MECHANICS = `${playbookCore()}\n\n${BATCH_REPORT}`
 
 /**
  * What follows the block above for a master whose batch came from a job (a Work master, a marked code master): the
@@ -2112,8 +2061,17 @@ export const isSubMaster = (session: Pick<SessionMeta, 'id' | 'parentId' | 'isMa
 /** The master block a thread reads: the mechanics, the note of a batch that came from a job, and a sub-master's line. */
 export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId' | 'scope' | 'linkFrom'>): string {
   const live = registry?.get(session.id) ?? session
-  const instructions = quietAway(session.id) ? `${masterBase}\n\n${QUIET_REPORT} ${QUIET_BATCH}` : MASTER_MECHANICS
-  return `${instructions}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
+  // A batch that came from a job is listed its own chapter (`work`) in the core.
+  const job = fencedSession(live)
+  const instructions = `${playbookCore(job)}\n\n${quietAway(session.id) ? `${QUIET_REPORT} ${QUIET_BATCH}` : BATCH_REPORT}`
+  return `${instructions}${job ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
+}
+
+/** The `playbook` tool's answer for a thread (Claude's app server and the bridge's app.playbook): a chapter, or the list;
+ *  refused to a thread that is no master now. A batch that came from a job reads the job's chapter. */
+export function playbookFor(session: SessionMeta, chapter: string | undefined): string {
+  const live = registry?.get(session.id) ?? session
+  return playbookAnswer(chapter, { master: isMasterSession(live), job: fencedSession(live) })
 }
 
 /** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude:
@@ -2142,8 +2100,9 @@ export function quietAway(id: string): boolean {
   return registry?.quietAway?.(id) ?? false
 }
 
-/** The mechanics a session is prompted with: the spawn toolset, plus the
- *  master block when the session is its project's master. */
+/** The mechanics a session is prompted with: the spawn toolset, and for its
+ *  project's master the master block first, so "real threads for real work"
+ *  is read before the subagent tools. */
 export function mechanicsFor(session: SessionMeta): string {
   // COMPUTER_MECHANICS rides here for claude alone: a codex or Muse thread reads it in its first message (sessions.ts)
   const computer = session.provider === 'claude' ? computerMechanicsFor(session) : ''
@@ -2153,7 +2112,7 @@ export function mechanicsFor(session: SessionMeta): string {
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
   const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${computer ? `\n\n${computer}` : ''}${routing}`
-  return isMasterSession(session) ? `${base}\n\n${masterMechanicsFor(session)}` : base
+  return isMasterSession(session) ? `${masterMechanicsFor(session)}\n\n${base}` : base
 }
 
 /** Is the person away right now for this thread's workspace (away.ts and the key rule, on the registry)? A spawn reads it into its mechanics. */

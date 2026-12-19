@@ -651,7 +651,7 @@ describe('the mechanics text', () => {
     } finally {
       setAppBridge(null)
     }
-    expect(MASTER_MECHANICS).toMatch(/Answer a steer first in one short line/)
+    expect(MASTER_MECHANICS).toMatch(/His message reaches you at once: answer it first in one short line/)
     const wrapped = wrapSteer('use the other table')
     expect(wrapped.startsWith('<user-steer>\nuse the other table\n</user-steer>\n')).toBe(true)
     expect(wrapped).toMatch(/answer it in one short line of your own words/)

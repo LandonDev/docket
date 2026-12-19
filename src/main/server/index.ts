@@ -363,6 +363,7 @@ import {
   workHomeOfSession,
   workspaceOfSession,
   batchMembershipOf,
+  playbookFor,
   prototypeLooksLines,
   rulesFor,
   suppressSettleReports
@@ -7496,6 +7497,9 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await batchRuns.restartElsewhereTool(callerOf(registry, sessionId), args) })
             break
           }
+          case 'app.playbook':
+            sendFrame({ id: req.id, ok: true, result: playbookFor(callerOf(registry, req.params.sessionId), req.params.chapter) })
+            break
           case 'app.needsYou': {
             const { sessionId, ...args } = req.params
             sendFrame({ id: req.id, ok: true, result: batchRuns.needsYouTool(callerOf(registry, sessionId), args) })

@@ -959,15 +959,19 @@ it('the master block rides the mechanics only for the pinned thread', () => {
   expect(mechanicsFor(parent)).not.toContain(MASTER_MECHANICS)
   pinParentAsMaster()
   expect(mechanicsFor(parent)).toContain(MASTER_MECHANICS)
-  expect(MASTER_MECHANICS).toContain('While a batch thread is live you do not edit code')
+  expect(MASTER_MECHANICS).toContain('While a batch thread is live you edit no code')
   // Only Claude's edit tools refuse it: the words claim no refusal a Codex or Muse master never meets.
-  expect(MASTER_MECHANICS).toContain('do not edit code, even\nif you can')
+  expect(MASTER_MECHANICS).toContain('you edit no code, even if you can')
   expect(MASTER_MECHANICS).not.toContain('tools refuse')
+  // The master's block comes before the subagent tools, so real threads are read first (the playbook's core).
+  const mechanics = mechanicsFor(parent)
+  expect(mechanics.indexOf(MASTER_MECHANICS)).toBe(0)
+  expect(mechanics.indexOf('spawn_agent, send_to_agent')).toBeGreaterThan(MASTER_MECHANICS.length)
 })
 
 it('a master takes a question for a question and does what its tools can do', () => {
   expect(MASTER_MECHANICS).toContain('A question is not a go: answer it and wait.')
-  expect(MASTER_MECHANICS).toContain('never\nhand the person a command to run.')
+  expect(MASTER_MECHANICS).toContain('never hand him a command.')
 })
 
 it("his saved Routing table reaches every spawner once, and the built-in one reaches none", () => {

@@ -4,9 +4,10 @@ import type { TaskBinding } from './work/links/task'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
-import { StandingPatchSchema, modeRefusal } from '@shared/rules'
+import { modeRefusal } from '@shared/rules'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
 import { PLAN_THREADS_DESCRIPTION, PLAN_THREADS_PARAMS, PLAN_THREADS_TOOL, PLANNED_MAX } from '@shared/contract-eta'
+import { PLAYBOOK_PARAMS, PLAYBOOK_TOOL_DESCRIPTION, PLAYBOOK_TOOL_NAME } from '@shared/playbook/tool'
 import { etas } from './eta/host'
 import { unpacked } from './appRoot'
 import type { McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk'
@@ -178,6 +179,7 @@ import {
   hostParamDescription,
   hostServing,
   isMasterSession,
+  playbookFor,
   toolLine,
   // Work's scope rule (work/scope.ts), by way of orchestration.ts: this file loads nothing under work/ but the loader and the input helper (work/load.test.ts).
   mayUseFarDesktop,
@@ -1538,6 +1540,11 @@ export function appNoteDecision(reg: Pick<SessionRegistry, 'awayNotice'>, caller
   return reg.awayNotice(caller.id, 'decision', decision) ? 'noted' : 'already noted'
 }
 
+/** playbook (src/shared/playbook/tool.ts): one chapter, read-only. */
+export const PLAYBOOK_SHAPE = {
+  chapter: z.string().max(200).optional().describe(PLAYBOOK_PARAMS.chapter)
+}
+
 /** plan_threads (eta/host.ts): the threads a master will start. */
 export const PLAN_THREADS_SHAPE = {
   threads: z
@@ -1804,7 +1811,9 @@ export const BATCH_RULES_SHAPE = {
   then: z.enum(['notify', 'archive-children']).optional().describe(BATCH_RULES_PARAMS.then),
   summary: z.string().optional().describe(BATCH_RULES_PARAMS.summary),
   startAgainAfter: z.number().int().min(START_AGAIN_RULE_MIN).max(START_AGAIN_RULE_MAX).nullable().optional().describe(BATCH_RULES_PARAMS.startAgainAfter),
-  standing: StandingPatchSchema.optional().describe(BATCH_RULES_PARAMS.standing)
+  // An open object here, as the bridge lists it: rulesTool (batch.ts) checks it against StandingPatchSchema and refuses
+  // with the field's path. The schema written out cost every master's request about 2.9 KB on Claude.
+  standing: z.record(z.string(), z.unknown()).optional().describe(BATCH_RULES_PARAMS.standing)
 }
 
 export const RESTART_ELSEWHERE_SHAPE = {
@@ -2228,6 +2237,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
                 return text(b ? b.needsYouTool(live, args) : 'refused: batches are not available here')
               })
             ),
+            // playbook: one chapter of the master's playbook, read at its moment (src/shared/playbook; orchestration.ts playbookFor).
+            batchTool(
+              tool(PLAYBOOK_TOOL_NAME, PLAYBOOK_TOOL_DESCRIPTION, PLAYBOOK_SHAPE, async (args) =>
+                text(playbookFor(registry?.get(session.id) ?? session, args.chapter))
+              )
+            ),
             // plan_threads: the threads a master will start and has not, so the board can show what is coming (eta/host.ts).
             batchTool(
               tool(PLAN_THREADS_TOOL, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_SHAPE, async (args) => {
@@ -2419,6 +2434,7 @@ export const APP_TOOLS = [
   `mcp__app__${ARCHIVE_THREADS_TOOL_NAME}`,
   `mcp__app__${RESTART_ELSEWHERE_TOOL_NAME}`,
   `mcp__app__${NEEDS_YOU_TOOL_NAME}`,
+  `mcp__app__${PLAYBOOK_TOOL_NAME}`,
   `mcp__app__${PIN_LOOK_TOOL_NAME}`,
   `mcp__app__${BUILD_LOOK_TOOL_NAME}`,
   `mcp__app__${SKILL_LIST_TOOL}`,

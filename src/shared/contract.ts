@@ -972,6 +972,12 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.restartElsewhere'),
     params: z.object({ sessionId: z.string(), threadId: z.string().max(300), environmentId: z.string().max(200).optional() })
   }),
+  // The bridge's playbook (orchestration.ts playbookFor): one chapter of the master's playbook, read-only.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.playbook'),
+    params: z.object({ sessionId: z.string(), chapter: z.string().max(200).optional() })
+  }),
   // The codex bridge's needs_you (batch.ts): the master raises, clears or lists what only he can do.
   z.object({
     id: z.string(),
