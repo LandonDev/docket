@@ -233,9 +233,10 @@ it("updates the project crumb on the create reply and the workspace refresh alon
     for (const rule of ["basis-0", "grow-[999]", "min-w-0"]) expect(room.className.split(" ")).toContain(rule);
     expect(room.className + shown.className).not.toMatch(/\bshrink-/);
     expect(shown.className.split(" ")).toContain("text-end");
-    // Too little room to say anything: the step wraps out of the one line the row shows.
-    for (const rule of ["h-4", "flex-wrap", "overflow-hidden", "before:h-4", "before:w-0", "before:content-['']"]) expect(room.className.split(" ")).toContain(rule);
-    expect(shown.className.split(" ")).toContain("min-w-18");
+    // Too little room to say anything (under 72px): the step is not drawn, so nothing reads it aloud either. The
+    // room is the container that decides; without these classes a stub of a letter and an ellipsis comes back.
+    expect(room.className.split(" ")).toContain("@container/step");
+    for (const rule of ["hidden", "@min-[4.5rem]/step:block"]) expect(shown.className.split(" ")).toContain(rule);
     act(() => { step = "Reviewing changes"; steps.forEach(f => f()); });
     expect(screen.getByText(step)).toBeTruthy();
     expect(screen.getByTestId("crumb").dataset.job).toBe("original");

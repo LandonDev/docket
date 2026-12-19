@@ -100,7 +100,7 @@ A thread's header draws its step at the end of the bar, before the
 controls (`HeaderEnd`, chrome/ThreadHeader.tsx). The step takes only the
 room the title and crumb leave (`basis-0`, grow, text at the end): it is
 drawn whole while the bar has room, it alone is cut when the bar runs
-short, and it is not drawn in less than 72px. The title never pays for
+short, and it is not drawn or read aloud in less than 72px (a container rule on its room). The title never pays for
 it. The controls keep their width. A window
 under 960px draws no step. To measure it, run `bun run ui:preview
 "src/renderer/src/chrome/ThreadHeader.preview.tsx#HeaderStatusRoom" --fresh --shot`.

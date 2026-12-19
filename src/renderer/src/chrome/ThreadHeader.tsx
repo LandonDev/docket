@@ -250,10 +250,10 @@ export function HeaderEnd({ standIns, step, heading, children }: {
     <>
       {standIns ? <div className="me-0.5 flex shrink-0 items-center gap-0.5">{standIns}</div> : null}
       {step ? (
-        // One line high and wrapping, behind an empty first item as tall as the line: with under 72px left the step
-        // falls to a second line the row never shows, so no stub of a letter and an ellipsis is drawn.
-        <span className="me-2.5 hidden h-4 min-w-0 grow-[999] basis-0 flex-wrap content-start overflow-hidden before:h-4 before:w-0 before:content-[''] min-[960px]:flex">
-          <span data-project-step className="min-w-18 flex-1 truncate text-end text-xs text-muted-foreground">{step}</span>
+        // The room is a container, and the step is drawn only when 72px of it is left: in less, a letter and an
+        // ellipsis say nothing, and a step that is not drawn is not read aloud either.
+        <span className="@container/step me-2.5 hidden h-4 min-w-0 grow-[999] basis-0 min-[960px]:block">
+          <span data-project-step className="hidden truncate text-end text-xs text-muted-foreground @min-[4.5rem]/step:block">{step}</span>
         </span>
       ) : null}
       <div data-project-heading={heading} className="flex shrink-0 items-center gap-0.5">{children}</div>
