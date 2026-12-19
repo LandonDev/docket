@@ -2251,6 +2251,9 @@ export class Batches {
     const row = this.liveRow(session.masterId)
     if (!row || row.rules.land !== 'all-at-once') return null
     const land = this.landId(row)
+    const previous = row.holds[session.id]
+    if (previous && previous.cwd !== landing.cwd)
+      throw new Error(`This batch still holds ${previous.branch} in another repo. It cannot replace that landing.`)
     if (!row.held.includes(session.id)) row.held.push(session.id)
     row.holds[session.id] = { sessionId: session.id, ...landing }
     row.armed = true
@@ -2740,6 +2743,8 @@ export class Batches {
           // next is no fast-forward: a branch of this host lands as a landing whose target moved does (rebased,
           // gated again, then merged). One another host pushed is merged from origin as it was held, or not at all.
           const thread = h.host ? null : this.deps.registry.get(id)
+          if (!h.host && h.branch.startsWith(`tc/link-${id}-`) && (!thread || !this.deps.landHeld))
+            throw new Error('The host cannot verify this held checkout against its workspace.')
           // Rebased and checked again: the hold names that commit before it merges, so a pass cut short after the
           // merge (a restart, a push refused) lands that commit and no other at the next one.
           const checked = (head: string): void => {

@@ -601,6 +601,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        repo: { type: 'string', description: 'The repo ID returned by repo_open. Only a write checkout can land.' },
         branch: { type: 'string', description: "The branch to merge. Defaults to the branch this thread's directory is on." },
         push: { type: 'boolean', description: 'Push the project branch to origin after the merge. Defaults to true when the repo has an origin.' },
         cancel: { type: 'boolean', description: "true: stop this thread's landing before its merge." }
