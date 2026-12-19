@@ -16,6 +16,13 @@
   the first-message preamble's app-tools note. A Work thread reads
   `WORK_NOTES_MECHANICS` instead (`notesMechanicsFor`): no branches,
   commits or merges.
+- **A master's notes reach its batch as one pointer line** (2026-12-19). A
+  batch thread's first message says, in its `<batch-context>` block
+  (batchContext.ts, master-threads.md "A batch's threads know their batch"),
+  `app_read_thread <master id>` shows the master's notes: the digest carries
+  them under `## Notes`. The text is never copied into the message, so a
+  thread reads the notes as they stand when it asks, and the tool checks its
+  reach then. A reader that may not read the master whole gets no pointer.
 - **A status is posted, not rewritten** (lane S1, 2026-12-07). The first
   line of State is the thread's status, and `post_status { status }` (an
   app tool on every thread, Claude, Codex and Muse; `app.postStatus` on the

@@ -148,7 +148,7 @@ beforeAll(async () => {
   measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
   // The batch block at its fullest: every row it may name, each title past its cap, a master on another computer.
-  const mate = (i: number): SessionMeta => ({ ...impl, id: `thread-id-${String(i).padStart(2, '0')}`, masterId: 'master-id-00', title: 'W'.repeat(200), threadType: 'project-plan', status: 'interrupted', updatedAt: 1 })
+  const mate = (i: number): SessionMeta => ({ ...impl, id: `thread-id-${String(i).padStart(2, '0')}`, masterId: 'master-id-00', title: 'W'.repeat(200), threadType: 'project-plan', status: 'watching', updatedAt: 1 })
   const batch = await batchContext({ reader: mate(0), master: null, masterHost: 'env_abcdefghijklmnopqrstuv', threads: Array.from({ length: BATCH_INDEX_MAX + 4 }, (_, i) => mate(i)), reach: () => 'words' })
   expect(batch?.match(/app_read_thread thread-id/g)).toHaveLength(BATCH_INDEX_MAX)
   measured.set('firstMessage.batchContext', bytes(batch ?? ''))

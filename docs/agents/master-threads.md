@@ -178,13 +178,53 @@ this is the short one.
   is marked with that first row (`successor-handover:<id>`); at its settle the
   mark becomes the same owed archive, and a boot archives one found at rest. A master that starts its own successor is archived when its turn
   ends. A worktree project of the folder's name is reused, and two starts
-  of one name at once make one (`folderProject`). The phone has the
+  of one name at once make one (`folderProject`). A folder made now opens
+  its journal with a line that names the old folder's (`journalFollows`,
+  mirror.ts: `follows "<old name>"; its journal: <path>`); a folder already
+  there keeps its journal as it was. The phone has the
   same row in a master's ⋯ and a sheet of the same switches with his first
   message, which creates the successor at once (docs/agents/ios-client.md).
   The draft is its own (`#successor:<old id>` on the project's key, the old
   master's host). The new one joins no starter's batch; a master a job
   started, or one of the other scope, is refused. Tests: masterSuccessor.test.ts, .registry.test.ts,
   NewMasterDialog.dom.test.tsx.
+- **A batch's threads know their batch** (2026-12-19). A root thread with a
+  master opens its first message with `<batch-context>`
+  (src/main/server/batchContext.ts, pure; sessions.ts attaches it beside the
+  project block, so the message reads project block, batch block, thread
+  instructions, his words). It says whose batch the thread is in, points at
+  the master's notes in one line (`app_read_thread <master id>`: the digest
+  carries `## Notes`, no notes text is copied), and lists the batch's other
+  root threads on this computer, newest first, 8 at most (`BATCH_INDEX_MAX`),
+  the rest counted. A row is the type, the title (60 characters, `<` and `>`
+  taken out), the status, the age and `app_read_thread <id>`. The block holds
+  no file path: every pointer is a tool call, which checks the reader's reach
+  when it is made.
+  Who gets it: every root thread with a `masterId`, whatever started it (a
+  Classic window, One Docket, the phone, `app_start_thread`, another
+  computer); the host does not know the layout. A sub-master reads the batch
+  above and its own threads read its batch. A subagent and a thread with no
+  master get none. When the master is on another computer the block names it
+  `<host>:<id>` with no title, from the owner mark (`farMasterHost`,
+  orchestration.ts: the thread's own mark, else its starter's), and lists the
+  batch-mates this host holds; with no mark it says only "a master on another
+  computer".
+  The walls: a thread is named only where `SessionRegistry.reachOf(reader,
+  thread)` answers `'words'`. A `{job}` or `'state'` answer, a check that
+  throws and one that takes over three seconds (`BATCH_REACH_WAIT_MS`: a slow
+  job home never holds a send) are all counted, never named. The master's
+  title and id follow the same rule; without it the block says "a master's
+  batch". The reach is asked of the master and the 8 newest alone, so a
+  thread the reader may not read takes a slot and is counted.
+  For a batch thread the project block's list (threads.ts `projectContext`,
+  its words unchanged) leaves out the master and the batch-mates, archived
+  ones too, so nothing is said twice; a thread with no master reads the list
+  as before. A marked thread that read plain batch-mates' titles and
+  transcript paths in that list now hears them only where its reach is full.
+  The block is held under `firstMessage.batchContext` (1,792 bytes,
+  src/shared/promptBudget.ts) and drops its oldest rows before it passes it.
+  Tests: batchContext.test.ts (each wall), sessions-batch-context.test.ts
+  (the stored first message of each kind of thread), promptBudget.test.ts.
 - **Subagents have titles.** `spawn_agent` (and each batch entry, and the
   codex bridge's `app.spawnAgent`) takes `title`, 3 to 6 plain words the
   transcript, the rail and the Agents list name the agent by; the

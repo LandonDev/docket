@@ -237,7 +237,7 @@ describe('batchContext', () => {
     const bytes = (s: string | null): number => Buffer.byteLength(s ?? '', 'utf8')
     const reader = code('t0', { masterId: 'm-far' })
     // The fullest block of plain letters fits whole: eight rows, every title at its cap, a master on another computer.
-    const wide = Array.from({ length: 30 }, (_, i) => code(`thread-id-${String(i).padStart(2, '0')}`, { masterId: 'm-far', title: 'W'.repeat(200), threadType: 'project-plan', status: 'interrupted', updatedAt: NOW - 30 * 3_600_000 }))
+    const wide = Array.from({ length: 30 }, (_, i) => code(`thread-id-${String(i).padStart(2, '0')}`, { masterId: 'm-far', title: 'W'.repeat(200), threadType: 'project-plan', status: 'watching', updatedAt: NOW - 30 * 3_600_000 }))
     const fullest = await blockFor(reader, [reader, ...wide], 'env_abcdefghijklmnopqrstuv')
     expect(named(fullest)).toHaveLength(9)
     expect(bytes(fullest)).toBeLessThanOrEqual(budget)
