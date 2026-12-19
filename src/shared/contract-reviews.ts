@@ -266,7 +266,9 @@ export const ReportReviewSchema = z.object({
   said: z.string().min(1).max(400),
   findings: z.array(ReportedFindingSchema).max(REPORT_FINDINGS_MAX),
   checked: z.array(z.string().max(300)).max(30).optional(),
-  unchecked: z.array(z.string().max(300)).max(30).optional()
+  unchecked: z.array(z.string().max(300)).max(30).optional(),
+  /** A second look: its word on each earlier finding still open. `withdrawn` only for a finding this seat raised. */
+  earlier: z.array(z.object({ id: z.string().max(40), state: z.enum(['fixed', 'open', 'withdrawn']), note: z.string().max(600).optional() })).max(REPORT_FINDINGS_MAX).optional()
 })
 export type ReportReview = z.infer<typeof ReportReviewSchema>
 
