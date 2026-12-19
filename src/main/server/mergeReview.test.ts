@@ -4526,6 +4526,25 @@ describe('landings that wait share one check', () => {
     expect(repo.gates).toEqual(['a+T0', 'c+b+a+T0'])
   })
 
+  it("a red guard in a shared check that is red on the target too is no member's fault: the guard runs once more on the target, and each is held in its own words and row, none checked again", async () => {
+    // Every commit holds T0, the target's own: its guards are red on master itself.
+    const repo = stackRepo({ redGuards: ['T0'] })
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    line.open()
+    await repo.drained()
+    // One shared run, then the same guards on the target (the stack's base): nothing more.
+    expect(repo.gates).toEqual(['c+b+a+T0'])
+    expect(repo.guardRuns).toEqual(['c+b+a+T0', 'T0'])
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual([])
+    for (const [t, k] of [[a, 'a'], [b, 'b'], [c, 'c']] as const) {
+      expect(repo.report(t)).toMatch(new RegExp(`NOT LANDED\\. HELD: guards failed on ${k} and on master too`))
+      expect(repo.report(t)).toContain('so this is not this branch')
+      expect(reg.notices(t.id, 'gate').map((g) => `${g.gate!.step}:${g.gate!.ok}:${g.gate!.branch}`)).toEqual([`gate:false:${k}`])
+    }
+    expect(repo.target.head).toBe('T0')
+  })
+
   it('a batch that lands all at once still holds: its landing shares no check, is held at its own checked commit, and the landings around it go as before', async () => {
     const holds: string[] = []
     const repo = stackRepo({
@@ -4623,9 +4642,10 @@ describe('landings that wait share one check', () => {
     repo.held.promise = null
     alone.open()
     await repo.drained()
-    // The shared check's red guard ran nowhere again; b's own red guard ran once more on the target (a+T0), which is
-    // green there, so the fault is b's.
-    expect(repo.guardRuns).toEqual(['c+b+a+T0', 'a+T0', 'b+a+T0', 'a+T0', 'c+a+T0'])
+    // The shared check's red guard ran once more on the target (T0, the stack's base): green there, so it is some
+    // member's fault, and each is checked by itself. b's own red guard ran again on its target (a+T0): green there
+    // too, so the fault is b's.
+    expect(repo.guardRuns).toEqual(['c+b+a+T0', 'T0', 'a+T0', 'b+a+T0', 'a+T0', 'c+a+T0'])
     expect(repo.report(a)).toContain('LANDED. Merged a into master')
     expect(repo.report(b)).toMatch(/NOT LANDED\. HELD: guards failed on b/)
     expect(repo.report(c)).toContain('LANDED. Merged c into master')

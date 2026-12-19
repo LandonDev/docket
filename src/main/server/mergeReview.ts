@@ -218,6 +218,8 @@ interface GateVerdict {
   off?: string
   /** a shared check's (`landStack`) green typecheck row's log, the guards line with it: each landing rows its own */
   row?: string
+  /** a shared check whose only red is the guards, red on the target too: the runs, so each landing is held in its own words */
+  redGuards?: { result: GateRunResult; there: GateRunResult | null }
 }
 
 /** What one run under the landing lock came to. */
@@ -2233,6 +2235,21 @@ ${bundle.diff}
       const gate = await this.gate(session, { branch: run.branch, base: onto, cwd: run.cwd, target: run.target }, step, tree, top.head, shared.signal, true)
       // Cut short, or run on a checkout that did not stay the commit: no verdict on any of them.
       if (!gate || gate.off) return giveUp(false)
+      // Red on the target too, and nothing else red: no member's fault. Each is held in its own words and row, as a
+      // landing by itself would be, and none is checked again for a fault its branch cannot fix.
+      if (!gate.ok && gate.notOurs && gate.redGuards) {
+        const { result, there } = gate.redGuards
+        let lead: Landing | null = null
+        for (const m of members) {
+          const red = guardsRed(m.seat.run.branch, run.target, result, there)
+          const notice: GateNotice = { step: 'gate', branch: m.seat.run.branch, ok: false, log: result.log, at: this.now(), detail: `guards: ${red.detail}` }
+          if (!this.closed) this.deps.registry.append(m.seat.session.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
+          const landing: Landing = { kind: 'gate', gate: { ok: false, line: red.line, ms: gate.ms, quote: gate.quote, what: 'guards', notOurs: run.target }, rebased: false }
+          if (m.rider) m.rider.done(landing)
+          else lead = landing
+        }
+        return lead
+      }
       if (!gate.ok) {
         for (const m of members) m.seat.flight.fellBack = members.length
         return giveUp(true)
@@ -2427,18 +2444,6 @@ ${bundle.diff}
     ])
     if (stop?.aborted || this.closed) return null
     const guards = steps.indexOf('guards')
-    // A check several landings share lands no row here, green or red, and runs no guard again on the target: a red
-    // one may be any member's and is no landing's verdict (each is then checked by itself, where its own check does
-    // that); a green one rows each landing's own once the stack lands.
-    if (shared) {
-      const ok = results.every((r) => r.ok)
-      const ms = results.length > 1 ? Math.max(this.now() - began, ...results.map((r) => r.ms)) : results[0].ms
-      const ran = steps.join(' and ')
-      const off = ok ? await this.git.treeMoved(cwd, sha) : null
-      if (off) return { ok: false, off, line: '', ms, quote: '', what: ran }
-      const beside = guards >= 0 && results[guards].ok ? `\nguards passed in ${fmtMs(results[guards].ms)}` : dropped ? `\nThe guards did not run: this branch takes out the \`guards\` script that ${run.target}'s package.json has.` : ''
-      return { ok, line: '', ms, quote: '', what: ran, row: `${results[0].log}${beside}` }
-    }
     // A red guard is run once more on the target, with the same dependencies: red there too, it is not the branch's.
     const there = guards >= 0 && !results[guards].ok ? await this.guardsOnTarget(run, cwd, signal) : null
     if (stop?.aborted || this.closed) return null
@@ -2453,6 +2458,17 @@ ${bundle.diff}
     const off = ok ? await this.git.treeMoved(cwd, sha) : null
     if (off) return { ok: false, off, line: '', ms, quote: '', what: ran }
     const red = guards >= 0 && !results[guards].ok ? guardsRed(run.branch, run.target, results[guards], there) : null
+    // A check several landings share (`landStack`) lands no row here, after its runs and before any notice. Green: each
+    // landing rows its own once the stack lands (`row`). Red: no landing's verdict, since any member may be at fault
+    // (each is then checked by itself), unless the only red is the guards and they are red on the target too: then it
+    // is no member's fault, and each is held with the target's words (`redGuards`), never checked again for it.
+    if (shared) {
+      const beside = guards >= 0 && results[guards].ok ? `\nguards passed in ${fmtMs(results[guards].ms)}` : note ? `\n${note}` : ''
+      if (ok) return { ok, line: '', ms, quote: '', what: ran, row: `${results[0].log}${beside}` }
+      const onlyGuards = guards >= 0 && results.every((r, i) => r.ok || i === guards)
+      if (onlyGuards && red?.notOurs) return { ok, line: '', ms, quote: logTail(results[guards].log, GATE_TEXT_TAIL), what: 'guards', notOurs: run.target, redGuards: { result: results[guards], there } }
+      return { ok, line: '', ms, quote: '', what: ran }
+    }
     const notices = results.map((result, i): GateNotice => {
       if (i === guards) return { step: 'gate', branch: run.branch, ok: result.ok, log: result.log, at: this.now(), ...(red ? { detail: `guards: ${red.detail}` } : {}) }
       const as = steps[i] as GateStep
