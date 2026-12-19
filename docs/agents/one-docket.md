@@ -922,8 +922,12 @@ yet.
 Overview has two views and nothing else: **Running** and **Needs you**
 (`features/overview/model.ts` `views`). It opens on Running at each
 fresh visit. A return from a thread it opened keeps the view he left.
-Each view's name carries the one count worth showing: how many it
-lists. The page has no other filter, no view picker, no search, no time
+Each view's name carries one count. Needs you counts its rows. Running
+counts threads at work, the tabs' own counts summed
+(`threadsAtWork`, `sumByTab` over `workingByTab` in
+`identity/index.ts`), never the blocks on the page: one master with six
+threads at work reads "Running 6", its tab reads 6 and the top row's
+Overview button reads "6 running". The three come from one helper. The page has no other filter, no view picker, no search, no time
 range, no pager and no list of saved or finished threads. The table
 below says where each of those lives now.
 
@@ -935,7 +939,7 @@ below says where each of those lives now.
 | Saved results (Review later) | A thread's row in its tab lists each **Saved result**. Peek still saves one and lists a thread's saved results. |
 | Search across threads | The footer's Search and the app's search (Cmd+K). |
 | Timeline, Inspector, Catch-up | Gone. A thread's time is on its row, its panel and its master's board. |
-| The Overview button's unread count | Gone with the Unread view. The tabs carry unread. The button counts threads at work. |
+| The Overview button's unread count | Gone with the Unread view. The tabs carry unread. The button counts threads at work, the tabs' counts summed. |
 
 ### Running
 
@@ -955,26 +959,47 @@ its batch works is on both views.
 is one flat surface under a hairline, with no box inside it:
 
 - Its title, then on the title's text edge its place where the tab
-  holds more than one, and its newest status in its own words
-  (`StatusWords`, the board's part).
-- One progress line and nothing else on it (`PassProgress`,
-  `features/activity/progress.tsx`): the bar, the pass's count
-  ("2/11 threads"), the percent and about when the batch is done. The
-  bar's fill and the percent are one number: the host's estimate for the
-  pass now on (`estimatedPercent`). It is the percent the master's board
-  prints: `percentOf(progress, asOf, now)` over the batch's
-  `progress`, which weighs each thread by its expected work and leaves
-  out threads done in an earlier pass (`batchProgress` in
-  `eta/host.ts`, `passOf` in `src/shared/batchPass.ts`). It is never the
-  share of threads done. With no estimate the track has no fill and no
-  percent is said. The side column's master card draws the same part.
+  holds more than one, and one status line in its own words
+  (`StatusWords`, the board's part). The line is the side column's for
+  the same master: what holds it, else its row's newest step. Where the
+  row has no words of the master's own (a master at rest over a working
+  batch, with no post since its turn began), the block says its newest
+  status line as its host holds it (the brief's `line`, the board's head
+  sentence), else its newest post from its live session, the source a
+  panel reads (`statusLineOf`).
+- One progress line and nothing else on it: the bar, the pass's count
+  ("2/11 threads", `passCount` in `sidebar/scope.ts`), the percent and
+  one about-time. It reads as the side column's card does for the same
+  master, word for word: both take the percent from `estimatedPercent`
+  through `passPercent` and the finish from `finishOf` and `FinishWords`
+  (`features/activity/progress.tsx`, the one file; no second formula).
+  The bar's fill and the percent are one number: the host's estimate for
+  the pass now on, the percent the master's board prints
+  (`percentOf(progress, asOf, now)` over the batch's `progress`, which
+  weighs each thread by its expected work and leaves out threads done in
+  an earlier pass: `batchProgress` in `eta/host.ts`, `passOf` in
+  `src/shared/batchPass.ts`). It is never the share of threads done.
+  With no percent there is no bar: an empty track reads as nought. A
+  batch with no finish says **No finish yet** where the time goes, with
+  which thread and why in its tip (`noFinishWords`). A computer out of
+  reach or a stalled run says its one word there.
 - Its threads at work as rows (`batchThreads`, the board's own
-  `boardGroupOf`): the type glyph, the name, the step under it, the
-  thread's own percent and time, and the repo it runs in with its mark.
-  A thread that needs him comes first and says what it needs; Clear is
-  on that row. The rows fit as many columns as hold 380px each, so a
-  name is cut last. Threads that wait their turn and threads at rest
-  are the board's alone.
+  `boardGroupOf`): the type glyph, the name on one line (cut at its end,
+  whole in its tip), the step under it, the thread's own percent and
+  time, and the repo it runs in with its mark where that is another than
+  the master's. A thread that needs him comes first and says what it
+  needs; Clear is on that row. The rest hold the order their runs began
+  in, never the order of their finish times, so no row moves when a
+  finish does. The rows fit as many columns as hold 400px each: three at
+  1440, two at 864. A thread he picked keeps its name alone on its row,
+  since its panel right under the block says its step, percent and time.
+  Threads that wait their turn and threads at rest are the board's
+  alone.
+- The master's own composer (`Bar.tsx` `MasterBar`), under the rows: the
+  one its page has, so he can write to a master from Running. It shows
+  no transcript: the rows are the block's body. It is one of the four
+  live fields. Past four it is one line, "Message …", that a press makes
+  live.
 
 A need is said once, on the thread that has it. The block's head says a
 need only when it is the master's own row in Needs you: an item or a
@@ -986,26 +1011,31 @@ that thread a live panel right under the block; a second press puts it
 away. Space peeks, Enter opens.
 
 **A thread at work with no master** is a panel (`Panel.tsx`): its title,
-the place it names beyond its workspace and its model, its step, one
-progress line (`Finish.tsx`: elapsed, percent and bar from
-`EstimatedProgress`, about when), the transcript's tail, and the
-thread's own composer. A master at work with no thread out is a panel
+the place it names beyond its workspace and its model, its step, what
+it runs, one progress line in the same place in every panel
+(`Finish.tsx`: time spent, percent and bar from `EstimatedProgress`,
+about when), the transcript's tail, and the thread's own composer. A master at work with no thread out is a panel
 too, so he can read and answer it.
 
-Four panels are live at once (`livePanels`, `LIVE_MAX`): the threads he
-picked, newest pick first, then the threads with no master in the
-page's order. The rest are briefs: the same head and facts with no
-transcript. A press on a brief makes it live, and the last live one
-becomes a brief. Live panels and briefs stand in separate grids, so a
+Four fields are live at once (`livePanels`, `LIVE_MAX`), panels and
+masters' composers together: the fields he types in, then the threads
+he picked, newest pick first, then each master's composer, then the
+threads with no master in the page's order. The rest are briefs: the
+same head and facts with no transcript. A press on a brief makes it
+live, and the last live one that he is not typing in becomes a brief. A
+field with focus or with words in it never gives up its slot (`held` in
+Overview.tsx): a new pick takes another's, and with all four typed in
+it waits as a brief. Live panels and briefs stand in separate grids, so a
 row never mixes the two heights.
 
 How it fits the window: live panels are one column below 840px of list
 width, two from 840px, three across for three from 1260px, and two by
-two for four. An odd one out takes the whole row. A panel is 380px to
-560px tall, 46% of the page's height. A wide panel keeps one column:
+two for four. An odd one out takes the whole row. A panel is 460px to
+620px tall, 52% of the page's height, so its tail keeps room to read. A wide panel keeps one column:
 its step and progress stand on the transcript's own edges, 800px at
 most. Briefs and a block's thread rows fill as many columns as fit
-(296px and 380px each). At 390px everything is one column.
+(296px and 400px each). At 390px everything is one column, and a
+thread's row stacks: its name whole, its step, its time.
 
 If the first snapshot takes more than five seconds, Overview shows
 “Activity unavailable” until the feed responds. While it waits it draws
@@ -1076,14 +1106,20 @@ a failed step, its own question) and for a thread of its batch this
 window holds no row of. A batch thread listed on its own row is not
 said again by its master, and its row names its master.
 
-A row (`Need.tsx`) holds the thread's name and place, what it needs in
-words (the row's own line, as its tab says it), one act and Clear. The
-act is **Answer** for a question and **Open** otherwise, both opening
-the thread where the question or the held item is; a paused or stopped
-thread gets **Continue** or **Resume**, pressed on the row. Clear shows
-at rest, in words, on every row his window may clear, and puts away
-that thread's own need (see "Clearing a Needs you"). With nothing to
-list the view says “Nothing needs you”.
+A row (`Need.tsx`) has the side column's shape at every width: the
+thread's name, and under it on the name's text edge its place and what
+it needs in words (the row's own line, as its tab says it). The view is
+named Needs you, so a plain ask keeps its amber mark and its words and
+drops the mark's word; Failed, Stopped and the rest keep theirs. At the
+row's end stand one act and Clear, both at rest. The act is **Answer**
+for a question and **Open** otherwise, both opening the thread where
+the question or the held item is; a paused or stopped thread gets
+**Continue** or **Resume**, pressed on the row. Clear puts away that
+thread's own need (see "Clearing a Needs you"). Where his window may
+not clear it (no link to the thread's computer, or a key that may not),
+Clear is drawn off with the reason in its tip, in the same place, so the
+row never jumps. Below 560px of list width the act and Clear take a line
+of their own. With nothing to list the view says “Nothing needs you”.
 
 ### Peek
 

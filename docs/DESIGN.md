@@ -6822,38 +6822,51 @@ keyboard moves take effect without animation.
 
 Overview has two views, Running and Needs you, as one segmented `Tabs`
 in its header; each name carries its count in muted tabular figures and
-none at zero. Nothing else is in the header. It opens on Running.
-Running reads by workspace under one quiet heading (the tab's glyph and
-name, 13/20 semibold, 20px above and 8px below). Inside a heading
-nothing is a card: a master's block and the panel grids are flat, parted
-by hairlines. Everything of a master hangs on its title's text edge
-(40px in): its place, a need of its own, its status in its own words
-(13/20), one progress line (12/16: a bar up to 200px, the pass's count
-as "2/11 threads", the percent, about when), then its threads at work.
-The bar's fill and the percent are one number, the host's estimate for
-the pass, never the share of threads done; with no estimate the track is
-empty and no percent is said. Nothing else goes on that line. A batch
-thread's row holds its type glyph and name with its percent and time on
-the right of the same line, and under them its step on the left and its
-repo's mark and name on the right. A master's name is medium and a read
+none at zero. Running counts threads at work, the number the tabs and
+the top row's button say, never rows. Nothing else is in the header. It
+opens on Running. Running reads by workspace under one quiet heading
+(the tab's glyph and name, 13/20 semibold, 20px above and 8px below).
+Inside a heading nothing is a card: a master's block and the panel grids
+are flat, parted by hairlines. Everything of a master hangs on its
+title's text edge (40px in): its place, a need of its own, one status
+line in its own words (13/20), one progress line (12/16: a bar up to
+200px, the pass's count as "2/11 threads", the percent, one about-time),
+its threads at work, then its own composer (840px at most). The
+progress line reads as the side column's card does for the same master,
+word for word. Draw the bar only with a percent, from that one number,
+the host's estimate for the pass and never the share of threads done: an
+empty track reads as nought. With no finish say "No finish yet" where
+the time goes, the reason in its tip. Nothing else goes on that line. A
+batch thread's row holds its type glyph and its name on one line, cut at
+the end, with its percent and time on the right of the same line, and
+under them its step on the left and its repo's mark and name on the
+right, only where the repo is another than the master's. Rows keep the
+order their runs began in, in columns of 400px or more: no name wraps
+beside a one-line neighbour. A master's name is medium and a read
 thread's regular, so the master leads by weight. Say a need once, on the
 thread that has it; the master's head says one only when it is its own.
-A picked thread's row keeps the muted fill.
+A picked thread's row keeps the muted fill and its name alone: its
+panel under the block says the rest, once.
 
 A panel is its title, then the place it names and its model on the
-title's text edge, its step, one progress line and a hairline, then the
-transcript's tail and the thread's own composer on the transcript's
-edges. A wide panel keeps that one column, 800px at most, and never a
-side column. Live panels and briefs stand in separate grids. Four
-panels are live at most. Order by workspace, masters first, then by
-when a run began: never by finish time, so no panel moves under a field
-he types in.
+title's text edge, its step, what it runs, one progress line and a
+hairline, then the transcript's tail and the thread's own composer on
+the transcript's edges. The progress line has one shape in every panel:
+the time spent, the percent and its bar, about when. A wide panel keeps
+that one column, 800px at most, and never a side column. Live panels and
+briefs stand in separate grids. Four fields are live at most, panels and
+masters' composers together; a master's composer past four is one line.
+A field he types in keeps its place and its slot. Order by workspace,
+masters first, then by when a run began: never by finish time, so
+nothing moves under a field he types in.
 
-A Needs you row is one line from 720px of list width: the name and its
-place, what it needs in words after the amber mark, then the act and
-Clear at the row's end, both at rest. Below 720px the three stack on
-the name's text edge. Empty views say one plain line: “Nothing
-running”, “Nothing needs you”.
+A Needs you row has one shape at every width: the name, and under it on
+the name's text edge its place and what it needs after the amber mark
+(the mark's word is left out for a plain ask: the view is named Needs
+you); the act and Clear at the row's end, both at rest. Clear he may not
+press is drawn off with the reason in its tip, never hidden. Below 560px
+the act and Clear take their own line. Empty views say one plain line:
+“Nothing running”, “Nothing needs you”.
 
 An Overview result adds a 36px return line and hairline. Back and the
 thread title come first, with the type glyph beside the title. Leave
