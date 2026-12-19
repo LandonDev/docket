@@ -6,6 +6,7 @@ import * as hosts from '../../../lib/hostState'
 import { devRenders } from '../../../lib/devRenders'
 import { sessionStore, type Link } from '../../../lib/tcserver/store'
 import type { EventRow, SessionMeta } from '../../../lib/tcserver/types'
+import { SessionActionsContext } from '../../../surfaces/threadChat'
 import type { Item } from './model'
 import { Panel } from './Panel'
 import { Tail } from './Tail'
@@ -267,8 +268,13 @@ it('shows only saved blocks in panels waiting behind two Work docks', async () =
   sessionStore.showApart('dock1', true)
   sessionStore.showApart('dock2', true)
   try {
-    const view = render(<>{ids.map(id => <Tail item={item(id)} key={id} visible onStatus={vi.fn()} />)}</>)
+    const view = render(<SessionActionsContext.Provider value={{ onSubmit: vi.fn() } as never}>
+      {ids.map(id => <Tail item={item(id)} key={id} visible onStatus={vi.fn()} />)}
+    </SessionActionsContext.Provider>)
     await screen.findByText('ivy message 701')
+    // Only a live panel takes a reply; a waiting one shows saved text alone.
+    expect([...view.container.querySelectorAll('.ov-live')].map(live => !!live.querySelector('textarea')))
+      .toEqual([true, true, false, false])
     expect(screen.getByText('mint message 701')).toBeTruthy()
     expect(view.container.querySelectorAll('.ov-live')[3].textContent).toBe('')
     expect([...sessionStore.shownApart()]).toEqual(['dock1', 'dock2', 'rose', 'ivy'])

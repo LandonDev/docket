@@ -39,3 +39,44 @@
 @container tile (width < 340px) {
   .ov-tile .ov-tail { margin-inline: 12px }
 }
+
+/* The reply field: one line at the tail's foot, on the transcript's edges. */
+.ov-reply {
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 8px;
+  width: min(100%, 800px);
+  margin-inline: auto;
+  border-top: 1px solid var(--border);
+  pointer-events: auto;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.ov-reply textarea {
+  field-sizing: content;
+  min-height: 36px;
+  max-height: 132px;
+  padding-block: 8px;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  line-height: 20px;
+  resize: none;
+  outline: none;
+  caret-color: var(--primary);
+}
+.ov-reply textarea::placeholder { color: var(--muted-foreground) }
+.ov-reply:focus-within { border-top-color: var(--ring) }
+.ov-reply button {
+  margin-bottom: 4px;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.ov-reply:not([data-filled]) button { opacity: 0 }
+.ov-reply-note {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+  color: var(--destructive);
+}

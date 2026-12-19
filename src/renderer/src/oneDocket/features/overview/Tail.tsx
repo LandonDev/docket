@@ -8,6 +8,7 @@ import { AgentTranscript } from '../../../surfaces/AgentTranscript'
 import { SurfaceSkeleton } from '../../../surfaces/SurfaceSkeleton'
 import type { TailProps } from './Panel'
 import { snapshot, useLivePanel } from './live'
+import { Reply } from './Reply'
 import './tail.css'
 
 type Props = Pick<TailProps, 'onStatus'> & {
@@ -114,6 +115,7 @@ export function Tail({ item, visible, onStatus }: TailProps) {
       ) : visible && !matches && (offline || owner ? (
         <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
       ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}
+      {slot && slot !== snapshot && <Reply item={item} />}
     </div>
   )
 }

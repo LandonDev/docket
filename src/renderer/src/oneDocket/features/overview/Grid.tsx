@@ -1,6 +1,7 @@
 import type { Form, Grid } from './form'
 import { Tile, type TileProps } from './Tile'
 import { Panel } from './Panel'
+import { useReplyFocus } from './Reply'
 import { Loaded } from '../../../components/bones'
 import type { Item } from './model'
 
@@ -17,6 +18,7 @@ export function TileGrid({
   preview?: Item
 }) {
   const { cols, rows, rowHeight, spanLast } = grid
+  useReplyFocus()
   return (
     <div
       className="ov-grid"
