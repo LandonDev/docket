@@ -217,6 +217,19 @@ it("updates the project crumb on the create reply and the workspace refresh alon
   try {
     const view = mount();
     expect(screen.getByText(step)).toBeTruthy();
+    // The step is a child of the bar's row, beside the controls' group and never inside it, with no width cap:
+    // it takes the room the bar has and gives way ahead of the title, while the controls keep their width.
+    const shown = screen.getByText(step);
+    const controls = document.querySelector("[data-project-heading]")!;
+    expect(shown.hasAttribute("data-project-step")).toBe(true);
+    expect(shown.className).not.toMatch(/max-w-/);
+    expect(shown.className).toMatch(/\bmin-w-0\b.*\btruncate\b/);
+    expect(controls.contains(shown)).toBe(false);
+    expect(shown.parentElement).toBe(controls.parentElement);
+    expect(shown.nextElementSibling).toBe(controls);
+    expect(controls.className).toMatch(/\bshrink-0\b/);
+    // Out of room, the step gives way before the title does.
+    expect(shown.className.split(" ")).toContain("shrink-[4]");
     act(() => { step = "Reviewing changes"; steps.forEach(f => f()); });
     expect(screen.getByText(step)).toBeTruthy();
     expect(screen.getByTestId("crumb").dataset.job).toBe("original");

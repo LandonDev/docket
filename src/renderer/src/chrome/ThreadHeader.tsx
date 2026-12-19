@@ -198,11 +198,11 @@ export function ThreadHeader({
           // Its own TooltipProvider: the strip's rows each have theirs, so no
           // provider sits around a scroller (the lazy one remounts what it wraps).
           <TooltipProvider>
-            <div data-project-heading={job && workHeading && !covered ? activeChip.id : undefined} className="flex shrink-0 items-center gap-0.5">
-              {standIns}
-              {!covered && step && step !== activeChip?.thread.title && (
-                <span data-project-step className="me-2 hidden max-w-[22vw] truncate text-xs text-muted-foreground min-[960px]:block">{step}</span>
-              )}
+            <HeaderEnd
+              standIns={standIns}
+              step={!covered && step && step !== activeChip?.thread.title ? step : undefined}
+              heading={job && workHeading && !covered ? activeChip.id : undefined}
+            >
               {work || job ? null : <ProjectPlanChip />}
               <AgentsCue threadId={model.activeId} room={panelRoom} />
               <ComputerCue threadId={model.activeId} room={panelRoom} />
@@ -228,11 +228,30 @@ export function ThreadHeader({
                     : undefined
                 }
               />
-            </div>
+            </HeaderEnd>
           </TooltipProvider>
         }
       />
       {menu.dialogs}
+    </>
+  );
+}
+
+/**
+ * The bar's end: the stand-ins, the thread's step, then the controls. The step is a child of the bar's own row, not of
+ * the controls' group, so it takes the room the bar has: it is cut only when the bar is out of room, and then it gives
+ * way four times as fast as the title, which stays the easier of the two to read. The controls keep their width.
+ */
+export function HeaderEnd({ standIns, step, heading, children }: {
+  standIns?: ReactNode; step?: string; heading?: string; children: ReactNode;
+}) {
+  return (
+    <>
+      {standIns ? <div className="me-0.5 flex shrink-0 items-center gap-0.5">{standIns}</div> : null}
+      {step ? (
+        <span data-project-step className="me-2.5 hidden min-w-0 shrink-[4] truncate text-xs text-muted-foreground min-[960px]:block">{step}</span>
+      ) : null}
+      <div data-project-heading={heading} className="flex shrink-0 items-center gap-0.5">{children}</div>
     </>
   );
 }

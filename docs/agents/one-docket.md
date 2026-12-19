@@ -87,6 +87,15 @@ The unread count keeps its own place after the name. A narrow row drops
 the unread count first (`compact`), then the working number (`minimal`);
 the mark stays.
 
+A thread's header draws its step at the end of the bar, before the
+controls (`HeaderEnd`, chrome/ThreadHeader.tsx). The step is a child of
+the bar's own row and has no width cap: it is drawn whole while the bar
+has room, and in a bar out of room it gives way four times as fast as
+the title (`shrink-[4]`), so the title stays readable. The controls keep
+their width. A window
+under 960px draws no step. To measure it, run `bun run ui:preview
+"src/renderer/src/chrome/ThreadHeader.preview.tsx#HeaderStatusRoom" --fresh --shot`.
+
 Hover over a tab to see how many roots are running. Chats combines both
 chat homes. Pages marks each home separately. Activity keeps the marks
 on the threads. **More workspaces**
