@@ -493,7 +493,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     identity,
     workspaceOrder: ordered,
     running: counts.working,
-    workspaceLinks,
+    workspaceLinks: rail?.onPickFolder ? { ...workspaceLinks, pickFolder: rail.onPickFolder } : workspaceLinks,
     member: target,
     hasList,
     version: 1,

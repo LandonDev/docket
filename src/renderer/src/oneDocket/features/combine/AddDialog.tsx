@@ -1,11 +1,17 @@
-import { useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
+import { FolderPlus } from "../../../chrome/icons";
+import { NewWorkspaceDialog } from "../../../chrome/ProjectDialogs";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
+import { registry } from "../../../lib/connection";
+import { useLinkMay } from "../../../lib/linkMay";
+import { sameProjectPath } from "../../../lib/recents";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { CodeKey, JobGroup, JobKey, WorkspaceGroup } from "../../identity";
 import { linkError, type Pair, type WorkspaceLinks } from "./useWorkspaceLinks";
 
@@ -17,7 +23,12 @@ type Props = {
   from: WorkspaceGroup;
   onClose(): void;
   initialChoice?: WorkspaceGroup["key"];
+  /** Open on the folder dialog: New… with a project named. */
+  choosing?: boolean;
 };
+
+/** A folder he picked: its workspace, and whether this dialog made it. */
+type Picked = { host: string; workspaceId: string; name: string; made: boolean };
 
 const row = "min-h-8 items-center rounded-md px-1 [overflow-wrap:anywhere] pointer-coarse:min-h-11";
 
@@ -92,14 +103,14 @@ export function AddDialog(props: Props) {
       className="[&_[data-slot=dialog-title]]:sr-only [&_[data-slot=dialog-description]]:mt-0 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_header_button]:min-w-11 pointer-coarse:[&_header_button]:-mt-2.5"
       onClose={onClose}
       busy={pending}
-      initialFocus={() => body.current?.querySelector<HTMLElement>("[data-combine-list] [role=checkbox], [data-combine-list] [role=radio], [data-retry]") ?? true}
+      initialFocus={() => body.current?.querySelector<HTMLElement>("[data-combine-list] [role=checkbox], [data-combine-list] [role=radio], [data-retry], [data-new-folder]") ?? true}
     >
       <Body {...props} body={body} pending={pending} setPending={setPending} />
     </Modal>
   );
 }
 
-function Body({ model, from, body, initialChoice, onClose, onAdded, pending, setPending }: Props & {
+function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pending, setPending }: Props & {
   body: RefObject<HTMLDivElement | null>;
   pending: boolean; setPending(value: boolean): void;
 }) {
@@ -113,16 +124,63 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
   const loading = unavailable.find((job) => model.state(job) === "loading");
   const showError = error && !(error.kind === "offline" && unavailable.some((job) =>
     job.key === error.key && model.state(job) === "offline"));
+
+  // A folder Docket does not know becomes a workspace through New…'s own
+  // dialog, then a ticked row here. Only the Add press below links it.
+  const pickFolder = model.pickFolder;
+  const mayCreate = useLinkMay(registry.primaryEnvironmentId, "workspace.create");
+  const canPick = !!pickFolder && mayCreate && from.kind === "job" && model.state(from) === "ready";
+  const [folder, setFolder] = useState<{ path: string; environmentId: string } | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [made, setMade] = useState<CodeKey[]>([]);
+  const [alone, setAlone] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [shown, show] = useState<string | null>(null);
+  const arrived = picked && model.identity.groupFor(picked);
+  if (picked && arrived) {
+    setPicked(null);
+    const key = arrived.key;
+    if (arrived.kind === "code" && choices.some(({ target }) => target.key === key)) {
+      choose(prev => prev.includes(key) ? prev : [...prev, key]);
+      if (picked.made) setMade(prev => [...prev, arrived.key]);
+      show(key);
+    } else {
+      const inside = model.identity.tabs.some(tab => tab.key === from.key && tab.code.some(code => code.key === key));
+      setNote(inside ? `${picked.name} is already in ${from.label}.` : `${picked.name} can’t be added to a project.`);
+    }
+  }
+  useEffect(() => {
+    if (shown) body.current?.querySelector(`[data-key="${CSS.escape(shown)}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [shown, body]);
+  function pick() {
+    setNote(null);
+    setError(null);
+    pickFolder?.(undefined, (path, environmentId) => {
+      const known = workspaceStore.workspaces.find(w => w.environmentId === environmentId && sameProjectPath(w.path, path));
+      if (known) setPicked({ host: environmentId, workspaceId: known.id, name: known.name, made: false });
+      else setFolder({ path, environmentId });
+    }, `Add code to ${from.label}`);
+  }
+  const started = useRef(false);
+  useEffect(() => {
+    if (!choosing || !canPick || started.current) return;
+    started.current = true;
+    pick();
+  });
+
   async function add() {
     if (!first || lock.current) return;
     lock.current = true;
     setPending(true);
     setError(null);
+    setAlone(null);
+    setNote(null);
     for (const pair of selected) {
       try {
         await model.add(pair);
       } catch (err) {
         setError(linkError(err, pair.job));
+        if (made.includes(pair.code.key)) setAlone(pair.code.label);
         setPending(false);
         lock.current = false;
         return;
@@ -138,11 +196,13 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
         {choices.length > 0 && from.kind === "job" && (
           <div data-combine-list="" role="group" aria-label="Repos" className="max-h-[min(40dvh,20rem)] min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain">
             {choices.map(({ target }) => (
-              <label key={target.key} className={row + " flex gap-2 text-[13px] hover:bg-foreground/7 focus-within:bg-foreground/7"}>
+              <label key={target.key} data-key={target.key} className={row + " flex gap-2 text-[13px] hover:bg-foreground/7 focus-within:bg-foreground/7"}>
                 <Checkbox checked={keys.includes(target.key)} disabled={pending} aria-label={target.label}
                   onCheckedChange={checked => {
                     choose(prev => checked ? [...prev, target.key] : prev.filter(key => key !== target.key));
                     setError(null);
+                    setAlone(null);
+                    setNote(null);
                   }} />
                 <span className="min-w-0">{target.label}
                   {target.kind === "code" && choices.some(c => c.target !== target && c.target.label === target.label) &&
@@ -184,7 +244,13 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
           </Bones>
         )}
         <LinkStatus jobs={unavailable} model={model} />
-        {!choices.length && !unavailable.length && (
+        {canPick && (
+          <Button data-new-folder="" size="sm" variant="ghost" disabled={pending}
+            className="gap-2 self-start px-1 font-normal pointer-coarse:min-h-11" onClick={pick}>
+            <FolderPlus className="text-muted-foreground" />New code folder…
+          </Button>
+        )}
+        {!choices.length && !unavailable.length && !canPick && (
           <p className="text-[13px] text-muted-foreground">
             {from.kind === "job" ? "No repos left to add." : "No projects left to add this repo to."}
           </p>
@@ -194,7 +260,18 @@ function Body({ model, from, body, initialChoice, onClose, onAdded, pending, set
             {first && `Threads in ${first.job.label} will work in ${new Intl.ListFormat("en").format(selected.map(p => p.code.label))}.`}
           </p>
         )}
-        <ErrorLine error={showError ? error.message || "Couldn’t add the repo. Try again." : null} />
+        <ErrorLine error={[
+          alone && `${alone} was added as its own workspace.`,
+          showError && (error.message || "Couldn’t add the repo. Try again."),
+          note,
+        ].filter(Boolean).join(" ") || null} />
+        {folder && (
+          <NewWorkspaceDialog path={folder.path} environmentId={folder.environmentId} onClose={() => setFolder(null)}
+            onCreated={workspace => {
+              setFolder(null);
+              setPicked({ host: folder.environmentId, workspaceId: workspace.id, name: workspace.name, made: true });
+            }} />
+        )}
       </ModalBody>
       <DialogFooter onCancel={onClose} confirmLabel={selected.length > 1 ? `Add ${selected.length} repos` : "Add"} disabled={!first} pending={pending} onConfirm={add} />
     </>

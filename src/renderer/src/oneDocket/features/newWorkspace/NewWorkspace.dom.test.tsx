@@ -21,6 +21,15 @@ vi.mock("./useSectors", () => ({
   useSectors: () => ({ state: "offline", busy: false, retry: vi.fn() }),
 }));
 
+// The select is a lazy chunk; a plain one stands in.
+vi.mock("../../../components/choice-select", () => ({
+  ChoiceSelect: ({ label, value, options, onChange }: { label: string; value: string; options: { value: string; label: string }[]; onChange(value: string): void }) => (
+    <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
+      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </select>
+  ),
+}));
+
 beforeEach(() => {
   vi.spyOn(connection, "useEnvironmentStatuses").mockReturnValue(statuses);
   vi.spyOn(work, "useWorkHosts").mockReturnValue(hosts);
@@ -56,6 +65,30 @@ it("opens the local folder picker without a computer choice", async () => {
   expect(await screen.findByText("You can add it to a project later.")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await waitFor(() => expect(rail.onOpenProject).toHaveBeenCalledExactlyOnceWith(undefined, "Add workspace"));
+});
+
+it("offers each ready project for a code folder, none by default, and hands the chosen one to its Add code dialog", async () => {
+  vi.mocked(work.useWorkHosts).mockReturnValue(new Set());
+  const tabs = [{ key: "job:a", label: "Campus", code: [], job: { kind: "job", key: "job:a", label: "Campus" } },
+    { key: "job:b", label: "Away", code: [], job: { kind: "job", key: "job:b", label: "Away" } },
+    { key: "code:c", label: "Site", code: [] }];
+  const links = { identity: { tabs }, state: (job: { key: string }) => job.key === "job:a" ? "ready" : "offline", pickFolder: vi.fn() } as never;
+  const addCode = vi.fn();
+  const close = vi.fn();
+  const view = render(<NewWorkspace rail={rail} identity={identity} close={close} links={links} addCode={addCode} />);
+  const project = await screen.findByLabelText("Project") as HTMLSelectElement;
+  expect([...project.options].map(option => option.text)).toEqual(["None", "Campus"]);
+  expect(project.value).toBe("");
+  expect(screen.queryByText("You can add it to a project later.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+  await waitFor(() => expect(rail.onOpenProject).toHaveBeenCalledExactlyOnceWith(undefined, "Add workspace"));
+  expect(addCode).not.toHaveBeenCalled();
+  view.unmount();
+  render(<NewWorkspace rail={rail} identity={identity} close={close} links={links} addCode={addCode} />);
+  fireEvent.change(await screen.findByLabelText("Project"), { target: { value: "job:a" } });
+  fireEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
+  await waitFor(() => expect(addCode).toHaveBeenCalledExactlyOnceWith("job:a"));
+  expect(rail.onOpenProject).toHaveBeenCalledOnce();
 });
 
 it.each([false, true])("keeps Cancel alone in the project footer when Work is available=%s but creation is not", async enabled => {

@@ -5,11 +5,15 @@ import type { WorkspaceLink } from "@shared/contract-work-links";
 import { registry, IDLE_STATUS } from "../../../lib/connection";
 import { FakeTransport, HELLO } from "../../../lib/connection/testing";
 import type { GroupInput } from "../../identity";
-import { AddToJobItem, CodeSection, useWorkspaceLinks } from "./index";
+import { AddToJobItem, CodeSection, useWorkspaceLinks, type WorkspaceLinks } from "./index";
+import { AddDialog } from "./AddDialog";
+import { createWorkspace } from "../../../lib/tcserver/projects";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { Button } from "../../../components/ui/button";
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 vi.mock("../../../components/ui/toaster", () => ({ loadToast: async () => toast }));
+vi.mock("../../../lib/tcserver/projects", async (real) => ({ ...await real<object>(), createWorkspace: vi.fn() }));
 const go = vi.fn();
 const job = { id: "campus", environmentId: "box", name: "Campus", path: "/job", kind: "work", sector: "campus", git: false, createdAt: 1 } as const;
 const code = { id: "site", environmentId: "box", name: "Site", linkId: "wl_site", path: "/site", git: true, createdAt: 2 };
@@ -595,4 +599,88 @@ it("adds two checked repos in one press and navigates once", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(go).toHaveBeenCalledTimes(1);
   expect(tabs()).toBe("job:campus");
+});
+
+// Add code brings in a folder Docket does not know.
+function Picker({ data = input, pick, choosing }: { data?: GroupInput; pick?: WorkspaceLinks["pickFolder"]; choosing?: boolean }) {
+  const model = { ...useWorkspaceLinks(data), pickFolder: pick };
+  return choosing
+    ? <AddDialog model={model} from={model.identity.tabs.find(tab => tab.job)!.job!} onAdded={go} onClose={() => {}} choosing />
+    : <CodeSection model={model} onAdded={go} jobKey="job:campus" />;
+}
+const fresh = { id: "new", environmentId: "box", name: "Tools", linkId: "wl_tools", path: "/srv/tools", git: false, createdAt: 3 };
+const picks = (path: string) => vi.fn<NonNullable<WorkspaceLinks["pickFolder"]>>((_env, onPick) => onPick(path, "box"));
+
+it("makes a workspace of a new folder, ticks it and links it only at Add", async () => {
+  const box = connect("box");
+  const pick = picks(fresh.path);
+  vi.mocked(createWorkspace).mockResolvedValue(fresh);
+  const view = render(<Picker pick={pick} />);
+  await reply(box, []);
+  click("Add code…");
+  click("New code folder…");
+  expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add code to Campus");
+  expect(screen.getByRole("dialog", { name: "Add tools" })).toBeTruthy();
+  click("Add workspace");
+  await waitFor(() => expect(createWorkspace).toHaveBeenCalledExactlyOnceWith("box", fresh.path));
+  view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
+  const made = await screen.findByRole("checkbox", { name: "Tools" });
+  await waitFor(() => expect(made.getAttribute("aria-checked")).toBe("true"));
+  expect(screen.getByRole("checkbox", { name: "Site" }).getAttribute("aria-checked")).toBe("false");
+  expect(box.pendingMethods()).toEqual([]);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add tools" })).toBeNull());
+  click("Add");
+  const request = box.requests.shift()!;
+  expect(request).toMatchObject({ method: "work.links.set", params: { workWorkspaceId: job.id, code: { host: "box", workspaceId: "new" }, linked: true } });
+  await act(async () => request.reject(new Error("refused: access changed.")));
+  expect(screen.getByText("Tools was added as its own workspace. Access changed.")).toBeTruthy();
+  expect(go).not.toHaveBeenCalled();
+  click("Add");
+  await act(async () => box.requests.shift()!.resolve({ links: [{ ...grant, codeWorkspaceId: "new", codeLinkId: fresh.linkId, codeName: fresh.name }] }));
+  await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith("job:campus", "code:wl_tools"));
+});
+
+it("ticks a folder Docket already knows without making a workspace, and says when it is already in", async () => {
+  const box = connect("box");
+  vi.spyOn(workspaceStore, "workspaces", "get").mockReturnValue([code as never]);
+  const view = render(<Picker pick={picks("/site/")} />);
+  await reply(box, []);
+  click("Add code…");
+  click("New code folder…");
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Site" }).getAttribute("aria-checked")).toBe("true"));
+  expect(createWorkspace).not.toHaveBeenCalled();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(box.pendingMethods()).toEqual([]);
+  click("Cancel");
+  act(() => box.deliver({ push: "work.links", links: [grant] }));
+  view.rerender(<Picker pick={picks("/site")} />);
+  click("Add code…");
+  click("New code folder…");
+  expect(await screen.findByText("Site is already in Campus.")).toBeTruthy();
+});
+
+it("offers the folder alone when no repo is left, and nothing where the window has no folder dialog", async () => {
+  const box = connect("box");
+  const data = { ...input, workspaces: [job] };
+  const view = render(<Picker data={data} pick={picks("/x")} />);
+  await reply(box, []);
+  click("Add code…");
+  expect(button("New code folder…")).toBeTruthy();
+  expect(screen.queryByText("No repos left to add.")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  click("Cancel");
+  view.rerender(<Picker data={data} />);
+  click("Add code…");
+  expect(await screen.findByText("No repos left to add.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New code folder…" })).toBeNull();
+});
+
+it("opens on the folder dialog once when New… named the project", async () => {
+  const box = connect("box");
+  const pick = vi.fn();
+  const view = render(<Picker pick={pick} choosing />);
+  expect(pick).not.toHaveBeenCalled();
+  await reply(box, []);
+  view.rerender(<Picker pick={pick} choosing />);
+  expect(pick).toHaveBeenCalledExactlyOnceWith(undefined, expect.any(Function), "Add code to Campus");
 });

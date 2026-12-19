@@ -467,7 +467,11 @@ export function WorkspaceRow({
       </nav>
       {menu && canManage(menu.row) && menuFor(menu)}
       {creating && railActions && (
-        <NewWorkspace rail={railActions} identity={ports.workspaceLinks.identity} close={() => setCreating(false)} />
+        <NewWorkspace rail={railActions} identity={ports.workspaceLinks.identity} close={() => setCreating(false)}
+          links={ports.workspaceLinks} addCode={key => {
+            const tab = ports.workspaceLinks.identity.tabs.find(tab => tab.key === key);
+            if (tab?.job) setIntent({ action: "add-code", group: tab.job, tab, choosing: true });
+          }} />
       )}
       {intent && railActions && (
         <WorkspaceDialog intent={intent} rail={railActions} model={ports.workspaceLinks} close={() => setIntent(null)}

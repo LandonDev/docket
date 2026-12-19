@@ -12,7 +12,9 @@ import { capsMay } from "../../../lib/linkMay";
 import { useWorkHosts } from "../../../lib/workSwitch";
 import { createWorkWorkspace } from "../../../work/shell/actions";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";
-import type { WorkspaceIdentity } from "../../identity";
+import type { JobKey, WorkspaceIdentity } from "../../identity";
+import type { WorkspaceLinks } from "../combine";
+import { ChoiceSelect } from "../../../components/choice-select";
 import { SectorPicker, selectable, sectorText, type Selection } from "./SectorPicker";
 import { useSectors } from "./useSectors";
 
@@ -23,17 +25,24 @@ export function creationHome(primary: string, hosts: ReadonlySet<string>, status
   return hosts.has(primary) && statuses.get(primary)?.transport === "open" ? primary : null;
 }
 
-type Props = { rail: WorkspaceActions; identity: WorkspaceIdentity; close(): void };
+type Props = {
+  rail: WorkspaceActions; identity: WorkspaceIdentity; close(): void;
+  /** With both, a code folder may name a project: its Add code dialog opens on the folder dialog. */
+  links?: WorkspaceLinks; addCode?(job: JobKey): void;
+};
 
-export function NewWorkspace({ rail, identity, close }: Props) {
+export function NewWorkspace({ rail, identity, close, links, addCode }: Props) {
   const hosts = useWorkHosts();
   const statuses = useEnvironmentStatuses();
   const home = creationHome(registry.primaryEnvironmentId, hosts, statuses);
   const allowed = home && registry.holds(home) && capsMay(statuses.get(home)?.lastHello, "workspace.create");
   const [pending, setPending] = useState(false);
+  const jobs = links?.pickFolder && addCode
+    ? links.identity.tabs.flatMap(tab => tab.job && links.state(tab.job) === "ready" ? [tab.job] : [])
+    : [];
   return (
-    <WorkspaceDialog home={home} start={allowed ? "job" : "code"} pending={pending} close={close}
-      chooseFolder={() => rail.onOpenProject?.(undefined, "Add workspace")}>
+    <WorkspaceDialog home={home} start={allowed ? "job" : "code"} pending={pending} close={close} jobs={jobs}
+      chooseFolder={job => job && addCode ? addCode(job) : rail.onOpenProject?.(undefined, "Add workspace")}>
       {home && allowed && (
         <ProjectForm key={home} home={home} identity={identity} rail={rail} close={close}
           pending={pending} setPending={setPending} />
@@ -44,10 +53,12 @@ export function NewWorkspace({ rail, identity, close }: Props) {
 
 type Kind = "job" | "code";
 
-export function WorkspaceDialog({ home, start, pending, close, chooseFolder, children }: {
-  home: string | null; start: Kind; pending: boolean; close(): void; chooseFolder(): void; children?: ReactNode;
+export function WorkspaceDialog({ home, start, pending, close, chooseFolder, jobs = [], children }: {
+  home: string | null; start: Kind; pending: boolean; close(): void; chooseFolder(job?: JobKey): void;
+  jobs?: readonly { key: JobKey; label: string }[]; children?: ReactNode;
 }) {
   const [kind, setKind] = useState(start);
+  const [job, setJob] = useState<JobKey | "">("");
   return (
     <Modal title="New workspace" size="sm" busy={pending} onClose={close}>
       <ModalBody className="pb-0">
@@ -56,10 +67,17 @@ export function WorkspaceDialog({ home, start, pending, close, chooseFolder, chi
       </ModalBody>
       {kind === "code" ? (
         <>
-          <ModalBody><p className="text-muted-foreground">You can add it to a project later.</p></ModalBody>
+          <ModalBody>
+            {jobs.length ? (
+              <Field label="Project">
+                <ChoiceSelect label="Project" className="w-full" value={job} onChange={setJob}
+                  options={[{ value: "", label: "None" }, ...jobs.map(({ key, label }) => ({ value: key, label }))]} />
+              </Field>
+            ) : <p className="text-muted-foreground">You can add it to a project later.</p>}
+          </ModalBody>
           <DialogFooter onCancel={close} confirmLabel="Choose folder…" closeOnConfirm onConfirm={() => {
             close();
-            chooseFolder();
+            chooseFolder(job || undefined);
           }} />
         </>
       ) : children || (

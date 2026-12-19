@@ -46,7 +46,7 @@ export function WorkspaceDialog({ intent, model, rail, onAdded, close }: {
 }) {
   const { action, group, tab } = intent;
   if (action === "add-code" && tab.job) return (
-    <AddDialog model={model} from={tab.job} onAdded={onAdded} onClose={close} />
+    <AddDialog model={model} from={tab.job} onAdded={onAdded} onClose={close} choosing={intent.choosing} />
   );
   if (action === "detach" && tab.job && group.kind === "code") {
     const job = tab.job;

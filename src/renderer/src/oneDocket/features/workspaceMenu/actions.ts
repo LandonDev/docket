@@ -92,7 +92,8 @@ export function hasWorkspaceActions(tab: WorkspaceTab, model: WorkspaceLinks) {
 }
 
 export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-code";
-export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab };
+/** `choosing`: Add code opens on the folder dialog. */
+export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab; choosing?: boolean };
 
 export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean, canCustomize = true, active?: string) {
   const main = tab.job ?? tab.code[0];

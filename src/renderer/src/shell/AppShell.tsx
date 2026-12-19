@@ -538,6 +538,8 @@ export type ShellParts = {
     activateTab: (id: string) => void;
     openLanding: (id: string, cwd: string) => Promise<void>;
     openDraft: (place: DraftPlace) => void;
+    /** The folder dialog alone: the pick goes to the caller, who decides what it becomes. */
+    onPickFolder: (environmentId: string | undefined, onPick: (path: string, environmentId: string) => void, title?: string) => void;
   };
   titleBar: ComponentProps<typeof ShellTitleBar>;
   panes: ReactNode;
@@ -3776,6 +3778,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       onSelectAgent: onSelectLiveAgent,
       onSelectProject,
       onOpenProject: pickProject,
+      onPickFolder: chooseFolder,
       onRemoveProject,
       onNew,
       onNewTerminal: desktopOnly(onNewTerminal),

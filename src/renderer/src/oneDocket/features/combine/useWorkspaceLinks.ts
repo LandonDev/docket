@@ -20,6 +20,8 @@ export type WorkspaceLinks = {
   retry(...jobs: JobGroup[]): void;
   add(pair: Pair): Promise<void>;
   remove(pair: Pair): Promise<void>;
+  /** The shell's folder dialog, where the window has one: Add code brings in a folder through it. */
+  pickFolder?: (environmentId: string | undefined, onPick: (path: string, environmentId: string) => void, title?: string) => void;
 };
 
 function belongsTo(identity: WorkspaceIdentity, job: JobGroup, row: WorkspaceLink) {
