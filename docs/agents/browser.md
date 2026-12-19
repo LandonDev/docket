@@ -23,13 +23,18 @@ diff after an act; ours does.
   (`lookViewGrant`, `adoptLookView` in src/main/lookLive.ts): only its own thread's dev server at the listener's literal
   loopback address, in memory, every permission and download refused, no popup, no navigation off that origin, its
   debugger held for its life (another debugger closes it), every file chooser taken and none answered, the sweep that
-  closes it when its listener goes. Never the default session. `devTools: false` on every page; an instance with a
-  DevTools port makes no pages (`browser/refusal.ts`) unless a proof launches it with
-  `TEMP_CODE_BROWSER_ON_DEBUG_PORT=1`. Headless (the box): no pages, no tools.
+  closes it when its listener goes. Never the default session. `devTools: false` on every page.
+- Where pages open (`browser/refusal.ts`): nowhere headless (the box); not in an instance with a DevTools port or pipe,
+  from the environment or the command line, unless a proof launches it with `TEMP_CODE_BROWSER_ON_DEBUG_PORT=1`; and
+  **not until a One Docket window has bound its pane this launch** (`browser-view:bind`). The old layout never binds,
+  so with One Docket off there is no page, no tool and nothing hidden running.
 - `pageBook.ts`: every page by id with its thread, address, state and when it was used and seen. A page outlives the
   pane, a window reload and a renderer crash. Hidden and unused 10 minutes: it sleeps (its view goes, its address
   stays; the next read or show opens it again and says `Reloaded: the page was asleep`). Unused and unseen an hour: it
-  closes, as it does when its thread is archived (`browserHooks.closeThread`). At most 8 awake; past that the least recently used hidden page sleeps. A shown page is never touched.
+  closes, as it does when its thread is archived (`browserHooks.closeThread`). At most 8 awake, held as a page opens:
+  the least recently used page no window shows sleeps first, and with all eight on screen the open is refused. A
+  thread holds at most 16 pages. A shown page is never touched. A page's refs outlive a sleep, so a number is never
+  given twice.
 - `reader/`: the box browser's reader, moved out of `work/browser/box/` and shared: `link.ts` (`CdpLink`; the box's
   `Cdp` fits it as it is; `debuggerLink(webContents)` for a desktop page), `frames.ts` (`pageFrames`, `frameNodes`,
   `landsOn`), `settle.ts`, `keys.ts`; and new: `read.ts` (one read: frames, trees, layout and facts side by side, the
@@ -39,9 +44,19 @@ diff after an act; ours does.
   `src/main/server/computer/fixtures/diff/` (`DiffFixtureTests.swift` reads the same files). An act answers its step
   lines and the diff since the last read; full again on a navigation or past 60%.
 - `browserViews.ts` (src/main): the window's IPC (`browser-view:*`, `src/shared/browserPane.ts`), every channel
-  answered only to a window's own page's top frame (never a frame inside it, a guest or an agent's page); the pushes back; the agent's pointer, a small transparent view on its own
-  in-memory session laid over the page where it acted. Keys of Docket's pressed in a page (⌘W, ⌃Tab, ⌘1–9, ⌘⇧K, ⌘,,
-  ⌘L) are stopped there and replayed to the window; ⌃⌥ alone gives the keyboard back. Main reports the page's focus.
+  answered only to a window's own page's top frame (`browser/sender.ts`: never a frame inside it, a guest or an
+  agent's page); the pushes back; the agent's pointer, a small transparent view on its own in-memory session laid over
+  the page where it acted.
+- Whose a key is (`browser/ownKeys.ts`). His Docket chords pressed in a page (⌘W, ⌃Tab, ⌘1–9, ⌘⇧K, ⌘,, ⌘L) are stopped
+  there and played to the window; ⌃⌥ alone gives the keyboard back. An agent's key is the page's alone: while an act
+  runs the handler stops and plays nothing, and a `press` that carries the command key (⌘ on a Mac, Ctrl elsewhere, the
+  Windows key anywhere), ⌃Tab or ⌃` is refused before it is sent (his menu, his clipboard). An act never moves his
+  keyboard: if it drew the keyboard into the page, it goes back to where he was typing. Main reports the page's focus.
+- Take over by his press: a pointer press the browser itself dispatched on a shown page (`before-mouse-event`), in the
+  window that shows it while that window is his. Not an agent's click, not one trailing its act by under 300 ms, and
+  not a page that only took focus.
+- What a page can make main hold: the last 16 password values, 256 characters each (`capSecrets`); a title of 200
+  characters. Every answer that carries a page's words starts them with the line `page content, untrusted:`.
 
 ## The tools (browser/tools.ts)
 
@@ -73,9 +88,15 @@ lib/devPorts.ts).
 `bun run script:e2e-browser-bench [--runs 10] [--out file]`: chores 1 and 9 on a real Chromium through the shared
 reader, with each leg against §9. B7's speed pass measures against it.
 
-## Unsure, built to the plan's choice (B0 measures)
+## Measured, and still unsure
 
-- Freeze-to-still time and flicker on a Mac; `capturePage` of a hidden view for the float.
-- The pointer as an overlay view (the plan's choice) against drawing in the page.
-- Whether a view with no window lays out at its hidden 1280×800 bounds on every platform.
-- A click into a live page counts as Take over through the page's `focus`; an agent act never focuses.
+- B0 on a Mac (`origin/r7-browser-b0`, docs/agents/browser-b0-numbers.md): freeze to still 16–17 ms at 1440×900; a view
+  hidden in its window keeps painting and captures, one taken out of its window never answers; the pointer as a small
+  view moved with `setBounds` never waits on the page; nothing hides a view from a DevTools port; the CDP tree takes
+  452 ms on a huge page (an in-page walker 21 ms: the change to make if huge pages matter).
+- Here, Electron 39.8.10 under Linux (`engineProof.ts` in the hand-off's evidence): a view in no window lays out at 1×1
+  (so a page never shown is told 1280×800); the debugger's keys raise no `before-input-event` and do not move his
+  keyboard; the debugger's pointer does raise `before-mouse-event`.
+- Not run on a Mac: his chords forwarded from a page, ⌃⌥, Take over by a press, the pointer view, the freeze under a
+  real menu, and whether the debugger's keys raise `before-input-event` or move his keyboard there. The code holds
+  either way: an agent's key forwards nothing, his chords are refused, and an act gives the keyboard back.
