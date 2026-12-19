@@ -288,6 +288,7 @@ interface Stored extends JobRow {
 export class Jobs {
   private readonly pending = new Map<string, { at: number; end: 'landed' | 'held' }>()
   private listeners = new Set<(job: JobRow) => void>()
+  private closedListeners = new Set<(job: JobRow) => void>()
   private inserts = 0
   private readonly registry: boolean
   constructor(
@@ -311,6 +312,14 @@ export class Jobs {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
+    }
+  }
+
+  /** Every live close, a given-up one too (onEnd leaves those out): the batch ledger's write (playbook/ledger.ts). */
+  onClosed(listener: (job: JobRow) => void): () => void {
+    this.closedListeners.add(listener)
+    return () => {
+      this.closedListeners.delete(listener)
     }
   }
 
@@ -375,6 +384,7 @@ export class Jobs {
         .run(this.now() - 90 * DAY)
     }
     if (j.closed && !j.backfilled && j.end !== 'given-up') for (const listener of this.listeners) listener(j)
+    if (j.closed && !j.backfilled) for (const listener of this.closedListeners) listener(j)
   }
 
   private latest(id: string): Stored | undefined {
