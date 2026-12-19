@@ -18,6 +18,11 @@ import { IS_MAC } from "../../../lib/platform";
 import * as watchers from "../../../lib/videoWatchers";
 import * as accounts from "../../../stores/accounts";
 import type { FramePorts } from "../../ports";
+import type { MenuRow } from "../../../chrome/menuRows";
+import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { workspaceIdentity } from "../../identity";
+import { projectRows } from "./Projects";
 import * as updateStore from "../../../lib/updateStore";
 import { shell } from "../../../stores/shell";
 import { resetClosed } from "./closed";
@@ -304,4 +309,92 @@ it("keeps Move and Open on in the foot menu and delegates a pick for the shown t
   rowsFor.mockClear();
   view.rerender(<FootMenu actions={{ headerEvents: {} } as never} />);
   expect(rowsFor).not.toHaveBeenCalled();
+});
+
+// The footer menu's rows for one repo: its checkout on the box, and the projects given.
+function repoMenu(projects: Partial<ProjectMeta>[], opts: { caps?: string[]; threads?: Partial<SessionMeta>[]; active?: string } = {}) {
+  const repo = { environmentId: "box", name: "Source", id: "r", path: "/src" } as WorkspaceMeta;
+  const identity = workspaceIdentity({ primary: "mac", box: "box", ownOrder: [], workOn: new Set(), reachable: new Set(["box"]), workspaces: [repo], links: [] });
+  const catalog = projects.map(p => ({ environmentId: "box", workspaceId: "r", cwd: "/src", mode: "local", linkId: null, ...p }) as ProjectMeta);
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces: [repo], projects: catalog });
+  vi.spyOn(registry, "link").mockReturnValue({ connected: true } as ReturnType<typeof registry.link>);
+  if (opts.caps) vi.spyOn(registry, "statusOf").mockReturnValue({ lastHello: { key: { id: "k" }, caps: opts.caps } } as never);
+  vi.spyOn(sessionStore, "metas").mockReturnValue((opts.threads ?? []) as SessionMeta[]);
+  const show = vi.fn();
+  return { ...projectRows(identity, identity.tabs[0].key, opts.active, show), show, repo };
+}
+const labels = (rows: readonly MenuRow[]) => rows.map(r => r.kind === "sep" ? "-" : "label" in r ? r.label : "");
+const under = (rows: readonly MenuRow[], ...path: string[]): MenuRow[] => path.reduce((at, label) => {
+  const next = at.find(r => r.kind === "sub" && r.label === label);
+  if (next?.kind !== "sub") throw Error("No submenu " + label);
+  return next.items;
+}, rows as MenuRow[]);
+const press = (menu: { pick(id: string): void }, rows: readonly MenuRow[], label: string) => {
+  const row = rows.find(r => r.kind === "item" && r.label === label);
+  if (row?.kind !== "item") throw Error("No row " + label);
+  menu.pick(row.id);
+};
+
+it("gives a repo of one root project one submenu by the repo's name, with nothing that removes it", () => {
+  const menu = repoMenu([{ id: "a", name: "Alpha" }]);
+  expect(labels(menu.rows)).toEqual(["Source", "New folder…"]);
+  expect(labels(under(menu.rows, "Source"))).toEqual(["Settings", "Preamble…", "-", "Pause all…", "Resume all", "Stop all…"]);
+  expect(JSON.stringify(menu.rows)).not.toMatch(/Alpha|Archive|Delete|Project/);
+  press(menu, under(menu.rows, "Source"), "Settings");
+  expect(menu.show.mock.calls[0][0]).toMatchObject({ kind: "settings", project: { id: "a" }, workspace: menu.repo });
+  press(menu, menu.rows, "New folder…");
+  expect(menu.show).toHaveBeenLastCalledWith({ kind: "new", workspace: menu.repo });
+});
+
+it("opens the home project from the repo and lists the other root projects, live and archived, under Earlier projects", () => {
+  const projects = [
+    { id: "a", name: "Alpha", createdAt: 1 }, { id: "b", name: "Beta", createdAt: 2 }, { id: "c", name: "Gamma", createdAt: 3 },
+    { id: "z", name: "Old", archived: true },
+  ];
+  const menu = repoMenu(projects);
+  expect(labels(menu.rows)).toEqual(["Source", "New folder…", "Earlier projects"]);
+  // No thread says otherwise: the oldest is home, and it is not listed again.
+  press(menu, under(menu.rows, "Source"), "Preamble…");
+  expect(menu.show.mock.calls[0][0]).toMatchObject({ kind: "preamble", project: { id: "a" } });
+  expect(labels(under(menu.rows, "Earlier projects"))).toEqual(["Beta", "Gamma", "-", "Archived"]);
+  expect(labels(under(menu.rows, "Earlier projects", "Beta"))).toEqual(["Settings", "Preamble…", "-", "Pause all…", "Resume all", "Stop all…", "-", "Archive", "Delete…"]);
+  expect(labels(under(menu.rows, "Earlier projects", "Archived"))).toEqual(["Old"]);
+  expect(labels(under(menu.rows, "Earlier projects", "Archived", "Old"))).toEqual(["Restore", "Delete…"]);
+  press(menu, under(menu.rows, "Earlier projects", "Gamma"), "Delete…");
+  expect(menu.show.mock.calls[1][0]).toMatchObject({ kind: "delete", project: { id: "c" } });
+  // The thread he stands in names the home project; the one it replaced joins the earlier ones.
+  const stood = repoMenu(projects, { active: "t", threads: [{ id: "t", environmentId: "box", projectId: "c", createdAt: 9 }] });
+  press(stood, under(stood.rows, "Source"), "Settings");
+  expect(stood.show.mock.calls[0][0].project.id).toBe("c");
+  expect(labels(under(stood.rows, "Earlier projects"))).toEqual(["Alpha", "Beta", "-", "Archived"]);
+});
+
+it("lists worktree folders by folder name under Folders, the archived ones in their own fold", () => {
+  const tree = { mode: "worktree" as const, branch: "b" };
+  const menu = repoMenu([
+    { id: "a", name: "Alpha" },
+    { id: "f", name: "Fix the parser", cwd: "/trees/parser", ...tree },
+    { id: "g", name: "Site", cwd: "/src/packages/site" },
+    { id: "h", name: "First", cwd: "/one/same", ...tree }, { id: "i", name: "Second", cwd: "/two/same/", ...tree },
+    { id: "x", name: "Gone", cwd: "/trees/gone", archived: true, ...tree },
+  ]);
+  expect(labels(menu.rows)).toEqual(["Source", "Folders"]);
+  const folders = under(menu.rows, "Folders");
+  expect(labels(folders)).toEqual(["parser", "site", "same", "same", "-", "New folder…", "Archived"]);
+  // Two folders of one name show whose they are; the others say nothing twice.
+  expect(folders.map(r => r.kind === "sub" && r.trailing)).toEqual([undefined, undefined, "First", "Second", false, false, undefined]);
+  expect(labels(under(menu.rows, "Folders", "parser"))).toEqual(["Settings", "Preamble…", "-", "Pause all…", "Resume all", "Stop all…", "-", "Archive", "Delete…"]);
+  expect(labels(under(menu.rows, "Folders", "Archived"))).toEqual(["gone"]);
+  // A worktree folder's archive asks first, in the shared dialog.
+  press(menu, under(menu.rows, "Folders", "parser"), "Archive");
+  expect(menu.show.mock.calls[0][0]).toMatchObject({ kind: "archive", project: { id: "f" } });
+});
+
+it("gives a window that may change nothing no rows, and one that may only operate no settings", () => {
+  const projects = [{ id: "a", name: "Alpha" }, { id: "b", name: "Beta", createdAt: 2 }, { id: "f", name: "Tree", cwd: "/trees/f", mode: "worktree" as const }];
+  expect(repoMenu(projects, { caps: ["read"] }).rows).toEqual([]);
+  const menu = repoMenu(projects, { caps: ["read", "operate"] });
+  expect(labels(menu.rows)).toEqual(["Source", "Folders", "Earlier projects"]);
+  expect(labels(under(menu.rows, "Source"))).toEqual(["Pause all…", "Resume all", "Stop all…"]);
+  expect(labels(under(menu.rows, "Folders", "f"))).toEqual(["Pause all…", "Resume all", "Stop all…", "-", "Archive", "Delete…"]);
 });

@@ -101,7 +101,7 @@ it("builds checkout scope from stamped members, excludes unavailable copies and 
   expect(navigate).toHaveBeenCalledWith({ version: 2, kind: "page", workspaceKey: "job:school", page: { view: "mail" } });
 });
 
-it("lists a relative folder once, keeps both file sources and falls back when the leader goes offline", async () => {
+it("lists a repo once and a folder once, keeps both file sources and falls back when the leader goes offline", async () => {
   const { workspaceIdentity } = await import("../../identity");
   const { searchScope } = await import("./scope");
   const workspaces = [
@@ -110,17 +110,21 @@ it("lists a relative folder once, keeps both file sources and falls back when th
   ];
   const identity = workspaceIdentity({ workspaces: workspaces as never, primary: "local", box: "box",
     ownOrder: [], reachable: new Set(["local", "box"]), workOn: new Set(), links: [] });
+  // Three projects at the repo's own folder, one of them under another name, and one worktree folder.
   const projects = workspaces.flatMap(w => [
-    { environmentId: w.environmentId, workspaceId: w.id, name: "Parser", cwd: w.path + "/src/parser", id: "p" + w.id },
+    { environmentId: w.environmentId, workspaceId: w.id, name: "Parser work", cwd: w.path + "/src/parser", id: "p" + w.id },
     { environmentId: w.environmentId, workspaceId: w.id, name: "Site", cwd: w.path, id: "root" + w.id },
+    { environmentId: w.environmentId, workspaceId: w.id, name: "Old name", cwd: w.path + "/", id: "old" + w.id },
+    { environmentId: w.environmentId, workspaceId: w.id, name: "Third", cwd: w.path, id: "third" + w.id },
   ]);
   const scope = searchScope(identity, projects as never, () => true);
   const hits = (s: typeof scope) => ["local", "box"].flatMap(env => projectResults(s.destinations, env, ""));
-  expect(hits(scope).map(r => r.name)).toEqual(["Parser", "Site"]);
-  expect(hits(scope)[0].target.projectId).toBe("pa");
-  expect(checkoutPairs(scope, { ...location, projectId: "pa" }, projects[2].cwd)[0].members).toHaveLength(2);
+  expect(hits(scope).map(r => [r.name, r.target.projectId])).toEqual([["Site", undefined], ["parser", "pa"]]);
+  expect(scope.projects.map(p => p.copies.length)).toEqual([2, 6]);
+  expect(checkoutPairs(scope, { ...location, projectId: "pa" }, projects[4].cwd)[0].members).toHaveLength(2);
   const remote = searchScope(identity, projects as never, env => env === "box");
-  expect(hits(remote).map(r => r.target.projectId)).toEqual(["pb", "rootb"]);
-  const outside = projects.map(p => ({ ...p, cwd: "/srv/site-other/" + p.name }));
-  expect(hits(searchScope(identity, outside as never, () => true))).toHaveLength(5);
+  expect(hits(remote).map(r => [r.target.host, r.target.projectId])).toEqual([["box", undefined], ["box", "pb"]]);
+  const outside = projects.map(p => ({ ...p, cwd: "/srv/site-other/" + p.id }));
+  expect(hits(searchScope(identity, outside as never, () => true)).map(r => r.name))
+    .toEqual(["Site", "pa", "roota", "olda", "thirda", "pb", "rootb", "oldb", "thirdb"]);
 });

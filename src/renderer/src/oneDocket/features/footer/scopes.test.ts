@@ -98,31 +98,32 @@ it("makes the job's draft without a repo and hands the repo's draft to the shell
   }
 });
 
-it("keeps code project actions linked, separates the archive and skips unlinked computers", async () => {
+it("keeps a repo's actions linked, folds the archive under Earlier projects and skips unlinked computers", async () => {
   const { registry } = await import("../../../lib/connection");
   const { workspaceStore } = await import("../../../lib/tcserver/workspaces");
   const { projectRows } = await import("../doors/Projects");
   const show = vi.fn();
   const key = identity.tabs.find(t => t.code.length)!.key;
-  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue(catalog as never);
+  // Root projects: each at its own copy's folder.
+  const root = { ...project, mode: "local" } as ProjectMeta;
+  const rooted = [root, { ...root, id: "b", environmentId: "mac", workspaceId: "s", cwd: "/s" }, { ...root, id: "gone", archived: true, linkId: null }];
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ projects: rooted, workspaces } as never);
   const link = vi.spyOn(registry, "link").mockReturnValue(undefined);
   try {
     expect(projectRows(identity, key, undefined, show).rows).toEqual([]);
     link.mockReturnValue({ connected: true } as never);
     const { rows, pick } = projectRows(identity, key, undefined, show);
-    expect(rows.map(r => "label" in r && r.label)).toEqual(["Project actions", "Archived projects", "New project…"]);
-    const [manage, archived, create] = rows;
-    if (manage.kind !== "sub" || archived.kind !== "sub" || create.kind !== "item") throw Error("Missing actions");
-    expect(manage.items).toHaveLength(1);
-    expect(archived.items).toHaveLength(1);
+    expect(rows.map(r => "label" in r && r.label)).toEqual(["Source", "New folder…", "Earlier projects"]);
+    const [manage, create, earlier] = rows;
+    if (manage.kind !== "sub" || earlier.kind !== "sub" || create.kind !== "item") throw Error("Missing actions");
+    // The linked copies are one project, and it is the repo's own: nothing lists it again.
+    expect(earlier.items.map(r => "label" in r && r.label)).toEqual(["Archived"]);
     pick(create.id);
     expect(show).toHaveBeenCalledWith({ kind: "new", workspace: workspaces[1] });
-    const entry = manage.items[0];
-    if (entry.kind !== "sub") throw Error("Missing code project");
-    const settings = entry.items[0];
+    const settings = manage.items[0];
     if (settings.kind !== "item") throw Error("Missing settings");
     pick(settings.id);
-    expect(show).toHaveBeenLastCalledWith({ kind: "settings", project, workspace: workspaces[0] });
+    expect(show).toHaveBeenLastCalledWith({ kind: "settings", project: root, workspace: workspaces[0] });
     // Each repo's colour is one row away, where this window may change it.
     expect(JSON.stringify(rows)).not.toContain("Customize");
     const open = vi.fn();
@@ -131,8 +132,8 @@ it("keeps code project actions linked, separates the archive and skips unlinked 
     const tab = identity.tabs.find(t => t.key === key)!;
     expect(asked.mock.calls).toEqual(tab.code.map(code => [tab, code]));
     const [actions] = withLook.rows;
-    if (actions.kind !== "sub" || actions.items[0].kind !== "sub") throw Error("Missing actions");
-    const customize = actions.items[0].items.find(r => r.kind === "item" && r.label === "Customize…");
+    if (actions.kind !== "sub") throw Error("Missing actions");
+    const customize = actions.items.find(r => r.kind === "item" && r.label === "Customize…");
     if (customize?.kind !== "item") throw Error("Missing Customize");
     withLook.pick(customize.id);
     expect(open).toHaveBeenCalledTimes(1);

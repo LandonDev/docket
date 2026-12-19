@@ -272,7 +272,7 @@ project starts in its folder, as before.
 
 So a One Docket master makes no project of its own. It is filed in the
 repo's home project, and a Classic window or the phone lists it there.
-A folder of its own comes only when he asks: New project… under the
+A folder of its own comes only when he asks: New folder… under the
 footer's draft choices.
 
 `place` in features/project/start.ts applies the rule. A job's repo
@@ -418,12 +418,12 @@ narrow window when a top bar shortcut drops out.
 | Sidebar toggle and resize handles (12, 13) | Activity folds the desktop list. At 760 px and below it opens a drawer and leaves the saved fold alone. The column has a set width. |
 | Tab order, Hide and Show (17, 50) | Drag or open the tab menu. Press a tab to enter it. More workspaces holds overflow and hidden tabs. |
 | Link a repo and choose a sector (24, 25) | Add code in the job’s Pages or Add to a project on a repo. The link grants access. A sector label alone grants none. |
-| Projects and archived projects (28–30, 40) | **New thread in** in the footer lists the tab and its repos. A new thread takes the repo's [home project](#a-repos-home-project). Look below the draft choices for New project…, project actions and archived projects when available. The existing project picker handles an empty folder choice. |
+| Projects and archived projects (28–30, 40) | **New thread in** in the footer lists the tab and its repos. A new thread takes the repo's [home project](#a-repos-home-project). Below the draft choices the menu names each repo: see [The repo's menu](#the-repos-menu). The existing project picker handles an empty folder choice. |
 | Rename and row actions (31, 32) | Double-click a thread title to rename it or use the context menu on the activity row or chat tab. Access controls which actions appear. |
 | Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the foot of Activity keeps the thread’s commands, including Move and Open on when available. The title bar takes over when the foot is out of view. |
 | Drag a chip into a pane (34) | Drag the existing chip in the thread strip. |
 | Agents, Computer, Open beside (35, 47) | The footer shows live cues and the Work thread’s file picker. **Open beside** opens a file. |
-| Plan and Changes (36, 62, 73) | Pages lists each repo once. Choose Plan or Changes under its name. Plan asks which code project when several apply. |
+| Plan and Changes (36, 62, 73) | Pages lists each repo once. Choose Plan or Changes under its name. Plan asks which folder only when the checkout's projects sit in more than one. |
 | Files, Go to file, Find in Files (37, 38) | Pages → repo → Files. The tree toolbar holds both searches. The active reachable checkout wins, then the saved computer order. |
 | Terminal (39) | Under the repo in Pages. The terminal needs a local checkout. The disabled control explains when it has none. |
 | Next or previous computer (41) | No computer switcher in navigation. A workspace spans copies. The thread menu handles deliberate moves. |
@@ -443,6 +443,33 @@ Use Command on Mac and Control elsewhere. **J** with that modifier keeps
 Terminal and **P** keeps Go to file. Add Shift for **All chats** and
 **Pages** respectively. `features/doors/shortcut.ts` leaves editors,
 dialogs and menus in charge of their own keys.
+
+### The repo's menu
+
+The footer's menu no longer says project. Below the draft choices it
+lists each repo of the tab by name (`projectRows`,
+features/doors/Projects.tsx):
+
+| Row | What it holds |
+| --- | --- |
+| The repo's name | Settings and Preamble… of the repo's home project, Customize…, then Pause all…, Resume all, Stop all… and Archive dormant threads… over every project at the repo's own folder. The home project has no Archive or Delete here. |
+| Folders | Each project in a folder of its own, by the folder's name, with the same rows and Archive and Delete…. Two folders of one name show the project's name at the row's end. New folder… opens the New project dialog. Archived holds the archived folders, with Restore. With no folder, New folder… stands alone in this row's place. |
+| Earlier projects | The other projects at the repo's own folder, by their names, with their own rows; Archived holds the archived ones. Nothing merges them: each keeps its threads, settings and preamble, and Classic and the phone list them as before. |
+
+A tab of several repos heads the rows inside Folders and Earlier
+projects with the repo's name. The dialogs are Classic's and keep its
+words. Each row needs the key's right to its act (`linkMay`): a window
+that may change nothing gets no rows.
+
+Plan in Pages (features/pages/RepoPlan.tsx) reads the checkout's
+projects by folder (`planFolders`). Projects in one folder share its
+plan file, so one folder opens the plan with no question, and it takes
+the newest plan thread any of them holds (`planOf`). Several folders ask
+once, by folder name, the repo's own first.
+
+Search (features/search/scope.ts) lists each repo once and each other
+folder once, by the folder's name. A project at the repo's own folder is
+the repo's row. File search still reads every copy.
 
 ## Workspace activity
 
@@ -526,8 +553,8 @@ rows, the footer's New thread in rows, and Overview's place line where it
 names a repo, in panels, briefs and rows (overview/Place.tsx). He chooses in three places, all opening the tab's own
 Customize dialog (`customizeIntent`, workspaceMenu/actions.ts): the
 heading's menu (right-click, the menu key or Shift+F10, `projectMenu`),
-the mark itself in Pages' Code rows, and Customize… under each project
-in the footer's Project actions. A project this computer may change
+the mark itself in Pages' Code rows, and Customize… under the repo's name
+in the footer's menu. A project this computer may change
 nothing about opens no menu and offers no button.
 
 With no Needs you heading, a folded batch or project must still say when

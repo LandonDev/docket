@@ -16,6 +16,8 @@ import { batchHome, dormantByType, dormantThreads, dormantExclusions, railMaster
 import { dialogsChunk } from "../../../surfaces/chunks";
 import type { CodeGroup, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
 import type { RailActions } from "../../ports";
+import { atRepoRoot, folderName } from "../project/folders";
+import { homeProject } from "../project/home";
 
 const NewProject = dialogsChunk.surface("NewProjectDialog");
 const Settings = dialogsChunk.surface("ProjectSettingsDialog");
@@ -32,80 +34,120 @@ function dormant(scope: BatchScope & { kind: "projects" }, active?: string) {
   return dormantThreads(roots, loadLastSeen(), seenFloor(), dormantExclusions(metas, active));
 }
 
-// As in the draft list, collapse linked checkouts and linked projects separately.
-// Read only when the menu opens. The confirmation rereads its selection.
+const SETTINGS = ["project.setAccounts", "project.setStartOn", "plans.set", "turnpass.set", "review.set", "build.set"] as const;
+
+/**
+ * The footer menu's rows under the draft choices, read when the menu opens: a submenu a repo, then
+ * Folders and Earlier projects. A repo's own rows act on its home project, the one a new thread is
+ * filed in. Linked checkouts and linked projects collapse separately, as in the draft list. Each
+ * row is offered only where this window may do it, so a window that may change nothing gets none.
+ */
 export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, active: string | undefined, show: (sheet: Sheet) => void,
   /** Opens Customize for a repo's colour and image; null where this window may not change them. */
   customize?: (tab: WorkspaceTab, code: CodeGroup) => (() => void) | null) {
   const picks = new Map<string, () => void>();
-  const items: MenuRow[] = [];
-  const archived: MenuRow[] = [];
-  const create: MenuRow[] = [];
   const tab = identity.tabs.find(t => t.key === key);
   const { projects } = workspaceStore.getSnapshot();
+  const metas = sessionStore.metas();
+  const standing = active ? metas.find(t => t.id === active) : undefined;
+  const linkOf = (p: ProjectMeta) => p.linkId || p.id;
   function action(label: string, pick: () => void, danger = false): MenuRow {
     const id = "project:" + picks.size;
     picks.set(id, pick);
     return { kind: "item", id, label, danger };
   }
+  function doors(project: ProjectMeta, workspace: WorkspaceMeta) {
+    const env = projectHomeNow(project).home.environmentId;
+    const rows: MenuRow[] = [];
+    if (SETTINGS.some(method => linkMay(env, method))) rows.push(action("Settings", () => show({ kind: "settings", project, workspace })));
+    if (linkMay(env, "project.setPreamble")) rows.push(action("Preamble…", () => show({ kind: "preamble", project, workspace })));
+    return rows;
+  }
+  function threads(scope: BatchScope & { kind: "projects" }, envs: readonly string[]) {
+    const rows: MenuRow[] = [];
+    if (envs.some(env => linkMay(env, "session.batch"))) for (const row of batchMenuRows(batchCounts(metas, selectionFor(scope)))) {
+      const verb = row.kind === "item" && row.id !== batchMenuId("archiveDone") && batchActionOfMenuId(row.id);
+      if (!verb) continue;
+      const id = "project:" + picks.size;
+      picks.set(id, () => void requestThreadBatch(verb, scope, () => selectionFor(scope)));
+      rows.push({ ...row, id });
+    }
+    const idle = dormant(scope, active);
+    if (idle.length) {
+      rows.push(action("Archive dormant threads…", () => archiveDormantThreads(dormant(scope, active), active)));
+      for (const group of dormantByType(idle))
+        rows.push(action(group.label, () => archiveDormantThreads(dormantByType(dormant(scope, active)).find(g => g.type === group.type)?.threads ?? [], active, true)));
+    }
+    return rows;
+  }
+  // A folder or an earlier project: its own doors and threads, then the two that end it.
+  function entry(project: ProjectMeta, workspace: WorkspaceMeta, label: string, twin: boolean): MenuRow | null {
+    const home = projectHomeNow(project);
+    const env = home.home.environmentId;
+    const sheet = (kind: "archive" | "delete") => show({ kind, project, workspace });
+    const archive = () => {
+      if (!project.archived && (project.mode === "worktree" && project.branch || home.blocked)) return sheet("archive");
+      void archiveLinked(project, !project.archived).catch(err => actionFailed(project.archived ? "restore it" : "archive it", project.name, err));
+    };
+    const rows: MenuRow[] = project.archived ? [] : [
+      ...doors(project, workspace), { kind: "sep" },
+      ...threads({ kind: "projects", ids: home.copies.map(p => p.id), name: label }, home.copies.map(p => p.environmentId)), { kind: "sep" },
+    ];
+    if (linkMay(env, "project.archive")) rows.push(action(project.archived ? "Restore" : "Archive", archive));
+    if (linkMay(env, "project.delete")) rows.push(action("Delete…", () => sheet("delete"), true));
+    // Two folders of one name are told apart by their project's.
+    const items = tidy(rows);
+    return items.length ? { kind: "sub", id: "manage:" + linkOf(project), label, items, trailing: twin ? project.name : undefined } : null;
+  }
+
+  const repos: MenuRow[] = [];
+  const shelves: { label: string; folders: MenuRow[]; earlier: MenuRow[] }[] = [];
   for (const code of tab?.code ?? []) {
     const copies = code.copies.filter(w => registry.link(w.environmentId)?.connected);
-    const repo = copies.find(w => linkMay(w.environmentId, "project.create"));
-    if (repo) create.push(action(code.label, () => show({ kind: "new", workspace: repo })));
+    const at = (p: ProjectMeta) => copies.find(w => w.environmentId === p.environmentId && w.id === p.workspaceId);
+    const own = projects.filter(p => !p.lifeosProjectId && at(p));
+    const roots = own.filter(p => !p.archived && atRepoRoot(p, at(p)!));
+    const home = new Set(homeProject({ repo: code.copies, projects, threads: metas, standing }).map(linkOf));
+    const main = roots.find(p => home.has(linkOf(p)));
     const look = tab && tab.key !== code.key ? customize?.(tab, code) : null;
-    let offered = false;
-    const seen = new Set<string>();
-    for (const project of projects) {
-      const workspace = copies.find(w => w.environmentId === project.environmentId && w.id === project.workspaceId);
-      if (!workspace || project.lifeosProjectId) continue;
-      const id = project.linkId || project.id;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const home = projectHomeNow(project);
-      const env = home.home.environmentId;
-      const rows: MenuRow[] = [];
-      const sheet = (kind: Exclude<Sheet["kind"], "new">) => show({ kind, project, workspace });
-      const archive = () => {
-        if (!project.archived && (project.mode === "worktree" && project.branch || home.blocked)) return sheet("archive");
-        void archiveLinked(project, !project.archived).catch(err => actionFailed(project.archived ? "restore it" : "archive it", project.name, err));
-      };
-      if (!project.archived) {
-        rows.push(action("Project settings", () => sheet("settings")), action("Preamble…", () => sheet("preamble")));
-        if (look) rows.push(action("Customize…", look));
-        offered ||= !!look;
-        const scope = { kind: "projects", ids: home.copies.map(p => p.id), name: project.name } as const;
-        for (const row of batchMenuRows(batchCounts(sessionStore.metas(), selectionFor(scope)))) {
-          if (row.kind !== "item" || row.id === batchMenuId("archiveDone")) continue;
-          const verb = batchActionOfMenuId(row.id);
-          if (verb) {
-            const id = "project:" + picks.size;
-            picks.set(id, () => void requestThreadBatch(verb, scope, () => selectionFor(scope)));
-            rows.push({ ...row, id });
-          }
-        }
-        if (linkMay(env, "session.archive")) {
-          const threads = dormant(scope, active);
-          if (threads.length) {
-            rows.push(action("Archive dormant threads…", () => archiveDormantThreads(dormant(scope, active), active)));
-            for (const group of dormantByType(threads))
-              rows.push(action(group.label, () => archiveDormantThreads(dormantByType(dormant(scope, active)).find(g => g.type === group.type)?.threads ?? [], active, true)));
-          }
-        }
-      }
-      if (linkMay(env, "project.archive")) rows.push(action(project.archived ? "Restore" : "Archive project", archive));
-      if (linkMay(env, "project.delete")) rows.push(action("Delete project…", () => sheet("delete"), true));
-      if (rows.length) (project.archived ? archived : items).push({
-        kind: "sub", id: "manage:" + id, label: project.name, items: tidy(rows),
-      });
-    }
-    // A repo with no project of its own still has a colour to choose.
-    if (look && !offered) items.push({ kind: "sub", id: "manage:" + code.key, label: code.label, items: [action("Customize…", look)] });
+
+    const repo = main ? doors(main, at(main)!) : [];
+    if (look) repo.push(action("Customize…", look));
+    repo.push({ kind: "sep" }, ...threads({ kind: "projects", ids: roots.map(p => p.id), name: code.label }, roots.map(p => p.environmentId)));
+    if (tidy(repo).length) repos.push({ kind: "sub", id: "repo:" + code.key, label: code.label, items: tidy(repo) });
+
+    const seen = new Set<string>(main ? [linkOf(main)] : []);
+    const rest = own.filter(p => !seen.has(linkOf(p)) && !!seen.add(linkOf(p)));
+    const folder = (p: ProjectMeta) => !atRepoRoot(p, at(p)!);
+    const names = rest.filter(folder).map(p => folderName(p.cwd));
+    const fold = (root: boolean, archived: boolean) => rest.flatMap(p => {
+      if (folder(p) === root || !!p.archived !== archived) return [];
+      const name = folderName(p.cwd);
+      return entry(p, at(p)!, root ? p.name : name, !root && names.indexOf(name) !== names.lastIndexOf(name)) ?? [];
+    });
+    const shelf = (id: string, live: MenuRow[], archived: MenuRow[], extra: MenuRow[] = []) => tidy([
+      ...live, { kind: "sep" }, ...extra,
+      ...(archived.length ? [{ kind: "sub" as const, id: `${id}:${code.key}`, label: "Archived", items: archived }] : []),
+    ]);
+    const place = copies.find(w => linkMay(w.environmentId, "project.create"));
+    shelves.push({
+      label: code.label,
+      folders: shelf("folders", fold(false, false), fold(false, true), place ? [action("New folder…", () => show({ kind: "new", workspace: place }))] : []),
+      earlier: shelf("earlier", fold(true, false), fold(true, true)),
+    });
   }
-  const rows: MenuRow[] = [];
-  if (items.length) rows.push({ kind: "sub", id: "manage", label: "Project actions", items });
-  if (archived.length) rows.push({ kind: "sub", id: "archived", label: "Archived projects", items: archived });
-  if (create.length === 1 && create[0].kind === "item") rows.push({ ...create[0], label: "New project…" });
-  if (create.length > 1) rows.push({ kind: "sub", id: "new-project", label: "New project…", items: create });
+  // One repo needs no heading; several name theirs.
+  const group = (pick: (shelf: typeof shelves[number]) => MenuRow[]) => {
+    const filled = shelves.filter(shelf => pick(shelf).length);
+    return filled.flatMap(shelf => filled.length > 1 ? [{ kind: "label" as const, label: shelf.label }, ...pick(shelf)] : pick(shelf));
+  };
+  const folders = group(shelf => shelf.folders);
+  const earlier = group(shelf => shelf.earlier);
+  const rows: MenuRow[] = [...repos];
+  // With no folder yet, the one row stands in the submenu's place.
+  if (folders.length === 1 && folders[0].kind === "item") rows.push(folders[0]);
+  else if (folders.length) rows.push({ kind: "sub", id: "folders", label: "Folders", items: folders });
+  if (earlier.length) rows.push({ kind: "sub", id: "earlier", label: "Earlier projects", items: earlier });
   return { rows, pick: (id: string) => picks.get(id)?.() };
 }
 

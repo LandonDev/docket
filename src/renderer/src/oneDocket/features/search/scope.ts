@@ -1,6 +1,7 @@
 import type { SearchCatalog } from "../../../lib/search/scope";
 import type { ProjectMeta } from "../../../lib/tcserver/types";
 import type { WorkspaceIdentity } from "../../identity";
+import { folderName } from "../project/folders";
 
 type Repo = NonNullable<SearchCatalog["repos"]>[number];
 type Project = SearchCatalog["projects"][number];
@@ -16,8 +17,8 @@ function folder(root: string, cwd: string) {
   if (!relative.split("/").includes("..")) return relative;
 }
 
-// Keep all copies for file search. The destination list uses one reachable
-// native id per group, in the same leader-first order as the workspace.
+// Keep all copies for file search. The destination list holds each repo once and
+// each other folder once, on one reachable copy, leader first as in the workspace.
 export function searchScope(identity: WorkspaceIdentity, projects: readonly ProjectMeta[], online: (env: string) => boolean) {
   const repos: Repo[] = [];
   const grouped: Project[] = [];
@@ -52,18 +53,18 @@ export function searchScope(identity: WorkspaceIdentity, projects: readonly Proj
         groups.set(key, rows);
       }
     }
-    let rootProject = false;
     for (const [key, rows] of groups) {
       const project = { key: [key], kind: "code", label: rows[0].name, copies: rows };
       grouped.push(project);
       const target = rows.find(row => row.state === "online");
-      if (!target) continue;
-      destinations.projects.push({ ...project, copies: [target] });
-      if (target.name === repo.label && copies.some(c => c.environmentId === target.environmentId &&
-          folder(c.path, target.cwd) === "")) rootProject = true;
+      // A project at the repo's own folder is the repo: only another folder is a place of its own, by its folder's name.
+      if (!target || copies.some(c => c.environmentId === target.environmentId && c.workspaceId === target.workspaceId &&
+          folder(c.path, target.cwd) === "")) continue;
+      const name = folderName(target.cwd);
+      destinations.projects.push({ ...project, label: name, copies: [{ ...target, name }] });
     }
     const target = copies.find(copy => copy.state === "online");
-    if (target && !rootProject) destinations.repos.push({ ...repo, copies: [target] });
+    if (target) destinations.repos.push({ ...repo, copies: [target] });
   }
   return { repos, projects: grouped, destinations };
 }
