@@ -19,6 +19,7 @@ import { ComputerActMatcherSchema, ComputerActPayloadSchema, computerGrantFits, 
 import { Outbox } from './outbox'
 import { isLifeosRow, isLifeosSpec, type RuleAddons } from './rules'
 import { addonTouch } from '../working'
+import { WorkspaceServers } from './workspaceServers'
 import { HeldStore, HELD_TABLE } from './store'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
 import { heldLine } from './words'
@@ -39,6 +40,7 @@ export { ComputerActPayloadSchema, type ComputerActPayload } from './computerGra
 
 /** What the outbox module's handlers reach (work/outbox/index.ts). */
 export interface OutboxHost {
+  servers: WorkspaceServers
   outbox: Outbox
   store: HeldStore
   earned: EarnedStore
@@ -75,6 +77,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   const earned = new EarnedStore(deps.db)
   const kinds = new ActKinds(() => WORK_MODULES)
   const mcpUrl = (): string => lifeosSeamsFor.current?.address?.mcpUrl ?? lifeosAddress().mcpUrl
+  const servers = new WorkspaceServers(deps, store, mcpUrl)
   const isWorkScope = (workspaceId: string): boolean =>
     workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work')
   const rootOf = (sessionId: string): string => {
@@ -299,6 +302,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   // A request whose items were all decided elsewhere ends at once.
   outbox.onDecided(() => requests.sweep())
   hosts.set(ctx, {
+    servers,
     requests,
     outbox,
     store,

@@ -1,0 +1,150 @@
+import type { AddonRow } from '@shared/contract-addons'
+import type { ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
+import type { WorkspaceMeta } from '@shared/domain'
+import { specDigest } from '../../addonStore'
+import type { WorkDeps } from '../ctx'
+import { allLinks } from '../links/rows'
+import type { Caller } from '../modules'
+import { rulesCard, toolDigest } from './rules'
+import type { HeldStore } from './store'
+
+type Job = WorkspaceMeta & { sector: string }
+export type ServerAccess = {
+  id: string
+  spec: string
+  tools: { name: string; digest: string; rule: 'runs' | 'held' | 'off' }[]
+}
+
+const denied = 'Manage servers on the home of this workspace from one of your own computers.'
+const unavailable = 'This server cannot be granted to a workspace.'
+
+/** An alias of the personal endpoint is still LifeOS. Only the host provisions sector keys. */
+export function personalServer(row: AddonRow, address: string): boolean {
+  if (/^life[-_]?os(?:$|[-_])/i.test(row.name)) return true
+  if (row.spec.transport !== 'http') return false
+  try {
+    return new URL(row.spec.url).hostname.replace(/\.$/, '') === new URL(address).hostname.replace(/\.$/, '')
+  } catch { return true }
+}
+
+export class WorkspaceServers {
+  constructor(private deps: WorkDeps, private store: HeldStore, private address: () => string) {}
+
+  private job(id: string, by: Caller): Job {
+    const route = this.deps.homeRoute
+    const job = this.deps.registry.listWorkspaces().find(w => w.id === id)
+    if (!route?.ownHost?.() || by.fromThread || !job || job.kind !== 'work' || !job.sector || job.home) throw new Error(denied)
+    if (by.kind === 'remote') {
+      const kind = by.keyId && route.kind?.(by.keyId)
+      if (by.client === 'phone' || !(kind === 'giver' || kind === 'own' ||
+        (by.ownerLane && by.via === route.link?.()?.id && by.via) ||
+        (!route.box && by.ownerPress && by.keyId && route.unbound?.(by.keyId)))) throw new Error(denied)
+    }
+    this.store.requireHome(id)
+    return { ...job, sector: job.sector }
+  }
+
+  private eligible(row: AddonRow): boolean {
+    return row.workspaceId === null && !this.deps.addons?.workMarks(row.id)?.role && !personalServer(row, this.address())
+  }
+
+  granted(job: WorkspaceMeta, row: AddonRow): boolean {
+    if (!this.deps.homeRoute?.ownHost?.() || !job.sector || job.kind !== 'work' || job.home || !this.eligible(row)) return false
+    const grant = this.deps.db.prepare('SELECT spec_digest FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?')
+      .get(job.sector, job.id, row.id) as { spec_digest: string } | undefined
+    return !!grant && grant.spec_digest === specDigest(row.spec)
+  }
+
+  list(id: string, by: Caller): WorkspaceServer[] {
+    const job = this.job(id, by)
+    const addons = this.deps.addons
+    if (!addons) return []
+    return addons.list().filter(row => this.eligible(row) || (row.workspaceId === id && !addons.workMarks(row.id)?.role && !personalServer(row, this.address())))
+      .map(row => ({ ...rulesCard(this.store, addons, row, this.address()), enabled: row.enabled, granted: this.granted(job, row) }))
+  }
+
+  change(id: string, addonId: string, grant: boolean, by: Caller): void {
+    const job = this.job(id, by)
+    const { addons, db, registry } = this.deps
+    const row = addons?.get(addonId)
+    if (grant) {
+      if (!row || !this.eligible(row) || addons?.workMarks(row.id)?.forWork || addons?.byName(job.id, row.name)) throw new Error(unavailable)
+      db.prepare('INSERT OR REPLACE INTO work_addon_grants(sector,addon_id,granted_at,workspace_id,spec_digest) VALUES(?,?,?,?,?)')
+        .run(job.sector, addonId, Date.now(), id, specDigest(row.spec))
+    } else {
+      db.prepare('DELETE FROM work_addon_grants WHERE sector=? AND workspace_id=? AND addon_id=?').run(job.sector, id, addonId)
+    }
+    addons?.scopeChanged()
+    for (const key of registry.liveIds?.() ?? []) {
+      const session = registry.get(key)
+      if (session && (session.workspaceId === id || session.linkFrom?.workspaceId === id) && session.provider !== 'claude')
+        registry.rebootAtNextTurn(key)
+    }
+  }
+
+  /** A stand-in gets no arguments, secrets, schemas or server addresses. */
+  access(job: WorkspaceMeta): ServerAccess[] {
+    const addons = this.deps.addons
+    if (!addons) return []
+    return addons.list().filter(row => row.enabled && this.granted(job, row)).map(row => {
+      const card = rulesCard(this.store, addons, row, this.address())
+      const tools = addons.tools(row.id)?.tools ?? []
+      return { id: row.id, spec: specDigest(row.spec), tools: card.tools.map((t, i) => ({
+        name: t.tool, digest: toolDigest(tools[i]), rule: t.rule ?? t.suggested
+      })) }
+    })
+  }
+
+  async propose(id: string, addonId: string, by: Caller, signal?: AbortSignal): Promise<ToolProposal[]> {
+    const card = this.list(id, by).find(c => c.addonId === addonId)
+    if (!card) throw new Error(unavailable)
+    const { db, environmentId } = this.deps
+    const ids = new Set([id, ...allLinks(db).filter(l => l.workHost === environmentId && l.workWorkspaceId === id &&
+      l.codeHost === environmentId).map(l => l.codeWorkspaceId)])
+    const counts = new Map<string, number>()
+    const since = Date.now() - 60 * 86400000
+    const tables = db.prepare("SELECT 1 FROM pragma_database_list WHERE name='cold'").get() ? ['events', 'cold.events'] : ['events']
+    // Read one page at a time. Never return the input or retain a cursor over an await.
+    const threads = db.prepare(`SELECT s.id, coalesce(p.workspace_id,s.workspace_id) AS workspace,
+      json_extract(s.link_from,'$.workspaceId') AS job FROM sessions s LEFT JOIN projects p ON p.id=s.project_id
+      WHERE s.updated_at>=?`).all(since)
+    for (const thread of threads) {
+      if (thread.job ? thread.job !== id : !ids.has(String(thread.workspace))) continue
+      const seen = new Set<string>()
+      for (const table of tables) {
+        const page = db.prepare(`SELECT seq, CASE WHEN ts>=? AND payload LIKE '%"tool-call"%' AND json_valid(payload)
+          THEN CASE WHEN json_extract(payload,'$.type')='tool-call' AND NOT coalesce(json_extract(payload,'$.partial'),0)
+          THEN json_array(json_extract(payload,'$.callId'),json_extract(payload,'$.name'),json_extract(payload,'$.input.tool')) END END AS call
+          FROM ${table} WHERE session_id=? AND seq>? ORDER BY seq LIMIT 256`)
+        let seq = -1
+        for (;;) {
+          signal?.throwIfAborted()
+          const rows = page.all(since, thread.id, seq)
+          for (const event of rows) {
+            seq = Number(event.seq)
+            if (!event.call) continue
+            const [key, name, arg] = JSON.parse(String(event.call))
+            if (typeof name !== 'string' || seen.has(key)) continue
+            const tool = /(?:^|__)addon_call$/.test(name) ? arg : name.replace(/^mcp__(?:app__)?/, '')
+            const prefix = card.name + '__'
+            if (typeof tool !== 'string' || !tool.startsWith(prefix)) continue
+            seen.add(key)
+            const raw = tool.slice(prefix.length)
+            counts.set(raw, (counts.get(raw) ?? 0) + 1)
+          }
+          if (rows.length < 256) break
+          await new Promise<void>(resolve => setImmediate(resolve))
+        }
+      }
+    }
+    this.job(id, by)
+    return card.tools.map(t => ({ tool: t.tool, calls: counts.get(t.tool) ?? 0, proposed: proposal(t.tool, t.suggested) }))
+  }
+}
+
+/** History ranks the tools. Frequency alone never makes a live write safe. */
+export function proposal(name: string, hint: 'runs' | 'held'): 'runs' | 'held' {
+  if (/(^|_)(live|prod|production|deploy|restart|send|publish|command)(_|$)|^file_write$/.test(name)) return 'held'
+  if (/^(dev|development)_(write|set|update|create)(_|$)/.test(name)) return 'runs'
+  return hint
+}

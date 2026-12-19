@@ -167,6 +167,10 @@ function markOldPressOnly(db: DatabaseSync): void {
 }
 
 function ensureTables(db: DatabaseSync): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS work_addon_grants (
+    sector TEXT NOT NULL, addon_id TEXT NOT NULL, granted_at INTEGER NOT NULL,
+    workspace_id TEXT NOT NULL, spec_digest TEXT NOT NULL, PRIMARY KEY (sector, addon_id)
+  )`)
   db.exec(`
     CREATE TABLE IF NOT EXISTS ${HELD_TABLE} (
       id             TEXT PRIMARY KEY,

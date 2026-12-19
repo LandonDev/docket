@@ -43,6 +43,8 @@ const capital = (id: string): string => id[0].toUpperCase() + id.slice(1)
 
 /** The pillar a Work method belongs to, or null for the core's own (`work.get`, `app.workTools`, …) and for any other method. */
 export function pillarOfMethod(method: string): PillarId | null {
+  // Workspace grants use the Outbox's tool rules and owner checks.
+  if (method.startsWith('work.addons.')) return 'outbox'
   if (method.startsWith('work.')) {
     const id = method.split('.')[1] ?? ''
     return method.split('.').length >= 3 && isPillarId(id) ? id : null

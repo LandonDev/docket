@@ -251,6 +251,11 @@ export class AddonStore {
     return ids.length
   }
 
+  /** A workspace changed which rows it exposes, without editing a server. */
+  scopeChanged(): void {
+    this.emit(this.changeListeners)
+  }
+
   onChange(fn: () => void): () => void {
     this.changeListeners.add(fn)
     return () => this.changeListeners.delete(fn)
