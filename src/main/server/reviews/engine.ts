@@ -347,7 +347,7 @@ export class Reviews {
   }
 
   /** One seat: its reviewer started, its report taken, or how it ended without one. */
-  private async runSeat(review: Review, seat: ReviewSeat, live: Live, brief: string): Promise<void> {
+  private async runSeat(review: Review, seat: ReviewSeat, run: Live, brief: string): Promise<void> {
     const reviewerId = `rv-${review.id.slice(3)}-${seat.round}-${seat.seat}`
     const thread = this.deps.registry.get(review.sessionId)
     // Known as a seat before its harness boots: the driver fences it and the tools offer it report_review alone.
@@ -355,7 +355,7 @@ export class Reviews {
     this.deps.store.putSeat(review.id, { ...seat, reviewerId, state: 'reading', beganAt: this.now() })
     let reported!: (r: 'reported') => void
     const report = new Promise<'reported'>((r) => (reported = r))
-    live.reports.set(reviewerId, (raw) => {
+    run.reports.set(reviewerId, (raw) => {
       const checked = checkReport(raw, review.recipe)
       if (!checked.ok) return `refused: ${checked.why}. Call ${REPORT_REVIEW_TOOL_NAME} again with the fixed report.`
       const now = this.deps.store.get(review.id)!
@@ -364,11 +364,14 @@ export class Reviews {
       this.deps.store.addFindings(review.id, raised)
       for (const f of applyEarlier(now.findings, r, seat.round, seat.seat)) this.putFinding(review.id, f)
       this.endSeat(review.id, { ...seat, reviewerId }, { state: 'scored', score: r.score ?? null, said: r.said, checked: r.checked ?? [], unchecked: r.unchecked ?? [] })
-      live.reports.delete(reviewerId)
+      run.reports.delete(reviewerId)
       reported('reported')
       return `Recorded: ${r.score !== undefined ? `${r.score}/10, ` : ''}${raised.length} finding${raised.length === 1 ? '' : 's'}. Your review is done; stop now.`
     })
     try {
+      // The thread reviewed, as it stands now: its reviewer never has more access than it.
+      const live = this.deps.registry.get(review.sessionId)
+      if (!live) throw new Error('the thread under review is gone')
       await this.deps.registry.create(
         {
           id: reviewerId,
@@ -379,15 +382,15 @@ export class Reviews {
           context1m: seat.context1m,
           agentType: 'reviewer',
           // Never more than its thread: a reviewer at full access only where the thread is.
-          permission: thread?.permission === 'auto' ? 'auto' : (thread?.permission ?? 'safe'),
+          permission: live.permission,
           title: `Review: ${seat.label} · ${review.subject.kind === 'branch' ? review.subject.branch : review.id} · round ${seat.round}`,
           parentId: review.sessionId
         },
-        { cwd: live.tree!.dir }
+        { cwd: run.tree!.dir }
       )
       await this.deps.registry.send(reviewerId, brief)
     } catch (err) {
-      live.reports.delete(reviewerId)
+      run.reports.delete(reviewerId)
       this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'no-report', said: `could not start: ${err instanceof Error ? err.message : String(err)}` })
       return this.seatDone(review.id, seat.round)
     }
@@ -400,7 +403,7 @@ export class Reviews {
       })
       const outcome = await Promise.race([report, this.settled(reviewerId), timeout])
       ;(timer as { cancel(): void } | null)?.cancel()
-      if (outcome === 'reported' || live.stopped || this.closed) break
+      if (outcome === 'reported' || run.stopped || this.closed) break
       const meta = this.deps.registry.get(reviewerId)
       if (outcome === 'timeout') {
         void this.deps.registry.interrupt(reviewerId).catch(() => {})
@@ -439,7 +442,7 @@ export class Reviews {
       this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'no-report' })
       break
     }
-    live.reports.delete(reviewerId)
+    run.reports.delete(reviewerId)
     this.seatDone(review.id, seat.round)
   }
 
