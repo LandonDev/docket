@@ -1,0 +1,404 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
+import type { JudgeTask } from "@shared/contract-modelTests";
+import { judgmentComplete, type JudgmentInput } from "@shared/modelTests";
+import { ArrowLeft } from "../../../chrome/icons";
+import { ChoiceToggle } from "../../../components/choice-toggle";
+import { Region } from "../../../components/bones";
+import { Tip } from "../../../components/tip";
+import { Button } from "../../../components/ui/button";
+import { Textarea } from "../../../components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-group";
+import { cn } from "../../../lib/cn";
+import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
+import { clear, judgmentOf, keyMove, markOf, ordinal, rank, step, unusable } from "./judgeKeys";
+import { Keys, LetterTile, ModelName, RankMark, markWords, minutesWords, tokenWords } from "./parts";
+import { ResultView } from "./ResultView";
+import { reveal, saveJudgment, useJudged, type JudgeRow } from "./store";
+
+/**
+ * The judging table (his pick, look A): every test that waits is a row and
+ * every hidden result a cell. He walks the grid with the arrow keys, the
+ * result under the cursor fills the pane beside it, and a number key ranks
+ * it. A judgement is kept at each press, so he can leave a test part done.
+ *
+ * Blind: until he presses Reveal on a test, nothing on this screen or in its
+ * DOM names a model, a time or a token count. The host never sends them
+ * (`tests.judge.get`), and this view reads nothing else.
+ */
+
+export type JudgeProps = {
+  rows: readonly JudgeRow[];
+  /** The line under a test's name: its kind and its workspace. */
+  where: (row: JudgeRow) => string;
+  /** Revealed tests: the pane opens on who made what. */
+  judged?: boolean;
+  /** He pressed Reveal: the test stays in front of him until Next test. */
+  onRevealed?: (row: JudgeRow) => void;
+  /** He pressed Next test on a test he revealed here: it leaves the list. */
+  onDone?: (row: JudgeRow) => void;
+  /** Where the cursor starts, and whether the pane is open on a phone. */
+  initial?: { taskId: string; letter: string; open?: boolean };
+};
+
+const keyOf = (row: Pick<JudgeRow, "runId" | "taskId">) => `${row.runId}/${row.taskId}`;
+/** A test's name, then a column per letter; the cells keep their size at every width. */
+const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.5rem)] items-center gap-x-1 max-sm:grid-cols-[minmax(0,1fr)_repeat(var(--letters),2.25rem)]";
+
+export function Judge({ rows, where, judged = false, onRevealed, onDone, initial }: JudgeProps) {
+  const read = useJudged(rows);
+  const [at, setAt] = useState<{ key: string; letter: string } | null>(() => {
+    const row = initial && rows.find((r) => r.taskId === initial.taskId);
+    return row ? { key: keyOf(row), letter: initial.letter } : null;
+  });
+  const [open, setOpen] = useState(!!initial?.open);
+  /** Revealed tests he chose to judge again while the page stands: the pane shows his ranks, no longer blind. */
+  const [again, setAgain] = useState<ReadonlySet<string>>(new Set());
+  const grid = useRef<HTMLDivElement>(null);
+  const reason = useRef<HTMLTextAreaElement>(null);
+  const width = Math.max(1, ...rows.map((row) => row.letters?.length ?? 0));
+  const index = Math.max(0, rows.findIndex((row) => keyOf(row) === at?.key));
+  const row = rows[index];
+  const letters = row?.letters ?? [];
+  const letter = at && letters.includes(at.letter) ? at.letter : (letters[0] ?? "");
+  const task = row ? read(row) : undefined;
+
+  const moveTo = (to: number, l?: string) => {
+    const next = rows[to];
+    if (!next) return;
+    const ls = next.letters ?? [];
+    setAt({ key: keyOf(next), letter: l && ls.includes(l) ? l : (ls[Math.min(ls.indexOf(letter), ls.length - 1)] ?? ls[0] ?? "") });
+  };
+
+  // Keyboard focus rides the cell under the cursor while it is inside the table.
+  useLayoutEffect(() => {
+    if (!grid.current?.contains(document.activeElement)) return;
+    grid.current.querySelector<HTMLElement>("[data-at]")?.focus({ preventScroll: true });
+    grid.current.querySelector<HTMLElement>("[data-at]")?.scrollIntoView?.({ block: "nearest" });
+  }, [index, letter]);
+
+  const saved = judgmentOf(task?.judgment);
+  /** His reason as typed and not yet kept: a rank pressed meanwhile carries it. */
+  const draftRef = useRef<string | null>(null);
+  const mark = (j: JudgmentInput) => {
+    if (row && task) void saveJudgment(row.runId, row.taskId, { ...j, reason: draftRef.current ?? j.reason });
+  };
+
+  const show = () => {
+    if (!row) return;
+    onRevealed?.(row);
+    void reveal(row.runId, row.taskId);
+  };
+
+  function onKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || !row) return;
+    const move = keyMove(event, letters.length);
+    if (!move) return;
+    if ("move" in move) {
+      if (move.move === "test") moveTo(step(index, move.by, rows.length));
+      else setAt({ key: keyOf(row), letter: letters[step(letters.indexOf(letter), move.by, letters.length)] ?? letter });
+    } else if (!task || (task.revealed && !again.has(keyOf(row)))) return;
+    else if ("rank" in move) mark(rank(saved, letter, move.rank));
+    else if ("unusable" in move) mark(unusable(saved, letter));
+    else if ("clear" in move) mark(clear(saved, letter));
+    else if ("reason" in move) reason.current?.focus();
+    else if ("reveal" in move && judgmentComplete(saved, letters)) show();
+    else return;
+    event.preventDefault();
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 max-lg:flex-col">
+      <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4 max-sm:px-2", open ? "max-lg:hidden" : null)}>
+        <div
+          ref={grid}
+          role="grid"
+          aria-label={judged ? "Judged tests" : "Tests to judge"}
+          aria-rowcount={rows.length + 1}
+          onKeyDown={onKey}
+          style={{ "--letters": width } as CSSProperties}
+          className="flex flex-col"
+        >
+          <div role="row" className={cn(GRID, "h-8 px-2 text-xs font-medium text-muted-foreground")}>
+            <span role="columnheader">Test</span>
+            {Array.from({ length: width }, (_, i) => (
+              <span role="columnheader" key={i} className="text-center">
+                {String.fromCharCode(65 + i)}
+              </span>
+            ))}
+          </div>
+          {rows.map((r, i) => {
+            const t = read(r);
+            const j = judgmentOf(t?.judgment);
+            const here = i === index;
+            return (
+              <div
+                role="row"
+                key={keyOf(r)}
+                aria-selected={here || undefined}
+                className={cn(GRID, "rounded-lg px-2 py-1.5", here ? "bg-muted" : "hover:bg-foreground/5")}
+                onClick={() => {
+                  if (!here) setAt({ key: keyOf(r), letter: r.letters?.includes(letter) ? letter : (r.letters?.[0] ?? "") });
+                  setOpen(true);
+                }}
+              >
+                <span role="rowheader" className="min-w-0">
+                  <span className="block truncate font-medium">{r.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{where(r)}</span>
+                </span>
+                {Array.from({ length: width }, (_, n) => {
+                  const l = r.letters?.[n];
+                  if (!l) return <span key={n} />;
+                  const failed = !!t?.results.find((res) => res.letter === l)?.unfinished;
+                  const m = markOf(j, l);
+                  const cursor = here && l === letter;
+                  return (
+                    <button
+                      key={l}
+                      type="button"
+                      role="gridcell"
+                      tabIndex={cursor ? 0 : -1}
+                      data-at={cursor ? "" : undefined}
+                      aria-label={`${r.title}, result ${l}, ${markWords(m, failed)}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setAt({ key: keyOf(r), letter: l });
+                        setOpen(true);
+                      }}
+                      className={cn(
+                        "flex size-8 items-center justify-center justify-self-center rounded-md outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring",
+                        cursor ? "bg-background ring-2 ring-ring" : null,
+                      )}
+                    >
+                      <RankMark mark={m} failed={failed} />
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {row ? (
+        <aside className={cn("flex w-1/2 max-w-[760px] shrink-0 flex-col border-s border-border max-lg:min-h-0 max-lg:w-full max-lg:max-w-none max-lg:flex-1 max-lg:border-s-0", open ? null : "max-lg:hidden")}>
+          <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4 lg:hidden">
+            <Button variant="ghost" size="icon-sm" aria-label="Back to the tests" className="-ms-1.5" onClick={() => setOpen(false)}>
+              <ArrowLeft />
+            </Button>
+            <span className="min-w-0 flex-1 truncate font-medium">{row.title}</span>
+          </div>
+          <Region loading={!task} label="Loading the results" bones={() => <PaneBones />} fill>
+            {task ? (
+              task.revealed && !again.has(keyOf(row)) ? (
+                <Revealed task={task} letters={letters} onAgain={() => setAgain(new Set([...again, keyOf(row)]))} onNext={() => {
+                  onDone?.(row);
+                  moveTo(index + 1 < rows.length ? index + 1 : index - 1);
+                }} />
+              ) : (
+                <Pane
+                  key={keyOf(row)}
+                  task={task}
+                  letter={letter}
+                  letters={letters}
+                  judgment={saved}
+                  reasonRef={reason}
+                  draftRef={draftRef}
+                  onLetter={(l) => setAt({ key: keyOf(row), letter: l })}
+                  onJudge={mark}
+                  onReveal={show}
+                  onReason={(text) => void saveJudgment(row.runId, row.taskId, { ...saved, reason: text })}
+                  backToGrid={() => grid.current?.querySelector<HTMLElement>("[data-at]")?.focus()}
+                />
+              )
+            ) : null}
+          </Region>
+        </aside>
+      ) : null}
+    </div>
+  );
+}
+
+function Pane({
+  task,
+  letter,
+  letters,
+  judgment,
+  reasonRef,
+  draftRef,
+  onLetter,
+  onJudge,
+  onReveal,
+  onReason,
+  backToGrid,
+}: {
+  task: JudgeTask;
+  letter: string;
+  letters: readonly string[];
+  judgment: JudgmentInput;
+  reasonRef: RefObject<HTMLTextAreaElement | null>;
+  draftRef: RefObject<string | null>;
+  onLetter: (letter: string) => void;
+  onJudge: (judgment: JudgmentInput) => void;
+  onReveal: () => void;
+  onReason: (text: string) => void;
+  backToGrid: () => void;
+}) {
+  const [brief, setBrief] = useState(false);
+  const [draft, setDraft] = useState(judgment.reason);
+  const result = task.results.find((r) => r.letter === letter);
+  const complete = judgmentComplete(judgment, letters);
+  const m = markOf(judgment, letter);
+  const value = m === "unusable" ? ["x"] : m ? [String(m.rank)] : [];
+  // The reason waits for a pause in his typing, and is kept when he leaves the field.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flush = (text: string) => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    draftRef.current = null;
+    if (text !== judgment.reason) onReason(text);
+  };
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-11 shrink-0 items-center gap-3 px-4">
+        <ChoiceToggle label="Result" value={brief ? "" : letter} onChange={(l) => (setBrief(false), onLetter(l))} options={letters.map((l) => ({ value: l, label: l }))} />
+        <Button variant="ghost" size="sm" className="ms-auto -me-2" aria-pressed={brief} onClick={() => setBrief(!brief)}>
+          Brief
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-4">
+        {brief ? (
+          <div className="text-[14px] leading-[22px]">
+            <AgentMarkdown text={task.brief} />
+          </div>
+        ) : result ? (
+          <ResultView result={result} />
+        ) : null}
+      </div>
+      <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
+        <div className="flex items-center gap-3">
+          <span className="w-14 shrink-0 text-xs font-medium text-muted-foreground">Rank {letter}</span>
+          <ToggleGroup
+            aria-label={`Rank ${letter}`}
+            size="sm"
+            value={value}
+            onValueChange={(next: string[]) => {
+              const pick = next.find((v) => !value.includes(v));
+              if (pick === "x") onJudge(unusable(judgment, letter));
+              else if (pick) onJudge(rank(judgment, letter, Number(pick)));
+              else onJudge(clear(judgment, letter));
+            }}
+            className="flex-wrap"
+          >
+            {letters.map((_, i) => (
+              <ToggleGroupItem key={i} value={String(i + 1)} className="px-2.5 max-sm:h-11 max-sm:px-3.5">
+                {ordinal(i + 1)}
+              </ToggleGroupItem>
+            ))}
+            <ToggleGroupItem value="x" className="px-2.5 max-sm:h-11 max-sm:px-3.5">
+              Unusable
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+        <Textarea
+          ref={reasonRef}
+          rows={2}
+          aria-label="Reason"
+          placeholder="Why"
+          value={draft}
+          onChange={(event) => {
+            const text = event.target.value;
+            setDraft(text);
+            draftRef.current = text;
+            if (timer.current) clearTimeout(timer.current);
+            timer.current = setTimeout(() => flush(text), 800);
+          }}
+          onBlur={() => flush(draft)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              flush(draft);
+              backToGrid();
+            }
+          }}
+        />
+        <div className="flex items-center gap-3">
+          <Keys className="max-lg:hidden" keys={[["← →", "Result"], ["↑ ↓", "Test"], [`1–${letters.length}`, "Rank"], ["X", "Unusable"]]} />
+          {complete ? (
+            <Button className="ms-auto max-sm:h-11 max-sm:flex-1" onClick={onReveal}>
+              Reveal
+            </Button>
+          ) : (
+            <Tip label="Rank every result, or mark it unusable, first">
+              <span className="ms-auto max-sm:flex-1">
+                <Button disabled className="max-sm:h-11 max-sm:w-full">
+                  Reveal
+                </Button>
+              </span>
+            </Tip>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Who made what, best first, with what each took; his reason under it. */
+function Revealed({ task, letters, onAgain, onNext }: { task: JudgeTask; letters: readonly string[]; onAgain: () => void; onNext: () => void }) {
+  const judgment = judgmentOf(task.judgment);
+  const order = [...letters].sort((a, b) => place(judgment, a) - place(judgment, b));
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-4">
+        <div className="flex flex-col">
+          {order.map((l) => {
+            const seat = task.revealed?.[l];
+            const m = markOf(judgment, l);
+            const failed = !!task.results.find((r) => r.letter === l)?.unfinished;
+            return (
+              <div key={l} className="grid min-h-12 grid-cols-[1.25rem_1.25rem_minmax(0,1fr)_auto] items-center gap-3 border-t border-border py-2 first:border-t-0">
+                <RankMark mark={m} failed={failed} className="justify-self-center" />
+                <LetterTile letter={l} />
+                {seat ? <ModelName provider={seat.provider} model={seat.model} className={m && m !== "unusable" && m.rank === 1 ? "font-medium" : undefined} /> : <span />}
+                {seat ? (
+                  <span className="flex flex-col items-end text-xs tabular-nums text-muted-foreground">
+                    <span>{minutesWords(seat.workedMs)}</span>
+                    <span>{tokenWords(seat.tokens) || " "}</span>
+                  </span>
+                ) : (
+                  <span />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {judgment.reason ? <p className="m-0 mt-4 text-pretty whitespace-pre-wrap">{judgment.reason}</p> : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-3 border-t border-border p-4">
+        <Button variant="ghost" className="-ms-2.5 max-sm:h-11" onClick={onAgain}>
+          Judge again
+        </Button>
+        <Button className="ms-auto max-sm:h-11 max-sm:flex-1" onClick={onNext}>
+          Next test
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const place = (j: JudgmentInput, letter: string): number => (j.unusable.includes(letter) ? 98 : (j.ranks[letter] ?? 99));
+
+/** The pane's shape while its results are read. */
+function PaneBones() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-11 shrink-0 items-center px-4">
+        <span className="text-sm">A B C D</span>
+      </div>
+      <div className="flex flex-col gap-2 px-4 pt-2 text-[14px] leading-[22px]">
+        <p className="m-0">The result each model left, under the letter it wears until Reveal.</p>
+        <p className="m-0">Its reply, the file it wrote and the change it made, as the host kept them.</p>
+      </div>
+    </div>
+  );
+}

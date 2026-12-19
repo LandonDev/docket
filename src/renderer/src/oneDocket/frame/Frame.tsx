@@ -7,6 +7,7 @@ import { openAwayHistory } from "../features/awayHistory/door";
 import { allChatsMounted, openAllChats } from "../features/footer/door";
 import { openAsks } from "../features/asks/door";
 import { openYourWays } from "../../lib/yourWaysPort";
+import { openModelTests } from "../features/modelTests/door";
 import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -581,6 +582,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     // Read as the menu opens, never in render: Pages (features/pages) subscribes through `useAllChatsMounted`.
     if (allChatsMounted()) items.push({ kind: "item", id: "allChats", label: "All chats" });
     if (slots.yourWays) items.push({ kind: "item", id: "yourWays", label: "Your ways" });
+    if (slots.modelTests) items.push({ kind: "item", id: "modelTests", label: "Models" });
     items.push(
       ...(["inbox", "notes", "masters", "computers", "settings"] as const)
         .filter((id) => id !== "masters" || !isWebMode())
@@ -598,6 +600,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     else if (id === "allChats") openAllChats();
     else if (id === "asks") openAsks();
     else if (id === "yourWays") openYourWays(active ?? null);
+    else if (id === "modelTests") openModelTests();
     else if (id === "workChats") navigate({ version: 2, kind: "chats", workspaceKey: "workChats" });
     else if (id === "loose" && active) navigate({ version: 2, kind: "chats", workspaceKey: active });
     else navigate(utility(id as Utility));
@@ -713,6 +716,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             {slot("asks")}
             {slot("reviewsPage")}
             {slot("yourWays")}
+            {slot("modelTests")}
             <Button
               size="sm"
               variant="ghost"

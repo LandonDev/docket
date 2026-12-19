@@ -11,6 +11,7 @@ import {
   GitCompare,
   Milestone,
   Moon,
+  Target,
   Terminal,
   Inbox,
   Layers,
@@ -31,12 +32,13 @@ import { allChatsMounted } from "../footer/door";
 import { asksMounted } from "../asks/door";
 import { reviewsMounted } from "../reviews/door";
 import { yourWaysMounted } from "../../../lib/yourWaysPort";
+import { modelTestsMounted } from "../modelTests/door";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks" | "reviews" | "yourWays" | "reviewProjects";
+type Action = RepoAction | "resources" | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory" | "allChats" | "asks" | "reviews" | "yourWays" | "reviewProjects" | "modelTests";
 export type Item = {
   id: string;
   label: string;
@@ -88,7 +90,7 @@ export function jobPages(workspaceKey: TabKey): Item[] {
 /** His playbook page (features/playbook): listed with the workspace in front, else with Docket's own pages; once. */
 export const yourWays = action("yourWays", "Your ways", BookOpen);
 
-export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted(), ways = yourWaysMounted(), asks = asksMounted()): Group[] {
+export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted(), all = allChatsMounted(), ways = yourWaysMounted(), asks = asksMounted(), models = modelTestsMounted()): Group[] {
   const groups: Group[] = [];
   if (work) {
     const places = workPlaceRows().map(({ id, label, icon }) => ({
@@ -118,6 +120,7 @@ export function directory(work: boolean, web = isWebMode(), away = awayHistoryMo
       utility("inbox", "Inbox", Inbox),
       ...(away ? [action("awayHistory", "Away history", Moon)] : []),
       ...(ways ? [yourWays] : []),
+      ...(models ? [action("modelTests", "Models", Target)] : []),
       utility("notes", "Notes", StickyNote),
       ...(web ? [] : [utility("masters", "Masters", Layers)]),
       utility("computers", "Computers", Desktop),
