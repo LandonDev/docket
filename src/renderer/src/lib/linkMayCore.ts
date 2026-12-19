@@ -37,6 +37,7 @@ const NEEDS = {
   "session.approve": "approve",
   "session.archive": "operate",
   "session.batch": "operate",
+  "session.clearNeed": "approve",
   "session.compact": "operate",
   "session.continue": "operate",
   "session.create": "operate",

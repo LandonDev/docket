@@ -157,6 +157,8 @@ describe('read marks through the relay', () => {
     expect(METHOD_CAPABILITY['session.markRead']).toBe('operate')
     expect(RELAY_METHODS['session.markRead']).toBe('link')
     expect(RELAY_METHODS['session.markUnread']).toBe('link')
+    expect(RELAY_METHODS['session.clearNeed']).toBe('link')
+    expect(METHOD_CAPABILITY['session.clearNeed']).toBe('approve')
   })
 })
 

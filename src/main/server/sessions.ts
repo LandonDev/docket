@@ -90,6 +90,7 @@ import {
 import { isAccountProvider, isHeldProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
 import type { AwayNotice, EndedTask, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
+import type { NeedClear } from '@shared/needEnds'
 import { writtenByOwner } from '@shared/events'
 import type { UsageWindow } from 'aliax-core'
 import { foldEvent, foldLog, newFoldState, reviveTodo, serializeTodo, toFoldRow } from './folds'
@@ -1099,6 +1100,16 @@ export class SessionRegistry {
     for (const { sessionId, at, unreadVersion } of items) {
       const next = this.store.markSessionRead(sessionId, at, unreadVersion)
       this.noteRead(next ?? this.row(sessionId))
+      if (next) this.notifyMeta(next, 'read')
+    }
+  }
+
+  /** He cleared a Needs you on these threads by hand, or took it back (`undo`): the record moves on each
+   *  thread's row and clients hear the meta. Nothing is answered, sent, retried or stopped here; the caller
+   *  is checked in the server (needClear.ts). Unknown ids are skipped. */
+  clearNeed(items: readonly ({ sessionId: string } & NeedClear)[], undo = false): void {
+    for (const { sessionId, own, sends } of items) {
+      const next = this.store.clearSessionNeed(sessionId, { own, sends }, undo)
       if (next) this.notifyMeta(next, 'read')
     }
   }

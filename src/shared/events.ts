@@ -747,6 +747,18 @@ export interface LinkFrom {
   projectPress?: true
 }
 
+/** A Needs you he cleared by hand: hidden, never answered (needEnds.ts `needCleared`). */
+export interface ClearedNeed {
+  /** The host's clock at his press. */
+  at: number
+  /** The thread's own need (its question, approval, failure or stop, looks it
+   *  shows, a batch it blocks) as he cleared it: the status it had then. The
+   *  host drops it when the status moves, so the next need shows. */
+  own?: SessionStatus
+  /** Sends held in the Outbox that he cleared here, by item id. */
+  sends?: string[]
+}
+
 export interface SessionMeta {
   id: string
   parentId: string | null
@@ -876,6 +888,10 @@ export interface SessionMeta {
   /** A batch thread whose last result its master never heard: it joined for work it did before the master was one
    *  (batch.ts `joinEarlier`), until its next turn begins. It keeps its own unread mark; no other batch thread does. */
   unreported?: boolean
+  /** What he cleared of this thread's Needs you by hand (needEnds.ts
+   *  `needCleared`): the host's fact, like the read mark, so every window
+   *  agrees. Absent when nothing is cleared. */
+  clearedNeed?: ClearedNeed
   /** Work (src/shared/work/ids.ts): 'work' on a Work thread, stamped once at
    *  create and kept across a move; absent on a code thread, so a code
    *  thread's meta is what it was before the column. */

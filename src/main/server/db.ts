@@ -14,7 +14,8 @@ import { dirname } from 'node:path'
 import type { LinkFrom } from '@shared/events'
 import { PageRows, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
 import type { EventsPage } from '@shared/wire'
-import type { AgentEvent, EndedTask, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
+import type { AgentEvent, ClearedNeed, EndedTask, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
+import { clearedAfterMove, clearNeedRecord, type NeedClear } from '@shared/needEnds'
 
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { StartOn } from '@shared/defaults'
@@ -555,6 +556,10 @@ export function openDb(path: string): DatabaseSync {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'unread_version'").get()) {
     db.exec('ALTER TABLE sessions ADD COLUMN unread_version INTEGER NOT NULL DEFAULT 0')
   }
+  // A Needs you he cleared by hand (needEnds.ts `needCleared`): what he cleared, as JSON, null while nothing is.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'need_cleared'").get()) {
+    db.exec('ALTER TABLE sessions ADD COLUMN need_cleared TEXT')
+  }
   // The limit resume's columns, each checked and added by itself: an exit between two of them leaves the next boot
   // adding only what is still missing.
   const addLimitColumn = (table: string, column: string, type: string): void => {
@@ -739,6 +744,7 @@ interface SessionRowRaw {
   after_id: string | null
   read_at: number | null
   unread_version: number
+  need_cleared?: string | null
   scope: string | null
   routine_run_id: string | null
   opened_repo?: string | null
@@ -815,6 +821,7 @@ function toMeta(r: SessionRowRaw): SessionMeta {
     after: r.after_id ?? null,
     readAt: r.read_at ?? 0,
     unreadVersion: r.unread_version,
+    ...(r.need_cleared ? { clearedNeed: JSON.parse(r.need_cleared) as ClearedNeed } : {}),
     // Work's two fields ride only a row that has them, so a code thread's meta is what it was.
     ...(r.scope === 'work' ? { scope: 'work' as const } : {}),
     ...(r.routine_run_id ? { routineRunId: r.routine_run_id } : {}),
@@ -1245,8 +1252,27 @@ export class Store {
       this.setSetting('archive:owner:' + id, null)
       this.moveToHot(id, { tidyLater: this.coldRowCount(id) > UNARCHIVE_CHUNK })
     }
+    // A need he cleared was the need of the status he saw: once the status moves, the next one shows.
+    if (cur.clearedNeed && next.status !== cur.status) {
+      const kept = clearedAfterMove(cur.clearedNeed)
+      this.stmt(`UPDATE sessions SET need_cleared = ? WHERE id = ?`).run(kept ? JSON.stringify(kept) : null, id)
+      if (kept) next.clearedNeed = kept
+      else delete next.clearedNeed
+    }
     this.rowChanged({ id, row: next })
     return next
+  }
+
+  /** He cleared a Needs you on this thread, or took a clear back (`undo`). The thread's own need is kept only
+   *  while `press.own` is the status the thread has now, so a press that lost a race stores nothing. Not an
+   *  edit: updated_at stays put, as with the read mark. Null when nothing moved. */
+  clearSessionNeed(id: string, press: NeedClear, undo = false): SessionMeta | null {
+    const cur = this.getSession(id)
+    if (!cur) return null
+    const next = clearNeedRecord(cur.clearedNeed, cur.status, press, Date.now(), undo)
+    if (next === undefined) return null
+    this.stmt(`UPDATE sessions SET need_cleared = ? WHERE id = ?`).run(next ? JSON.stringify(next) : null, id)
+    return this.rowWritten(id)
   }
 
   /** The person saw the thread up to `at` (its updatedAt as a client saw

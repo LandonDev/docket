@@ -71,7 +71,7 @@ import { CanvasKindSchema, CanvasSourceSchema, ContextChipSchema } from './work/
 import { MAIL_CHAT_KINDS } from './work/mailChat'
 import { SessionScopeSchema, WorkspaceKindSchema } from './work/ids'
 import { AGENT_TYPES, REASONING_LEVELS } from './catalog'
-import { AttachmentSchema, PermissionPolicySchema } from './events'
+import { AttachmentSchema, PermissionPolicySchema, SessionStatusSchema } from './events'
 import { ProjectModeSchema, ThreadTypeSchema } from './domain'
 import { EffectiveRulesSchema, OrchestrationRulesSchema, StandingPatchSchema, ThreadRulesSchema } from './rules'
 import { RULE_ROLES } from './standingRules'
@@ -513,6 +513,21 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('session.markUnread'),
     params: z.object({ sessionIds: z.array(z.string()).max(5000) })
+  }),
+  // He clears a Needs you by hand (needEnds.ts `needCleared`): each thread's own need at the status
+  // he saw and the held sends he saw, hidden and never performed; `undo` takes the same marks back.
+  // His press alone (server/needClear.ts): no thread, tool or computer clears one.
+  z.object({
+    id: z.string(),
+    method: z.literal('session.clearNeed'),
+    params: z.object({
+      items: z.array(z.object({
+        sessionId: z.string(),
+        own: SessionStatusSchema.optional(),
+        sends: z.array(z.string().max(200)).max(200).optional()
+      })).max(500),
+      undo: z.boolean().optional()
+    })
   }),
   // A master thread (CLAUDE.md "Master threads"): pin a root thread as one, or unpin it. Many per project.
   z.object({

@@ -272,6 +272,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   // a Mac thread read on the phone is read on the Mac
   'session.markRead': 'link',
   'session.markUnread': 'link',
+  // a need cleared on the phone or another window is cleared on the thread's own computer
+  'session.clearNeed': 'link',
   'session.batch': 'link',
   'review.override': 'link',
   'resources.remove': 'link',

@@ -123,6 +123,8 @@ describe('METHOD_CAPABILITY', () => {
         'review.override',
         'session.approve',
         'session.permission',
+        // hiding what waits for him is his press as answering it is (needEnds.ts `needCleared`, server/needClear.ts)
+        'session.clearNeed',
         // his one-time code for a code card answers it, as session.approve does
         'computer.code',
         'computer.preview.start',
@@ -305,6 +307,10 @@ describe('read marks', () => {
     expect(METHOD_CAPABILITY['session.markRead']).toBe('operate')
     expect(METHOD_CAPABILITY['session.markUnread']).toBe('operate')
     expect(allows(normalizeCaps(['read']), 'operate')).toBe(false)
+  })
+  it('clearing a Needs you asks approve: a key that may not answer for him may not hide what waits for him', () => {
+    expect(METHOD_CAPABILITY['session.clearNeed']).toBe('approve')
+    expect(allows(normalizeCaps(['read', 'operate']), 'approve')).toBe(false)
   })
 })
 

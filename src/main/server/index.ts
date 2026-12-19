@@ -269,6 +269,7 @@ import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
+import { needClearRefusal } from './needClear'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -5946,6 +5947,14 @@ export async function startServer(
             registry.markUnread(req.params.sessionIds, true)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          case 'session.clearNeed': {
+            // His press alone: nothing that can raise a need may hide one (needClear.ts).
+            const refusal = needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
+            if (refusal) throw new Error(refusal)
+            registry.clearNeed(req.params.items, req.params.undo)
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
+          }
           case 'project.setBranch':
             await registry.setProjectBranch(
               req.params.projectId,

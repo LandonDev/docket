@@ -487,6 +487,7 @@ export const SessionMetaSchema = z.object({
   readAt: z.number().int().optional(),
   unreadVersion: z.number().int().nonnegative().optional(),
   unreported: z.boolean().optional(),
+  clearedNeed: z.object({ at: z.number().int(), own: SessionStatusSchema.optional(), sends: z.array(z.string()).optional() }).optional(),
   scope: SessionScopeSchema.optional(),
   routineRunId: z.string().nullable().optional(),
   projectPress: z.literal(true).optional(),
