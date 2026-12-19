@@ -194,8 +194,19 @@ export const ReviewSummarySchema = z.object({
   round: z.number().int().positive(),
   /** The usual count of rounds for this recipe, once the forecast knows it (slice 6). */
   usual: z.number().positive().optional(),
-  /** The newest round's seats, in the recipe's order. */
-  seats: z.array(z.object({ label: z.string(), state: z.enum(SEAT_STATES), score: z.number().optional(), why: z.enum(SEAT_WHYS).optional(), until: at.optional() })),
+  /** The newest round's seats, in the recipe's order: what the big scores block draws, one per reviewer. */
+  seats: z.array(
+    z.object({
+      label: z.string(),
+      model: z.string(),
+      state: z.enum(SEAT_STATES),
+      score: z.number().optional(),
+      /** The score this seat needs; absent when any score passes. */
+      passAt: z.number().optional(),
+      why: z.enum(SEAT_WHYS).optional(),
+      until: at.optional()
+    })
+  ),
   /** Findings still open. */
   open: z.object({ must: z.number().int().nonnegative(), should: z.number().int().nonnegative() }),
   /** The newest round's verdict, once it has one. */
@@ -220,8 +231,10 @@ export function summaryOf(review: Review): ReviewSummary {
     round: round?.n ?? 1,
     seats: (round?.seats ?? []).map((s) => ({
       label: s.label,
+      model: s.model,
       state: s.state,
       ...(s.score !== null ? { score: s.score } : {}),
+      ...(s.passAt !== null ? { passAt: s.passAt } : {}),
       ...(s.why ? { why: s.why } : {}),
       ...(s.until !== null ? { until: s.until } : {})
     })),

@@ -142,6 +142,10 @@ import type {
 } from '@shared/contract-addons'
 import { deferredTool, type McpServerLike } from './addons/exposure'
 import { mergeReviews } from './mergeReview'
+import { reviews } from './reviews/engine'
+import { isReviewSeat } from './reviews/seats'
+import { ReportReviewSchema } from '@shared/contract-reviews'
+import { REPORT_REVIEW_DESCRIPTION, REPORT_REVIEW_PARAMS, REPORT_REVIEW_TOOL, REVIEW_READ_DESCRIPTION, REVIEW_READ_PARAMS, REVIEW_READ_TOOL, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_PARAMS, REVIEW_REQUEST_TOOL } from '@shared/reviewTools'
 import { buildAnswer, looks } from './looks'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, LOOK_BUILD_NOTES_MAX, LOOK_HTML_MAX, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
 import { fencedPageReach, MAX_PAGE_SOURCE_CHARS, preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
@@ -385,6 +389,8 @@ export function reachesAppTools(provider: SessionMeta['provider']): boolean {
  */
 export function bridgeCallRefusal(method: string, params: unknown, info: AppBridgeInfo | null = bridge, denied: (sessionId: string) => readonly string[] = harnessDeniedOf): string | null {
   const { sessionId, appToken } = (params ?? {}) as { sessionId?: unknown; appToken?: unknown }
+  // A review seat reports and does nothing else: no Mac, no other thread, no Work, no add-on, no page (reviews/engine.ts).
+  if (typeof sessionId === 'string' && isReviewSeat(sessionId) && (method.startsWith('mac.') || (method.startsWith('app.') && method !== 'app.reportReview'))) return `forbidden: ${method} is not available to a reviewer`
   // The Mac bridge's calls (mac.run, mac.writeFile, …) are its own token's; a narrowed thread makes none of them.
   if (method.startsWith('mac.')) return typeof sessionId === 'string' && denied(sessionId).length ? `forbidden: ${method} is not available to this thread` : null
   if (!method.startsWith('app.')) return null
@@ -435,7 +441,7 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
 }
 
 /** The code tools' methods: merge, a merge review's findings, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. A Work plan completes as a code plan does (`plan_complete` is not among them). */
-export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.linksPropose', 'app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread'])
+export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.linksPropose', 'app.mergeBranch', 'app.reportFindings', 'app.batchGate', 'app.deployWatch', 'app.batchRules', 'app.moveThread', 'app.reviewRequest', 'app.reviewRead'])
 
 /**
  * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
@@ -471,6 +477,14 @@ export function workScopeEnv(session: Pick<SessionMeta, 'scope' | 'linkFrom' | '
  *  (the isolated codex steer/view proof modes). */
 export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'parts' | 'none' } = {}): Record<string, unknown> | null {
   if (!bridge) return null
+  // A review seat's bridge carries its token and lists report_review alone: no Mac, computer, add-on or Work token.
+  if (isReviewSeat(sessionId)) {
+    return {
+      command: bridge.command,
+      args: [bridge.scriptPath],
+      env: { ...bridge.env, TEMP_CODE_PORT: String(bridge.port), TEMP_CODE_SESSION: sessionId, TEMP_CODE_APP_TOKEN: bridge.tokens.tokenFor(sessionId), TEMP_CODE_REVIEW_SEAT: '1' }
+    }
+  }
   const row = registry?.get(sessionId)
   // Here where computer use runs, else a box thread whose Mac bridge offers it (computer/bridge.ts).
   const desktop = farDesktopOk(sessionId)
@@ -1835,6 +1849,46 @@ export function isMaster(session: SessionMeta): boolean {
   return isMasterSession(session)
 }
 
+export const REVIEW_REQUEST_SHAPE = {
+  recipe: z.string().max(80).optional().describe(REVIEW_REQUEST_PARAMS.recipe),
+  kind: z.enum(['screens', 'plumbing', 'security', 'plan', 'docs', 'other']).optional().describe(REVIEW_REQUEST_PARAMS.kind),
+  branch: z.string().max(400).optional().describe(REVIEW_REQUEST_PARAMS.branch),
+  note: z.string().max(8_000).optional().describe(REVIEW_REQUEST_PARAMS.note),
+  thread: z.string().max(256).optional().describe(REVIEW_REQUEST_PARAMS.thread),
+  cancel: z.boolean().optional().describe(REVIEW_REQUEST_PARAMS.cancel)
+}
+export const REVIEW_READ_SHAPE = {
+  id: z.string().max(40).describe(REVIEW_READ_PARAMS.id),
+  review: z.string().max(256).optional().describe(REVIEW_READ_PARAMS.review)
+}
+export const REPORT_REVIEW_SHAPE = {
+  score: ReportReviewSchema.shape.score.describe(REPORT_REVIEW_PARAMS.score),
+  said: ReportReviewSchema.shape.said.describe(REPORT_REVIEW_PARAMS.said),
+  findings: ReportReviewSchema.shape.findings.describe(REPORT_REVIEW_PARAMS.findings),
+  checked: ReportReviewSchema.shape.checked.describe(REPORT_REVIEW_PARAMS.checked),
+  unchecked: ReportReviewSchema.shape.unchecked.describe(REPORT_REVIEW_PARAMS.unchecked),
+  earlier: ReportReviewSchema.shape.earlier.describe(REPORT_REVIEW_PARAMS.earlier)
+}
+
+/** A review seat's whole app server: report_review, and nothing else (reviews/engine.ts). */
+function reviewSeatMcp(session: SessionMeta): McpSdkServerConfigWithInstance {
+  return createSdkMcpServer({
+    name: 'app',
+    version: '0.1.0',
+    alwaysLoad: true,
+    tools: [
+      tool(REPORT_REVIEW_TOOL, REPORT_REVIEW_DESCRIPTION, REPORT_REVIEW_SHAPE, async (args) =>
+        text(reviews()?.report(session, args) ?? 'refused: reviews are not available here')
+      )
+    ]
+  })
+}
+
+/** Whether a thread is offered review_request and review_read: a code thread that is no reviewer of either kind. */
+export function offersReviewTools(session: Pick<SessionMeta, 'id' | 'agentType' | 'scope' | 'linkFrom'>): boolean {
+  return !!reviews() && session.agentType !== 'reviewer' && !isReviewSeat(session.id) && !fencedSession(session)
+}
+
 export const REPORT_FINDINGS_SHAPE = {
   findings: z
     .array(
@@ -1890,6 +1944,7 @@ async function mergeTool(session: SessionMeta, args: { branch?: string; push?: b
 }
 
 export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstance {
+  if (isReviewSeat(session.id)) return reviewSeatMcp(session)
   // cite_source exists only inside a research tree (the handle reboots on
   // a retype, so the check at boot is current); elsewhere it would only refuse.
   const research = registry?.researchRootOf(session.id) !== null
@@ -2075,6 +2130,16 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         ? []
         : [tool(MERGE_BRANCH_TOOL_NAME, MERGE_BRANCH_TOOL_DESCRIPTION, MERGE_BRANCH_SHAPE,
             (args, x) => mergeTool(session, args, (x as { signal?: AbortSignal } | undefined)?.signal))]),
+      // review_request and review_read: the host's reviews of this thread's branch (reviews/engine.ts). The call waits for the round.
+      ...(offersReviewTools(session)
+        ? [
+            tool(REVIEW_REQUEST_TOOL, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_SHAPE, async (args, x) => {
+              const r = reviews()
+              return text(r ? await r.request(liveCaller(session), args, (x as { signal?: AbortSignal } | undefined)?.signal) : 'refused: reviews are not available here')
+            }),
+            deferredTool(tool(REVIEW_READ_TOOL, REVIEW_READ_DESCRIPTION, REVIEW_READ_SHAPE, async (args) => text(reviews()?.read(liveCaller(session), args) ?? 'refused: reviews are not available here')))
+          ]
+        : []),
       // batch_rules, batch_gate, deploy_watch, adopt_thread, archive_threads and needs_you
       // on a master thread (batch.ts): what the app does when the batch is done,
       // the gate and release run early, a deploy's end reported, an existing thread brought into the
@@ -2340,6 +2405,9 @@ export const APP_TOOLS = [
   `mcp__app__${PLAN_COMPLETE_TOOL_NAME}`,
   `mcp__app__${MERGE_BRANCH_TOOL_NAME}`,
   `mcp__app__${REPORT_FINDINGS_TOOL_NAME}`,
+  `mcp__app__${REVIEW_REQUEST_TOOL}`,
+  `mcp__app__${REVIEW_READ_TOOL}`,
+  `mcp__app__${REPORT_REVIEW_TOOL}`,
   `mcp__app__${BATCH_GATE_TOOL_NAME}`,
   `mcp__app__${DEPLOY_WATCH_TOOL_NAME}`,
   `mcp__app__${BATCH_RULES_TOOL_NAME}`,

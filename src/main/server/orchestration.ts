@@ -1,4 +1,5 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
+import { isReviewSeat } from './reviews/seats'
 import { gaveUpReport } from '@shared/limitResume'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
@@ -1358,6 +1359,9 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   })
 }
 
+/** A thread never briefs, steers or stops its own reviewers: the host runs them (reviews/engine.ts). */
+export const REVIEW_SEAT_REFUSAL = 'refused: that agent is a reviewer the host runs for a review; review_request cancel: true stops the review.'
+
 export async function orchSendToAgent(
   parent: SessionMeta,
   agentId: string,
@@ -1365,6 +1369,7 @@ export async function orchSendToAgent(
 ): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   if (crossHost?.isRemote(agentId)) return crossHost.send(parent, agentId, message)
+  if (isReviewSeat(agentId)) return REVIEW_SEAT_REFUSAL
   if (!childOf(parent, agentId, 'write')) return refusedAgent(parent, agentId, 'write')
   const child = registry.get(agentId)
   if (!child) return refusedAgent(parent, agentId, 'write')
@@ -1588,6 +1593,7 @@ export async function orchAnswerAgent(
   if (!registry) return 'orchestration registry not ready'
   if (crossHost?.isRemote(args.agentId))
     return crossHost.answer(parent, args.agentId, args.requestId, args.answers, args.allow)
+  if (isReviewSeat(args.agentId)) return REVIEW_SEAT_REFUSAL
   if (!childOf(parent, args.agentId, 'answer')) return refusedAgent(parent, args.agentId, 'answer')
   if (!args.answers) return 'refused: pass answers (a local agent\'s approvals belong to the user).'
   const pending = pendingOf(await historyReads.run(() => pendingRows(registry!, args.agentId)))
@@ -1614,6 +1620,7 @@ export const INTERRUPT_WORDS = {
 export async function orchInterruptAgent(parent: SessionMeta, agentId: string): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   if (crossHost?.isRemote(agentId)) return crossHost.interrupt(parent, agentId)
+  if (isReviewSeat(agentId)) return REVIEW_SEAT_REFUSAL
   const child = childOf(parent, agentId, 'write')
   if (!child) return refusedAgent(parent, agentId, 'write')
   if (child.status === 'queued') {

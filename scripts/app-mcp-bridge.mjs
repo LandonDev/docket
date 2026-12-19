@@ -85,6 +85,8 @@ const MASTER = process.env.TEMP_CODE_MASTER === '1'
 const MAY_PIN = process.env.TEMP_CODE_MAY_PIN === '1'
 /** A reviewer (a merge review's, apptools.ts): only then is report_findings listed. */
 const REVIEWER = process.env.TEMP_CODE_REVIEWER === '1'
+/** A seat of a review the host runs (src/main/server/reviews/): it is listed report_review and nothing else. */
+const REVIEW_SEAT = process.env.TEMP_CODE_REVIEW_SEAT === '1'
 /** The thread is a prototype (docs/agents/prototype-threads.md): only then are pin_look and build_look listed. */
 const PROTOTYPE = process.env.TEMP_CODE_PROTOTYPE === '1'
 // A harness with no question tool of its own (agy) is listed ask_user_question (apptools.ts asksThroughBridge).
@@ -607,6 +609,35 @@ export const TOOLS = [
       }
     }
   },
+  // ── reviews (src/shared/reviewTools.ts; app-bridge.test.ts keeps these equal) ──
+  {
+    name: 'review_request',
+    description:
+      "Ask the host to review this thread's branch: it runs a recipe's reviewers (Council by default) side by side, read-only, on a checkout of your head, and answers each reviewer's score and the findings. A reviewer that is limited or not here is skipped and named. Called again after you commit fixes, it starts the second look. A message into your turn makes it answer NOT REVIEWED YET; the result then comes as a <review-report>.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        recipe: { type: 'string', description: 'The recipe by name (Council, Screens). Defaults to Council.' },
+        kind: { type: 'string', enum: ['screens', 'plumbing', 'security', 'plan', 'docs', 'other'], description: 'The kind of work: screens, plumbing, security, plan, docs or other. Read from the paths when left out.' },
+        branch: { type: 'string', description: "The branch to review. Defaults to the branch this thread's directory is on." },
+        note: { type: 'string', description: 'Your hand-off words for the reviewers: what changed and what to look at. Passed to them as your words.' },
+        thread: { type: 'string', description: 'A master: the id of one of its threads to review instead of its own branch.' },
+        cancel: { type: 'boolean', description: 'true: stop the review that is open.' }
+      }
+    }
+  },
+  {
+    name: 'review_read',
+    description: 'One finding of your newest review in full: its body, who raised it and its state.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The finding, as the list names it: M1, S2.' },
+        review: { type: 'string', description: 'A review id; defaults to your newest.' }
+      },
+      required: ['id']
+    }
+  },
   {
     name: 'report_findings',
     description:
@@ -1032,14 +1063,14 @@ export const ADDON_CALL_TOOLS = [
 ]
 
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
-export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread'])
+export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread', 'review_request', 'review_read'])
 
 /** Whether a Work thread is not listed a tool: the code tools, but for a Work master, and a Work chat that may pin itself, its batch's rules. */
 const workHides = (name, { master, mayPin, reviewer, opened }) => WORK_HIDDEN.has(name) &&
   !((master || mayPin) && name === 'batch_rules') && !(reviewer && name === 'report_findings') &&
   !(opened && !reviewer && name === 'merge_branch')
 /** What a marked code thread is not listed of a code thread's tools: the gate early and the box's deploy (apptools.ts workBridgeRefusal). */
-const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread'])
+const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread', 'review_request', 'review_read'])
 
 /**
  * A batch's tools (apptools.ts batchToolsFor): listed to a master (TEMP_CODE_MASTER) and to a chat that may pin
@@ -1268,19 +1299,69 @@ export const ASK_TOOLS = [
   }
 ]
 
+/** A review seat's one tool (src/shared/reviewTools.ts). */
+export const REVIEW_SEAT_TOOLS = [
+  {
+    name: 'report_review',
+    description: 'Your whole review, once, when you are done: your score out of 10, one line, every finding, and what you checked and could not. Only this call counts; prose in your reply is not read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        score: { type: 'number', minimum: 0, maximum: 10, description: 'Your exact score out of 10 for whether the change is ready to land.' },
+        said: { type: 'string', description: 'One line on the change.' },
+        findings: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Every finding, most severe first; empty when the change is sound.',
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['must', 'should'], description: 'must: it may not land without the fix; should: it would be better.' },
+              title: { type: 'string', description: 'The finding in one sentence.' },
+              body: { type: 'string', description: 'What is wrong and how it goes wrong.' },
+              fix: { type: 'string', description: 'What to do about it, in a line.' },
+              file: { type: 'string', description: 'Repo-relative path of the file it is in.' },
+              line: { type: 'integer', description: '1-indexed line it anchors to.' },
+              category: { type: 'string', description: 'correctness, security, his-rule, look, words, tests, docs, speed, scope, or your own word.' }
+            },
+            required: ['kind', 'title', 'body']
+          }
+        },
+        checked: { type: 'array', items: { type: 'string' }, description: 'What you verified.' },
+        unchecked: { type: 'array', items: { type: 'string' }, description: 'What you could not verify.' },
+        earlier: {
+          type: 'array',
+          description: 'A second look: your word on each earlier finding still open (fixed, open, or withdrawn for one you raised).',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'string' }, state: { type: 'string', enum: ['fixed', 'open', 'withdrawn'] }, note: { type: 'string' } },
+            required: ['id', 'state']
+          }
+        }
+      },
+      required: ['said', 'findings']
+    }
+  }
+]
+
+/** The review tools a reviewer of either kind is not listed: it does not ask for reviews. */
+const REVIEW_ASK = new Set(['review_request', 'review_read'])
+
 /**
  * The tools this thread lists: the batch's to a master and a chat that may pin itself, report_findings to a reviewer,
  * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true) {
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true, seat = REVIEW_SEAT) {
+  // A review seat reads and reports: nothing else is listed to it, and the app refuses it every other call (apptools.ts).
+  if (seat) return REVIEW_SEAT_TOOLS
   return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose })
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
 function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose }) {
   const tools = [
-    ...table.filter((t) => ((propose && !work && !marked) || t.name !== 'links_propose') && (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
+    ...table.filter((t) => ((propose && !work && !marked) || t.name !== 'links_propose') && (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings') && !(reviewer && REVIEW_ASK.has(t.name))),
     ...(ask ? ASK_TOOLS : []),
     ...(master || mayPin ? BATCH_TOOLS : []),
     ...(master ? MASTER_TOOLS : []),
@@ -1352,6 +1433,9 @@ export const METHOD_FOR = {
   plan_threads: 'app.planThreads',
   merge_branch: 'app.mergeBranch',
   report_findings: 'app.reportFindings',
+  review_request: 'app.reviewRequest',
+  review_read: 'app.reviewRead',
+  report_review: 'app.reportReview',
   batch_gate: 'app.batchGate',
   deploy_watch: 'app.deployWatch',
   batch_rules: 'app.batchRules',
@@ -1416,12 +1500,12 @@ export function toolContent(name, result) {
 export function clientTimeoutMs(name, args) {
   if (name === 'wait_for_agent') return args?.timeoutSeconds ? (args.timeoutSeconds + 30) * 1000 : 0
   // A landing's review, queue and gate outlast any client deadline: the app holds them and answers (mergeReview.ts).
-  if (name === 'merge_branch') return 0
+  if (name === 'merge_branch' || name === 'review_request') return 0
   return WAITS_ON_A_CARD.has(name) ? 0 : 120_000
 }
 
 /** Every tool this bridge can list, whatever this thread's tokens: the table undeclared arguments are checked against. */
-const ALL_LISTED = listedTools('any', true, false, true, true, false, true, true, true, true)
+const ALL_LISTED = [...listedTools('any', true, false, true, true, false, true, true, false, true), ...REVIEW_SEAT_TOOLS, ...TOOLS.filter((t) => t.name === 'report_findings')]
 
 /**
  * Why a call to one of the bridge's own tools is refused, or null: its

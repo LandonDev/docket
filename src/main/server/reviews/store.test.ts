@@ -116,8 +116,8 @@ describe('the review store', () => {
       state: 'reading',
       round: 1,
       seats: [
-        { label: 'Opus', state: 'scored', score: 8 },
-        { label: 'Astra', state: 'reading' }
+        { label: 'Opus', model: 'claude-opus-5-5', state: 'scored', score: 8, passAt: 9 },
+        { label: 'Astra', model: 'claude-opus-5-5', state: 'reading', passAt: 9 }
       ],
       open: { must: 1, should: 0 },
       since: 1_100

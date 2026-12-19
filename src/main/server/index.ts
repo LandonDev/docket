@@ -14,7 +14,7 @@ import { ProjectLogos } from './projectLogos'
 import { AccountsService, accountsPusher } from './accounts'
 import { REVEAL_INVALID, type RevealParams } from '@shared/contract-work-reveal'
 import { waitsFor } from './eta/waits'
-import { pickedProviderOf, isRoutedProvider, PROVIDER_OF, SERVICE_OF } from '@shared/accounts'
+import { ACCOUNT_PROVIDERS, pickedProviderOf, isRoutedProvider, PROVIDER_OF, SERVICE_OF, type AccountProvider } from '@shared/accounts'
 import { gateway as runningGateway, startGateway, type Gateway, type SpawnGatewayChild } from './gateway'
 import { BootResumer } from './resumeAfterBoot'
 import { Admission } from './admission'
@@ -26,7 +26,7 @@ import { observeHooks } from './gatewayObserve'
 import { HeadroomStore } from './headroom'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
-import { visibleCatalog } from '@shared/catalog'
+import { modelInfo, offeredProviders, visibleCatalog } from '@shared/catalog'
 import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
@@ -136,6 +136,13 @@ import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
 import { createReviewPins } from './reviewPins'
+import { createReviewStore } from './reviews/store'
+import { Reviews, setReviews } from './reviews/engine'
+import { forcedLimitedFrom } from './reviews/canRun'
+import { modelNow } from '@shared/modelsNow'
+import { antigravityHost } from '@shared/antigravity'
+import { modelApproved } from '@shared/rulesValues'
+import { branchOf, buildMergeBundle, defaultBranchOf, dropTree, treeAt, treesDirOf, worktreeOf } from './mergeBranch'
 import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
@@ -348,7 +355,9 @@ import {
   workHomeOfSession,
   workspaceOfSession,
   batchMembershipOf,
-  prototypeLooksLines
+  prototypeLooksLines,
+  rulesFor,
+  suppressSettleReports
 } from './orchestration'
 import { PeerCatalogs } from './peerCatalogs'
 import {
@@ -4082,6 +4091,41 @@ export async function startServer(
       treesRoot: treesRootOf(options.dataDir ?? dirname(dbPath))
     })
   )
+  // The reviews this host keeps and the engine that runs them (docs/agents/reviews.md).
+  const reviewStore = createReviewStore(db)
+  const reviewsWatchers = new Set<(p: { ids: string[]; sessionId?: string; masterId?: string }) => void>()
+  // A seat a proof forces limited: an isolated instance alone, and only when the proof says so.
+  const forcedLimited = process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_REVIEW_PROOF === '1' ? forcedLimitedFrom(process.env.TEMP_CODE_REVIEW_FORCE_LIMITED) : undefined
+  const accountOf = (p: string): AccountProvider | null => ((ACCOUNT_PROVIDERS as string[]).includes(p) ? (p as AccountProvider) : null)
+  const reviewsEngine = new Reviews({
+    store: reviewStore,
+    registry,
+    git: { branchOf, defaultBranchOf, worktreeOf, buildMergeBundle, treesDirOf, treeAt, dropTree },
+    treesRoot: treesRootOf(options.dataDir ?? dirname(dbPath)),
+    canRun: (thread) => ({
+      offered: (p) => offeredProviders().includes(p),
+      installedNotSignedIn: (p) => p === 'antigravity' && antigravityHost().installed && !antigravityHost().signedIn,
+      runs: (p, m) => !!modelInfo(p, m),
+      approved: (p, m) => (thread ? modelApproved(rulesFor(thread), p, m, 'thread') : false),
+      room: (p, m) => {
+        const a = accountOf(p)
+        return a ? accounts.roomElsewhere(a, m, null) : null
+      },
+      opensAt: (p, m) => {
+        const a = accountOf(p)
+        return a ? accounts.opensAt(a, m) : null
+      },
+      now: (p, m) => modelNow(accounts.snapshot(), p, m),
+      ...(forcedLimited ? { forcedLimited } : {})
+    }),
+    changed: (p) => {
+      for (const w of reviewsWatchers) w(p)
+    }
+  })
+  setReviews(reviewsEngine)
+  reviewsEngine.boot()
+  // A seat's end is the engine's to read: its parent thread is never woken by it.
+  suppressSettleReports((child) => reviewsEngine.isSeat(child.id))
   // A thread that ends here (archived, deleted, moved away) takes its interactive jobs on the Mac with it.
   registry.onRemoved((ids) => macTools.threadsEnded(ids))
   registry.onMeta((m) => {
@@ -4988,6 +5032,7 @@ export async function startServer(
     if (bootResumer.notice) sendFrame({ push: 'boot-resume', ...bootResumer.notice })
     const offBootResume = bootResumer.onDone((notice) => sendFrame({ push: 'boot-resume', ...notice }))
     let offReviewPins: (() => void) | undefined
+    let offReviews: (() => void) | undefined
     // Away from computer: every change of the state or the tally, to every client.
     const offAway = away.onChange((snapshot) => sendFrame({ push: 'away', ...snapshot }))
     const offAppearance = appearanceBook.onChange((appearance) => sendFrame({ push: 'appearance', appearance }))
@@ -5974,6 +6019,21 @@ export async function startServer(
             break
           case 'reviewPins.set':
             sendFrame({ id: req.id, ok: true, result: reviewPins.set(req.params) })
+            break
+          case 'reviews.list': {
+            if (req.params.watch && !offReviews) {
+              const watch = (p: { ids: string[]; sessionId?: string; masterId?: string }): void => emitPush({ push: 'reviews-changed', ...p })
+              reviewsWatchers.add(watch)
+              offReviews = () => void reviewsWatchers.delete(watch)
+            } else if (req.params.watch === false) {
+              offReviews?.()
+              offReviews = undefined
+            }
+            sendFrame({ id: req.id, ok: true, result: { reviews: reviewsEngine.list(req.params) } })
+            break
+          }
+          case 'reviews.get':
+            sendFrame({ id: req.id, ok: true, result: reviewsEngine.get(req.params.id) })
             break
           case 'session.markRead':
             registry.markRead(req.params.items)
@@ -7291,6 +7351,21 @@ export async function startServer(
             })
             break
           }
+          case 'app.reviewRequest': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: await reviewsEngine.request(callerOf(registry, sessionId), args) })
+            break
+          }
+          case 'app.reportReview': {
+            const { sessionId, ...report } = req.params
+            sendFrame({ id: req.id, ok: true, result: reviewsEngine.report(callerOf(registry, sessionId), report) })
+            break
+          }
+          case 'app.reviewRead': {
+            const { sessionId, ...args } = req.params
+            sendFrame({ id: req.id, ok: true, result: reviewsEngine.read(callerOf(registry, sessionId), args) })
+            break
+          }
           case 'app.reportFindings': {
             const reviews = mergeReviews()
             const { sessionId, ...report } = req.params
@@ -7716,6 +7791,7 @@ export async function startServer(
       offRemoved()
       offMoved()
       offReviewPins?.()
+      offReviews?.()
       unsubscribeAccounts?.()
       offMacBridge?.()
       if (localSink) localSinks.delete(localSink)
@@ -8172,6 +8248,9 @@ export async function startServer(
       runWatch.dispose()
       heldUpdates.close()
       reviewPins.dispose()
+      reviewsEngine.dispose()
+      setReviews(null)
+      reviewStore.dispose()
       await registry.close()
       offCheckpointEdits()
       closeWarmPools()

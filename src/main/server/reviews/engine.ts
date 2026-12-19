@@ -44,7 +44,8 @@ export interface ReviewsDeps {
   store: ReviewStore
   registry: Pick<SessionRegistry, 'create' | 'send' | 'get' | 'eventsRange' | 'interrupt' | 'onMeta' | 'getProject' | 'nextSteer' | 'deliverAgentReport'>
   git: Git
-  canRun: CanRunDeps
+  /** The checks a seat must pass, for the thread reviewed (his rules are its workspace's). */
+  canRun: CanRunDeps | ((thread: SessionMeta | undefined) => CanRunDeps)
   /** His recipes beside the built-in ones (slice 4); the built-in ones until then. */
   recipes?: () => readonly Recipe[]
   /** Where each round's checkout goes: this instance's own. */
@@ -135,6 +136,10 @@ export class Reviews {
   /** Whether a session is a reviewer seat: it is offered `report_review` and nothing else. */
   isSeat(sessionId: string): boolean {
     return this.seats.has(sessionId) || this.deps.store.seatOf(sessionId) !== null
+  }
+
+  private canRunFor(thread: SessionMeta | undefined): CanRunDeps {
+    return typeof this.deps.canRun === 'function' ? this.deps.canRun(thread) : this.deps.canRun
   }
 
   recipes(): readonly Recipe[] {
@@ -310,7 +315,7 @@ export class Reviews {
         round: n, seat: i, provider: r.provider, model: r.model, effort: r.effort, context1m: r.context1m, label: seatLabel(r.model), state: 'queued', why: null, until: null,
         fence: 'fenced', reviewerId: null, score: null, passAt: r.passAt, said: null, checked: [], unchecked: [], beganAt: null, endedAt: null, tokensIn: null, tokensOut: null
       }
-      const check = review.skips.includes(i) ? ({ ok: false, why: 'his-skip', until: null, fence: base.fence } as const) : seatCanRun(this.deps.canRun, r.provider, r.model, needsFence)
+      const check = review.skips.includes(i) ? ({ ok: false, why: 'his-skip', until: null, fence: base.fence } as const) : seatCanRun(this.canRunFor(thread), r.provider, r.model, needsFence)
       const seat = { ...base, fence: check.fence }
       if (!check.ok) this.deps.store.putSeat(reviewId, { ...seat, state: 'skipped', why: check.why, until: check.until, endedAt: now })
       else {
@@ -402,7 +407,7 @@ export class Reviews {
       }
       const kind = meta?.failure?.kind
       if (kind === 'rate_limited' || kind === 'quota') {
-        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'skipped', why: 'limited', until: this.deps.canRun.opensAt(seat.provider, seat.model) })
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'skipped', why: 'limited', until: this.canRunFor(thread).opensAt(seat.provider, seat.model) })
         break
       }
       if (meta?.status === 'paused' || meta?.archived) {
