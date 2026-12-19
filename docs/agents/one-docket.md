@@ -420,9 +420,10 @@ That order never follows activity, so an update cannot move a project.
 In each place the masters come first, in one block (`.local-masters`):
 live masters, newest made first, then masters at rest by their last
 update (`rested`, scope.ts: a master that is a quiet row once read, so
-reading one moves nothing). A master's state moves it nowhere. It says
-Needs you, its count or its time on its own row, and the tab and Overview
-raise what needs him. 16px under the masters come the other threads in
+reading one moves nothing). Needing him, failing or being read moves no
+master. Coming to rest moves it below the live ones, and starting again
+moves it back. It says Needs you, its count or its time on its own row,
+and the tab and Overview raise what needs him. 16px under the masters come the other threads in
 state order: Needs you, Running, Unread, Waiting, Review later, Recent.
 Each row says its own state. No tab has a state heading, and nothing
 says "Masters" or "Threads". A root runs under the project of its own
@@ -491,8 +492,8 @@ nothing about opens no menu and offers no button.
 
 With no Needs you heading, a folded batch or project must still say when
 a thread inside needs him. The master's row carries the Needs you mark
-while its batch is folded (`needs` on `ActivityLine`), and a folded
-project's heading carries it beside the count. Neither says Running or
+while its batch is folded (`needs` on `ActivityLine`), in Chats and Work
+Chats too, and a folded project's heading carries it beside the count. Neither says Running or
 any other state. The arrow keys step from a section's last row to the next
 section's first, over a folded one (`useRowKeys`, in every tab).
 

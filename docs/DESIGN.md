@@ -6747,8 +6747,11 @@ the step and model on each thread. Add a host glyph only when the list
 spans computers. Keep that choice through filters and folds. Chats and
 Work Chats use plain headings. An empty Work Chats list needs one muted
 line. Leave off the zero. Head each place of a tab with its masters:
-live ones newest first, then those at rest. A master holds its place
-whatever its state and says Needs you on its own row. Leave 16px, then
+live ones newest first, then those at rest. Needing him, failing or
+being read moves no master: it says Needs you on its own row. Coming to
+rest moves it below the live ones, and starting again moves it back. A
+folded master that holds a need carries the Needs you mark, in Chats and
+Work Chats too. Leave 16px, then
 list the other threads by state. Use no state heading and no word for
 the two groups. A tab of one place has no heading. Name no code project
 on a row or on Overview's place line: name only another repo of the tab,
