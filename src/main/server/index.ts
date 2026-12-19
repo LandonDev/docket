@@ -38,7 +38,10 @@ import { hasCreateSteps, runCreateSteps, type ItemFailed } from './createSteps'
 import type { SessionChanges, SessionPage } from '@shared/wire'
 import type { WorkspaceMeta } from '@shared/domain'
 import {
-  LOCAL_CAPS,
+  METHOD_CAPABILITY,
+  BARE_LOCAL_CAPS,
+  actingCaps,
+  bareLocal,
   capabilityRefusal,
   CONTRACT_VERSION,
   HOST_FEATURES,
@@ -283,6 +286,7 @@ import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
+import { localRefusal, markOwnerKey, operatorOpen, ownerPressRefusal, pressesAsHim } from './localCaller'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -528,7 +532,7 @@ import { closeAllLiveWatchers, onLiveEdit } from './livediff'
 import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, serveResume, sessionEvents, sessionPage } from './wire'
 import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
-import { readWindow } from '@shared/windowProof'
+import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { HostFactsCollector } from './hostFacts'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
@@ -558,7 +562,8 @@ function requireWorkspacePath(path: string | undefined): string {
 
 /** Who a socket's request is from, as Work's modules read it (work/modules.ts `Caller`). */
 function workCaller(principal: Principal): WorkCaller {
-  if (principal.kind === 'local') return { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) }
+  // A bare local socket is held to what a reader and operator may ask (localCaller.ts), so no pillar's `mustBePerson` takes it for him.
+  if (principal.kind === 'local') return { kind: 'local', caps: actingCaps(principal), ...(bareLocal(principal) ? { bare: true } : {}), ...(principal.thread !== undefined ? { fromThread: true } : {}) }
   return {
     kind: 'remote', caps: principal.caps, keyId: principal.keyId, client: principal.client, audience: principal.audience, via: principal.via,
     ownerPress: !principal.via && writtenByOwner(userTextByOf(principal)) && !principal.caps.includes('device') && !principal.caps.includes('pending'),
@@ -724,6 +729,12 @@ export async function startServer(
     desktop?: boolean
     /** This boot's secret for the app's own windows (src/main/windowSecret.ts), from the main process's memory alone. Absent: no local socket is his window (a headless host). */
     windowSecret?: string
+    /** An isolated copy's owner key (src/main/ownerKey.ts): what a proof's script says on the local socket to press as the owner there. Absent on every host that runs on his own data. */
+    ownerKey?: string
+    /** Whether the operator's door stands open (localCaller.ts `operatorOpen`). Absent: asked of the file, on a headless host alone. A test says. */
+    operator?: () => boolean
+    /** This host runs on an isolated copy, never his own data (src/main/ownerKey.ts `hisOwnData`): a deploy's trial, a proof, a dev instance. */
+    copy?: boolean
     revealWindow?: RevealWindow
     /** The tempcode-asset:// handler, so `/asset/*` on the fixed port can mirror logos, media and agent pages. */
     assets?: (request: Request) => Promise<Response>
@@ -3249,6 +3260,8 @@ export async function startServer(
   // Live video (video/): one relay for this host's streams, their own sockets on both servers, and the
   // sources each part of the host adds (the box's browser, tc-computer's windows, another host's publish).
   const hasDesktop = (): boolean => options.desktop ?? personsDesktop()
+  // The operator's door (localCaller.ts): on a host with no window, a file only root can make lets `tc-local` act as the operator.
+  const operatorDoor = (): boolean => (options.operator ? options.operator() : operatorOpen(isHeadless()))
   const videoRelay = new VideoRelay()
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
   // The watch rule (shared/video/watchRule.ts) reads a viewer's key as its computer's kind on the box: a live binding's,
@@ -3604,7 +3617,7 @@ export async function startServer(
       ...(harnessHost ? [{ id: harnessHost, name: 'This instance' }] : [])
     ],
     link: (id) => {
-      if (harnessHost !== null && id === harnessHost) return selfLink(() => ownPort)
+      if (harnessHost !== null && id === harnessHost) return selfLink(() => ownPort, options.ownerKey)
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
@@ -4927,6 +4940,21 @@ export async function startServer(
     const connection = ++connections
     if (peerEndpointSocket) browserPeerConnections.add(connection)
     const previewConnection = { connection }
+    // What the door asks of this host for a bare local socket (localCaller.ts): the operator's door, and how strong a key a revoke names.
+    const localAt = {
+      get operator(): boolean {
+        return operatorDoor()
+      },
+      copy: !!options.copy,
+      capsOf: (kind: 'key' | 'pairing', id: string): readonly string[] | undefined =>
+        kind === 'key' ? remoteAuth.getKey(id)?.caps : remoteAuth.listPairings().find((p) => p.id === id)?.caps
+    }
+    /** This socket is the local one and has proved nothing: neither his window nor a copy's owner, with the operator's door shut. */
+    const bare = (): boolean => bareLocal(principal) && !operatorDoor()
+    /** The principal a handler below the door reads: this socket's own, or, with the operator's door open, the host's (never bare). */
+    const acting = (): Principal => (principal.kind === 'local' && principal.socket && operatorDoor() ? { kind: 'local', ...(principal.thread !== undefined ? { thread: principal.thread } : {}) } : principal)
+    /** His own press at this computer: its window (or a copy's owner), never a thread's socket or a bare one. */
+    const mine = (): boolean => pressesAsHim(principal, localAt)
     const unsubs = new Map<string, () => void>()
     /** This socket carries `sessionId`'s rows from now on (once per socket). */
     const subscribeSocket = (sessionId: string): void => {
@@ -5204,6 +5232,11 @@ export async function startServer(
           else {
             const said = readWindow(message)
             if (said !== null) markOwnWindow(principal, LOCAL_PRINCIPAL, said, options.windowSecret)
+            else {
+              // An isolated copy's owner (src/main/ownerKey.ts): a proof's script, never a host on his own data.
+              const owner = readOwner(message)
+              if (owner !== null) markOwnerKey(principal, owner, options.ownerKey)
+            }
           }
         }
         return
@@ -5212,6 +5245,15 @@ export async function startServer(
         raw = JSON.parse(message)
       } catch {
         return
+      }
+      // A bare local socket hears the wall's own words before its request is read (localCaller.ts): a refused caller
+      // learns why whatever it sent with the method, and nothing of a request it may not make is parsed.
+      if (bareLocal(principal)) {
+        const { id, method, params } = (raw ?? {}) as { id?: unknown; method?: unknown; params?: unknown }
+        if (typeof id === 'string' && typeof method === 'string' && Object.hasOwn(METHOD_CAPABILITY, method)) {
+          const notHis = localRefusal(principal, { method: method as ClientRequest['method'], params }, localAt)
+          if (notHis) return sendFrame({ id, ok: false, error: notHis })
+        }
       }
       // An effort a newer client names and this host does not know is read as none given (softEfforts.ts).
       const parsed = ClientRequestSchema.safeParse(softRequest(raw))
@@ -5353,7 +5395,8 @@ export async function startServer(
 
     /** What this caller may not ask, by its key (capabilities, a relayed lane, a given computer's socket, the managed fence, sync options); null when it may. */
     const callerRefusal = (req: ClientRequest): string | null => {
-      if (principal.kind === 'local') return null
+      // This host's own socket: his window passes whole; a socket that proved nothing is held as a reader and operator (localCaller.ts).
+      if (principal.kind === 'local') return localRefusal(principal, req, localAt)
       // On a computer the box marks managed: no order from afar, whatever lane carried it (devices/managedFence.ts).
       const lane = managedHere.laneRefusal(req.method)
       if (lane) return lane
@@ -5637,13 +5680,13 @@ export async function startServer(
         if (req.method === 'devices.setWatch') return sendFrame({ id: req.id, ok: true, result: { ok: giverDevices.setWatch(req.params.envId, req.params.on) } })
         if (req.method === 'devices.setAccounts') {
           // His press in this Mac's window, never a thread's.
-          const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+          const refused = forwardRefusal(req.method, mine())
           if (refused) throw new Error(refused)
           return sendFrame({ id: req.id, ok: true, result: { ok: await giverDevices.setPicked(req.params.envId, req.params.accounts) } })
         }
         if (req.method === 'devices.managed') {
           // His press in this Mac's window, never a thread's.
-          const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+          const refused = forwardRefusal(req.method, mine())
           if (refused) throw new Error(refused)
           const { op, ...p } = req.params
           return sendFrame({ id: req.id, ok: true, result: op === 'preview' ? await giverRekeys.preview(p.envId) : await giverRekeys.start(p as RekeyStart) })
@@ -5866,14 +5909,14 @@ export async function startServer(
         }
         // Work: the switch, the bridge's tool methods and every pillar's own methods, through the one mount.
         if (isWorkMethod(req.method)) {
-          const worked = await (work ?? (await workUp)).handle(req, principal, { signal: workSocket.signal, send: sendFrame, peer: peerCalls.environmentOf(connection) ?? (peerEndpointSocket ? null : undefined) })
+          const worked = await (work ?? (await workUp)).handle(req, acting(), { signal: workSocket.signal, send: sendFrame, peer: peerCalls.environmentOf(connection) ?? (peerEndpointSocket ? null : undefined) })
           if (worked.handled) return sendFrame({ id: req.id, ok: true, result: worked.result })
         }
         const planned = handleProjectPlan(req, projectPlans)
         if (planned.handled) return sendFrame({ id: req.id, ok: true, result: planned.result })
         if (req.method === 'batch.summarize') {
           // It archives his updates and marks them seen: his press alone, never a thread's shell or a key that is not his.
-          const by = userTextByOf(principal)
+          const by = userTextByOf(acting())
           if (!writtenByOwner(by)) throw new Error('Only the owner can ask for a summary.')
           return sendFrame({ id: req.id, ok: true, result: await statusSummaries.ask(req.params.masterId, by) })
         }
@@ -5908,6 +5951,11 @@ export async function startServer(
               return sendFrame({ id: req.id, ok: true, result: { ok: true } })
           }
         }
+        // A batch's steps are his alone: they name what runs when its threads are done (a master sets its own through `batch_rules`, as a thread).
+        if (req.method === 'batch.setRules') {
+          const notHis = ownerPressRefusal(principal, req.method, localAt)
+          if (notHis) throw new Error(notHis)
+        }
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters, ownBoard ? (state) => batchRuns.desktopBoard(state) : undefined)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
@@ -5935,7 +5983,8 @@ export async function startServer(
         if (macTooled.handled) return sendFrame({ id: req.id, ok: true, result: macTooled.result })
         const remote = await handleRemote(
           req,
-          principal.kind === 'local' ? remoteContext : { ...remoteContext, ceiling: principal.caps, createdBy: principal.keyId }
+          // A bare local socket makes no key stronger than itself (localCaller.ts `BARE_MINT`).
+          principal.kind === 'local' ? (bare() ? { ...remoteContext, ceiling: [...BARE_LOCAL_CAPS] } : remoteContext) : { ...remoteContext, ceiling: principal.caps, createdBy: principal.keyId }
         )
         if (remote.handled) {
           if (req.method.startsWith('remote.environments.')) peers.refresh()
@@ -6044,7 +6093,7 @@ export async function startServer(
               ok: true,
               result:
                 req.params.kind === 'work'
-                  ? await (work ?? (await workUp)).createWorkspace(req.params, workCaller(principal))
+                  ? await (work ?? (await workUp)).createWorkspace(req.params, workCaller(acting()))
                   : await registry.createWorkspace(requireWorkspacePath(req.params.path), req.params.name)
             })
             break
@@ -6479,7 +6528,7 @@ export async function startServer(
           case 'skills.get':
           case 'skills.set':
           case 'skills.remove':
-            sendFrame({ id: req.id, ok: true, result: await stores.handle(req, principal) })
+            sendFrame({ id: req.id, ok: true, result: await stores.handle(req, acting()) })
             break
           // Add-on grants (addons/addonGrants.ts): the params of a setFields carry values and are never logged.
           case 'addons.grant.list':
@@ -6565,7 +6614,7 @@ export async function startServer(
           case 'plan.implement': {
             const { sessionId, ...opts } = req.params
             // A build a key starts holds to the key's ceiling, its default included.
-            const ceiling = principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined
+            const ceiling = principal.kind === 'remote' || bare() ? accessCeiling(actingCaps(principal)) : undefined
             sendFrame({ id: req.id, ok: true, result: await registry.implementPlan(sessionId, { ...opts, ...(ceiling ? { ceiling } : {}) }) })
             break
           }
@@ -6744,9 +6793,9 @@ export async function startServer(
             break
           case 'session.create': {
             if (workAdmissionFor(req.params, id => registry.rowOf(id)))
-              (work ?? (await workUp)).admitSession(req.params, workCaller(principal))
+              (work ?? (await workUp)).admitSession(req.params, workCaller(acting()))
             // A key that may not approve may not hold full access, asked or by default (capabilities.ts requiredCapability).
-            const ceiling = principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined
+            const ceiling = principal.kind === 'remote' || bare() ? accessCeiling(actingCaps(principal)) : undefined
             // A window's draft may fold its first send's steps into the create (createSteps.ts): run here, each as its own request.
             let itemsFailed: ItemFailed[] = []
             let sendError: string | undefined
@@ -6756,7 +6805,7 @@ export async function startServer(
                   ;({ itemsFailed, sendError } = await runCreateSteps(created.id, req.params, runStep, () => `${req.id}~step${++stepSeq}`))
                 }
               : undefined
-            const session = await registry.createSession(req.params, userTextByOf(principal), { ceiling, before })
+            const session = await registry.createSession(req.params, userTextByOf(acting()), { ceiling, before })
             const result: CreateSessionReply = {
               ...session,
               ...(itemsFailed.length ? { itemsFailed } : {}),
@@ -6832,7 +6881,7 @@ export async function startServer(
               attachments: req.params.attachments,
               newPass: req.params.newPass,
               ask: req.params.ask,
-              by: userTextByOf(principal)
+              by: userTextByOf(acting())
             })
             sendFrame({ id: req.id, ok: true, result: null })
             break
@@ -6843,15 +6892,15 @@ export async function startServer(
               result: await forwardMessage(
                 { registry, environmentId, hostName: hostNameOf, farRef: (target, envId, sessionId) => crossHostAgents.refFor(target, envId, sessionId) },
                 req.params,
-                userTextByOf(principal)
+                userTextByOf(acting())
               )
             })
             break
           case 'session.forwardFiles':
-            sendFrame({ id: req.id, ok: true, result: forwardFilesLeft({ registry, environmentId }, req.params, userTextByOf(principal)) })
+            sendFrame({ id: req.id, ok: true, result: forwardFilesLeft({ registry, environmentId }, req.params, userTextByOf(acting())) })
             break
           case 'session.alsoSend':
-            sendFrame({ id: req.id, ok: true, result: await deliverToMaster(registry, req.params.sessionId, req.params.text, userTextByOf(principal)) })
+            sendFrame({ id: req.id, ok: true, result: await deliverToMaster(registry, req.params.sessionId, req.params.text, userTextByOf(acting())) })
             break
           case 'harness.warm': {
             if (req.params?.retire) retireWarmPools()
@@ -6871,7 +6920,7 @@ export async function startServer(
             focus.setShown(connection, req.params.shown ?? null)
             // His desktop's timezone, for a time the host writes into text (zone.ts): from this machine's own window,
             // or his paired desktop's key (admin, and no device's), never from any key that may merely operate.
-            if (req.params.zone && (principal.kind === 'local' || (principal.caps.includes('admin') && !principal.caps.includes('device')))) sayZone(store, req.params.zone)
+            if (req.params.zone && (principal.kind === 'local' ? !bare() : principal.caps.includes('admin') && !principal.caps.includes('device'))) sayZone(store, req.params.zone)
             // Threads still waiting for the boot's resume: the ones he looks at come back first (resumeAfterBoot.ts).
             bootResumer.prefer([req.params.sessionId, req.params.shown].filter((id): id is string => !!id))
             sendFrame({ id: req.id, ok: true, result: null })
@@ -6926,7 +6975,7 @@ export async function startServer(
             break
           }
           case 'session.continueAllErrors':
-            sendFrame({ id: req.id, ok: true, result: await registry.continueAllErrors({ owner: writtenByOwner(userTextByOf(principal)) }) })
+            sendFrame({ id: req.id, ok: true, result: await registry.continueAllErrors({ owner: writtenByOwner(userTextByOf(acting())) }) })
             break
           case 'session.pauseAllRunning':
             sendFrame({ id: req.id, ok: true, result: await registry.pauseAllRunning() })
@@ -6942,7 +6991,7 @@ export async function startServer(
               // are removed only from a thread's Resources, by name.
               result: await registry.batch(req.params.action, req.params.ids, {
                 // His own press of the limits strip starts the night's count of host resumes over, as his Continue does.
-                owner: writtenByOwner(userTextByOf(principal))
+                owner: writtenByOwner(userTextByOf(acting()))
               })
             })
             break
@@ -6959,10 +7008,14 @@ export async function startServer(
             await registry.rename(req.params.sessionId, req.params.title)
             sendFrame({ id: req.id, ok: true, result: null })
             break
-          case 'session.setThreadRules':
+          case 'session.setThreadRules': {
+            // The rules a thread and its batch are told are his to write.
+            const notHis = ownerPressRefusal(principal, req.method, localAt)
+            if (notHis) throw new Error(notHis)
             await registry.setThreadRules(req.params.sessionId, req.params.threadRules)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          }
           case 'session.notes.get': {
             if (!registry.get(req.params.sessionId)) throw new Error(`unknown session: ${req.params.sessionId}`)
             sendFrame({ id: req.id, ok: true, result: registry.notes.read(req.params.sessionId) })
@@ -7240,13 +7293,13 @@ export async function startServer(
             break
           case 'session.continue': {
             const { sessionId, provider, model, reasoning, compact } = req.params
-            await registry.continueByHim(sessionId, { owner: writtenByOwner(userTextByOf(principal)) }, provider || model || reasoning ? { provider, model, reasoning } : undefined, compact === true)
+            await registry.continueByHim(sessionId, { owner: writtenByOwner(userTextByOf(acting())) }, provider || model || reasoning ? { provider, model, reasoning } : undefined, compact === true)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }
           case 'session.approve':
             // An add-on's card is allowed only by a person with admin (addons.ts).
-            assertMayAnswer(registry.pendingApprovalTool(req.params.sessionId, req.params.requestId), req.params.allow, approverOf(principal))
+            assertMayAnswer(registry.pendingApprovalTool(req.params.sessionId, req.params.requestId), req.params.allow, approverOf(acting()))
             await registry.approve(req.params.sessionId, req.params.requestId, req.params.allow)
             sendFrame({ id: req.id, ok: true, result: null })
             break
@@ -7296,12 +7349,12 @@ export async function startServer(
                 ask: req.params.ask,
                 order: req.params.order,
                 ...(req.params.order && req.params.orderId ? { orderId: req.params.orderId } : {}),
-                by: userTextByOf(principal)
+                by: userTextByOf(acting())
               })
             })
             break
           case 'queue.compactNext':
-            sendFrame({ id: req.id, ok: true, result: registry.queueCompactNext(req.params.sessionId, { by: userTextByOf(principal) }) })
+            sendFrame({ id: req.id, ok: true, result: registry.queueCompactNext(req.params.sessionId, { by: userTextByOf(acting()) }) })
             break
           case 'queue.remove':
             registry.queueRemove(req.params.sessionId, req.params.messageId)
@@ -7317,7 +7370,7 @@ export async function startServer(
                 model: req.params.model,
                 reasoning: req.params.reasoning
               },
-              userTextByOf(principal)
+              userTextByOf(acting())
             )
             sendFrame({ id: req.id, ok: true, result: null })
             break
@@ -7337,7 +7390,7 @@ export async function startServer(
             const settled = await registry.answer(req.params.sessionId, req.params.requestId, req.params.answers)
             // A question no longer open (its turn ended, or it was answered meanwhile) took nothing: the card hears so.
             if (!settled) throw new Error('That question is closed: nothing was answered')
-            if (req.params.answers?.some((answer) => answer.length)) threadLooks.heard(req.params.sessionId, userTextByOf(principal), at)
+            if (req.params.answers?.some((answer) => answer.length)) threadLooks.heard(req.params.sessionId, userTextByOf(acting()), at)
             sendFrame({ id: req.id, ok: true, result: null })
           }
             break
@@ -7619,19 +7672,19 @@ export async function startServer(
           // His notes on a look: kept at once, sent as one message of his. The press is his (looks.ts noteRefusal).
           case 'looks.note': {
             const { sessionId, ...args } = req.params
-            const doc = threadLooks.note(sessionId, args, userTextByOf(principal))
+            const doc = threadLooks.note(sessionId, args, userTextByOf(acting()))
             if (typeof doc === 'string') throw new Error(doc.replace(/^refused: /, ''))
             sendFrame({ id: req.id, ok: true, result: doc })
             break
           }
           case 'looks.note.remove': {
-            const doc = threadLooks.removeNote(req.params.sessionId, req.params.noteId, userTextByOf(principal))
+            const doc = threadLooks.removeNote(req.params.sessionId, req.params.noteId, userTextByOf(acting()))
             if (typeof doc === 'string') throw new Error(doc.replace(/^refused: /, ''))
             sendFrame({ id: req.id, ok: true, result: doc })
             break
           }
           case 'looks.notes.send': {
-            const doc = await threadLooks.sendNotes(req.params.sessionId, userTextByOf(principal))
+            const doc = await threadLooks.sendNotes(req.params.sessionId, userTextByOf(acting()))
             if (typeof doc === 'string') throw new Error(doc.replace(/^refused: /, ''))
             sendFrame({ id: req.id, ok: true, result: doc })
             break
@@ -7641,9 +7694,9 @@ export async function startServer(
             const proto = registry.get(req.params.sessionId)
             if (!proto) throw new Error(`unknown session: ${req.params.sessionId}`)
             // The press is his: a thread on the local socket picks through its own build_look (looks.ts pressRefusal).
-            const notHis = pressRefusal(userTextByOf(principal))
+            const notHis = pressRefusal(userTextByOf(acting()))
             if (notHis) throw new Error(notHis)
-            const built = await threadLooks.build(proto, { look: req.params.lookId, rev: req.params.rev, notes: req.params.notes }, userTextByOf(principal), principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined)
+            const built = await threadLooks.build(proto, { look: req.params.lookId, rev: req.params.rev, notes: req.params.notes }, userTextByOf(acting()), principal.kind === 'remote' ? accessCeiling(principal.caps) : undefined)
             if (typeof built === 'string') throw new Error(built.replace(/^refused: /, ''))
             sendFrame({ id: req.id, ok: true, result: built })
             break
@@ -7779,7 +7832,7 @@ export async function startServer(
           case 'checkouts.pick.set': {
             // The pick lives in the computer's sync options on the box (remote/syncPolicy.ts); this is its older door.
             if (!syncPolicyBook) {
-              const refused = forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+              const refused = forwardRefusal(req.method, mine())
               if (refused) throw new Error(refused)
               const home = policyHome()
               if (!home) throw new Error('checkouts.pick.set: the box is out of reach')
@@ -7818,7 +7871,7 @@ export async function startServer(
             // Kept on the box; another computer asks its box with its own key, and reads its own row again after a set.
             if (!syncPolicyBook) {
               // A read goes for anyone here; a set only for his own window, never a thread.
-              const refused = req.method === 'sync.policy.set' ? forwardRefusal(req.method, principal.kind === 'local' && !principal.thread) : null
+              const refused = req.method === 'sync.policy.set' ? forwardRefusal(req.method, mine()) : null
               if (refused) throw new Error(refused)
               const home = policyHome()
               if (!home) throw new Error(`${req.method}: the box is out of reach`)
@@ -7844,7 +7897,7 @@ export async function startServer(
           case 'fleet.update.cancel': {
             // Kept on the box; another computer asks its box with its own key, a press only for its own window.
             if (!fleetWants) {
-              const refused = req.method === 'fleet.wants' ? null : forwardRefusal(req.method, principal.kind === 'local' && !principal.thread)
+              const refused = req.method === 'fleet.wants' ? null : forwardRefusal(req.method, mine())
               if (refused) throw new Error(refused)
               const home = policyHome()
               if (!home) throw new Error(`${req.method}: the box is out of reach`)
@@ -8066,7 +8119,8 @@ export async function startServer(
     // A thread's shell names itself (tc-local's ?thread=): what it writes is the thread's (userTextBy.ts).
     const thread = localThreadOf(url, (id) => !!registry.get(id))
     // Each socket gets a principal of its own, so the window's mark (needClear.ts `markOwnWindow`) sits on one socket alone.
-    const principal: Principal = thread ? { kind: 'local', thread } : { kind: 'local' }
+    // And each is born bare (`socket`): the port proves nothing of who opened it (localCaller.ts).
+    const principal: Principal = thread ? { kind: 'local', socket: true, thread } : { kind: 'local', socket: true }
     wss.handleUpgrade(req, socket, head, (ws) => attach(ws, principal, profile))
   })
 

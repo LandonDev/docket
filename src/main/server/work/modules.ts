@@ -205,6 +205,8 @@ export interface Caller {
   ownerPress?: boolean
   ownerLane?: boolean
   fromThread?: boolean
+  /** A local socket that proved nothing (localCaller.ts): neither his window nor a copy's owner. It reads and operates; it is never a person. */
+  bare?: boolean
   via?: string
   kind: 'local' | 'remote' | 'model'
   caps: readonly string[]

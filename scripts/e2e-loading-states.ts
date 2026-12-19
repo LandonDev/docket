@@ -25,6 +25,7 @@
  * On macOS the windowed side runs as a plain window on an isolated userData;
  * on Linux it runs under xvfb-run as scripts/e2e-launch-mirror.ts does.
  */
+import './lib/asOwner'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'

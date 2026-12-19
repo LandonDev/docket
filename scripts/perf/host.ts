@@ -1,4 +1,6 @@
 /** Headless host measurements. Run through .temp-code/bin/heavy --low. */
+import '../lib/asOwner'
+import { ownerEnv } from '../lib/ownerKey'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -243,6 +245,7 @@ class Rig {
     for (const dir of [home, tmp, bin, vm, this.data, this.repo]) mkdirSync(dir, { recursive: true })
     this.env = {
       ...isolatedEnvironment(process.env),
+      ...ownerEnv(),
       PATH: [bin, '/srv/agents/home/.local/bin', process.env.PATH].join(':'),
       HOME: home, TMPDIR: tmp, WINVM_DIR: vm,
       CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'),

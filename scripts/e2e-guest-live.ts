@@ -49,6 +49,7 @@ import { findChromium } from '../src/main/server/work/browser/box/chromium'
 import { Page } from '../src/main/server/work/guests/proofPage'
 import { attach, freePort, proofRpc, skipSetupOffer, type Cdp } from './e2e-work-lib'
 import { proofCleanup } from './lib/proofCleanup'
+import { ownerEnv } from './lib/ownerKey'
 import { createProcScan, hasEnv } from './lib/procScan'
 
 // ── flags: which run ─────────────────────────────────────────────────────
@@ -176,6 +177,7 @@ async function startInstance(origin: string): Promise<Started> {
   const at = Date.now()
   const env: Record<string, string> = {
     ...Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => !/^(TEMP_CODE_|CLAUDE|ANTHROPIC_)/.test(k) && k !== 'ELECTRON_RUN_AS_NODE')),
+    ...ownerEnv(),
     HOME: home,
     TMPDIR: join(root, 'tmp'),
     WINVM_DIR: noVm,

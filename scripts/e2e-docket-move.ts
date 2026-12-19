@@ -23,6 +23,8 @@
  * marker. Needs `out/main` (electron-vite build). No account is used: threads
  * are created, never sent.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import {
   appendFileSync,
@@ -124,7 +126,8 @@ async function launch(label: string, exe: string, o: { data: string; override?: 
     TEMP_CODE_WARM_HARNESS: '0',
     TEMP_CODE_DEBUG_PORT: String(await freePort()),
     TEMP_CODE_REMOTE_PORT: String(await freePort()),
-    DOCKET_MOVE_E2E: MARK
+    DOCKET_MOVE_E2E: MARK,
+    ...ownerEnv()
   }
   if (o.override) env.TEMP_CODE_USER_DATA = o.override
   rmSync(join(o.data, 'server.json'), { force: true })

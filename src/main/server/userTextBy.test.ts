@@ -25,3 +25,11 @@ it("a local socket a thread's shell opened (tc-local's ?thread=) is that thread'
   noteWarmAdopted('w7', 'master-1')
   expect(localThreadOf('/?thread=warm%3Aw7', known)).toBe('master-1')
 })
+
+it("a local socket that proved nothing writes as the app, never as him; his window and a copy's owner write as him", () => {
+  expect(userTextByOf({ kind: 'local', socket: true })).toEqual({ kind: 'app' })
+  expect(writtenByOwner(userTextByOf({ kind: 'local', socket: true }))).toBe(false)
+  expect(userTextByOf({ kind: 'local', socket: true, ownWindow: true })).toEqual({ kind: 'owner' })
+  expect(userTextByOf({ kind: 'local', socket: true, ownerKey: true })).toEqual({ kind: 'owner' })
+  expect(userTextByOf({ kind: 'local', socket: true, thread: 't1' })).toEqual({ kind: 'thread', sessionId: 't1' })
+})

@@ -927,7 +927,8 @@ Only he may write it. `session.clearNeed` needs the `approve`
 capability, and `needClearRefusal` (`src/main/server/needClear.ts`)
 takes it from his window alone: a client key that holds approve, or the
 local socket of a host with his desktop once that socket has said the
-window’s secret. No thread, tool, bridge or Away path reaches it. Undo
+window’s secret. No thread, tool, bridge or Away path reaches it; a local socket that said nothing is refused at the
+door before this rule is asked (remote-access.md "The local socket: only his window presses"). Undo
 is the same call with `undo: true`.
 
 The window’s secret is what tells his window from a thread’s shell,
@@ -953,7 +954,7 @@ Old and new code mix safely, as a code-only update can pair an old
 preload with new `out/` or the reverse. An old preload has no
 `getWindowSecret`, an old main has no handler, and an old host drops
 the frame it does not know: in each case the window connects as before
-and only Clear is refused.
+and its presses are refused, as a bare socket's are (remote-access.md).
 
 This guards one call. Every other local call still trusts the local
 socket as it did, the Outbox’s `mustBePerson` among them; asking the

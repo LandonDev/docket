@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { z } from 'zod'
 import { startServer, type RunningServer } from '../src/main/server'
 import { BUILT_IN_DRIVERS } from '../src/main/server/drivers'
@@ -84,7 +85,7 @@ class Client {
     }
   >()
   constructor(port: number) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}`)
+    this.ws = asOwner(new WebSocket(`ws://127.0.0.1:${port}`))
     this.ws.on('message', (data) => {
       const raw: unknown = JSON.parse(String(data))
       const response = responseSchema.safeParse(raw)
@@ -145,7 +146,7 @@ try {
     '-qm',
     'init'
   ])
-  server = await startServer(dbPath)
+  server = await startServer(dbPath, { ownerKey: ownerKey() })
   const client = new Client(server.port)
   const observer = new Client(server.port)
   clients.push(client, observer)
@@ -280,7 +281,7 @@ try {
   clients.length = 0
   await server.close()
   server = undefined
-  server = await startServer(dbPath)
+  server = await startServer(dbPath, { ownerKey: ownerKey() })
   const reopened = new Client(server.port)
   clients.push(reopened)
   await reopened.ready()

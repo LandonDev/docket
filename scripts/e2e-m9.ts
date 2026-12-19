@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { z } from 'zod'
 import { startServer, type RunningServer } from '../src/main/server'
 import { BUILT_IN_DRIVERS } from '../src/main/server/drivers'
@@ -50,7 +51,7 @@ class Client {
     { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
   >()
   constructor(port: number) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}`)
+    this.ws = asOwner(new WebSocket(`ws://127.0.0.1:${port}`))
     this.ws.on('message', (data) => {
       const response = responseSchema.safeParse(JSON.parse(String(data)))
       if (!response.success) return
@@ -112,7 +113,7 @@ try {
   // The user's own edit, dirty before the session starts.
   await writeFile(join(repo, 'user.txt'), 'user edit\n')
 
-  server = await startServer(dbPath)
+  server = await startServer(dbPath, { ownerKey: ownerKey() })
   client = new Client(server.port)
   await client.ready()
   const session = 'm9-session'

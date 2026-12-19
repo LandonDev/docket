@@ -27,6 +27,7 @@
  * Run: env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-files-carry.ts   (electron-vite build first)
  * Dummy files only, named "TempCode proof …". Nothing here touches the installed app, a real HOME or the box's service.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'

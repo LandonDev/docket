@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { startServer, type RunningServer } from '../src/main/server'
 import type { ClientRequest } from '../src/shared/contract'
 
@@ -21,7 +22,7 @@ class Client {
   private seq = 0
   private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   constructor(port: number) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}`)
+    this.ws = asOwner(new WebSocket(`ws://127.0.0.1:${port}`))
     this.ws.on('message', (data) => {
       const f = JSON.parse(String(data)) as Partial<Frame>
       if (!f.id) return
@@ -64,7 +65,7 @@ try {
   git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'init')
   git(repo, 'remote', 'add', 'origin', bare); git(repo, 'push', '-q', '-u', 'origin', 'main')
 
-  server = await startServer(join(root, 'temp-code.db'))
+  server = await startServer(join(root, 'temp-code.db'), { ownerKey: ownerKey() })
   client = new Client(server.port)
   await client.ready()
   const c = client

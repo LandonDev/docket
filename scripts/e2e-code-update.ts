@@ -40,6 +40,7 @@
  * Everything it writes lives under ROOT. The installed app, its data and its
  * caches are never read or written.
  */
+import './lib/asOwner'
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CODE_DIR, MANIFEST_FILE, STATE_FILE, type CodeState } from '../src/main/codeChoice'

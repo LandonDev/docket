@@ -63,6 +63,13 @@ The PID and readiness files remained. The service recorded no OOM kill.
 The journals were inaccessible and the builders' commands showed no matching
 stop, so the cause remains unknown. Verify the socket even if `ready.json` exists.
 
+Each instance a run launches gets an owner key of its own, made at launch and
+kept as `owner.key` beside its data (pair.mjs `mintOwnerKey`). The kit's own
+sockets say it, so they press as the copy's owner. Any other socket on the
+copy reads and operates only (docs/agents/remote-access.md "The local
+socket"). `tc-local` against a copy is such a socket. The live data takes no
+owner key.
+
 ## Refresh the catalog
 
 `dump` reads the live box with the repo's tc-local, keeps other computers

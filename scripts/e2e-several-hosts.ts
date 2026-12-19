@@ -26,6 +26,8 @@
  * On Linux each local instance runs under its own xvfb-run and dbus-run-session. Nothing here touches
  * /Applications/Docket.app, a real HOME or vault, the box's live temp-code.service, or his standing VM.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -314,7 +316,7 @@ async function windowsComputer(boxPort: number): Promise<Computer> {
   log(`the rig is up in ${Math.round((Date.now() - upAt) / 1000)} s`)
   const tunnels: ChildProcess[] = []
   const USER_DATA = `${pcRig.GUEST_LOCAL}\\tc-several-hosts`
-  const envKeys = ['TEMP_CODE_USER_DATA', 'TEMP_CODE_E2E_DEVICES', 'TEMP_CODE_ALIAX_DATA_DIR', 'TEMP_CODE_DEBUG_PORT']
+  const envKeys = ['TEMP_CODE_USER_DATA', 'TEMP_CODE_E2E_DEVICES', 'TEMP_CODE_ALIAX_DATA_DIR', 'TEMP_CODE_DEBUG_PORT', 'TEMP_CODE_OWNER_KEY']
   // A windowed app writes no server.json (only a headless one does): its port is read from its window over CDP.
   const GUEST_CDP = 9333
   const down = async (): Promise<void> => {
@@ -331,7 +333,7 @@ async function windowsComputer(boxPort: number): Promise<Computer> {
     const fw = await pcRig.openHostPorts([boxPort])
     if (fw.code !== 0) throw new Error(`the guest's firewall: ${fw.out.slice(-200)}`)
     // The harness marker and the proof seam, honoured only under TEMP_CODE_USER_DATA; a vault of its own.
-    const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_E2E_DEVICES: '1', TEMP_CODE_ALIAX_DATA_DIR: `${USER_DATA}\\aliax`, TEMP_CODE_DEBUG_PORT: String(GUEST_CDP) }
+    const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_E2E_DEVICES: '1', TEMP_CODE_ALIAX_DATA_DIR: `${USER_DATA}\\aliax`, TEMP_CODE_DEBUG_PORT: String(GUEST_CDP), ...ownerEnv() }
     await pcRig.ps(Object.entries(env).map(([k, v]) => `[Environment]::SetEnvironmentVariable('${k}', '${v}', 'User')`).join('; '))
     const started = await pcRig.inSession([app.exe])
     if (started.code !== 0) throw new Error(`the app did not start: ${started.out.slice(0, 200)}`)

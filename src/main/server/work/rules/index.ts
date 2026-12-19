@@ -32,7 +32,7 @@ import { watchDrafts, watchPosts, type DraftWatch } from './watch'
 const NOT_A_PERSON = 'only the owner adds or changes a house rule'
 
 function mustBePerson(by: Caller): void {
-  if (by.kind === 'model' || !by.caps.includes('approve')) throw new Error(NOT_A_PERSON)
+  if (by.kind === 'model' || by.bare || !by.caps.includes('approve')) throw new Error(NOT_A_PERSON)
 }
 
 /** The database the preamble reads: the module is handed it at every boot, before any thread starts. */

@@ -4,6 +4,8 @@
  *   SAVE_AS_TOOLS=<installed work-tools dir> bun scripts/e2e-save-as-remote.ts <picture dir>
  * The two apps use scratch homes, profiles, VM roots and ports.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -103,6 +105,7 @@ async function launch(name: string, headless: boolean) {
         stdio: ['ignore', log, log],
         env: {
           ...env,
+          ...ownerEnv(),
           WINVM_DIR: join(work, 'no-vm'),
           HOME: home,
           XDG_CONFIG_HOME: join(home, '.config'),

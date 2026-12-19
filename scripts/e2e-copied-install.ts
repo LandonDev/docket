@@ -16,6 +16,8 @@
  * script's own, so the instance's own relaunch keeps its display. Stopped by a marker in its environment. Needs
  * `out/main` (electron-vite build). No account, no network, nothing of the person's.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -122,6 +124,7 @@ async function launch(label: string, at: { data: string; vault: string }, extra:
     DISPLAY,
     WINVM_DIR: join(root, 'no-vm'),
     TEMP_CODE_USER_DATA: at.data,
+    ...ownerEnv(),
     TEMP_CODE_ALIAX_DATA_DIR: at.vault,
     TEMP_CODE_CLAIM_SHIM: '0',
     TEMP_CODE_WARM_HARNESS: '0',

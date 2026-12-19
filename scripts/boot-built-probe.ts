@@ -14,6 +14,7 @@
  * First, before any launch: boot.js shares no chunk or module with index.js
  * (scripts/lib/bootIsolation.ts), the packaged proof's own check.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

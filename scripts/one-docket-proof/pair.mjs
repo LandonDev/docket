@@ -1,8 +1,20 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { basename, dirname } from 'node:path'
 import { read } from './data.mjs'
+
+// A copy's owner key (src/main/ownerKey.ts): the app's local socket takes no caller for the owner by its port
+// alone, so each instance of a run is launched with a key of its own and this kit's sockets say it. The key
+// exists only on a copy: an app on his own data takes none. One per instance, made at its launch, kept beside
+// its data for the run's later commands (drive, away, batch), readable by the run's owner alone.
+export const ownerKeyFile = (dir) => dir + '/owner.key'
+export function mintOwnerKey(dir) {
+  const key = randomBytes(24).toString('hex')
+  writeFileSync(ownerKeyFile(dir), key + '\n', { mode: 0o600 })
+  return key
+}
+const ownerKey = (dir) => readFileSync(ownerKeyFile(dir), 'utf8').trim()
 
 // All calls here run inside the namespace. Never pass setup material on argv.
 export function client(dir) {
@@ -10,6 +22,7 @@ export function client(dir) {
     new Promise((resolve, reject) => {
       const { port } = read(dir + '/data/server.json')
       const socket = new WebSocket('ws://127.0.0.1:' + port + '/')
+      const owner = '#owner ' + ownerKey(dir)
       const timeout = setTimeout(() => finish(Error(method + ' timed out')), 30000)
       function finish(error, value) {
         clearTimeout(timeout)
@@ -17,7 +30,10 @@ export function client(dir) {
         if (error) reject(error)
         else resolve(value)
       }
-      socket.onopen = () => socket.send(JSON.stringify({ method, params, id: 'proof' }))
+      socket.onopen = () => {
+        socket.send(owner)
+        socket.send(JSON.stringify({ method, params, id: 'proof' }))
+      }
       socket.onmessage = (event) => {
         const msg = JSON.parse(event.data)
         if (msg.id !== 'proof') return

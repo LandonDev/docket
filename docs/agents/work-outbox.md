@@ -576,10 +576,10 @@ The act's own result, which a thread's Results list keeps, says the same: "Queue
 grant he made or a schedule he set covers that exact act; a thread's
 request supplies neither. (An act that stays with him in a thread he asked
 is never a waiting item: "Only what leaves him".) "His press" is his window on this host (the local
-socket) or a client key that holds `approve` (`mustBePerson`). The trust
-boundary: a thread's shell runs as the same user as the server and can reach
-the local socket, as it can for every held act (the "shell: not caught" row
-above). Every other path is closed: no tool names `decide` or `decline`, Away
+socket once it said the window's secret) or a client key that holds `approve` (`mustBePerson`). A thread's shell
+can open the local socket too, but a socket that proved nothing is refused every decision at the door and is
+`Caller.bare` to `mustBePerson` (remote-access.md "The local socket: only his window presses"). Its shell can still
+read the app's files, which is the strict shell's to close. Every other path is closed: no tool names `decide` or `decline`, Away
 answers questions and permission cards and a request is neither, a far
 parent's `thread.answer` answers cards and questions only, and the box
 browser refuses TempCode's own pages. Computer use on a Mac or PC does not

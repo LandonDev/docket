@@ -998,7 +998,7 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
       const admission = workAdmissionFor(params, id => rowOf(deps.registry, id))
       if (!admission) return
       if (admission === 'project') {
-        if (by.fromThread || by.kind === 'model' || (by.kind === 'remote' && !by.caps.includes('approve')))
+        if (by.fromThread || by.bare || by.kind === 'model' || (by.kind === 'remote' && !by.caps.includes('approve')))
           throw new WorkRefused('Starting a project thread requires approval access.')
       }
       if (!ctx.enabled()) throw new WorkRefused(WORK_OFF)

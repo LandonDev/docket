@@ -29,6 +29,7 @@
  *   bun run script:e2e-computer-bench -- --judge-field mac.json box.json codex.json (the bar, fieldBar.ts; any host)
  */
 import { gateScreenSkip } from './lib/macScreen'
+import { asOwner } from './lib/ownerKey'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, loadavg } from 'node:os'
@@ -424,7 +425,7 @@ const until = async (ms: number, test: () => Promise<boolean> | boolean): Promis
 
 /** A wire call on the rig's own in-process server (its local loopback socket is the implicit admin). */
 async function macRpc<T = unknown>(method: string, params: unknown = {}): Promise<T> {
-  const ws = new WebSocket(`ws://127.0.0.1:${R.server.port}/`)
+  const ws = asOwner(new WebSocket(`ws://127.0.0.1:${R.server.port}/`))
   return new Promise<T>((ok, fail) => {
     const timer = setTimeout(() => {
       ws.close()

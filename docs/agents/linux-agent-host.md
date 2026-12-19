@@ -9,8 +9,9 @@
   closing quits only after the first user window has opened
   (`quitsOnAllClosed`): the origin migration's hidden helper closes before
   openSavedWindows runs, and on Linux that once quit the app at boot. In that mode the local socket's port is published
-  in `<userData>/server.json` and `scripts/box/tc-local.mjs` speaks to it as
-  the implicit admin (`tc-local remote.pairings.create …` on the box).
+  in `<userData>/server.json` and `scripts/box/tc-local.mjs` speaks to it. It reads and operates; a press of his
+  (an `approve` pairing, a setting) needs the operator's door, `sudo touch /etc/temp-code.operator` for the minutes it
+  takes, then `sudo rm` it (remote-access.md "The local socket: only his window presses").
 - The box (`ssh box`, docs/box.md) runs temp-code from
   `/srv/agents/temp-code-builds/current`
   as `temp-code.service` (agents user, agents.slice, Xvfb, a private D-Bus),

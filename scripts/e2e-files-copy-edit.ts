@@ -25,6 +25,7 @@
  * TC_E2E_KEEP=1 leaves the run's folder. Dummy files only; nothing here touches /Applications, a real HOME, a sign-in
  * or the box's live service; it stops only the process groups it started.
  */
+import './lib/asOwner'
 import { spawn } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

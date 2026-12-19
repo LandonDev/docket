@@ -1,3 +1,5 @@
+import '../../lib/asOwner'
+import { ownerEnv } from '../../lib/ownerKey'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
@@ -76,6 +78,7 @@ function launch(repo: string, inst: Instance, seed: string, bin: string, options
   const inherited = isolatedEnvironment(process.env)
   const env = {
     ...inherited,
+    ...ownerEnv(),
     PATH: bin + ':' + inherited.PATH,
     HOME: inst.home,
     TMPDIR: inst.tmp,

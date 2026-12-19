@@ -37,6 +37,7 @@
  * Nothing here touches /Applications/TempCode.app, the box's
  * temp-code.service or its data; the instance is stopped by its pids.
  */
+import './lib/asOwner'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, resolve } from 'node:path'

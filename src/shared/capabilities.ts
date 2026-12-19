@@ -935,14 +935,18 @@ export function normalizeCaps(input: Iterable<string>): Capability[] {
 export const isCapability = (value: string): value is Capability =>
   (CAPABILITIES as readonly string[]).includes(value)
 
-/** Who a socket or request belongs to. The loopback socket is `local` and
- *  gets everything (`thread`: the thread whose shell opened it, named by
- *  tc-local, so what it writes is stamped that thread's, never his;
- *  `ownWindow`: the socket said this boot's window secret, windowProof.ts,
- *  which only the app's own window can know); a remote caller carries the
- *  key row it resolved to. */
+/** Who a socket or request belongs to. `local` is this host itself: its own
+ *  in-process calls, and the loopback socket (`socket`: the principal was
+ *  born of a socket, which any process on the machine can open, so it is
+ *  nobody's until it proves whose, `bareLocal` below; `thread`: the thread
+ *  whose shell opened it, named by tc-local, so what it writes is stamped
+ *  that thread's, never his; `ownWindow`: the socket said this boot's
+ *  window secret, windowProof.ts, which only the app's own window can
+ *  know; `ownerKey`: it said an isolated copy's owner key, which exists
+ *  only where the data is not his, src/main/ownerKey.ts). A remote caller
+ *  carries the key row it resolved to. */
 export type Principal =
-  | { kind: 'local'; thread?: string; ownWindow?: true }
+  | { kind: 'local'; thread?: string; ownWindow?: true; socket?: true; ownerKey?: true }
   | {
       kind: 'remote'
       keyId: string
@@ -968,7 +972,31 @@ export type Principal =
 
 export const LOCAL_PRINCIPAL: Principal = { kind: 'local' }
 
-/** The caps a hello frame reports for a principal. */
+/**
+ * What a local socket acts with until it proves it is his window: what a key that reads and operates may do, and
+ * nothing that answers, grants, sends or sets in his name. The port proves nothing (any process of the machine
+ * opens it, a thread's shell among them), so the socket is held as such a key would be (localCaller.ts).
+ */
+export const BARE_LOCAL_CAPS: readonly Capability[] = ['read', 'operate']
+
+/**
+ * A local socket that has not proved it is his: born of the socket and marked by neither word. The host's own
+ * in-process calls (`LOCAL_PRINCIPAL`, a `{ kind: 'local' }` made in code) were never a socket and are never bare.
+ */
+export const bareLocal = (principal: Principal): boolean =>
+  principal.kind === 'local' && principal.socket === true && principal.ownWindow !== true && principal.ownerKey !== true
+
+/** The caps a principal's requests are judged by: a key's own, the host's for its window and its own calls, a reader and operator's for a bare local socket. */
+export function actingCaps(principal: Principal): Capability[] {
+  if (principal.kind !== 'local') return principal.caps
+  return bareLocal(principal) ? [...BARE_LOCAL_CAPS] : [...LOCAL_CAPS]
+}
+
+/**
+ * The caps a hello frame reports for a principal. A local socket hears the host's whole list, as it always has:
+ * the hello goes before the window can say its secret, the window reads its controls from it, and the box's
+ * installed deploy probe asks for `admin` in it. It grants nothing: every request is judged by `actingCaps`.
+ */
 export function principalCaps(principal: Principal): Capability[] {
   return principal.kind === 'local' ? [...LOCAL_CAPS] : principal.caps
 }

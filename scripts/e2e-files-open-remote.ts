@@ -37,6 +37,7 @@
  * Run: env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-files-open-remote.ts   (electron-vite build first)
  * Dummy files only. Nothing here touches /Applications/TempCode.app, a real HOME or the box's live service.
  */
+import './lib/asOwner'
 import { spawn } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

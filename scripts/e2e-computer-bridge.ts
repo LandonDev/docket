@@ -41,6 +41,7 @@
  * TC_BOX_BUN names bun on the box (default /srv/agents/home/.bun/bin/bun);
  * TC_BOX_REPORT_DIR where the report is copied there.
  */
+import './lib/asOwner'
 import { gateScreenSkip, parseMacScreen, readyMacScreen } from './lib/macScreen'
 import { coverWord, probeCover, type CoverWindow } from './lib/windowCover'
 import { spawn, type ChildProcess, execFileSync } from 'node:child_process'

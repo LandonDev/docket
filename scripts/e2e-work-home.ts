@@ -11,6 +11,7 @@ import type { WorkspaceMeta } from '../src/shared/domain'
 import type { HomeList } from '../src/shared/contract-work-home'
 import { claimPass, jobsOn } from '../src/main/server/work/home/rule'
 import { rpcAt } from './lib/pcRig'
+import { ownerEnv, ownerKey } from './lib/ownerKey'
 
 function scan(path: string) {
   const { computers } = JSON.parse(readFileSync(path, 'utf8')) as {
@@ -59,7 +60,7 @@ async function serve() {
       db.close()
     }
   }
-  const server = await startServer(join(dir, 'app.db'), { claimShim: false, remotePort: 0, appPath: dir, dataDir: dir })
+  const server = await startServer(join(dir, 'app.db'), { claimShim: false, remotePort: 0, appPath: dir, dataDir: dir, ownerKey: ownerKey() })
   server.store.setSetting('workspace.root', join(dir, 'jobs'))
   const stop = async () => {
     await server.close()
@@ -89,6 +90,7 @@ async function pair(copy?: ReturnType<typeof scan>) {
     const child = spawn(process.execPath, ['--preload', './scripts/lib/electron-stub.ts', import.meta.path, '--serve'], {
       env: {
         PROOF_JOBS: JSON.stringify(rows),
+        ...ownerEnv(),
         PATH: '/usr/bin:/bin', HOME: dir, TMPDIR: dir, NODE_ENV: 'test', TEMP_CODE_HEADLESS: '1',
         TEMP_CODE_BUILD_PLATFORM: platform, TEMP_CODE_USER_DATA: dir, TEMP_CODE_ALIAX_DATA_DIR: join(dir, 'aliax'),
         TEMP_CODE_NO_PROVIDER_CLI: '1', TEMP_CODE_WARM_HARNESS: '0', TEMP_CODE_FAKE_PROVIDERS: 'http://127.0.0.1:9'

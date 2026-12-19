@@ -11,6 +11,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import WebSocket from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { startServer } from '../src/main/server'
 
 let failures = 0
@@ -21,8 +22,8 @@ const check = (name: string, ok: boolean, detail = ''): void => {
 const git = (dir: string, ...args: string[]): string =>
   execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
 
-const server = await startServer(join(mkdtempSync(join(tmpdir(), 'tc-fin-db-')), 'fin.db'))
-const ws = new WebSocket(`ws://127.0.0.1:${server.port}`)
+const server = await startServer(join(mkdtempSync(join(tmpdir(), 'tc-fin-db-')), 'fin.db'), { ownerKey: ownerKey() })
+const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}`))
 await new Promise((r) => ws.on('open', r))
 let nextId = 1
 const pending = new Map<string, (v: { ok: boolean; result?: unknown; error?: string }) => void>()

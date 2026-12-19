@@ -1,4 +1,5 @@
 /** One disposable instance, real CLI processes, and loopback providers only. */
+import './asOwner'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
