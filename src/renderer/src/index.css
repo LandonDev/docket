@@ -369,10 +369,6 @@
   /* A raster add-on mark drawn light on clear sits on a matte tile in light;
      on dark's menu it needs none. */
   --mark-tile: transparent;
-  /* A glyph cut out of a project's colour tile (One Docket's ProjectMark):
-     the dark tone on a light colour, the light tone on a dark one. */
-  --on-light-tile: var(--background);
-  --on-dark-tile: var(--foreground);
   /* Motion: four durations and four curves, plus the layout spring as CSS
      (the layout duration and curve are SPRING_LAYOUT_CSS, critically damped,
      held equal by lib/ease.test.ts). Springs are in lib/ease.ts.
@@ -520,8 +516,6 @@ html.theme-light {
   --page: var(--background);
   --page-rule: color-mix(in srgb, var(--foreground) 30%, transparent);
   --mark-tile: var(--matte);
-  --on-light-tile: var(--foreground);
-  --on-dark-tile: var(--background);
   /* Slate (docs/DESIGN.md "The light theme"): content and every floating
      layer white, chrome and the regions inside content stepping down from it
      in the dark theme's own hue. Every pair is held to the contrast contract
@@ -609,8 +603,6 @@ html.theme-light {
   --color-sidebar-group-hover: var(--sidebar-group-hover);
   --color-sidebar-group-selected: var(--sidebar-group-selected);
   --color-chrome-hover: var(--chrome-hover);
-  --color-on-light-tile: var(--on-light-tile);
-  --color-on-dark-tile: var(--on-dark-tile);
   --color-chrome-hover-ghost: var(--chrome-hover-ghost);
   --color-skeleton: var(--skeleton);
   --color-skeleton-matte: var(--skeleton-matte);

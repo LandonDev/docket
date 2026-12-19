@@ -539,42 +539,23 @@ master's thread in another repo does: it keeps that repo's mark and name.
 A Work thread filed under a LifeOS project names it (`lifeosProject` on
 the row, activity.ts); a thread in another repo names the repo first.
 
-Each project has a colour and an image of its own (`ProjectMark`,
-`features/layout/ProjectMark.tsx`): a small filled tile in its colour
-with the repo's image set inside it, else its glyph cut out of the tile.
-The job's mark is its mascot or logo. The colour is the `color` of the
-project's own layout entry (`code:<linkId>` for a repo, the job's key
-for the job), so it syncs and follows a key move as a tab's look does,
-with no field of its own. A colour he chose always wins and may repeat. It moves no other
-project's colour, save one whose colour it takes: that project takes the
-colour the chosen one would have had.
-With no choice, the projects of a tab take theirs in the tab's order,
-which is the link order, so every computer derives the same ones and a
-new thread reshuffles nothing (`projectColours`,
-features/layout/projectColours.ts): a project keeps the colour its
-Classic repo had unless an earlier project of the tab holds that colour
-or one near it, else it takes the first of twelve defaults
-(`PROJECT_DEFAULTS`) whose hue family is free, and only a tab with more
-projects than families repeats one. A family's second default differs
-from its first in lightness as well as hue (a pale orange and lime, a
-deep indigo and brown), and a test holds each of them 18 (CIEDE2000)
-from every other. The tab's own project keeps the
-tab's colour, and that colour's family is held first, so no repo's
-default sits beside it. Every mark is given the tab it is drawn in
-(`ProjectMark`'s `tab`: the side column's tab, Pages' and the footer's,
-Overview's item's own, or the tab that holds the repo when a master's
-child runs in one its master's tab does not: `markTab`,
-overview/model.ts), and the defaults are worked out in that tab. So
-a repo two jobs share, with no colour of its own, may differ between
-them; his own choice is one value everywhere. Once the layout record is
-confirmed only its colours count toward the defaults, so every computer
-derives the same ones; before that this computer's Classic colours
-stand in. `projectAppearance` (appearance.ts) is the one resolver, and
-Customize opens on what it answers. The glyph on a tile with no image
-takes one of two tones by the tile's luminance (`lightTile`: the dark
-tone above 0.18, where it reads better than the light one), through the
-tokens `--on-light-tile` and `--on-dark-tile`, which have a value per
-theme. The image comes from the cache the classic rail fills
+Each project has one mark and no colour of its own (`ProjectMark`,
+`features/layout/ProjectMark.tsx`): the logo he set, else the mascot he
+picked, else the repo's own image, else its host's mark (GitHub or
+GitLab), else the folder the Pages row drew before marks. Nothing sits
+behind it: no tile, ring, fill or tint, and no inline style (a test
+holds that). A mascot is drawn in the text colour around it, the job's
+too; the workspace's colour stays on its tab in the top row. The box is
+20px at a heading and 18px in a row or menu, with the glyph at 16px and
+14px inside, so a name beside it never moves. Releases 536 and 537 gave
+each project a colour tile; a colour they stored stays in the layout
+record's `color` field of the project's entry (`code:<linkId>`), is
+parsed, merged and synced as before so older computers keep theirs, and
+this window neither reads nor writes it. `projectAppearance`
+(appearance.ts) is the one resolver, and Customize opens on what it
+answers; for a project the dialog has no Colour row
+(`CustomizeGroupDialog`'s `showColor`), and the tab's own Customize
+keeps it. The image comes from the cache the classic rail fills
 (`workspaceStore.icon`): `projectIcon` takes the first copy that holds
 one and asks one copy at a time, only on computers in reach, so a
 computer without the checkout shows what another knows. A glyph he

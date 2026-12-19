@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore, type ComponentType } from "react";
+import { Folder } from "../../../chrome/icons";
 import { WorkspaceGlyphView } from "../../../chrome/WorkspaceGlyph";
 import { useTabGroupLogos } from "../../../hooks/useTabGroupLogos";
 import { cn } from "../../../lib/cn";
@@ -6,21 +7,23 @@ import { projectLogoSrc } from "../../../lib/projectLogos";
 import { tabGroupLogoDisplayRevision } from "../../../lib/tabGroups";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceGroup } from "../../identity";
-import { projectAppearance, type ProjectTab } from "./appearance";
-import { lightTile } from "./projectColours";
+import { projectAppearance } from "./appearance";
 import { projectIcon } from "./projectIcon";
 import { workspaceLayout } from "./index";
 
 const NONE: readonly string[] = [];
 const NONE_ROWS: readonly { id: string }[] = [];
+// The box each size has always held; the glyph sits centred in it.
 const SIZES = {
-  md: { box: "size-5 rounded-[6.5px] p-[3px]", inner: "rounded-[3.5px]" },
-  sm: { box: "size-[18px] rounded-[5.5px] p-[3px]", inner: "rounded-[2.5px]" },
+  md: { box: "size-5", glyph: "size-4 shrink-0" },
+  sm: { box: "size-[18px]", glyph: "size-3.5 shrink-0" },
 };
 
-/** The project's look in the tab being shown, as one string, so a mark draws again only when its own look changes. */
-export const projectLook = (group: WorkspaceGroup, tab?: ProjectTab) =>
-  JSON.stringify(projectAppearance(group, workspaceLayout.getSnapshot(), tab).glyph);
+/** The project's logo and mascot as one string, so a mark draws again only when its own look changes. */
+export const projectLook = (group: WorkspaceGroup) => {
+  const { logoPath, mascotName } = projectAppearance(group, workspaceLayout.getSnapshot()).glyph;
+  return JSON.stringify({ logoPath, mascotName });
+};
 
 const copiesOf = (group: WorkspaceGroup, repo: boolean) => repo && group.kind === "code" ? [group.leader, ...group.copies] : NONE_ROWS;
 const reachable = (id: string) => !!workspaceStore.linkOfWorkspace(id);
@@ -28,22 +31,18 @@ const iconOf = (group: WorkspaceGroup, repo: boolean) =>
   projectIcon(copiesOf(group, repo), workspaceStore.getSnapshot().icons, reachable);
 
 /**
- * A project's one mark inside a workspace: a tile filled with the project's
- * colour, and inside it the project's image (the logo he set, else the
- * repo's own icon) behind a hairline of the surface, else its glyph cut out
- * of the colour. The colour is the area, so projects that share one image
- * still read apart. The box keeps one size either way, so a name beside it
- * never moves. Never a state: it says whose a thing is. `tab` is the tab it
- * is drawn in, whose projects share out the default colours. The glyph is
- * the dark tone on a light colour and the light tone on a dark one.
+ * A project's one mark inside a workspace, with no colour of its own: the
+ * logo he set, else the mascot he picked, else the repo's own image, else
+ * its host's mark, else a folder. A job draws its mascot. Glyphs take the
+ * text colour around them. The box keeps one size whatever it holds, so a
+ * name beside it never moves. Never a state: it says whose a thing is.
  */
-export function ProjectMark({ group, tab, size = "md", className }: {
+export function ProjectMark({ group, size = "md", className }: {
   group: WorkspaceGroup;
-  tab?: ProjectTab;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
-  const look = JSON.parse(useSyncExternalStore(workspaceLayout.subscribe, () => projectLook(group, tab))) as ReturnType<typeof projectAppearance>["glyph"];
+  const look = JSON.parse(useSyncExternalStore(workspaceLayout.subscribe, () => projectLook(group))) as { logoPath: string | null; mascotName: string | null };
   useTabGroupLogos();
   const repo = !look.mascotName;
   // One arriving image draws its own mark again and no other.
@@ -55,36 +54,30 @@ export function ProjectMark({ group, tab, size = "md", className }: {
   const logo = projectLogoSrc(look.logoPath);
   const image = icon?.dataUrl;
   const dims = SIZES[size];
+  const plain = repo && group.kind === "code" && !logo && !image && !icon?.host;
   return (
-    <span
-      aria-hidden
-      data-project-mark={group.key}
-      style={{ backgroundColor: look.color }}
-      data-tile={lightTile(look.color) ? "light" : "dark"}
-      className={cn("grid shrink-0 place-items-center text-on-dark-tile data-[tile=light]:text-on-light-tile", dims.box, className)}
-    >
-      <WorkspaceGlyphView
-        sources={logo && image ? [logo, image] : logo ? [logo] : image ? [image] : NONE}
-        revision={tabGroupLogoDisplayRevision()}
-        host={icon?.host ?? null}
-        mascot={{ project: group.key, name: look.mascotName, color: "currentColor" }}
-        className={cn("size-full shrink-0 [&[data-workspace-logo]]:border [&[data-workspace-logo]]:border-background [&[data-workspace-logo]]:bg-background [&[data-workspace-logo]]:outline-none", dims.inner)}
-        mascotClassName="size-full shrink-0"
-      />
+    <span aria-hidden data-project-mark={group.key} className={cn("grid shrink-0 place-items-center", dims.box, className)}>
+      {plain ? <Folder className={cn(dims.glyph, "text-muted-foreground")} /> : (
+        <WorkspaceGlyphView
+          sources={logo && image ? [logo, image] : logo ? [logo] : image ? [image] : NONE}
+          revision={tabGroupLogoDisplayRevision()}
+          host={icon?.host ?? null}
+          mascot={{ project: group.key, name: look.mascotName, color: "" }}
+          className={dims.glyph}
+        />
+      )}
     </span>
   );
 }
 
-const icons = new WeakMap<WorkspaceGroup, WeakMap<object, ComponentType>>();
+const icons = new WeakMap<WorkspaceGroup, ComponentType>();
 
 /**
- * The mark as a menu row's glyph: one component per project and tab, so a menu that draws again keeps it mounted.
+ * The mark as a menu row's glyph: one component per project, so a menu that draws again keeps it mounted.
  * It takes the menu's 14px glyph slot, so its row's name starts where a row without a mark starts its own.
  */
-export function projectMarkIcon(group: WorkspaceGroup, tab?: ProjectTab): ComponentType {
-  let byTab = icons.get(group);
-  if (!byTab) icons.set(group, byTab = new WeakMap());
-  let icon = byTab.get(tab ?? group);
-  if (!icon) byTab.set(tab ?? group, icon = () => <ProjectMark group={group} tab={tab} size="sm" className="-mx-0.5" />);
+export function projectMarkIcon(group: WorkspaceGroup): ComponentType {
+  let icon = icons.get(group);
+  if (!icon) icons.set(group, icon = () => <ProjectMark group={group} size="sm" className="-mx-0.5" />);
   return icon;
 }

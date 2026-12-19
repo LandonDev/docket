@@ -47,7 +47,7 @@ export function Place({ item, grouped = false }: { item: Item; grouped?: boolean
       {second && (
         <>
           {!grouped && <span aria-hidden>/</span>}
-          {!master && item.mark && <ProjectMark group={item.mark} tab={item.markTab} size="sm" className="-mx-px" />}
+          {!master && item.mark && <ProjectMark group={item.mark} size="sm" className="-mx-px" />}
           <TruncateTip text={second}>
             <span className="ov-project truncate">{second}</span>
           </TruncateTip>

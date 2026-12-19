@@ -33,6 +33,8 @@ type Props = {
   label: string;
   /** Omit the editor for a name supplied by another service. */
   showName?: boolean;
+  /** Omit the colour row for a thing that has no colour (a project inside a One Docket tab). */
+  showColor?: boolean;
   colorIndex: number | null;
   customColor: string | null;
   /** The colour shown now, the custom picker's starting value. */
@@ -77,6 +79,7 @@ function CustomizeForm({
   groupId,
   label,
   showName = true,
+  showColor = true,
   colorIndex,
   customColor,
   currentColor,
@@ -165,7 +168,7 @@ function CustomizeForm({
           </FieldRow>
         ) : null}
 
-        <div className="flex flex-col gap-2">
+        {showColor ? <div className="flex flex-col gap-2">
           <FieldRow label="Colour">
             <ToggleGroup
               value={[color]}
@@ -188,7 +191,7 @@ function CustomizeForm({
             </ToggleGroup>
           </FieldRow>
           {color === CUSTOM ? <ColorPicker value={custom} onChange={setCustom} /> : null}
-        </div>
+        </div> : null}
 
         <Field label={plainSymbol ? "Symbol" : "Mascot"}>
           <ToggleGroup

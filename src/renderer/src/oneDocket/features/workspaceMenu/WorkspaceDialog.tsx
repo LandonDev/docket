@@ -74,13 +74,15 @@ function Customize({ intent: { group, tab }, row, renamed, close }: {
   intent: Intent; row: WorkspaceMeta; renamed(): void; close(): void;
 }) {
   const key = group.key;
+  // A project inside a tab has no colour: only the tab itself shows and saves one.
+  const project = key !== tab.key;
   // Compare against what the dialog opened with, so a simultaneous edit
   // on another computer survives Save when this field wasn't touched.
-  // The colour and logo the project's mark shows, a derived default included.
-  const [initial] = useState(() => projectAppearance(group, workspaceLayout.getSnapshot(), tab));
+  const [initial] = useState(() => projectAppearance(group, workspaceLayout.getSnapshot()));
   const look = initial.glyph;
   return (
     <CustomizeGroupDialog environmentId={row.environmentId} groupId={key} label={group.label} showName={ownsName(group)}
+      showColor={!project}
       colorIndex={initial.colorIndex}
       customColor={initial.customColor}
       currentColor={look.color} logoPath={look.logoPath} logoProject={key}
@@ -94,7 +96,7 @@ function Customize({ intent: { group, tab }, row, renamed, close }: {
         }
         const color = next.customColor ?? next.colorIndex;
         workspaceLayout.setLook(key, {
-          color: color === (initial.customColor ?? initial.colorIndex) ? undefined : color,
+          color: project || color === (initial.customColor ?? initial.colorIndex) ? undefined : color,
           mascot: next.mascot === projectMascot(key, look.mascotName).name ? undefined : next.mascot,
         });
       }} onClose={close} />

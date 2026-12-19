@@ -92,15 +92,10 @@ or Show. See [workspace routes](one-docket.md#workspace-routes).
   The first writable local window imports explicit colours and mascots
   into empty fields at stamp 1. A reset keeps its stamp so the old choice
   stays cleared. Logo paths stay local.
-  A project inside a One Docket tab takes its colour from the same
-  field of its own entry (`code:<linkId>`). A colour imported at stamp 1
-  counts as its Classic colour, not his choice (`Look.classic`), and
-  gives way when an earlier project of the tab holds it; with none, the
-  tab's projects take defaults no two neighbours share
-  (`projectColours`), worked out in the tab shown and, once the record
-  is confirmed, from its colours alone. A tile's glyph takes
-  `--on-light-tile` or `--on-dark-tile` by the tile's luminance
-  (`lightTile`); each has a value per theme. See [the side column](one-docket.md).
+  A project inside a One Docket tab has no colour: its mark is the
+  repo's image alone. The `color` of its own entry (`code:<linkId>`),
+  written by releases 536 and 537, still parses, merges and syncs, and
+  no window reads or writes it. See [the side column](one-docket.md).
   At the same millisecond, a star beats an unstar and hide beats show.
   For order, the greater JSON string wins. Both ends drop unstars and
   show choices more than 90 days behind the record's newest stamp.

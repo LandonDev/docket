@@ -2,7 +2,7 @@ import { activityRoots, batchPass, passWords, section as sidebarSection, type It
 import { modelLabel } from '../../../lib/threads/agents'
 import { threadKey } from '../../navigation/routes'
 import type { WorkspaceRef } from '../../ports'
-import { threadWorkspace, type CodeGroup, type WorkspaceIdentity, type WorkspaceKey, type WorkspaceTab } from '../../identity'
+import { threadWorkspace, type CodeGroup, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import { visibleByDefault } from '../activity/membership'
@@ -27,8 +27,6 @@ export type Item = {
   repo?: string
   /** The repo's group when the thread sits in a tab of another name: its mark goes with its name. */
   mark?: CodeGroup
-  /** The tab the mark is drawn in, the thread's space: its projects share out the colours. */
-  markTab?: WorkspaceTab
   held?: number
   /** What its place line names after the workspace: another repo of the tab, else a LifeOS project. Never a code project. */
   project?: string
@@ -61,14 +59,6 @@ export function dataset(
   waiting: readonly HostItem[] = []
 ) {
   const spaces = new Map<WorkspaceKey, Space>()
-  const tabs = new Map(identity?.tabs.map(tab => [tab.key as string, tab]))
-  const holds = (tab: WorkspaceTab | undefined, key: string) => !!tab && (tab.key === key || tab.code.some(code => code.key === key))
-  // A master's child may run in a repo its master's tab does not hold: its
-  // mark then takes the colour of the tab that does, as that side column shows it.
-  function markTab(key: string, space: string) {
-    const own = tabs.get(space)
-    return holds(own, key) ? own : identity?.tabs.find(tab => holds(tab, key)) ?? own
-  }
   for (const tab of identity?.tabs ?? []) {
     const row = tab.job ? tab.job.home ?? tab.job.copies[0] : tab.code[0].leader
     spaces.set(tab.key, { key: tab.key, name: tab.label, target: { host: row.environmentId, workspaceId: row.id } })
@@ -118,7 +108,6 @@ export function dataset(
       space,
       repo,
       mark,
-      markTab: mark && markTab(mark.key, space.key),
       held: held.get(key),
       host: hosts.get(row.ref.host),
       master: master?.row.title,

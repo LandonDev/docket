@@ -855,9 +855,8 @@ it("marks each project heading with its own mark and opens that project's menu f
     getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
   const marks = [...document.querySelectorAll<HTMLElement>(".local-section [data-project-mark]")];
   expect(marks.map(mark => mark.dataset.projectMark)).toEqual(["job:lab", "code:box:api"]);
-  // Two projects of one tab never share a colour by default.
-  expect(marks[0].style.backgroundColor).toBeTruthy();
-  expect(marks[0].style.backgroundColor).not.toBe(marks[1].style.backgroundColor);
+  // No heading's mark carries a colour: no fill behind it and no style on it or inside it.
+  for (const mark of marks) for (const node of [mark, ...mark.querySelectorAll<HTMLElement>("*")]) expect(node.getAttribute("style")).toBeNull();
   expect(document.querySelectorAll(".local-thread [data-project-mark]")).toHaveLength(0);
   const heading = marks[1].closest<HTMLElement>(".local-section")!;
   fireEvent.contextMenu(heading);

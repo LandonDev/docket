@@ -5,7 +5,7 @@ import { withHeldSends } from "../activity/heldSends";
 import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
 import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
-import type { WorkspaceGroup, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
+import type { WorkspaceGroup, WorkspaceIdentity, WorkspaceKey } from "../../identity";
 import { threadWorkspace } from "../../identity";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
@@ -18,8 +18,6 @@ export type Item = {
   project?: string;
   /** The row's own project, when it runs in another project than its heading's. */
   mark?: WorkspaceGroup;
-  /** The tab the mark is drawn in: its projects share out the colours. */
-  markTab?: WorkspaceTab;
   pins: number[];
   unread: boolean;
   unseen: boolean;
@@ -142,7 +140,6 @@ export function scope(
     const group = groupOf(item);
     return group && projects?.has(group.key) ? group : members[0];
   };
-  const holds = (owner: WorkspaceTab, group: WorkspaceGroup) => owner.job?.key === group.key || owner.code.some(code => code.key === group.key);
   // A row names a place only when it runs in another one than the place it is
   // listed in: that repo's mark and name. A code project's name is on no row.
   // A Work thread keeps the LifeOS project it is filed under.
@@ -151,8 +148,6 @@ export function scope(
     const other = place && group && group.key !== place.key ? group : undefined;
     item.project = other?.label ?? (item.row.lifeosProject ? item.row.projectName : undefined);
     item.mark = other;
-    // The mark takes the colour of the tab that holds its repo, as that side column shows it.
-    item.markTab = other && (tab && holds(tab, other) ? tab : identity?.tabs.find(owner => holds(owner, other)) ?? tab);
     for (const child of item.children) label(child, place);
   }
   const groups = new Map<string, Item[]>();

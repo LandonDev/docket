@@ -127,7 +127,7 @@ it("keeps a repo's actions linked, folds the archive under Earlier projects and 
     if (settings.kind !== "item") throw Error("Missing settings");
     pick(settings.id);
     expect(show).toHaveBeenLastCalledWith({ kind: "settings", project: root, workspace: workspaces[0] });
-    // Each repo's colour is one row away, where this window may change it.
+    // Each repo's logo and mascot are one row away, where this window may change it.
     expect(JSON.stringify(rows)).not.toContain("Customize");
     const open = vi.fn();
     const asked = vi.fn(() => open);

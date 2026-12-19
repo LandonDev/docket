@@ -263,8 +263,8 @@ it("names another repo on a row with its mark, a LifeOS project on a Work thread
   expect(batch).toMatchObject({ project: undefined, mark: undefined });
   expect(child("here")).toMatchObject({ project: undefined, mark: undefined });
   // A child in another repo of the tab, and one in a repo the tab does not hold, each listed once under its master.
-  expect(child("in api")).toMatchObject({ project: "API", mark: { key: api }, markTab: lab });
-  expect(child("elsewhere")).toMatchObject({ project: "SOLO", mark: { key: solo }, markTab: { key: solo } });
+  expect(child("in api")).toMatchObject({ project: "API", mark: { key: api } });
+  expect(child("elsewhere")).toMatchObject({ project: "SOLO", mark: { key: solo } });
   expect(names(view, api)).toEqual([]);
   expect(names(view, "job:lab")).toEqual(["filed", "loose"]);
   expect(view.groups.get("job:lab")!.map((item) => item.project)).toEqual(["Autumn list", undefined]);
@@ -272,7 +272,7 @@ it("names another repo on a row with its mark, a LifeOS project on a Work thread
   const one = list([lead("batch", { ...at("solo"), projectName: "Roadmap" }), thread("in web", { master: { host: "box", sessionId: "batch" } })], solo);
   const [alone] = one.groups.get(PLACE)!;
   expect(alone.project).toBeUndefined();
-  expect(alone.children[0]).toMatchObject({ project: "WEB", mark: { key: web }, markTab: lab });
+  expect(alone.children[0]).toMatchObject({ project: "WEB", mark: { key: web } });
 });
 
 it("files a need he cleared by hand under Waiting, unfinished, until a new need shows", () => {

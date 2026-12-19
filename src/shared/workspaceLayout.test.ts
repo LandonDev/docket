@@ -124,6 +124,19 @@ it('merges colour and mascot separately and keeps a reset after compacting a hid
   expect(parseWorkspaceLayout(aged, false, 35).workspaces?.[job]).toEqual({ color: a.workspaces[job].color })
 })
 
+it('keeps a project colour an older release stored: it parses, merges and syncs, though no window reads it', () => {
+  const repo = 'code:wl_first'
+  const old = { workspaces: { [repo]: { color: { value: 7, at: 30 }, mascot: { value: 'ghost', at: 10 } }, [job]: { color: { value: '#abc123', at: 5 } } } }
+  expect(WorkspaceLayoutSchema.safeParse(old).success).toBe(true)
+  expect(parseWorkspaceLayout(old)).toEqual(old)
+  // A newer computer writes the mascot alone; the stored colour rides through the merge either way round.
+  const newer = { workspaces: { [repo]: { mascot: { value: 'cat', at: 40 } } } }
+  const result = merge(old, newer)
+  expect(result).toEqual(merge(newer, old))
+  expect(result.workspaces?.[repo]).toEqual({ color: old.workspaces[repo].color, mascot: newer.workspaces[repo].mascot })
+  expect(result.workspaces?.[job]).toEqual(old.workspaces[job])
+})
+
 it('rejects paths and invalid colours on the layout wire', () => {
   for (const [field, value] of [['mascot', '/tmp/icon'], ['color', 'red'], ['color', 99]]) {
     expect(WorkspaceLayoutSchema.safeParse({ workspaces: { [job]: { [field]: { value, at: 10 } } } }).success).toBe(false)

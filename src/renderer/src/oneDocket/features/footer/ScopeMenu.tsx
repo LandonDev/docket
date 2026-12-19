@@ -64,7 +64,6 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
   if (!scope || !current || !row || row.archived || statuses.get(row.environmentId)?.transport === "unauthorized") return null;
   if (row.scope === "work" && !work.has(row.environmentId)) return null;
   const options = choices(scope, work.size > 0);
-  const tab = ports.identity.tabs.find(each => each.key === scope.key);
   const label = "New thread in";
   return (
     <div className="od-chat-scope">
@@ -88,7 +87,7 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
         rows={[
           ...options.map(({ key, label, description, project }) => ({
             kind: "item" as const, id: key, label, description, checked: key === scope.choice,
-            icon: project && projectMarkIcon(project, tab),
+            icon: project && projectMarkIcon(project),
           })),
           ...(manage?.rows.length ? [{ kind: "sep" as const }, ...manage.rows] : []),
         ]}

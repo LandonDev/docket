@@ -268,7 +268,7 @@ function List({
               options(project, event.currentTarget);
             })}
           >
-            {project && <ProjectMark group={project} tab={tab} />}
+            {project && <ProjectMark group={project} />}
             {items.length ? (
               <>
                 <span className="truncate font-semibold">{title}</span>

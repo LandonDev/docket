@@ -178,8 +178,6 @@ it('carries the repo of a thread in a job tab for its mark, and none for the tab
   const mail = activity('mail', { workspace: linked, scope: 'work' })
   const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [run, mail] }, identity, undefined, {}, 0, projects)
   expect(items.map((i) => [i.repo, i.mark?.key])).toEqual([['Research', 'code:wl_shared'], [undefined, undefined]])
-  // The mark is drawn in the item's own tab, whose colours it takes.
-  expect(items.map((i) => i.markTab?.key)).toEqual([items[0].space.key, undefined])
 })
 
 it('draws the mark of a master’s child in the tab that holds its repo, when the master’s tab does not', () => {
@@ -197,9 +195,9 @@ it('draws the mark of a master’s child in the tab that holds its repo, when th
     activity(`child-${workspaceId}`, { master: master.ref, workspace: { host: 'server', workspaceId } }))]
   const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows }, wide, undefined, {}, 0)
   const children = items.find(item => item.row === master)!.children
-  expect(children.map(child => [child.space.key, child.mark?.key, child.markTab?.key])).toEqual([
-    ['job:school', 'code:wl_shared', 'job:school'],
-    ['job:school', 'code:wl_tools', 'code:wl_tools']
+  expect(children.map(child => [child.space.key, child.mark?.key])).toEqual([
+    ['job:school', 'code:wl_shared'],
+    ['job:school', 'code:wl_tools']
   ])
 })
 

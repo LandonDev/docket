@@ -5,7 +5,7 @@ import { Folder, Plus } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../../chrome/menuRows";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
-import type { CodeGroup, CodeKey, JobKey, WorkspaceTab } from "../../identity";
+import type { CodeGroup, CodeKey, JobKey } from "../../identity";
 import { AddDialog, LinkStatus, readOnlyDescription, type OnRepoAdded } from "./AddDialog";
 import type { WorkspaceLinks } from "./useWorkspaceLinks";
 import { ProjectMark } from "../layout/ProjectMark";
@@ -13,18 +13,18 @@ import { ProjectMark } from "../layout/ProjectMark";
 export type { OnRepoAdded } from "./AddDialog";
 export { useWorkspaceLinks, type WorkspaceLinks } from "./useWorkspaceLinks";
 
-function RepoRow({ label, onRemove, grouped, repo, tab, customize }: {
-  label: string; tab?: WorkspaceTab; onRemove?: () => void; grouped?: boolean; repo?: CodeGroup; customize?: (() => void) | null;
+function RepoRow({ label, onRemove, grouped, repo, customize }: {
+  label: string; onRemove?: () => void; grouped?: boolean; repo?: CodeGroup; customize?: (() => void) | null;
 }) {
-  // The mark is the way in to its own colour, where this window may change it.
+  // The mark is the way in to its own logo and mascot, where this window may change them.
   const mark = !repo ? null : customize ? (
     <Tip label="Customize…">
       <Button size="icon-xs" variant="ghost" className="-m-[3px] pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         aria-label={`Customize ${label}`} onClick={customize}>
-        <ProjectMark group={repo} tab={tab} size="sm" />
+        <ProjectMark group={repo} size="sm" />
       </Button>
     </Tip>
-  ) : <ProjectMark group={repo} tab={tab} size="sm" />;
+  ) : <ProjectMark group={repo} size="sm" />;
   return (
     <div className="flex min-h-7 items-center gap-2 ps-1 text-[13px]">
       {grouped ? (
@@ -79,7 +79,7 @@ export function CodeSection({ model, jobKey, onAdded, row, showAdd = true, custo
               if (content === null) return null;
               return (
                 <li key={repo.key} className={row && "mb-2 last:mb-0"}>
-                  <RepoRow grouped={!!row} repo={repo} tab={tab} label={repo.label} customize={customize?.(repo)} onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
+                  <RepoRow grouped={!!row} repo={repo} label={repo.label} customize={customize?.(repo)} onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
                   {content}
                 </li>
               );

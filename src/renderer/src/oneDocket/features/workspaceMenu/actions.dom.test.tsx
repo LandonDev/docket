@@ -240,6 +240,18 @@ it("saves a job look under its stable workspace key", async () => {
   await waitFor(() => expect(save).toHaveBeenCalledWith(tab.key, { color: 2, mascot: "cat" }));
 });
 
+it("offers a project no colour and saves none, whatever an older release stored", async () => {
+  const view = { ...workspaceLayout.getSnapshot(), follow: false, confirmed: true, look: () => ({ color: 1, mascot: "ghost" }) };
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue(view);
+  const save = vi.spyOn(workspaceLayout, "setLook").mockImplementation(() => {});
+  dialog(nested("customize"));
+  fireEvent.click(await screen.findByLabelText("Mascot cat"));
+  expect(screen.queryByLabelText("Colour 3")).toBeNull();
+  expect(screen.queryByText("Colour")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(tab.code[0].key, { color: undefined, mascot: "cat" }));
+});
+
 it("leaves Customize out when this window follows or is waiting for confirmation", () => {
   expect(JSON.stringify(workspaceMenu(tab, model, [], true, false))).not.toContain("Customize");
 });

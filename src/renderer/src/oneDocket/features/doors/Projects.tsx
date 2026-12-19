@@ -43,7 +43,7 @@ const SETTINGS = ["project.setAccounts", "project.setStartOn", "plans.set", "tur
  * row is offered only where this window may do it, so a window that may change nothing gets none.
  */
 export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, active: string | undefined, show: (sheet: Sheet) => void,
-  /** Opens Customize for a repo's colour and image; null where this window may not change them. */
+  /** Opens Customize for a repo's logo and mascot; null where this window may not change them. */
   customize?: (tab: WorkspaceTab, code: CodeGroup) => (() => void) | null) {
   const picks = new Map<string, () => void>();
   const tab = identity.tabs.find(t => t.key === key);
