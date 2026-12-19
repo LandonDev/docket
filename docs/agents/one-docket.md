@@ -421,6 +421,12 @@ first three child rows, two in a two-row grid. At 880px of tile width,
 the facts move to the right of the transcript area and up to eight
 children fit. The board makes no batch request.
 
+`Place.tsx` names whose a thread is on one line under its title, the same
+in a panel, a brief and a row: the workspace’s glyph in the title’s icon
+column, its name, then the project. Under a workspace’s own heading the
+line names the project alone, and a thread with no project has no line.
+The project’s own glyph goes before `.ov-project`, where the comment says.
+
 Tiles keep their places within a section. Filter, search, sort, workspace
 and size changes take effect at once. A count from a live update must
 hold for 1.5 seconds. A press can hold off a roomier layout until release.
@@ -445,6 +451,36 @@ above any text already in view. The newest status post in the last 60
 events replaces the activity row’s latest step. The store keeps the
 latest post alongside the event cursor while folding cached rows,
 new pages and pushes. A panel makes no extra request for status.
+
+### Reply in a panel
+
+A panel holding a live slot ends in one line, **Reply** (`Reply.tsx`).
+It is always there, muted under a hairline, and grows up to 132px as he
+types. The send control shows once there are words. A panel waiting for a
+slot, a brief and a row have none: Peek is their composer.
+
+The field holds the thread’s one draft from `lib/composerDrafts.ts` while
+the panel shows. One layout effect borrows the draft from a composer
+mounted underneath, takes the saved one and registers as the draft’s
+field. Its cleanup saves the words and hands them back, so Peek and the
+full thread open with them. The field shows words alone. A draft with
+files or chips shows no field and stays whole for the thread’s composer.
+
+A send goes through `SessionActions.onSubmit`, as the composer’s does,
+with the intent from `decideComposerAction`: Enter sends, Shift+Enter
+adds a line, the modifier swaps queue and steer while the thread runs,
+and Option+Enter compacts first where the harness can. A refused send
+keeps the words and says why under the hairline. A Work or project
+thread’s send meets the same holds. A send moves no read mark.
+
+Overview’s keys skip a text field, so typing peeks, opens and moves
+nothing. Escape returns focus to the panel. `useReplyFocus` in the grid
+gives the caret back when a re-formed grid moves the field in the
+document. A panel that leaves saves its words to its own thread.
+
+No field shows for an archived thread, a computer that is not online, a
+link that may not send, or a harness the computer lacks
+(`useComposerAsks`).
 
 ### Peek
 
