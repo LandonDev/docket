@@ -29,9 +29,11 @@ export interface FallSeedStore {
 export function seedFableFalls(store: FallSeedStore, now: number): string[] {
   if (store.getSetting(FABLE_FALLS_SEEDED) === '1') return []
   const seeded: string[] = []
+  const since = now - SEED_LOOKBACK_MS
   for (const meta of store.listSessions({ archived: false })) {
-    if (meta.provider !== 'claude' || meta.model !== FABLE_FALLBACK_MODEL || store.fableFall(meta.id)) continue
-    const fellAt = store.noticeAt(meta.id, RESUMED_ON_OPUS_WORDS, now - SEED_LOOKBACK_MS)
+    // A thread the fallback moved in the lookback changed then: one untouched since is read no further.
+    if (meta.provider !== 'claude' || meta.model !== FABLE_FALLBACK_MODEL || meta.updatedAt < since || store.fableFall(meta.id)) continue
+    const fellAt = store.noticeAt(meta.id, RESUMED_ON_OPUS_WORDS, since)
     if (fellAt === null) continue
     store.putFableFall(meta.id, { model: SEEDED_FABLE_MODEL, fellAt, resetsAt: null, again: false, returnedAt: null })
     seeded.push(meta.id)

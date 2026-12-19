@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backOnWords, decideReturn, fallWords, nextFall, returnDueAt, type FableFall } from './fableReturn'
+import { backOnWords, decideReturn, FELL_AGAIN_WORDS, fallWords, nextFall, returnDueAt, type FableFall } from './fableReturn'
 import { RESUME_NIGHT_MS } from './limitResume'
 
 const fall = (over: Partial<FableFall> = {}): FableFall => ({ model: 'claude-fable-5-2', fellAt: 1_000, resetsAt: 50_000, again: false, returnedAt: null, ...over })
@@ -34,11 +34,13 @@ describe('decideReturn', () => {
     expect(decideReturn(at({ provider: 'codex' }), 2_000)).toBe(false)
   })
 
-  it('goes back once per reset: a second fall waits for the reset, a night with none known', () => {
+  it('goes back once a night: a fall after a return waits out the night, or its reset when that is later', () => {
     const again = fall({ again: true })
-    expect(decideReturn(at({ fall: again }), 49_999)).toBe(false)
-    expect(decideReturn(at({ fall: again }), 50_000)).toBe(true)
+    expect(decideReturn(at({ fall: again }), 1_000 + RESUME_NIGHT_MS - 1)).toBe(false)
+    expect(decideReturn(at({ fall: again }), 1_000 + RESUME_NIGHT_MS)).toBe(true)
     expect(returnDueAt({ fellAt: 1_000, resetsAt: null, again: true })).toBe(1_000 + RESUME_NIGHT_MS)
+    expect(returnDueAt({ fellAt: 1_000, resetsAt: 50_000, again: true })).toBe(1_000 + RESUME_NIGHT_MS)
+    expect(returnDueAt({ fellAt: 1_000, resetsAt: 2 * RESUME_NIGHT_MS, again: true })).toBe(2 * RESUME_NIGHT_MS)
     expect(returnDueAt({ fellAt: 1_000, resetsAt: 50_000, again: false })).toBe(1_000)
   })
 })
@@ -60,8 +62,9 @@ describe('words', () => {
     expect(backOnWords('claude-fable-5-2')).toBe('Back on Fable 5.2')
   })
 
-  it('says a second fall stays on Opus until the reset', () => {
-    expect(fallWords('Resumed on Opus 5.5 after Fable ran out', { again: false })).toBe('Resumed on Opus 5.5 after Fable ran out')
-    expect(fallWords('Resumed on Opus 5.5 after Fable ran out', { again: true })).toBe('Resumed on Opus 5.5 after Fable ran out; it stays on Opus until Fable resets')
+  it('says a fall after a return stays on Opus for the night, with no count of the night\'s resumes', () => {
+    expect(fallWords('Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours', { again: false })).toBe('Resumed on Opus 5.5 after Fable ran out, 1 of 3 in 12 hours')
+    expect(fallWords('Resumed on Opus 5.5 after Fable ran out, 2 of 3 in 12 hours', { again: true })).toBe(FELL_AGAIN_WORDS)
+    expect(FELL_AGAIN_WORDS).toBe('Resumed on Opus 5.5 after Fable ran out again; it stays on Opus for at least 12 hours')
   })
 })

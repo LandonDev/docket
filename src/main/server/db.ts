@@ -2148,6 +2148,11 @@ export class Store {
     ).n
   }
 
+  /** Takes back a thread's newest try: a fall after a return to Fable (shared/fableReturn.ts) is no resume of the night. */
+  forgiveLimitResume(rootId: string, sessionId: string): void {
+    this.stmt(`DELETE FROM limit_resumes WHERE rowid = (SELECT MAX(rowid) FROM limit_resumes WHERE root_id = ? AND session_id = ?)`).run(rootId, sessionId)
+  }
+
   /** These threads' newest tries went in: their harness took the nudge. */
   markLimitResumesSent(rootId: string, sessionIds: readonly string[]): void {
     const st = this.stmt(`UPDATE limit_resumes SET sent = 1 WHERE rowid = (SELECT MAX(rowid) FROM limit_resumes WHERE root_id = ? AND session_id = ?)`)

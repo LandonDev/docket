@@ -61,6 +61,9 @@ export interface ResumerHost {
   released(sessionId: string): void
   /** The computer's switch. */
   enabled(): boolean
+  /** A Fable stop of a thread that went back to Fable inside the night: its fall back to Opus 5.5 is no resume of the
+   *  night (shared/fableReturn.ts), so the cap never refuses it. */
+  free?(sessionId: string, failure?: Failure): boolean
 }
 
 export const RESUME_TICK_MS = 30_000
@@ -143,6 +146,11 @@ export class LimitResumer {
     return this.store.countLimitResumes(this.host.rootOf(sessionId), since, sessionId)
   }
 
+  /** The night's count as the rule reads it: none for a stop whose resume costs nothing (`free`). */
+  private counted(sessionId: string): { made: number; sent: number } {
+    return this.host.free?.(sessionId) ? { made: 0, sent: 0 } : { made: this.made(sessionId), sent: this.sent(sessionId) }
+  }
+
   /** Of `made`, the tries whose nudge the harness took: "resumed" is said of these alone. */
   sent(sessionId: string): number {
     if (!this.store.countLimitResumesSent) return this.made(sessionId)
@@ -173,7 +181,7 @@ export class LimitResumer {
     const view = this.host.view(row.sessionId)
     if (!view) return { do: 'drop' }
     return decideResume(
-      { ...view, why: row.why, stoppedAt: row.stoppedAt, ...(row.triedAt !== undefined ? { triedAt: row.triedAt } : {}), made: this.made(row.sessionId), sent: this.sent(row.sessionId), enabled: this.host.enabled() },
+      { ...view, why: row.why, stoppedAt: row.stoppedAt, ...(row.triedAt !== undefined ? { triedAt: row.triedAt } : {}), ...this.counted(row.sessionId), enabled: this.host.enabled() },
       this.now(),
       this.opts.waits?.()
     )
@@ -197,7 +205,7 @@ export class LimitResumer {
     if (!this.host.enabled() && !(why === 'limit' && this.host.view(sessionId)?.fallback)) return null
     const made = this.made(sessionId)
     // The failure's row is not written yet, so no reset is known: a day, until the first restamp reads the stop's own.
-    if (this.underCap(sessionId, why)) return { made, state: 'owed', until: row.stoppedAt + RESUME_STALE_MS }
+    if (this.host.free?.(sessionId, failure) || this.underCap(sessionId, why)) return { made, state: 'owed', until: row.stoppedAt + RESUME_STALE_MS }
     this.put({ ...row, told: true })
     const stamp = this.spent(sessionId, 'cap')
     // The notice is a row of its own, written once the failure's row has landed.
@@ -214,6 +222,7 @@ export class LimitResumer {
   /** Whether the night's cap leaves this thread one more try: a stop that waits for room counts the nudges that
    *  went in alone (shared/limitResume.ts `triesCounted`). */
   private underCap(sessionId: string, why: LimitStopRow['why'] | undefined = this.stops.get(sessionId)?.why): boolean {
+    if (this.host.free?.(sessionId)) return true
     return underCap(why ? triesCounted(why, this.made(sessionId), this.sent(sessionId)) : this.made(sessionId))
   }
 

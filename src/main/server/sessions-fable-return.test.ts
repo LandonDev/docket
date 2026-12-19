@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@shared/events'
 import { RESUME_BACKOFF_MS, resumedWords } from '@shared/limitResume'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
-import { STAYS_ON_OPUS_WORDS } from '@shared/fableReturn'
+import { FELL_AGAIN_WORDS } from '@shared/fableReturn'
+import { RESUME_NIGHT_MS } from '@shared/limitResume'
+import { tableMoveModule, type MoveHost } from './sessionMove'
 import { openDb, Store } from './db'
 import { FABLE_FALLS_SEEDED, seedFableFalls } from './fableReturn'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
@@ -20,6 +22,10 @@ vi.mock('./drivers', () => ({
     claude: {
       id: 'claude',
       start: async (ctx: { session: { id: string; model: string | null; reasoning?: unknown; context1m?: unknown }; emit: (event: AgentEvent) => void }) => {
+        if (ctx.session.model === 'claude-opus-5-5' && opusGate.held) {
+          opusGate.entered.add(ctx.session.id)
+          await opusGate.held
+        }
         emits.set(ctx.session.id, ctx.emit)
         spawned.push({ id: ctx.session.id, model: ctx.session.model, reasoning: ctx.session.reasoning, context1m: ctx.session.context1m })
         return {
@@ -36,6 +42,8 @@ vi.mock('./drivers', () => ({
   }
 }))
 
+/** An Opus harness boot waits here while a test holds it: his word can arrive while the fallback's nudge boots. */
+const opusGate: { held: Promise<void> | null; entered: Set<string> } = { held: null, entered: new Set() }
 const OPUS = 'claude-opus-5-5'
 const FABLE = 'claude-fable-5-2'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -64,6 +72,8 @@ function gateway(): AccountRouter {
 
 beforeEach(async () => {
   emits.clear()
+  opusGate.held = null
+  opusGate.entered.clear()
   sends.length = 0
   spawned.length = 0
   room = { fable: false, opus: true }
@@ -187,11 +197,106 @@ describe('back to Fable', () => {
     room.fable = false
     await fall(id, true)
     expect(store.fableFall(id)).toMatchObject({ again: true, returnedAt: null })
-    expect(notices(id).at(-1)).toBe(`${resumedWords('fallback', 2)}${STAYS_ON_OPUS_WORDS}`)
-    // Room again before any reset is known to have passed: it stays on Opus.
+    expect(notices(id).at(-1)).toBe(FELL_AGAIN_WORDS)
+    // Room again before the night is out: it stays on Opus.
     room.fable = true
     await registry.send(id, 'next')
     expect(registry.get(id)?.model).toBe(OPUS)
+  })
+
+  it('a return never costs the night: three resets in 12 hours and the thread never gives up', async () => {
+    const id = await thread()
+    const start = now
+    await fall(id)
+    // Reset one: back on Fable.
+    now = start + 4 * 3_600_000
+    room.fable = true
+    await registry.send(id, 'reset one')
+    await settled(id)
+    expect(registry.get(id)?.model).toBe(FABLE)
+    // Fable is out again: a fall that costs nothing, and the thread stays on Opus the rest of the night.
+    room.fable = false
+    await fall(id)
+    expect(notices(id).at(-1)).toBe(FELL_AGAIN_WORDS)
+    expect(registry.resumer.made(id)).toBe(1)
+    // Reset two and three: room each time, and every turn goes on, on Opus.
+    for (const hours of [8, 11]) {
+      now = start + hours * 3_600_000
+      room.fable = true
+      await registry.send(id, `reset at ${hours}h`)
+      await settled(id)
+      expect(registry.get(id)?.model).toBe(OPUS)
+      expect(registry.get(id)?.failure ?? null).toBeNull()
+    }
+    // The night is out: the next turn with room goes back.
+    now = start + 4 * 3_600_000 + RESUME_NIGHT_MS + 60_000
+    await registry.send(id, 'a new night')
+    expect(registry.get(id)?.model).toBe(FABLE)
+    expect(notices(id).some((m) => m.includes('waiting for you'))).toBe(false)
+  })
+
+  it('a Fable stop after a return falls back even when the night\'s resumes are spent', async () => {
+    const id = await thread()
+    await fall(id)
+    room.fable = true
+    await registry.send(id, 'back')
+    await settled(id)
+    expect(registry.get(id)?.model).toBe(FABLE)
+    // Three more resumes of the night (cut turns, say) leave none.
+    for (let i = 0; i < 3; i++) store.addLimitResume(id, now, now - RESUME_NIGHT_MS, [id])
+    room.fable = false
+    await fall(id)
+    expect(notices(id).at(-1)).toBe(FELL_AGAIN_WORDS)
+    expect(notices(id).some((m) => m.includes('waiting for you'))).toBe(false)
+  })
+
+  it('a model he names that is the one it is on is his too: by message and in the picker', async () => {
+    const byMessage = await thread()
+    await fall(byMessage)
+    await registry.send(byMessage, 'stay on opus', { model: OPUS })
+    await settled(byMessage)
+    expect(store.fableFall(byMessage)).toBeNull()
+    room.fable = true
+    await registry.send(byMessage, 'next')
+    expect(registry.get(byMessage)?.model).toBe(OPUS)
+    room.fable = false
+    const inPicker = await thread()
+    await fall(inPicker)
+    await registry.tune(inPicker, { model: OPUS })
+    expect(store.fableFall(inPicker)).toBeNull()
+  })
+
+  it('his word while the fallback\'s Opus boots takes Opus, and the fall is recorded all the same', async () => {
+    const id = await thread()
+    let release!: () => void
+    opusGate.held = new Promise<void>((r) => (release = r))
+    const emit = emits.get(id)!
+    emit({ type: 'status', status: 'running' })
+    emit(FABLE_OUT)
+    emit({ type: 'status', status: 'idle' })
+    for (let i = 0; i < 100 && !opusGate.entered.has(id); i++) await sleep(20)
+    expect(opusGate.entered.has(id)).toBe(true)
+    const sent = registry.send(id, 'his word meanwhile')
+    await sleep(50)
+    release()
+    opusGate.held = null
+    await sent
+    await sleep(100)
+    expect(registry.get(id)?.model).toBe(OPUS)
+    expect(store.fableFall(id)).toMatchObject({ model: FABLE, again: false, returnedAt: null })
+  })
+
+  it('the record rides a move to another computer (the fable-return move module)', async () => {
+    const id = await thread()
+    await fall(id)
+    const thereDb = openDb(join(root, 'there.db'))
+    const there = new Store(thereDb)
+    const module = tableMoveModule('fable-return', 'fable_falls')
+    const rows = module.rows!({ db } as unknown as MoveHost, [id])
+    expect(rows).toHaveLength(1)
+    module.land!({ db: thereDb } as unknown as MoveHost, rows, { ids: [id], from: 'env_here', workspaceId: null, land: (p) => p })
+    expect(there.fableFall(id)).toEqual(store.fableFall(id))
+    thereDb.close()
   })
 })
 

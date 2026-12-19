@@ -1,5 +1,5 @@
 import { modelInfo } from './catalog'
-import { FABLE_FALLBACK_MODEL, isFableModel, RESUME_NIGHT_MS } from './limitResume'
+import { FABLE_FALLBACK_MODEL, isFableModel, RESUME_NIGHT_HOURS, RESUME_NIGHT_MS } from './limitResume'
 
 /**
  * Back to Fable (docs/agents/provider-traffic.md "Back on Fable"): a thread the fallback moved to Opus 5.5 when Fable
@@ -22,10 +22,11 @@ export interface FableFall {
   returnedAt: number | null
 }
 
-/** The earliest a fall may go back. A first fall goes as soon as Fable has room; a fall after a return waits for the
- *  reset of the stop that caused it (a night when none is known), so a thread goes back at most once per reset. */
+/** The earliest a fall may go back. A first fall goes as soon as Fable has room. A fall after a return holds the thread
+ *  on Opus for the rest of the night and past the reset of the stop that caused it, whichever is later: at most one
+ *  return a night, so a return never costs a thread its night's resumes. */
 export function returnDueAt(fall: Pick<FableFall, 'fellAt' | 'resetsAt' | 'again'>): number {
-  return fall.again ? (fall.resetsAt ?? fall.fellAt + RESUME_NIGHT_MS) : fall.fellAt
+  return fall.again ? Math.max(fall.resetsAt ?? 0, fall.fellAt + RESUME_NIGHT_MS) : fall.fellAt
 }
 
 /** Whether a thread goes back to Fable at this turn start. `room` is Fable's room on an account the thread may use
@@ -50,8 +51,9 @@ export function nextFall(prior: FableFall | null, model: string, fellAt: number,
 /** The row when a thread goes back: "Back on Fable 5.2". */
 export const backOnWords = (model: string): string => `Back on ${modelInfo('claude', model)?.label ?? 'Fable'}`
 
-/** What a fall's row adds when it came after a return: the thread stays on Opus until Fable resets. */
-export const STAYS_ON_OPUS_WORDS = '; it stays on Opus until Fable resets'
+/** The row of a fall that came after a return. It is no resume of the night's three (the host takes its charge back),
+ *  so it names no count: "Resumed on Opus 5.5 after Fable ran out again; it stays on Opus for at least 12 hours". */
+export const FELL_AGAIN_WORDS = `Resumed on Opus 5.5 after Fable ran out again; it stays on Opus for at least ${RESUME_NIGHT_HOURS} hours`
 
-/** The fall's row, said once more for a second fall in a window. */
-export const fallWords = (words: string, fall: Pick<FableFall, 'again'>): string => (fall.again ? `${words}${STAYS_ON_OPUS_WORDS}` : words)
+/** The fall's row: its own words for a first fall, `FELL_AGAIN_WORDS` for one after a return. */
+export const fallWords = (words: string, fall: Pick<FableFall, 'again'>): string => (fall.again ? FELL_AGAIN_WORDS : words)

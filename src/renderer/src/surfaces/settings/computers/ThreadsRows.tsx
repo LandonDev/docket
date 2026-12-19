@@ -4,12 +4,14 @@ import { DRAIN_CEILING_MAX_MIN, DRAIN_WINDOW_MAX_MIN, type DrainSettings } from 
 import type { KeeperState } from "@server/shared/contract-keeper";
 import type { LimitSettings } from "@server/shared/contract-limits";
 import { RESUME_CAP_WORDS } from "@server/shared/limitResume";
+import { FABLE_RETURN_FEATURE } from "@server/shared/capabilities";
 import type { RemoteStatus } from "@server/shared/contract-remote";
 import { PageSection, type SkeletonRow } from "../../../components/page";
 import { SettingSwitch } from "../../../components/setting-switch";
 import { Button } from "../../../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
 import { forgetAttachmentSettings } from "../../../lib/attachmentUpload";
+import { LOCAL_ENVIRONMENT_ID, registry, useEnvironmentStatus } from "../../../lib/connection";
 import { useHostPlatform } from "../../../lib/hostPlatform";
 import { harnessOffered } from "../../../lib/models";
 import { computerInLine } from "../../../lib/settings/computerName";
@@ -195,9 +197,12 @@ const AGY_SWITCH_WORDS = "Google may suspend accounts used in turn";
 
 function LimitRows({ host, rows, manage }: { host: Host; rows: "here" | "pc"; manage: boolean }) {
   const limits = useComputerRead<LimitSettings>(host, "limits.settings");
+  // A computer from before the switch back to Fable draws two rows: its loading rows are two as well.
+  const hello = useEnvironmentStatus(host.environmentId === LOCAL_ENVIRONMENT_ID ? registry.primaryEnvironmentId : host.environmentId).lastHello;
+  const returns = hello?.features?.includes(FABLE_RETURN_FEATURE) ?? false;
   if (limits.value === undefined && lacksMethod(limits.error)) return null;
   return (
-    <SectionRead read={limits} computer={host.environmentId} rows={[{ description: true, control: "switch" }, { control: "switch" }, { control: "switch" }]}>
+    <SectionRead read={limits} computer={host.environmentId} rows={[{ description: true, control: "switch" }, { control: "switch" }, ...(returns ? [{ control: "switch" as const }] : [])]}>
       {(value) => (
         <>
           <LimitRow host={host} id={`${rows}.resume`} field="resume" label="Resume after a usage limit or a dropped turn" description={RESUME_CAP_WORDS} settings={value} onSettings={limits.set} manage={manage} />

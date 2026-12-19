@@ -999,25 +999,31 @@ routed to (aliax-core's `forward`). Two listeners:
     old figure. Sol's round-1 lead was right and Opus's was not: a reset
     the clock alone passed counted as room (sessions-limit-vouch.test.ts
     fails on the code before the fix).
-  - **Back on Fable** (src/shared/fableReturn.ts the rule and the words, `fableReturnOf` and the record in
-    sessions.ts, the `fable_falls` table). The nudge that moves a Fable thread to Opus 5.5 (the host's fallback or
-    his Resume as Opus press) records the Fable it had, when it fell, and the reset of the stop behind it. At the
-    next turn a message starts (idle, stopped or in error: never inside a turn, never a watching thread, whose
-    background command a new harness would end, never a host nudge), the thread goes back to that Fable at the
-    effort and context it has, when his switch is on, the row is still on Opus 5.5 and Fable has room the host
-    can vouch for on an account the thread may use (`roomRead` with its pin, by a read after the fall; unknown is
-    no, and the read it asks for serves the next turn). Its row says "Back on Fable 5.2". A model he names, with a
-    message or in the picker (`tune`), is his: the record goes, and nothing moves the thread back. A thread started
-    on Opus has no record. If Fable refuses again inside a night of the return, the fallback moves it once more,
-    its row adds "; it stays on Opus until Fable resets", and it waits for that stop's reset (a night with none
-    known) before it goes back again: one return per reset window, each fall counted in the resume cap as before.
-    With the fallback off nothing falls, so nothing returns; with the resume switch off a Fable stop waits for its
-    reset as before. Once per computer at the resumer's start (`seedFableFalls`, src/main/server/fableReturn.ts,
-    the setting `limits.fableReturn.seeded`), a thread still on Opus 5.5 whose row says "Resumed on Opus 5.5
-    after Fable ran out" within 48 hours gets a record for Fable 5.2: the falls of 2026-12-19 (29 threads on
-    the box's records), before falls were recorded. The record stays on the host: a thread moved to another
-    host goes back only by his pick. Tests: src/shared/fableReturn.test.ts, sessions-fable-return.test.ts.
-    Proof: `bun scripts/e2e-fable-return.ts` after a build.
+  - **Back on Fable** (src/shared/fableReturn.ts the rule and the words, `fableReturnOf`, `recordFall` and
+    `fallsFree` in sessions.ts, the `fable_falls` table). The nudge that moves a Fable thread to Opus 5.5 (the host's
+    fallback, his Resume as Opus press, or his word taking that nudge's Opus while it boots) records the Fable it
+    had, when it fell, and the reset of the stop behind it. At the next turn a message starts (idle, stopped or in
+    error: never inside a turn, never a watching thread, whose background command a new harness would end, never a
+    host nudge), the thread goes back to that Fable at the effort and context it has, when his switch is on, the
+    row is still on Opus 5.5 and Fable has room the host can vouch for on an account the thread may use (`roomRead`
+    with its pin, by a read after the fall; unknown is no, and the read it asks for serves the next turn). The
+    return's model rides that turn's settings alone, never the message's stored options. Its row says "Back on
+    Fable 5.2". A model he names, with a message or in the picker (`tune`), the one it is on included, is his: the
+    record goes, and nothing moves the thread back. A thread started on Opus has no record.
+    **A return never costs the night.** A Fable stop inside a night (12 h) of a return is free (`fallsFree`, the
+    resumer's `free`): the cap never refuses it, and its charge is taken back once its nudge goes in
+    (`forgiveLimitResume`). Its row says "Resumed on Opus 5.5 after Fable ran out again; it stays on Opus for at
+    least 12 hours", and it does: the next return waits out the night, or the stop's reset when that is later
+    (`returnDueAt`). So a night holds one return at most, and a thread that went back never gives up where staying
+    on Opus would have gone on. With the fallback off nothing falls, so nothing returns; with the resume switch off
+    a Fable stop waits for its reset as before. The record rides a move (move module `fable-return`; an older host
+    refuses the move by name). Once per computer, after the launch settles (`seedFableFalls`,
+    src/main/server/fableReturn.ts, the setting `limits.fableReturn.seeded`; it reads only threads changed in its
+    lookback), a thread still on Opus 5.5 whose row says "Resumed on Opus 5.5 after Fable ran out" within 48 hours
+    gets a record for Fable 5.2: the falls of 2026-12-19 (29 threads on the box's records), before falls were
+    recorded. The hello's `limits.fableReturn` feature (capabilities.ts) tells Settings to draw the row's loading
+    bone. Tests: src/shared/fableReturn.test.ts, sessions-fable-return.test.ts. Proof:
+    `bun scripts/e2e-fable-return.ts` after a build.
   - **An Antigravity thread counts its own account alone.** No gateway
     moves its request, so its own row's room is the whole answer, read
     from agy's own usage and never vouched as above; its Google account
