@@ -3399,6 +3399,7 @@ describe('a marked thread lands only while it may: its access and its link, read
 
   it('lands a project workspace chat from its private tree into the local linked checkout', async () => {
     const { reviews, impl, merge } = markedSetup()
+    reg.setReview(ON)
     projectSide(impl, 'repo')
     impl.projectId = null
     impl.workspaceId = 'local-copy'
@@ -3415,6 +3416,7 @@ describe('a marked thread lands only while it may: its access and its link, read
     const { reviews, impl, calls } = markedSetup()
     impl.scope = 'work'
     expect(await reviews.mergeBranch(impl, {})).toMatch(/open a linked repo/)
+    reg.setReview(ON)
     projectSide(impl, 'job')
     const pending = reviews.mergeBranch(impl, {})
     await tick()
@@ -3424,8 +3426,9 @@ describe('a marked thread lands only while it may: its access and its link, read
     expect(calls).toEqual([])
   })
 
-  it.each(['job', 'repo'])('%s side requires a review of the project diff even with optional review off, and refuses any other branch', async side => {
+  it.each(['job', 'repo'])('%s side reviews the project diff when enabled, and refuses any other branch', async side => {
     const { reviews, impl, calls } = markedSetup()
+    reg.setReview(ON)
     projectSide(impl, side)
     expect(await reviews.mergeBranch(impl, { branch: 'other' })).toContain('tc/link-')
     const pending = reviews.mergeBranch(impl, {})
@@ -3442,6 +3445,7 @@ describe('a marked thread lands only while it may: its access and its link, read
 
   it.each(['job', 'repo'].flatMap(side => ['same', 'base', 'target'].map(change => ({ side, change }))))('$side side reuses a project pass only for the same base and target ($change)', async ({ side, change }) => {
     const { reviews, impl, calls, merge, bundle } = markedSetup()
+    reg.setReview(ON)
     projectSide(impl, side)
     merge.mockRejectedValueOnce(new MergeRefusal('push failed'))
     const first = reviews.mergeBranch(impl, {})
@@ -3472,6 +3476,7 @@ describe('a marked thread lands only while it may: its access and its link, read
 
   it.each(['job', 'repo'])('%s side refuses Merge anyway when the project branch head changed after review', async side => {
     const { reviews, impl, calls, bundle } = markedSetup()
+    reg.setReview(ON)
     projectSide(impl, side)
     const pending = reviews.mergeBranch(impl, {})
     await tick()
@@ -3485,6 +3490,7 @@ describe('a marked thread lands only while it may: its access and its link, read
 
   it.each(['job', 'repo'])('%s side holds a reviewed project branch when landing would rebase it', async side => {
     const { reviews, impl, calls } = markedSetup({ targetMoved: true })
+    reg.setReview(ON)
     projectSide(impl, side)
     const pending = reviews.mergeBranch(impl, {})
     await tick()

@@ -777,7 +777,11 @@ it('checks the other job by name, fetches only by the home’s link and refuses 
     expect(await call('remote')).toMatchObject({ structuredContent: { target: 'main' } })
     expect(fetchRepo).toHaveBeenCalledWith('box', link.codeLinkId)
     expect(peer.store.getSession(thread.id)?.openedRepo?.linkId).toBe(link.id)
-    await expect(call()).rejects.toThrow(/already opened/)
+    await expect(call()).resolves.toMatchObject({ structuredContent: { target: 'master' } })
+    const row = peer.store.getSession(thread.id)!
+    expect(row.openedRepo?.linkId).toBe(link.id)
+    expect(row.openedRepos).toHaveLength(2)
+    await expect(call(other.id)).rejects.toThrow(/not linked/)
   } finally { vi.unstubAllEnvs() }
 })
 

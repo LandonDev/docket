@@ -139,6 +139,46 @@ export interface MergeReviewGit {
 const markedLanding = (s: SessionMeta) => !!s.openedRepo || markedCode(s)
 const projectLanding = (s: SessionMeta) => !!s.openedRepo || repoThread(s)
 
+// The first checkout on the session is for older readers. Select a copy
+// for this call only. Never change which checkout another call sees.
+function forLanding(session: SessionMeta, repo?: string): SessionMeta {
+  const first = session.openedRepo
+  if (repo === undefined && session.scope !== 'work')
+    return first ? { ...session, openedRepo: undefined } : session
+  const id = repo ?? first?.workspaceId
+  if (!id) return session
+  const opened = session.openedRepos?.find(r => r.workspaceId === id)
+  if (!opened) {
+    if (!session.openedRepos && first?.workspaceId === id) return session
+    throw new MergeRefusal('Open this workspace repo with repo_open before landing it.')
+  }
+  if (opened.mode !== 'write' || !opened.branch) throw new MergeRefusal('A read checkout cannot land. Open the repo in write mode first.')
+  return { ...session, openedRepo: opened }
+}
+
+function assignedBranch(session: SessionMeta) {
+  return session.openedRepos?.find(r => r.linkId === session.openedRepo?.linkId)?.branch ?? linkBranch(session.id)
+}
+
+// An override or a held landing outlives the call. Recover the exact grant
+// from its branch, and never use another repo's permission for this run.
+function forRecordedLanding(session: SessionMeta, run: { branch: string; cwd: string; target: string }): SessionMeta {
+  const repo = session.openedRepos?.find(r => r.branch === run.branch)
+  const selected = forLanding(session, repo?.workspaceId)
+  const opened = selected.openedRepo
+  if ((opened && (assignedBranch(selected) !== run.branch || opened.base !== run.cwd || opened.target !== run.target)) ||
+      (!opened && run.branch.startsWith(linkBranch(session.id) + '-')))
+    throw new MergeRefusal('The checkout for this landing changed.')
+  return selected
+}
+
+// Purdue is the strict workspace. Keep the protection on older marks
+// whose job sector is unknown.
+const protectsInstructions = (s: SessionMeta) => {
+  const sector = s.openedRepo?.sector ?? s.linkFrom?.projectSector
+  return markedLanding(s) && (!sector || sector === 'purdue')
+}
+
 export interface MergeReviewDeps {
   registry: Pick<
     SessionRegistry,
@@ -248,6 +288,7 @@ const firstSentence = (text: string): string => (/^.*?[.;:](?=\s|$)/.exec(text.t
 
 /** One landing of one thread, from the call that began it to its outcome. */
 interface Flight {
+  repo?: string
   /** its own, for the record kept in settings (`Owed.id`) */
   id: string
   sessionId: string
@@ -348,6 +389,7 @@ const LOST_REPORT_DELAY_MS = 5000
  *  again (`rearm`), in the place it had (gateQueue.ts `keepIn`). Gone once the merge begins or the landing ends. */
 const REARM_PREFIX = 'landing:rearm:'
 interface Rearm {
+  repo?: string
   id: string
   branch: string
   push?: boolean
@@ -474,7 +516,7 @@ export class MergeReviews {
 
   private rearmable(flight: Flight, at: Rearm['at']): void {
     if (this.closed || !flight.branch) return
-    const record: Rearm = { id: flight.id, branch: flight.branch, ...(flight.push !== undefined ? { push: flight.push } : {}), at }
+    const record: Rearm = { id: flight.id, repo: flight.repo, branch: flight.branch, ...(flight.push !== undefined ? { push: flight.push } : {}), at }
     this.deps.store.setSetting(`${REARM_PREFIX}${flight.sessionId}`, JSON.stringify(record))
   }
 
@@ -526,7 +568,7 @@ export class MergeReviews {
         if (owed) this.answerLost(owedKey, owed)
         continue
       }
-      const flight = this.begin(session, { branch: record.branch, ...(record.push !== undefined ? { push: record.push } : {}) })
+      const flight = this.begin(session, { repo: record.repo, branch: record.branch, ...(record.push !== undefined ? { push: record.push } : {}) })
       // The record is the new landing's from now (its id), so a restart before it reaches the line runs it again too,
       // and its end clears it.
       this.deps.store.setSetting(key, JSON.stringify({ ...record, id: flight.id } satisfies Rearm))
@@ -700,14 +742,17 @@ export class MergeReviews {
    *  stands) while the landing runs on to a `<merge-report>`; `signal`
    *  aborting, or the turn ending any other way, cancels the landing
    *  before its merge. A call while a landing is in flight joins it. */
-  mergeBranch(session: SessionMeta, args: { branch?: string; push?: boolean; cancel?: boolean }, signal?: AbortSignal): Promise<string> {
-    if (repoThread(session) && session.agentType === 'reviewer')
+  mergeBranch(session: SessionMeta, args: { repo?: string; branch?: string; push?: boolean; cancel?: boolean }, signal?: AbortSignal): Promise<string> {
+    if ((repoThread(session) || args.repo !== undefined) && session.agentType === 'reviewer')
       return Promise.resolve('refused: a project reviewer reports findings and cannot land a branch.')
     if (session.scope === 'work' && (!session.openedRepo || session.agentType === 'reviewer'))
       return Promise.resolve('refused: open a linked repo in this Work thread first.')
     // A prototype shows looks and never lands, nor does a subagent under it, here or spawned here from another host (landsNothing.ts).
     if (landsNothing(session, { get: (id) => this.deps.registry.get(id), getSetting: (key) => this.deps.store.getSetting(key) })) return Promise.resolve(PROTOTYPE_NO_MERGE)
     const flying = this.flights.get(session.id)
+    const requestedRepo = args.repo ?? (session.scope === 'work' ? session.openedRepo?.workspaceId : undefined)
+    if (flying && (!args.cancel || args.repo !== undefined) && flying.repo !== requestedRepo)
+      return Promise.resolve('refused: another repo is landing in this thread. Call merge_branch again after it finishes.')
     if (args.cancel && !flying && this.rearmAtBoot.has(session.id)) return Promise.resolve(this.cancelRearm(session.id))
     if (args.cancel) return this.cancelLanding(flying)
     if (this.closed) return Promise.resolve(`refused: the app is shutting down, so no landing starts now. Call ${MERGE_BRANCH_TOOL_NAME} again once it is back.`)
@@ -803,9 +848,10 @@ export class MergeReviews {
 
   /** Starts the thread's landing. It runs to its outcome whoever waits:
    *  with no call on it at the end, the outcome goes out as a report. */
-  private begin(session: SessionMeta, args: { branch?: string; push?: boolean }): Flight {
+  private begin(session: SessionMeta, args: { repo?: string; branch?: string; push?: boolean }): Flight {
     let named!: () => void
     const flight: Flight = {
+      repo: args.repo ?? (session.scope === 'work' ? session.openedRepo?.workspaceId : undefined),
       id: nanoid(8),
       sessionId: session.id,
       startedAt: this.now(),
@@ -1130,7 +1176,8 @@ export class MergeReviews {
     }
   }
 
-  private async mergeBranchNow(session: SessionMeta, args: { branch?: string; push?: boolean }, flight: Flight, named: () => void): Promise<Outcome> {
+  private async mergeBranchNow(session: SessionMeta, args: { repo?: string; branch?: string; push?: boolean }, flight: Flight, named: () => void): Promise<Outcome> {
+    session = forLanding(session, flight.repo)
     const opened = session.openedRepo
     const projectId = opened ? opened.projectId : session.projectId
     const project = projectId ? this.deps.registry.getProject(projectId) : null
@@ -1139,22 +1186,26 @@ export class MergeReviews {
     // The linked checkout here holds the target, including after a move.
     const workspace = !projectId && !opened && repoThread(session)
       ? this.deps.registry.listWorkspaces?.().find(w => w.id === session.workspaceId && w.kind !== 'work') : null
-    if (repoThread(session) && !project && !workspace) return notLanded('refused: this project has no linked checkout here.')
+    if (!opened && repoThread(session) && !project && !workspace) return notLanded('refused: this project has no linked checkout here.')
     const repoCwd = opened?.base ?? project?.cwd ?? workspace?.path ?? cwd
     const target = opened?.target ?? project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
     if (!target) return notLanded(`refused: ${repoCwd} has no project branch and no master or main to merge into`)
     // A marked code thread (docs/agents/workspace-links.md "What a marked thread keeps") lands the branch its own
     // worktree was made on and no other, and only at full access: the landing runs that branch's scripts as the app.
+    let pinnedBranch: string | undefined
     if (markedLanding(session)) {
       // Its own branch is the one its root's worktree was made on; a subagent of it works there too.
       let root = session
       for (let up = 0; !opened && root.parentId && up < 32; up++) root = this.deps.registry.get(root.parentId) ?? { ...root, parentId: null }
-      const [assigned, own, asked] = [linkBranch(root.id), await this.git.branchOf(cwd), args.branch?.trim()]
+      const [assigned, own, asked] = [opened ? assignedBranch(session) : linkBranch(root.id), await this.git.branchOf(cwd), args.branch?.trim()]
       if (own !== assigned || (asked && asked !== assigned)) return notLanded(markedLandsOwnBranch(assigned, own, asked))
+      pinnedBranch = assigned
       const barred = await this.markedBar(session)
       if (barred) return notLanded(barred)
     }
-    const branch = args.branch?.trim() || (await this.git.branchOf(cwd))
+    const branch = pinnedBranch || args.branch?.trim() || (await this.git.branchOf(cwd))
+    if (!opened && branch && session.openedRepos?.some(r => r.branch === branch))
+      return notLanded('refused: use merge_branch with the repo ID from repo_open for this branch.')
     if (!branch) return notLanded(`refused: ${cwd} is not on a branch; pass \`branch\``)
     flight.branch = branch
     flight.target = target
@@ -1176,12 +1227,12 @@ export class MergeReviews {
       }
     }
     // A marked code thread lands code, never a file his own threads load as instructions or settings (work/links/rule.ts).
-    if (markedLanding(session)) {
+    if (protectsInstructions(session)) {
       const kept = await this.harnessFiles(repoCwd, target, bundle.head)
       if (kept.length) return notLanded(landsNoHarnessFiles(branch, target, kept))
     }
     const { settings } = this.deps.registry.effectiveReview(projectId)
-    if (!settings.beforeMerge && !projectLanding(session)) {
+    if (!settings.beforeMerge) {
       return this.mergeAndRow(session, flight, {
         runId: nanoid(10),
         sessionId: session.id,
@@ -1206,7 +1257,7 @@ export class MergeReviews {
     }
     // A head this thread already got through review merges without a second one.
     const passed = [...this.runs.values()].find(
-      (r) => r.sessionId === session.id && r.state === 'passed' && r.head === bundle.head && r.branch === branch && (!projectLanding(session) || (r.base === bundle.base && r.target === target))
+      (r) => r.sessionId === session.id && r.state === 'passed' && r.head === bundle.head && r.branch === branch && r.cwd === repoCwd && (!projectLanding(session) || (r.base === bundle.base && r.target === target))
     )
     if (passed) {
       passed.push = push
@@ -1520,6 +1571,7 @@ ${bundle.diff}
     hold: { cwd: string; branch: string; target: string; push: boolean; head: string; /** a commit an earlier pass rebased `head` to, moved the branch to, and never checked */ rebased?: string },
     opts: { checked?: (head: string) => void; rebased?: (head: string) => void; signal?: AbortSignal; atTurn?: () => void; live?: () => void } = {}
   ): Promise<MergeResult & { rebased: boolean }> {
+    session = forRecordedLanding(session, hold)
     // The batch engine closing, or this: either stops it before its next step.
     const stop = opts.signal ? AbortSignal.any([opts.signal, this.closing.signal]) : this.closing.signal
     const open = (): void => {
@@ -1551,7 +1603,15 @@ ${bundle.diff}
           open()
           // The close read again at the move and before the push (mergeBranch.ts `beforeMove`): a move made stays, and the
           // next pass pushes it. The master is read once, at the merge's first write (`atFirstWrite`).
-          return { ...(await this.git.fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head, atFirstWrite(opts.live, async () => open()))), rebased: false }
+          const beforeMove = atFirstWrite(opts.live, async () => {
+            open()
+            if (session.openedRepo) {
+              const reason = await this.markedBar(session)
+              if (reason) throw new MergeRefusal(reason)
+              open()
+            }
+          })
+          return { ...(await this.git.fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head, beforeMove)), rebased: false }
         }
         if (hold.branch === hold.target || (await has(hold.head, hold.target))) return asHeld()
         if (await has(hold.target, hold.head)) {
@@ -1626,8 +1686,9 @@ ${bundle.diff}
     if (this.closed) throw new Error('the app is shutting down; merge anyway once it is back')
     const run = this.heldRun(sessionId, runId)
     if (!run) throw new Error('no held review to merge past')
-    const session = this.deps.registry.get(sessionId)
-    if (!session) throw new Error(`unknown session: ${sessionId}`)
+    const row = this.deps.registry.get(sessionId)
+    if (!row) throw new Error(`unknown session: ${sessionId}`)
+    const session = forRecordedLanding(row, run)
     // The app closing while it waits its turn, or as it goes: it leaves the line, and nothing moves after the close
     // (read again at each step and in the instant before the target moves).
     const closedNow = async (): Promise<void> => {
@@ -1662,7 +1723,11 @@ ${bundle.diff}
           // read, a commit made since the review with it, and that one commit is what merges.
           const head = await this.git.headOf(run.cwd, run.branch)
           if (projectLanding(session) && head !== run.head) throw new MergeRefusal('The branch changed since review. Call merge_branch again for a fresh review.')
-          const kept = await this.harnessFiles(run.cwd, run.target, head)
+          if (session.openedRepo && run.push) {
+            const ahead = await this.git.unpushedOn(run.cwd, run.target)
+            if (ahead) throw new MergeRefusal(markedUnpushedWords(run.target, ahead))
+          }
+          const kept = protectsInstructions(session) ? await this.harnessFiles(run.cwd, run.target, head) : []
           if (kept.length) throw new MergeRefusal(landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''))
           return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, head, open)
         },
@@ -1873,7 +1938,7 @@ ${bundle.diff}
     if (moved) return { kind: 'refused', why: moved, gate, rebased }
     // A marked thread's landing is the one commit the landing holds (`run.head`): its paths are read once more
     // here, under the lock.
-    if (isMarked) {
+    if (protectsInstructions(session)) {
       try {
         const kept = await this.harnessFiles(run.cwd, run.target, run.head)
         if (kept.length) return { kind: 'refused', why: landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''), gate, rebased }
@@ -1889,6 +1954,8 @@ ${bundle.diff}
     let held: string | null
     try {
       // A hold records the commit that was checked: the batch's end merges that one, never whatever the branch has become.
+      if (session.openedRepo && this.deps.pushesFirst?.(session))
+        throw new MergeRefusal('The batch owner on another host cannot verify this private checkout for a held merge.')
       held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [], head: run.head }, stop)) ?? null
     } catch (err) {
       // The batch could not be asked (the master's host out of reach, the push refused): the review stands, the merge does not.
@@ -1907,7 +1974,11 @@ ${bundle.diff}
     try {
       // By the commit, not the name: a commit made since the last check stays out, on the branch and on a branch
       // that IS the target alike (there the push names the commit that was reviewed and gated).
-      const result = await this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, run.head)
+      const result = await this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, run.head,
+        session.openedRepo ? async () => {
+          const reason = await bar()
+          if (reason) throw new MergeRefusal(reason)
+        } : undefined)
       return { kind: 'landed', result, gate, rebased }
     } catch (err) {
       const merge = err instanceof MergeRefusal ? (err.unknown ? ('unknown' as const) : err.merged ? ('unpushed' as const) : null) : null

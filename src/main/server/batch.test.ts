@@ -515,6 +515,7 @@ describe('Batches: land', () => {
     expect(state.held).toEqual(['a'])
     expect(steps(state).land).toEqual(['running', '1 held for the end'])
     expect(state.steps[0].log).toEqual(['feat-a held for the end'])
+    expect(() => b.hold(a, { cwd: '/other', branch: 'feat-side', target: 'main', push: true, subjects: [] })).toThrow(/cannot replace/)
     expect(b.hold(meta('x'), { cwd: '/repo', branch: 'x', target: 'master', push: false, subjects: [] })).toBeNull()
   })
 

@@ -920,6 +920,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.mergeBranch'),
     params: z.object({
       sessionId: z.string(),
+      repo: z.string().min(1).optional(),
       branch: z.string().optional(),
       push: z.boolean().optional(),
       cancel: z.boolean().optional()
