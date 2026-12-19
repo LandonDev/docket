@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
 import {
+  PUBLISH_DEADLINE_MS,
   PUBLISH_OFFER,
   PublishCallerSchema,
   PublishStartParamsSchema,
@@ -198,7 +199,7 @@ export class LocalPublish {
     let partial = ''
     const done = this.mac
       .run(args, {
-        deadlineAt: Date.now() + (this.deps.deadlineMs ?? 90 * 60_000),
+        deadlineAt: Date.now() + (this.deps.deadlineMs ?? PUBLISH_DEADLINE_MS),
         progress: (chunk) => {
           const lines = (partial + chunk).split('\n')
           partial = lines.pop() ?? ''

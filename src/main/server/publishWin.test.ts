@@ -3,7 +3,7 @@ import { WIN_COMMAND, WindowsHalf } from './publishWin'
 
 const SHA = 'c0ffee0000000000000000000000000000000000'
 
-function rig(opts: { tagAt?: string; exit?: number; lines?: string[] } = {}) {
+function rig(opts: { tagAt?: string; exit?: number; lines?: string[]; hang?: boolean; ceilingMs?: number } = {}) {
   const gits: string[] = []
   const shells: { run: string; cwd: string }[] = []
   const removed: string[] = []
@@ -16,9 +16,13 @@ function rig(opts: { tagAt?: string; exit?: number; lines?: string[] } = {}) {
     shell: (run, cwd, onLine) => {
       shells.push({ run, cwd })
       for (const l of opts.lines ?? []) onLine(l)
-      return { done: Promise.resolve({ code: opts.exit ?? 0, signal: null }), stop: () => {} }
+      if (!opts.hang) return { done: Promise.resolve({ code: opts.exit ?? 0, signal: null }), stop: () => {} }
+      let end!: () => void
+      const done = new Promise<{ code: number | null; signal: string | null }>((resolve) => (end = () => resolve({ code: null, signal: 'SIGTERM' })))
+      return { done, stop: () => end() }
     },
-    remove: async (dir) => void removed.push(dir)
+    remove: async (dir) => void removed.push(dir),
+    ...(opts.ceilingMs !== undefined ? { ceilingMs: opts.ceilingMs } : {})
   })
   return { half, gits, shells, removed }
 }
@@ -50,6 +54,15 @@ describe("the Windows half built from the release's tag", () => {
     const r = rig({ exit: 1, lines: ['proof ✗ windows the upload of latest.yml failed 6 times: GitHub answered 503, log /x/windows.log'] })
     const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done
     expect(out).toEqual({ ok: false, text: 'the upload of latest.yml failed 6 times: GitHub answered 503, log /x/windows.log' })
+    expect(r.removed).toContain('/data/gates/abc/publish/windows-1.0.537')
+  })
+
+  it('is stopped at its ceiling, says so, and still removes its tree', async () => {
+    const r = rig({ hang: true, ceilingMs: 20 })
+    const lines: string[] = []
+    const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, (l) => lines.push(l)).done
+    expect(out).toEqual({ ok: false, text: 'stopped after 0s, its ceiling' })
+    expect(lines.at(-1)).toBe('== the Windows build was stopped after 0s, its ceiling')
     expect(r.removed).toContain('/data/gates/abc/publish/windows-1.0.537')
   })
 })

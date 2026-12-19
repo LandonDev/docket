@@ -43,6 +43,10 @@ export interface StandIn {
   madeLatest: string[]
   /** move Latest when a file named this is uploaded (the 2026-11-23 fault) */
   movesLatestOn?: string
+  /** told each public read once it is answered ("GET download latest.yml"): a proof acts between two reads */
+  afterPublic?: (line: string) => void
+  /** the public side answers 503: the release cannot be read */
+  down?: boolean
   close(): Promise<void>
 }
 
@@ -136,13 +140,17 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
       const wanted = own ? (own[1] === opts.tag ? own[2] : null) : newest && state.latest === opts.tag ? newest[1] : null
       const held = wanted && !opts.draft ? state.files.get(decodeURIComponent(wanted)) : undefined
       if ((own || newest) && (method === 'GET' || method === 'HEAD')) {
-        state.asked.push(`${method} ${own ? 'download' : 'feed'} ${decodeURIComponent((own?.[2] ?? newest?.[1])!)}`)
-        if (!held || held.state !== 'uploaded') {
-          res.writeHead(404)
-          return res.end()
+        const line = `${method} ${own ? 'download' : 'feed'} ${decodeURIComponent((own?.[2] ?? newest?.[1])!)}`
+        state.asked.push(line)
+        if (state.down) res.writeHead(503)
+        else if (!held || held.state !== 'uploaded') res.writeHead(404)
+        else {
+          res.writeHead(200, { 'content-length': held.bytes.length })
+          res.end(method === 'HEAD' ? undefined : held.bytes)
+          return void state.afterPublic?.(line)
         }
-        res.writeHead(200, { 'content-length': held.bytes.length })
-        return res.end(method === 'HEAD' ? undefined : held.bytes)
+        res.end()
+        return void state.afterPublic?.(line)
       }
       json(404, { message: `the stand-in has no ${method} ${path}` })
     })()

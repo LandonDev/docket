@@ -15,6 +15,7 @@
 import { execFile } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { formatDuration } from '@shared/releasePhases'
 
 export interface WinBuild {
   /** the project checkout: the repo the tag is fetched into and the tree is made from */
@@ -43,11 +44,17 @@ export interface WindowsHalfDeps {
   /** `run` through the login shell in `cwd`, below the server (batch.ts `spawnShellStep`) */
   shell: (run: string, cwd: string, onLine: (line: string) => void) => { done: Promise<{ code: number | null; signal: string | null }>; stop: () => void }
   remove?: (dir: string) => Promise<void>
+  /** the ceiling of one build (WIN_BUILD_MS) */
+  ceilingMs?: number
 }
 
 /** The script, niced, with bun's cache allowed its bare repositories for this one command (a moved git pin's fetch is
  *  refused on the box otherwise). */
 export const WIN_COMMAND = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all nice -n 10 sh scripts/release-publish-win.sh'
+
+/** The most one build of the Windows half may take, install and upload included: a hung build would hold the line
+ *  for every later release's. */
+export const WIN_BUILD_MS = 60 * 60_000
 
 export class WindowsHalf implements WindowsHalfLike {
   /** one build at a time: each is an install and an electron-builder run */
@@ -91,7 +98,20 @@ export class WindowsHalf implements WindowsHalfLike {
         })
         stopRun = child.stop
         if (stopped) child.stop()
-        const { code } = await child.done
+        const ceiling = this.deps.ceilingMs ?? WIN_BUILD_MS
+        let timer: NodeJS.Timeout | undefined
+        const over = new Promise<'over'>((resolve) => {
+          timer = setTimeout(() => resolve('over'), ceiling)
+          timer.unref?.()
+        })
+        const ended = await Promise.race([child.done, over]).finally(() => clearTimeout(timer))
+        if (ended === 'over') {
+          child.stop()
+          await child.done
+          onLine(`== the Windows build was stopped after ${formatDuration(ceiling)}, its ceiling`)
+          return { ok: false, text: `stopped after ${formatDuration(ceiling)}, its ceiling` }
+        }
+        const { code } = ended
         if (stopped) return { ok: false, text: 'stopped' }
         return code === 0 ? { ok: true, text: said || 'the Windows files are on the release' } : { ok: false, text: why || `release-publish-win.sh exited ${code ?? 'without a status'}` }
       } finally {

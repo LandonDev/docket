@@ -324,9 +324,13 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   publishing the older one would take Latest from it (2026-11-23).
 - **Before it says failed**, it reads the feed again (`feedAfterFailure`): now and a minute later (`FEED_REREAD_MS`),
   and while the release's own files are public and only the feed lags, five times more. Shipped, the step passes and
-  says the Mac's failure and what the feed serves; not, the failure stands with what was found. A Mac that dropped
-  off the link mid-publish (`MacWentOffline`), or answered "a publish is already running", with the release not out,
-  is asked again, three times at most (`PUBLISH_ASKS`).
+  says the Mac's failure and what the feed serves; not, the failure stands with what was found.
+- **A Mac that dropped off the link mid-publish** (`MacWentOffline`), or that answered "a publish is already
+  running", may still be making the release: it is asked nothing more, and no other Mac is asked (`followFeed`). The
+  feed is read each minute until the release is out (passed), a later one is (skipped), or the publish's own deadline
+  passes (`PUBLISH_DEADLINE_MS`, 90 min from the ask, the one the Mac's run is held to; failed, with what the feed
+  serves). The step's line: "the Mac's run goes on; reading the feed each minute, N min left". Each run is asked of
+  the Mac `resolveMac` chose for it alone (`PublishLike.start`'s `mac`).
 - **A restart during the publish**: the process that asked the Mac is gone, and the step found running at boot reads
   the feed (`publishLostAtBoot`): live, passed and the master told that the steps after it did not run; else failed
   as before, with what the feed serves.
@@ -338,17 +342,23 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   setting, sets up signing or reads a key.
 - **One publish at a time on a host** (src/main/server/publishLock.ts): a second master publishing the same version
   joins the first (its line "v1.0.N, with the publish "…" started") and reports that result; another version waits
-  its turn, then reads the feed first. The lock is in memory: a restart empties it, and each step found running then
-  reads the feed by itself.
-- **Each half apart**: the step passes on the Mac half. Once the Mac's own run is over (its Windows pass and proofs
-  included), the step reads the release; the Windows half missing, the box builds it from the release's tag
-  (windows-build.md "When the Mac's pass fails"), and the master hears how it ended. `winOwed` keeps that debt across
-  a restart.
+  until every publish ahead of it is gone, then reads the feed first. A publish held before it ran (its master gone)
+  settles `retry`, and those that joined it take the lock again rather than fail. One still waiting for its Mac ends,
+  skipped, when a later version is in line behind it. The lock is in memory: a restart empties it, and each step
+  found running then reads the feed by itself.
+- **Each half apart**: the step passes on the Mac half. Its Windows files are looked for once the Mac's own run is
+  seen to end; where it was not (the link dropped, the release was found live by the feed, a restart), the Mac's own
+  Windows pass is first given `WIN_GRACE_MS` (12 min) from when the Mac half went live. Missing after that, the box
+  builds them from the release's tag (windows-build.md "When the Mac's pass fails"), and the master hears how it
+  ended. `winOwed` keeps that debt across a restart. "Live" in the engine's reads means the feed file names this
+  version and the file it names is there at its size, not its hash; the box's build reads the installer whole and
+  holds it to the feed's sha512 before it builds and again before it uploads.
 - `bun run release:publish` asked for a version that is already published and served by the feed says so and
   exits 0 at once, building nothing; a draft, or a release the feed does not serve, is still refused.
 - Proofs: src/shared/releaseFeed.test.ts, batch.test.ts "a publish that checks before it says failed", publishLock,
-  publishWin, peerPublish and macChoice tests, and scripts/releaseUpload.test.ts against a stand-in for GitHub on
-  loopback (a 408 on the installer then success; the feed file last). No real release is read or touched by them.
+  publishWin, peerPublish and macChoice tests, scripts/releaseUpload.test.ts against a stand-in for GitHub on
+  loopback (a 408 on the installer then success; the feed file last; the Mac's pass adding the files mid-build), and
+  releasePublish.test.ts running release-publish.sh against a fake gh. No real release is read or touched by them.
 
 ## The keeper and an update
 

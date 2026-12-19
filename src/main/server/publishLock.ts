@@ -5,15 +5,19 @@
  *
  *   - a publish of the version another master is already publishing JOINS it: it starts nothing, and reports the
  *     first one's result as its own;
- *   - a publish of another version waits its turn, in the order asked. What it does when its turn comes is the
- *     step's own (batch.ts): it reads the feed first, so one the earlier publish made older is not published.
+ *   - a publish of another version waits its turn, in the order asked, until every publish ahead of it is gone. What
+ *     it does when its turn comes is the step's own (batch.ts): it reads the feed first, so one the earlier publish
+ *     made older is not published; and one still waiting for its Mac ends when a later version is in line;
+ *   - a publish held before it ran (its master gone) settles `retry`: those that joined it take the lock again.
  *
  * A host restart empties it with the process; each step found running then looks at the feed again by itself.
  */
 
 /** How a publish ended, as the step that ran it says it and a step that joined it repeats it. */
 export interface PublishResult {
-  status: 'passed' | 'failed' | 'skipped'
+  /** `retry`: the publish was held (its master gone, a branch held) and made nothing: those that joined it take the
+   *  lock again themselves, and one of them publishes */
+  status: 'passed' | 'failed' | 'skipped' | 'retry'
   /** the step's one line: "v1.0.537 published in 6m02s" */
   detail: string
   /** the whole sentence a failure was told in */
@@ -54,6 +58,9 @@ export class PublishLock {
     const same = this.line.find((e) => e.version === version)
     if (same) return { joined: same.result, by: same.by }
     const ahead = this.line.at(-1) ?? null
+    // Its turn comes when every entry ahead of it is gone, not just the last: one that leaves early (Stop, held) must
+    // not let this one start beside the first.
+    const turn = Promise.all(this.line.map((e) => e.gone)).then(() => undefined)
     let settle!: (result: PublishResult) => void
     let settled = false
     const result = new Promise<PublishResult>((resolve) => {
@@ -68,17 +75,25 @@ export class PublishLock {
       by,
       result,
       settle,
-      turn: ahead ? ahead.gone : Promise.resolve(),
+      turn,
       gone: new Promise<void>((resolve) => (gone = resolve)),
       leave: () => {
         const at = this.line.indexOf(entry)
         if (at >= 0) this.line.splice(at, 1)
-        if (!settled) settle({ status: 'failed', detail: 'the publish did not run', text: `The publish of v${version} did not run.` })
+        if (!settled) settle({ status: 'retry', detail: 'the publish did not run', text: `The publish of v${version} did not run.` })
         gone()
       }
     }
     this.line.push(entry)
     return { behind: ahead ? { version: ahead.version, by: ahead.by } : null, turn: entry.turn, settle: entry.settle, leave: entry.leave }
+  }
+
+  /** A later version than `version` in line, the newest; null when none. A publish of an older one still waiting for
+   *  its Mac ends there: the later release holds everything it has. */
+  newerThan(version: string): string | null {
+    const n = (v: string): number => Number(/^1\.0\.(\d+)$/.exec(v)?.[1] ?? -1)
+    const newer = this.line.filter((e) => n(e.version) > n(version)).map((e) => e.version)
+    return newer.sort((a, b) => n(b) - n(a))[0] ?? null
   }
 
   /** The versions in line, first to last. */

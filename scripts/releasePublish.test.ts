@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { parseProofLine, redProofsNotice } from '../src/shared/releasePhases'
 import { askedSkips, ASK_COMPUTER, computerChange, DUE_UNKNOWN_LINE, type Step } from './gate'
 
@@ -207,14 +207,20 @@ describe('release-publish-win.sh', () => {
     // A dry run asks GitHub nothing: every call of the uploader before the build sits under DRY = 0.
     const asked = win.slice(win.indexOf('if [ "$DRY" = 0 ]; then'), win.indexOf('\nfi\n', win.indexOf('if [ "$DRY" = 0 ]; then')))
     expect(asked).toContain('release-upload.ts check')
-    expect(asked).toContain('release-upload.ts live')
+    expect(asked).toContain('already_live "nothing built or uploaded"')
   })
 
-  it('leaves a release that already has its Windows files alone', () => {
-    const live = win.indexOf('if bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml')
-    expect(live).toBeGreaterThan(-1)
-    expect(win.slice(live, win.indexOf('\n  fi\n', live))).toContain('exit 0')
-    expect(live).toBeLessThan(win.indexOf('bun install --frozen-lockfile'))
+  it('reads the Windows half before the build and again right before the upload, and stops when it cannot be read', () => {
+    const fn = win.slice(win.indexOf('already_live() {'), win.indexOf('\n}\n', win.indexOf('already_live() {')))
+    expect(fn).toContain('bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml >>"$LOG" 2>"$WHY" || LIVE=$?')
+    expect(fn).toMatch(/0\)\n[^]*exit 0/)
+    expect(fn).toContain('1) ;;')
+    expect(fn).toContain('*) fail "the release\'s Windows files could not be read')
+    const first = win.indexOf('already_live "nothing built or uploaded"')
+    const second = win.indexOf('already_live "another pass added them while this one built; nothing uploaded"')
+    expect(first).toBeLessThan(win.indexOf('bun install --frozen-lockfile'))
+    expect(second).toBeGreaterThan(win.indexOf('bun scripts/release-win.ts'))
+    expect(second).toBeLessThan(win.indexOf('bun scripts/release-upload.ts put '))
   })
 
   it('never hands the real token to a stand-in for GitHub', () => {
@@ -222,7 +228,9 @@ describe('release-publish-win.sh', () => {
   })
 
   it("fails on the uploader's exit, not on what it printed", () => {
-    expect(win).toContain('echo $? >"$RC"')
+    // `|| rc=$?`: under set -e a failing uploader would leave the group before the code was written.
+    expect(win).toContain('"$DIST/Docket-$VERSION-win-x64.zip" 2>"$WHY" || rc=$?')
+    expect(win).toContain('echo "$rc" >"$RC"')
     expect(win).toContain('[ "$(cat "$RC")" = 0 ] || fail "$(tail -1 "$WHY")"')
   })
 })
@@ -242,5 +250,68 @@ describe('release-publish.sh asked for a release that is already out', () => {
     expect(pass).toBeLessThan(at('begin build'))
     // a draft, or a release the feed does not serve, is still refused
     expect(block).toContain('is already published — commit something and let the train bump first')
+  })
+})
+
+// release-publish.sh RUN, not read: a scratch repo at v1.0.9 and fakes for gh, curl and security first on PATH. No
+// network, no Keychain, no real release.
+describe('release-publish.sh, run against a fake gh', () => {
+  const made: string[] = []
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  function rig(gh: { draft: boolean; feed: string }): { repo: string; ghLog: string; run: () => { status: number | null; out: string } } {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-publish-run-'))
+    made.push(dir)
+    const repo = join(dir, 'repo')
+    const bin = join(dir, 'bin')
+    mkdirSync(repo)
+    mkdirSync(bin)
+    const ghLog = join(dir, 'gh.log')
+    writeFileSync(join(repo, 'package.json'), '{\n  "name": "docket",\n  "version": "1.0.9",\n  "private": true\n}\n')
+    writeFileSync(join(repo, 'release.json'), '{\n  "n": 9,\n  "notes": []\n}\n')
+    symlinkSync(resolve(__dirname), join(repo, 'scripts'))
+    const git = (...args: string[]): void => void execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' })
+    git('init', '-q', '-b', 'master')
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), 'scripts\n')
+    git('add', 'package.json', 'release.json')
+    git('commit', '-q', '--no-verify', '-m', 'release: v9')
+    const script = (name: string, body: string): void => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+    script('security', `echo '  1) ABC "Developer ID Application: Test (TEAM1)"'`)
+    script('gh', `echo "$*" >>${JSON.stringify(ghLog)}
+case "$*" in
+  "auth token") echo token ;;
+  "release view v1.0.9 --repo LandonDev/docket --json isDraft --jq .isDraft") echo ${gh.draft} ;;
+  "release view v1.0.9 --repo LandonDev/docket") exit 0 ;;
+  *) echo "fake gh: not expected: $*" >&2; exit 9 ;;
+esac`)
+    script('curl', `echo "version: ${gh.feed}"`)
+    return {
+      repo,
+      ghLog,
+      run: () => {
+        const r = spawnSync('sh', [join(repo, 'scripts', 'release-publish.sh')], { cwd: repo, encoding: 'utf8', timeout: 60_000, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir } })
+        return { status: r.status, out: `${r.stdout}${r.stderr}` }
+      }
+    }
+  }
+
+  it('exits 0 at once for a release that is out and served, asking gh nothing more and pushing nothing', () => {
+    const r = rig({ draft: false, feed: '1.0.9' })
+    const { status, out } = r.run()
+    expect(out).toContain('v1.0.9 is already published and the feed serves it: nothing built, nothing uploaded')
+    expect(out).toMatch(/phase ✓ total \d+s 1\.0\.9/)
+    expect(status).toBe(0)
+    expect(readFileSync(r.ghLog, 'utf8').trim().split('\n')).toEqual(['auth token', 'release view v1.0.9 --repo LandonDev/docket', 'release view v1.0.9 --repo LandonDev/docket --json isDraft --jq .isDraft'])
+    expect(execFileSync('git', ['-C', r.repo, 'tag', '--list'], { encoding: 'utf8' })).toBe('')
+  })
+
+  it('still refuses a draft, and a release the feed does not serve', () => {
+    for (const gh of [{ draft: true, feed: '1.0.9' }, { draft: false, feed: '1.0.8' }]) {
+      const { status, out } = rig(gh).run()
+      expect(status).toBe(1)
+      expect(out).toContain('v1.0.9 is already published — commit something and let the train bump first')
+    }
   })
 })
