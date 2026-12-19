@@ -104,6 +104,15 @@ export function seatsAgain(review: Pick<Review, 'recipe' | 'rounds' | 'findings'
   })
 }
 
+/** A seat's session id: `rv-<review>-<round>-<seat>-<attempt>`. */
+export const SEAT_ID = /^rv-[0-9a-f]{12}-\d+-\d+-\d+$/
+export const seatIdBase = (reviewId: string, round: number, seat: number): string => `rv-${reviewId.replace(/^rv_/, '')}-${round}-${seat}`
+const attemptOf = (id: string): number => Number(/-(\d+)$/.exec(id)?.[1] ?? 0)
+/** The first attempt's id from `from` on that no session holds. */
+export function freeSeatId(registry: Pick<SessionRegistry, 'get'>, base: string, from = 1): string {
+  for (let attempt = from; ; attempt++) if (!registry.get(`${base}-${attempt}`)) return `${base}-${attempt}`
+}
+
 export class Reviews {
   private readonly live = new Map<string, Live>()
   private readonly timers = new Map<string, { cancel(): void }>()
@@ -137,7 +146,8 @@ export class Reviews {
 
   /** Whether a session is a reviewer seat: it is offered `report_review` and nothing else. */
   isSeat(sessionId: string): boolean {
-    return this.seats.has(sessionId) || this.deps.store.seatOf(sessionId) !== null
+    // By its form too: a seat an earlier attempt took the place of stays fenced, whatever the rows say now.
+    return this.seats.has(sessionId) || SEAT_ID.test(sessionId) || this.deps.store.seatOf(sessionId) !== null
   }
 
   private canRunFor(thread: SessionMeta | null | undefined): CanRunDeps {
@@ -308,7 +318,10 @@ export class Reviews {
     const thread = this.deps.registry.get(review.sessionId)
     const needsFence = !!thread && fencedSession(thread)
     const now = this.now()
-    if (!review.rounds.some((r) => r.n === n)) this.deps.store.addRound(reviewId, { n, head: bundle.head, beganAt: now, readEndedAt: null, fixedAt: null, verdict: null, given: { ...givenOf(bundle), pictures: [], files: review.recipe.given.files } })
+    // A round reads the commit it is bound to and no other: a moved head is a new round (`resume`).
+    const stored = review.rounds.find((r) => r.n === n)
+    if (stored && stored.head !== bundle.head) throw new Error(`round ${n} is bound to ${stored.head.slice(0, 10)}, not ${bundle.head.slice(0, 10)}`)
+    if (!stored) this.deps.store.addRound(reviewId, { n, head: bundle.head, beganAt: now, readEndedAt: null, fixedAt: null, verdict: null, given: { ...givenOf(bundle), pictures: [], files: review.recipe.given.files } })
     else this.deps.store.setRound(reviewId, n, { beganAt: now })
     const able: { seat: ReviewSeat }[] = []
     for (const i of seatIds) {
@@ -348,7 +361,8 @@ export class Reviews {
 
   /** One seat: its reviewer started, its report taken, or how it ended without one. */
   private async runSeat(review: Review, seat: ReviewSeat, run: Live, brief: string): Promise<void> {
-    const reviewerId = `rv-${review.id.slice(3)}-${seat.round}-${seat.seat}`
+    // Each start of a seat is its own session: a seat started again after a limit takes the next attempt's id.
+    let reviewerId = freeSeatId(this.deps.registry, seatIdBase(review.id, seat.round, seat.seat))
     const thread = this.deps.registry.get(review.sessionId)
     // Known as a seat before its harness boots: the driver fences it and the tools offer it report_review alone.
     this.seats.add(reviewerId)
@@ -372,9 +386,9 @@ export class Reviews {
       // The thread reviewed, as it stands now: its reviewer never has more access than it.
       const live = this.deps.registry.get(review.sessionId)
       if (!live) throw new Error('the thread under review is gone')
-      await this.deps.registry.create(
+      const create = (id: string) => this.deps.registry.create(
         {
-          id: reviewerId,
+          id,
           projectId: review.projectId,
           provider: seat.provider,
           model: seat.model,
@@ -388,6 +402,21 @@ export class Reviews {
         },
         { cwd: run.tree!.dir }
       )
+      for (let tries = 0; ; tries++) {
+        try {
+          await create(reviewerId)
+          break
+        } catch (err) {
+          // Taken by a session the registry did not show (an archived one): the next attempt's id.
+          if (tries > 20 || !/already taken/.test(err instanceof Error ? err.message : String(err))) throw err
+          const next = freeSeatId(this.deps.registry, seatIdBase(review.id, seat.round, seat.seat), attemptOf(reviewerId) + 1)
+          run.reports.set(next, run.reports.get(reviewerId)!)
+          run.reports.delete(reviewerId)
+          reviewerId = next
+          this.seats.add(reviewerId)
+          this.deps.store.putSeat(review.id, { ...seat, reviewerId, state: 'reading', beganAt: this.now() })
+        }
+      }
       await this.deps.registry.send(reviewerId, brief)
     } catch (err) {
       run.reports.delete(reviewerId)
@@ -553,8 +582,14 @@ export class Reviews {
       return this.tell(review.id)
     }
     this.deps.store.setReview(review.id, { state: 'reading', until: null })
-    const seats = last.seats.filter((s) => s.state !== 'scored').map((s) => s.seat)
-    await this.startRound(review.id, last.n, seats.length ? seats : review.recipe.seats.map((_, i) => i), subject.bundle, subject.repo, false)
+    if (subject.bundle.head === last.head) {
+      // The same commit: the round's seats that have not scored read it now.
+      const seats = last.seats.filter((s) => s.state !== 'scored').map((s) => s.seat)
+      return this.startRound(review.id, last.n, seats.length ? seats : review.recipe.seats.map((_, i) => i), subject.bundle, subject.repo, false)
+    }
+    // The branch moved while it waited: that round ends unread, and a new round reads the new commit.
+    this.deps.store.setRound(review.id, last.n, { readEndedAt: this.now(), verdict: 'none-ran' })
+    await this.startRound(review.id, last.n + 1, seatsAgain(review), subject.bundle, subject.repo, false)
   }
 
   // ── telling ─────────────────────────────────────────────────────────
