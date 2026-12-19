@@ -807,7 +807,7 @@ describe('the whole suite runs only when asked for', () => {
   })
 })
 
-describe("a vitest row whose only fault is vitest's own RPC timeout", () => {
+describe('a vitest row whose only faults are timeouts', () => {
   const green = { numTotalTests: 298, numPassedTests: 298, numFailedTests: 0, numFailedTestSuites: 0, success: true }
   const errors = (...lines: string[]) =>
     [
@@ -821,6 +821,23 @@ describe("a vitest row whose only fault is vitest's own RPC timeout", () => {
   it('runs again when every test passed and every unhandled error is a worker RPC timeout', () => {
     expect(rerunVerdict(1, errors(timeout), green)).toBe('rerun')
     expect(rerunVerdict(1, errors(timeout, 'Error: [vitest-worker]: Timeout calling "onCollected"'), green)).toBe('rerun')
+  })
+
+  it('runs again when every failed test failed on its time alone, or a file on a hook\'s time, with or without RPC timeouts', () => {
+    const slow = { fullName: 'x > slow', status: 'failed', failureMessages: ['Error: Test timed out in 20000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".'] }
+    const timed = { numTotalTests: 3, numPassedTests: 2, numFailedTests: 1, numFailedTestSuites: 1, success: false, testResults: [{ name: '/r/x.test.ts', status: 'failed', assertionResults: [slow, { fullName: 'x > fine', status: 'passed' }] }] }
+    expect(rerunVerdict(1, ' Test Files  1 failed (1)', timed)).toBe('rerun')
+    expect(rerunVerdict(1, errors(timeout), timed)).toBe('rerun')
+    const hook = { numTotalTests: 3, numPassedTests: 3, numFailedTests: 0, numFailedTestSuites: 1, success: false, testResults: [{ name: '/r/y.test.ts', status: 'failed', message: 'Error: Hook timed out in 20000ms.', assertionResults: [] }] }
+    expect(rerunVerdict(1, '', hook)).toBe('rerun')
+    // A real failure beside the timeout, a file that would not load, a count the report does not show: no rerun.
+    const wrong = { ...slow, fullName: 'x > wrong', failureMessages: ['AssertionError: expected 1 to be 2'] }
+    expect(rerunVerdict(1, '', { ...timed, numFailedTests: 2, testResults: [{ ...timed.testResults[0], assertionResults: [slow, wrong] }] })).toBe('fail')
+    expect(rerunVerdict(1, '', { ...hook, testResults: [{ ...hook.testResults[0], message: "Error: Cannot find module './gone'" }] })).toBe('fail')
+    expect(rerunVerdict(1, '', { ...timed, numFailedTests: 2 })).toBe('fail')
+    expect(rerunVerdict(1, '', { ...timed, testResults: [{ ...timed.testResults[0], assertionResults: [{ ...slow, failureMessages: [] }] }] })).toBe('fail')
+    // A test past its time beside an unhandled error that is not an RPC timeout: no rerun.
+    expect(rerunVerdict(1, errors('ReferenceError: window is not defined'), timed)).toBe('fail')
   })
 
   it('fails on a test or file that failed, a missing or empty report, or a green exit', () => {
@@ -868,10 +885,15 @@ describe('the guards row', () => {
     expect(whenAskedSkips(selectSteps({ tiers: new Set(['commit']) }), { full: false }).has('guards')).toBe(false)
   })
 
+  it('holds the One Docket fence: a landing and the commit tier both run it', () => {
+    expect(GUARD_TESTS).toContain('src/renderer/src/lib/oneDocketFence.test.ts')
+    expect(GUARD_TESTS).toContain('scripts/compilerRatchet.test.ts')
+  })
+
   it('names files that exist, and every guard test the tree holds', () => {
     const root = join(__dirname, '..')
     for (const f of GUARD_TESTS) expect(existsSync(join(root, f)), f).toBe(true)
-    const tracked = execFileSync('git', ['ls-files', ':(glob)src/renderer/src/lib/*Guard.test.ts', ':(glob)scripts/*guard*.test.ts', ':(glob)scripts/*Guard*.test.ts'], { cwd: root, encoding: 'utf8' })
+    const tracked = execFileSync('git', ['ls-files', ':(glob)src/renderer/src/lib/*Guard.test.ts', ':(glob)src/renderer/src/lib/*Fence.test.ts', ':(glob)scripts/*guard*.test.ts', ':(glob)scripts/*Guard*.test.ts'], { cwd: root, encoding: 'utf8' })
       .split('\n')
       .filter(Boolean)
     expect(tracked.filter((f) => !(GUARD_TESTS as readonly string[]).includes(f))).toEqual([])

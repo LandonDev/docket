@@ -229,7 +229,7 @@ const BRIDGE_PATHS = [...COMPUTER_PATHS, 'src/main/server/remote/**', 'src/main/
  *  guards, the dark theme and the token contrast, the CLAUDE.md budget, the
  *  work-kit pin, the docs' citations, the shown name, the static import graphs, the gate's own rows, the generated Swift and Rust contracts. Cheap, and the plain commit tier runs
  *  no other test, so the `guards` row runs these beside the build. A new
- *  `src/renderer/src/lib/*Guard.test.ts` or `scripts/*guard*.test.ts` must
+ *  `src/renderer/src/lib/*Guard.test.ts`, `*Fence.test.ts` or `scripts/*guard*.test.ts` must
  *  join the list (gate.test.ts). */
 export const GUARD_TESTS = [
   'src/main/server/eta/jobGuard.test.ts',
@@ -264,6 +264,8 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/tokenContrast.test.ts',
   'src/renderer/src/lib/darkHeld.test.ts',
   'src/renderer/src/lib/scrollbarRule.test.ts',
+  // The One Docket fence: Classic imports nothing of the other layout (his rule of 2026-12-17).
+  'src/renderer/src/lib/oneDocketFence.test.ts',
   'src/main/server/work/pillarReach.test.ts',
   // The host's fence on what scope.ts and preamble.ts load (only pure helpers that cannot stop the host).
   'src/main/server/work/scope.test.ts',
@@ -1302,25 +1304,43 @@ export function judgeReport(
 }
 
 /**
- * A vitest row that failed only on vitest's own worker RPC timing out runs
- * once more. Under load (the box at 30 to 45, 2026-11-30) a fork busy past
- * the RPC's 60 s timer left `[vitest-worker]: Timeout calling "onTaskUpdate"`
- * unanswered: every test passed, the one unhandled error failed the row and
- * the release. 'rerun' only when the report holds tests, no test or file
- * failed, and every unhandled error vitest caught is such a timeout; a timeout
- * carrying a real error (`onUnhandledError with "…"`), a source error or any
- * other unhandled error (the DOM teardown's "window is not defined") fails.
+ * A vitest row whose only faults are timeouts runs once more: vitest's own
+ * worker RPC timing out, or a test or a hook past its limit. Under load (the
+ * box at 30 to 45, 2026-11-30) a fork busy past the RPC's 60 s timer left
+ * `[vitest-worker]: Timeout calling "onTaskUpdate"` unanswered: every test
+ * passed, the one unhandled error failed the row and the release. A test
+ * that takes a second alone can pass its 20 s limit the same way, and since
+ * the guards row holds every batch thread's landing (docs/agents/
+ * review-before-merge.md "Guards at every landing"), a slow box must not hold
+ * them all. 'rerun' only when the report holds tests and accounts for every
+ * failure it counts, each failed test failed on its time alone ("Test timed
+ * out in 20000ms"), each file that failed without a failed test of its own
+ * on a hook's time, and every unhandled error vitest caught is an RPC timeout.
+ * A failed assertion, a file that would not load, a timeout carrying a real
+ * error (`onUnhandledError with "…"`), a source error or any other unhandled
+ * error (the DOM teardown's "window is not defined") fails. The second run's
+ * word stands, whatever it is.
  */
 const CAUGHT = /Vitest caught (\d+) unhandled errors? during the test run/
 const RPC_TIMEOUT = /^\w*Error: \[vitest-worker\]: Timeout calling "(\w+)"\s*$/gm
+const TIME_LIMIT = /^(?:\w*Error: )?(?:Test|Hook) timed out in \d+ms\b/
 
 export function rerunVerdict(exitCode: number | null, output: string, report: JsonReport | null): 'fail' | 'rerun' {
-  if (exitCode === 0 || !report || !report.numTotalTests) return 'fail'
-  if ((report.numFailedTests ?? 1) !== 0 || (report.numFailedTestSuites ?? 0) !== 0) return 'fail'
+  if (exitCode === 0 || !report || !report.numTotalTests || report.numFailedTests === undefined) return 'fail'
   if (/not related to your test files/.test(output)) return 'fail'
+  const files = report.testResults ?? []
+  const failed = files.flatMap((f) => (f.assertionResults ?? []).filter((a) => a.status === 'failed'))
+  const bare = files.filter((f) => f.status === 'failed' && !(f.assertionResults ?? []).some((a) => a.status === 'failed'))
+  // Every failure the report counts is one it shows.
+  if (failed.length !== report.numFailedTests) return 'fail'
+  if (files.filter((f) => f.status === 'failed').length !== (report.numFailedTestSuites ?? 0)) return 'fail'
+  const onTime = (m: string | undefined): boolean => !!m && TIME_LIMIT.test(m.trim())
+  if (!failed.every((a) => a.failureMessages?.length && a.failureMessages.every(onTime))) return 'fail'
+  if (!bare.every((f) => onTime(f.message))) return 'fail'
   const caught = Number(CAUGHT.exec(output)?.[1] ?? 0)
   const timeouts = [...output.matchAll(RPC_TIMEOUT)].filter((m) => m[1] !== 'onUnhandledError')
-  return caught > 0 && timeouts.length === caught ? 'rerun' : 'fail'
+  if (timeouts.length !== caught) return 'fail'
+  return failed.length + bare.length + caught > 0 ? 'rerun' : 'fail'
 }
 
 /** Every step's process group still running, so a signal to the gate reaches
@@ -1391,7 +1411,7 @@ export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean
     const first = await once(step, signal, false)
     if (first.exitCode === 0 || !first.jsonFile || signal.aborted) return first.result
     if (rerunVerdict(first.exitCode, readFileSync(first.logFile, 'utf8'), readJsonReport(first.jsonFile)) === 'fail') return first.result
-    const line = `${step.name}: every test passed but vitest's worker RPC timed out (an unhandled error of vitest's own), so the row runs once more`
+    const line = `${step.name}: its only faults were timeouts (vitest's worker RPC, or a test or a hook past its limit), so the row runs once more`
     console.log(line)
     const second = await once(step, signal, true)
     return { exitCode: second.result.exitCode, tail: `${line}\n${second.result.tail}` }

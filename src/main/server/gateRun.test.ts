@@ -1,9 +1,10 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { failedGateStep, failedTestsOf, gateFailureDetail, gateLine, gateReason, isErrorLine, typecheckErrorCount } from '@shared/gate'
-import { STOP_GRACE_MS, bunBinary, declaresGuards, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
+import { STOP_GRACE_MS, bunBinary, declaresGuards, declaresGuardsAt, guardsIn, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
 
 describe('gateRun', () => {
   it('names each step\'s command', () => {
@@ -169,6 +170,24 @@ describe('guards at a landing', () => {
     expect(declaresGuards(dir)).toBe(false)
     pkg('{ not json')
     expect(declaresGuards(dir)).toBe(false)
+  })
+
+  it('a commit of the repo declares them or not, as git reads its package.json', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'tc-guards-at-'))
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' }
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { env, encoding: 'utf8' }).trim()
+    git('init', '-q', '-b', 'master')
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ scripts: { guards: 'vitest run rules' } }))
+    git('add', '.')
+    git('commit', '-q', '-m', 'with')
+    const withThem = git('rev-parse', 'HEAD')
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ scripts: {} }))
+    git('commit', '-q', '-am', 'without')
+    expect(await declaresGuardsAt(repo, withThem)).toBe(true)
+    expect(await declaresGuardsAt(repo, 'HEAD')).toBe(false)
+    expect(await declaresGuardsAt(repo, 'no-such-ref')).toBe(false)
+    expect(await declaresGuardsAt(join(repo, 'gone'), 'HEAD')).toBe(false)
+    expect(guardsIn('{ not json')).toBe(false)
   })
 
   it('this repo declares them: its guards script is the gate\'s guards row', () => {

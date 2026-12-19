@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -46,12 +47,28 @@ export type RunStep = GateStep | typeof GUARDS_SCRIPT
  */
 export function declaresGuards(cwd: string): boolean {
   try {
-    const scripts = (JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> }).scripts
-    const script = scripts?.[GUARDS_SCRIPT]
+    return guardsIn(readFileSync(join(cwd, 'package.json'), 'utf8'))
+  } catch {
+    return false
+  }
+}
+
+/** Does a package.json's text declare guards (a `guards` script with something in it)? */
+export function guardsIn(packageJson: string): boolean {
+  try {
+    const script = (JSON.parse(packageJson) as { scripts?: Record<string, unknown> }).scripts?.[GUARDS_SCRIPT]
     return typeof script === 'string' && script.trim() !== ''
   } catch {
     return false
   }
+}
+
+/** Does the package.json at `ref` in the repo declare guards? What a landing compares the commit's with: a branch
+ *  that takes out the script its target has is said to have done so. False when git cannot read it. */
+export function declaresGuardsAt(repo: string, ref: string): Promise<boolean> {
+  return new Promise((done) => {
+    execFile('git', ['-C', repo, 'show', `${ref}:package.json`], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }, (err, out) => done(!err && guardsIn(out)))
+  })
 }
 
 export interface GateRunOptions {

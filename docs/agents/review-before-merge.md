@@ -548,14 +548,19 @@ branch sat broken for 22.6 hours in 29 spells, 16 of 30 failed batch ends
 were a guard, and each held every batch's release until someone fixed and
 landed again (.temp-code/reports/workflow-batch-flow.md, sections 3 and 5).
 
-- **What runs.** Where the commit declares guards, a batch thread's landing
-  runs them beside its typecheck: `bun run guards`, the repo's own script,
-  as `bun run typecheck` is its typecheck (gateRun.ts `gateCommand`). Here
-  the script is `bun scripts/gate.ts --tier commit --only guards`: the
-  gate's guards row and no other, with the gate's own rules for it (one
-  rerun when vitest's worker RPC alone timed out, `rerunVerdict`). The
-  whole test suite stays the building thread's job, and the batch's end
-  still runs the full commit tier.
+- **What runs, and what does not.** Where the commit declares guards, a
+  batch thread's landing runs them beside its typecheck: `bun run guards`,
+  the repo's own script, as `bun run typecheck` is its typecheck
+  (gateRun.ts `gateCommand`). Here the script is `bun scripts/gate.ts
+  --tier commit --only guards`: the gate's guards row and no other
+  (GUARD_TESTS, which holds the One Docket fence and the compiler ratchet),
+  with the gate's own rules for it. The landing runs typecheck and guards
+  and nothing more: no touched tests (the master's decision, 2026-12-19).
+  The commit tier runs no unit test outside GUARD_TESTS either, so a
+  touched test cannot turn the batch's end red; the whole suite stays the
+  building thread's job. The build, the bundle size, boot-built and
+  sheet-typing still run only at the batch's end, which runs the full
+  commit tier.
 - **How a repo opts in.** By a `guards` script in the package.json at its
   root (gateRun.ts `declaresGuards`), read in the app's checkout of the
   commit that would land, so a branch that adds or changes the script is
@@ -586,6 +591,32 @@ landed again (.temp-code/reports/workflow-batch-flow.md, sections 3 and 5).
   above a diff and a code frame, which can push it out of the lines a
   landing quotes. A red typecheck and a red guard are both named in the one
   answer, each with its own lines.
+- **Red on the target too: not the branch's.** A red guard runs once more
+  on the target's own commit (the landing's base, which under the lock is
+  the target's head), in a second app checkout beside the gate's
+  (`<trees>/<repo>/target`) with the same dependencies
+  (`MergeReviews.guardsOnTarget`). The tests red on the branch and not on
+  the target are the branch's. When there are none, the answer says the
+  same guards are red on the target itself: the target is red, or the
+  project checkout's node_modules is stale (a pin moved). It tells the
+  thread not to change its branch and to tell its master, and the row's
+  detail reads "guards: red on master too: …". When the branch has tests
+  of its own red as well, those lead, and the target's are named as not
+  its own. A target with no guards, or one that cannot be checked out,
+  leaves the branch's words as they were. Only a red guard pays for this
+  run.
+- **A branch that takes out the guards is said to.** When the commit
+  declares no guards but the target's package.json does (read by git at
+  the landing's base, `guardsAt`), the landing runs the typecheck alone, as
+  the commit asks. The answer and the typecheck row add "The guards did not
+  run: this branch takes out the `guards` script that master's package.json
+  has." It is said, not held: the script is the branch's to change, as its
+  typecheck is.
+- **A slow box is not a red guard.** A vitest row whose only faults are
+  timeouts runs once more (scripts/gate.ts `rerunVerdict`): vitest's worker
+  RPC, a test past its 20 s limit, or a hook past its limit. A failed
+  assertion beside them, a file that would not load, or any other
+  unhandled error fails at once. The second run's word stands.
 - **A guard that cannot run is red, never a pass.** A tool that will not
   start answers "could not start guards" (gateRun.ts) or its own exit; the
   runner never turns either into a pass. The guards row names its files
@@ -609,7 +640,7 @@ landed again (.temp-code/reports/workflow-batch-flow.md, sections 3 and 5).
   (`landHeld`). A marked thread's rules and a far batch thread's landing
   are read where they were; the guards run where its typecheck runs, on
   the host that lands it. Merge anyway runs neither.
-- **Cost.** Measured on the box, 2026-12-19: see "Measured" in
+- **Cost.** Measured on the box on 2026-12-19: see "Measured" in
   .temp-code/reports/r7-landing-guards-handoff.md. The row is one vitest
   pool of four workers beside the two compilers of a typecheck.
 

@@ -739,7 +739,10 @@ repo's `guards` script (`bun run guards`: `bun scripts/gate.ts --tier commit
 names its files (`files`): green, it passes only when vitest's report shows
 every one of them with a test passed (`judgeFiles`), since vitest exits
 green when a named file is missing. A red test row ends its tail with its
-failed tests from the report, each by file and name (`failedTests`).
+failed tests from the report, each by file and name (`failedTests`). A
+vitest row (the whole suite or the guards) whose only faults are timeouts
+(vitest's worker RPC, a test or a hook past its limit) runs once more, and
+the second run's word stands (`rerunVerdict`).
 
 `bun run typecheck` (2026-11-23, the box) ran tsc for the main process, then
 the renderer, then the two Swift checks: 128 s and 74 s at load 36 to 39,

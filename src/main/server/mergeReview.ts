@@ -2,7 +2,7 @@ import { nanoid } from 'nanoid'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { landingWords } from '@shared/runWords'
 import { modelInfo, resolveModel, stepReasoning } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
@@ -44,7 +44,7 @@ import {
   type MergeResult
 } from './mergeBranch'
 import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
-import { declaresGuards, runGateStep, type GateRunResult, type RunStep } from './gateRun'
+import { declaresGuards, declaresGuardsAt, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
 import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
@@ -126,6 +126,8 @@ export interface MergeReviewGit {
   unpushedOn: typeof unpushedOn
   /** Where the app's own checkouts of this repo live under a root. */
   treesDirOf: typeof treesDirOf
+  /** Does the package.json at `ref` declare guards? What a branch whose commit has none is compared with (gateRun.ts). */
+  guardsAt: typeof declaresGuardsAt
   /** The app's own checkout of exactly one commit: what the gate runs in and what a reviewer reads. */
   treeAt: typeof treeAt
   /** Why a step that ran in such a checkout did not judge the commit (it moved, a tracked file changed); null when it did. */
@@ -198,6 +200,10 @@ interface GateVerdict {
   quote: string
   /** what ran, or of several what failed, in the landing's words: "typecheck", "gate", "guards", "typecheck and guards" */
   what: string
+  /** red on the target as well, run there with the same dependencies: the target's name; the fault is not the branch's */
+  notOurs?: string
+  /** a sentence the answer adds after the verdict's line (the guards a branch took out) */
+  note?: string
   /** the step passed, but its checkout did not stay the commit while it ran (`treeMoved`): no pass, and no row */
   off?: string
 }
@@ -374,6 +380,7 @@ const defaultGit: MergeReviewGit = {
   changedPaths,
   unpushedOn,
   treesDirOf,
+  guardsAt: declaresGuardsAt,
   treeAt,
   treeMoved,
   dropTree
@@ -1589,11 +1596,11 @@ ${bundle.diff}
           return this.git.treeAt(hold.cwd, tree, head, worktree)
         })
         starts()
-        const gate = await this.gate(session, { branch: hold.branch, base }, step, tree, head, stop)
+        const gate = await this.gate(session, { branch: hold.branch, base, cwd: hold.cwd, target: hold.target }, step, tree, head, stop)
         open()
         const rebasedWords = `${hold.branch} is rebased onto ${hold.target} (${head.slice(0, 10)}), and nothing was merged.`
         if (gate?.off) throw new MergeRefusal(`the checkout the ${gate.what} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. ${rebasedWords} ${again}`)
-        if (!gate?.ok) throw new MergeRefusal(`the ${gate?.what ?? stepName} failed on ${hold.branch} once it was rebased onto ${hold.target}: ${gate?.line ?? 'it did not run'}. ${rebasedWords} Fix it on the branch and commit. ${again}`)
+        if (!gate?.ok) throw new MergeRefusal(`the ${gate?.what ?? stepName} failed on ${hold.branch} once it was rebased onto ${hold.target}: ${gate?.line ?? 'it did not run'}. ${rebasedWords} ${gate?.notOurs ? `${notOursWords(gate.notOurs)} ${again}` : `Fix it on the branch and commit. ${again}`}`)
         open()
         // Named before it merges: a merge cut short (a restart, a push refused) is tried again with this commit.
         opts.checked?.(head)
@@ -1764,9 +1771,12 @@ ${bundle.diff}
       return { head: landing.merge ? null : 'NOT LANDED', text: `refused: ${verdict}${landing.why}`, ended: { outcome: landing.merge ?? 'refused', detail: firstSentence(landing.why) } }
     }
     const gate = landing.gate
+    const note = gate.note ? ` ${gate.note}` : ''
     const gateText = gate.ok
-      ? `${gate.line} in ${fmtMs(gate.ms)}${waited}.`
-      : `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${gate.quote}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
+      ? `${gate.line} in ${fmtMs(gate.ms)}${waited}.${note}`
+      : gate.notOurs
+        ? `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${gate.quote}\n\n${notOursWords(gate.notOurs)} Call ${MERGE_BRANCH_TOOL_NAME} again once it is.`
+        : `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.${note}\n\n${gate.quote}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
     if (landing.kind === 'gate') {
       if (run.state === 'done') this.forget(run)
       return { ...notLanded(gateText), redGate: true }
@@ -2009,26 +2019,36 @@ ${bundle.diff}
    *  that failed at guards: the gate's guards row is what ran); green, they are a line at the end of the typecheck
    *  row's log, since "Gate passed" would say the whole gate ran. `stop` aborting ends the run: a run cut short is
    *  no verdict and lands no row (null). */
-  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base'>, step: GateStep, cwd: string, sha: string, stop?: AbortSignal): Promise<GateVerdict | null> {
+  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base' | 'cwd' | 'target'>, step: GateStep, cwd: string, sha: string, stop?: AbortSignal): Promise<GateVerdict | null> {
     const signal = stop ? AbortSignal.any([stop, this.closing.signal]) : this.closing.signal
-    const steps: RunStep[] = this.guarded(step, cwd) ? [step, 'guards'] : [step]
+    const guarded = this.guarded(step, cwd)
+    const steps: RunStep[] = guarded ? [step, 'guards'] : [step]
     const began = this.now()
-    const results = await Promise.all(steps.map((s) => this.runGate({ cwd, step: s, branch: run.branch, since: s === 'gate' ? run.base : undefined, signal })))
+    const [results, dropped] = await Promise.all([
+      Promise.all(steps.map((s) => this.runGate({ cwd, step: s, branch: run.branch, since: s === 'gate' ? run.base : undefined, signal }))),
+      // A branch whose commit has no guards where its target does took them out itself: said, never silent.
+      step === 'typecheck' && !guarded ? this.git.guardsAt(run.cwd, run.base).catch(() => false) : Promise.resolve(false)
+    ])
+    if (stop?.aborted || this.closed) return null
+    const guards = steps.indexOf('guards')
+    // A red guard is run once more on the target, with the same dependencies: red there too, it is not the branch's.
+    const there = guards >= 0 && !results[guards].ok ? await this.guardsOnTarget(run, cwd, signal) : null
     if (stop?.aborted || this.closed) return null
     // Side by side, the pair took as long as the clock says; alone, the step's own time is the row's.
     const ms = results.length > 1 ? Math.max(this.now() - began, ...results.map((r) => r.ms)) : results[0].ms
     const ran = steps.join(' and ')
     const ok = results.every((r) => r.ok)
+    const note = dropped ? `The guards did not run: this branch takes out the \`guards\` script that ${run.target}'s package.json has.` : undefined
     // The checkout is the app's own and the lock is held, so nothing should have touched it while the step ran; it
     // is read once more all the same (its commit, its tracked files) before a pass is published. A pass on anything
     // else judged nothing: it lands no row, and the landing's refusal says why.
     const off = ok ? await this.git.treeMoved(cwd, sha) : null
     if (off) return { ok: false, off, line: '', ms, quote: '', what: ran }
-    const guards = steps.indexOf('guards')
+    const red = guards >= 0 && !results[guards].ok ? guardsRed(run.branch, run.target, results[guards], there) : null
     const notices = results.map((result, i): GateNotice => {
-      if (i === guards) return { step: 'gate', branch: run.branch, ok: result.ok, log: result.log, at: this.now(), ...(result.ok ? {} : { detail: `guards: ${guardsDetail(result)}` }) }
+      if (i === guards) return { step: 'gate', branch: run.branch, ok: result.ok, log: result.log, at: this.now(), ...(red ? { detail: `guards: ${red.detail}` } : {}) }
       const as = steps[i] as GateStep
-      const beside = result.ok && guards >= 0 && results[guards].ok ? `\nguards passed in ${fmtMs(results[guards].ms)}` : ''
+      const beside = result.ok && guards >= 0 && results[guards].ok ? `\nguards passed in ${fmtMs(results[guards].ms)}` : note ? `\n${note}` : ''
       return { step: as, branch: run.branch, ok: result.ok, log: `${result.log}${beside}`, at: this.now(), ...(result.ok ? {} : { detail: gateFailureDetail(as, result.log, result.firstError) }) }
     })
     if (!this.closed)
@@ -2036,18 +2056,38 @@ ${bundle.diff}
         if (i === guards && notice.ok) continue
         this.deps.registry.append(session.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
       }
-    if (results.length === 1) return { ok, line: gateLine(notices[0]), ms, quote: logTail(results[0].log, GATE_TEXT_TAIL), what: ran }
+    if (results.length === 1) return { ok, line: gateLine(notices[0]), ms, quote: logTail(results[0].log, GATE_TEXT_TAIL), what: ran, ...(note ? { note } : {}) }
     if (ok) return { ok, line: `Typecheck and guards passed on ${run.branch}`, ms, quote: '', what: ran }
     // What failed, each by its name and its own lines: a red guard by the test that failed, never only "the gate".
-    const red = results.map((result, i) => ({ result, step: steps[i], notice: notices[i] })).filter((r) => !r.result.ok)
-    const said = (r: (typeof red)[number]): string => (r.step === 'guards' ? guardsLine(run.branch, r.result) : gateLine(r.notice))
+    const failed = results.map((result, i) => ({ result, step: steps[i], notice: notices[i] })).filter((r) => !r.result.ok)
+    const said = (r: (typeof failed)[number]): string => (r.step === 'guards' && red ? red.line : gateLine(r.notice))
+    const quoteOf = (r: (typeof failed)[number]): string => logTail(r.result.log, GATE_TEXT_TAIL) + (r.step === 'guards' && red?.also ? `\n${red.also}` : '')
+    // Red on the target too, and nothing else red: the whole hold is the target's.
+    const notOurs = red?.notOurs && failed.length === 1 ? run.target : undefined
     return {
       ok,
-      line: red.map((r, i) => (i ? lowerFirst(said(r)) : said(r))).join('; '),
+      line: failed.map((r, i) => (i ? lowerFirst(said(r)) : said(r))).join('; '),
       ms,
-      quote: red.map((r) => (red.length > 1 ? `${r.step}:\n` : '') + logTail(r.result.log, GATE_TEXT_TAIL)).join('\n\n'),
-      what: red.map((r) => r.step).join(' and ')
+      quote: failed.map((r) => (failed.length > 1 ? `${r.step}:\n` : '') + quoteOf(r)).join('\n\n'),
+      what: failed.map((r) => r.step).join(' and '),
+      ...(notOurs ? { notOurs } : {})
     }
+  }
+
+  /** The guards run on the target's own commit (the landing's base: under the lock it is the target's head), in an
+   *  app checkout of its own beside the gate's, with the same dependencies. Its result when red there too; null when
+   *  green, when the target declares none, or when it could not be checked out (then the branch's words stand). */
+  private async guardsOnTarget(run: Pick<ReviewRun, 'base' | 'cwd' | 'target'>, tree: string, signal: AbortSignal): Promise<GateRunResult | null> {
+    const trees = dirname(tree)
+    const dir = join(trees, 'target')
+    try {
+      await this.oneAtATime(trees, () => this.git.treeAt(run.cwd, dir, run.base, tree))
+    } catch {
+      return null
+    }
+    if (signal.aborted || !this.declaresGuards(dir)) return null
+    const result = await this.runGate({ cwd: dir, step: 'guards', branch: run.target, signal })
+    return result.ok || signal.aborted ? null : result
   }
 
   private heldText(run: ReviewRun): string {
@@ -2096,17 +2136,31 @@ const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
 /** A red guards run in a landing's words: "Guards failed on feature: scripts/x.test.ts > the rule it holds, and 1
  *  more". The tests are the ones the gate listed from vitest's report (`failedTestsOf`); a run that listed none (a
  *  guard file that did not run, a tool that would not start) says the gate's own line for it (`gateFailureDetail`,
- *  without the row's name said twice). */
-function guardsLine(branch: string, result: GateRunResult): string {
-  return `Guards failed on ${branch}: ${guardsDetail(result)}`
+ *  without the row's name said twice). With the target's run (`there`, red too): the tests red on the branch alone
+ *  are the branch's; none such, and the fault is the target's or the host's ("and on master too"). */
+function guardsRed(branch: string, target: string, result: GateRunResult, there: GateRunResult | null): { line: string; detail: string; notOurs: boolean; also?: string } {
+  const tests = failedTestsOf(result.log)
+  const theirs = there ? failedTestsOf(there.log) : []
+  const own = there ? tests.filter((t) => !theirs.includes(t)) : tests
+  const named = (list: string[]): string => `${list[0]}${list.length > 1 ? `, and ${list.length - 1} more` : ''}`
+  if (there && !own.length) {
+    const detail = `red on ${target} too: ${tests.length ? named(tests) : plainDetail(there)}`
+    return { line: `Guards failed on ${branch} and on ${target} too: ${tests.length ? named(tests) : plainDetail(result)}`, detail, notOurs: true }
+  }
+  const detail = own.length ? named(own) : plainDetail(result)
+  const also = there ? `Also red on ${target}, so not this branch's: ${theirs.length ? theirs.join(', ') : plainDetail(there)}.` : undefined
+  return { line: `Guards failed on ${branch}: ${detail}`, detail, notOurs: false, ...(also ? { also } : {}) }
 }
 
-function guardsDetail(result: GateRunResult): string {
-  const tests = failedTestsOf(result.log)
-  if (tests.length) return `${tests[0]}${tests.length > 1 ? `, and ${tests.length - 1} more` : ''}`
+function plainDetail(result: GateRunResult): string {
   const line = gateFailureDetail('gate', result.log, result.firstError).replace(/^guards: /, '')
   // A run that printed nothing to name: said as that, never as a bare "failed".
   return /^(?:guards )?failed$/.test(line) ? `the run printed no error (exit ${result.exitCode ?? 'by signal'})` : line
+}
+
+/** What a hold whose fault is the target's (or the host's dependencies') tells the thread: not to change its branch. */
+function notOursWords(target: string): string {
+  return `The same guards are red on ${target} itself, run with the same node_modules, so this is not this branch's fault: ${target} is red, or the project checkout's node_modules is stale (a pin moved: \`bun install\` there). Do not change your branch for it; tell your master.`
 }
 
 /** A landing row's one line: "Landing cancelled: feature into master". */
