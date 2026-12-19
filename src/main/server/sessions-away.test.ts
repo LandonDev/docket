@@ -619,6 +619,15 @@ describe('Away by workspace', () => {
     return s.id
   }
 
+  it('does not let Away add or widen a server for a marked repo thread', async () => {
+    const id = await startMarked()
+    running(id)
+    away.spaces = [REPO]
+    for (const toolName of ['addon_add', 'mcp__app__addon_edit', 'addon_key']) {
+      await expect(ctx(id).requestApproval({ toolName, title: toolName, input: {} })).resolves.toBe(false)
+    }
+  })
+
   it("the repo alone: a marked code thread of an unlinked repo follows the repo's switch: its card allowed, its question answered", async () => {
     const marked = await startMarked()
     const work = await startWork()

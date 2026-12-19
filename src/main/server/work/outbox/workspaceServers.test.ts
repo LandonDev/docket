@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import type { OutboxItem, ToolProposal, WorkspaceServer } from '@shared/contract-work-outbox'
+import { visibleAddons, workspaceIdOf, WORK_UNSCOPED } from '../../addons/scope'
+import { outbox, NOT_A_PERSON } from './index'
+import { cast, fakeSpec, LIFEOS_SPEC, makeRig, person, until, type Rig } from './rig'
+import { proposal } from './workspaceServers'
+
+let rig: Rig
+let own: boolean
+const workspaceId = 'ws-purdue'
+const job = { workspaceId }
+const grant = (addonId: string) => rig.rpc('work.addons.grant', { ...job, addonId })
+const revoke = (addonId: string) => rig.rpc('work.addons.revoke', { ...job, addonId })
+const list = () => rig.rpc<{ servers: WorkspaceServer[] }>('work.addons.list', job)
+const call = (id: string, tool = 'read') => rig.claudeCall('t-work', id, tool, { text: 'hello', key: 'k' })
+beforeEach(async () => {
+  own = true
+  rig = await makeRig({ homeRoute: { box: true, ownHost: () => own } })
+  cast(rig)
+})
+afterEach(async () => { await rig.close() })
+
+it('runs reads, holds writes for one press even under Away and refuses Off on both lanes', async () => {
+  const { id } = await rig.addon('tracker', null)
+  expect((await list()).servers[0]).toMatchObject({ granted: false })
+  expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
+  await grant(id)
+  expect((await list()).servers[0]).toMatchObject({ granted: true })
+  await rig.rpc('work.outbox.setRules', { addonId: id, rules: { read: 'runs', echo: 'held', whoami: 'off' } })
+  rig.away.enabled = true
+  await rig.bridgeCall('t-work', 'tracker__read', { key: 'k' })
+  await call(id, 'echo')
+  expect(await call(id, 'whoami')).toMatchObject({ isError: true })
+  expect(rig.downstream.map(d => d.tool)).toEqual(['read'])
+  const [item] = await rig.waiting()
+  expect(item).toMatchObject({ state: 'held', pressOnly: true })
+  expect(await rig.rpc('work.outbox.send', { ref: item.ref })).toMatchObject({ state: 'sent' })
+  expect(rig.downstream.map(d => d.tool)).toEqual(['read', 'echo'])
+})
+
+it('does not offer another sector a server or honor a stale binding or pending card after revoke', async () => {
+  const { id } = await rig.addon('slack', null)
+  await grant(id)
+  rig.workspace('other', { kind: 'work', sector: 'cosmic' })
+  rig.thread('other-thread', { scope: 'work', workspaceId: 'other' })
+  expect(visibleAddons(rig.addons, 'other')).toEqual([])
+  expect(await rig.claudeCall('other-thread', id, 'read', {})).toMatchObject({ isError: true })
+  await call(id, 'echo')
+  const [item] = await rig.waiting()
+  await revoke(id)
+  expect(await call(id)).toMatchObject({ isError: true })
+  expect(await rig.bridgeCall('t-work', 'slack__read', {})).toMatchObject({ isError: true })
+  expect((await rig.rpc<OutboxItem>('work.outbox.send', { ref: item.ref })).state).not.toBe('sent')
+  expect(rig.downstream).toEqual([])
+})
+
+it('excludes reviewers even under a granted root and refuses a call with a forged work flag', async () => {
+  const { id } = await rig.addon('tracker', null)
+  await grant(id)
+  const reviewer = rig.thread('review', { agentType: 'reviewer', parentId: 't-work' })
+  expect(workspaceIdOf({ get: key => rig.sessions.get(key) ?? null, getProject: () => null }, reviewer)).toBe(WORK_UNSCOPED)
+  expect(await rig.claudeCall('review', id, 'read', {})).toMatchObject({ isError: true })
+  expect(rig.downstream).toEqual([])
+})
+
+it('rejects personal LifeOS by name, endpoint and role and never grants another workspace’s row', async () => {
+  const alias = rig.addons.set({ name: 'alias', workspaceId: null, spec: LIFEOS_SPEC, enabled: false }, person)
+  const personal = await rig.addon('lifeos', null)
+  const managed = rig.lifeosAddon(workspaceId)
+  const other = await rig.addon('notes', 'ws-code')
+  for (const row of [personal, alias, managed, other]) await expect(grant(row.id)).rejects.toThrow('cannot be granted')
+  expect((await list()).servers).toEqual([])
+})
+
+it('will not let a thread grant, revoke, widen or change a tool to Runs', async () => {
+  const { id: addonId } = await rig.addon('tracker', null)
+  const by = { kind: 'model' as const, caps: ['admin', 'approve'], sessionId: 't-work' }
+  for (const method of ['work.addons.grant', 'work.addons.revoke', 'work.outbox.setForWork', 'work.outbox.setRules']) {
+    const params = { ...job, addonId, forWork: true, rules: { echo: 'runs' } }
+    await expect(outbox.handle!({ id: '1', method, params } as never, rig.work.ctx, by)).rejects.toThrow(NOT_A_PERSON)
+  }
+})
+
+it('does not carry a grant across host demotion or a replacement server', async () => {
+  const { id } = await rig.addon('tracker', null)
+  await grant(id)
+  own = false
+  await expect(grant(id)).rejects.toThrow('your own computers')
+  expect(await call(id)).toMatchObject({ isError: true })
+  own = true
+  rig.addons.set({ id, name: 'tracker', workspaceId: null, spec: fakeSpec('--many', '1') }, person)
+  await until(() => !!rig.addons.tools(id)?.tools.some(t => t.name === 't000'))
+  expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
+  expect(await call(id)).toMatchObject({ isError: true })
+})
+
+it('counts distinct calls on both lanes across hot and cold history, without changing access or rules', async () => {
+  const { id: addonId } = await rig.addon('tracker', null)
+  const { db } = rig.work.ctx
+  const now = Date.now()
+  db.prepare("INSERT INTO sessions(id,workspace_id,provider,model,reasoning,agent_type,title,cwd,status,created_at,updated_at) VALUES('one',?,'claude','fake','high','agent','test','.','idle',?,?)").run(workspaceId, now, now)
+  for (const [seq, name, age] of [[1, 'mcp__tracker__read', 61], [2, 'mcp__app__tracker__read', 0], [3, 'addon_call', 1]] as const) {
+    const event = JSON.stringify({ type: 'tool-call', callId: String(seq), name, input: { tool: 'tracker__read' } })
+    for (const table of ['events', 'cold.events'])
+      db.prepare(`INSERT INTO ${table}(session_id,seq,ts,payload) VALUES('one',?,?,?)`).run(seq, now - age * 86400000, event)
+  }
+  const { proposals } = await rig.rpc<{ proposals: ToolProposal[] }>('work.addons.propose', { ...job, addonId })
+  expect(proposals).toContainEqual({ tool: 'read', calls: 2, proposed: 'runs' })
+  expect(proposals).toContainEqual({ tool: 'echo', calls: 0, proposed: 'held' })
+  expect(rig.host.store.rules(addonId)).toEqual([])
+  expect(visibleAddons(rig.addons, workspaceId)).toEqual([])
+})
+
+it('proposes dev writes and holds live operations even with read hints', () => {
+  expect(proposal('dev_update_record', 'held')).toBe('runs')
+  for (const tool of ['server_send_command', 'server_restart', 'server_deploy', 'file_write', 'dev_update_live'])
+    expect(proposal(tool, 'runs')).toBe('held')
+})

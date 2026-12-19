@@ -306,7 +306,7 @@ export interface Rig {
 }
 
 /** `modules`: the outbox and whatever fake pillars the test adds. `reuse`: boot again on the same database, as after a restart. */
-export async function makeRig(opts: { modules?: WorkModule[]; reuse?: { dir: string }; enabled?: boolean } = {}): Promise<Rig> {
+export async function makeRig(opts: { homeRoute?: WorkDeps['homeRoute']; modules?: WorkModule[]; reuse?: { dir: string }; enabled?: boolean } = {}): Promise<Rig> {
   const dir = opts.reuse?.dir ?? mkdtempSync(join(tmpdir(), 'tc-work-outbox-'))
   const db = openDb(join(dir, 'test.db'))
   const store = new Store(db)
@@ -367,6 +367,7 @@ export async function makeRig(opts: { modules?: WorkModule[]; reuse?: { dir: str
   const lifeos = new FakeOutboxLifeos()
   lifeosSeamsFor.current = { address: { url: 'https://lifeos.test', mcpUrl: LIFEOS_MCP } }
   const deps: WorkDeps = {
+    homeRoute: opts.homeRoute,
     db,
     store,
     registry: registry as unknown as SessionRegistry,

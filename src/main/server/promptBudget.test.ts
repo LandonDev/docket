@@ -24,6 +24,7 @@ import { cancelMirrors } from './mirror'
 import { SKILL_NOTES_LINE } from './slash'
 import { notesAfterCompaction } from './notesPrompts'
 import { boundNotes, NOTES_AFTER_COMPACTION_MAX } from '@shared/notes'
+import { firstGrant } from '../../../scripts/lib/firstGrant'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
 import { loadClaudeSdk } from './claudeSdk'
 import { CHAPTERS } from '@shared/playbook/chapters'
@@ -145,6 +146,12 @@ beforeAll(async () => {
   // The master's block (the playbook's core and Away's report line), held to what the block before it weighed; each chapter, read whole when opened.
   measured.set('playbook.core', bytes(MASTER_MECHANICS))
   measured.set('playbook.chapter', Math.max(...CHAPTERS.map((c) => bytes(c.text))))
+
+  const before = firstGrant(false)
+  const granted = firstGrant(true)
+  expect([before.deferred, granted.deferred]).toEqual([0, 140])
+  measured.set('grant.claudeNames', granted.claudeNames)
+  measured.set('grant.bridge', Math.max(granted.bridge - before.bridge, granted.master - before.master))
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
   // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).
