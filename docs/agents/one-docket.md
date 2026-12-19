@@ -535,6 +535,29 @@ him stays. The host's percent and "Waiting on 3 of 5 threads" follow the
 same rule, so the footer, the board, the Masters page, the menu bar and
 the phone agree.
 
+A row tells a thread at work from one at rest by its shape. A thread at
+work, and one that wants him or is held (Needs you, an unread result,
+queued, paused, stopped, failed), keeps the full card: title, model, step
+lines, its clock or its counts. A dormant row is one line: the mark, the
+name in the muted ink and regular weight, and the time on the right.
+`dormant(item)` in sidebar/scope.ts is the one rule: `finished(item)`,
+no action pending, and no section but Review later. The card draws it
+from `data-dormant` (sidebar.css). A dormant row drops the model name,
+the step lines and the clock; it keeps a second muted line only for
+another project's name, a computer, or a checklist it rested short of,
+and a master at rest keeps its "57 threads" fold. The open row keeps its
+name in the full ink. The first dormant row after a card stands 8px
+lower. Nothing here animates. A bar is work under way: a thread that
+rested short of its list says "8 of 9 tasks" with no bar, as a master at
+rest says its count with none.
+
+A running row's time moves each second in a leaf of its own
+(`Elapsed`, features/activity/Elapsed.tsx): the row carries
+`activeSince`, the leaf reads the shared second hand while its text can
+be seen and the half-minute hand otherwise, and the row itself does not
+render (renderer-over-time.md). The side column's card and Overview's
+panels and tiles use the same leaf.
+
 Workspace lists and Overview share `visibleByDefault` in
 `features/activity/membership.ts`. Keep working, queued and waiting threads,
 open questions and approvals, unseen failures, every master and the open

@@ -396,7 +396,12 @@
   (`LineElapsed` with `seen`: lib/onScreen.ts `useOnScreen`, one observer a
   scroller with half a screen of margin, and the document shown); off
   screen it keeps its text on the half-minute hand
-  (WorkspaceSessions.clock.dom.test.tsx). The video worker's count and
+  (WorkspaceSessions.clock.dom.test.tsx). One Docket's rows follow the
+  same rule in one leaf (`Elapsed`, oneDocket/features/activity/Elapsed.tsx):
+  the row carries `activeSince` and the leaf alone reads the second hand,
+  so a tick renders one span a running row and no row
+  (Elapsed.dom.test.tsx, Sidebar.dom.test.tsx; `devRenders.activityLine`
+  against `activityElapsed`). The video worker's count and
   reading intervals start with its first player and stop with its last
   (video.worker.ts `pace`). Over a long day: a running transcript outside
   the kept set unloads like a settled one (store `unload`; only a send still
