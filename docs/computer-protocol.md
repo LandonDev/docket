@@ -3391,7 +3391,7 @@ Without Accessibility the double ⌘ is deaf, nothing is named and `begin` answe
 
 One borderless, non-activating panel per display is made when the process starts and kept hidden (`Overlay`). It sits at the screen saver level on every Space and beside full-screen apps, ignores the mouse, so an app's own hit test still answers under it, and has `sharingType = .none`. A display change rebuilds them.
 
-At the key press the process reads the window list (well under 1 ms here), shows the panels with the window outline, and shoots every display in parallel through ScreenCaptureKit (`Shots`), leaving out its own app and every refused app (§32.6) by `SCContentFilter(display:excludingApplications:exceptingWindows:)`. When a display's shot is ready its panel shows it, so the screen holds still: what he marks is what is sent. The shareable-content list costs tens of ms, so it is kept and refreshed in the background; it is read afresh first whenever a refused app with a window on screen is one the kept list does not name.
+At the key press the process reads the window list (well under 1 ms here), shows the panels with the window outline, and shoots every display in parallel through ScreenCaptureKit (`Shots`), leaving out its own app and every refused app (§32.6) by `SCContentFilter(display:excludingApplications:exceptingWindows:)`. When a display's shot is ready its panel shows it, so the screen holds still: what he marks is what is sent. The shareable-content list costs tens of ms, so it is kept and refreshed in the background. Every ScreenCaptureKit call has a 1 s limit. The freeze fails closed (`ShotGuard`): before the shot every refused app with a window on screen must be among the excluded, else the list is read afresh, else the aim ends with `refused {why: "refused-app"}`; a list that cannot be read afresh is never stood in for by the kept one. After the shot the window list is read again: a refused window from a pid the shot did not exclude means a second shot with a fresh list, and if one is still there its frame is painted black.
 
 ### 32.3 Hover
 
@@ -3401,7 +3401,7 @@ Docket's own windows are never hit tested: their pids come in `pids`, and the en
 
 ### 32.4 Marks and the tap
 
-While aiming an active session event tap, head-inserted on a thread of its own (`AimTap`), takes the mouse and four keys; it is off between aims, so no event waits on this process then. `TapRule.decide` rules each event:
+While aiming an active session event tap, head-inserted on a thread of its own (`AimTap`), takes the mouse and four keys; it is off between aims, so no event waits on this process then, and no aim begins without it. The main actor hears which key was pressed only for Esc, Return and Enter; any other is a key with no code. `TapRule.decide` rules each event:
 
 | Event | Not aiming | Aiming, no sheet | Aiming, sheet open |
 |---|---|---|---|
@@ -3410,9 +3410,12 @@ While aiming an active session event tap, head-inserted on a thread of its own (
 | Esc, Return, Enter | pass | take | pass |
 | Shift, ⌘ (flags) | pass | take | pass |
 | other keys | pass | pass | pass |
-| the up of a key whose down it took | take | take | take |
+| the release of a key or of Shift or ⌘ whose press it took | take | take | take |
+| the release of one whose press reached the app | pass | pass | pass |
 
-A click takes the outlined thing; a press that moves past 4 pt on either axis is a drag and takes an area (`Gesture`). Each further click or drag adds a mark, numbered in the order made; a click on a mark's number removes it and the later ones move up (`MarkBook`). Marks are blue while aiming and ink with a white ring once placed. Esc cancels. Return, `end {send: true}` or a second double ⌘ finishes: with no mark it takes the window under the pointer whole (§32.5). If the window moved since the freeze, a thing becomes an area of what was drawn (`Drift`).
+The fail-safe (`TapGuard`): on the tap's own thread an aim counts only while the main actor has beaten within 2 s (it beats every 0.5 s) and the aim is under 10 minutes old. Past either the tap passes that event and every one after, turns itself off, and the engine writes `cancelled {why: "stalled"}`. The Mac going to sleep, its screens sleeping, the session handed to another user, the screen locked and the displays changing end an aim at once (`AimStop`).
+
+A click takes the outlined thing; a press that moves past 4 pt on either axis is a drag and takes an area (`Gesture`). Each further click or drag adds a mark, numbered in the order made; a click on a mark's number removes it and the later ones move up (`MarkBook`). Marks are blue while aiming and ink with a white ring once placed. Esc cancels. Return, `end {send: true}` or a second double ⌘ finishes: with no mark it takes the window under the pointer whole (§32.5). Finishing ends the aim first, before any wait: the tap is off and the panels gone; a freeze still under way gets 1 s, else `refused {why: "picture"}`. If the window moved since the freeze, a thing becomes an area of what was drawn (`Drift`).
 
 ### 32.5 The picture
 
@@ -3420,17 +3423,19 @@ All marks in one window: that window. Marks in several windows, or an area acros
 
 A mark's `what` is one line a person reads: `button "Book a mooring"`; `a password field`; with nothing known, `area 240 × 96 at 1136, 318 · picture only` (`WhatLine`). A fact not known is left out, never guessed. `where` reads the app, the window's title and the names of up to three things the element sits in, outward, and the page's URL when it is in a web area. DOM ids and classes come as `domId` and `classes` when the app gives them.
 
-With no mark the take equals today's appshot: the window alone through `SCContentFilter(desktopIndependentWindow:)`, its long edge cut to 1,600 px, and the window's text as the helper collects it (`WindowText`, its one change the secure-field rule of §32.6), in `done`'s `window`.
+With no mark the take is today's appshot of the window under the pointer: the window alone through `SCContentFilter(desktopIndependentWindow:)`, its long edge cut to 1,600 px, and the window's text as the helper collects it (`WindowText`, with the value rule of §32.6), in `done`'s `window`. `--on-double shot` is today's appshot exactly: the front window (`WindowPick.front`: normal layer, at least 80 × 60), never one of Docket's own by pid or name.
+
+Pictures and crops are written 0600 in a folder set to 0700. Deleting them (once delivered; drafts after 7 days) is S2's.
 
 ### 32.6 What is never read or taken
 
-A typed value is never read: the engine asks for no `AXValue`. `mayName(role:subrole:)` (AXText/Facts.swift) is the one secure-field rule: a secure text field's mark says `a password field` and carries no name, path, DOM id or classes. `Refused` (AimKit/Refused.swift) lists the apps capture never takes: `REFUSED_ACT_BUNDLES` of src/main/server/computer/policy.ts (the system's password and Touch ID prompts), Apple's Passwords and Keychain Access, every `com.1password.` and `com.agilebits.` bundle, and the common password managers; scripts/aimRefused.test.ts keeps the policy's list inside it. Their windows cannot be marked and are left out of every display picture.
+A mark never reads a value: the hover and the marks ask for no `AXValue`. `mayName(role:subrole:)` (AXText/Facts.swift) is the one secure-field rule: a secure text field's mark says `a password field` and carries no name, path, DOM id or classes. A whole-window take reads values by `mayReadValue(role:subrole:)` beside it: never the value of a single-line entry field (`AXTextField`, `AXSearchField`, `AXComboBox`, and anything whose role or subrole is `AXSecureTextField`), which covers forms and a revealed password; a text area's value (`AXTextArea`, a document's body) is kept, as today's appshot keeps it. `Refused` (AimKit/Refused.swift) lists the apps capture never takes: `REFUSED_ACT_BUNDLES` of src/main/server/computer/policy.ts (the system's password and Touch ID prompts), Apple's Passwords and Keychain Access, every `com.1password.` and `com.agilebits.` bundle, and the common password managers; scripts/aimRefused.test.ts keeps the policy's list inside it. Their windows cannot be marked and are left out of every display picture.
 
 ### 32.7 The wire
 
 Each line is one JSON object with a `type`, keys sorted (ComputerProtocol/AimWire.swift).
 
-Out: `ready {accessibility, screenRecording, displays}` · `started {t0, via, outlinedMs?}`, `t0` the key event's own time in seconds since boot, `via` `double-command` or `begin` · `ask {id, windowId, x, y}` · `mark {mark}` once a mark is placed and again when its facts arrive, the mark being `{n, kind, frame, what, where?, source, app?, bundle?, window?, role?, name?, url?, domId?, classes?}` in global points · `unmark {n, moved}` · `done {picture {path, width, height, of}, crops [{n, path, width, height}], marks, window?, timings {outlinedMs, elementMs, frozenMs}}` · `cancelled` · `refused {why}`, one of `accessibility`, `screen-recording`, `app`, `no-window`, `window-gone`, `picture`.
+Out: `ready {accessibility, screenRecording, displays}` · `started {t0, via, outlinedMs?}`, `t0` the key event's own time in seconds since boot, `via` `double-command` or `begin` · `ask {id, windowId, x, y}` · `mark {mark}` once a mark is placed and again when its facts arrive, the mark being `{n, kind, frame, what, where?, source, app?, bundle?, window?, role?, name?, url?, domId?, classes?}` in global points · `unmark {n, moved}` · `done {picture {path, width, height, of}, crops [{n, path, width, height}], marks, window?, timings {outlinedMs, elementMs, frozenMs}}` · `cancelled {why}`, one of `escape`, `end`, `stalled`, `sleep`, `session`, `lock`, `displays` · `refused {why}`, one of `accessibility`, `screen-recording`, `app`, `refused-app`, `no-window`, `window-gone`, `picture`.
 
 In: `begin` · `answer {id, frame?, what?, where?, source?}` · `panel {frame?}`, the note sheet's frame (nil clears it) · `end {send}` · `pids {pids}`.
 

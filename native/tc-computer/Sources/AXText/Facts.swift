@@ -264,6 +264,15 @@ public enum Facts {
     }
 }
 
+/// Capture's value rule (§32.6): whether a whole-window take may read an element's AXValue. Never a single-line
+/// entry field's (a text field, a search field, a combo box, anything secure): those hold forms and a revealed
+/// password. A text area's value, a document's body, is kept, as today's appshot keeps it.
+public func mayReadValue(role: String?, subrole: String?) -> Bool {
+    guard mayName(role: role, subrole: subrole) else { return false }
+    let entry: Set<String> = ["AXTextField", "AXSearchField", "AXComboBox", "AXSecureTextField"]
+    return !(role.map(entry.contains) ?? false) && !(subrole.map(entry.contains) ?? false)
+}
+
 /// The one secure-field rule of capture (docs/computer-protocol.md §32.6): whether an element of this role and
 /// subrole may be named at all. A secure text field may not: a mark on one says "a password field" and nothing
 /// else, and no value of any field is ever read. The reader keeps its own `password` role word beside it.

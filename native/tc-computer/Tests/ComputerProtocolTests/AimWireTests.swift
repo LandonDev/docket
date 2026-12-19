@@ -12,7 +12,7 @@ import Testing
         #expect(try text(.started(t0: 12.5, via: "double-command", outlinedMs: 9.25)) == #"{"outlinedMs":9.25,"t0":12.5,"type":"started","via":"double-command"}"# + "\n")
         #expect(try text(.ask(id: 3, windowId: 77, x: 10, y: 20)) == #"{"id":3,"type":"ask","windowId":77,"x":10,"y":20}"# + "\n")
         #expect(try text(.unmark(n: 1, moved: [[2, 1]])) == #"{"moved":[[2,1]],"n":1,"type":"unmark"}"# + "\n")
-        #expect(try text(.cancelled) == #"{"type":"cancelled"}"# + "\n")
+        #expect(try text(.cancelled(why: "escape")) == #"{"type":"cancelled","why":"escape"}"# + "\n")
         #expect(try text(.refused(why: "accessibility")) == #"{"type":"refused","why":"accessibility"}"# + "\n")
     }
 

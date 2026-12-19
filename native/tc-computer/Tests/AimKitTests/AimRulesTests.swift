@@ -233,7 +233,7 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
     let sheet = Rect(x: 100, y: 100, w: 300, h: 200)
 
     @Test func nothingIsTakenWhileNotAiming() {
-        for e in [TapRule.Event.mouse, .key(code: TapRule.escape), .flags, .moved] {
+        for e in [TapRule.Event.mouse, .key(code: TapRule.escape), .flagsPress, .moved] {
             #expect(TapRule.decide(e, at: pt(0, 0), aiming: false, sheet: nil, marked: false) == .pass)
         }
     }
@@ -244,7 +244,7 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
         for code in [TapRule.escape, TapRule.returnKey, TapRule.enter] {
             #expect(TapRule.decide(.key(code: code), at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .take)
         }
-        #expect(TapRule.decide(.flags, at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .take)
+        #expect(TapRule.decide(.flagsPress, at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .take)
         #expect(TapRule.decide(.key(code: 0), at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .pass)
     }
 
@@ -252,7 +252,7 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
         #expect(TapRule.decide(.mouse, at: pt(150, 150), aiming: true, sheet: sheet, marked: false) == .pass)
         #expect(TapRule.decide(.mouse, at: pt(50, 50), aiming: true, sheet: sheet, marked: false) == .take)
         #expect(TapRule.decide(.key(code: TapRule.returnKey), at: pt(50, 50), aiming: true, sheet: sheet, marked: false) == .pass)
-        #expect(TapRule.decide(.flags, at: pt(50, 50), aiming: true, sheet: sheet, marked: false) == .pass)
+        #expect(TapRule.decide(.flagsPress, at: pt(50, 50), aiming: true, sheet: sheet, marked: false) == .pass)
     }
 
     @Test func theUpOfATakenKeyIsTakenAfterTheAimEnds() {
@@ -261,8 +261,103 @@ private func pt(_ x: Double, _ y: Double) -> AimPoint { AimPoint(x: x, y: y) }
         #expect(TapRule.decide(.keyUp(code: 0, downTaken: false), at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .pass)
     }
 
+    @Test func aReleaseWhosePressReachedTheAppReachesItToo() {
+        // Return held as the aim began: its up is the app's
+        #expect(TapRule.decide(.keyUp(code: TapRule.returnKey, downTaken: false), at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .pass)
+        // Shift held as the aim began: its release is the app's; a Shift pressed while aiming is taken both ways
+        #expect(TapRule.decide(.flagsRelease(pressTaken: false), at: pt(0, 0), aiming: true, sheet: nil, marked: false) == .pass)
+        #expect(TapRule.decide(.flagsRelease(pressTaken: true), at: pt(0, 0), aiming: false, sheet: nil, marked: false) == .take)
+    }
+
     @Test func onlyAMarkedF19IsTheHarnessTrigger() {
         #expect(TapRule.decide(.key(code: TapRule.f19), at: pt(0, 0), aiming: false, sheet: nil, marked: true) == .take)
         #expect(TapRule.decide(.key(code: TapRule.f19), at: pt(0, 0), aiming: false, sheet: nil, marked: false) == .pass)
+    }
+}
+
+@Suite struct TapGuardTests {
+    @Test func anAimCountsWhileTheMainActorBeatsAndTheAimIsYoung() {
+        #expect(TapGuard.live(aiming: true, beat: 100, started: 90, now: 101))
+    }
+
+    @Test func aMainActorSilentForTwoSecondsEndsIt() {
+        #expect(!TapGuard.live(aiming: true, beat: 100, started: 90, now: 102))
+    }
+
+    @Test func anAimOlderThanTenMinutesEndsIt() {
+        #expect(!TapGuard.live(aiming: true, beat: 700, started: 100, now: 700.5))
+    }
+
+    @Test func notAimingIsNeverLive() {
+        #expect(!TapGuard.live(aiming: false, beat: 100, started: 100, now: 100))
+    }
+
+    @Test(arguments: ["NSWorkspaceWillSleepNotification", "NSWorkspaceScreensDidSleepNotification", "NSWorkspaceSessionDidResignActiveNotification",
+                      "com.apple.screenIsLocked", "NSApplicationDidChangeScreenParametersNotification"])
+    func eachStopEndsAnAim(_ name: String) {
+        #expect(AimStop.cancels(name))
+    }
+
+    @Test func eachStopSaysWhy() {
+        #expect(AimStop.why("NSWorkspaceWillSleepNotification") == "sleep")
+        #expect(AimStop.why("com.apple.screenIsLocked") == "lock")
+        #expect(AimStop.why("NSWorkspaceSessionDidResignActiveNotification") == "session")
+        #expect(AimStop.why("NSApplicationDidChangeScreenParametersNotification") == "displays")
+    }
+
+    @Test func otherNotificationsDoNot() {
+        #expect(!AimStop.cancels("com.apple.screenIsUnlocked"))
+        #expect(!AimStop.cancels("NSWorkspaceDidWakeNotification"))
+    }
+}
+
+@Suite struct ShotGuardTests {
+    let pass = AimWindow(id: 1, pid: 50, frame: rect(100, 100, 300, 200), app: "1Password", bundle: "com.1password.1password")
+    let agent = AimWindow(id: 2, pid: 60, frame: rect(1900, 50, 100, 100), app: "SecurityAgent", bundle: "com.apple.SecurityAgent")
+    let notes = AimWindow(id: 3, pid: 70, frame: rect(0, 0, 500, 500), app: "Notes", bundle: "com.apple.Notes")
+
+    @Test func aRefusedPidOnScreenThatTheShotWouldNotExcludeBlocksIt() {
+        #expect(ShotGuard.missing(onScreen: [50, 60], excluded: [50, 1]) == [60])
+        #expect(ShotGuard.missing(onScreen: [50], excluded: [50, 60]).isEmpty)
+    }
+
+    @Test func aRefusedWindowThatAppearedFromAnUnexcludedPidIsLate() {
+        #expect(ShotGuard.late([notes, pass, agent], excluded: [50]).map(\.id) == [2])
+        #expect(ShotGuard.late([notes, pass], excluded: [50]).isEmpty)
+    }
+
+    @Test func lateWindowsArePaintedBlackOnEachDisplayTheyTouchInItsOwnPoints() {
+        let left = AimDisplay(id: 1, frame: rect(0, 0, 1920, 1080), scale: 1)
+        let right = AimDisplay(id: 2, frame: rect(1920, 0, 1600, 900), scale: 2)
+        let paint = ShotGuard.blackout([agent], displays: [left, right])
+        #expect(paint[1] == [rect(1900, 50, 20, 100)])
+        #expect(paint[2] == [rect(0, 50, 80, 100)])
+    }
+}
+
+@Suite struct FrontWindowTests {
+    @Test func theFrontWindowIsTodaysAppshotsWindow() {
+        let list = [
+            AimWindow(id: 1, pid: 5, frame: rect(0, 0, 50, 50), app: "Tiny"),
+            AimWindow(id: 2, pid: 6, frame: rect(0, 0, 800, 600), app: "Docket"),
+            AimWindow(id: 3, pid: 7, frame: rect(0, 0, 800, 600), app: "TempCode"),
+            AimWindow(id: 4, pid: 8, frame: rect(0, 0, 800, 600), app: "Helper"),
+            AimWindow(id: 5, pid: 9, frame: rect(0, 0, 800, 600), app: "Safari"),
+        ]
+        #expect(WindowPick.front(in: list, skipping: [8])?.id == 5)
+        #expect(WindowPick.front(in: list, skipping: [])?.id == 4)
+    }
+}
+
+@Suite struct ValueRuleTests {
+    @Test(arguments: [("AXTextField", nil), ("AXSearchField", nil), ("AXComboBox", nil), ("AXTextField", "AXSearchField"),
+                      ("AXTextArea", "AXSecureTextField"), ("AXSecureTextField", nil)] as [(String, String?)])
+    func aSingleLineEntryFieldsValueIsNeverRead(_ role: String, _ subrole: String?) {
+        #expect(!mayReadValue(role: role, subrole: subrole))
+    }
+
+    @Test func aTextAreasValueAndPlainTextAreRead() {
+        #expect(mayReadValue(role: "AXTextArea", subrole: nil))
+        #expect(mayReadValue(role: "AXStaticText", subrole: nil))
     }
 }

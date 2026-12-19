@@ -116,7 +116,9 @@ public enum AimOut: Hashable, Sendable {
     /// mark `n` is gone; `moved` lists the numbers that moved up, old to new
     case unmark(n: Int, moved: [[Int]])
     case done(picture: AimPicture, crops: [AimCrop], marks: [AimMarkLine], window: AimWindowText?, timings: AimTimings)
-    case cancelled
+    /// the aim ended unsent: `why` is `escape`, `end`, `stalled` (the tap's fail-safe), `sleep`, `lock`, `session`
+    /// or `displays`
+    case cancelled(why: String)
     /// `accessibility`, `screen-recording`, `app` (a never-captured app), `busy`
     case refused(why: String)
 }
@@ -172,8 +174,9 @@ extension AimOut: Encodable {
             try c.encode(marks, forKey: .marks)
             try c.encodeIfPresent(window, forKey: .window)
             try c.encode(timings, forKey: .timings)
-        case .cancelled:
+        case .cancelled(let why):
             try c.encode("cancelled", forKey: .type)
+            try c.encode(why, forKey: .why)
         case let .refused(why):
             try c.encode("refused", forKey: .type)
             try c.encode(why, forKey: .why)

@@ -46,6 +46,17 @@ public enum WindowPick {
         }
     }
 
+    /// Today's appshot's window (appshot-helper.swift `frontmostWindow`): the first normal-layer window, front to
+    /// back, not see-through, at least 80 × 60, of no skipped process and never Docket's own by its names.
+    public static func front(in windows: [AimWindow], skipping pids: Set<Int32>) -> AimWindow? {
+        windows.first { w in
+            w.layer == 0 && w.alpha > 0 && !pids.contains(w.pid) && !docketNames.contains(w.app) && w.frame.w >= 80 && w.frame.h >= 60
+        }
+    }
+
+    /// Docket's names, old and new: its main process can hide from a pid list.
+    public static let docketNames: Set<String> = ["Docket", "TempCode"]
+
     public static func contains(_ r: Rect, _ p: AimPoint) -> Bool {
         p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
     }
