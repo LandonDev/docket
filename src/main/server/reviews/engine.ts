@@ -138,8 +138,8 @@ export class Reviews {
     return this.seats.has(sessionId) || this.deps.store.seatOf(sessionId) !== null
   }
 
-  private canRunFor(thread: SessionMeta | undefined): CanRunDeps {
-    return typeof this.deps.canRun === 'function' ? this.deps.canRun(thread) : this.deps.canRun
+  private canRunFor(thread: SessionMeta | null | undefined): CanRunDeps {
+    return typeof this.deps.canRun === 'function' ? this.deps.canRun(thread ?? undefined) : this.deps.canRun
   }
 
   recipes(): readonly Recipe[] {

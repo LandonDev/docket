@@ -109,7 +109,6 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
 const OPUS = 'claude-opus-5-5'
 const ASTRA = 'gpt-6.3-astra'
 const MUSE = 'muse-wonder-full-1.0'
-const GEMINI = 'gemini-4-neon'
 
 describe('the reviews engine', () => {
   it('runs every seat side by side and passes on the seats that ran, naming the ones that did not', async () => {
