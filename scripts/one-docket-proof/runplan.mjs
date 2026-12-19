@@ -6,13 +6,19 @@ import { existsSync } from 'node:fs'
 import WebSocket from 'ws'
 import { DatabaseSync } from 'node:sqlite'
 import { client, until } from './pair.mjs'
-import { read } from './data.mjs'
 
-/** A socket that speaks as a paired key, as his phone or another of his windows would. */
+/**
+ * A socket that speaks as a paired key, as his phone or another of his windows would: the key buys a ticket
+ * (`POST /api/ticket`, bearer), and the ticket opens `/ws` with no Origin (remote/listener.ts).
+ */
 function keyClient(port, token) {
-  return (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const socket = new WebSocket('ws://127.0.0.1:' + port + '/ws', { headers: { authorization: 'Bearer ' + token } })
+  const origin = 'http://127.0.0.1:' + port
+  return async (method, params = {}) => {
+    const asked = await fetch(origin + '/api/ticket', { method: 'POST', headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(15000) })
+    if (!asked.ok) throw Error('ticket refused: ' + asked.status + ' ' + (await asked.text()).slice(0, 200))
+    const { ticket } = await asked.json()
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket('ws://127.0.0.1:' + port + '/ws?ticket=' + encodeURIComponent(ticket))
       const timer = setTimeout(() => finish(Error(method + ' timed out')), 30000)
       function finish(error, value) {
         clearTimeout(timer)
@@ -21,12 +27,18 @@ function keyClient(port, token) {
       }
       socket.on('open', () => socket.send(JSON.stringify({ id: 'proof', method, params })))
       socket.on('message', (data) => {
-        const msg = JSON.parse(String(data))
+        let msg
+        try {
+          msg = JSON.parse(String(data))
+        } catch {
+          return
+        }
         if (msg.id !== 'proof') return
         msg.ok ? finish(null, msg.result) : finish(Error(method + ': ' + msg.error))
       })
       socket.on('error', (e) => finish(Error('Key socket failed: ' + e.message)))
     })
+  }
 }
 
 const rows = (dir, masterId) => {
@@ -74,10 +86,25 @@ export async function runPlanProof(dir, turn, resting) {
     results.push({ case: 'bare local socket presses Start', refused: e.message.slice(0, 300) })
   }
   const read_ = await host('remote.keys.create', { name: 'Run plan proof: read only', audience: 'client', caps: ['read', 'operate'] })
-  const mcp = await host('remote.keys.create', { name: 'Run plan proof: an agent', audience: 'mcp', caps: ['read', 'operate', 'approve'] })
   const his = await host('remote.keys.create', { name: 'Run plan proof: his device', audience: 'client', caps: ['read', 'operate', 'approve'] })
-  const port = read(dir + '/ready.json').port
-  for (const [label, key] of [['a client key without approve', read_], ['an agent key with approve', mcp]]) {
+  const made = [read_, his]
+  // An agent's key (the MCP facade's) cannot hold approve at all; one that reads and operates is tried in its place.
+  try {
+    made.push(await host('remote.keys.create', { name: 'Run plan proof: an agent with approve', audience: 'mcp', caps: ['read', 'operate', 'approve'] }))
+    results.push({ case: 'an agent key is made with approve', refused: false })
+  } catch (e) {
+    results.push({ case: 'an agent key is made with approve', refused: e.message.slice(0, 300) })
+  }
+  let mcp = null
+  try {
+    mcp = await host('remote.keys.create', { name: 'Run plan proof: an agent', audience: 'mcp', caps: ['read', 'operate'] })
+    made.push(mcp)
+  } catch (e) {
+    results.push({ case: 'an agent key is made', refused: e.message.slice(0, 300) })
+  }
+  const { port } = await host('remote.status')
+  for (const [label, key] of [['a client key without approve', read_], ['an agent key', mcp]]) {
+    if (!key) continue
     try {
       await keyClient(port, key.token)('runPlan.start', { masterId: master.id, rev: got.plan.rev, scope: 'all' })
       results.push({ case: label + ' presses Start', refused: false })
@@ -85,6 +112,9 @@ export async function runPlanProof(dir, turn, resting) {
       results.push({ case: label + ' presses Start', refused: e.message.slice(0, 300) })
     }
   }
+  // A reading key may read the plan: the card's own read on a device that cannot press.
+  const seen = await keyClient(port, read_.token)('runPlan.get', { masterId: master.id })
+  results.push({ case: 'a client key without approve reads the plan', rev: seen.plan?.rev, toApprove: seen.view?.toApprove })
   results.push({ case: 'still nothing started', started: rows(dir, master.id).length })
   const press = await keyClient(port, his.token)('runPlan.start', { masterId: master.id, rev: got.plan.rev, scope: 'all' })
   results.push({ case: 'his key presses Start all', approved: press.approved })
@@ -125,6 +155,6 @@ export async function runPlanProof(dir, turn, resting) {
   await second.result()
   const left = await host('runPlan.get', { masterId: waiting.id })
   results.push({ case: 'a plan left for the window', masterId: waiting.id, rev: left.plan?.rev, state: left.view?.state, turns: Object.values(later).map((t) => t.text) })
-  for (const key of [read_, mcp, his]) await host('remote.keys.revoke', { id: key.key.id }).catch(() => {})
+  for (const key of made) await host('remote.keys.revoke', { id: key.key.id }).catch(() => {})
   return { results }
 }
