@@ -451,7 +451,8 @@ import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
 import { repoFacts } from './designSystemDetect'
 import { hostBoardDigests } from './boardDigest'
-import { recordJob } from './eta/jobs'
+import { jobsFor, recordJob } from './eta/jobs'
+import { isHisCall, startLedger } from './playbook/ledger'
 import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL, type FarState } from './eta/host'
 import { hisZone, sayZone, workDeskZone } from './zone'
 import { StatusSummaries } from './statusSummary'
@@ -4016,6 +4017,9 @@ export async function startServer(
       console.error('[run-plan] a go could not be noted:', err)
     }
   })
+  // The batch ledger (playbook/ledger.ts): a row per batch thread's job as it ends, its 90-day fill after boot.
+  // `factsOfWorkspace` and `beforeHereFor` read it from there.
+  startLedger(db, { environmentId, keyOf: (id) => registry.awayKey(id), jobs: jobsFor(db) })
   const offGateRuns = gateQueue().onRun((run) => {
     etas.gateRan(run.ms, run)
     // A batch step's own run: how long it ran, for its length once the step is marked over.
@@ -7592,7 +7596,7 @@ export async function startServer(
               ultrafast: req.params.ultrafast,
               context1m: req.params.context1m,
               model: req.params.model
-            })
+            }, { his: isHisCall(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) })
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.retype':

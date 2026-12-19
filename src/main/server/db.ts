@@ -610,6 +610,13 @@ export function openDb(path: string): DatabaseSync {
     db.exec('ALTER TABLE sessions ADD COLUMN sister_of TEXT')
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_sister ON sessions(sister_of) WHERE sister_of IS NOT NULL AND archived = 0')
+  // A thread's first model and effort (playbook/ledger.ts): `session.tune` and a message's own pick overwrite `model`
+  // and `reasoning`, never these. Set once by the trigger as the row is made; null on a row from before the columns.
+  for (const column of ['born_model', 'born_reasoning']) {
+    if (!db.prepare(`SELECT 1 FROM pragma_table_info('sessions') WHERE name = ?`).get(column)) db.exec(`ALTER TABLE sessions ADD COLUMN ${column} TEXT`)
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS sessions_born AFTER INSERT ON sessions WHEN NEW.born_model IS NULL
+    BEGIN UPDATE sessions SET born_model = NEW.model, born_reasoning = NEW.reasoning WHERE id = NEW.id; END`)
   // The limit resume's columns, each checked and added by itself: an exit between two of them leaves the next boot
   // adding only what is still missing.
   const addLimitColumn = (table: string, column: string, type: string): void => {
