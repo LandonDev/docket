@@ -1,3 +1,4 @@
+import { ListChecks } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '../../../components/ui/select'
@@ -56,7 +57,8 @@ export function Controls({
   counts,
   spaces,
   scale,
-  resize
+  resize,
+  read
 }: {
   view: View
   choose: (view: View) => void
@@ -66,6 +68,8 @@ export function Controls({
   spaces: { name: string; key: string }[]
   scale: number
   resize: (scale: number) => void
+  /** Mark all read, for the Unread filter's rows: absent with none to mark, `held` while no row's computer is in reach. */
+  read?: { run: () => void; held: boolean }
 }) {
   const { filter, scope, query, sort, minutes } = criteria
   const selected = spaces.find(s => s.key === scope)
@@ -120,6 +124,11 @@ export function Controls({
         <div className="ov-compact">
           <Choice name="Filter" value={filter} count={counts[filter]} options={filters} change={(filter) => edit({ filter })} />
         </div>
+        {read && (
+          <Button className="ov-read" size="sm" variant="ghost" aria-label="Mark all read" disabled={read.held} onClick={read.run}>
+            <ListChecks /><span className="ov-action-label">Mark all read</span>
+          </Button>
+        )}
         <Choice
           name="Time range"
           options={Object.keys(ranges) as (keyof typeof ranges)[]}

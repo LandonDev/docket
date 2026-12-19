@@ -9,6 +9,7 @@ import { devRenders } from '../../../lib/devRenders'
 import { clockTime, dayTime } from '../../../lib/duration'
 import * as clock from '../../../lib/turnClock'
 import * as marks from '../../../lib/sessionSeen'
+import { sessionStore } from '../../../lib/tcserver/store'
 import type { FramePorts, ThreadRef, ActivitySnapshot } from '../../ports'
 import type { ActivityRow } from '../activity/activity'
 import entry from './entry'
@@ -135,6 +136,31 @@ it('defaults to Workspaces, releases folded groups, and opens the observed saved
   fireEvent.click(screen.getByRole('button', { name: 'Review later 1' }))
   fireEvent.keyDown(row('Report'), { key: 'Enter' })
   expect(openThread).toHaveBeenCalledWith(result.ref, 21)
+})
+it('marks the Unread filter\'s threads read in one press, leaving one that changed since it was listed', () => {
+  const next = item('Tomorrow', { updatedAt: 2000 })
+  const moved = item('Moved', { updatedAt: 1500 })
+  vi.spyOn(sessionStore, 'hostIdOf').mockReturnValue(host.host)
+  vi.spyOn(sessionStore, 'get').mockReturnValue(undefined)
+  vi.spyOn(sessionStore, 'metaOf').mockImplementation(id =>
+    ({ id, environmentId: host.environmentId, updatedAt: id === 'Moved' ? 1600 : id === 'Tomorrow' ? 2000 : 1234 }) as never)
+  setup([run, result, next, moved])
+  expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Unread 3' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
+  expect(marks.markSessionsSeen).toHaveBeenCalledOnce()
+  expect(new Set(vi.mocked(marks.markSessionsSeen).mock.calls[0][0])).toEqual(new Set(['Report', 'Tomorrow']))
+  expect(vi.mocked(marks.markSessionsSeen).mock.calls[0][1]).toBe(2000)
+})
+it('holds Mark all read while no unread thread\'s computer is in reach, and drops it with nothing unread', () => {
+  const far = item('Far', { ref: { host: 'away', sessionId: 'Far' }, environmentId: 'away' })
+  const { update } = setup([far])
+  fireEvent.click(screen.getByRole('button', { name: 'Unread 1' }))
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Mark all read' }).disabled).toBe(true)
+  update([far, result])
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Mark all read' }).disabled).toBe(false)
+  update([item('Report', { readAt: 1234 }), item('Far', { readAt: 1234 })])
+  expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull()
 })
 it('restores the nearest row when the unread thread leaves the captured order', async () => {
   const next = item('Tomorrow')

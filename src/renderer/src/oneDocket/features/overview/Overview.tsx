@@ -28,6 +28,7 @@ import { saveFinished, showsFinished } from '../activity/reveal'
 import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Controls } from './Controls'
+import { markable, markAllRead } from './markRead'
 import { dataset, flatten, groupBy, initial, section, select, views, type Criteria, type Item, type View } from './model'
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { Peek } from './Peek'
@@ -502,7 +503,10 @@ export function Overview({ ports }: { ports: FramePorts }) {
   return (
     <SpaceLooks value={looks}>
     <div className="ov" data-view={view}>
-      <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
+      <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces}
+        read={criteria.filter === 'Unread' && selected.some(item => item.unread)
+          ? { run: () => markAllRead(selected), held: !selected.some(markable) }
+          : undefined} />
       <div className="ov-body" ref={body} {...peek.handlers}>
         <div
           className="ov-list"

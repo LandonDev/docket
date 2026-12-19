@@ -38,8 +38,17 @@
   gap: 4px;
 }
 .ov-filters > [role='combobox']:first-of-type,
-.ov-compact + [role='combobox'] {
+.ov-compact + [role='combobox'],
+.ov-read {
   margin-left: auto;
+}
+/* Mark all read heads the right-hand group: the range keeps its place when the button leaves. */
+.ov-filters .ov-read + [role='combobox'] {
+  margin-left: 0;
+}
+.ov-filters .ov-read {
+  flex: none;
+  padding-inline: 8px;
 }
 .ov-compact {
   display: none;

@@ -28,19 +28,11 @@ import { ClearNeed, useClear } from '../clearNeed'
 import { PendingStatus } from '../PendingStatus'
 import type { ResultsSnapshot } from '../results/entry'
 import { useLivePeek } from './live'
+import { owner } from './markRead'
 import { flatten, type Item } from './model'
 import { peekKey } from './SideList'
 import { Title } from './Thread'
 import './peek.css'
-
-function owner({ row }: Item) {
-  const { sessionId, host } = row.ref
-  const meta = sessionStore.metaOf(sessionId)
-  const current = sessionStore.get(sessionId)
-  if (meta?.environmentId !== row.environmentId || sessionStore.hostIdOf(row.environmentId) !== host ||
-    (current && (current.id !== sessionId || current.environmentId !== row.environmentId))) return
-  return meta
-}
 
 function durableResult(rows: readonly EventRow[], sessionId: string) {
   let completion: number | undefined
