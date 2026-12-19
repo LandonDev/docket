@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect } from "react";
-import { focusedFileTab, leafIds } from "../../lib/layout";
 import { sessionStore, useSessionShells } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { workspaceByPath, workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
+import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { useWorkView } from "../../lib/workSwitch";
 import { useProject, visitWorkspace } from "../../stores/project";
 import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
 import { provisional } from "./host";
-import { keepLast, placeKey, type LastPlace } from "./lastPlace";
+import { keepLast, repoOf, tabWorkspace, type LastPlace } from "./lastPlace";
 import { pageOf, type Route } from "./routes";
 import { utilityOf } from "./resolve";
 import { useWorkspaceLayout } from "./useWorkspaceLayout";
@@ -55,22 +54,18 @@ export function usePlaces() {
   const groupOf = (w?: WorkspaceMeta | null | "") =>
     w ? identity.groupFor({ host: host(w.environmentId), workspaceId: w.id })?.key : undefined;
   const here = groupOf(folder);
-  let last: Omit<LastPlace, "at"> | undefined;
+  let last: Omit<LastPlace, "at" | "of"> | undefined;
   if (native.loaded && !utility && tab && target && here && !provisional(target.host)) {
     if (route.kind === "page" || !active) last = {};
     else if (route.kind === "thread") {
       if (groupOf(owner) === here) last = { thread: route.thread, target: route.target };
     } else if (!session) {
       // A file or a terminal has the focus: its native tab is the place.
-      const lead = shells.find(s => leafIds(active.layout).includes(s.id));
-      const id = lead && workspaceIdOf(lead, projects, workspaces);
-      const row = lead ? workspaces.find(w => w.environmentId === lead.environmentId && w.id === id)
-        : workspaceByPath(workspaces, focusedFileTab(active)?.cwd);
-      if (groupOf(row) === here) last = { tabId: active.id };
+      if (groupOf(tabWorkspace(active, shells, native)) === here) last = { tabId: active.id };
     }
   }
-  const lastKey = last && tab && target ? placeKey(identity, tab, target) : undefined;
-  const lastText = JSON.stringify(last);
+  const lastKey = last && tab?.key;
+  const lastText = last && tab && JSON.stringify({ ...last, of: repoOf(tab, here) });
   useLayoutEffect(() => {
     if (lastKey && lastText) keepLast(lastKey, JSON.parse(lastText));
   }, [lastKey, lastText]);

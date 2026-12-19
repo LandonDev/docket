@@ -37,7 +37,7 @@ import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
 import { displayedRoute, overviewCaller } from "../navigation/overviewCaller";
 import { pendingVisit } from "../navigation/history";
-import { lastPlace } from "../navigation/lastPlace";
+import { lastPlace, tabStands } from "../navigation/lastPlace";
 import { allowedPage, loadThreadOwner, openRoute, type Failure } from "../navigation/resolve";
 import { provisional } from "../navigation/host";
 import { threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
@@ -536,7 +536,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     const tab = identity.tabs.find((entry) => entry.key === row.key);
     const last = tab && lastPlace(identity, tab);
     if (last?.thread) return navigate({ version: 2, kind: "thread", thread: last.thread, workspaceKey: row.key, target: last.target }, "push", start);
-    const place = last?.tabId ? ({ kind: "tab", tabId: last.tabId } as const) : null;
+    const place = last?.tabId && tabStands(identity, tab, last.tabId) ? ({ kind: "tab", tabId: last.tabId } as const) : null;
     if (!place || !placeAlive(place)) return navigate(start);
     pending.current = null;
     cancelLookup();

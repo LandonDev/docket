@@ -40,9 +40,12 @@ const thread = (id: string, workspace: typeof repo, updatedAt: number) => ({
   parentId: null, projectId: null, archived: false,
 });
 
-/** The rail, as far as a place needs it: each thread in a native tab, a folder entered at its newest thread. */
+/** The rail, as far as a place needs it: each thread in a native tab, a folder entered at its newest thread. A `draft…` id is unsent. */
 function rail(...sessions: ReturnType<typeof thread>[]) {
-  sessionStore.hydrate([{ environmentId: "box", sessions: sessions as never }]);
+  const sent = sessions.filter(s => !s.id.startsWith("draft"));
+  sessionStore.hydrate([...new Set(sent.map(s => s.environmentId))].map(environmentId => (
+    { environmentId, sessions: sent.filter(s => s.environmentId === environmentId) as never }
+  )));
   sessionStore.mutate(() => sessions as never);
   const tabs = new Map(sessions.map(session => [session.id, newTab(session.id)]));
   const show = (id: string | undefined) => {
@@ -274,4 +277,109 @@ it("returns to the file left in a tab, and to the tab's start once it is closed"
   press("Repository");
   expect(native.shown()).toBe("newer");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps a pane in each job a repo is linked into", () => {
+  const field = { ...job, id: "field", path: "/field", name: "Field", sector: "field", createdAt: 4 };
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, repo, site, field], projects: [] }]);
+  linking([join, { ...join, id: "join2", madeAt: 2, workWorkspaceId: field.id, workName: field.name, workSector: field.sector }]);
+  const theirs = { ...thread("theirs", repo, 9), linkFrom: { host: "box", workspaceId: field.id, by: "thread" } };
+  const native = rail(thread("older", repo, 1), theirs, thread("own", job, 7));
+  native.show("own");
+  render(<Frame {...props} />);
+  press("Field");
+  act(() => native.show("theirs"));
+  press("Operations");
+  expect(native.shown()).toBe("own");
+  press("Field");
+  expect(native.shown()).toBe("theirs");
+
+  // The same repo's thread in the first job: each tab still returns to its own.
+  press("Operations");
+  act(() => native.show("older"));
+  press("Field");
+  expect(native.shown()).toBe("theirs");
+  press("Operations");
+  expect(native.shown()).toBe("older");
+});
+
+it("returns to an unsent draft left in a tab", () => {
+  const native = rail(...threads(), thread("draft", repo, 20));
+  expect(sessionStore.isDraft("draft")).toBe(true);
+  native.show("draft");
+  render(<Frame {...props} />);
+  press("Site");
+  expect(native.shown()).toBe("other");
+  press("Repository");
+  expect(native.shown()).toBe("draft");
+});
+
+it("opens the tab's start when its thread's computer is out of reach", () => {
+  // One repo on two computers; the thread left in the tab lives on the one that goes away.
+  const far = { ...repo, id: "far", path: "/far/repo", linkId: "wl_repo", createdAt: 5 };
+  workspaceStore.hydrate([
+    { environmentId: "box", workspaces: [job, { ...repo, linkId: "wl_repo" }, site], projects: [] },
+    { environmentId: "mac", workspaces: [far], projects: [] },
+  ]);
+  const mac = { id: "mac", name: "Mac", routes: [], credentialRef: null };
+  vi.mocked(registry.environmentsSnapshot).mockReturnValue([registry.environment("box")!, mac]);
+  const away = { ...thread("away", far, 20), environmentId: "mac" };
+  const native = rail(...threads(), away);
+  native.show("away");
+  render(<Frame {...props} />);
+  press("Site");
+  press("Repository");
+  expect(native.shown()).toBe("away");
+
+  press("Site");
+  vi.mocked(registry.statusOf).mockImplementation(id => id === "mac" ? { ...online, transport: "closed" } as typeof IDLE_STATUS : online);
+  actions.thread.mockClear();
+  press("Repository");
+  expect(actions.thread).not.toHaveBeenCalled();
+  expect(native.shown()).toBe("newer");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("says the workspace is out of reach, not the thread, when no computer answers", () => {
+  const native = rail(...threads());
+  native.show("older");
+  render(<Frame {...props} />);
+  press("Site");
+  vi.mocked(registry.statusOf).mockReturnValue({ ...online, transport: "closed" } as typeof IDLE_STATUS);
+  press("Repository");
+  expect(native.shown()).toBe("other");
+  expect(screen.getByRole("alert").textContent).toContain("This workspace is out of reach.");
+});
+
+it("opens the tab's start when the file's native tab now shows another workspace", () => {
+  const native = rail(...threads());
+  const file = newTerminalWorkspaceTab(newFileTab("notes.md", repo.path));
+  workspaceTabsStore.setState(state => ({ tabs: [...state.tabs, file] }));
+  project.setProjectCwd(repo.path);
+  workspaceTabsStore.setState({ activeTabId: file.id });
+  render(<Frame {...props} />);
+  press("Site");
+  const reused = { ...newTerminalWorkspaceTab(newFileTab("other.md", site.path)), id: file.id };
+  act(() => workspaceTabsStore.setState(state => ({ tabs: state.tabs.map(tab => tab.id === file.id ? reused : tab) })));
+  actions.activateTab.mockClear();
+  press("Repository");
+  expect(actions.activateTab).not.toHaveBeenCalled();
+  expect(native.shown()).toBe("newer");
+});
+
+it("loses no place to a second press during a slow open", async () => {
+  const native = rail(...threads());
+  native.show("older");
+  render(<Frame {...props} />);
+  press("Site");
+  let release = () => {};
+  actions.thread.mockImplementationOnce(() => new Promise<void>(done => { release = done; }));
+  press("Repository");
+  press("Operations");
+  await act(async () => release());
+  expect(native.shown()).toBe("own");
+  press("Site");
+  expect(native.shown()).toBe("other");
+  press("Repository");
+  expect(native.shown()).toBe("older");
 });

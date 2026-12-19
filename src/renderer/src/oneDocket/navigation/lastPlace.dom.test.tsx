@@ -5,19 +5,20 @@ import { RETURN_KEY, returnOf } from "../../lib/workReturn";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { forgetReturnWindow, keepReturn } from "../../work/shell/returnRecord";
 import { workspaceIdentity, type MemberRef, type WorkspaceIdentity } from "../identity";
-import { keepLast, lastPlace, placeKey } from "./lastPlace";
+import { keepLast, lastPlace, repoOf } from "./lastPlace";
 
 const site: WorkspaceMeta = { id: "one", environmentId: "local", name: "Site", path: "/site", git: true, createdAt: 4, linkId: "wl_site" };
 const garden: WorkspaceMeta = { id: "job", environmentId: "box", name: "Garden", path: "/garden", git: false, createdAt: 1, kind: "work", sector: "garden" };
+const orchard: WorkspaceMeta = { ...garden, id: "job2", name: "Orchard", path: "/orchard", createdAt: 2, sector: "orchard" };
 const member: MemberRef = { host: "env_home", workspaceId: site.id };
 const join: WorkspaceLink = {
   id: "join", madeAt: 1, workHost: "box", workWorkspaceId: "job", workSector: "garden", workName: "Garden",
   codeHost: member.host, codeWorkspaceId: member.workspaceId, codeLinkId: "wl_site", codeName: "Site",
 };
 const all = new Set(["local", "box"]);
-const identity = (links: WorkspaceLink[] = [], named = true, repo = site): WorkspaceIdentity => workspaceIdentity({
+const identity = (links: WorkspaceLink[] = [], named = true, repo = site, jobs = [garden]): WorkspaceIdentity => workspaceIdentity({
   primary: "local", box: "box", ownOrder: [], workOn: all, reachable: all,
-  hostIds: named ? new Map([["local", "env_home"]]) : undefined, workspaces: [repo, garden], links,
+  hostIds: named ? new Map([["local", "env_home"]]) : undefined, workspaces: [repo, ...jobs], links,
 });
 const apart = identity();
 const linked = identity([join]);
@@ -38,37 +39,57 @@ afterEach(() => {
 
 it("finds a repo's place in the job's tab once the repo is linked into the job", () => {
   expect(apart.tabs.map(entry => entry.key)).toEqual(["code:wl_site", "job:garden"]);
-  const key = placeKey(apart, tab(apart, "code:wl_site"), member);
-  expect(key).toBe("code:wl_site");
-  keepLast(key, { thread, target: member });
+  expect(repoOf(tab(apart, "code:wl_site"), "code:wl_site")).toBeUndefined();
+  keepLast("code:wl_site", { thread, target: member });
   expect(linked.tabs.map(entry => entry.key)).toEqual(["job:garden"]);
   expect(lastPlace(linked, tab(linked, "job:garden"))).toEqual({ at: 1000, thread, target: member });
 });
 
 it("finds it in the repo's own tab again after the unlink, and no longer in the job's", () => {
   const job = tab(linked, "job:garden");
-  expect(placeKey(linked, job, member)).toBe("code:wl_site");
-  expect(placeKey(linked, job, { host: "box", workspaceId: garden.id })).toBe("job:garden");
-  keepLast(placeKey(linked, job, member), { thread, target: member });
+  expect(repoOf(job, "code:wl_site")).toBe("code:wl_site");
+  expect(repoOf(job, "job:garden")).toBeUndefined();
+  keepLast("job:garden", { of: "code:wl_site", thread, target: member });
+  expect(lastPlace(linked, job)?.thread).toEqual(thread);
   expect(lastPlace(apart, tab(apart, "code:wl_site"))?.thread).toEqual(thread);
   expect(lastPlace(apart, tab(apart, "job:garden"))).toBeUndefined();
 });
 
-it("returns the newest place among a job and its repos", () => {
+it("takes the newest of the tab's own place and one a link brought in", () => {
   const job = tab(linked, "job:garden");
   keepLast("code:wl_site", { thread, target: member });
   vi.setSystemTime(2000);
   keepLast("job:garden", {});
   expect(lastPlace(linked, job)).toEqual({ at: 2000 });
   vi.setSystemTime(3000);
-  keepLast("code:wl_site", { tabId: "files" });
-  expect(lastPlace(linked, job)).toEqual({ at: 3000, tabId: "files" });
+  keepLast("job:garden", { of: "code:wl_site", tabId: "files" });
+  expect(lastPlace(linked, job)).toEqual({ at: 3000, of: "code:wl_site", tabId: "files" });
+});
+
+it("keeps a pane in each job a repo is linked into, and gives the repo's own to the first", () => {
+  const second = { ...join, id: "join2", madeAt: 2, workWorkspaceId: orchard.id, workSector: "orchard", workName: "Orchard" };
+  const both = identity([join, second], true, site, [garden, orchard]);
+  expect(both.tabs.map(entry => entry.key)).toEqual(["job:garden", "job:orchard"]);
+  keepLast("code:wl_site", { thread, target: member });
+  expect(lastPlace(both, tab(both, "job:garden"))?.thread).toEqual(thread);
+  expect(lastPlace(both, tab(both, "job:orchard"))).toBeUndefined();
+
+  const other = { ...thread, sessionId: "theirs" };
+  vi.setSystemTime(2000);
+  keepLast("job:orchard", { of: "code:wl_site", thread: other, target: member });
+  expect(lastPlace(both, tab(both, "job:orchard"))?.thread).toEqual(other);
+  expect(lastPlace(both, tab(both, "job:garden"))?.thread).toEqual(thread);
+
+  // The repo leaves the second job: its pane there goes to the job that still holds the repo.
+  const one = identity([join], true, site, [garden, orchard]);
+  expect(lastPlace(one, tab(one, "job:garden"))?.thread).toEqual(other);
+  expect(lastPlace(one, tab(one, "job:orchard"))).toBeUndefined();
 });
 
 it("follows a key through its move when the computer names itself", () => {
   const solo = { ...site, linkId: null };
   const before = identity([], false, solo);
-  const early = placeKey(before, before.tabs[0], { host: "local", workspaceId: site.id });
+  const early = before.tabs[0].key;
   expect(early).toBe("code:local:one");
   keepLast(early, { thread });
   const after = identity([], true, solo);
