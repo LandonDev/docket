@@ -1,11 +1,12 @@
-import { audit, checkWindows, inspect } from './audit.mjs'
-import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { audit, census, checkWindows, inspect, processes, unfinished } from './audit.mjs'
+import { lockNow } from './line.mjs'
+import { closeSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { merge } from './dump.mjs'
-import { belongs, skipSetup } from './window.mjs'
+import { belongs, readOnly, skipSetup } from './window.mjs'
 import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
@@ -197,7 +198,7 @@ describe('box proof', () => {
       expect(() => verify({ ...safe, ...change })).toThrow()
   })
 
-  it('selects only this run’s read key by time and pairing even with another client label', () => {
+  it('owns a key by this run’s pairing or client name, whatever the key holds', () => {
     const run = { started: 20, client: 'od-unique', pairing: 'abc', keyCreatedAt: 21 }
     const row = {
       name: 'client device',
@@ -208,14 +209,31 @@ describe('box proof', () => {
     }
     expect(belongs(row, run)).toBe(true)
     expect(belongs({ ...row, name: run.client, createdBy: undefined }, run)).toBe(true)
+    // A key of ours that holds more than read is still ours: revoke must not pass over it.
+    expect(belongs({ ...row, caps: ['read', 'operate'] }, run)).toBe(true)
+    expect(belongs({ ...row, audience: 'mcp' }, run)).toBe(true)
+    expect(belongs({ ...row, createdAt: 22 }, run)).toBe(true)
     for (const change of [
       { createdAt: 19 },
-      { createdAt: 22 },
       { createdBy: 'pairing:def' },
+      { createdBy: 'pairing:undefined' }
+    ])
+      expect(belongs({ ...row, ...change }, run)).toBe(false)
+    // Another run's key shares only the od- prefix.
+    expect(belongs({ ...row, name: 'od-other', createdBy: 'pairing:else' }, run)).toBe(false)
+    expect(belongs({ ...row, createdBy: 'pairing:undefined' }, { ...run, pairing: undefined })).toBe(false)
+  })
+
+  it('calls a key read-only only when read is all it holds, as a client', () => {
+    const row = { caps: ['read'], audience: 'client' }
+    expect(readOnly(row)).toBe(true)
+    for (const change of [
       { caps: ['read', 'operate'] },
+      { caps: ['admin'] },
+      { caps: [] },
       { audience: 'mcp' }
     ])
-      expect(belongs({ ...row, ...change }, run)).toBeFalsy()
+      expect(readOnly({ ...row, ...change })).toBe(false)
   })
 
   it('keeps partial database parts and replaces box data without accepting duplicate computers', () => {
@@ -395,14 +413,22 @@ describe('a second computer in the copy network', () => {
 })
 
 describe('proof credential recovery', () => {
-  it('blocks other ports until a crashed window has recorded revocation', () => {
+  it('blocks new windows only while a dead one has not recorded its revocation', () => {
     const base = mkdtempSync(join(tmpdir(), 'proof-window-'))
     try {
       writeFileSync(join(base, 'window-12345.lock'), '')
       mkdirSync(join(base, 'window-12345'))
       expect(() => checkWindows(base)).toThrow('window-12345')
+      // A window that is open holds its lock: it stops no other window.
+      const held = lockNow(join(base, 'window-12345.lock'))
+      expect(held).not.toBeNull()
+      expect(unfinished(base)).toEqual([{ name: 'window-12345', live: true }])
+      expect(() => checkWindows(base)).not.toThrow()
+      closeSync(held!)
+      expect(() => checkWindows(base)).toThrow('window-12345')
       writeFileSync(join(base, 'window-12345/revoked.json'), '{}')
       expect(() => checkWindows(base)).not.toThrow()
+      expect(unfinished(base)).toEqual([])
     } finally {
       rmSync(base, { recursive: true })
     }
@@ -410,24 +436,100 @@ describe('proof credential recovery', () => {
   it('skips the live database for both offline modes', () => {
     for (const mode of ['copy', 'pair']) expect(audit({ mode })).toEqual({ mode, skipped: true })
   })
-  it('counts proof credentials and the run pairing even with a different name', () => {
+  it('audits a run for its own key alone, with other windows open', () => {
     const db = new DatabaseSync(':memory:')
-    db.exec(`CREATE TABLE parked_reports(session_id TEXT PRIMARY KEY,reports TEXT NOT NULL);
-      INSERT INTO parked_reports VALUES('master','[{"text":"<batch-report>blocked</batch-report>"}]');
-      CREATE TABLE remote_keys(id,name,created_at,revoked_at,created_by);
-    INSERT INTO remote_keys VALUES('old','od-old',5,NULL,NULL),('other','regular',20,NULL,'pairing:else'),('used','od-done',21,22,NULL);
+    db.exec(`CREATE TABLE remote_keys(id,name,audience,caps,created_at,revoked_at,created_by);
+    INSERT INTO remote_keys VALUES
+      ('old','od-old','client','read',5,NULL,'pairing:x'),
+      ('other','regular','client','admin,read',20,NULL,'pairing:else'),
+      ('sibling','od-sibling-00','client','read',21,NULL,'pairing:theirs'),
+      ('used','od-done','client','read',21,22,'pairing:y');
     CREATE TABLE remote_pairings(id,name,created_at,consumed_at,expires_at);
-    INSERT INTO remote_pairings VALUES ('a','od-old',19,NULL,100),('b','other',20,NULL,100),('c','od-used',21,22,100),('d','od-expired',22,NULL,50);`)
-    const run = { started: 20, pairing: 'mine' }
+    INSERT INTO remote_pairings VALUES ('a','od-old',19,NULL,100),('b','other',20,NULL,100),
+      ('c','od-used',21,22,100),('d','od-expired',22,NULL,50),('theirs','od-sibling-00',21,NULL,100);`)
+    const run = { started: 20, client: 'od-mine-11', pairing: 'mine' }
+    // Two other proof keys are live. Neither is this run's, so its audit is clean.
     expect(inspect(db, run, 50)).toMatchObject({
-      count: 1,
-      proofKeys: [{ id: 'old', revoke: expect.stringContaining("revoke 5 'old'") }],
+      count: 2,
+      proofKeys: [
+        { id: 'old', revoke: expect.stringContaining("revoke 5 'old'") },
+        { id: 'sibling' }
+      ],
+      keys: [],
       liveKeys: 0,
-      livePairings: 0
+      wideKeys: 0,
+      livePairings: 0,
+      otherKeys: 2
     })
-    db.exec(`INSERT INTO remote_keys VALUES ('e','od-proof',23,NULL,NULL),('f','renamed',24,NULL,'pairing:mine');
-      INSERT INTO remote_pairings VALUES ('mine','renamed',24,NULL,100),('g','od-proof',25,NULL,100)`)
-    expect(inspect(db, run, 51)).toMatchObject({ count: 2, liveKeys: 2, livePairings: 2 })
+    // Its own key counts by client name, and by its pairing under any other name.
+    db.exec(`INSERT INTO remote_keys VALUES ('e','od-mine-11','client','read',23,NULL,'pairing:z'),
+        ('f','renamed','client','read',24,NULL,'pairing:mine');
+      INSERT INTO remote_pairings VALUES ('mine','renamed',24,NULL,100),('g','od-mine-11',25,NULL,100)`)
+    expect(inspect(db, run, 51)).toMatchObject({ count: 3, liveKeys: 2, wideKeys: 0, livePairings: 2 })
+    // Revoked, it leaves nothing live, and the sibling's key still does not count.
+    db.exec(`UPDATE remote_keys SET revoked_at=30 WHERE id IN ('e','f');
+      UPDATE remote_pairings SET consumed_at=30 WHERE id IN ('mine','g')`)
+    expect(inspect(db, run, 52)).toMatchObject({
+      count: 2,
+      liveKeys: 0,
+      livePairings: 0,
+      keys: [
+        { caps: 'read', audience: 'client', revoked: true },
+        { caps: 'read', audience: 'client', revoked: true }
+      ]
+    })
+    // A key of its own that ever held more than read fails the audit even after its revocation.
+    db.exec(`INSERT INTO remote_keys VALUES ('w','od-mine-11','client','operate,read',26,31,'pairing:mine')`)
+    expect(inspect(db, run, 53)).toMatchObject({ liveKeys: 0, wideKeys: 1 })
+    expect(() => inspect(db, { started: 20, pairing: 'mine' }, 53)).toThrow('client')
     db.close()
+  })
+  it('tells an open window’s key from an orphan in the audit of every run', () => {
+    const base = mkdtempSync(join(tmpdir(), 'proof-census-'))
+    try {
+      for (const [name, client] of [
+        ['window-19643', 'od-a-00'],
+        ['window-19644', 'od-b-11'],
+        ['window-19645', 'od-c-22']
+      ]) {
+        mkdirSync(join(base, name))
+        writeFileSync(join(base, name, 'run.json'), JSON.stringify({ client }))
+        writeFileSync(join(base, name + '.lock'), '')
+      }
+      writeFileSync(join(base, 'window-19645/revoked.json'), '{}')
+      const held = lockNow(join(base, 'window-19643.lock'))
+      const key = (name: string) => ({ id: name, name, createdAt: 1, revoke: 'x' })
+      const keys = ['od-a-00', 'od-b-11', 'od-c-22', 'od-lost-33'].map(key)
+      const report = census(base, keys)
+      expect(report.open).toEqual([{ name: 'od-a-00', createdAt: 1, run: 'window-19643' }])
+      // Dead and unrevoked, finished yet live, and with no folder at all: each is an orphan.
+      expect(report.orphans.map((k) => [k.name, k.run])).toEqual([
+        ['od-b-11', 'window-19644'],
+        ['od-c-22', null],
+        ['od-lost-33', null]
+      ])
+      closeSync(held!)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+  it('finds a run’s processes by its name and its profile, never its own', () => {
+    const proc = mkdtempSync(join(tmpdir(), 'proof-proc-'))
+    try {
+      const add = (pid: number, env: string[]) => {
+        mkdirSync(join(proc, String(pid)))
+        writeFileSync(join(proc, String(pid), 'environ'), env.join('\0') + '\0')
+      }
+      add(10, ['OD_RUN=window-19643'])
+      add(11, ['TEMP_CODE_USER_DATA=/srv/agents/home/.one-docket-proof/window-19643/data'])
+      add(12, ['OD_RUN=window-19644'])
+      add(13, ['OD_KEEP=window-19643'])
+      add(14, ['OD_RUN=window-19643'])
+      mkdirSync(join(proc, 'self'))
+      expect(processes('window-19643', proc, 14)).toEqual([10, 11])
+      expect(processes('window-19645', proc, 14)).toEqual([])
+    } finally {
+      rmSync(proc, { recursive: true })
+    }
   })
 })

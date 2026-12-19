@@ -13,6 +13,19 @@ require_owner() {
 }
 case ${1:-} in
   copy|pair|window)
+    [[ $# -ge 2 ]]
+    held=
+    if [[ $1 == window && $# == 2 ]]; then
+      # No port named: take the first free run name. The port is private to the run's own network.
+      for ((port = 19643; port < 19743; port++)); do
+        [[ -e $base/window-$port ]] && continue
+        exec 7>>"$base/window-$port.lock"
+        if flock -n 7 && [[ ! -e $base/window-$port ]]; then held=1; break; fi
+        exec 7>&-
+      done
+      [[ -n $held ]] || { echo 'No free window name. Clean your finished runs.' >&2; exit 1; }
+      set -- "$1" "$2" "$port"
+    fi
     [[ $# -ge 3 && $3 =~ ^[1-9][0-9]{3,4}$ && $3 -ge 1024 && $3 -le 65535 && $3 -ne 7677 ]]
     tree=$(realpath "$2")
     if [[ $1 == copy ]]; then
@@ -24,11 +37,12 @@ case ${1:-} in
     [[ -x "$tree/node_modules/electron/dist/electron" && -f "$tree/out/main/boot.js" ]]
     require_owner
     name=${4:-}
+    thread=
     if [[ $1 == window ]]; then
       [[ $# == 3 ]]
       name=window-$3
-      exec 9>>"$base/window.lock"
-      flock -n 9 || { echo "A proof window is already running" >&2; exit 1; }
+      # The thread that opens a window names its key. It is a label, never a grant.
+      [[ ${TEMP_CODE_THREAD:-} =~ ^[A-Za-z0-9_-]{1,40}$ ]] && thread=$TEMP_CODE_THREAD
     else
       [[ $# == 4 && $name =~ ^$1-[a-z0-9][a-z0-9-]{0,19}$ ]] ||
         { echo "Use a unique $1-NAME for this run." >&2; exit 1; }
@@ -38,8 +52,13 @@ case ${1:-} in
     lock=-s
     if [[ $1 == copy ]]; then lock=-x; fi
     flock -n "$lock" 8 || { echo "Build in use. Use another worktree." >&2; exit 1; }
-    exec env -i PATH="$PATH" OD_RUN="$name" OD_PROOF_OWNER="$OD_PROOF_OWNER" \
-      flock -n -F "$base/$name.lock" node "$bin/run.mjs" "$1" "$tree" "$3"
+    # The run's lock lives as long as its runner and its app: the keeper and the sweep read it.
+    if [[ -z $held ]]; then
+      exec 7>>"$base/$name.lock"
+      flock -n 7 || { echo "$name is running. Leave out the port to get your own." >&2; exit 1; }
+    fi
+    exec env -i PATH="$PATH" OD_RUN="$name" OD_PROOF_OWNER="$OD_PROOF_OWNER" OD_THREAD="$thread" \
+      node --disable-warning=ExperimentalWarning "$bin/run.mjs" "$1" "$tree" "$3"
     ;;
   stop|clean|clean-stale)
     [[ $# == 2 && $2 =~ ^[a-z0-9-]{1,25}$ ]] || { echo 'Specify your run name.' >&2; exit 1; }
@@ -47,16 +66,18 @@ case ${1:-} in
     cd "$base" || exit 1
     [[ ! -L $name && ! -L $name.lock ]]
     if [[ $1 == clean-stale ]]; then
-      exec flock -n -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
+      exec flock -n -F "$name.lock" node --disable-warning=ExperimentalWarning "$bin/finish.mjs" "$1" "$name"
     fi
     require_owner
-    node "$bin/finish.mjs" signal "$name"
-    exec flock -w 45 -F "$name.lock" node "$bin/finish.mjs" "$1" "$name"
+    node --disable-warning=ExperimentalWarning "$bin/finish.mjs" signal "$name"
+    exec flock -w 45 -F "$name.lock" node --disable-warning=ExperimentalWarning "$bin/finish.mjs" "$1" "$name"
     ;;
   dump) shift; exec flock -w 30 -F "$base/catalog.lock" node "$bin/dump.mjs" "$@" ;;
   drive) shift; exec node "$bin/drive.mjs" "$@" ;;
   away|batch) exec node "$bin/drive.mjs" "$@" ;;
-  audit|revoke) exec node "$bin/audit.mjs" "$@" ;;
+  audit|revoke) exec node --disable-warning=ExperimentalWarning "$bin/audit.mjs" "$@" ;;
+  line|record) exec node --disable-warning=ExperimentalWarning "$bin/line.mjs" "$@" ;;
+  sweep) exec node --disable-warning=ExperimentalWarning "$bin/sweep.mjs" sweep ;;
   shot|eval) exec node "$bin/window.mjs" "$@" ;;
-  *) echo 'proof copy|pair TREE PORT NAME, window TREE PORT, stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON] [TYPE], away NAME JSON, batch NAME, dump [computer=file ...], audit [NAME], shot PORT, eval PORT JS' >&2; exit 2 ;;
+  *) echo 'proof copy|pair TREE PORT NAME, window TREE [PORT], stop|clean|clean-stale NAME, drive NAME box|far|own SECTOR|- [JSON] [TYPE], away NAME JSON, batch NAME, dump [computer=file ...], audit [NAME], line, record [json], sweep, shot PORT, eval PORT JS' >&2; exit 2 ;;
 esac

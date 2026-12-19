@@ -1274,7 +1274,7 @@ or `registry.holds` before using it.
 ## Checks
 
 Use [the box proof rig](../../scripts/one-docket-proof/README.md) for the
-read-only window, isolated copies, paired Work checks, cleanup and audit. Keep private rows and shots
+read-only windows (four at once), isolated copies, paired Work checks, cleanup and audit. Keep private rows and shots
 outside the repository. For a code change, run the relevant tests with
 `NODE_ENV=test`.
 

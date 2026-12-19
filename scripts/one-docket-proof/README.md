@@ -27,8 +27,8 @@ profiles contain private data. Never add them to git.
 
 Each run has its own directory, lock, log, PID and private namespaces.
 Use one shell per run. A copy needs exclusive use of its build while it
-holds the lock. Use a different worktree for a concurrent copy. A window
-also holds the live pairing lock across all ports.
+holds the lock. Use a different worktree for a concurrent copy. Up to four
+windows run at once, each with its own key (see below).
 
 Before **each** launch, make a fresh owner marker. Save the printed file
 path privately so you can recover after losing your shell. Never print
@@ -298,32 +298,53 @@ cp "$C"/{audit,evidence}.json "$E/"
 
 ## Open a read-only window
 
-Make a fresh owner marker as above. The port sets the run name.
+Up to four threads hold a window on the live box at once. Each window is its
+thread's own: its own read key, profile, private network, debug port and run
+folder. `WINDOW_CEILING` in `line.mjs` is the count. Past it, a launch waits
+in line and prints who holds each window, who is ahead and for how long.
+Nothing polls: the wait sleeps on file locks the kernel frees when a holder
+dies.
+
+Make a fresh owner marker as above. Leave out the port: the launcher takes
+the first free name from `window-19643` up and prints it. The port is
+private to the run's network.
 
 ```bash
-"$P" audit
-W="$R/window-19643"
-nohup "$P" window "$TREE" 19643 > "$OWNER_FILE.log" 2>&1 </dev/null &
+OD_PROOF_OWNER=$(cat "$OWNER_FILE") nohup "$P" window "$TREE" > "$OWNER_FILE.log" 2>&1 </dev/null &
+until N=$(sed -n 's/^Run //p' "$OWNER_FILE.log"); [[ -n $N ]]; do sleep 1; done
+W="$R/$N"; PORT=${N#window-}
+"$P" line
 ```
 
-Require `Ready` in `$OWNER_FILE.log` within two minutes. CDP listens on the chosen port inside
-the private network. The helpers reach it through `$W/in.sock`. The only bridge
-out connects to the live box's port 7677. The script presses Skip on the fresh
-profile's setup dialog. It checks the paired hello for read alone and refuses
-a relayed lane. The window can read the box. Test writes on the copy.
+Require `Ready` in `$OWNER_FILE.log` within two minutes of `Slot`. A wait
+in line comes first and has no limit; `"$P" line` shows it. CDP listens on
+the port inside the private network. The helpers reach it through
+`$W/in.sock`. The only bridge out connects to the live box's port 7677. The
+script presses Skip on the fresh profile's setup dialog.
+
+The key is named `od-<thread>-<20 hex digits>` after `TEMP_CODE_THREAD`. A
+pairing for `read` alone makes it, and one window pairs at a time under
+`keys.lock`, which refuses a fifth live proof key. Before Ready the run checks
+that the key's row holds `read` alone as a client, that the paired hello says
+`read` alone, that no lane is relayed, and that the box refuses each write in
+`WRITES` (`window.mjs`) with the words its gate uses for the capability the
+write needs: a send (operate), an approval (approve), a Needs you clear
+(approve), a theme setting (admin), a layout save (admin) and the key list
+(admin). Each request is harmless had it run. `evidence.json` keeps the list
+as `refused`. Test writes on the copy.
 
 Turn on One Docket in the fresh profile. Wait for the reload before the
 second check. Expect `true` for the new shell and `false` for the old sidebar.
 
 ```bash
 cat "$W/ready.json"
-"$P" eval 19643 'localStorage.setItem("docket.oneDocket.enabled.v2","true"); localStorage.removeItem("docket.layout.launch"); location.reload()'
-"$P" eval 19643 '!!document.querySelector(".one-window")'
-"$P" eval 19643 '!!document.querySelector("[data-native-navigation]")'
-"$P" shot 19643
-"$P" stop window-19643
+"$P" eval $PORT 'localStorage.setItem("docket.oneDocket.enabled.v2","true"); localStorage.removeItem("docket.layout.launch"); location.reload()'
+"$P" eval $PORT '!!document.querySelector(".one-window")'
+"$P" eval $PORT '!!document.querySelector("[data-native-navigation]")'
+"$P" shot $PORT
+"$P" stop $N
 cat "$W/evidence.json" "$W/revoked.json"
-"$P" audit window-19643
+"$P" audit $N
 ```
 
 Shots overwrite `1440.png`, `864.png` and `390.png` in the run directory. Each
@@ -332,38 +353,65 @@ uses a 900 px viewport height. Copy the files you need before cleaning.
 ```bash
 E=$(mktemp -d "$R/shots-XXXXXX")
 cp "$W"/*.png "$W"/{audit,evidence,revoked}.json "$E/"
-"$P" clean window-19643
+"$P" clean $N
 ```
+
+## How a window ends
+
+A window's key is revoked whichever way it ends:
+
+- `stop`, or an hour after `Slot`: the runner revokes it.
+- The thread that opened it ends: the runner watches the thread's own
+  process, the one the box's service started, and stops within three seconds.
+  From a shell the service did not start there is no thread to watch, and the
+  log says so.
+- The runner dies: a keeper started beside it sleeps on the run's lock and
+  revokes the key the moment the runner and its app are gone. It holds the
+  window's slot until then, so the next in line opens only after the key is
+  revoked.
+- The runner and its keeper die together, as a restart of the box's service
+  does: one line in this user's crontab runs `proof sweep` every two minutes
+  from the project's checkout, outside the service. Each launch adds that line
+  if it is missing, keeps every other line, and opens no window without it.
+  Every launch also sweeps first.
+
+The sweep finishes only a window whose run lock is free and that has no
+`revoked.json`. It revokes the pairing and key the run made, audits it and
+records the end. It never signals a process and needs no owner marker,
+because it only takes access away. A window that cannot be finished, as when
+the box is down, blocks every new window until a sweep succeeds.
 
 ## Check the result
 
-After a window stops, `audit.json` must show zero `liveKeys` and
-`livePairings`. It checks credentials made since this run began with an
-`od-` name or this window's pairing ID, even if the client used another
-name. Consumed, cancelled and expired pairings are inactive. Pairing
-a personal device cannot block cleanup. Both `copy` and `pair` skip the
+After a window stops, `audit.json` must show zero `liveKeys`, `livePairings`,
+`wideKeys` and `processes`. The run's own key is the key its pairing made or
+any key under its client name made since it began, whatever that key holds.
+Another run's key never counts for it or against it. `wideKeys` counts own
+keys that ever held more than `read`, revoked or not. `processes` counts this
+user's processes that still carry the run's name or profile. Consumed,
+cancelled and expired pairings are inactive. Both `copy` and `pair` skip the
 live check and record `skipped` in their audit files.
 
-A window pairs with a live read key. Exit, stop or the one-hour timeout
-revokes it. Check that `revoked.json` lists the evidence's `createdAt` and
-`remaining` is zero. A crash can leave the key active indefinitely.
-Every new window refuses to start while any `window-*` directory lacks
-`revoked.json`. Run the first command even if the old process is gone.
-Restore your own marker and use the interrupted window's port. If another
-builder owns the window, report the audit result to them and leave it alone.
+`"$P" audit` with no name lists every live `od-` key as `open`, held by a
+window whose runner lives, or as an `orphan` with the exact revoke command.
+It exits nonzero only for an orphan. Run `"$P" sweep` first: an orphan the
+sweep cannot finish has no run folder or a folder that says it finished.
+Verify such a key belongs to no live run before you use its command.
 
-```bash
-"$P" audit || true
-"$P" stop window-19643
-"$P" audit window-19643
-"$P" clean window-19643
-```
+## Who held a window and who waited
 
-The global audit lists every unrevoked `od-` key and the exact revoke
-command for each. It exits nonzero when it finds one. Prefer stop, which
-also cancels the pairing and records cleanup. If the profile is lost,
-verify the key belongs to the interrupted run and use its printed command.
-Repeat the audit. Keep any remaining directory until cleanup succeeds.
+`windows.log` gets one line when a run joins the line, opens and ends, with
+the run, its thread, its slot and how it ended (`stopped`, `hour ended`,
+`thread ended`, `runner died`, `swept`, `app exited`, `failed`, `left the
+line`). It holds no key, code or name of his. `"$P" record` prints a row per
+run and the waits in all, `"$P" record json` the same as data.
+
+## Pair copies stay one per build
+
+`copy` and `pair` keep their rule: a copy holds its build tree alone, a pair
+shares it. Each copies the 3 GB hot database with `VACUUM INTO` under a read
+transaction on the live file and boots a full headless app, so the box pays
+far more for one than for a window. Use another worktree for another copy.
 
 Run the safety tests from the proof checkout with
-`NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/{proof,native,owner}.test.ts`.
+`NODE_ENV=test ./node_modules/.bin/vitest run scripts/one-docket-proof/{proof,native,owner,line}.test.ts`.

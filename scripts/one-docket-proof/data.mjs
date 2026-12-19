@@ -11,8 +11,26 @@ export function runMode(name) {
   return match[1]
 }
 
+// A proof client's name, and so its key's: od-, the thread that opened it when
+// there is one, and twenty random digits. A hostname takes no underscore.
+export const CLIENT = /^od-(?:[A-Za-z0-9-]{1,40}-)?[a-f0-9]{20}$/
+export function clientName(thread) {
+  if (thread !== undefined && !/^[A-Za-z0-9_-]{1,40}$/.test(thread)) throw Error('Invalid thread')
+  const slug = thread ? thread.replaceAll('_', '-') + '-' : ''
+  return 'od-' + slug + randomBytes(10).toString('hex')
+}
+
 const live = '/srv/agents/temp-code-data'
 export const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
+// The live service's own process, as it wrote it. Read, never signalled.
+export function servicePid() {
+  try {
+    const { pid } = read(live + '/server.json')
+    return Number.isSafeInteger(pid) && pid > 1 ? pid : null
+  } catch {
+    return null
+  }
+}
 export function save(path, value) {
   const tmp = path + '.' + randomBytes(8).toString('hex')
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { flag: 'wx', mode: 0o600 })

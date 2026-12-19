@@ -44,7 +44,7 @@ function fixture() {
   mkdirSync(join(tree, 'out/main'), { recursive: true })
   writeFileSync(join(tree, 'node_modules/electron/dist/electron'), '', { mode: 0o700 })
   writeFileSync(join(tree, 'out/main/boot.js'), '')
-  for (const file of ['proof', 'audit.mjs', 'data.mjs', 'owner.mjs', 'finish.mjs']) {
+  for (const file of ['proof', 'audit.mjs', 'data.mjs', 'owner.mjs', 'finish.mjs', 'line.mjs']) {
     const source = readFileSync(join(import.meta.dirname, file), 'utf8')
     writeFileSync(join(dir, file), source.replaceAll('/srv/agents/home/.one-docket-proof', root), {
       mode: 0o700
