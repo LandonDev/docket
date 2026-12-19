@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { CHAPTERS, chaptersFor } from './chapters'
-import { playbookCore } from './core'
-import { PLAYBOOK_NOT_MASTER, playbookAnswer } from './tool'
+import { CHAPTERS, chaptersFor } from '@shared/playbook/chapters'
+import { playbookCore } from '@shared/playbook/core'
+import { PLAYBOOK_NOT_MASTER, playbookAnswer } from '@shared/playbook/tool'
+import { PROMPT_BUDGET } from '@shared/promptBudget'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
-import { PROMPT_BUDGET } from '../promptBudget'
 
 const bytes = (text: string): number => Buffer.byteLength(text)
 const listed = (core: string): string[] => [...core.matchAll(/^- ([a-z]+): /gm)].map((m) => m[1])

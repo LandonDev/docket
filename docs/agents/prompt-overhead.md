@@ -307,6 +307,24 @@ request read 178,690 then 162,309 bytes, and 174,455 then 158,398: the 16 KB bet
 reminders (18,056 then 2,006 bytes), no part of what the host sends; why it moved was not traced. The Codex lane
 saw no first request on either tree.
 
+**A master's first request** (2026-12-19, [master-playbook.md](master-playbook.md)). Measured with
+`script:measure-first-request --master --reasoning high` on the box: each thread pinned as a master at its create, on
+its own copy of the vault. "Before" is origin/master at 12bdcc76f; a plain chat on the same tree beside it.
+
+| Model | Thread | Whole request | Tool definitions | `mcp:app` | System prompt |
+|---|---|---:|---:|---:|---:|
+| claude-opus-5-5 | chat, before | 158,512 | 49,998 | 11,762 | 16,363 |
+| claude-opus-5-5 | master, before | 174,147 | 62,275 | 24,039 | 19,348 |
+| claude-fable-5-2 | chat, before | 163,009 | 50,309 | 11,762 | 20,889 |
+| claude-fable-5-2 | master, before | 178,124 | 62,586 | 24,039 | 23,874 |
+AFTER_ROWS
+So a Claude master paid about 3.0 KB more prompt and 12.3 KB more tools than a chat. Codex's request was not seen on
+an isolated copy: its CLI refused the copied sign-in ("selected workspace missing from routing discovery"). Its
+master's first message is the part the host writes, measured in process by promptBudget.test.ts
+(`firstMessage.codex.master`): 5,737 bytes before, 5,385 after. In process, the Claude master's system-prompt
+append went from 11,409 to 11,057 bytes, agy's from 6,113 to 5,761, and the `app` server's full master list (every
+tool loaded, `claude.appTools.master`) from 35,305 to 32,797 with the `playbook` tool in it.
+
 **Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
 know before it touches the subject, and the link: about 150 bytes for a new subject, at most a five-word gloss per
