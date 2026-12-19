@@ -451,8 +451,8 @@ computer without the checkout shows what another knows. A glyph he
 picked for a repo replaces its image. The mark shows only where the
 project's name is written: the side column's project heading, a row
 under another project's heading beside its project word, Pages' Code
-rows, the footer's New thread in rows, and Overview's tile place line
-and row detail. He chooses in three places, all opening the tab's own
+rows, the footer's New thread in rows, and Overview's place line,
+before the project word, in panels, briefs and rows (overview/Place.tsx). He chooses in three places, all opening the tab's own
 Customize dialog (`customizeIntent`, workspaceMenu/actions.ts): the
 heading's menu (right-click, the menu key or Shift+F10, `projectMenu`),
 the mark itself in Pages' Code rows, and Customize… under each project
