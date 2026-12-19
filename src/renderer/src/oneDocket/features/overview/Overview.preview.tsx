@@ -101,7 +101,7 @@ function ports(count: number): FramePorts {
 export function OverviewPreview({ count = 12 }: { count?: number }) {
   const [frame] = useState(() => ports(count))
   return (
-    <div data-preview-stage="" className="bg-background" style={{ height: count ? 1180 : 320 }}>
+    <div data-preview-stage="" className="bg-background" style={{ height: count ? 2400 : 320 }}>
       <style>{styles + '\n.preview-shot { padding: 0 }'}</style>
       <Overview ports={frame} />
     </div>

@@ -185,18 +185,22 @@
 /* One progress line: the bar, the pass's count, the percent, about when. Nothing of it stands apart across the page. */
 .ov-batch-progress {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 12px;
   margin-top: 4px;
+  white-space: nowrap;
   font-size: 12px;
   line-height: 16px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
+/* The bar gives way first: the count, the percent and the time are never cut. */
 .ov-batch-progress .ov-bar {
   flex: 0 1 200px;
-  min-width: 64px;
+  min-width: 32px;
+}
+.ov-batch-progress > :not(.ov-bar) {
+  flex: none;
 }
 .ov-batch-head .ov-acts {
   color: var(--muted-foreground);
@@ -212,17 +216,6 @@
   container: chip / inline-size;
   position: relative;
   min-width: 0;
-}
-/* In a narrow column the name takes the row whole: its time goes under the step, on the name's text edge. */
-@container chip (width < 400px) {
-  .ov .ov-chip {
-    grid-template-areas: 'title title' 'step place' 'time time';
-  }
-  .ov-chip .ov-time {
-    justify-content: flex-start;
-    margin-left: 24px;
-    min-height: 16px;
-  }
 }
 .ov .ov-chip {
   display: grid;
@@ -247,6 +240,9 @@
   flex-wrap: nowrap;
   min-height: 20px;
 }
+.ov-chip .ov-time:empty {
+  display: none;
+}
 .ov-chip-step {
   grid-area: step;
   min-width: 0;
@@ -266,6 +262,17 @@
   position: absolute;
   top: 4px;
   right: 4px;
+}
+/* In a narrow column the name takes the row whole: its time goes under the step, on the name's text edge. */
+@container chip (width < 400px) {
+  .ov .ov-chip {
+    grid-template-areas: 'title title' 'step place' 'time time';
+  }
+  .ov-chip .ov-time {
+    justify-content: flex-start;
+    margin-left: 24px;
+    min-height: 16px;
+  }
 }
 .ov .ov-chip[aria-pressed='true'] {
   background: var(--sidebar-group-selected);
