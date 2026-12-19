@@ -230,10 +230,11 @@ drain_before_restart() {
   if [[ ${BOX_DRAIN:-1} != 1 ]]; then echo 'DRAIN: skipped (BOX_DRAIN=0)'; return 0; fi
   if [[ ! -d $dir ]]; then echo "DRAIN: skipped (no $dir: the deploy trigger is not installed)"; return 0; fi
   drain_clear
-  if ! (set -o noclobber; printf '%s\n%s\n' "$target" "$data" > "$dir/drain") 2>/dev/null; then
+  # The third line is this wait's own limit: the host keeps its ceiling under it, so its words never promise past it.
+  # Root's umask leaves the ask 644; nothing is chmodded in a folder the app's user may write.
+  if ! (set -o noclobber; printf '%s\n%s\n%s\n' "$target" "$data" "$max_s" > "$dir/drain") 2>/dev/null; then
     echo 'DRAIN: skipped (the ask could not be written)'; return 0
   fi
-  chmod 644 "$dir/drain" 2>/dev/null || true
   while [[ ! -e $dir/drain.ack ]]; do
     if ((SECONDS - started >= ack_s)); then
       echo "DRAIN: the running host did not answer in ${ack_s}s (older than the drain, or down); restarting now"
@@ -242,8 +243,17 @@ drain_before_restart() {
     sleep 1
   done
   echo 'DRAIN: the host starts no new turns and lets running work reach a stopping point'
+  # The process that acked: once it is gone (it crashed, or the service was stopped), nothing will say go, and the
+  # service the restart brings up is already the new build; waiting on would only cut the threads it starts.
+  local acker
+  acker=$(_drain_read "$dir/drain.ack" || true)
+  [[ $acker =~ ^[0-9]+$ ]] || acker=
   while [[ ! -e $dir/drain.done ]]; do
     if [[ ! -e $dir/drain ]]; then echo 'DRAIN: the ask was taken away; restarting now'; return 0; fi
+    if [[ -n $acker && ! -d /proc/$acker ]] && ! kill -0 "$acker" 2>/dev/null; then
+      echo "DRAIN: the host that answered (pid $acker) is gone; restarting now"
+      return 0
+    fi
     if ((SECONDS - started >= max_s)); then
       echo "DRAIN: no go from the host in ${max_s}s; restarting now"
       return 0

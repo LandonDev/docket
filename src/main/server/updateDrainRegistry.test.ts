@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DRAIN_PARKED_SETTING, DRAIN_QUEUED_DETAIL, drainTimes, readParked } from '@shared/updateDrain'
+import { DRAIN_MAX_CEILING_MIN, DRAIN_MAX_WINDOW_S, DRAIN_PARKED_SETTING, DRAIN_QUEUED_DETAIL, UPDATER_LIMIT_S, UPDATER_MARGIN_S, drainTimes, readParked, underLimit } from '@shared/updateDrain'
 import { openDb, Store } from './db'
 import { BootResumer } from './resumeAfterBoot'
 import { SessionRegistry } from './sessions'
@@ -186,6 +186,25 @@ describe('a thread parked for an update', () => {
   })
 })
 
+describe('a message into a parked thread', () => {
+  it('waits in its queue while the door is shut: no harness boots for it, and the parked record stands', async () => {
+    const id = await running('build it')
+    call(id, 'c1', 'wait_for_agent')
+    const drain = drainOn(registry)
+    await drain.begin()
+    expect(disposed).toEqual([id])
+    sends.clear()
+    // A batch report into the parked master while the update is about to restart the host.
+    expect(await registry.send(id, '<batch-report>done</batch-report>')).toBe('queued')
+    await settle()
+    expect(sends.size).toBe(0)
+    expect(status(id)).toBe('running')
+    expect(registry.queueList(id).map((q) => q.text)).toEqual(['<batch-report>done</batch-report>'])
+    expect(store.listResumeAfterBoot().map((r) => r.sessionId)).toEqual([id])
+    drain.dispose()
+  })
+})
+
 describe('the door to new turns while an update drains', () => {
   it('holds a send that would open a turn, says why on its row, and starts it when the door opens', async () => {
     const idle = await running('first')
@@ -227,5 +246,15 @@ describe('the settings', () => {
     expect(drainTimes((k) => (k.endsWith('windowSeconds') ? '600' : '1'))).toEqual({ windowMs: 600_000, ceilingMs: 600_000 })
     expect(drainTimes((k) => (k.endsWith('windowSeconds') ? '0' : null))).toMatchObject({ windowMs: 0 })
     expect(drainTimes(() => 'soon')).toEqual({ windowMs: 300_000, ceilingMs: 1_200_000 })
+  })
+
+  it('keep the window and the ceiling under the updater\'s limit, so the line never promises past the restart', () => {
+    // His numbers past the caps: the window stops at 20 minutes, the ceiling at 24 (box-update waits 25).
+    expect(drainTimes((k) => (k.endsWith('windowSeconds') ? '3600' : '180'))).toEqual({ windowMs: DRAIN_MAX_WINDOW_S * 1000, ceilingMs: DRAIN_MAX_CEILING_MIN * 60_000 })
+    expect(DRAIN_MAX_CEILING_MIN * 60 + UPDATER_MARGIN_S).toBe(UPDATER_LIMIT_S)
+    // An updater that names a shorter wait (its third line) caps both, less the margin.
+    expect(underLimit({ windowMs: 300_000, ceilingMs: 1_200_000 }, 300)).toEqual({ windowMs: 240_000, ceilingMs: 240_000 })
+    expect(underLimit({ windowMs: 300_000, ceilingMs: 1_200_000 }, UPDATER_LIMIT_S)).toEqual({ windowMs: 300_000, ceilingMs: 1_200_000 })
+    expect(underLimit({ windowMs: 300_000, ceilingMs: 1_200_000 }, null)).toEqual({ windowMs: 300_000, ceilingMs: 1_200_000 })
   })
 })

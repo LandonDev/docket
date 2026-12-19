@@ -74,6 +74,7 @@ function linkFor(env: string): Link {
     request: (method: string, params: unknown) => {
       requests.push({ env, method, params });
       const answer = ANSWERS[env]?.[method];
+      if (answer === undefined && method === "drain.settings") return Promise.reject(new Error(`unknown method: ${method}`));
       return answer === undefined ? Promise.reject(new Error(`no ${method}`)) : Promise.resolve(answer);
     },
   } as unknown as Link;
@@ -149,7 +150,7 @@ describe("another computer's page", () => {
     expect(screen.queryByText("Add…")).toBeNull();
     // The window's one host feed (lib/hostFacts.ts) asks hosts.facts once a link, for the line's one state: not the page's.
     // Its Load section reads its load, a read any key may make.
-    expect(requests.filter((r) => r.env === "env_box" && r.method !== "hosts.facts").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "eta.report", "limits.settings", "load.get", "userServers.get", "work.get"].sort());
+    expect(requests.filter((r) => r.env === "env_box" && r.method !== "hosts.facts").map((r) => r.method).sort()).toEqual(["admission.get", "admission.get", "antigravity.path", "attachment.settings", "doctor.get", "doctor.get", "drain.settings", "eta.report", "limits.settings", "load.get", "userServers.get", "work.get"].sort());
   });
 
   it("reached through the box, sets what plan one's manage table lets this window set there (D1b), and asks nothing else of it", async () => {

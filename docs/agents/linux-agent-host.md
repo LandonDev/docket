@@ -468,8 +468,10 @@
   the host answers `drain.ack`, says its line in `drain.state` (copied into
   the deploy log as `DRAIN: …`) and writes `drain.done` when the restart
   may come. Meanwhile it starts no new turn (a send that would open one
-  waits queued, "Starting after the update", its words kept on disk), and
-  parks each running turn at its stopping point: the end of the tool call
+  waits queued, "Starting after the update", its words kept on disk; a
+  message into a parked thread waits in that thread's queue and goes after
+  the turn its resume brings back), and parks each running turn at its
+  stopping point: the end of the tool call
   in flight (`OpenCalls`), at once for a thread inside a wait
   (`isWaitCall`: wait_for_agent and the like), or at the window's end for a
   thread whose model is writing. Parking puts the harness down with the row
@@ -482,23 +484,49 @@
   a release, a command step, a landing or a publish on this host
   (`Batches.heldSteps`, `MergeReviews.inFlight`, the Publisher) holds the
   restart until it ends, up to the ceiling, and the update then says which
-  it cuts. The window is `update.drain.windowSeconds` (default 300; 0 turns
+  it cuts. While a step holds it with the ceiling more than a window away,
+  no thread is parked: they work on, and get their window once the step
+  ends (never past the ceiling), so a long gate never idles the whole box. The window is `update.drain.windowSeconds` (default 300; 0 turns
   the drain off) and the ceiling `update.drain.ceilingMinutes` (default 20),
   sized from the box's record of 10 days to 2026-12-19: a tool call takes a
   median 0.3 s and 129 s at the 99th percentile, and a 5-minute window lets
-  84% of updates cut nothing. box-update never fails for it: no answer in
-  10 s (an app older than the drain), no word in 25 minutes, or the ask
-  taken away, and it restarts, saying so. The state lives in the process:
+  84% of updates cut nothing. Both are his, on the box's page in the
+  Computers place, under "Threads on the box" ("Let threads finish before an
+  update", "Wait for a gate or a release before an update";
+  `drain.settings`, `drain.settings.set`, drawn only where the computer
+  drains). Each is kept under box-update's own wait: the window at most 20
+  minutes, the ceiling at most 24 (`DRAIN_MAX_*`), and the ask's third line
+  names the updater's limit, under which the host keeps both less a minute
+  (`underLimit`), so the line never promises past the restart. His skips:
+  a deploy asked with `host.deploy {now: true}` (`tc-local host.deploy
+  '{"ref":"master","now":true}'`) writes `now` beside the request, which
+  deploy-runner.sh turns into `BOX_DRAIN=0`; and the drain's row in his
+  window has Restart now (`host.drainNow`, `UpdateDrain.goNow`), which says
+  go at once: a thread between two calls is parked, and what is still in a
+  command or a held step is cut, and the update's log says so.
+  box-update never fails for it: no answer in 10 s (an app older than the
+  drain), the process that answered gone (a crash, or the service stopped:
+  the new build is already what comes up), no word in 25 minutes, or the
+  ask taken away, and it restarts, saying which. The state lives in the process:
   a crash boots open, and a host that said go and saw no restart in 2
   minutes, or whose ask was taken away, opens again and resumes what it
   parked ("the update was called off"). A box whose installed box-update is
   older than the ask (`updaterDrains`, read from the file) drains from the
   deploy log instead: at `TRIAL:`, a minute or two before the restart, with
   no hold on it, released if the deploy ends with no restart
-  (`LogDrain`). One Docket's notices bar says each draining computer's line
+  (`LogDrain`). The ask is written once, never chmodded, in a folder the
+  app's user may write: any process of that user (every thread's shell) can
+  write `drain.ack` or `drain.done` and so skip the drain or stretch it to
+  box-update's 25 minutes. That is bounded and accepted. The drain runs
+  after the pre-update snapshot and the switch of `current`, with the backup
+  lock held: the snapshot misses what the threads write during the drain
+  (at most the ceiling), and the daily backup waits that long. Moving the
+  ask before the snapshot would keep the host closed through the build's
+  trial, which is longer. One Docket's notices bar says each draining computer's line
   ("Updating the box in 2 min", the whole sentence its tooltip;
   oneDocket/features/doors/DrainNotice.tsx, from the `drain` part of its
-  host facts), and a batch's deploy step says it on the board. Proof:
+  host facts), and a batch's deploy step says it on the board (in Classic's
+  board too: it is the step's own words, not a screen). Proof:
   `env -u ELECTRON_RUN_AS_NODE NODE_ENV=production bun --preload
   scripts/lib/electron-stub.ts scripts/prove-update-drain.ts` (ten scripted
   threads, the real updater function, before and after).

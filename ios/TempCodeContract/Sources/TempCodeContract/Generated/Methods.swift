@@ -2461,10 +2461,12 @@ public enum Methods {
         public struct Params: Codable, Hashable, Sendable {
             public let ref: String
             public let id: String?
+            public let now: Bool?
 
-            public init(ref: String, id: String? = nil) {
+            public init(ref: String, id: String? = nil, now: Bool? = nil) {
                 self.ref = ref
                 self.id = id
+                self.now = now
             }
         }
 

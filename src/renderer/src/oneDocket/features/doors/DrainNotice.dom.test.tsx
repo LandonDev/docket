@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import type { HostFacts } from "@shared/hostFacts";
 import { drainPart } from "@shared/updateDrain";
+import { registry } from "../../../lib/connection/registry";
 import { hostFactsStore, resetHostFactsForTest } from "../../../lib/hostFacts";
 import { shell } from "../../../stores/shell";
 import { DrainNotices, drainLines } from "./DrainNotice";
@@ -24,12 +25,12 @@ it("says each draining computer's line, named for any but the window's own, and 
     mac: {},
   };
   expect(drainLines(facts, id => (id === "box" ? "the box" : null))).toEqual([
-    { short: "Updating in 1 min", line: "Updating after 1 thread reaches a stopping point, within a minute" },
-    { short: "Updating the box in 2 min", line: "Updating the box after 3 threads reach a stopping point, within 2 minutes" },
+    { linkId: "local", short: "Updating in 1 min", line: "Updating after 1 thread reaches a stopping point, within a minute", waiting: true },
+    { linkId: "box", short: "Updating the box in 2 min", line: "Updating the box after 3 threads reach a stopping point, within 2 minutes", waiting: true },
   ]);
   // A part another host sent in a shape this window does not read is no line.
   expect(drainLines({ box: { drain: { at: 1, phase: "draining", threads: "three" } } as unknown as HostFacts }, () => "the box")).toEqual([
-    { short: "Updating the box now", line: "Updating the box now" },
+    { linkId: "box", short: "Updating the box now", line: "Updating the box now", waiting: true },
   ]);
 });
 
@@ -44,4 +45,16 @@ it("draws the row while the window's computer drains, opens the Computers place 
   expect(open).toHaveBeenCalledWith("overview");
   act(() => hostFactsStore.setState({ facts: { local: { drain: drainPart(null, 2) } as HostFacts } }));
   expect(screen.queryByText(/Updating/)).toBeNull();
+});
+
+it("Restart now asks the draining computer to go at once, and is gone once it has said go", async () => {
+  const request = vi.fn(async () => ({ ok: true }));
+  vi.spyOn(registry, "link").mockReturnValue({ request } as never);
+  render(<DrainNotices />);
+  act(() => hostFactsStore.setState({ facts: { local: draining(2, 4) } }));
+  fireEvent.click(screen.getByRole("button", { name: "Restart now" }));
+  expect(request).toHaveBeenCalledWith("host.drainNow", {});
+  act(() => hostFactsStore.setState({ facts: { local: { drain: drainPart({ phase: "ready", threads: 0, jobs: 0, holds: [], minutes: 1 }, 2) } as HostFacts } }));
+  expect(screen.queryByRole("button", { name: "Restart now" })).toBeNull();
+  expect(screen.getByText("Updating now")).toBeTruthy();
 });

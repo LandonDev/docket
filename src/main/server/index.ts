@@ -94,7 +94,8 @@ import { HarnessSync, handleHarness, harnessSyncDefault } from './remote/harness
 import { PeerHomes } from './remote/peerHomes'
 import { DeployTrigger, Publisher, enforcesCommit, handleHost, scriptsEnv, updaterDrains, type HostJobs } from './hostJobs'
 import { BOX_DATA_DIR, DrainDoor, LogDrain, UpdateDrain, sameDir } from './updateDrain'
-import { drainTimes, type DrainFact } from '@shared/updateDrain'
+import { DRAIN_CEILING_SETTING, DRAIN_WINDOW_SETTING, drainTimes, type DrainFact } from '@shared/updateDrain'
+import type { DrainSettings } from '@shared/contract-drain'
 import { NightProofs, startNightGate, startTouchWatch } from './nightProofs'
 import { loginShell } from './loginShell'
 import { MemorySync, handleMemory, nudgeInTurn, takesMemoryNudge } from './remote/memorySync'
@@ -4380,6 +4381,11 @@ export async function startServer(
   })
   registry.onCallEnded = (id) => updateDrain.callEnded(id)
   const ownDataDir = options.dataDir ?? dirname(dbPath)
+  // His two numbers, as the computer page's rows read them: whole minutes, under box-update's own wait.
+  const drainSettings = (): DrainSettings => {
+    const { windowMs, ceilingMs } = drainTimes((key) => store.getSetting(key))
+    return { windowMinutes: Math.round(windowMs / 60_000), ceilingMinutes: Math.round(ceilingMs / 60_000), applies: sameDir(ownDataDir, BOX_DATA_DIR) || updaterDrains() }
+  }
   const drainDoor = new DrainDoor(hostJobs.deploy.dir, ownDataDir, updateDrain, { log: (line) => console.log(line) })
   drainDoor.start()
   if (sameDir(ownDataDir, BOX_DATA_DIR)) logDrain = new LogDrain(updateDrain, () => updaterDrains(), () => hostJobs.deploy.log.status.target)
@@ -6874,6 +6880,17 @@ export async function startServer(
             break
           case 'admission.set':
             sendFrame({ id: req.id, ok: true, result: admission.set(req.params.cap) })
+            break
+          case 'drain.settings':
+            sendFrame({ id: req.id, ok: true, result: drainSettings() })
+            break
+          case 'drain.settings.set':
+            if (req.params.windowMinutes !== undefined) store.setSetting(DRAIN_WINDOW_SETTING, String(req.params.windowMinutes * 60))
+            if (req.params.ceilingMinutes !== undefined) store.setSetting(DRAIN_CEILING_SETTING, String(req.params.ceilingMinutes))
+            sendFrame({ id: req.id, ok: true, result: drainSettings() })
+            break
+          case 'host.drainNow':
+            sendFrame({ id: req.id, ok: true, result: { ok: updateDrain.goNow('his Restart now') } })
             break
           case 'away.history':
             sendFrame({ id: req.id, ok: true, result: await awayHistory(req.params.before) })

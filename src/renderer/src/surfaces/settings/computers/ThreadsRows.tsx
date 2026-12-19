@@ -1,5 +1,6 @@
 import type { AdmissionState } from "@server/shared/contract-admission";
 import type { AttachmentSettings } from "@server/shared/contract-attachments";
+import { DRAIN_CEILING_MAX_MIN, DRAIN_WINDOW_MAX_MIN, type DrainSettings } from "@server/shared/contract-drain";
 import type { KeeperState } from "@server/shared/contract-keeper";
 import type { LimitSettings } from "@server/shared/contract-limits";
 import { RESUME_CAP_WORDS } from "@server/shared/limitResume";
@@ -67,6 +68,7 @@ export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; row
           </SectionRead>
           <LimitRows host={host} rows={rows} manage={manage} />
           <KeeperRow host={host} id={`${rows}.keep`} />
+          <DrainRows host={host} rows={rows} manage={manage} />
           {manage || !saysWhoCan ? null : <ManagedLine computer={host.name.name} />}
         </>
       )}
@@ -269,5 +271,68 @@ function KeeperRow({ host, id }: { host: Host; id: string }) {
         </SettingRow>
       )}
     </SectionRead>
+  );
+}
+
+/**
+ * What an update of this computer waits for before its restart (docs/agents/linux-agent-host.md "The drain before a
+ * restart"): running turns, then a gate, a release, a landing or a publish, each up to its minutes. Drawn only on a
+ * computer that drains before its updates (the box: `applies`); a Docket from before the drain has no rows.
+ */
+function DrainRows({ host, rows, manage }: { host: Host; rows: "here" | "pc"; manage: boolean }) {
+  const drain = useComputerRead<DrainSettings>(host, "drain.settings");
+  if ((drain.value === undefined && lacksMethod(drain.error)) || drain.value?.applies === false) return null;
+  const field: SkeletonRow = { control: "number", controlClassName: manage ? FIELD_BONE : undefined };
+  return (
+    <SectionRead read={drain} computer={host.environmentId} rows={[field, field]}>
+      {(value) => (
+        <>
+          <DrainRow host={host} id={`${rows}.drainWindow`} field="windowMinutes" label="Let threads finish before an update" min={0} max={DRAIN_WINDOW_MAX_MIN} settings={value} onSettings={drain.set} manage={manage} />
+          <DrainRow host={host} id={`${rows}.drainCeiling`} field="ceilingMinutes" label="Wait for a gate or a release before an update" min={1} max={DRAIN_CEILING_MAX_MIN} settings={value} onSettings={drain.set} manage={manage} />
+        </>
+      )}
+    </SectionRead>
+  );
+}
+
+function DrainRow({
+  host,
+  id,
+  field,
+  label,
+  min,
+  max,
+  settings,
+  onSettings,
+  manage,
+}: {
+  host: Host;
+  id: string;
+  field: "windowMinutes" | "ceilingMinutes";
+  label: string;
+  min: number;
+  max: number;
+  settings: DrainSettings;
+  onSettings: (s: DrainSettings) => void;
+  manage: boolean;
+}) {
+  const saved = useSaved();
+  const value = settings[field];
+  return (
+    <SettingRow id={id} saved={saved}>
+      {manage ? (
+        <CommitField
+          kind="int"
+          aria-label={label}
+          value={value}
+          min={min}
+          max={max}
+          onCommit={(next) => (next === null ? undefined : saved.run(async () => onSettings(await host.request<DrainSettings>("drain.settings.set", { [field]: next }))))}
+        />
+      ) : (
+        <ValueWords className="tabular-nums">{`${value} min`}</ValueWords>
+      )}
+      {manage ? <Unit>min</Unit> : null}
+    </SettingRow>
   );
 }

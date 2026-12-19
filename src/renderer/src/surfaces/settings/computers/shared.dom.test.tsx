@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AdmissionState } from "@server/shared/contract-admission";
 import type { RemoteKey, RemoteStatus } from "@server/shared/contract-remote";
 import type { Link } from "../../../lib/connection";
@@ -83,6 +83,8 @@ function hostOf(env: string, name: string, admin = true): Host {
   const request = <T,>(method: string, params: unknown = {}): Promise<T> => {
     requests.push({ env, method, params });
     const answer = answers[`${env}:${method}`] ?? answers[method];
+    // A computer that does not drain before its updates answers the drain's read as a Docket from before it does.
+    if (answer === undefined && method === "drain.settings") return Promise.reject(new Error(`unknown method: ${method}`));
     return answer === undefined ? Promise.reject(new Error(`no ${method}`)) : Promise.resolve((typeof answer === "function" ? answer(params) : answer) as T);
   };
   const onOpen = (listener: () => void): (() => void) => {
@@ -112,6 +114,28 @@ afterEach(() => {
   opened.length = 0;
   confirmAnswer = true;
   answers = {};
+});
+
+describe("Before an update of a computer", () => {
+  it("shows the two drain rows on a computer that drains, saves a change there, and none on one that does not", async () => {
+    answers = {
+      "admission.get": admission(),
+      "attachment.settings": { maxBytes: 200 * 1024 * 1024 },
+      "drain.settings": { windowMinutes: 5, ceilingMinutes: 20, applies: true },
+      "drain.settings.set": (params: { windowMinutes?: number }) => ({ windowMinutes: params.windowMinutes ?? 5, ceilingMinutes: 20, applies: true }),
+    };
+    const view = render(<ThreadsRows host={hostOf("env_box", "the box")} rows="pc" />);
+    const window = await screen.findByLabelText("Let threads finish before an update");
+    expect(screen.getByLabelText("Wait for a gate or a release before an update")).toBeTruthy();
+    fireEvent.change(window, { target: { value: "0" } });
+    fireEvent.blur(window);
+    await waitFor(() => expect(requests.some((r) => r.method === "drain.settings.set" && (r.params as { windowMinutes?: number }).windowMinutes === 0)).toBe(true));
+    view.unmount();
+    answers["drain.settings"] = { windowMinutes: 5, ceilingMinutes: 20, applies: false };
+    render(<ThreadsRows host={hostOf("env_mac", "Mac mini")} rows="pc" />);
+    await screen.findByText(/Threads at once/);
+    expect(screen.queryByLabelText("Let threads finish before an update")).toBeNull();
+  });
 });
 
 describe("Threads on a computer", () => {

@@ -5594,6 +5594,13 @@ export class SessionRegistry {
       this.queueAdd(sessionId, text, kept)
       return 'queued'
     }
+    // A thread an update's drain parked takes nothing in while the door is shut (a report, a host line, his message):
+    // it waits in the thread's queue, and goes after the turn the resume brings back. Its harness stays down.
+    if (!opts?.echoed && !opts?.released && this.scheduler.closed && this.updateParked.has(sessionId) && !this.handles.has(sessionId) && !this.starting.has(sessionId)) {
+      const { onStored: _stored, owed: _owed, ...kept } = opts ?? {}
+      this.queueAdd(sessionId, text, kept)
+      return 'queued'
+    }
     if (!command || opts?.echoed || opts?.released) {
       if (!opts?.owed) return this.sendTurn(sessionId, text, opts)
       // An owed brief that did not reach its driver in this process (a harness that failed, a queue that held it) is

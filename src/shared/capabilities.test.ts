@@ -235,6 +235,8 @@ describe('METHOD_CAPABILITY', () => {
         'wip.put',
         // A host's running cap (contract-admission.ts): a settings write.
         'admission.set',
+        'drain.settings.set',
+        'host.drainNow',
         // Antigravity's Google sign-in and sign-out (contract-antigravity.ts): they change the host's accounts.
         'antigravity.signIn.start',
         'antigravity.signIn.code',

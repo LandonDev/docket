@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentEvent } from '@shared/events'
-import { DRAIN_RELEASE_MS, drainLine, isWaitCall, minutesLeft, type DrainFact, type DrainHold } from '@shared/updateDrain'
+import { DRAIN_RELEASE_MS, drainLine, isWaitCall, minutesLeft, underLimit, type DrainFact, type DrainHold } from '@shared/updateDrain'
 
 /**
  * The drain before an update's restart (docs/agents/linux-agent-host.md "The
@@ -94,7 +94,7 @@ export interface DrainOutcome {
   /** Steps still running at the ceiling: the restart cuts them, and the update says so. */
   heldPast: DrainHold[]
   /** Which rule ended the wait. */
-  why: 'clear' | 'window' | 'ceiling' | 'off'
+  why: 'clear' | 'window' | 'ceiling' | 'off' | 'now'
 }
 
 /** The tool calls open in each thread's turn, by what the transcript says: a call opens once its input is whole, its result closes it, a settle closes all. */
@@ -147,6 +147,9 @@ export class UpdateDrain {
   private windowAt = 0
   private ceilingAt = 0
   private ceilingMs = 0
+  private windowMs = 0
+  /** A step held the restart with the ceiling further off than a window: no thread was parked meanwhile. */
+  private deferred = false
   /** Threads this drain parked, with the commands that ended with each. */
   private readonly parked = new Map<string, string[]>()
   private readonly parking = new Set<Promise<void>>()
@@ -180,10 +183,11 @@ export class UpdateDrain {
    * Begin, or join the drain that runs: the promise settles when the host says go. A window of 0 says go at once and
    * closes nothing.
    */
-  begin(target: string | null = null, opts: { releaseMs?: number } = {}): Promise<DrainOutcome> {
+  /** `limitS`: the most the asker waits (the ask's third line): the window and the ceiling stay under it. */
+  begin(target: string | null = null, opts: { releaseMs?: number; limitS?: number | null } = {}): Promise<DrainOutcome> {
     if (this.phase === 'ready' && this.outcome) return Promise.resolve(this.outcome)
     if (this.phase === 'draining') return new Promise((resolve) => this.waiters.push(resolve))
-    const { windowMs, ceilingMs } = this.deps.times()
+    const { windowMs, ceilingMs } = underLimit(this.deps.times(), opts.limitS ?? null)
     const now = this.now()
     if (windowMs <= 0) {
       this.deps.log?.('[drain] off (a window of 0): the update restarts at once')
@@ -194,6 +198,8 @@ export class UpdateDrain {
     this.startedAt = now
     this.windowAt = now + windowMs
     this.ceilingMs = Math.max(windowMs, ceilingMs)
+    this.windowMs = windowMs
+    this.deferred = false
     this.ceilingAt = now + this.ceilingMs
     this.outcome = null
     this.parked.clear()
@@ -207,6 +213,24 @@ export class UpdateDrain {
     this.timer.unref?.()
     this.tick()
     return promise
+  }
+
+  /**
+   * His Restart now: the host says go at once. A thread at a stopping point is parked first; what is still inside a
+   * command, and any step that holds the restart, is cut by it, and the update's log says which. False with no drain.
+   */
+  goNow(why: string): boolean {
+    if (this.phase !== 'draining') return false
+    this.deps.log?.(`[drain] go now (${why})`)
+    const threads = this.deps.threads()
+    const cut: string[] = []
+    for (const t of threads) {
+      if (t.status === 'watching') continue
+      if (t.status === 'running' && t.calls === 0) this.park(t)
+      else cut.push(t.id)
+    }
+    this.finish({ cut, jobs: threads.reduce((n, t) => n + (t.status === 'watching' ? t.jobs.length : 0), 0), heldPast: this.deps.holds(), why: 'now' })
+    return true
   }
 
   /** A thread's call ended with none of its working calls left open (OpenCalls.observe): its stopping point. */
@@ -224,6 +248,22 @@ export class UpdateDrain {
   private tick(): void {
     if (this.phase !== 'draining') return
     const now = this.now()
+    const holds = this.deps.holds()
+    // A gate, a release, a landing or a publish holds the restart: the threads work on (no new turn starts), and are
+    // parked only once nothing holds it or the ceiling is a window away, so a long hold never idles the whole host.
+    if (holds.length && this.ceilingAt - now > this.windowMs) {
+      this.deferred = true
+      const live = this.deps.threads()
+      const running = live.filter((t) => t.status !== 'watching').length
+      const jobs = live.reduce((n, t) => n + waitedFor(t.jobs, now, this.ceilingMs).length, 0)
+      this.say({ phase: 'draining', ...(this.target ? { target: this.target } : {}), threads: running, jobs: running ? 0 : jobs, holds: holds.map((h) => h.kind), minutes: minutesLeft(this.ceilingAt, now) })
+      return
+    }
+    // The hold is over (or the ceiling near): the threads get their window from now, never past the ceiling.
+    if (this.deferred) {
+      this.deferred = false
+      this.windowAt = Math.min(this.ceilingAt, Math.max(this.windowAt, now + this.windowMs))
+    }
     const pastWindow = now >= this.windowAt
     const threads = this.deps.threads()
     const live = new Set(threads.map((t) => t.id))
@@ -258,7 +298,6 @@ export class UpdateDrain {
       if (!(this.atCallEnd.has(t.id) || t.waits > 0) || waited) this.forced = true
       this.park(t)
     }
-    const holds = this.deps.holds()
     const pastCeiling = now >= this.ceilingAt
     const clear = waiting.length === 0 && jobs === 0 && holds.length === 0
     if (clear || (pastWindow && holds.length === 0) || pastCeiling) {
@@ -353,10 +392,13 @@ const n = (count: number, one: string, many: string): string => `${count} ${coun
 /** The drain's end in one line, for the update's log: what was parked, what the restart will cut, and why it went. */
 export function outcomeWords(o: DrainOutcome): string {
   if (o.why === 'off') return 'no drain asked for (the window is 0)'
+  if (o.why === 'now' && !o.parked.length && !o.cut.length && !o.jobs && !o.heldPast.length) return 'restart now, as he asked; nothing was running'
   const parts = [`${n(o.parked.length, 'thread', 'threads')} parked at a stopping point`]
-  if (o.cut.length) parts.push(`${n(o.cut.length, 'thread is', 'threads are')} still inside a command after the window and will be cut`)
+  const now = o.why === 'now'
+  if (o.cut.length) parts.push(`${n(o.cut.length, 'thread is', 'threads are')} still inside a command${now ? '' : ' after the window'} and will be cut`)
   if (o.jobs) parts.push(`${n(o.jobs, 'background command', 'background commands')} still running will end`)
-  if (o.heldPast.length) parts.push(`${n(o.heldPast.length, 'step', 'steps')} still running at the ceiling will be cut (${o.heldPast.map((h) => (h.of ? `${h.kind} of ${h.of}` : h.kind)).join(', ')})`)
+  if (o.heldPast.length) parts.push(`${n(o.heldPast.length, 'step', 'steps')} still running${now ? '' : ' at the ceiling'} will be cut (${o.heldPast.map((h) => (h.of ? `${h.kind} of ${h.of}` : h.kind)).join(', ')})`)
+  if (now) parts.unshift('restart now, as he asked')
   return parts.join('; ')
 }
 
@@ -489,10 +531,12 @@ export class DrainDoor {
     this.seen = at
     let target: string | null = null
     let data = ''
+    let limitS = Number.NaN
     try {
       const lines = readFileSync(join(this.dir, 'drain'), 'utf8').split('\n')
       target = lines[0]?.trim().slice(0, 120) || null
       data = lines[1]?.trim() ?? ''
+      limitS = Number(lines[2]?.trim() || Number.NaN)
     } catch {
       return
     }
@@ -500,7 +544,7 @@ export class DrainDoor {
     if (!data || !sameDir(data, this.dataDir)) return
     this.serving = true
     this.put('drain.ack', String(process.pid))
-    void this.drain.begin(target).then((outcome) => {
+    void this.drain.begin(target, { limitS: Number.isFinite(limitS) ? limitS : null }).then((outcome) => {
       if (this.serving) this.put('drain.done', outcomeWords(outcome))
     })
   }
