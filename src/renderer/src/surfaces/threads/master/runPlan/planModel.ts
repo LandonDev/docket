@@ -110,6 +110,8 @@ export type PlanView = {
   started: boolean;
   /** Every started round's states as one count, for the folded line. */
   tally: Tally | null;
+  /** "21 of 86 done", once something started: the folded line's, since the open card says it per round. */
+  done: string | null;
   note: string | null;
 };
 
@@ -254,7 +256,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
   return {
     rev: plan.rev,
     facts: tally
-      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, `${tally.done} of ${threads.length} done`, ...(answer.finish ? [answer.finish] : [])]
+      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(answer.finish ? [answer.finish] : [])]
       : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
     headed: rounds.length > 1,
     rounds,
@@ -263,6 +265,7 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
     ...pressesOf(host, rounds),
     started: startedRounds.length > 0,
     tally,
+    done: tally ? `${tally.done} of ${threads.length} done` : null,
     note: plan.note?.trim() || null,
   };
 }

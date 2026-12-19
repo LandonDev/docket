@@ -70,13 +70,17 @@ function Heading({ round, began }: { round: RoundView; began: boolean }) {
 type Folds = { open: ReadonlySet<string>; toggle: (key: string) => void };
 
 /** The round as table rows: its heading (where the plan has several rounds), then its lines. */
+/** A round that lists groups lines a lone thread's glyph up with theirs. */
+const listsGroups = (round: RoundView): boolean => round.rows.some((row) => row.is === "group");
+
 export function RoundRows({ round, headed, folds }: { round: RoundView; headed: boolean; folds: Folds }) {
   const began = useBeganHere(round.started);
+  const aligned = listsGroups(round);
   const lines: ReactNode[] = round.started
     ? []
     : round.rows.map((row) =>
         row.is === "thread" ? (
-          <ThreadLine key={row.key} row={row.thread} />
+          <ThreadLine key={row.key} row={row.thread} aligned={aligned} />
         ) : (
           <Fragment key={row.key}>
             <GroupLine group={row.group} open={folds.open.has(row.key)} onToggle={() => folds.toggle(row.key)} />
@@ -101,6 +105,7 @@ export function RoundRows({ round, headed, folds }: { round: RoundView; headed: 
 /** The round as the narrow card's list: the heading over two-line rows. */
 export function RoundList({ round, headed, folds }: { round: RoundView; headed: boolean; folds: Folds }) {
   const began = useBeganHere(round.started);
+  const aligned = listsGroups(round);
   return (
     <div className="flex flex-col border-b border-border pb-1 last:border-b-0">
       {headed || round.started ? (
@@ -122,7 +127,7 @@ export function RoundList({ round, headed, folds }: { round: RoundView; headed: 
         ? null
         : round.rows.map((row) =>
             row.is === "thread" ? (
-              <ThreadItem key={row.key} row={row.thread} />
+              <ThreadItem key={row.key} row={row.thread} aligned={aligned} />
             ) : (
               <div key={row.key} className="flex flex-col">
                 <GroupItem group={row.group} open={folds.open.has(row.key)} onToggle={() => folds.toggle(row.key)} />
