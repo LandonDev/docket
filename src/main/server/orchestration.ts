@@ -225,6 +225,20 @@ export async function worktreeFor(parentCwd: string, sessionTag: string, startPo
   }
 }
 
+/** Pin the exact commit the remote reports as HEAD. Never use a local
+ * branch or a shared FETCH_HEAD that another fetch could replace. */
+export async function readWorktreeFor(cwd: string, sessionTag: string): Promise<string> {
+  const git = (...args: string[]) => execFileP('git', ['-C', cwd, ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
+  const { stdout } = await git('ls-remote', '--exit-code', 'origin', 'HEAD')
+  const head = /^([0-9a-f]{40,64})\s+HEAD$/m.exec(stdout)?.[1]
+  if (!head) throw new Error('Cannot read origin HEAD.')
+  await git('fetch', '--no-tags', '--no-write-fetch-head', 'origin', head)
+  const dir = join(homedir(), '.temp-code', 'worktrees', sessionTag)
+  mkdirSync(join(homedir(), '.temp-code', 'worktrees'), { recursive: true })
+  await git('worktree', 'add', '--detach', dir, head)
+  return dir
+}
+
 /**
  * A marked root thread's own worktree (docs/agents/workspace-links.md), cut from the project branch: origin's copy
  * when this checkout knows one, else the local branch. Never from whatever his checkout has out, whose unpushed

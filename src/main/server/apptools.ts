@@ -276,7 +276,7 @@ export function withWorkTools(options: Options, session: SessionMeta): Options {
   // The bridge's listing, zones named (work/ctx.ts): one set of words for every harness.
   const tools = mount?.listing(session) ?? []
   if (!mount || tools.length === 0) return options
-  let listed = !!session.openedRepo
+  let listed = session.scope !== 'work' || !!session.openedRepo
   const server = createSdkMcpServer({
     name: WORK_TOOL_SERVER,
     version: '0.1.0',

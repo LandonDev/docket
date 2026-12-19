@@ -1,3 +1,4 @@
+import { ticketBranch } from './work/links/rule'
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
@@ -257,7 +258,7 @@ export async function prepareBranch(
   let transport: SessionMoveBranch['transport'] = 'bundle'
   let pushError: string | null = null
   const project = opts.project
-  if (project && (inspection.branch !== `tc/link-${project.ticket.id}` || project.head !== inspection.head || !inspection.worktree))
+  if (project && (inspection.branch !== ticketBranch(project.ticket) || project.head !== inspection.head || !inspection.worktree))
     throw new Error('The private branch changed during the move.')
   if (project) transport = 'bundle'
   else if (inspection.branch && inspection.hasOrigin && opts.push !== false) {
@@ -651,7 +652,7 @@ export async function landProjectBranch(plan: SessionMoveBranchPlan, project: No
   bundle: string | null, git: GitRunner): Promise<SessionMoveBranchLanding> {
   const { project: repo, cwd } = plan
   const { ticket: { id }, head, commit } = project
-  const branch = `tc/link-${id}`
+  const branch = ticketBranch(project.ticket)
   const ref = `refs/docket/wip/${id}`
   if (!COMMIT.test(head) || !COMMIT.test(commit) || existsSync(cwd)) throw new Error('Invalid project move.')
   git = await restoreGit(repo, git, true)

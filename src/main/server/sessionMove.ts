@@ -1,3 +1,4 @@
+import { ticketBranch } from './work/links/rule'
 import { builtInSector } from '@shared/work/ids'
 import { workHomeOf } from './work/scope'
 import { createHash, randomUUID } from 'node:crypto'
@@ -865,7 +866,7 @@ export class MoveImports {
       const descriptor = manifest.branch
       const t = site?.ticket
       if (!site || !t || t.id !== manifest.rootId || !descriptor || descriptor.head !== carried.head ||
-          descriptor.branch !== `tc/link-${t.id}` || descriptor.transport === 'origin' || descriptor.patch ||
+          descriptor.branch !== ticketBranch(t) || descriptor.transport === 'origin' || descriptor.patch ||
           manifest.projectLink || t.opened !== !!root.opened_repo || t.opened !== (root.scope === 'work'))
         throw new MoveRefused('The destination could not verify the private branch for this thread.')
       for (const s of manifest.sessions) {
@@ -1006,6 +1007,12 @@ export class MoveImports {
         if ('working_json' in row) row.working_json = landedWorking(row.working_json)
         const keys = Object.keys(row).filter((k) => cols.has(k))
         db.prepare(`INSERT INTO sessions (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => row[k] ?? null))
+      }
+      if (site?.ticket.keyed) {
+        const t = site.ticket
+        db.prepare(`INSERT INTO session_repos (session_id, link_id, sector, workspace_id, project_id, base, target, cwd, mode, branch)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'write', ?)`).run(t.id, t.grant, t.sector, site.code.id, site.projectId,
+            site.base, t.target, branch!.plan.cwd, ticketBranch(t))
       }
       for (const f of manifest.folds) {
         if (!ids.includes(String(f.session_id))) continue
