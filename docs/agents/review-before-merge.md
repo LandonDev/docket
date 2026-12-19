@@ -113,7 +113,7 @@ the call are two things (`Flight` in mergeReview.ts):
   is never turned into a landing of its own (its turn may be over by
   then). The gate queue's line for the repo stays the one lock across threads.
 - **Stop is whole.** The turn that waits in `merge_branch` ending cancels
-  the landing before its merge: the reviewer is interrupted, a landing in
+  the landing before its merge (a landing in line has no call on it: "Landings that do not wait in line" below): the reviewer is interrupted, a landing in
   the queue leaves the line at once (`GateQueue.run`'s signal, `LeftQueue`:
   those behind move up and the board stops reading it as waiting), a gate step in flight is stopped and lands no row, and a batch
   asked whether to hold is not followed by a merge. The gate step runs in a
@@ -302,6 +302,81 @@ Not built: the transcript's row for a landing that was cancelled or
 refused with no call on it (the event it draws from is there: a `notice`
 of kind `landing`, below); and `batch_gate`, which is the batch's
 (docs/agents/master-threads.md).
+
+## Landings that do not wait in line
+
+His words (2026-12-19): "I don't like the queue or holding things up, again feels so inefficient." Measured before
+this: 63 of 131 sampled landings queued a median 10.5 minutes, almost always behind one other; a landing refused on
+a rebase conflict had waited a median 21 minutes for nothing; the thread sat in the call the whole time
+(.temp-code/reports/workflow-batch-flow.md §1–2). Three changes, none to what a landing checks.
+
+- **Conflicts are found at the call.** Once the bundle is read, and before any review or wait, the rebase the
+  landing would make is tried (`conflictsNow` in mergeReview.ts, `tryRebase` in mergeBranch.ts): the commit the call
+  read, onto the target as it stands, in a checkout of the app's own beside the gate's (`<trees>/try`, made and
+  pointed under `oneAtATime`; the gate's own is the line holder's alone). No branch moves and the thread's worktree
+  is not touched. A conflict answers at once, "refused: rebasing … hit conflicts in <files> … found at the call,
+  before any review or wait in line" (`MergeRefusal.conflicts`), and so does a rebase that is not the merge a review
+  would read (`flattened`). A trial that cannot run (no checkout, git failing) is no verdict: the landing goes on and
+  the rebase under the lock decides, as before. A project thread's landing, which never rebases, hears "The target
+  moved" at the call instead of after its review. `rebaseOnto` is now `rebaseIn` (the rebase alone) and
+  `bringAlong` (the branch and its worktree moved to the result), unchanged in what they do.
+- **A landing in line frees its call.** When the landing's stage turns to the queue with a run ahead of it
+  (`waitsInLine`), every call on it lets go at once with "NOT LANDED YET. The landing of <branch> into <target> waits
+  its turn: in the gate queue behind N (…)", that the thread is free, and that a `<merge-report>` will say how it
+  ended (`inLine`). The landing goes on with no call on it, exactly as one a steer freed: its report is owed across a
+  restart (`landing:promised:`), it wakes an idle thread and waits for a busy one's turn. A second call while it
+  waits answers where it stands then and starts nothing; one for another branch is refused. A landing that starts
+  at once (nobody ahead) is waited on as before: no landing costs two turns for nothing. Since no call waits on a
+  landing in line, his Stop of the thread's turn is not the landing's (the rule a freed landing already had); the
+  thread stops it with `cancel: true`, and the line moves at once.
+- **Landings that wait share one check** (`landStack`, gateQueue.ts `take`). When a landing's turn comes, it takes
+  the landings waiting right behind it in its repo's line, up to `STACK_MAX` (8) in all, in line order, and they
+  share one check:
+  - Each landing's own first reads, as its own turn would make them (`firstReads`: a marked thread's access and link,
+    the branch still at the commit the call read, none of his commits to push).
+  - Each is rebased onto the one before it, the first onto the target, in the gate's checkout (`tryRebase` with
+    `onto`), each held to the same rule as a lone rebase: its tree is the one a plain merge of its checked commit
+    gives. One that conflicts with the target is refused now with the files; one that conflicts only with a landing
+    ahead of it goes back to its place in line, where its own turn decides once those have landed.
+  - The step runs once, on the top commit. Green: each landing's last reads (`lastReads`: its branch still at its
+    commit; a marked thread's paths read on its own change against the member below it, and its access), then one
+    fast-forward of the target to the top commit, which holds each landing's own commit, and one push. The target
+    never rests on a commit the step did not run on. Each landing answers its own commit, rows its own green gate
+    row and review row, and tells the batch (`onLanded`) as a lone one does. Only then is each branch brought along
+    to its commit (`bringAlong`); one that cannot be (work not committed in its way, a commit made meanwhile) has
+    landed all the same, and its answer says to rebase there.
+  - Red, cut short, or a member falling out after the check (moved, cancelled, his access lowered): nothing merges
+    and no branch has moved. A red check is no landing's verdict and lands no row. Each landing goes back to its
+    place and, after a red check, lands by itself from there (`Flight.alone`), so the bad branch alone is held, by
+    its own check and its own row; the answer of each says the shared check failed first.
+  - What rides: only plain waiting landings with the same step, repo, target and push. Never a batch's gate or
+    release (the stack ends at the first run that cannot ride, so nothing passes one), a project thread's landing
+    (its review is bound to one head and base), a branch that is the target, or a landing its batch may hold for
+    its end or that pushes for another host's batch (`mayHold`: batch.ts `wouldHold` and `pushesFirst`; a hold
+    names one checked commit on the target alone). A batch that lands all at once still holds.
+  - The queue's side: `GateQueue.take(line, by, owners)` moves waiting runs into the running one's turn as `Rider`s.
+    A rider waits no more and runs nothing; the taker ends it with its answer (`done`) or puts it `back` in the place
+    its join time gives it. A turn that ends with a rider still taken puts it back, so no run is lost. A rider's place
+    across a restart stays written until it is done, and its landing keeps `landing:rearm:` at its `gate` stage: a
+    host that stops mid-stack has merged nothing, and the boot runs each again in its place (`rearm`).
+
+Times, from `bun run script:e2e-landing-queue` (in process, isolated data and Aliax folders, real git, the real tool
+and queue, a 15 s check standing in for the typecheck), on master's code before this and on this:
+
+| Case | Before: checks, last landing | After: checks, last landing | Each call answered |
+|---|---|---|---|
+| Five clean branches | 5, 79 s | 1, 16 s | 16–79 s before, under 0.2 s after |
+| A conflict in the middle (with master) | 2, 32 s; the conflict said at 16 s | 1, 16 s; the conflict said at the call | |
+| A failing check in the middle | 3, 48 s | 4, 64 s | |
+
+The last row is the price of a red stack: one check more than landing each alone. About 3% of landings were held on
+typecheck (65 of 2,069), so a shared check pays for it many times over. No bisecting is built.
+
+Tests: mergeReview.test.ts ("conflicts are found at the call, before any wait", "landings that wait share one
+check": two, three and five; a conflict in the middle; a failing check in the middle; a restart mid-stack; a marked
+thread in the stack; a cancel during the shared check; a batch that lands all at once), gateQueue.test.ts ("the
+line's holder takes the landings behind it into its turn"), mergeBranch.test.ts ("the rebase tried at the call"),
+batch.test.ts (`wouldHold`).
 
 ## What is judged is the commit that lands
 
