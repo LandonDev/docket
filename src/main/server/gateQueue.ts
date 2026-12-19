@@ -8,7 +8,10 @@
  * named by the repo's git dir (`lineOf`), so two worktrees or checkouts of one repo share it. FIFO in a line; a run
  * that throws answers its caller and never holds the next one back. One exception to the order: a batch's gate keeps
  * its turn for the release that follows it (`Kept`), in its own repo's line, so no landing goes in between and the
- * commit judged is the commit tagged.
+ * commit judged is the commit tagged. And one way a waiter stops waiting before its turn: the run that holds the
+ * line may take the landings right behind it into its own turn (`take`), so several branches share one check
+ * (mergeReview.ts "A stack"). A run taken is a `Rider`: it is ended by the run that took it, with the answer its own
+ * turn would have given, or put back in the place it had.
  */
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -59,6 +62,28 @@ interface Entry {
   seq: number
   /** the name its place is kept under across a restart (its key, else its owner); none: not kept */
   id?: string
+  /** ends the run without its turn (`take`): the caller's promise settles with this */
+  settle: { resolve(value: unknown): void; reject(err: unknown): void }
+  /** the signal that takes it out of the line while it waits, and the listener on it */
+  signal?: AbortSignal
+  leave?: () => void
+  /** when the run that holds the line took it into its turn */
+  rodeAt?: number
+}
+
+/**
+ * A waiting run the line's holder took into its own turn (`GateQueue.take`). It waits no more and runs nothing of
+ * its own: the holder does its work with its own and ends it with `done`, or gives up on that and puts it `back`.
+ * Its place across a restart stays kept until it is done, so a host that stops mid-way finds it in line again.
+ */
+export interface Rider {
+  owner: string
+  label: string
+  /** Ends the run with the answer its own turn would have given. */
+  done(value: unknown): void
+  /** Back into the line in the place it had (by when it joined): its own turn decides. A run whose signal aborted
+   *  meanwhile leaves instead, as a waiter does (`LeftQueue`). */
+  back(): void
 }
 
 /** Where the places in line are kept across a restart (the app's settings), by run: `gate:waiting:<id>`. */
@@ -94,6 +119,8 @@ class Line {
   private running: Entry | null = null
   private runningSince: number | null = null
   private readonly waiting: Entry[] = []
+  /** the runs the running one took into its turn (`take`): they neither wait nor run, and end with it at the latest */
+  private readonly riding: Entry[] = []
   /** the turn a finished run kept for its follower, and the timer that lets it go */
   private kept: Kept | null = null
   private keptTimer: ReturnType<typeof setTimeout> | null = null
@@ -106,7 +133,7 @@ class Line {
 
   /** Labels on the queue: the running one first, then the waiters in order. */
   get labels(): string[] {
-    return [...(this.running ? [this.running.label] : []), ...this.waiting.map((e) => e.label)]
+    return [...(this.running ? [this.running.label] : []), ...this.riding.map((e) => e.label), ...this.waiting.map((e) => e.label)]
   }
 
   get busy(): boolean {
@@ -149,7 +176,10 @@ class Line {
 
   /** How long the owner's run has been running, in ms; null when it is not the one running. */
   runningFor(owner: string): number | null {
-    return this.running?.owner === owner && this.runningSince !== null ? Date.now() - this.runningSince : null
+    if (this.running?.owner === owner && this.runningSince !== null) return Date.now() - this.runningSince
+    // Taken into the running turn: its check runs from the moment it was taken.
+    const rider = this.riding.find((e) => e.owner === owner)
+    return rider?.rodeAt !== undefined ? Date.now() - rider.rodeAt : null
   }
 
   /**
@@ -160,6 +190,8 @@ class Line {
   stateOf(key: string): { running: number } | { ahead: number } | null {
     const named = (e: Entry): boolean => (e.key ?? e.label) === key
     if (this.running && named(this.running) && this.runningSince !== null) return { running: Date.now() - this.runningSince }
+    const rider = this.riding.find(named)
+    if (rider?.rodeAt !== undefined) return { running: Date.now() - rider.rodeAt }
     const i = this.waiting.findIndex(named)
     return i < 0 ? null : { ahead: i + (this.running ? 1 : 0) }
   }
@@ -172,7 +204,69 @@ class Line {
   /** Whether a run of this key (a run given none, by its label) is running or waiting here. */
   has(key: string): boolean {
     const named = (e: Entry): boolean => (e.key ?? e.label) === key
-    return (this.running !== null && named(this.running)) || this.waiting.some(named)
+    return (this.running !== null && named(this.running)) || this.riding.some(named) || this.waiting.some(named)
+  }
+
+  /**
+   * The run that holds the line (`by`, its owner) takes waiting runs into its own turn, named by their owners, in
+   * the order given. Each leaves the waiting line at once (those behind move up, and hear it) and becomes a
+   * `Rider`. Only a plain waiter is taken: never a kept turn's follower or a run that keeps the line for one. An
+   * owner with no such run is passed over. Nothing is taken unless `by` is the run running now.
+   */
+  take(by: string, owners: readonly string[]): Rider[] {
+    if (this.running?.owner !== by) return []
+    const riders: Rider[] = []
+    for (const owner of owners) {
+      const i = this.waiting.findIndex((e) => e.owner === owner && !e.keep && !e.follow)
+      if (i < 0) continue
+      const [entry] = this.waiting.splice(i, 1)
+      entry.rodeAt = Date.now()
+      this.riding.push(entry)
+      riders.push({ owner, label: entry.label, done: (value) => this.rode(entry, value), back: () => this.back(entry) })
+    }
+    if (riders.length) {
+      for (const w of this.waiting) this.report(w)
+      this.changed(this.running)
+    }
+    return riders
+  }
+
+  /** A rider's run is over, with the answer the run that took it gives. Once: a rider already ended or put back is not touched. */
+  private rode(entry: Entry, value: unknown): void {
+    const i = this.riding.indexOf(entry)
+    if (i < 0) return
+    this.riding.splice(i, 1)
+    if (entry.leave) entry.signal?.removeEventListener('abort', entry.leave)
+    if (entry.id) this.keeper?.drop(entry.id)
+    for (const l of this.runListeners) {
+      try {
+        l({ label: entry.label, ...(entry.key ? { key: entry.key } : {}), ...(entry.owner ? { owner: entry.owner } : {}), ms: Date.now() - (entry.rodeAt ?? Date.now()) })
+      } catch {
+        // The run ended either way.
+      }
+    }
+    entry.settle.resolve(value)
+    this.changed(entry)
+  }
+
+  /** A rider goes back to waiting, in the place its join time gives it; one whose signal aborted while it rode leaves. */
+  private back(entry: Entry): void {
+    const i = this.riding.indexOf(entry)
+    if (i < 0) return
+    this.riding.splice(i, 1)
+    delete entry.rodeAt
+    if (entry.signal?.aborted) {
+      if (entry.leave) entry.signal.removeEventListener('abort', entry.leave)
+      if (entry.id) this.keeper?.drop(entry.id)
+      entry.settle.reject(new LeftQueue(entry.label))
+      this.changed(entry)
+      return
+    }
+    const later = this.waiting.findIndex((e) => e.seq > entry.seq)
+    if (later >= 0) this.waiting.splice(later, 0, entry)
+    else this.waiting.push(entry)
+    for (const w of this.waiting) this.report(w)
+    this.changed(entry)
   }
 
   /** Runs `fn` when every earlier run has finished. `onWait` hears the
@@ -202,6 +296,8 @@ class Line {
         label,
         onWait,
         seq: kept ?? this.keeper?.next() ?? Date.now(),
+        settle: { resolve: resolve as (value: unknown) => void, reject },
+        ...(signal ? { signal } : {}),
         ...(id ? { id } : {}),
         ...(owner ? { owner } : {}),
         ...(key ? { key } : {}),
@@ -230,6 +326,8 @@ class Line {
                 }
               }
               this.running = null
+              // A run it took and never ended goes back to waiting: no run is lost with the turn that took it.
+              for (const rider of [...this.riding]) this.back(rider)
               if (entry.keep && !entry.keep.released) this.hold(entry.keep)
               for (const w of this.waiting) this.report(w)
               this.changed(entry)
@@ -257,6 +355,7 @@ class Line {
       if (signal) {
         leave = () => {
           const i = this.waiting.indexOf(entry)
+          // Not waiting: running, or taken into the running turn, whose holder reads the signal itself.
           if (i < 0) return
           this.waiting.splice(i, 1)
           if (entry.id) this.keeper?.drop(entry.id)
@@ -264,8 +363,10 @@ class Line {
           this.changed(entry)
           reject(new LeftQueue(label))
         }
+        entry.leave = leave
         if (signal.aborted) return leave()
-        signal.addEventListener('abort', leave, { once: true })
+        // Not once: a rider put back in line must still be able to leave it.
+        signal.addEventListener('abort', leave)
       }
       // Started on a later tick, as a run always was: its caller has its promise before anything of it runs.
       queueMicrotask(() => this.pump())
@@ -323,7 +424,7 @@ class Line {
   private changed(moved: Entry): void {
     if (!this.listeners.size) return
     // Told of every move, a batch's own step among them (it has no owner): the expected times rest on the line.
-    const owners = [moved, ...(this.running ? [this.running] : []), ...this.waiting].flatMap((e) => (e.owner ? [e.owner] : []))
+    const owners = [moved, ...(this.running ? [this.running] : []), ...this.riding, ...this.waiting].flatMap((e) => (e.owner ? [e.owner] : []))
     const unique = [...new Set(owners)]
     for (const l of this.listeners) {
       // A listener that throws must not stop the line: a run that never starts stops every landing on the host.
@@ -520,6 +621,11 @@ export class GateQueue {
   stateOf(key: string): { running: number } | { ahead: number } | null {
     for (const line of this.lines.values()) if (line.has(key)) return line.stateOf(key)
     return null
+  }
+
+  /** The run that holds `line` (the run of owner `by`) takes the waiting runs of `owners` into its own turn (Line `take`). */
+  take(line: string, by: string, owners: readonly string[]): Rider[] {
+    return this.lines.get(line)?.take(by, owners) ?? []
   }
 
   /** Hears the owners of the runs on a line each time it moves (a run queued, started or ended). */
