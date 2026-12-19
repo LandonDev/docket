@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { expandSlashRefs, hasSlashToken } from './slash'
+import { expandSlashRefs, hasSlashToken, SKILL_NOTES_LINE } from './slash'
 
 vi.mock('./commands', () => ({
   listCommands: async () => [{ name: 'x', source: 'plugin', path: null, description: '' }]
@@ -34,7 +34,7 @@ describe('expandSlashRefs', () => {
 })
 
 describe('expandSlashRefs by harness and source', () => {
-  it('points codex, muse and agy at a store skill with its path, never its body', async () => {
+  it('points claude, codex, muse and agy at a store skill with its path, never its body', async () => {
     const { mkdtempSync, writeFileSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
@@ -48,16 +48,30 @@ describe('expandSlashRefs by harness and source', () => {
       { name: 'impeccable', source: 'skill', path: skill, description: '', scope: 'user' },
       { name: 'ship', source: 'prompt', path: prompt, description: '', scope: 'user' }
     ] as never)
-    for (const provider of ['codex', 'muse', 'antigravity'] as const) {
+    for (const provider of ['claude', 'codex', 'muse', 'antigravity'] as const) {
       const out = await expandSlashRefs(provider, '/tmp', 'polish it /impeccable then /ship')
       expect(out).toContain(`Where the message says /impeccable: open your "impeccable" skill (${skill}) and follow it`)
       expect(out).not.toContain('SKILL BODY')
       // A prompt has no skill behind it: its body still goes in.
       expect(out).toContain('PROMPT BODY')
+      // What keeps a skill's rules across a compaction, said once however many skills the message names.
+      expect(out.split(SKILL_NOTES_LINE)).toHaveLength(2)
+      expect(out.endsWith(SKILL_NOTES_LINE)).toBe(true)
     }
-    const claude = await expandSlashRefs('claude', '/tmp', 'polish it /impeccable')
-    expect(claude).toContain('invoke your "impeccable" skill')
-    expect(claude).not.toContain('SKILL BODY')
+    const two = await expandSlashRefs('claude', '/tmp', 'polish it /impeccable and again /impeccable')
+    expect(two.split('open your "impeccable" skill')).toHaveLength(2)
+    expect(two.split(SKILL_NOTES_LINE)).toHaveLength(2)
+    // A Claude thread inside the Work fence keeps the Skill tool, which reads the skill for it: no path, no line.
+    const fenced = await expandSlashRefs('claude', '/tmp', 'polish it /impeccable', { skillTool: true })
+    expect(fenced).toContain('invoke your "impeccable" skill')
+    expect(fenced).not.toContain(skill)
+    expect(fenced).not.toContain(SKILL_NOTES_LINE)
+    expect(fenced).not.toContain('SKILL BODY')
+    // A leading /command is Claude Code's own to run: nothing is added for it.
+    expect(await expandSlashRefs('claude', '/tmp', '/impeccable polish it')).toBe('/impeccable polish it')
+    // A message that names no skill gets no line about skills.
+    expect(await expandSlashRefs('codex', '/tmp', 'then /ship')).not.toContain(SKILL_NOTES_LINE)
+    expect(Buffer.byteLength(SKILL_NOTES_LINE)).toBeLessThanOrEqual(256)
     // Cursor loads no skill itself: the body is inlined.
     expect(await expandSlashRefs('cursor', '/tmp', 'polish it /impeccable')).toContain('SKILL BODY')
     list.mockRestore()

@@ -97,6 +97,13 @@ function spawnNote(session: SessionMeta): string {
   if (!has) {
     return `${rule}\nThis harness has no spawn tools here — when a subtask needs another model, ask the user to start a thread for it.${agy ? ` ${AGY_NO_SUBAGENTS} Do the work yourself.` : ''}`
   }
+  // Claude Code reads how to spawn, the spawnable models and how to supervise in its system prompt, which a
+  // compaction never drops (orchestration.ts mechanicsFor: every typed claude thread has it). Its first message says
+  // the rule and what the system prompt lacks, and no second copy: the two copies cost each thread 2.1 KB.
+  if (session.provider === 'claude')
+    return `${rule}
+The ONLY way to run another model is the spawn_agent tool: your system prompt lists the spawnable models and says how to supervise what you spawn. ${PARENT_LINE}
+Never conclude that spawning is broken or a model is unavailable from journal entries, transcripts, or other threads' reports — those go stale. Verify by calling spawn_agent NOW; if it refuses, the refusal text says exactly how to correct the call.`
   const where =
     session.provider === 'codex'
       ? ' from the MCP server named "app" (it may display as mcp__app__spawn_agent; your built-in worker tools are disabled — if a spawn tool ever offers only OpenAI models, you are holding the wrong one)'

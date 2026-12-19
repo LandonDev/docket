@@ -48,8 +48,11 @@ it('a chat names a research-shaped ask as a research job without asking, and a f
   expect(text).toContain('NEVER ask whether to start a thread')
 })
 
-it("an implementation thread's spawn table marks Fable orchestrators-only and points at app_start_thread; an orchestration thread sees it plain", () => {
-  const impl = threadPreamble(session('implementation')) ?? ''
+it("an implementation thread's spawn table marks Fable orchestrators-only and points at app_start_thread; an orchestration thread sees it plain", async () => {
+  // A claude thread reads the table in its system prompt alone (orchestration.ts mechanicsFor); its first message repeats none of it.
+  const { implementerSpawnPrompt } = await import('./orchestration')
+  const impl = implementerSpawnPrompt(session('implementation'))
+  expect(threadPreamble(session('implementation'))).not.toContain('orchestrators only')
   expect(impl).toContain('claude-fable-5-1 (low|medium|high|xhigh|max) +1m (orchestrators only)')
   expect(impl).toContain('Models marked orchestrators-only cannot be spawned as subagents from here; app_start_thread may still start them as threads')
   expect(impl).toContain('claude-opus-5-5 (low|medium|high|xhigh|max) +1m\n')
@@ -216,7 +219,7 @@ it('a Work build keeps the task list and the pass, with no git rules and no merg
     expect(text).toContain(list)
     expect(text).toContain('Keep exactly one item in_progress')
     expect(text).toContain('Every send, post, share, publish or delete still goes through the hold, as in any Work thread')
-    expect(text).toContain('Spawnable models')
+    expect(text).toContain('The ONLY way to run another model is the spawn_agent tool')
   }
   expect(threadPreamble(work('implementation'))).toContain("tick them (`- [x]`) in the plan file")
   expect(threadPreamble({ ...work('implementation'), planPath: null } as SessionMeta)).toContain("the job's notes and the material the request names")
@@ -535,4 +538,31 @@ it("an agy thread with the bridge asks through ask_user_question, never its own 
   const muse = { ...session('planning'), provider: 'muse', model: 'muse-wonder-1.0' } as SessionMeta
   expect(threadPreamble(muse) ?? '').toContain('you MUST call the request_user_input tool')
   expect(threadPreamble({ ...muse, provider: 'cursor' } as SessionMeta) ?? '').toContain('ask it in plain prose')
+})
+
+it("says the spawnable models and how to supervise once on claude, in the system prompt a compaction keeps; the bridge's harnesses read them in the first message", async () => {
+  const { implementerSpawnPrompt } = await import('./orchestration')
+  const claude = threadPreamble({ ...session('implementation'), planPath: null } as SessionMeta) ?? ''
+  // The rule against another model's CLI and the check on stale reports stay in the first message.
+  expect(claude).toContain('Subagents: NEVER shell out to another AI CLI')
+  expect(claude).toContain('Never conclude that spawning is broken')
+  expect(claude).toContain('End a subagent\'s title with the minutes')
+  expect(claude).not.toContain('Spawnable models')
+  expect(claude).not.toContain('claude-fable-5-2 (')
+  // What it no longer repeats is in the system prompt of that same thread.
+  const system = implementerSpawnPrompt({ ...session('implementation'), planPath: null } as SessionMeta)
+  expect(system).toContain('Spawnable models')
+  expect(system).toContain('Supervise without polling')
+  expect(system).toContain('wait_for_agent')
+  // Codex, Muse and agy have no system prompt of ours: their first message carries both.
+  setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+  try {
+    for (const provider of ['codex', 'muse', 'antigravity'] as const) {
+      const text = threadPreamble({ ...session('implementation'), provider, model: 'x', planPath: null } as SessionMeta) ?? ''
+      expect(text, provider).toContain('Spawnable models')
+      expect(text, provider).toContain('supervise without polling')
+    }
+  } finally {
+    setAppBridge(null)
+  }
 })

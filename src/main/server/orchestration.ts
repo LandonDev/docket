@@ -66,6 +66,7 @@ import { taskReport } from './work/links/rule'
 export { taskChip } from './work/links/rule'
 import { acrossLink, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
+import { deferredTool } from './addons/exposure'
 import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRegistry } from './historyReadGate'
 
 // Work's scope rule for the app tools (apptools.ts), which may load nothing under work/ itself. work/scope.ts is
@@ -1737,6 +1738,20 @@ const spawnSpecShape = (parent: SessionMeta) => ({
     ),
   title: z.string().optional().describe(AGENT_TITLE_DESCRIPTION)
 })
+/**
+ * A batch entry's fields: the single spawn's, said once. The same types and no descriptions, since `agents` says each
+ * entry takes the single spawn's fields; repeating the seven descriptions cost every thread 880 bytes a request
+ * (the bridge's list dropped them on 2026-12-07; docs/agents/prompt-overhead.md).
+ */
+const spawnEntryShape = (parent: SessionMeta) => ({
+  provider: z.enum(providerIds(parent)).optional(),
+  model: z.string().optional(),
+  reasoning: z.enum(REASONING_LEVELS).optional(),
+  agentType: z.enum(AGENT_TYPES).optional(),
+  context1m: z.boolean().optional(),
+  useWorktree: z.boolean().optional(),
+  title: z.string().optional()
+})
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
 export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
 
@@ -1768,7 +1783,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
             .optional()
             .describe('The complete, self-contained task prompt (one agent; omit when passing agents)'),
           agents: z
-            .array(z.object({ ...spawnSpecShape(parent), task: z.string().describe('This agent\'s task') }))
+            .array(z.object({ ...spawnEntryShape(parent), task: z.string().describe('This agent\'s task') }))
             .max(SPAWN_BATCH_MAX)
             .optional()
             .describe(
@@ -1811,7 +1826,8 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
         },
         async (args, extra) => text(await orchWaitForAgent(parent, args, (extra as { signal?: AbortSignal } | undefined)?.signal))
       ),
-      tool(
+      // Found by search: one thread in 500 answered a child's question, one in 100 listed its hosts (docs/agents/prompt-overhead.md).
+      deferredTool(tool(
         'answer_agent',
         'Answer a subagent\'s pending structured question (the "pending" payload from wait_for_agent/check_agent). answers[i] = chosen option labels (or freeform text) for questions[i]. A local agent\'s permission approvals belong to the user; an agent on another host (a `<host>:<id>` agent id) takes `allow` for its approval, since that thread runs under this one\'s grant there.',
         {
@@ -1821,7 +1837,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
           allow: z.boolean().optional().describe('An approval on another host: true allows, false denies')
         },
         async (args) => text(await orchAnswerAgent(parent, args))
-      ),
+      )),
       tool(
         'interrupt_agent',
         "Stop a subagent's current turn (it stays alive and can be redirected with send_to_agent). For runaway or off-track agents.",
@@ -1831,7 +1847,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       tool('list_agents', 'List the subagents of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).', {}, async () =>
         text(await orchListAgents(parent))
       ),
-      tool('list_hosts', LIST_HOSTS_DESCRIPTION, {}, async () => text(orchListHosts())),
+      deferredTool(tool('list_hosts', LIST_HOSTS_DESCRIPTION, {}, async () => text(orchListHosts()))),
       tool('list_limits', LIST_LIMITS_DESCRIPTION, {}, async () => text(orchListLimits()))
     ]
   })

@@ -12,7 +12,7 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { storeWorkspaceKeys } from './workspaceKeys'
 import { DEFAULT_RULES } from '@shared/rules'
-import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
+import { chatSpawnPrompt, implementerSpawnPrompt, orchestratorMcp, orchestratorPrompt, planningSpawnPrompt, prototypeSpawnPrompt, researchSpawnPrompt, setOrchestrationRegistry } from './orchestration'
 import { appToolsMcp, setAppBridge, setAppToolsRegistry } from './apptools'
 import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
@@ -34,6 +34,12 @@ let root: string
 let db: ReturnType<typeof openDb>
 let registry: SessionRegistry
 const measured = new Map<PromptPart, number>()
+/** A tool as an MCP server lists it. A request carries it whole unless it is marked for tool search (addons/exposure.ts `deferredTool`). */
+type Listed = { name: string; inputSchema?: unknown; _meta?: Record<string, unknown> }
+const loaded = (t: Listed): boolean => t._meta?.['anthropic/alwaysLoad'] !== false
+/** The app's and the orchestrator's tools by thread kind: the names a request carries whole, and the ones found by search. */
+const loadedNames = new Map<string, string[]>()
+let spawnSchema: unknown
 /** The bridge parts' widest variant, named in the table. */
 const widest = new Map<PromptPart, string>()
 /** The same parts with a saved rules row, which prints the Routing table. */
@@ -106,13 +112,27 @@ beforeAll(async () => {
   measured.set('claude.implementation.away', bytes(implementerSpawnPrompt(impl)))
   ;(registry as unknown as { away: unknown }).away = null
 
-  // The app MCP server as a claude implementation thread lists it.
-  const server = appToolsMcp(impl).instance
-  const [a, b] = InMemoryTransport.createLinkedPair()
-  const client = new Client({ name: 'budget', version: '0' })
-  await Promise.all([server.connect(a), client.connect(b)])
-  measured.set('claude.appTools', bytes(JSON.stringify((await client.listTools()).tools)))
-  await client.close()
+  // The app MCP server as a claude implementation thread lists it: every tool, and the ones a request carries whole
+  // (a tool marked `anthropic/alwaysLoad: false` rides by name until tool search loads it).
+  const listed = async (server: { connect: (t: InstanceType<typeof InMemoryTransport>) => Promise<void> }): Promise<Listed[]> => {
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'budget', version: '0' })
+    await Promise.all([server.connect(a), client.connect(b)])
+    const { tools } = await client.listTools()
+    await client.close()
+    return tools as Listed[]
+  }
+  const implTools = await listed(appToolsMcp(impl).instance)
+  measured.set('claude.appTools', bytes(JSON.stringify(implTools)))
+  measured.set('claude.appTools.loaded', bytes(JSON.stringify(implTools.filter(loaded))))
+  measured.set('claude.appTools.loaded.front', bytes(JSON.stringify((await listed(appToolsMcp(chat).instance)).filter(loaded))))
+  const orchTools = await listed(orchestratorMcp(impl).instance)
+  measured.set('claude.orchestratorTools.loaded', bytes(JSON.stringify(orchTools.filter(loaded))))
+  loadedNames.set('impl', implTools.filter(loaded).map((t) => t.name))
+  loadedNames.set('implDeferred', implTools.filter((t) => !loaded(t)).map((t) => t.name))
+  loadedNames.set('front', (await listed(appToolsMcp(chat).instance)).filter(loaded).map((t) => t.name))
+  loadedNames.set('orchDeferred', orchTools.filter((t) => !loaded(t)).map((t) => t.name))
+  spawnSchema = orchTools.find((t) => t.name === 'spawn_agent')?.inputSchema
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
   // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).
@@ -200,8 +220,34 @@ describe('prompt budgets', () => {
 
   it('keeps every part inside its budget', () => {
     const over = [...measured.entries()].filter(([part, n]) => n > PROMPT_BUDGET[part])
-    if (over.length) console.log(table())
+    // PROMPT_BUDGET_TABLE=1 prints the table on a green run too, for docs/agents/prompt-overhead.md.
+    if (over.length || process.env.PROMPT_BUDGET_TABLE) console.log(table())
     expect(over.map(([part]) => part), `${table()}\n\nRaising a budget is a reviewed one-line change with a reason; trimming the text is usually the answer.`).toEqual([])
+  })
+
+  it('carries whole only the tools most threads call: a build thread finds the rest by search, a chat keeps them', () => {
+    const rare = ['app_start_thread', 'html_preview', 'html_render']
+    // Nothing is taken away: every tool is still listed to the thread, by name.
+    expect([...loadedNames.get('impl')!, ...loadedNames.get('implDeferred')!]).toEqual(expect.arrayContaining([...rare, 'merge_branch', 'update_notes', 'post_status', 'note_decision', 'app_list_threads', 'app_read_thread']))
+    expect(loadedNames.get('implDeferred')).toEqual(expect.arrayContaining(rare))
+    expect(loadedNames.get('impl')).toEqual(expect.arrayContaining(['merge_branch', 'update_notes', 'post_status', 'note_decision', 'app_list_threads', 'app_read_thread']))
+    // A chat answers him with pages and hands work off: its three stay loaded.
+    expect(loadedNames.get('front')).toEqual(expect.arrayContaining(rare))
+    expect(loadedNames.get('orchDeferred')).toEqual(['answer_agent', 'list_hosts'])
+    expect(measured.get('claude.appTools.loaded.front')! - measured.get('claude.appTools.loaded')!).toBeGreaterThan(5_000)
+  })
+
+  it("says a spawn batch entry's fields once: the entry repeats no description of the single spawn's", () => {
+    const schema = spawnSchema as { properties: Record<string, { description?: string; items?: { properties: Record<string, { description?: string; type?: string; enum?: string[] }> } }> }
+    const entry = schema.properties.agents.items!.properties
+    for (const field of ['provider', 'model', 'reasoning', 'agentType', 'context1m', 'useWorktree', 'title']) {
+      expect(schema.properties[field].description, field).toBeTruthy()
+      expect(entry[field], field).toBeDefined()
+      expect(entry[field].description, field).toBeUndefined()
+    }
+    // The same fields and the same choices as the single spawn's.
+    expect(entry.reasoning.enum).toEqual((schema.properties.reasoning as { enum?: string[] }).enum)
+    expect(entry.task.description).toBeTruthy()
   })
 
   it("lists the batch's tools to a master and a chat that may pin itself alone, report_findings to a reviewer alone", () => {

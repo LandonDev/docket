@@ -1792,6 +1792,11 @@ export const REPORT_FINDINGS_SHAPE = {
   level: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe(REPORT_FINDINGS_PARAMS.level)
 }
 
+/** A thread that answers him and hands work off: a master, and a root chat. Its rarely used tools stay loaded (appToolsMcp). */
+export function frontThread(session: SessionMeta): boolean {
+  return isMaster(session) || (session.threadType === 'chat' && !session.parentId)
+}
+
 /** A prototype root thread, which alone gets pin_look and build_look (docs/agents/prototype-threads.md). */
 export function isPrototype(session: Pick<SessionMeta, 'threadType' | 'parentId'> | null | undefined): boolean {
   return session?.threadType === 'prototype' && !session.parentId
@@ -1832,6 +1837,13 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
   const master = isMaster(session)
   const batchTools = batchToolsFor({ master, fenced: fencedSession(session), mayPin: mayPin(session) })
   const batchTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (master ? def : deferredTool(def))
+  // Tools few threads call ride by name alone on a thread that builds, plans, researches or runs for a parent, and load
+  // on its first tool search for them: of 500 threads on the box in December, 11 started a thread, 18 showed a page and
+  // one proposed a link, while every one of them carried the three schemas (7.9 KB) on every request. A master and a
+  // chat, which answer him and hand work off, keep them loaded, and a prototype its pages (docs/agents/prompt-overhead.md).
+  const front = frontThread(session)
+  const rareTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (front ? def : deferredTool(def))
+  const pageTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (front || isPrototype(session) ? def : deferredTool(def))
   const server = createSdkMcpServer({
     name: 'app',
     version: '0.1.0',
@@ -1862,14 +1874,14 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           ]
         : []),
       ...(offersProposal(session) ? [
-        tool('links_propose', PROPOSE_DESCRIPTION, { pairs: z.array(z.object({ repo: z.string(), job: z.string() })), rest: z.string().optional() }, async args => text(await appLinksPropose(session.id, args)))
+        rareTool(tool('links_propose', PROPOSE_DESCRIPTION, { pairs: z.array(z.object({ repo: z.string(), job: z.string() })), rest: z.string().optional() }, async args => text(await appLinksPropose(session.id, args))))
       ] : []),
       // Only a thread whose workspace has a link is listed the links (docs/agents/workspace-links.md).
       ...(registry && hasLinks(registry, session)
         ? [
-            tool(LINKED_WORKSPACES_TOOL_NAME, LINKED_WORKSPACES_DESCRIPTION, {}, async () =>
+            rareTool(tool(LINKED_WORKSPACES_TOOL_NAME, LINKED_WORKSPACES_DESCRIPTION, {}, async () =>
               text(registry ? JSON.stringify(appLinkedWorkspaces(registry, registry.get(session.id) ?? session)) : 'app registry not ready')
-            )
+            ))
           ]
         : []),
       tool(
@@ -1900,7 +1912,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           )
         }
       ),
-      tool(
+      rareTool(tool(
         'app_start_thread',
         "Start a visible thread ONLY for a handoff the user requested or approved. Any catalog model, independent of subagent policy.",
         {
@@ -1973,7 +1985,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             })
           )
         }
-      ),
+      )),
       tool(UPDATE_NOTES_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_SHAPE, async (args) =>
         text(registry ? appUpdateNotes(registry, session, args) : 'app registry not ready')
       ),
@@ -2119,12 +2131,12 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             )
           ]
         : []),
-      tool(HTML_PREVIEW_TOOL_NAME, HTML_PREVIEW_TOOL_DESCRIPTION, HTML_PREVIEW_SHAPE, (args) =>
+      pageTool(tool(HTML_PREVIEW_TOOL_NAME, HTML_PREVIEW_TOOL_DESCRIPTION, HTML_PREVIEW_SHAPE, (args) =>
         htmlPreviewTool(args)
-      ),
-      tool(HTML_RENDER_TOOL_NAME, HTML_RENDER_TOOL_DESCRIPTION, HTML_RENDER_SHAPE, (args) =>
+      )),
+      pageTool(tool(HTML_RENDER_TOOL_NAME, HTML_RENDER_TOOL_DESCRIPTION, HTML_RENDER_SHAPE, (args) =>
         htmlRenderTool(session.id, args)
-      ),
+      )),
       // Computer use on a Mac thread: deferred behind tool search, or loaded for a thread that is going to use it (computer/mcp.ts).
       // Carried to a Mac from here, a Work thread gets it only when its workspace may use that Mac.
       ...(!markedId(session.id) && (computerHooks.current?.available() || farDesktopOk(session.id)) ? computerTools(session) : []),

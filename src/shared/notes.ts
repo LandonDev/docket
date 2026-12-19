@@ -205,6 +205,78 @@ export function compactNotes(text: string): string {
   return parts.join('\n\n')
 }
 
+/**
+ * The most the notes block after a compaction carries, in bytes (sessions.ts sends it into the fresh window). Nine
+ * notes files in ten on the box were under 4.1 KB on 2026-12-19 and go whole; a master's had reached 196 KB and 490 KB,
+ * which went back whole after every compaction, 55k and 140k tokens of a window just emptied
+ * (docs/agents/prompt-overhead.md "Notes after a compaction"). The file is never cut: `boundNotes` names its path.
+ */
+export const NOTES_AFTER_COMPACTION_MAX = 16_384
+
+const utf8 = new TextEncoder()
+const bytesOf = (s: string): number => utf8.encode(s).length
+
+/** The start (or the end) of a text within a byte count, cut at a line where one fits, else inside the line. */
+function clip(text: string, max: number, fromEnd: boolean): string {
+  if (max <= 0) return ''
+  if (bytesOf(text) <= max) return text
+  const lines = text.split('\n')
+  const kept: string[] = []
+  let used = 0
+  for (const line of fromEnd ? lines.reverse() : lines) {
+    const n = bytesOf(line) + 1
+    if (used + n > max) break
+    kept.push(line)
+    used += n
+  }
+  if (kept.length) return (fromEnd ? kept.reverse() : kept).join('\n')
+  // One line longer than the room: its characters, whole ones.
+  const chars = Array.from(fromEnd ? lines[0] : lines[0])
+  let out = ''
+  for (const ch of fromEnd ? chars.reverse() : chars) {
+    if (bytesOf(out) + bytesOf(ch) > max) break
+    out = fromEnd ? ch + out : out + ch
+  }
+  return out
+}
+
+/**
+ * The notes inside `max` bytes for a prompt: unchanged when they fit. Otherwise every section keeps its heading
+ * and an equal share of the room (a short section's unused share goes to the long ones), and a section over its
+ * share keeps its first lines (State's first is the status) and its last (the newest, since sections grow at the
+ * end), with a line between saying how much is left out. The last line names the file, which holds everything.
+ */
+export function boundNotes(text: string, max: number = NOTES_AFTER_COMPACTION_MAX, path: string | null = null): string {
+  if (bytesOf(text) <= max) return text
+  const p = parseNotes(text)
+  const sections = [...(p.preamble ? [{ heading: '', body: p.preamble }] : []), ...orderSections(p.sections).filter((s) => s.body)]
+  const close = `[These notes are cut to fit. The whole file: ${path ?? NOTES_FILE}. Read it for what is left out.]`
+  const head = (s: { heading: string }): string => (s.heading ? `## ${s.heading}\n\n` : '')
+  const gap = (n: number): string => `[… ${n.toLocaleString('en-US')} bytes of this section are left out here …]`
+  let room = max - bytesOf(close) - 2 - sections.reduce((n, s) => n + bytesOf(head(s)) + 2, 0)
+  // Shares, smallest section first: one under its share gives the rest of it to those after.
+  const share = new Map<number, number>()
+  const bySize = sections.map((s, i) => ({ i, size: bytesOf(s.body) })).sort((a, b) => a.size - b.size)
+  bySize.forEach(({ i, size }, n) => {
+    const each = Math.max(0, Math.floor(room / (bySize.length - n)))
+    const take = Math.min(size, each)
+    share.set(i, take)
+    room -= take
+  })
+  const parts = sections.map((s, i) => {
+    const mine = share.get(i) ?? 0
+    const size = bytesOf(s.body)
+    if (size <= mine) return `${head(s)}${s.body}`
+    const inside = mine - bytesOf(gap(size)) - 2
+    const first = clip(s.body, Math.floor(inside * 0.3), false)
+    const last = clip(s.body, inside - bytesOf(first), true)
+    // What is left out is the middle alone: the line breaks that joined it to its neighbours are not counted.
+    const left = size - bytesOf(first) - bytesOf(last) - (first ? 1 : 0) - (last ? 1 : 0)
+    return `${head(s)}${[first, gap(left), last].filter(Boolean).join('\n')}`
+  })
+  return [...parts, close].join('\n\n')
+}
+
 /** Notes rendered inside a larger document (a digest, a brief): the
  *  section headings step down one level so the host document's own `##`
  *  structure stays the outline. */

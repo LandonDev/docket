@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { commitsSince, isBookkeeping, nothingLine, nothingToRelease, parseReleaseArgs } from './releaseCheck'
+import { commitsSince, isBookkeeping, nothingLine, nothingToRelease, parseReleaseArgs, RELEASE_SUBJECT_NOTES_MAX, releaseMessage } from './releaseCheck'
 import { gateCommand } from '../src/main/server/gateRun'
 import { gateDir, readStoredHash, storeHash, typecheckHash } from './gate'
 
@@ -43,6 +43,31 @@ describe('releaseCheck', () => {
     expect(isBookkeeping({ subject: 'release: v6', files: [] })).toBe(false)
     expect(nothingToRelease([])).toBe(true)
     expect(nothingLine('release-288')).toBe('nothing to release since release-288 (package.json 1.0.288)')
+  })
+
+  it("keeps a release commit's subject short and its notes whole in the body, still read as bookkeeping", () => {
+    expect(releaseMessage(6, 'Fix the thing')).toBe('release: v6 — Fix the thing')
+    expect(releaseMessage(6, '')).toBe('release: v6')
+    const notes = Array.from({ length: 200 }, (_, i) => `Change number ${i} to the side column and what it draws`).join('; ')
+    const message = releaseMessage(537, notes)
+    const [subject, blank, ...body] = message.split('\n')
+    expect(Array.from(subject).length).toBeLessThanOrEqual('release: v537 — '.length + RELEASE_SUBJECT_NOTES_MAX + 1)
+    expect(subject.startsWith('release: v537 — Change number 0 to the side column')).toBe(true)
+    // It ends at a whole word and says it was cut.
+    expect(subject.endsWith('…')).toBe(true)
+    expect(notes.startsWith(subject.slice('release: v537 — '.length, -1))).toBe(true)
+    expect(notes[subject.length - 'release: v537 — '.length - 1]).toMatch(/[ ;]/)
+    expect(blank).toBe('')
+    expect(body.join('\n').trim()).toBe(notes)
+    expect(isBookkeeping({ subject, files: ['release.json', 'package.json'] })).toBe(true)
+    // In a real repository git reads the first line as the subject and the notes as the body.
+    const r = repo()
+    writeFileSync(join(r.dir, 'release.json'), '{"n":6}\n')
+    r.git('add', '.')
+    execFileSync('git', ['commit', '-q', '-F', '-'], { cwd: r.dir, env, input: message })
+    expect(r.git('log', '-1', '--format=%s').trim()).toBe(subject)
+    expect(r.git('log', '-1', '--format=%b').trim()).toBe(notes)
+    expect(Buffer.byteLength(r.git('log', '-5', '--format=%h %s'))).toBeLessThan(400)
   })
 
   it('HEAD at the tag, or only bookkeeping after it, is nothing; a real commit or a merge is something; no tag is unknown', () => {

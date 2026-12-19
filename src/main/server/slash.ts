@@ -27,10 +27,29 @@ export function hasSlashToken(text: string): boolean {
   return hit
 }
 
+/**
+ * Said once under a message's skill pointers. A skill read from its file is a tool result like any other: a
+ * compaction's summary replaces it, where a skill run through Claude Code's Skill tool is attached again after every
+ * compaction, up to 20,000 characters each (three design skills: 40 KB, about 15k tokens a window, and the thread
+ * that read its cut copy ran the skill again; docs/agents/prompt-overhead.md "Skills across a compaction"). The notes
+ * are what the app sends back after one, so the rules a thread means to keep go there, in its own words.
+ */
+export const SKILL_NOTES_LINE =
+  'A compaction drops a skill\'s text, and your notes come back after one: the rules of a skill you put under a "Skills" heading in your notes (update_notes) stay with you, and the skill is still at its path for any part the notes lack.'
+
+export interface SlashOptions {
+  /**
+   * Claude Code alone: point at its Skill tool, not at the skill's file. A thread inside the Work fence keeps the
+   * tool: the fence decides what a Work thread may read by path, and the tool reads the skill for it.
+   */
+  skillTool?: boolean
+}
+
 export async function expandSlashRefs(
   provider: ProviderId,
   cwd: string,
-  text: string
+  text: string,
+  opts: SlashOptions = {}
 ): Promise<string> {
   if (!hasSlashToken(text)) return text
   const commands = await listCommands(provider, cwd).catch(() => [])
@@ -39,6 +58,7 @@ export async function expandSlashRefs(
 
   const seen = new Set<string>()
   const blocks: string[] = []
+  let byPath = false
   for (const m of text.matchAll(TOKEN)) {
     const c = byName.get(m[1])
     if (!c || seen.has(c.name)) continue
@@ -58,20 +78,21 @@ export async function expandSlashRefs(
     // claude runs a leading /command natively — expanding it too would
     // invoke it twice.
     if (provider === 'claude' && m.index === 0) continue
-    if (provider === 'claude' && c.source === 'skill') {
-      // The Agent SDK loads skills properly (base dir, resources) through
-      // its Skill tool — point at it instead of inlining.
+    if (provider === 'claude' && c.source === 'skill' && opts.skillTool) {
+      // The Agent SDK loads a skill (base dir, resources) through its Skill tool.
       blocks.push(
         `Where the message says /${c.name}: invoke your "${c.name}" skill and follow it for that part of the request.`
       )
       continue
     }
-    if ((provider === 'codex' || provider === 'muse' || provider === 'antigravity') && c.source === 'skill') {
+    if ((provider === 'claude' || provider === 'codex' || provider === 'muse' || provider === 'antigravity') && c.source === 'skill') {
       // Codex, Muse and agy list the scope's skills themselves and load one on
       // demand: a pointer costs a line where the inlined body cost the
       // whole SKILL.md on every first message (about 15k tokens a thread
-      // for two design skills; docs/agents/prompt-overhead.md).
+      // for two design skills; docs/agents/prompt-overhead.md). Claude Code
+      // reads the file the same way, so no compaction attaches it again.
       blocks.push(`Where the message says /${c.name}: open your "${c.name}" skill (${c.path}) and follow it for that part of the request.`)
+      byPath = true
       continue
     }
     const body = await readFile(c.path, 'utf8').catch(() => null)
@@ -84,5 +105,6 @@ export async function expandSlashRefs(
       `Where the message says /${c.name}, follow these instructions:\n\n<${c.name}>\n${body}\n</${c.name}>${baseNote}`
     )
   }
+  if (byPath) blocks.push(SKILL_NOTES_LINE)
   return blocks.length ? `${text}\n\n${blocks.join('\n\n')}` : text
 }

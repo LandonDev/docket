@@ -24,6 +24,9 @@ export const PROMPT_BUDGET = {
    * all four are deferred, so a first request carries their names alone until tool search loads them.
    */
   'claude.appTools': 22_528,
+  'claude.appTools.loaded': 99_999,
+  'claude.appTools.loaded.front': 99_999,
+  'claude.orchestratorTools.loaded': 99_999,
   /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.

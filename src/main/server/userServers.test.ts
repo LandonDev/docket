@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, write
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { claudeExtraArgs } from './drivers/claude'
+import { claudeExtraArgs, SKILL_LISTING_DESC_CHARS } from './drivers/claude'
 import { codexServerConfig, refusedServer } from './drivers/codex'
 import { USER_SERVERS_SETTING, UserServerRules, configureUserServers, declaredIn, userServersHeldBack } from './userServers'
 
@@ -145,6 +145,14 @@ describe('what each app is told', () => {
     expect(JSON.parse(claudeExtraArgs(session, ['convex', 'heroui']).settings).deniedMcpServers).toEqual([{ serverName: 'convex' }, { serverName: 'heroui' }])
     expect('deniedMcpServers' in JSON.parse(claudeExtraArgs(session).settings)).toBe(false)
     expect(claudeExtraArgs(session, [])).toEqual(claudeExtraArgs(session))
+  })
+
+  it("cuts each skill's listed description for every thread, a Work thread's too: the skill stays listed and invocable", () => {
+    const session = { model: 'claude-opus-5-5' }
+    for (const scope of ['code', 'work'] as const) expect(JSON.parse(claudeExtraArgs({ ...session, scope }).settings).skillListingMaxDescChars).toBe(SKILL_LISTING_DESC_CHARS)
+    // No override takes a skill off the listing or out of reach.
+    expect(JSON.parse(claudeExtraArgs(session, ['convex']).settings)).not.toHaveProperty('skillOverrides')
+    expect(SKILL_LISTING_DESC_CHARS).toBeLessThanOrEqual(160)
   })
 
   it('turns the held servers off in a Codex thread\'s config and keeps the app\'s bridge', () => {

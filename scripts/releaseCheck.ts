@@ -21,6 +21,29 @@ export function isBookkeeping(c: CommitSummary): boolean {
   return /^release: v\d+\b/.test(c.subject) && c.files.length > 0 && c.files.every((f) => BOOKKEEPING_FILES.has(f))
 }
 
+/** The most of a release's notes its commit's subject carries, in characters. */
+export const RELEASE_SUBJECT_NOTES_MAX = 100
+
+/**
+ * The release commit's message: "release: vN — " and the start of the notes as the subject, the notes whole as the
+ * body. A batch's notes name every change it landed (16 KB for v537), and written as one line they were the commit's
+ * subject: Claude Code puts the last five subjects into every new thread's first request as its git status, so one
+ * release cost each thread started in the next five commits 6.7k tokens (67 of 298 threads on the box, 2026-12-19;
+ * docs/agents/prompt-overhead.md). Nothing reads the notes from the subject: What's New reads release.json, and
+ * `isBookkeeping` and hostJobs.ts match "release: vN" alone.
+ */
+export function releaseMessage(n: number, notes: string): string {
+  const flat = notes.replace(/\s+/g, ' ').trim()
+  const head = `release: v${n}`
+  if (!flat) return head
+  const chars = Array.from(flat)
+  if (chars.length <= RELEASE_SUBJECT_NOTES_MAX) return `${head} — ${flat}`
+  // Cut at the last word that fits, so the subject never ends inside one.
+  const cut = chars.slice(0, RELEASE_SUBJECT_NOTES_MAX).join('')
+  const at = cut.lastIndexOf(' ')
+  return `${head} — ${(at > RELEASE_SUBJECT_NOTES_MAX / 2 ? cut.slice(0, at) : cut).replace(/[;,:]$/, '')}…\n\n${notes.trim()}\n`
+}
+
 /** True when the commits since the tag carry nothing to release (none, or bookkeeping only). */
 export function nothingToRelease(commits: readonly CommitSummary[]): boolean {
   return commits.every(isBookkeeping)

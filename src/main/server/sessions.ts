@@ -6,7 +6,7 @@ import { nanoid } from 'nanoid'
 import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
-import { emptyNotes, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
+import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
 import { ORDER_HELD_PAUSED, ORDER_HELD_RECOVERY, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
 import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
@@ -9421,8 +9421,9 @@ export class SessionRegistry {
     if (event.type === 'compaction' && event.phase === 'done') {
       this.noteCompaction(sessionId)
       this.notesReminded.delete(sessionId)
+      // Inside a bound: a master's notes had grown to 196 KB, sent back whole into every fresh window (shared/notes.ts boundNotes).
       const text = this.notes.textFor(sessionId)
-      if (text) this.whisper(sessionId, notesAfterCompaction(text))
+      if (text) this.whisper(sessionId, notesAfterCompaction(boundNotes(text, NOTES_AFTER_COMPACTION_MAX, this.notes.pathOf(sessionId))))
     }
     // What the running turn did, for the post-commit reminder: a shell
     // call that commits or merges, and whether update_notes ran.

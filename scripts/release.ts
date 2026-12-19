@@ -33,7 +33,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { commitsSince, nothingLine, nothingToRelease, parseReleaseArgs } from './releaseCheck'
+import { commitsSince, nothingLine, nothingToRelease, parseReleaseArgs, releaseMessage } from './releaseCheck'
 import { gateDir, readStoredHash, storeHash, typecheckHash } from './gate'
 import { boxLine, hostChangedSince, reachLine, reachOf } from './lib/releaseReach'
 import { BASE_FILE, parseBase } from '../src/main/codeChoice'
@@ -216,7 +216,8 @@ try {
   put('release.json', JSON.stringify({ n, notes, ts: Date.now() }, null, 2) + '\n')
   put('package.json', pkg.replace(/^  "version": "1\.0\.\d+",$/m, `  "version": "1.0.${n}",`))
   // The message goes in on stdin: notes from a file may be longer than one argv string may be.
-  cutSha = git(['commit-tree', git(['write-tree'], undefined, true), '-p', at.sha, '-F', '-'], `release: v${n} — ${notes}`)
+  // A short subject, the notes whole in the body (releaseCheck.ts releaseMessage).
+  cutSha = git(['commit-tree', git(['write-tree'], undefined, true), '-p', at.sha, '-F', '-'], releaseMessage(n, notes))
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }

@@ -608,6 +608,15 @@ export function claudeSkillEnv(
 export const SKILL_RELOAD_MS = 10_000
 
 /**
+ * How much of each skill's description the CLI lists to the model, in characters (its `skillListingMaxDescChars`;
+ * the CLI's own default is 1,536). Every skill stays listed by name and stays invocable, and its body loads when it is
+ * invoked; only the listing's words are cut, each ending in an ellipsis the CLI explains. Measured on the box on
+ * 2026-12-19 with the real CLI and his 82 skills: 30,106 bytes of listing at the default, 10,760 at 120, in every
+ * request of every thread (docs/agents/prompt-overhead.md).
+ */
+export const SKILL_LISTING_DESC_CHARS = 120
+
+/**
  * `held` are the servers of his own .claude.json this thread is not to start (userServers.ts): the CLI drops a server
  * named in `deniedMcpServers` before it spawns anything, and the file itself is never written.
  */
@@ -621,6 +630,7 @@ export function claudeExtraArgs(
       ...(claudeFastFor(session, session.model) ? { fastMode: true } : {}),
       autoCompactEnabled: true,
       autoCompactWindow: AUTO_COMPACT_WINDOW_OVERRIDE ? clampCompactWindow(AUTO_COMPACT_WINDOW_OVERRIDE) : claudeCompactWindow(claudeWindow(session)),
+      skillListingMaxDescChars: SKILL_LISTING_DESC_CHARS,
       // A Work thread never mounts the account's claude.ai connectors (fenceWorkOptions).
       ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true } : {}),
       ...(held.length ? { deniedMcpServers: held.map((serverName) => ({ serverName })) } : {})
@@ -2424,7 +2434,7 @@ export const claudeDriver: HarnessDriver = {
         // The harness only runs a LEADING /command natively; mid-message
         // and additional skill references get expanded server-side.
         // A forward is data: none of its /names is a request (SendOpts.literal).
-        const expanded = opts?.literal ? text : await expandSlashRefs('claude', session.cwd, text)
+        const expanded = opts?.literal ? text : await expandSlashRefs('claude', session.cwd, text, { skillTool: fencedSession(session) })
         const steerId = opts?.steerId
         const uuid = steerId && state.cancelledSteers.delete(steerId) ? randomUUID() : steerId
         if (steerId && uuid) state.steers.set(uuid, { afterResult: !midTurn, ...(uuid !== steerId ? { as: steerId } : {}) })
