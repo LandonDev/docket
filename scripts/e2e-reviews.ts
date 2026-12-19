@@ -19,12 +19,12 @@
  *   4. The thread's tool answer names who ran with their scores and who was
  *      skipped and why.
  *
- * Signing the reviewers in. By default the instance has its own empty Aliax vault (TEMP_CODE_ALIAX_DATA_DIR), as an
- * isolated instance must; its account layer then captures this computer's CLI logins by name and can route a
- * reviewer to an account it holds no secret for, and the reviewers fail to sign in (seen 2026-12-19: the seats end
- * `not-signed-in`). Codex rotates its refresh token and a superseded one revokes the grant, so a copy of a sign-in
- * must never outlive the run: the scratch vault is wiped at the end whatever TC_RV_KEEP says. TC_RV_SHARED_VAULT=1
- * runs on the computer's own vault instead (as e2e-merge-review.ts does), and is the master's call alone.
+ * No sign-in. The instance runs with its own HOME, CODEX_HOME, Claude config dir and Aliax vault, so it finds no
+ * sign-in of this computer's to take: a copied Codex refresh token could rotate mid-run and revoke the real grant
+ * (aliax-core accounts.ts). Its reviewers therefore cannot reach a model, and the run proves the host's side: the
+ * thread's call, each seat checked, the skips named, the reviewers started side by side and fenced, each ending
+ * `not-signed-in`. A seat scoring is proved live, after landing, on the box's own service (docs/agents/reviews.md
+ * "The live proof").
  *
  * Nothing here touches the installed app or his data. Run on the box:
  *   bun scripts/e2e-reviews.ts   (build first: electron-vite build)
@@ -38,7 +38,6 @@ import { E2E_APP_TOKEN_SEED, appTokenFor } from './lib/appToken'
 
 const REPO = resolve(import.meta.dir, '..')
 const KEEP = process.env.TC_RV_KEEP === '1'
-const SHARED_VAULT = process.env.TC_RV_SHARED_VAULT === '1'
 /** The seat forced limited: one this computer runs, so the limit and not some earlier check is what skips it. */
 const FORCED = process.env.TC_RV_FORCED ?? 'codex:gpt-6.3-astra'
 const OUT = process.env.TC_RV_OUT ?? ''
@@ -72,7 +71,8 @@ const data = join(root, 'data')
 const tmp = join(root, 'tmp')
 const work = join(root, 'work')
 const logFile = join(root, 'app.log')
-for (const d of [data, tmp, work]) mkdirSync(d, { recursive: true })
+const home = join(root, 'home')
+for (const d of [data, tmp, work, join(home, '.codex'), join(home, '.claude'), join(home, '.config')]) mkdirSync(d, { recursive: true })
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-C', cwd, ...args], {
@@ -106,7 +106,12 @@ async function launch(): Promise<void> {
     TMPDIR: tmp,
     WINVM_DIR: `${data}/no-vm`,
     TEMP_CODE_USER_DATA: data,
-    ...(SHARED_VAULT ? {} : { TEMP_CODE_ALIAX_DATA_DIR: join(data, 'aliax') }),
+    TEMP_CODE_ALIAX_DATA_DIR: join(data, 'aliax'),
+    // Its own home: no sign-in of this computer's (~/.codex, ~/.claude, Muse's, agy's) can be seen, let alone copied.
+    HOME: home,
+    CODEX_HOME: join(home, '.codex'),
+    CLAUDE_CONFIG_DIR: join(home, '.claude'),
+    XDG_CONFIG_HOME: join(home, '.config'),
     TEMP_CODE_APP_TOKEN_SEED: E2E_APP_TOKEN_SEED,
     TEMP_CODE_HEADLESS: '1',
     TEMP_CODE_REMOTE_PORT: String(await freePort()),
@@ -240,7 +245,9 @@ try {
   log(`seats: ${seats.map((s) => `${s.label}=${s.state}${s.score !== null ? `:${s.score}` : ''}${s.why ? `(${s.why})` : ''}`).join(', ')}`)
   check('the round judged the branch head', round.head === head, `${round.head} vs ${head}`)
   const ran = seats.filter((s) => s.state === 'scored')
-  check('a seat read and scored', ran.length >= 1, JSON.stringify(seats.map((s) => [s.label, s.state, s.why])))
+  const started = seats.filter((s) => s.reviewerId)
+  check('at least two seats started side by side', started.length >= 2 || (started.length >= 1 && ran.length >= 1), JSON.stringify(seats.map((s) => [s.label, s.state, s.why])))
+  check('a seat that started with no sign-in here is skipped as such, never asked again', started.every((s) => s.state === 'scored' || s.why === 'not-signed-in'), JSON.stringify(started.map((s) => [s.label, s.state, s.why])))
   const [forcedProvider, forcedModel] = FORCED.split(':')
   const forced = seats.find((s) => s.provider === forcedProvider && s.model === forcedModel)
   check('the forced-limited seat was skipped as limited, with its reset', forced?.state === 'skipped' && forced.why === 'limited' && typeof forced.until === 'number', JSON.stringify(forced))
@@ -275,6 +282,7 @@ try {
   const answer = toolResults(await events(thread.id), 'review_request').join('\n')
   log(`answer: ${answer.split('\n').slice(0, 6).join(' | ')}`)
   check('the tool answer names the seats that ran with their scores', ran.every((s) => answer.includes(`${s.label} ${s.score}`)), answer)
+  check('the tool answer names each seat that did not score, and why', seats.filter((s) => s.state !== 'scored').every((s) => answer.includes(`${s.label} ${s.state === 'skipped' ? 'skipped' : 'failed'}:`)), answer)
   check('the tool answer names the limited seat and why', !!forced && answer.includes(`${forced.label} skipped: limited until`), answer)
 } catch (err) {
   check('the proof ran', false, err instanceof Error ? err.message : String(err))
