@@ -72,6 +72,8 @@ const sha = (text: string): string => createHash('sha256').update(text).digest('
 
 export class RunPlanRunner {
   private chains = new Map<string, Promise<void>>()
+  /** a look asked for and not yet begun, by master */
+  private queued = new Map<string, Promise<void>>()
   private held = true
 
   constructor(private readonly deps: RunnerDeps) {}
@@ -146,10 +148,21 @@ export class RunPlanRunner {
     }
   }
 
-  /** Look at one master's plan now; returns once this look (and any before it) is done. */
+  /**
+   * Look at one master's plan; returns once that look is done. Looks of one master never overlap, and a look asked
+   * for while one waits its turn is that one: it reads the plan as it stands when it begins, which is after the ask.
+   */
   tick(masterId: string): Promise<void> {
+    const waiting = this.queued.get(masterId)
+    if (waiting) return waiting
     const before = this.chains.get(masterId) ?? Promise.resolve()
-    const next = before.then(() => this.look(masterId)).catch(() => {})
+    const next = before
+      .then(() => {
+        this.queued.delete(masterId)
+        return this.look(masterId)
+      })
+      .catch(() => {})
+    this.queued.set(masterId, next)
     this.chains.set(masterId, next)
     void next.finally(() => {
       if (this.chains.get(masterId) === next) this.chains.delete(masterId)

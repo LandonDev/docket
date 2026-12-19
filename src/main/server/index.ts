@@ -3875,7 +3875,8 @@ export async function startServer(
         return { at, lands: owes !== null, landed: (owes ?? 0) > 0 }
       }
       const far = crossHostAgents.children(masterId).find((r) => r.sessionId === run.sessionId)
-      if (!far) return run.host === 'here' ? { at: 'gone' } : undefined
+      // No row here and no record of it on another computer: the batch holds it no more (deleted, or let go by its host).
+      if (!far) return { at: 'gone' }
       const lands = canLand({ threadType: (far.threadType ?? null) as SessionMeta['threadType'], scope: far.work ? 'work' : undefined })
       const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
       const stale = !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
@@ -3904,12 +3905,18 @@ export async function startServer(
     const plan = runPlans.store.get(id)
     if (plan) etas.setRunPlan(id, plan)
   }
-  const runPlanMasters = (): Set<string> => new Set(runPlans.store.masters())
+  // A thread's meta moves many times a second while it works: one look per master a quarter second after the first move.
+  const runPlanPokes = new Map<string, ReturnType<typeof setTimeout>>()
   const offRunPlanMeta = registry.onMeta((m) => {
-    if (m.masterId && runPlanMasters().has(m.masterId)) void runPlans.runner.tick(m.masterId)
+    const masterId = m.masterId
+    if (!masterId || runPlanPokes.has(masterId) || !runPlans.store.has(masterId)) return
+    runPlanPokes.set(masterId, setTimeout(() => {
+      runPlanPokes.delete(masterId)
+      void runPlans.runner.tick(masterId)
+    }, 250))
   })
   const runPlanTick = setInterval(() => {
-    for (const id of runPlanMasters()) void runPlans.runner.tick(id)
+    for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
   }, 20_000)
   runPlanTick.unref?.()
   const offGateRuns = gateQueue().onRun((run) => {
@@ -6090,7 +6097,7 @@ export async function startServer(
               const target = registry.get(req.params.sessionId)
               if (!target?.isMaster) throw new Error('refused: a go goes with a message to a master')
               // The go first, so the turn his message starts reads it; a send that fails takes it back.
-              const approved = runPlans.go(target.id, press.via)
+              const approved = runPlans.go(target.id, press.via, req.params.rev)
               try {
                 await registry.send(target.id, req.params.text, { attachments: req.params.attachments, by: userTextByOf(principal) })
               } catch (err) {
@@ -8293,6 +8300,7 @@ export async function startServer(
       offGateRuns()
       setEtas(null)
       clearInterval(runPlanTick)
+      for (const timer of runPlanPokes.values()) clearTimeout(timer)
       offRunPlanMeta()
       setRunPlans(null)
       runWatch.dispose()

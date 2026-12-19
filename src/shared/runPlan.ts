@@ -136,8 +136,11 @@ export interface PlanEnd {
  * A go given before the plan: his own message to the master carried "start what you plan" (a control on the send,
  * never his words). Only the host writes it, and only from a send it stamped as his own press (server/hisPress.ts).
  * It is one press made early: the master's next proposal is approved by it and the go is spent. His next message
- * without it takes it back.
+ * without it takes it back, and it lapses after `PLAN_GO_MS`.
  */
+/** How long a kept go is good for: a proposal later than this after it waits for his press as any other. */
+export const PLAN_GO_MS = 60 * 60_000
+
 export interface PlanGo {
   at: number
   /** how he sent it: `window`, or the paired key's id */

@@ -30,6 +30,7 @@ describe('RunPlanStore', () => {
     ])
     expect(store.changes('m', 1).map((c) => c.rev)).toEqual([2])
     expect(store.masters()).toEqual(['m'])
+    expect([store.has('m'), store.has('other')]).toEqual([true, false])
   })
 
   it('keeps the brief as the host\'s copy with its sha, and refuses a document that names a brief it does not keep', () => {
@@ -87,7 +88,9 @@ describe('RunPlanStore', () => {
     expect(heard).toEqual([1])
     const again = new RunPlanStore(db)
     expect(again.get('m')!.threads[0].title).toBe('A')
+    expect(again.has('m')).toBe(true)
     again.forget('m')
+    expect(again.has('m')).toBe(false)
     expect(new RunPlanStore(db).get('m')).toBeNull()
   })
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { openDb } from '../db'
 import { PlanThreadsArgsSchema, type PlanThreadsArgs } from '@shared/contract-runplan'
-import type { PlanThread, RunFact } from '@shared/runPlan'
+import { PLAN_GO_MS, type PlanThread, type RunFact } from '@shared/runPlan'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -9,14 +9,14 @@ import { RunPlans, RunPlanStore, isRunPlanCall } from './index'
 import { readBriefFile } from './tool'
 
 function service(files: Record<string, string> = {}) {
-  let t = 1_000
+  const clock = { t: 1_000 }
   const started: string[] = []
   const told: string[] = []
   const sessions = new Map<string, RunFact>()
   const refuse = new Map<string, string>()
-  const store = new RunPlanStore(openDb(':memory:'), () => ++t)
+  const store = new RunPlanStore(openDb(':memory:'), () => ++clock.t)
   const plans = new RunPlans(store, {
-    now: () => ++t,
+    now: () => ++clock.t,
     pickOf: (_m, th) => th.pick ?? { model: 'fable', reasoning: 'high' },
     runFact: (_m, run) => sessions.get(run.sessionId),
     ended: () => false,
@@ -33,7 +33,7 @@ function service(files: Record<string, string> = {}) {
     readFile: (path, root) => (path.startsWith(root + '/') ? (files[path] ?? null) : null)
   })
   plans.runner.open()
-  return { plans, store, started, told, refuse, sessions }
+  return { plans, store, started, told, refuse, sessions, clock }
 }
 
 const master = { id: 'm', isMaster: true, cwd: '/work' }
@@ -197,6 +197,29 @@ describe('the go he sends with his message (his answer 10)', () => {
     await settle()
     expect(started).toEqual(['A'])
     expect(store.get('m')!.go).toBeUndefined()
+  })
+
+  it('lapses after an hour: a later proposal waits for his Start, and the log says why', async () => {
+    const { plans, store, started, clock } = service()
+    plans.go('m', 'window')
+    clock.t += PLAN_GO_MS + 1
+    const said = plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }] }))
+    expect(said).toMatch(/It waits for his Start/)
+    await settle()
+    expect(started).toEqual([])
+    expect(store.get('m')!.go).toBeUndefined()
+    expect(store.changes('m').map((c) => c.op)).toContain('The go he sent lapsed: this proposal waits for his Start')
+  })
+
+  it('names the plan he saw: a plan that moved since is refused and nothing starts', async () => {
+    const { plans, store, started } = service()
+    plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }] }))
+    const seen = store.get('m')!.rev
+    plans.propose(master, call({ changes: [{ op: 'add', thread: { title: 'B', brief: 'b' } }] }))
+    expect(() => plans.go('m', 'window', seen)).toThrow(/^moved:/)
+    await settle()
+    expect(started).toEqual([])
+    expect(plans.go('m', 'window', store.get('m')!.rev)).toEqual(['a', 'b'])
   })
 
   it('is taken back by his next message without it', async () => {

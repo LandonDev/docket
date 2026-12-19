@@ -1,6 +1,6 @@
-import { realpathSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
-import { applyOps, approve, begun, PLAN_BRIEF_MAX, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
+import { applyOps, approve, begun, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
 import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
 import type { RolePick } from '@shared/standingRules'
 import type { ThreadType } from '@shared/domain'
@@ -80,15 +80,23 @@ function draftOf(arg: Partial<PlanThreadArg>): ThreadDraft {
  * so a master (a fenced Work master among them) reaches nothing through it that its own folder does not hold.
  */
 export function readBriefFile(path: string, root: string): string | null {
+  let fd: number | undefined
   try {
     const base = realpathSync(root)
+    const inside = (real: string): boolean => real.startsWith(base.endsWith(sep) ? base : base + sep)
     const real = realpathSync(path)
-    if (real !== base && !real.startsWith(base.endsWith(sep) ? base : base + sep)) return null
-    const st = statSync(real)
+    if (!inside(real)) return null
+    // Opened without following a last link, then judged again by where the open file really is: a path swapped for a
+    // link between the check and the open reads nothing outside the folder.
+    fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW)
+    if (process.platform === 'linux' && !inside(realpathSync(`/proc/self/fd/${fd}`))) return null
+    const st = fstatSync(fd)
     if (!st.isFile() || st.size > PLAN_BRIEF_MAX * 4) return null
-    return readFileSync(real, 'utf8')
+    return readFileSync(fd, 'utf8')
   } catch {
     return null
+  } finally {
+    if (fd !== undefined) closeSync(fd)
   }
 }
 
@@ -268,7 +276,12 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
       return next
     })
     // A go he gave with his message before this proposal: his press, made early, spent here.
-    if (plan.go) {
+    if (plan.go && now - plan.go.at > PLAN_GO_MS) {
+      plan = deps.store.write(masterId, { by: 'host', via: 'tool', op: 'The go he sent lapsed: this proposal waits for his Start' }, (p): RunPlan => {
+        const { go: _go, ...rest } = p
+        return rest
+      })
+    } else if (plan.go) {
       const go = plan.go
       plan = deps.store.write(masterId, { by: 'him', via: `go:${go.via}`, op: 'Start all, by the go he sent with his message' }, (p) => {
         const out = approve(p, 'all', (t) => deps.hash(p, t), now, 'him', `go:${go.via}`)

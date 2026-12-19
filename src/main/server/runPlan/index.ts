@@ -1,7 +1,7 @@
 import { approve, begun, type RunPlan, type StartScope } from '@shared/runPlan'
 import type { PlanThreadsArgs, RunPlanBrief, RunPlanPress, RunPlanPush, RunPlanResult } from '@shared/contract-runplan'
 import { RunPlanRunner, type RunnerDeps } from './runner'
-import { RunPlanStore } from './store'
+import { RunPlanStore, StaleRev } from './store'
 import { proposePlan, type ToolCaller, type ToolDeps } from './tool'
 
 export { RunPlanStore } from './store'
@@ -77,10 +77,13 @@ export class RunPlans {
   /**
    * His own message to a master went with "go" on (the composer's control; `runPlan.sendGo`). A plan that waits
    * for his Start is started now, as Start all on the plan as it stands; with nothing waiting, the go is kept for the
-   * master's next proposal, which it approves and spends (runPlan/tool.ts). Returns the threads it approved now.
+   * master's next proposal, which it approves and spends (runPlan/tool.ts), for an hour (`PLAN_GO_MS`). Returns the
+   * threads it approved now.
    */
-  go(masterId: string, via: string): string[] {
+  go(masterId: string, via: string, rev?: number): string[] {
     const plan = this.store.get(masterId)
+    // The plan he saw waiting, when his window names one: a plan that moved since is not what he said go to.
+    if (plan && rev !== undefined && rev !== plan.rev) throw new StaleRev(plan.rev)
     const waiting = !!plan?.threads.some((t) => !t.dropped && !begun(t) && (!t.approved || t.changed || this.runner.facts(masterId, plan).hash(t) !== t.approved.hash))
     if (plan && waiting) {
       let approved: string[] = []
