@@ -315,10 +315,12 @@ A socket is his only once it proves it (src/main/server/localCaller.ts, plan sli
   scripts/lib/ownerKey.ts, or by importing scripts/lib/asOwner.ts first; the proof kit mints one per instance
   (scripts/one-docket-proof/pair.mjs).
 - **On the box**, which has no window, his press comes through a paired key (the phone, a desktop's link, `/ui`).
-  An operator at the box's keyboard opens the operator's door for a few minutes:
-  `sudo touch /etc/temp-code.operator`, then `sudo rm` it. While a root-owned file no one else may write stands
-  there, every local socket acts as before (`operatorOpen`); the service's user holds no sudo, so a thread cannot
-  make it.
+  An operator at the box's keyboard opens the operator's door with `sudo touch /etc/temp-code.operator`. While a
+  root-owned file no one else may write stands there, and for 15 minutes from its last change at most, every local
+  socket acts as before (`operatorState`); then the door closes itself, and a refused call says so. The file's
+  modified and changed times both count, so `touch -d` cannot keep it open. The log has one line when the door
+  opens and one when it closes, and `doctor.get` says how it stands (`operatorDoor`). Remove the file when done.
+  The service's user holds no sudo, so a thread cannot make it.
 
 Until then a socket is **bare**: it is judged as a key holding `read` and `operate` would be (`BARE_LOCAL_CAPS`,
 `actingCaps`), by the same table every key is judged by. Every `approve`, `admin`, `give` and local-only method is
@@ -329,23 +331,52 @@ pillars, so every `mustBePerson` (ownerAccess.ts and the pillars' own copies) re
 stamped the app's, never his (userTextBy.ts), so it answers no card and starts no turn as his; it may deny an
 add-on's card and never allow one (`approverOf`).
 
-Two presses the table leaves to `operate` ask for him all the same (`ownerPressRefusal`): a batch's steps
-(`batch.setRules`) and a thread's rules (`session.setThreadRules`). His window passes, and so does a client key that
-may approve and waits for no Allow; a master sets its own batch's rules through `batch_rules`, as a thread.
+Four presses the table leaves to `operate` ask for him all the same, from every caller, keys included
+(`OWNER_PRESSES`, `ownerPressRefusal`): an answer to a thread's question card (`session.answer`: "just go" is his
+word only), a batch's steps (`batch.setRules`), a thread's rules (`session.setThreadRules`) and who drives a
+computer (`computer.drive`, his Take over and its hand back). His window passes, and so does a client key that may
+approve and waits for no Allow. The app's own paths that answer for him by his rule never come through this door:
+Away's allow (in process), a master's `answer_agent` to its own child (`app.answerAgent`, with its own token) and
+a far parent's `thread.answer` over a computer's link. A master still writes its own batch's steps through
+`batch_rules`, as a thread: that stays a rule until the plan's slice A6 makes steps his.
 
 A bare socket keeps: every read and operation, the bridge's own calls (`app.*` with the thread's token, `mac.*`),
 and a short list of host tools that decide nothing (`BARE_LOCAL_ALSO`: `code.announce` and `host.deployStatus` for
 the release script; `remote.status` and the key and pairing lists, `doctor.profile`, `harness.warm`,
-`harness.status`, `memory.status` for an operator). It may make or end only a key or pairing no stronger than
-itself (`BARE_MINT`: the deploy probe's read-only pairing). On a copy alone it may turn Work on (`BARE_COPY_ALSO`:
+`harness.status`, `memory.status` for an operator). It may make or end only a key or pairing that reads
+(`BARE_MINT`: the deploy probe's read-only pairing, the proof kit's window); such a key presses nothing, and every
+other key or pairing is his window's to make. On a copy alone it may turn Work on (`BARE_COPY_ALSO`:
 the deploy trial's probe-work.mjs, which root installs).
 
-**What this does not do.** It closes the socket and hides no file. A shell on the computer runs as the same user
-as the app, so it can still read the database, the vault key, `~/.claude.json` and his saved key to the box (the
-round-one review's S1). The strict shell (plan slice A3) is the answer to that, where it is on.
+**What this does not do.** It is a wall on the socket and nothing else. Every thread runs as the same user as
+the app, so a thread's shell can still:
+- read and write the app's files: `docket.db`, the vault key on the box, `~/.claude.json`, his own Mac's saved key
+  to the box (with which it reaches the box's listener as a key that may approve);
+- write code the app runs later: the staged code under `<userData>/code/`, which a restart takes up;
+- set launchd's environment on his Mac (`launchctl setenv`). That no longer opens a debug port on his data, below,
+  but a planted variable is read by whatever else reads it.
+The strict shell (plan slice A3) and a check on staged code are what close those, where they are on.
+
+**No debugger on his data.** A debug port drives the window and can ask it for its secret. The app opens one only
+when `TEMP_CODE_USER_DATA` names a folder that is not his data (src/main/harness.ts `debugPort`,
+src/main/ownerKey.ts `hisOwnData`): the installed app, a planted folder that names his and `bun run dev:prod` open
+none, and on his data `--remote-debugging-port` or `--remote-debugging-pipe` on the command line is removed before
+the app is ready.
+
+**The copy's owner key** is taken out of the copy's environment once read, so its threads do not inherit it, and
+put back as it quits, for a relaunch. The box's folder counts as his by both its names
+(`/srv/agents/temp-code-data`, `/srv/agents/docket-data`).
+
+**The Mac bridge's calls** (`mac.*`) pass the door, and macTools checks each against the calling thread's own
+token (macTools.ts `callOnce`, `callJobOnce`): a shell that names another thread is refused there.
+
+**The hello** still reports the host's whole list to a local socket (the window reads its controls from it before
+it can say its secret); it grants nothing, and a script must not read its rights from it.
 
 Proof: localCaller.test.ts walks every method the table holds above `operate`; localCaller.server.test.ts opens a
-real server's socket bare, as a thread, with the window's secret, with a copy's owner key and with paired keys.
+real server's socket bare, as a thread, with the window's secret, with a copy's owner key and with paired keys, and
+mints a key from a bare socket that then presses nothing; harness.test.ts and ownerKey.test.ts hold the debug port
+and the key to his data's names.
 
 ## His own desktop's Work verbs
 

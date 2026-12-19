@@ -60,15 +60,19 @@ export function applyHarness(env: NodeJS.ProcessEnv, baked: Harness): void {
 }
 
 /**
- * The CDP port this boot opens, if any. A dev build takes the one it is given. A packaged app takes one only as an
- * isolated instance (one with TEMP_CODE_USER_DATA, as every test seam asks): whoever holds the port drives the
- * window, and so presses as him, so the installed app on his own data opens none whatever its environment says.
+ * The CDP port this boot opens, if any. Whoever holds the port drives the window, and so presses as him (it can ask
+ * the window for its secret, localCaller.ts). So only an isolated instance opens one: a folder named in
+ * TEMP_CODE_USER_DATA that is not his data (`hisData`, ownerKey.ts `hisOwnData`). The installed app, a planted
+ * `TEMP_CODE_USER_DATA` that names his folder, and `bun run dev:prod` open none, whatever the environment says.
  */
-export function debugPort(env: NodeJS.ProcessEnv, packaged: boolean): string | null {
+export function debugPort(env: NodeJS.ProcessEnv, hisData: boolean): string | null {
   const port = env.TEMP_CODE_DEBUG_PORT
-  if (!port || (packaged && !env.TEMP_CODE_USER_DATA)) return null
+  if (!port || !env.TEMP_CODE_USER_DATA || hisData) return null
   return port
 }
+
+/** The switches that open a debugger on the window from the command line: never honoured on his data. */
+export const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe'] as const
 
 /** Beside a test build's userData: what the build says it is, for a proof to read. */
 export const HARNESS_IDENTITY_FILE = 'harness-identity.json'

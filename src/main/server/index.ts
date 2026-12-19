@@ -286,7 +286,7 @@ import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
-import { localRefusal, markOwnerKey, operatorOpen, ownerPressRefusal, pressesAsHim } from './localCaller'
+import { doctorDoor, localRefusal, markOwnerKey, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type OperatorDoor } from './localCaller'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -731,7 +731,7 @@ export async function startServer(
     windowSecret?: string
     /** An isolated copy's owner key (src/main/ownerKey.ts): what a proof's script says on the local socket to press as the owner there. Absent on every host that runs on his own data. */
     ownerKey?: string
-    /** Whether the operator's door stands open (localCaller.ts `operatorOpen`). Absent: asked of the file, on a headless host alone. A test says. */
+    /** Whether the operator's door stands open (localCaller.ts `operatorState`). Absent: asked of the file, on a headless host alone. A test says. */
     operator?: () => boolean
     /** This host runs on an isolated copy, never his own data (src/main/ownerKey.ts `hisOwnData`): a deploy's trial, a proof, a dev instance. */
     copy?: boolean
@@ -3261,7 +3261,8 @@ export async function startServer(
   // sources each part of the host adds (the box's browser, tc-computer's windows, another host's publish).
   const hasDesktop = (): boolean => options.desktop ?? personsDesktop()
   // The operator's door (localCaller.ts): on a host with no window, a file only root can make lets `tc-local` act as the operator.
-  const operatorDoor = (): boolean => (options.operator ? options.operator() : operatorOpen(isHeadless()))
+  const doorNow = watchDoor((): OperatorDoor => (options.operator ? (options.operator() ? { state: 'open', until: Infinity } : { state: 'shut' }) : operatorState(isHeadless())))
+  const operatorDoor = (): boolean => doorNow().state === 'open'
   const videoRelay = new VideoRelay()
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
   // The watch rule (shared/video/watchRule.ts) reads a viewer's key as its computer's kind on the box: a live binding's,
@@ -4945,6 +4946,9 @@ export async function startServer(
       get operator(): boolean {
         return operatorDoor()
       },
+      get doorClosed(): boolean {
+        return doorNow().state === 'expired'
+      },
       copy: !!options.copy,
       capsOf: (kind: 'key' | 'pairing', id: string): readonly string[] | undefined =>
         kind === 'key' ? remoteAuth.getKey(id)?.caps : remoteAuth.listPairings().find((p) => p.id === id)?.caps
@@ -5278,6 +5282,9 @@ export async function startServer(
         if (principal.kind === 'remote' && LINK_STEPS.has(req.method)) linkRefusals.note(connection, keyWords(principal), req.method, refused)
         return sendFrame({ id: req.id, ok: false, error: refused })
       }
+      // His own presses the table leaves to operate: an answer to a card, a batch's steps, a thread's rules, Take over (localCaller.ts `OWNER_PRESSES`).
+      const notHis = OWNER_PRESSES.has(req.method) ? ownerPressRefusal(principal, req.method, localAt) : null
+      if (notHis) return sendFrame({ id: req.id, ok: false, error: notHis })
       // An app.* call answers as the thread it names: only with that thread's own bridge token (apptools.ts).
       const notOwn = bridgeCallRefusal(req.method, (raw as { params?: unknown }).params)
       if (notOwn) return sendFrame({ id: req.id, ok: false, error: notOwn })
@@ -5458,7 +5465,7 @@ export async function startServer(
      *  refusals, the path fence, then the one dispatcher. Resolves with the answer's result; throws its error. */
     let stepSeq = 0
     const runStep = async (req: ClientRequest): Promise<unknown> => {
-      const refused = callerRefusal(req) ?? workBridgeRefusal(req.method, (req as { params?: unknown }).params, (id) => registry.get(id))
+      const refused = callerRefusal(req) ?? (OWNER_PRESSES.has(req.method) ? ownerPressRefusal(principal, req.method, localAt) : null) ?? workBridgeRefusal(req.method, (req as { params?: unknown }).params, (id) => registry.get(id))
       if (refused) throw new Error(refused)
       await fenceCallerRequest(req)
       const answer = await captureAnswer(req)
@@ -5951,11 +5958,6 @@ export async function startServer(
               return sendFrame({ id: req.id, ok: true, result: { ok: true } })
           }
         }
-        // A batch's steps are his alone: they name what runs when its threads are done (a master sets its own through `batch_rules`, as a thread).
-        if (req.method === 'batch.setRules') {
-          const notHis = ownerPressRefusal(principal, req.method, localAt)
-          if (notHis) throw new Error(notHis)
-        }
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters, ownBoard ? (state) => batchRuns.desktopBoard(state) : undefined)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
@@ -6060,6 +6062,7 @@ export async function startServer(
                 watchFailures: watchFailures(),
                 ...(folderReaderNow() ? { folderReader: folderReaderNow()! } : {}),
                 appBridge: appBridgeDoctor(),
+                operatorDoor: doctorDoor(doorNow()),
                 ...doctorDataMove(),
                 ...doctorStartFresh(),
                 // What it holds for its peers is for a key that manages this host; a given computer reads only its own machine.
@@ -7009,9 +7012,6 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: null })
             break
           case 'session.setThreadRules': {
-            // The rules a thread and its batch are told are his to write.
-            const notHis = ownerPressRefusal(principal, req.method, localAt)
-            if (notHis) throw new Error(notHis)
             await registry.setThreadRules(req.params.sessionId, req.params.threadRules)
             sendFrame({ id: req.id, ok: true, result: null })
             break

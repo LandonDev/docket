@@ -444,7 +444,7 @@ session lapsed or was revoked goes to `/pair?signed-out` ("Signed out.")
 instead of reconnecting:
 
 ```sh
-sudo touch /etc/temp-code.operator   # the operator's door: a pairing that may approve is his press
+sudo touch /etc/temp-code.operator   # the operator's door, for 15 minutes at most: a pairing that may approve is his press
 tc-local remote.pairings.create '{"name":"Landon phone","audience":"client","caps":["operate","approve"]}'
 sudo rm /etc/temp-code.operator
 ```

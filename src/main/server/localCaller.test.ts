@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { actingCaps, bareLocal, LOCAL_PRINCIPAL, METHOD_CAPABILITY, requiredCapability, type Principal } from '@shared/capabilities'
 import { approverOf, assertMayAnswer, ADDON_APPROVE_REFUSAL } from '@shared/addons'
 import type { ClientRequest } from '@shared/contract'
-import { BARE_COPY_ALSO, BARE_LOCAL_ALSO, BARE_MINT, localRefusal, markOwnerKey, notHisWords, operatorOpen, ownerPressRefusal, pressesAsHim, type LocalAt } from './localCaller'
+import { BARE_COPY_ALSO, BARE_LOCAL_ALSO, BARE_MINT, doctorDoor, doorClosedWords, localRefusal, markOwnerKey, notHisWords, OPERATOR_LIFE_MS, operatorOpen, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type LocalAt } from './localCaller'
 
 const shut: LocalAt = { operator: false, capsOf: () => undefined }
 const bare = (): Principal => ({ kind: 'local', socket: true })
@@ -48,10 +48,13 @@ it("keeps the deploy trial's switch on a copy alone, never on his data", () => {
   }
 })
 
-it('lets a bare socket make and end only keys and pairings no stronger than itself', () => {
-  const at: LocalAt = { operator: false, capsOf: (_kind, id) => (id === 'weak' ? ['read'] : id === 'strong' ? ['read', 'admin'] : undefined) }
+it('lets a bare socket make and end only keys and pairings that read, which press nothing', () => {
+  const at: LocalAt = { operator: false, capsOf: (_kind, id) => (id === 'weak' ? ['read'] : id === 'strong' ? ['read', 'admin'] : id === 'operates' ? ['read', 'operate'] : undefined) }
   expect(localRefusal(bare(), ask('remote.pairings.create', { name: 'probe', audience: 'client', caps: ['read'] }), at)).toBeNull()
-  expect(localRefusal(bare(), ask('remote.keys.create', { name: 'k', audience: 'client', caps: ['read', 'operate'] }), at)).toBeNull()
+  expect(localRefusal(bare(), ask('remote.keys.create', { name: 'k', audience: 'client', caps: ['read'] }), at)).toBeNull()
+  for (const caps of [['read', 'operate'], ['read', 'approve'], ['admin'], []])
+    expect(localRefusal(bare(), ask('remote.keys.create', { name: 'k', audience: 'client', caps }), at), caps.join()).toBe(notHisWords('remote.keys.create'))
+  expect(localRefusal(bare(), ask('remote.keys.revoke', { id: 'operates' }), at)).toBe(notHisWords('remote.keys.revoke'))
   expect(localRefusal(bare(), ask('remote.keys.create', { name: 'k', audience: 'client', caps: ['read', 'approve'] }), at)).toBe(notHisWords('remote.keys.create'))
   expect(localRefusal(bare(), ask('remote.pairings.create', { name: 'k', audience: 'client' }), at)).toBe(notHisWords('remote.pairings.create'))
   expect(localRefusal(bare(), ask('remote.pairings.create', { name: 'k', audience: 'client', caps: ['read'], setup: {} }), at)).toBe(notHisWords('remote.pairings.create'))
@@ -65,6 +68,18 @@ it("opens every press to the box's operator while root's file stands", () => {
   expect(localRefusal(bare(), ask('work.outbox.send'), open)).toBeNull()
   expect(pressesAsHim(bare(), open)).toBe(true)
   expect(pressesAsHim({ kind: 'local', socket: true, thread: 't' }, open)).toBe(false)
+})
+
+it("asks his own press of an answer to a card, a batch's steps, a thread's rules and Take over", () => {
+  expect([...OWNER_PRESSES].sort()).toEqual(['batch.setRules', 'computer.drive', 'session.answer', 'session.setThreadRules'])
+  // The app's own paths that answer for him never come through the door: a master's answer_agent rides its thread's token.
+  expect(localRefusal(bare(), ask('app.answerAgent'), shut)).toBeNull()
+  for (const method of OWNER_PRESSES) {
+    expect(ownerPressRefusal(bare(), method, shut)).toBe(notHisWords(method))
+    expect(ownerPressRefusal({ kind: 'local', socket: true, thread: 't' }, method, shut)).toBe(notHisWords(method))
+    expect(ownerPressRefusal(window, method, shut)).toBeNull()
+    expect(ownerPressRefusal(copyOwner, method, shut)).toBeNull()
+  }
 })
 
 it("asks his own press of a batch's steps and a thread's rules: his window, or a client key of his that may approve", () => {
@@ -105,11 +120,43 @@ it("marks a socket the copy's owner only on its key, never a thread's socket, th
   expect(markOwnerKey({ kind: 'local' }, 'k'.repeat(20), 'k'.repeat(20))).toBe(false)
 })
 
-it("opens the operator's door only on a headless host and only for a file root made that no one else may write", () => {
-  const file = (uid: number, mode: number) => () => ({ uid, mode, isFile: () => true })
-  expect(operatorOpen(true, '/x', file(0, 0o100644))).toBe(true)
-  expect(operatorOpen(false, '/x', file(0, 0o100644))).toBe(false)
-  expect(operatorOpen(true, '/x', file(1000, 0o100644))).toBe(false)
-  expect(operatorOpen(true, '/x', file(0, 0o100666))).toBe(false)
-  expect(operatorOpen(true, '/nowhere/temp-code.operator')).toBe(false)
+describe("the box's operator door", () => {
+  const now = 1_800_000_000_000
+  const file = (uid: number, mode: number, mtimeMs = now - 60_000, ctimeMs = mtimeMs) => () => ({ uid, mode, mtimeMs, ctimeMs, isFile: () => true })
+
+  it('opens only on a headless host for a file root made that no one else may write', () => {
+    expect(operatorOpen(true, now, '/x', file(0, 0o100644))).toBe(true)
+    expect(operatorOpen(false, now, '/x', file(0, 0o100644))).toBe(false)
+    expect(operatorOpen(true, now, '/x', file(1000, 0o100644))).toBe(false)
+    expect(operatorOpen(true, now, '/x', file(0, 0o100666))).toBe(false)
+    expect(operatorOpen(true, now, '/nowhere/temp-code.operator')).toBe(false)
+  })
+
+  it('closes itself fifteen minutes after the file was made, and a date set ahead does not keep it open', () => {
+    expect(operatorState(true, now, '/x', file(0, 0o100644, now - OPERATOR_LIFE_MS + 1000))).toEqual({ state: 'open', until: now + 1000 })
+    expect(operatorState(true, now, '/x', file(0, 0o100644, now - OPERATOR_LIFE_MS)).state).toBe('expired')
+    expect(operatorState(true, now, '/x', file(0, 0o100644, now - 3 * 3_600_000)).state).toBe('expired')
+    // `touch -d` moves the modified time ahead; the kernel's changed time stays the old file's.
+    expect(operatorState(true, now, '/x', file(0, 0o100644, now + 3_600_000, now - 2 * OPERATOR_LIFE_MS)).state).toBe('expired')
+    expect(operatorState(true, now, '/x', file(0, 0o100644, now + 3_600_000, now - 1000)).state).toBe('expired')
+  })
+
+  it('refuses in words that say the door closed itself, and says so in the doctor read and the log', () => {
+    expect(localRefusal(bare(), ask('away.set'), { ...shut, doorClosed: true })).toBe(doorClosedWords('away.set'))
+    expect(doorClosedWords('away.set')).toContain('older than 15 minutes')
+    expect(doctorDoor({ state: 'open', until: now })).toEqual({ state: 'open', file: '/etc/temp-code.operator', until: new Date(now).toISOString() })
+    expect(doctorDoor({ state: 'shut' })).toEqual({ state: 'shut', file: '/etc/temp-code.operator' })
+    const lines: string[] = []
+    let door: ReturnType<typeof operatorState> = { state: 'shut' }
+    const read = watchDoor(() => door, (line) => lines.push(line))
+    read()
+    door = { state: 'open', until: now }
+    read()
+    read()
+    door = { state: 'expired', since: now }
+    read()
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toContain('the door is open until')
+    expect(lines[1]).toContain('closed after 15 minutes')
+  })
 })
