@@ -1,54 +1,64 @@
 import { useSyncExternalStore } from "react";
-import { PROVIDER_NAME } from "@server/shared/usageMeter";
 import { HarnessIcon } from "../../../chrome/HarnessIcon";
 import { Button } from "../../../components/ui/button";
 import { Progress } from "../../../components/ui/progress";
+import { Tip } from "../../../components/tip";
 import { sameItems, useSessionMetasDerived } from "../../../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { accountsStore } from "../../../stores/accounts";
-import { foldLines, lineWords, runningKeys, runningLines, type RunningLine } from "./usageLines";
+import { foldLines, lineSaid, lineWords, runningKeys, runningLines, type RunningLine } from "./usageLines";
 
 const keysOf = (metas: SessionMeta[]): string[] => runningKeys(metas);
 
-/** The accounts threads spend from now, on every computer: it moves on a meta push that changes who is at work and on the accounts push, and asks nothing. */
+/** The models threads run now, on every computer: it moves on a meta push that changes who is at work and on the accounts push, and asks nothing. Any strip that draws usage reads this, never a selector of its own. */
 export function useRunningLines(now: number): RunningLine[] {
   const keys = useSessionMetasDerived(keysOf, sameItems);
   const snapshots = useSyncExternalStore(accountsStore.subscribe, accountsStore.all, accountsStore.all);
   return runningLines(keys, snapshots, now);
 }
 
-const said = (line: RunningLine, words: string): string => [`${PROVIDER_NAME[line.provider]} account ${line.account}`, words].filter(Boolean).join(", ");
+/** The columns every list of lines shares: mark, name, bar, words. The name and the words take what they need and the bar the rest. */
+export const LINE_COLUMNS = "grid grid-cols-[1rem_minmax(0,auto)_minmax(1.5rem,1fr)_auto] items-center gap-x-2 gap-y-1.5";
 
 /**
- * The foot's usage, without a press: a line per account at work (its harness,
- * its name, the bar of its tightest window, then the share left or when room
- * comes back), tightest first. One button, so a press opens the full Usage
- * view; the columns are shared down the lines, so every bar and every number
- * starts on one edge. Its width is the column's, never its names': the side
- * column sizes to its content, and a long account name would widen it.
+ * One model at work: its provider's mark, its short name, the bar of the
+ * window that stops it first, then the share left or when room comes back.
+ * A row of the parent's `LINE_COLUMNS`, so every bar and number starts on one
+ * edge. It names no account: those are the tip's and the label's.
+ */
+export function ModelLine({ line, now }: { line: RunningLine; now: number }) {
+  const { words, warn } = lineWords(line, now);
+  return (
+    <span data-line={line.model} className="col-span-full grid grid-cols-subgrid items-center">
+      <HarnessIcon harness={line.provider} className="size-4 text-muted-foreground" />
+      <span className="truncate text-[13px] text-foreground">{line.model}</span>
+      <Progress aria-hidden value={Math.round(line.share * 100)} fill={warn ? "warning" : "muted"} />
+      <span className={warn ? "text-end text-xs whitespace-nowrap text-warning tabular-nums" : "text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums"}>{words}</span>
+    </span>
+  );
+}
+
+/**
+ * The foot's usage, without a press: a line per model at work, tightest
+ * first. One button, so a press opens the full Usage view, where any folded
+ * line is listed first. Its width is the column's, never its content's: the
+ * side column sizes to its content.
  */
 export function RunningUsage({ lines, now, ...trigger }: { lines: readonly RunningLine[]; now: number } & React.ComponentProps<"button">) {
-  const { shown, more } = foldLines(lines);
+  const { shown, folded } = foldLines(lines);
+  const said = lines.map(line => lineSaid(line, now));
   return (
-    <Button
-      variant="ghost"
-      data-running-usage
-      aria-label={`Usage: ${shown.map(line => said(line, lineWords(line, now).words)).join("; ")}${more ? `; ${more} more` : ""}`}
-      className="grid h-auto w-full content-center [contain:inline-size] grid-cols-[1rem_minmax(0,1fr)_3.5rem_auto] items-center justify-start gap-x-2 gap-y-1.5 rounded-md px-3 py-1.5 text-start font-normal hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost"
-      {...trigger}
-    >
-      {shown.map(line => {
-        const { words, warn } = lineWords(line, now);
-        return (
-          <span key={`${line.provider}:${line.account}`} data-line={line.account} className="col-span-full grid grid-cols-subgrid items-center">
-            <HarnessIcon harness={line.provider} className="size-4 text-muted-foreground" />
-            <span className="truncate text-[13px] text-foreground">{line.account}</span>
-            <Progress aria-hidden value={line.share === null ? null : Math.round(line.share * 100)} fill={warn ? "warning" : "muted"} />
-            <span className={warn ? "text-end text-xs whitespace-nowrap text-warning tabular-nums" : "text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums"}>{words}</span>
-          </span>
-        );
-      })}
-      {more > 0 && <span data-more className="col-start-2 text-xs text-muted-foreground tabular-nums">+{more}</span>}
-    </Button>
+    <Tip side="right" label={<span className="grid gap-0.5 text-start">{said.map(text => <span key={text}>{text}</span>)}</span>}>
+      <Button
+        variant="ghost"
+        data-running-usage
+        aria-label={`Usage: ${said.join(". ")}`}
+        className={`${LINE_COLUMNS} h-auto w-full content-center justify-start rounded-md px-3 py-1.5 text-start font-normal [contain:inline-size] hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost`}
+        {...trigger}
+      >
+        {shown.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
+        {folded.length > 0 && <span data-more className="col-start-2 text-xs text-muted-foreground tabular-nums">+{folded.length}</span>}
+      </Button>
+    </Tip>
   );
 }

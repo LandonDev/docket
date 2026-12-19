@@ -22,6 +22,7 @@ import {
   type IconComponent,
 } from "../../../chrome/icons";
 import { isWebMode } from "../../../lib/native";
+import { awayHistoryMounted } from "../awayHistory/door";
 import { workPlaceRows } from "../../../lib/workPlaces";
 import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../work/views/registry";
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
@@ -76,7 +77,7 @@ export function jobPages(workspaceKey: TabKey): Item[] {
   }));
 }
 
-export function directory(work: boolean, web = isWebMode()): Group[] {
+export function directory(work: boolean, web = isWebMode(), away = awayHistoryMounted()): Group[] {
   const groups: Group[] = [];
   if (work) {
     const places = workPlaceRows().map(({ id, label, icon }) => ({
@@ -100,7 +101,7 @@ export function directory(work: boolean, web = isWebMode()): Group[] {
     items: [
       utility("search", "Search threads", Search),
       utility("inbox", "Inbox", Inbox),
-      action("awayHistory", "Away history", Moon),
+      ...(away ? [action("awayHistory", "Away history", Moon)] : []),
       utility("notes", "Notes", StickyNote),
       ...(web ? [] : [utility("masters", "Masters", Layers)]),
       utility("computers", "Computers", Desktop),

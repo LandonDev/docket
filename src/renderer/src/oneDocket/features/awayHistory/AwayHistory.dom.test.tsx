@@ -144,3 +144,14 @@ it("restores the same search, row, scroll and focus on Back or safe Escape witho
     expect(request).toHaveBeenCalledTimes(1);
   }
 });
+
+it("returns focus on Back to what opened the page while that still stands", async () => {
+  setup();
+  fireEvent.click(screen.getByLabelText("Back from Away history"));
+  const draft = screen.getByDisplayValue("Draft");
+  draft.focus();
+  open();
+  await screen.findByText("Renewals");
+  fireEvent.click(screen.getByLabelText("Back from Away history"));
+  expect(document.activeElement).toBe(draft);
+});

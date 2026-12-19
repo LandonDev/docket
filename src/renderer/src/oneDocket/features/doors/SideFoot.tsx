@@ -11,7 +11,8 @@ import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
 import { accountsStore, useAccounts } from "../../../stores/accounts";
 import { FootMenu } from "./FootMenu";
-import { RunningUsage, useRunningLines } from "./RunningUsage";
+import { LINE_COLUMNS, ModelLine, RunningUsage, useRunningLines } from "./RunningUsage";
+import { foldLines } from "./usageLines";
 import type { FramePorts } from "../../ports";
 
 // UsageMeter includes its own LimitStrip. Keep the same meter and details
@@ -21,32 +22,47 @@ function Usage(props: { provider: AccountProvider; meter: UsageMeter; now: numbe
   return <MeterDetails {...props} said={said} />;
 }
 
-export function SideFoot({ ports }: { ports: FramePorts }) {
-  const route = ports.getRoute();
-  const id = route.kind === "thread" ? route.thread.sessionId : undefined;
-  const meta = useSessionMeta(id);
-  const environment = (id && sessionStore.environmentOf(id)) || meta?.environmentId || registry.primary().environmentId;
+/** The usage of every provider on one computer, for the view a press opens. */
+const metersOf = (read: AccountsSnapshot, now: number) =>
+  ACCOUNT_PROVIDERS.flatMap(provider => {
+    const meter = meterFor(provider, read, now);
+    return meter ? [{ provider, meter, now }] : [];
+  });
+
+/**
+ * The foot's usage, in one of its two places: the lines of the models at work
+ * above the Away row, or the quiet word after it while nothing runs. Each
+ * place draws only its own case, so usage is on screen once. The accounts
+ * and the clock are read here: a push re-renders this and not the foot.
+ */
+export function FootUsage({ place, sessionId }: { place: "lines" | "word"; sessionId?: string }) {
+  const meta = useSessionMeta(sessionId);
+  const environment = (sessionId && sessionStore.environmentOf(sessionId)) || meta?.environmentId || registry.primary().environmentId;
   const { snapshot } = useAccounts(environment);
   const now = useSlowClock(true);
   const lines = useRunningLines(now);
   const every = useSyncExternalStore(accountsStore.subscribe, accountsStore.all, accountsStore.all);
-  const metersOf = (read: AccountsSnapshot) => ACCOUNT_PROVIDERS.flatMap(provider => {
-    const meter = meterFor(provider, read, now);
-    return meter ? [{ provider, meter, now }] : [];
-  });
+  if ((place === "lines") !== lines.length > 0) return null;
   // The computer in front reads first. When it reports no account and the lines came from another, the view is that one's, newest first: a press on a line never opens nothing.
-  let meters = metersOf(snapshot);
+  let meters = metersOf(snapshot, now);
   if (meters.length === 0 && lines.length > 0) {
     const others = [...every.values()].map(state => state.snapshot).sort((a, b) => b.updatedAt - a.updatedAt);
     for (const other of others) {
-      meters = metersOf(other);
+      meters = metersOf(other, now);
       if (meters.length > 0) break;
     }
   }
-  const usage = (trigger: React.ReactElement) => (
+  if (lines.length === 0 && meters.length === 0) return null;
+  const { folded } = foldLines(lines);
+  return (
     <Popover>
-      <PopoverTrigger render={trigger} />
+      <PopoverTrigger render={lines.length > 0 ? <RunningUsage lines={lines} now={now} /> : <Button variant="ghost" size="sm">Usage</Button>} />
       <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
+        {folded.length > 0 && (
+          <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3`}>
+            {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
+          </div>
+        )}
         {meters.map(row => (
           <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
             <Usage {...row} />
@@ -55,19 +71,24 @@ export function SideFoot({ ports }: { ports: FramePorts }) {
       </PopoverContent>
     </Popover>
   );
+}
+
+export function SideFoot({ ports }: { ports: FramePorts }) {
+  const route = ports.getRoute();
+  const sessionId = route.kind === "thread" ? route.thread.sessionId : undefined;
   return (
     <FootShell
-      running={lines.length > 0 && usage(<RunningUsage lines={lines} now={now} />)}
+      running={<FootUsage place="lines" sessionId={sessionId} />}
       away={<AwayRow />}
       trailing={<>
-        {lines.length === 0 && meters.length > 0 && usage(<Button variant="ghost" size="sm">Usage</Button>)}
+        <FootUsage place="word" sessionId={sessionId} />
         {ports.titleActions && <FootMenu actions={ports.titleActions} />}
       </>}
     />
   );
 }
 
-/** The foot's layout: the accounts at work first, read without a press, then the Away row with what trails it. With none at work the quiet word keeps the door to Usage. */
+/** The foot's layout: the models at work first, read without a press, then the Away row with what trails it. With none at work the quiet word keeps the door to Usage. */
 export function FootShell({ running, away, trailing }: { running: React.ReactNode; away: React.ReactNode; trailing: React.ReactNode }) {
   return (
     <div className="one-foot flex flex-col gap-1 border-t border-r border-border bg-sidebar p-1 text-[13px] max-[760px]:[&_button]:min-h-11">

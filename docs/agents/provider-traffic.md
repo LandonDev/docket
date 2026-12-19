@@ -581,7 +581,11 @@ routed to (aliax-core's `forward`). Two listeners:
   accounts, each its tighter of 5h and week) with the next refill, or
   "Limited 3m" while every account is throttled, and its popover lists the
   windows and how many accounts have room; Meta, paid per token, has a row
-  only while every key is throttled (Limited and the time, no bar). Each host pushes
+  only while every key is throttled (Limited and the time, no bar). One Docket's
+  side foot draws a line per model at work instead, from `modelMeter` there: the
+  tightest of the account's general windows and the model's own cap, limited by
+  the model's own windows or the provider's refusal, never the merged cooldown
+  (one-docket.md). Each host pushes
   its own picture to its peers every 30 s and within a second of a 429
   (`accounts.headroom`, admin; the answer carries the peer's), merged under
   the sender's id, so the Mac and the box pick from one picture. Proof:

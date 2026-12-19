@@ -6767,14 +6767,19 @@ one offline computer, dim the rows and say so once above them. In a
 mixed list put Offline beside the computer glyph.
 
 Put Away, Usage and the thread menu at the foot of the list. While a
-thread is at work, Usage is one line per account it spends from, on any
-computer, above Away: the harness mark, the account’s name, a 56px bar of
-its tightest window, then the share left at the right edge. Once the
-account is limited or under a tenth, say when room comes back in its place
-(“resets 3:10 PM”), bar and words in the warning tone. Start the marks and
-names on Away’s edges and end the words on its switch’s. Draw three lines
-at most, else the two tightest and “+N” under the names. The lines are one
-button. With no thread at work, keep the word Usage after Away. Usage opens
+thread is at work, Usage is one line per model at work, on any computer,
+above Away: the provider’s mark, the model’s short name (“Fable 5.2”), a
+bar, then the share left at the right edge. The bar is the tightest window
+that binds that model on the accounts its threads spend from: the
+account’s general windows and the model’s own cap. Name no account in the
+line; the tooltip and the label name them. Once the model is limited or
+under a tenth, say when room comes back in its place (“resets 3:10 PM”),
+bar and words in the warning tone. A limit on one model marks no other
+model’s line. Start the marks and names on Away’s edges and end the words
+on its switch’s. Draw three lines at most, else the two tightest and “+N”
+under the names; the view a press opens lists the folded lines first. The
+lines are one button. Usage shows once on a screen. Below 400px the lines
+sit one press behind Activity, until the bottom bar is redrawn. With no thread at work, keep the word Usage after Away. Usage opens
 a popover. Keep the thread menu in the title bar when the foot is out of
 view. Never show both triggers at once. Put Agents, Computer and Open
 beside in the thread footer. The draft picker leads with the project,

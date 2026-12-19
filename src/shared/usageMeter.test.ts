@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { ProfileView, UsageReport } from 'aliax-core/shared/types'
 import { emptyAccounts, type AccountHeadroom, type AccountsSnapshot } from './accounts'
-import { accountMeter, drawnWindows, GENERAL_LABELS, isLow, meterFor, NO_CAPS_NOTE, PROVIDER_NAME, untilShort, untilWords, windowAsOf, windowName } from './usageMeter'
+import { SCOPED_CAPS as CORE_CAPS } from 'aliax-core/gateway/limits'
+import { codexScopedLabels } from './codexBuckets'
+import { drawnWindows, modelLabels, modelMeter, SCOPED_CAPS, GENERAL_LABELS, isLow, meterFor, NO_CAPS_NOTE, PROVIDER_NAME, untilShort, untilWords, windowAsOf, windowName } from './usageMeter'
 
 const NOW = 1_000_000_000
 const MIN = 60_000
@@ -289,33 +291,62 @@ describe('a Codex model\'s own bucket on the meter (GPT-6.3 Astra audit, G2)', (
   })
 })
 
-describe('accountMeter: one account as the pooled share counts it', () => {
-  it('reads the tightest general window and its reset, and pools to the provider share', () => {
-    const s = snapshot([report('a', [['5h', 80, NOW + HOUR], ['Weekly', 30, NOW + 50 * HOUR]]), report('b', [['5h', 0], ['Weekly', 40, NOW + 9 * HOUR]])])
-    const a = accountMeter('claude', s.providers.claude, 'a', NOW)
-    const b = accountMeter('claude', s.providers.claude, 'b', NOW)
-    expect(a).toEqual({ share: 0.2, resetsAt: NOW + HOUR, limited: null })
-    expect(b).toEqual({ share: 0.6, resetsAt: NOW + 9 * HOUR, limited: null })
-    expect(meterFor('claude', s, NOW)?.share).toBeCloseTo((a!.share! + b!.share!) / 2)
+describe('modelMeter: what one model has left on one account', () => {
+  const FABLE = 'claude-fable-5-2'
+  const OPUS = 'claude-opus-5-5'
+
+  it('reads the tightest general window and its reset for a model with no cap of its own', () => {
+    const s = snapshot([report('a', [['5h', 80, NOW + HOUR], ['Weekly', 30, NOW + 50 * HOUR]])])
+    expect(modelMeter('claude', s.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.2, resetsAt: NOW + HOUR, limited: false })
   })
 
-  it('leaves a scoped cap out while the account has a general window, as the pool does', () => {
-    const s = snapshot([report('a', [['5h', 10], ['Fable', 95, NOW + HOUR]])])
-    expect(accountMeter('claude', s.providers.claude, 'a', NOW)?.share).toBe(0.9)
+  it("binds at the model's own cap when it is tighter than the general windows, and leaves another model's line alone", () => {
+    const s = snapshot([report('a', [['5h', 10], ['Weekly', 68, NOW + 90 * HOUR], ['Fable', 100, NOW + 3 * HOUR]])])
+    expect(modelMeter('claude', s.providers.claude, 'a', FABLE, NOW)).toEqual({ share: 0, resetsAt: NOW + 3 * HOUR, limited: true })
+    const opus = modelMeter('claude', s.providers.claude, 'a', OPUS, NOW)!
+    expect(opus.limited).toBe(false)
+    expect(opus.share).toBeCloseTo(0.32)
+    expect(opus.resetsAt).toBe(NOW + 90 * HOUR)
   })
 
-  it('says limited with the time it lifts, from the provider or the gateways', () => {
-    const limit = snapshot([report('a', [['5h', 100]], { rateLimit: { until: NOW + 20 * MIN } } as Partial<UsageReport>)])
-    expect(accountMeter('claude', limit.providers.claude, 'a', NOW)).toEqual({ share: 0, resetsAt: NOW + 20 * MIN, limited: { until: NOW + 20 * MIN } })
+  it("counts a Codex model's own bucket, its gate as empty, and no other model's", () => {
+    const [h5, week, gate] = codexScopedLabels('gpt-6.3-astra')
+    const s = snapshot([report('a', [['5h', 20], ['week', 30], [week!, 85, NOW + 9 * HOUR], [codexScopedLabels('gpt-6.2-sol')[0]!, 99]])], {}, 'codex')
+    expect(modelLabels('codex', 'gpt-6.3-astra')).toEqual(['5h', 'week', h5, week, gate])
+    const astra = modelMeter('codex', s.providers.codex, 'a', 'gpt-6.3-astra', NOW)!
+    expect(astra.share).toBeCloseTo(0.15)
+    expect(astra.resetsAt).toBe(NOW + 9 * HOUR)
+    const gated = snapshot([report('a', [['5h', 20], [gate!, 100, NOW + HOUR]])], {}, 'codex')
+    expect(modelMeter('codex', gated.providers.codex, 'a', 'gpt-6.3-astra', NOW)).toEqual({ share: 0, resetsAt: NOW + HOUR, limited: true })
+    expect(modelMeter('codex', gated.providers.codex, 'a', 'gpt-6.2-sol', NOW)?.limited).toBe(false)
+  })
+
+  it("says limited from the provider's own refusal, never from the gateways' cooldown, which names no model", () => {
+    const refused = snapshot([report('a', [['5h', 40]], { rateLimit: { until: NOW + 20 * MIN } } as Partial<UsageReport>)])
+    expect(modelMeter('claude', refused.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0, resetsAt: NOW + 20 * MIN, limited: true })
+    const lifted = snapshot([report('a', [['5h', 40]], { rateLimit: { until: NOW - MIN } } as Partial<UsageReport>)])
+    expect(modelMeter('claude', lifted.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.6, resetsAt: null, limited: false })
     const held = snapshot([report('a', [['5h', 10]])], { headroom: { a: throttle(NOW + 5 * MIN) } })
-    expect(accountMeter('claude', held.providers.claude, 'a', NOW)?.limited).toEqual({ until: NOW + 5 * MIN })
+    expect(modelMeter('claude', held.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.9, resetsAt: null, limited: false })
+  })
+
+  it("reads every window of its own for a provider with no general ones, and only another model's cap as nothing", () => {
+    const cursor = snapshot([report('a', [['Requests', 70]])], {}, 'cursor')
+    expect(modelMeter('cursor', cursor.providers.cursor, 'a', 'composer-2.5', NOW)?.share).toBeCloseTo(0.3)
+    const capOnly = snapshot([report('a', [['Fable', 95]])])
+    expect(modelMeter('claude', capOnly.providers.claude, 'a', OPUS, NOW)).toBeNull()
   })
 
   it('is null with nothing to draw: no report, an expired one, a plan with no caps, no accounts', () => {
     const s = snapshot([report('a', [], { note: NO_CAPS_NOTE }), report('b', [['5h', 10]], { expired: true })])
-    expect(accountMeter('claude', s.providers.claude, 'a', NOW)).toBeNull()
-    expect(accountMeter('claude', s.providers.claude, 'b', NOW)).toBeNull()
-    expect(accountMeter('claude', s.providers.claude, 'gone', NOW)).toBeNull()
-    expect(accountMeter('claude', undefined, 'a', NOW)).toBeNull()
+    expect(modelMeter('claude', s.providers.claude, 'a', OPUS, NOW)).toBeNull()
+    expect(modelMeter('claude', s.providers.claude, 'b', OPUS, NOW)).toBeNull()
+    expect(modelMeter('claude', s.providers.claude, 'gone', OPUS, NOW)).toBeNull()
+    expect(modelMeter('claude', undefined, 'a', OPUS, NOW)).toBeNull()
+  })
+
+  it("keeps the table of Claude's model caps the same as aliax-core's", () => {
+    const flat = (caps: [RegExp, string][]) => caps.map(([re, label]) => [re.source, re.flags, label])
+    expect(flat(SCOPED_CAPS)).toEqual(flat(CORE_CAPS))
   })
 })

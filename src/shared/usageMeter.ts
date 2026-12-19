@@ -1,6 +1,6 @@
 import type { UsageReport } from 'aliax-core/shared/types'
 import type { AccountProvider, AccountsSnapshot, ProviderAccounts } from './accounts'
-import { CODEX_GATE, codexBucketOf, codexModelName } from './codexBuckets'
+import { CODEX_GATE, codexBucketKey, codexBucketOf, codexModelName, codexScopedLabels } from './codexBuckets'
 
 /*
  * The usage meter at the rail's foot, one per provider: how much is left
@@ -133,32 +133,59 @@ function accountRoom(report: UsageReport, accounts: ProviderAccounts, general: S
   return { room, resetsAt, throttled, throttledUntil }
 }
 
-/** One account's place among the lines of the accounts at work (the One Docket foot). */
-export interface AccountMeter {
-  /** Room 0..1 in its tightest general window, as the pooled share counts this account; null before it reported. */
-  share: number | null
+/**
+ * Claude's caps that count one model alone, by the model's name: a twin of
+ * aliax-core's `SCOPED_CAPS` (gateway/limits.ts), because src/shared takes no
+ * aliax-core runtime import. usageMeter.test.ts fails when the two drift.
+ */
+export const SCOPED_CAPS: [RegExp, string][] = [[/fable/i, 'Fable']]
+
+/** The windows that can stop `model` on one of a provider's accounts: the account's general ones and the model's own cap. */
+export function modelLabels(provider: AccountProvider, model: string): string[] {
+  const own =
+    provider === 'codex' ? codexScopedLabels(model) : provider === 'claude' ? SCOPED_CAPS.filter(([re]) => re.test(model)).map(([, label]) => label) : []
+  return [...GENERAL_LABELS[provider], ...own]
+}
+
+/** Whether a window is some other model's cap, which never stops this one. */
+function othersCap(provider: AccountProvider, model: string, label: string): boolean {
+  if (provider === 'codex') {
+    const bucket = codexBucketOf(label)
+    return bucket !== null && bucket.key !== codexBucketKey(model)
+  }
+  return provider === 'claude' && SCOPED_CAPS.some(([re, cap]) => cap === label && !re.test(model))
+}
+
+/** One model on one account, among the lines of the models at work (the One Docket foot). */
+export interface ModelMeter {
+  /** Room 0..1 in the tightest window that applies to the model on this account. */
+  share: number
   /** When that window refills, when it is ahead. */
   resetsAt: number | null
-  /** Throttled or usage-limited now; until is when that lifts, when known. */
-  limited: { until: number | null } | null
+  /** That window is empty, or the provider refuses the account: the model cannot run here now. */
+  limited: boolean
 }
 
 /**
- * One account's meter: the same room and reset `meterFor` pools for its
- * provider, so a line for the account and the provider's bar never disagree.
- * Null when there is nothing to draw: no usable report and no throttle.
+ * What one model has left on one account: the tightest of the account's
+ * general windows and the model's own cap (Claude's weekly cap for the model,
+ * a Codex model's bucket, whose `gate` reads as empty while it stands). Every
+ * window is the report's own; nothing is estimated. Another model's cap and
+ * the gateways' cooldown (kept per account, whatever model was refused) never
+ * mark this one. Null with nothing to draw.
  */
-export function accountMeter(provider: AccountProvider, accounts: ProviderAccounts | undefined, name: string, now = Date.now()): AccountMeter | null {
-  if (!accounts) return null
-  const report = accounts.reports.find((r) => r.profileName === name)
-  const throttle = throttleOf(name, report, accounts, now)
-  const limited = throttle.throttled ? { until: throttle.throttledUntil } : null
-  if (!report || !usable(report)) return limited ? { share: null, resetsAt: null, limited } : null
-  const labels = GENERAL_LABELS[provider]
-  const names = new Set(accounts.profiles.map((p) => p.name))
-  const anyGeneral = accounts.reports.some((r) => names.has(r.profileName) && usable(r) && r.windows.some((w) => labels.includes(w.label)))
-  const room = accountRoom(report, accounts, anyGeneral ? new Set(labels) : null, now)
-  return { share: room.room, resetsAt: room.resetsAt, limited }
+export function modelMeter(provider: AccountProvider, accounts: ProviderAccounts | undefined, name: string, model: string, now = Date.now()): ModelMeter | null {
+  const found = accounts?.reports.find((r) => r.profileName === name)
+  if (!accounts || !found || !usable(found)) return null
+  const limit = found.rateLimit
+  const stale = limit !== undefined && limit.until !== undefined && limit.until <= now
+  const report = stale ? { ...found, rateLimit: undefined } : found
+  const own = report.windows.filter((w) => !othersCap(provider, model, w.label))
+  if (!report.rateLimit && !own.some((w) => isLive(w, now))) return null
+  const labels = new Set(modelLabels(provider, model))
+  const named = own.some((w) => labels.has(w.label))
+  const { room, resetsAt } = accountRoom(report, accounts, named ? labels : new Set(own.map((w) => w.label)), now)
+  return { share: room, resetsAt, limited: room === 0 }
 }
 
 const soonest = (times: (number | null)[]): number | null => {

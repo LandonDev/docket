@@ -182,7 +182,7 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
 });
 
-it("draws a line for each account a thread spends from now, on any computer, and opens Usage on a press", async () => {
+it("draws a line for each model a thread runs now, on any computer, names no account in it, and opens Usage on a press", async () => {
   vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
   vi.spyOn(away, "startAway").mockImplementation(() => {});
   await Promise.all([menuChunk.load(), tooltipChunk.load()]);
@@ -211,12 +211,13 @@ it("draws a line for each account a thread spends from now, on any computer, and
   ]);
   const view = render(<SideFoot ports={ports} />);
   const lines = [...view.container.querySelectorAll("[data-line]")];
-  expect(lines.map(line => line.getAttribute("data-line"))).toEqual(["second", "first"]);
+  expect(lines.map(line => line.getAttribute("data-line"))).toEqual(["GPT-6.3 Astra", "Fable 5.2"]);
+  expect(view.container.querySelector("[data-running-usage]")!.textContent).not.toMatch(/first|second/);
   expect(lines[0]!.lastElementChild!.textContent).toMatch(/^resets \d{1,2}:\d{2} [AP]M$/);
   expect(lines[0]!.lastElementChild!.className).toContain("text-warning");
   expect(lines[1]!.lastElementChild!.textContent).toBe("70% left");
   expect(screen.queryByRole("button", { name: "Usage" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex account second, resets .+; Claude account first, 70% left$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex GPT-6\.3 Astra, resets .+, account second\. Claude Fable 5\.2, 70% left, account first$/ }));
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
   // The turns end, as the hosts push it: the lines go and the quiet word keeps the door.
   act(() => {
@@ -246,8 +247,41 @@ it("opens another computer's usage when the one in front reports no account", as
     provider: "codex", model: "gpt-6.3-astra", status: "running", account: "second",
   } as never] }]);
   render(<SideFoot ports={ports} />);
-  fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex account second, 60% left$/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Usage: Codex GPT-6.3 Astra, 60% left, account second" }));
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("60% left");
+});
+
+it("folds past three models to the tightest two and a count, and lists the folded ones first in the view a press opens", async () => {
+  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
+  vi.spyOn(away, "startAway").mockImplementation(() => {});
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
+  warmMenus();
+  const now = Date.now();
+  const made = emptyAccounts();
+  made.updatedAt = now;
+  const running: [provider: "claude" | "codex", model: string, used: number][] = [
+    ["claude", "claude-fable-5-2", 90], ["claude", "claude-opus-5-5", 70], ["codex", "gpt-6.3-astra", 50], ["codex", "gpt-6.2-sol", 30], ["codex", "gpt-9-nova", 10],
+  ];
+  for (const [provider, model, used] of running) {
+    made.providers[provider].profiles.push({ name: model, email: "", createdAt: 1, active: true });
+    (made.providers[provider].reports as unknown[]).push({ profileName: model, ok: true, fetchedAt: now, windows: [{ label: "5h", usedPercent: used, resetsAt: now + 60 * 60_000 }] });
+  }
+  const states = new Map([["local", { snapshot: made, loaded: true }]]);
+  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(states as never);
+  vi.spyOn(accounts, "useAccounts").mockReturnValue(states.get("local") as never);
+  sessionStore.hydrate([{ environmentId: "local", sessions: running.map(([provider, model], at) => ({
+    id: "m" + at, title: model, cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
+    provider, model, status: "running", account: model,
+  }) as never) }]);
+  const view = render(<SideFoot ports={ports} />);
+  const door = view.container.querySelector("[data-running-usage]")!;
+  expect([...door.querySelectorAll("[data-line]")].map(line => line.getAttribute("data-line"))).toEqual(["Fable 5.2", "Opus 5.5"]);
+  expect(door.querySelector("[data-more]")!.textContent).toBe("+3");
+  fireEvent.click(door);
+  const folded = (await screen.findByRole("dialog", { name: "Usage" })).querySelector("[data-folded]")!;
+  expect([...folded.querySelectorAll("[data-line]")].map(line => line.getAttribute("data-line"))).toEqual(["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-9 Nova"]);
+  expect(folded.nextElementSibling).toBeTruthy();
 });
 
 it("reserves computer destinations for the thread menu, away from navigation", () => {

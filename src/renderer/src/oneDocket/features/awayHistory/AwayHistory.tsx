@@ -229,9 +229,12 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
   const route = ports.getRoute();
   const atSource = !!source && route.kind === "thread" && source === threadKey(route.thread);
   const reached = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(
     () =>
       onAwayHistoryDoor(() => {
+        const active = document.activeElement;
+        opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
         choose();
         setSource(null);
         setRoot(anchor.current?.closest<HTMLElement>(".one-window") ?? null);
@@ -248,8 +251,9 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
   function close() {
     setSource(null);
     setRoot(null);
-    // Pages opened it, so focus goes back to that door.
-    root?.querySelector<HTMLElement>(".one-pages")?.focus({ preventScroll: true });
+    // Focus goes back to what opened it while that still stands, else to the Pages door, whose list or menu held the row.
+    const from = opener.current?.isConnected ? opener.current : root?.querySelector<HTMLElement>(".one-pages");
+    from?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
     if (!root) return;

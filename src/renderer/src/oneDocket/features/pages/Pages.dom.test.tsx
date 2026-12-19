@@ -131,7 +131,7 @@ it.each(Object.values(WORK_VIEWS).filter((view) => view.inside))("finds $label i
 });
 
 it("lists each registered place and keeps the two project routes distinct", () => {
-  const groups = directory(true, false);
+  const groups = directory(true, false, true);
   expect(
     groups[0]!.items
       .filter((i) => i.favorite)
@@ -140,7 +140,7 @@ it("lists each registered place and keeps the two project routes distinct", () =
   ).toEqual(Object.keys(WORK_PLACES).sort());
   expect(groups[0]!.items.find((i) => i.label === "All projects")?.to).toMatchObject({ kind: "utility", utility: "projects" });
   expect(jobPages(workspaceKey).find((i) => i.label === "Projects")?.to).toMatchObject({ kind: "page", page: { view: "projects" } });
-  expect(directory(false, true).flatMap((g) => g.items.map((i) => i.id))).toEqual([
+  expect(directory(false, true, true).flatMap((g) => g.items.map((i) => i.id))).toEqual([
     "search",
     "inbox",
     "awayHistory",
@@ -153,8 +153,18 @@ it("lists each registered place and keeps the two project routes distinct", () =
   ]);
 });
 
+it("lists Away history only while its view is mounted to open", async () => {
+  const ids = () => directory(false, true).flatMap((g) => g.items.map((i) => i.id));
+  expect(ids()).not.toContain("awayHistory");
+  const { onAwayHistoryDoor } = await import("../awayHistory/door");
+  const stop = onAwayHistoryDoor(() => {});
+  expect(ids()).toContain("awayHistory");
+  stop();
+  expect(ids()).not.toContain("awayHistory");
+});
+
 it.each(
-  directory(true, false)
+  directory(true, false, true)
     .flatMap((g) => g.items)
     .filter((item) => typeof item.to !== "string"),
 )("routes $label without a workspace", (item) => {
@@ -459,7 +469,7 @@ it("uses the native Work search, connection, load and account actions", async ()
   const computers = vi.spyOn(shell, "openComputers").mockImplementation(() => {});
   const accounts = vi.spyOn(shell, "openAccountsPage").mockImplementation(() => {});
   const { result } = renderHook(() => useDirectory(ports()));
-  const items = directory(true, false).flatMap((g) => g.items);
+  const items = directory(true, false, true).flatMap((g) => g.items);
   for (const id of ["workSearch", "connections", "load", "accounts", "stats"]) {
     act(() => result.current.open(items.find((item) => item.id === id)!));
   }

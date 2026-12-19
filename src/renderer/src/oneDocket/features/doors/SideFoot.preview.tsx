@@ -8,19 +8,23 @@ import type { RunningLine } from "./usageLines";
 export const previewClock = Date.UTC(2026, 11, 19, 19, 10);
 const HOUR = 60 * 60_000;
 
-// Real-shaped, never his: account names as Aliax profiles are named, shares as `accountMeter` gives them.
+// Real-shaped, never his: the catalog's model names, shares as `modelMeter` gives them.
+const made = (provider: RunningLine["provider"], model: string, share: number, hours: number, account = "one"): RunningLine => {
+  const meter = { share, resetsAt: previewClock + hours * HOUR, limited: share === 0 };
+  return { provider, model, ...meter, accounts: [{ account, ...meter }] };
+};
 const LINES: RunningLine[] = [
-  { provider: "claude", account: "studio", share: 0, resetsAt: previewClock + 2 * HOUR, limited: { until: previewClock + 2 * HOUR } },
-  { provider: "codex", account: "team-two", share: 0.06, resetsAt: previewClock + 40 * 60_000, limited: null },
-  { provider: "claude", account: "personal", share: 0.34, resetsAt: previewClock + 3 * HOUR, limited: null },
-  { provider: "codex", account: "team-one", share: 0.62, resetsAt: previewClock + 90 * HOUR, limited: null },
-  { provider: "antigravity", account: "a-long-account-name-that-cuts", share: 0.88, resetsAt: previewClock + 4 * HOUR, limited: null },
+  made("claude", "Fable 5.2", 0, 2),
+  made("codex", "GPT-6.3 Astra", 0.06, 0.7),
+  made("claude", "Opus 5.5", 0.34, 3),
+  made("codex", "GPT-6.2 Sol", 0.62, 90),
+  made("antigravity", "Gemini 4 Neon", 0.88, 4),
 ];
 const PICKS: Record<string, RunningLine[]> = {
   none: [],
   one: [LINES[3]!],
   three: [LINES[2]!, LINES[3]!, LINES[4]!],
-  low: [LINES[1]!, LINES[2]!],
+  low: [LINES[0]!, LINES[1]!, LINES[2]!],
   five: LINES,
 };
 
