@@ -42,6 +42,11 @@ export class Kept {
   }
 }
 
+/** How many landings share one check at most (mergeReview.ts `landStack`): the one whose turn it is and those it
+ *  takes with it. A stack that fails costs its one check more than landing each alone, and the odds of that grow with
+ *  its size. Here, beside the line, so the expected times (eta/host.ts) count a stack as one check without the landing. */
+export const STACK_MAX = 8
+
 /** How long a kept turn waits for its follower before the line moves on without it. */
 export const KEEP_MS = 60_000
 
@@ -79,6 +84,8 @@ interface Entry {
 export interface Rider {
   owner: string
   label: string
+  /** still taken: neither ended nor put back */
+  readonly riding: boolean
   /** Ends the run with the answer its own turn would have given. */
   done(value: unknown): void
   /** Back into the line in the place it had (by when it joined): its own turn decides. A run whose signal aborted
@@ -222,7 +229,16 @@ class Line {
       const [entry] = this.waiting.splice(i, 1)
       entry.rodeAt = Date.now()
       this.riding.push(entry)
-      riders.push({ owner, label: entry.label, done: (value) => this.rode(entry, value), back: () => this.back(entry) })
+      const line = this.riding
+      riders.push({
+        owner,
+        label: entry.label,
+        get riding() {
+          return line.includes(entry)
+        },
+        done: (value) => this.rode(entry, value),
+        back: () => this.back(entry)
+      })
     }
     if (riders.length) {
       for (const w of this.waiting) this.report(w)

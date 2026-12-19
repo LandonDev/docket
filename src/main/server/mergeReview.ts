@@ -45,7 +45,7 @@ import {
   type MergeBundle,
   type MergeResult
 } from './mergeBranch'
-import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait, type Rider } from './gateQueue'
+import { LeftQueue, STACK_MAX, gateQueue, lineOf, type GateQueue, type GateWait, type Rider } from './gateQueue'
 import { declaresGuards, declaresGuardsAt, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
@@ -406,6 +406,8 @@ interface Seat {
   /** where its branch is checked out (`branchTree`) */
   cwd: string
   line: string
+  /** the landings it took into its turn (`landStack`): put back in line if the stack throws */
+  riders?: Rider[]
 }
 /** One landing of a stack: the commit the call read, and the commit its rebase onto the one below it made. */
 interface Member {
@@ -417,9 +419,7 @@ interface Member {
   /** the commit it was rebased onto: the target's head for the first, the member below for the rest */
   base: string
 }
-/** How many landings share one check at most: the one whose turn it is and those it takes with it. A stack that
- *  fails costs its one check more than landing each alone, and the odds of that grow with its size. */
-export const STACK_MAX = 8
+export { STACK_MAX }
 
 /** The subjects of a bundle's `%h %s%n%b` log. */
 export function subjectsOf(commits: string): string[] {
@@ -2015,7 +2015,20 @@ ${bundle.diff}
     this.stage(flight, { at: 'gate', step, since: this.now() })
     // The landings waiting right behind it share its check (`landStack`). Null: it lands by itself, as below.
     const lead = this.seats.get(session.id)
-    const shared = lead ? await this.landStack(lead) : null
+    const shared = lead
+      ? await this.landStack(lead).catch((err: unknown) => {
+          // Thrown mid-stack: the landings it took go back in line with their lines saying so, and this one goes on by itself.
+          console.warn(`[landing] the stack under ${run.branch} stopped: ${err instanceof Error ? err.message : String(err)}`)
+          for (const rider of lead.riders ?? []) {
+            if (!rider.riding) continue
+            const seat = this.seats.get(rider.owner)
+            if (seat && !seat.flight.cancel.signal.aborted) this.stage(seat.flight, { at: 'queue', since: this.now(), ahead: [`land ${run.branch}`] })
+            rider.back()
+          }
+          if (flight.stage.at !== 'gate') this.stage(flight, { at: 'gate', step, since: this.now() })
+          return null
+        })
+      : null
     if (shared) return shared
     if (stop.aborted) return { kind: 'cancelled' }
     const isMarked = markedLanding(session)
@@ -2215,9 +2228,11 @@ ${bundle.diff}
     }
     if (stop.aborted || this.closed) return null
     const riders = new Map(this.queue.take(lead.line, session.id, picks.map((seat) => seat.session.id)).map((rider) => [rider.owner, rider]))
+    lead.riders = [...riders.values()]
     const since = this.now()
     /** Out of the stack and back in its place in line, where its own turn decides. */
     const back = (seat: Seat, rider: Rider, alone: boolean): void => {
+      if (!rider.riding) return
       if (alone) seat.flight.alone = true
       if (!seat.flight.cancel.signal.aborted) this.stage(seat.flight, { at: 'queue', since, ahead: [`land ${run.branch}`] })
       rider.back()
@@ -2312,12 +2327,18 @@ ${bundle.diff}
       // The last place a cancel, a close or a batch's new rule stops it, with no await between here and the merge's
       // start: nothing below is left half done. A batch that now lands all at once holds its own, by its own landing.
       if (shared.signal.aborted || this.closed || members.some((m) => this.mayHold(m.seat.session))) return giveUp(false)
-      const verdicts = new Map(members.map((m) => [m, { ...gate, line: this.gateRow(m.seat.session.id, step, m.seat.run.branch, gate.row ?? '') } satisfies GateVerdict]))
+      // Each landing's green row is written once its commit is in the target (`rowed`): a merge refused with nothing
+      // merged sends them back in line, to be checked again.
+      const verdicts = new Map(members.map((m) => [m, { ...gate, line: gateLine({ step, branch: m.seat.run.branch, ok: true, log: gate.row ?? '', at: this.now() }) } satisfies GateVerdict]))
+      const rowed = (): void => {
+        for (const m of members) this.gateRow(m.seat.session.id, step, m.seat.run.branch, gate.row ?? '')
+      }
       for (const m of members) this.stage(m.seat.flight, { at: 'merge' })
       let landings: Map<Member, Landing>
       try {
         // One move of the target, to the commit the step ran on, which holds each landing's own commit; by the commit, never a name.
         const result = await this.git.fastForwardMerge(run.cwd, top.seat.run.branch, run.target, run.push, top.head)
+        rowed()
         landings = new Map()
         for (const m of members) {
           let left: string | undefined
@@ -2335,6 +2356,15 @@ ${bundle.diff}
         }
       } catch (err) {
         const merge = err instanceof MergeRefusal ? (err.unknown ? ('unknown' as const) : err.merged ? ('unpushed' as const) : null) : null
+        if (!merge) {
+          // Nothing merged: the target moved under the stack (a push of his, Merge anyway) or the checkout was not fit.
+          // One race refuses no one: each goes back in line and is rebased again at its turn, the one whose turn it was
+          // by itself now, where its own refusal (if any) says why.
+          console.warn(`[landing] a stack of ${members.length} on ${run.target} merged nothing (${err instanceof Error ? err.message : String(err)}): back in line`)
+          this.stage(flight, { at: 'gate', step, since: this.now() })
+          return giveUp(false)
+        }
+        rowed()
         const why = err instanceof Error ? err.message : String(err)
         landings = new Map(members.map((m) => [m, { kind: 'refused', why: m === top ? why : `${why} (${m.seat.run.branch} was stacked under ${top.seat.run.branch} and shares that merge: ${members.length} waiting landings went as one.)`, gate: verdicts.get(m)!, rebased: false, ...(merge ? { merge } : {}) } satisfies Landing]))
       }

@@ -4556,11 +4556,36 @@ describe('landings that wait share one check', () => {
     expect(repo.landed.map((l) => l.branch).sort()).toEqual(['a', 'b'])
   })
 
-  it('a merge that is refused is refused for each of them, and nothing is said to have landed', async () => {
+  it('a target that moves under the stack refuses no one: nothing merged, no row written, each back in line, rebased again at its turn and landed', async () => {
+    const repo = stackRepo()
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    const step = gate()
+    repo.held.promise = step.closed
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    // A push of his lands on master while the shared check runs: the stack's fast-forward is no longer one.
+    repo.target.head = 'T9'
+    repo.held.promise = null
+    step.open()
+    await repo.drained()
+    // a by itself, rebased onto his push; then b and c share the next check.
+    expect(repo.gates).toEqual(['c+b+a+T0', 'a+T9', 'c+b+a+T9'])
+    expect(repo.target.head).toBe('c+b+a+T9')
+    for (const t of [a, b, c]) {
+      expect(repo.report(t)).toContain('LANDED. Merged')
+      // One green row each: none for the check whose stack never merged.
+      expect(reg.notices(t.id, 'gate').map((g) => g.gate!.ok)).toEqual([true])
+    }
+  })
+
+  it('a merge that went in while its push failed is said for each of them, under neither word, and rows each check that passed', async () => {
     const repo = stackRepo({
       git: {
         fastForwardMerge: async () => {
-          throw new MergeRefusal('the checkout at /repo has uncommitted changes to tracked files; commit or discard them before merging')
+          const refusal = new MergeRefusal('git push origin master failed: remote hung up')
+          refusal.merged = true
+          throw refusal
         }
       }
     })
@@ -4568,10 +4593,39 @@ describe('landings that wait share one check', () => {
     const line = await repo.lineUp([a, b])
     line.open()
     await repo.drained()
-    expect(repo.report(a)).toMatch(/NOT LANDED\. refused: the checkout at \/repo has uncommitted changes .* \(a was stacked under b and shares that merge: 2 waiting landings went as one\.\)/)
-    expect(repo.report(b)).toMatch(/NOT LANDED\. refused: the checkout at \/repo has uncommitted changes to tracked files; commit or discard them before merging$/m)
+    expect(repo.report(a)).toMatch(/refused: git push origin master failed: remote hung up \(a was stacked under b and shares that merge: 2 waiting landings went as one\.\)/)
+    expect(repo.report(b)).toMatch(/refused: git push origin master failed: remote hung up/)
+    for (const t of [a, b]) expect(reg.notices(t.id, 'gate').map((g) => g.gate!.ok)).toEqual([true])
     expect(repo.landed).toEqual([])
     expect(repo.calls.some((x) => x.startsWith('bring'))).toBe(false)
+  })
+
+  it("a stack that throws after it took its riders puts each back in line with its line saying so, and the one whose turn it was goes on by itself", async () => {
+    let asked = 0
+    // The read of whether the top commit declares guards throws, once: past the take, where nothing in the stack catches it.
+    const repo = stackRepo({
+      deps: {
+        declaresGuards: () => {
+          if (++asked === 1) throw new Error('package.json could not be read')
+          return false
+        }
+      }
+    })
+    reg.watchLanding((id) => repo.reviews.landing(id))
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    line.open()
+    await repo.drained()
+    expect(asked).toBeGreaterThan(1)
+    // b and c said they waited again before their own turn, never "running typecheck" from a check that never ran.
+    for (const t of [b, c]) {
+      const said = reg.landings.filter((l) => l.id === t.id).map((l) => l.line)
+      const ran = said.indexOf('Landing, running the checks')
+      expect(said.slice(ran + 1)).toContain('Landing, behind 1 in the queue')
+    }
+    for (const t of [a, b, c]) expect(repo.report(t)).toContain('LANDED. Merged')
+    // a by itself, then b and c on one check.
+    expect(repo.gates).toEqual(['a+T0', 'c+b+a+T0'])
   })
 
   it('a batch that lands all at once still holds: its landing shares no check, is held at its own checked commit, and the landings around it go as before', async () => {
