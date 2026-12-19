@@ -64,6 +64,11 @@ export class PageBook {
     this.pages.delete(id)
   }
 
+  /** An open that was refused: the page never was, and its number is the next page's. */
+  retract(id: string): void {
+    if (this.pages.delete(id) && id === `p${this.next - 1}`) this.next -= 1
+  }
+
   /** A thread's pages, oldest first. */
   of(threadId: string): PageEntry[] {
     return [...this.pages.values()].filter((p) => p.threadId === threadId)
