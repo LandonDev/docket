@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { openDb } from '../db'
 import { PlanThreadsArgsSchema, type PlanThreadsArgs } from '@shared/contract-runplan'
 import type { PlanThread, RunFact } from '@shared/runPlan'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { RunPlans, RunPlanStore, isRunPlanCall } from './index'
+import { readBriefFile } from './tool'
 
 function service(files: Record<string, string> = {}) {
   let t = 1_000
@@ -26,7 +30,7 @@ function service(files: Record<string, string> = {}) {
     },
     tell: (_m, line) => told.push(line),
     check: (_c, th) => refuse.get(th.title) ?? null,
-    readFile: (path) => files[path] ?? null
+    readFile: (path, root) => (path.startsWith(root + '/') ? (files[path] ?? null) : null)
   })
   plans.runner.open()
   return { plans, store, started, told, refuse, sessions }
@@ -140,6 +144,30 @@ describe('plan_threads, the run plan form', () => {
     expect(plan.hisRev).toBeUndefined()
     await settle()
     expect(started).toEqual([])
+  })
+})
+
+describe('a brief file', () => {
+  it('is read only inside the master\'s own folder, links resolved', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rp-brief-'))
+    const outside = mkdtempSync(join(tmpdir(), 'rp-out-'))
+    mkdirSync(join(root, 'briefs'))
+    writeFileSync(join(root, 'briefs', 'a.md'), 'brief A')
+    writeFileSync(join(outside, 'secret.txt'), 'not yours')
+    symlinkSync(join(outside, 'secret.txt'), join(root, 'briefs', 'link.md'))
+    symlinkSync(outside, join(root, 'away'))
+    expect(readBriefFile(join(root, 'briefs', 'a.md'), root)).toBe('brief A')
+    expect(readBriefFile(join(outside, 'secret.txt'), root)).toBeNull()
+    expect(readBriefFile(join(root, 'briefs', 'link.md'), root)).toBeNull()
+    expect(readBriefFile(join(root, 'away', 'secret.txt'), root)).toBeNull()
+    expect(readBriefFile(join(root, '..', basename(outside), 'secret.txt'), root)).toBeNull()
+    expect(readBriefFile(join(root, 'briefs'), root)).toBeNull()
+    expect(readBriefFile(join(root, 'nothing.md'), root)).toBeNull()
+  })
+
+  it('outside his folder is refused at the proposal', () => {
+    const { plans } = service({ '/elsewhere/b.md': 'x' })
+    expect(plans.propose(master, call({ threads: [{ title: 'A', briefPath: '/elsewhere/b.md' }] }))).toMatch(/cannot be read, or is outside your folder \(\/work\)/)
   })
 })
 

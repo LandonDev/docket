@@ -5,7 +5,7 @@ import { dropAnswers, failAnswers, FAILED_ANSWER } from './answerSeams'
 import { antigravityRowName, vault, type ServiceId } from 'aliax-core'
 import { configureMuseDirs, configureMuseSkills, migrateMuseDirs, removeGivenMuseDirs } from './museConfigDirs'
 import { hubFromEnv, type HubClient } from './hub'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve, basename } from 'node:path'
 import { handleM3a } from './m3a'
 import { withinRoots } from './fspaths'
@@ -276,7 +276,8 @@ import { markOwnWindow, needClearRefusal } from './needClear'
 import { localRefusal, markOwnerKey, operatorOpen, ownerPressRefusal, pressesAsHim } from './localCaller'
 import { hisPress } from './hisPress'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
-import { PLAN_BRIEF_MAX, type PlanThread, type RunFact } from '@shared/runPlan'
+import { readBriefFile } from './runPlan/tool'
+import type { PlanThread, RunFact } from '@shared/runPlan'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -3894,13 +3895,7 @@ export async function startServer(
     start: (masterId, t, brief, sessionId) => startPlanned(registry, masterId, t, runPlanPickOf(masterId, t), brief, sessionId),
     tell: (masterId, line) => registry.whisper(masterId, line),
     check: (caller, t) => planStartCheck(registry.get(caller.id) ?? (caller as SessionMeta), t, runPlanPickOf(caller.id, t)),
-    readFile: (path) => {
-      try {
-        return statSync(path).isFile() && statSync(path).size <= PLAN_BRIEF_MAX * 4 ? readFileSync(path, 'utf8') : null
-      } catch {
-        return null
-      }
-    }
+    readFile: readBriefFile
   })
   setRunPlans(runPlans)
   // The board's coming rows read the plan: each change, and each plan kept from before this boot (eta/host.ts `setRunPlan`).
