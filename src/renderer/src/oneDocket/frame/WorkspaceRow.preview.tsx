@@ -48,9 +48,12 @@ const STATES: [string, Row, boolean?][] = [
   ["unread 3", tab("Garden", 3)],
   ["unread 12", tab("Garden", 12)],
   ["unread 99+", tab("Garden", 140)],
-  ["working", tab("Garden", 0, 1)],
-  ["working, unread 3", tab("Garden", 3, 1)],
-  ["working, unread 12, active", tab("Garden", 12, 1), true],
+  ["working 1", tab("Garden", 0, 1)],
+  ["working 8", tab("Garden", 0, 8)],
+  ["working 12", tab("Garden", 0, 12)],
+  ["working 99+", tab("Garden", 0, 140)],
+  ["working 8, unread 3", tab("Garden", 3, 8)],
+  ["working 12, unread 12, active", tab("Garden", 12, 12), true],
   ["offline", tab("Garden", 0, 0, { offline: true })],
 ];
 
@@ -90,10 +93,10 @@ export function TabStates() {
               <span className="one-name" data-label="Chats">Chats</span>
               <span className="one-tail" />
             </Button>
-            <Tab row={tab("Garden", 3, 1)} active />
+            <Tab row={tab("Garden", 3, 8)} active />
             <Tab row={tab("Atlas")} />
             <Tab row={tab("Studio", 12)} />
-            <Tab row={tab("Field guide", 0, 1)} />
+            <Tab row={tab("Field guide", 0, 2)} />
             <Button variant="ghost" size="sm" className="one-more text-muted-foreground tabular-nums">
               +3<ChevronDown aria-hidden className="one-chev" />
             </Button>

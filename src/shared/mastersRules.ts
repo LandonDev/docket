@@ -45,6 +45,17 @@ export const threadAtWork = (status: string): boolean =>
 export const batchThreadStatus = (status: string, busy: boolean | undefined): string =>
   busy && (status === 'idle' || status === 'done') ? 'watching' : status
 
+/** Does this thread count as one at work: its own turn, never a subagent's (its parent stands for it). A thread at
+ *  rest over its own landing or live subagents is watching, as in its master's brief (`batchThreadStatus`). A
+ *  master resting over its batch adds nothing: its threads are the count. Its own running turn adds one. */
+export function ownWork(
+  m: { status: string; isMaster?: boolean; parentId?: string | null; landing?: unknown; treeHasLiveWork?: boolean }
+): number {
+  if (m.parentId) return 0
+  if (m.isMaster) return m.status === 'starting' || m.status === 'running' ? 1 : 0
+  return threadAtWork(batchThreadStatus(m.status, !!m.landing || m.treeHasLiveWork)) ? 1 : 0
+}
+
 type BatchBrief = Pick<HeldMaster, 'id' | 'threads' | 'runningStep'>
 
 /** Is anything of this batch at work, at any depth: a thread of it (`threadAtWork`), a step of its end, or the batch

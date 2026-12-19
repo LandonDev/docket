@@ -72,11 +72,20 @@ but no workspace yet waits for its row. `unreadByTab` counts each unread
 root once by wire host and session ID. Children and housed rows add no
 second badge.
 
-`runningByTab` uses the same owner and wire key. It counts a root once
-when its turn or a batch member’s turn starts or runs. This includes a
-remote child that only the master’s brief lists so far. A queued, waiting
-or finished thread adds nothing. A question on one member does not hide
-work on another. A forecast alone cannot light the mark.
+`workingByTab` uses the same owner and wire key. It counts the threads at
+work in a tab: every thread starting, running, watching or queued
+(`threadAtWork`, `ownWork` in src/shared/mastersRules.ts), at any depth of
+a batch, each once. A thread at rest over its own landing or live
+subagents is watching. A subagent adds nothing: its thread stands for it.
+A master adds one only while its own turn runs: resting over its batch,
+its threads are the count. Each activity row carries its part as `atWork`,
+and a master's row adds the threads of its batch that only its brief
+lists, a far sub-master's batch included, so a Mac and the box agree. A
+thread done, failed, stopped, paused or waiting on him adds nothing. The
+tab draws the number after the working mark, on the tab's trailing edge.
+The unread count keeps its own place after the name. A narrow row drops
+the unread count first (`compact`), then the working number (`minimal`);
+the mark stays.
 
 Hover over a tab to see how many roots are running. Chats combines both
 chat homes. Pages marks each home separately. Activity keeps the marks

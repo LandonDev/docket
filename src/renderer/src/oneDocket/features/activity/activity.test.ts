@@ -128,6 +128,52 @@ describe('activity rows', () => {
     })
   })
 
+  describe('threads at work', () => {
+    const atWork = (m: SessionMeta, extra: Partial<ActivityInput> = {}) => snapshot([m], extra).rows[0].atWork
+
+    it('counts a thread starting, running, watching or queued, and one at rest over a landing or live subagents', () => {
+      for (const status of ['starting', 'running', 'watching', 'queued'] as const) expect(atWork(meta('t', { status }))).toBe(1)
+      expect(atWork(meta('t', { status: 'idle', treeHasLiveWork: true }))).toBe(1)
+      expect(atWork(meta('t', { status: 'done', landing: true } as Partial<SessionMeta>))).toBe(1)
+    })
+
+    it('counts none done, failed, stopped, paused, at rest or waiting on him, and never a subagent', () => {
+      for (const status of ['done', 'error', 'stopped', 'paused', 'idle', 'waiting'] as const)
+        expect(atWork(meta('t', { status }))).toBe(0)
+      const rows = snapshot([meta('t'), meta('agent', { parentId: 't' })]).rows
+      expect(rows.map((r) => r.atWork)).toEqual([1, 0])
+    })
+
+    it('adds a master only for its own turn, and its far batch from the brief, each thread once', () => {
+      const far = (id: string, status: string) => ({ host: 'box', id, status, title: id })
+      const brief = {
+        id: 'm',
+        needs: [],
+        threads: [far('a', 'running'), far('a', 'running'), far('q', 'queued'), far('w', 'watching'), far('d', 'done'), far('e', 'error'), far('p', 'paused'), far('h', 'waiting'), far('here', 'running')]
+      } as unknown as HeldMaster
+      const briefs = new Map([[threadKey(ref('m')), brief]])
+      const rows = (status: SessionMeta['status']) =>
+        snapshot([meta('m', { isMaster: true, status }), meta('here', { masterId: 'm' })], { briefs }).rows
+      // Resting: the three far threads at work. The one with a row here counts on its own row.
+      expect(rows('idle').map((r) => r.atWork)).toEqual([3, 1])
+      expect(rows('watching')[0].atWork).toBe(3)
+      expect(rows('running')[0].atWork).toBe(4)
+    })
+
+    it('counts a far sub-master by its own turn and its batch a level down', () => {
+      const far = (id: string, status: string) => ({ host: 'box', id, status, title: id })
+      const top = { id: 'm', needs: [], threads: [far('sub', 'watching'), far('a', 'running')] } as unknown as HeldMaster
+      const sub = { id: 'sub', parent: 'm', needs: [], threads: [far('x', 'running'), far('y', 'starting'), far('z', 'done')] } as unknown as HeldMaster
+      const briefs = new Map([
+        [threadKey(ref('m')), top],
+        [threadKey({ host: 'box', sessionId: 'sub' }), sub]
+      ])
+      expect(atWork(meta('m', { isMaster: true, status: 'idle' }), { briefs })).toBe(3)
+      top.threads[0].status = 'running'
+      expect(atWork(meta('m', { isMaster: true, status: 'idle' }), { briefs })).toBe(4)
+    })
+  })
+
   it('keeps a remote job under its master once, then resolves its native project and descendants', () => {
     const master = meta('m', { isMaster: true, scope: 'work', workspaceId: 'job' })
     const pointer = { host: 'box', id: 'b', status: 'waiting', title: 'Build' }

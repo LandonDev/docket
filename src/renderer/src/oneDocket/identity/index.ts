@@ -117,22 +117,29 @@ type TabItem = {
 
 export type UnreadItem = TabItem & { unread: boolean };
 
-type BatchMember = {
-  row: { status: string; wait?: unknown };
-  children?: readonly BatchMember[];
-  pending?: readonly { status: string }[];
+type WorkMember = {
+  row: { ref: { host: string; sessionId: string }; atWork?: number };
+  children?: readonly WorkMember[];
 };
-
-const working = ({ status }: { status: string }) => status === "starting" || status === "running";
-
-// A master can need an answer for one child while another still works.
-// Neither the family's section nor a forecast tells us a turn is running.
-function batchRunning(item: BatchMember): boolean {
-  return (!item.row.wait && working(item.row)) || !!item.pending?.some(working) || !!item.children?.some(batchRunning);
-}
-
-export function runningByTab(identity: WorkspaceIdentity, items: Iterable<TabItem & BatchMember>) {
-  return countByTab(identity, items, batchRunning);
+/** Threads at work by tab: each root's own count (`atWork`: `ownWork`, src/shared/mastersRules.ts) and that of every
+ *  thread of its batch at any depth, credited to the root's tab. A thread listed twice, as a root and under its
+ *  master, counts once. A tab with none has no entry. */
+export function workingByTab(identity: WorkspaceIdentity, items: Iterable<TabItem & WorkMember>) {
+  const counts = new Map<WorkspaceKey, number>();
+  const seen = new Set<string>();
+  const sum = (item: WorkMember, depth = 0): number => {
+    const id = JSON.stringify([identity.wireHost(item.row.ref.host), item.row.ref.sessionId]);
+    if (seen.has(id) || depth > 64) return 0;
+    seen.add(id);
+    return (item.children ?? []).reduce((n, child) => n + sum(child, depth + 1), item.row.atWork ?? 0);
+  };
+  for (const item of items) {
+    if (item.row.parentId) continue;
+    const key = threadWorkspace(identity, item.row, item.sector);
+    const n = key ? sum(item) : 0;
+    if (key && n) counts.set(key, (counts.get(key) ?? 0) + n);
+  }
+  return counts;
 }
 
 export function unreadByTab(identity: WorkspaceIdentity, items: Iterable<UnreadItem>) {

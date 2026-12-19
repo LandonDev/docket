@@ -1,6 +1,6 @@
 import { coverFrame, frameCovered, onCoverChange } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
-import { runningByTab, unreadByTab, type WorkspaceKey } from "../identity";
+import { unreadByTab, workingByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
 import { shell, useShell } from "../../stores/shell";
@@ -30,6 +30,7 @@ import { workPlaceRows } from "../../lib/workPlaces";
 import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
 import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
+import { ownWork } from "@shared/mastersRules";
 import { activityRoots, section as activitySection } from "../features/sidebar/scope";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
 import { bringThreadForward } from "../../lib/openWorkChild";
@@ -169,13 +170,16 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     const masters = railMasters(metas);
     const housed = housedIds(metas, masters);
     // Before Activity connects, fold the native batch rows under the same roots.
-    type Child = { row: { status: string }; children?: Child[] };
+    type Child = { row: { ref: ThreadRef; atWork: number }; children?: Child[] };
     const batches = new Map<string, Child[]>();
     if (!activity) {
       for (const id of masters) batches.set(id, []);
       for (const m of metas) {
         const owner = batchHome(m, masters);
-        if (owner) batches.get(owner)!.push({ row: m, children: batches.get(m.id) });
+        if (owner) batches.get(owner)!.push({
+          row: { ref: { host: host(m.environmentId), sessionId: m.id }, atWork: ownWork(m) },
+          children: batches.get(m.id),
+        });
       }
     }
     const byThread = new Map(activity?.rows.map(row => [threadKey(row.ref), row]));
@@ -195,7 +199,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           label: tab?.label ?? "Chats",
           children: batches.get(m.id),
           row: {
-            ref, workspace, status: m.status, linkFrom: m.linkFrom, projectId: m.projectId,
+            ref, workspace, status: m.status, atWork: ownWork(m), linkFrom: m.linkFrom, projectId: m.projectId,
             scope: m.scope === "work" ? "work" as const : "code" as const, housed: false,
           },
           needsYou: native.needsYou || match?.needsYou === true,
@@ -206,10 +210,10 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const counts = useMemo(() => {
     let unread = 0,
       running = 0;
-    // A resting master can have a running child. Count the same roots as
-    // Overview once its provider and slot register, retaining the native fallback.
+    // A tab counts every thread at work under the same roots as Overview once
+    // its provider and slot register, retaining the native fallback.
     const roots = activity && activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
-    const working = runningByTab(identity, roots ? roots.values() : threads);
+    const working = workingByTab(identity, roots ? roots.values() : threads);
     if (slots.overview && !(overview && fallbackVisit) && roots) {
       for (const item of roots.values()) {
         const group = activitySection(item);

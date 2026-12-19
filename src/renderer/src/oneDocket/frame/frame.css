@@ -93,11 +93,14 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  min-width: 16px;
+  min-width: 26px;
 }
+/* The working mark and its number are one unit, on the tab's trailing edge. */
 .one-work {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
   margin-inline-start: auto;
 }
 /* The right-hand controls keep one 4px step from Inbox to New. */
@@ -160,6 +163,10 @@
 }
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-tail {
   min-width: 14px;
+}
+/* A narrow row drops the unread count first, then the working number. The mark stays. */
+.one-top[data-fit="minimal"] .one-working {
+  display: none;
 }
 /* Chats without its name is a glyph alone: centred until it has a mark. */
 .one-top[data-fit="dense"] .one-chats .one-tail:empty,

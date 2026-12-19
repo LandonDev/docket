@@ -3,7 +3,7 @@ import type { WorkspaceLink } from "@shared/contract-work-links";
 import { tabsFromDump, type Computer } from "../../../../../scripts/one-docket-tabs";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import {
-  chatKey, jobHome, moveSavedOrder, moveSavedState, runningByTab, unreadByTab, workspaceIdentity, workspaceKey,
+  chatKey, jobHome, moveSavedOrder, moveSavedState, unreadByTab, workingByTab, workspaceIdentity, workspaceKey,
   type Computers, type MemberRef, type WorkspaceIdentity, type WorkspaceKey,
 } from "./index";
 
@@ -174,40 +174,48 @@ describe("tabs and members", () => {
     expect(Object.fromEntries(counts)).toEqual({ "job:garden": 1, "job:shop": 1, workChats: 1 });
   });
 
-  it("counts working roots by wire host in the owning job or loose chat home", () => {
-    const model = identity([local, far, garden, shop], [link(), shared]);
-    const root = { ref: { host: site.host, sessionId: "same" }, workspace: site, scope: "code" as const, housed: false, status: "running" };
-    const peer = { ...root, ref: { host: "box", sessionId: "same" }, workspace: { host: "box", workspaceId: far.id } };
-    const loose = { ...root, workspace: null, ref: { host: "box", sessionId: "chat" } };
-    const counts = runningByTab(model, [
-      { row: root }, { row: { ...root, ref: { ...root.ref, host: "local" } } }, { row: peer },
-      { row: { ...peer, ref: { host: "box", sessionId: "other" }, linkFrom: { host: "box", workspaceId: shop.id } } },
-      { row: loose }, { row: { ...loose, scope: "work", ref: { host: "local", sessionId: "chat" } } },
-      { row: { ...loose, projectId: "loading", ref: { host: "box", sessionId: "filed" } } },
-      { row: { ...root, housed: true, ref: { host: "box", sessionId: "batch" } } },
-      { row: { ...root, parentId: "same", ref: { host: "box", sessionId: "agent" } } },
-    ]);
-    expect(Object.fromEntries(counts)).toEqual({ "job:garden": 2, "job:shop": 1, chats: 1, workChats: 1 });
-  });
-
-  it("counts a master once for its own turn, a nested batch or a live child still loading", () => {
-    const model = identity([local]);
-    const root = (sessionId: string, status: string) => ({
-      workspace: site, scope: "code" as const, housed: false, ref: { host: site.host, sessionId }, status,
+  describe("threads at work by tab", () => {
+    const row = (sessionId: string, atWork: number, extra: object = {}) => ({
+      workspace: site, scope: "code" as const, housed: false, ref: { host: site.host, sessionId }, atWork, ...extra,
     });
-    const counts = runningByTab(model, [
-      { row: root("own", "running"), children: [{ row: { status: "running" } }] },
-      { row: root("nested", "idle"), children: [
-        { row: { status: "waiting" } },
-        { row: { status: "watching" }, children: [{ row: { status: "starting" } }] },
-      ] },
-      { row: root("pending", "waiting"), pending: [{ status: "running" }, { status: "starting" }] },
-      { row: { ...root("held", "running"), wait: { kind: "slot" } } },
-      ...["queued", "waiting", "stopped", "paused", "idle", "watching", "done", "error"].map(status => ({
-        row: root(status, status), children: [{ row: { status } }], pending: [{ status }],
-      })),
-    ]);
-    expect([...counts]).toEqual([["code:wl_site", 3]]);
+    const member = (sessionId: string, atWork = 1) => ({ row: row(sessionId, atWork, { housed: true }) });
+
+    it("adds two plain threads to the five under a resting master: seven", () => {
+      const counts = workingByTab(identity([local]), [
+        { row: row("a", 1) }, { row: row("b", 1) },
+        { row: row("master", 0), children: ["c", "d", "e", "f", "g"].map(id => member(id)) },
+        { row: row("done", 0) },
+      ]);
+      expect([...counts]).toEqual([["code:wl_site", 7]]);
+    });
+
+    it("counts a thread once when it is listed as a root and under its master, on either name of its host", () => {
+      const twice = member("c");
+      const counts = workingByTab(identity([local]), [
+        { row: row("master", 1), children: [twice, twice] },
+        { row: { ...twice.row, ref: { host: "local", sessionId: "c" } } },
+        { row: row("master", 1) },
+      ]);
+      expect([...counts]).toEqual([["code:wl_site", 2]]);
+    });
+
+    it("counts a sub-master's threads two levels down, and never a subagent row", () => {
+      const counts = workingByTab(identity([local]), [
+        { row: row("master", 0), children: [{ ...member("sub", 0), children: [member("x"), member("y")] }, member("z")] },
+        { row: row("agent", 1, { parentId: "x" }) },
+      ]);
+      expect([...counts]).toEqual([["code:wl_site", 3]]);
+    });
+
+    it("credits each tab its own and leaves a tab with none at work out", () => {
+      const model = identity([local, far, garden, shop], [link(), shared]);
+      const counts = workingByTab(model, [
+        { row: row("a", 2) },
+        { row: row("rest", 0, { ref: { host: "box", sessionId: "rest" }, workspace: { host: "box", workspaceId: shop.id } }) },
+        { row: row("chat", 1, { workspace: null }) },
+      ]);
+      expect(Object.fromEntries(counts)).toEqual({ "job:garden": 2, chats: 1 });
+    });
   });
 
   it("counts a host's unread root only in its owning tab, never its housed batch, children or read rows", () => {

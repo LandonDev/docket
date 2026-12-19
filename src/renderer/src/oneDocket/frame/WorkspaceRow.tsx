@@ -24,27 +24,40 @@ function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...tabAppearance(row.key, row.glyph, row.look).glyph} projectKey={row.key} workspaceId={row.repoId} className={size} />;
 }
 
-const unreadCount = (count: number) => count > 99 ? "99+" : String(count);
+const capped = (count: number) => count > 99 ? "99+" : String(count);
 
-/** The tail's reserved width: a 14px mark or two digits come and go inside
- *  it, and it matches the 16px glyph, so a resting name sits centred. */
-const TAIL = 16;
+/** The tail's reserved width: the working mark with one digit, or an unread
+ *  count of up to three, comes and goes inside it without moving a tab. */
+const TAIL = 26;
 
-/** What the tail takes after a name: its 4px gap, then the reserved slot or
- *  the unread count (8px a digit) and the 14px mark, 8px apart. */
+/** What the tail takes after a name: its 4px gap, then the reserved slot,
+ *  or the unread count (8px a digit) and the working unit (a 14px mark, 4px,
+ *  its number) 8px apart. */
 export function tailWidth(count: number, running: number) {
-  const unread = count ? 8 * unreadCount(count).length : 0;
-  return 4 + Math.max(TAIL, unread + (running ? 14 : 0) + (unread && running ? 8 : 0));
+  const unread = count ? 8 * capped(count).length : 0;
+  const work = running ? 18 + 8 * capped(running).length : 0;
+  return 4 + Math.max(TAIL, unread + work + (unread && work ? 8 : 0));
+}
+
+/** The threads at work: the mark and, 4px after it, how many. One unit, so
+ *  the number never reads as the unread count. */
+function Working({ count, sample }: { count: number; sample?: boolean }) {
+  return (
+    <span className="one-work">
+      {sample ? <span className="size-3.5" /> : <RunningMark />}
+      <span className="one-working text-xs font-normal tabular-nums text-muted-foreground">{capped(count)}</span>
+    </span>
+  );
 }
 
 /** After a name, each in its own place: the unread count 4px from the name,
- *  the working mark on the tab's trailing edge. A sample holds the mark's
+ *  the working unit on the tab's trailing edge. A sample holds the mark's
  *  box alone, so the measuring rack never mounts a spinner. */
 function Tail({ count, running, sample }: { count: number; running: number; sample?: boolean }) {
   return (
     <span className="one-tail">
-      {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(count)}</span>}
-      {running > 0 && <span className="one-work">{sample ? <span className="size-3.5" /> : <RunningMark />}</span>}
+      {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{capped(count)}</span>}
+      {running > 0 && <Working count={running} sample={sample} />}
     </span>
   );
 }
@@ -53,7 +66,7 @@ function menuRow(row: Row, show = false): Extract<MenuRow, { kind: "item" }> {
   return {
     kind: "item", id: show ? "show:" + row.key : row.key, label: show ? "Show " + row.label : row.label,
     icon: () => glyph(row, "size-3.5"),
-    end: row.running ? <RunningMark /> : undefined,
+    end: row.running ? <Working count={row.running} /> : undefined,
     description: row.detail, hint: row.count ? String(row.count) : undefined,
   };
 }

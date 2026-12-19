@@ -3,7 +3,7 @@ import type { BoardDigest } from '@shared/contract-batch'
 import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
 import { percentOf } from '@shared/etaPercent'
 import { etaLive } from '@shared/etaWords'
-import { finishOf, masterRunning, needsOf, subsOf, threadOut, type HeldMaster } from '@shared/mastersRules'
+import { finishOf, masterRunning, needsOf, ownWork, subsOf, threadAtWork, threadOut, type HeldMaster } from '@shared/mastersRules'
 import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
@@ -65,6 +65,9 @@ export type ActivityRow = Pick<
   isMaster: boolean
   housed: boolean
   pendingChildren: readonly { ref: ThreadRef; title: string; status: string }[]
+  /** Threads at work that this row stands for (`ownWork`), plus, on a master, those of its batch the window holds
+   *  no row for, at any depth. A sum over the rows counts each thread once. */
+  atWork?: number
   phase: EtaSummary['phase'] | SessionMeta['status'] | NonNullable<SessionMeta['activityKind']>
   currentTask: string | null
   latestStep: string | null
@@ -221,6 +224,20 @@ export function projectActivity(
     pending.set(key, [...children.values()])
   }
   const subs = subsOf(briefs.values())
+  // A far batch has no rows here. Its master's brief says which of its threads are at work, each once.
+  const told = new Set<string>()
+  const farWork = (brief: HeldMaster, depth = 0): number => {
+    let sum = 0
+    for (const t of brief.threads) {
+      const key = threadKey({ host: t.host, sessionId: t.id })
+      if (byId.has(t.id) || told.has(key)) continue
+      told.add(key)
+      const own = briefs.get(key)
+      if (!own) sum += threadAtWork(t.status) ? 1 : 0
+      else sum += (t.status === 'starting' || t.status === 'running' ? 1 : 0) + (depth < 8 ? farWork(own, depth + 1) : 0)
+    }
+    return sum
+  }
 
   return metas.map((m) => {
     const host = byEnv.get(m.environmentId)
@@ -328,6 +345,7 @@ export function projectActivity(
         isMaster: !!m.isMaster,
         housed: housed.has(m.id),
         pendingChildren: pending.get(key) ?? [],
+        atWork: ownWork(m) + (brief ? farWork(brief) : 0),
         title: m.title,
         environmentId: m.environmentId,
         provider: m.provider,

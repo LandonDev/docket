@@ -144,7 +144,7 @@ it("keeps the origin badge and pending project out of Chats before activity load
   expect(badge("Chats")).toBeUndefined();
 });
 
-it("marks a resting master for its batch and combines loose Code and Work runs in Chats before Activity loads", () => {
+it("counts a resting master's batch on its tab and loose Code, Work and queued threads in Chats before Activity loads", () => {
   const base = sessionStore.metaOf("linked")!;
   const loose = { ...base, workspaceId: null, cwd: "~", status: "running" as const };
   sessionStore.reset();
@@ -158,7 +158,8 @@ it("marks a resting master for its batch and combines loose Code and Work runs i
   render(<Frame {...props} />);
   const running = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-description");
   expect(running("Operations")).toBe("1 running");
-  expect(running("Chats")).toBe("2 running");
+  // A queued thread is at work by the app's one rule, so Chats counts the Work run, the Code run and the queued one.
+  expect(running("Chats")).toBe("3 running");
   expect(document.querySelectorAll(".one-chats [data-state=working]")).toHaveLength(1);
 });
 
