@@ -1,3 +1,4 @@
+import { STACK_MAX } from '../gateQueue'
 import { passOf } from '@shared/batchPass'
 import type { DatabaseSync } from 'node:sqlite'
 import type { BatchStep } from '@shared/contract-batch'
@@ -1579,12 +1580,28 @@ export class Etas {
     return this.model.read('gate')?.median ?? GATE_RUN_MS
   }
 
-  /** What the runs ahead of a landing take: each by its own kind, the one running by what is left of it (a fifth of its length at least). */
+  /**
+   * What the runs ahead of a landing take: each by its own kind, the one running by what is left of it (a fifth of
+   * its length at least). Landings waiting one after another share a check (mergeReview.ts `landStack`): the first
+   * whose turn comes takes those right behind it, up to `STACK_MAX` in all, so such a row of them costs one check of
+   * their kind, not one each. A landing that cannot share (a project thread's, a batch's that holds) is counted the
+   * same, since the line does not say which those are: a row of landings may run longer than this says.
+   */
   private gateAheadMs(runs: readonly QueueRun[]): number {
-    return runs.reduce((sum, run) => {
-      const each = this.gateEach(this.gateKindOf(run))
-      return sum + (run.running === undefined ? each : Math.max(each - run.running, each * 0.2))
-    }, 0)
+    let sum = 0
+    let shared: { kind: string; n: number } | null = null
+    for (const run of runs) {
+      const kind = this.gateKindOf(run)
+      const waits = run.running === undefined && !run.key && /^land\b/i.test(run.label)
+      if (waits && shared && shared.kind === kind && shared.n < STACK_MAX) {
+        shared.n++
+        continue
+      }
+      shared = waits ? { kind, n: 1 } : null
+      const each = this.gateEach(kind)
+      sum += run.running === undefined ? each : Math.max(each - run.running, each * 0.2)
+    }
+    return sum
   }
 
   /** The box's load now, as far as it is known. */
