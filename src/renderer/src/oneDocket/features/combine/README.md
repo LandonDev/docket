@@ -10,6 +10,8 @@ Both entry points use the same link. The hook reads each job home once on connec
 
 The layout keeps the last confirmed links for each home in memory and in local storage by wire ID. When the home is out of reach, those links keep repos in the project. Retry asks for the home again. Add and Remove wait for a fresh answer. An empty answer clears the saved links.
 
+A project's Add code dialog also offers New code folder… when `model.pickFolder` is set and this window may call `workspace.create`. The layout sets it from the shell's folder chooser (`rail.onPickFolder`), the one New workspace uses, so Docket picks the computer. A folder Docket already knows is ticked. Any other goes through `NewWorkspaceDialog` first, then arrives ticked. Nothing is linked until he presses Add: the link is still `model.add`. If that link is refused, the folder stays a workspace of its own and the dialog says so. New workspace's Code folder kind lists the ready projects. With one chosen it opens that project's Add code dialog on the folder chooser (`choosing`).
+
 While `model.state(job)` differs from `"ready"`, use the identity built from saved links for display only. Never offer to start a thread in the repo or perform any other action on the strength of saved membership alone.
 
 A reachable computer with Work off yields to the live home. Once the registry has loaded, the window forgets links for computers it no longer lists.

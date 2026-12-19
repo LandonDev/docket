@@ -191,6 +191,11 @@ offers a Work project or a code folder. A project uses the linked box
 when Work is on there, otherwise this computer with Work on. A read-only
 link cannot create a project. The folder button opens the rail’s existing
 local picker. The shell handles known folders and the setup of new ones.
+With projects open, the code folder kind lists them under **Project**,
+None first. A chosen project opens its Add code dialog on the folder
+chooser, so the folder joins the project by that dialog's Add press.
+A project's Add code dialog has the same door: **New code folder…**
+([workspace links](workspace-links.md#add-code)).
 
 The table follows the old door numbers. `OneLayout` passes its existing
 rail callbacks through `FramePorts.rail`. The menu and dialogs

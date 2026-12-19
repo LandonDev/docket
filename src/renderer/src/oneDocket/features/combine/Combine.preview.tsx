@@ -61,6 +61,8 @@ export function CombinePreview({ side = "job", scene = "list" }: { side?: "job" 
       return "ready";
     },
     retry: () => setReady(true),
+    // The folder dialog is the computer's own: a preview has none to open.
+    pickFolder: () => {},
     add: async () => {
       if (scene === "error") throw new Error("Access changed. Check the project and try again.");
     },

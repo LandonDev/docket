@@ -680,6 +680,18 @@ one removal fails, retry to remove the rest. Other jobs keep their links.
 The checkout and existing threads stay in place. See
 [project threads](#project-threads) for what changes on the next Work call.
 
+A repo Docket does not list yet comes in through **New code folder…**
+under the list, shown for a job this window may change. It opens the
+folder chooser New workspace uses (`chooseFolder` in the shell, passed as
+`rail.onPickFolder` and `model.pickFolder`), on the computer Docket
+picks. A folder Docket knows is ticked. Any other passes New workspace's
+own dialog (`NewWorkspaceDialog`, `workspace.create`) and then arrives
+ticked. The link is still made by the **Add** press alone, through
+`work.links.set`: making the folder links nothing, and no thread or tool
+can press either. If the home refuses the link, the folder stays a
+workspace with its own tab and the dialog says so in one line. Clone by
+URL and a new empty repo are not offered, because Docket has no such act.
+
 Under `src/renderer/src/oneDocket/`, `features/pages/ProjectCode.tsx`
 and `frame/WorkspaceRow.tsx` open `features/combine/AddDialog.tsx`.
 `useWorkspaceLinks` reads the home’s list and takes replacement pushes.
