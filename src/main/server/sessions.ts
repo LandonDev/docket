@@ -832,6 +832,8 @@ const QUIET_AWAY_PREFIX = 'quietAway:'
 type AwayDelivery = false | 'quiet' | 'normal'
 /** The cards a thread's wait holds open, by request id (SessionRegistry.keepOpenCards). */
 const OPEN_CARDS_PREFIX = 'openCards:'
+/** A thread adopted into a batch after its first message: its batch block rides its next delivered message (batchContext.ts). */
+const BATCH_OWED_PREFIX = 'batchContextOwed:'
 /** The threads `startWith` made whose first message is not on disk yet (`oweBrief`). */
 const OWED_BRIEFS = 'startWith.owedBriefs'
 /** The statuses that end a turn, or start the next: a question asked before one is no longer waited on (openQuestions). */
@@ -4378,6 +4380,22 @@ export class SessionRegistry {
     if (next) this.notifyMeta(next)
     // It ran before it joined: at its next turn it hears the master's standing rules whole (masterRules.ts).
     this.masterRules.adopted(sessionId)
+    // And its batch, once, as a thread of the batch opens knowing it (batchContext.ts).
+    if (this.store.hasUserText(sessionId)) this.store.setSetting(BATCH_OWED_PREFIX + sessionId, '1')
+  }
+
+  /** A batch thread's `<batch-context>` (batchContext.ts): null outside every batch. */
+  private batchBlockOf(meta: SessionMeta): Promise<string | null> {
+    const masterId = meta.parentId ? null : meta.masterId
+    if (!masterId) return Promise.resolve(null)
+    const master = this.store.getSession(masterId) ?? null
+    return batchContext({
+      reader: meta,
+      master,
+      masterHost: master ? null : farMasterHost(meta, (id) => this.store.getSession(id) ?? null),
+      threads: this.indexOf().byMaster.get(masterId) ?? [],
+      reach: (s) => this.reachOf(meta, s)
+    })
   }
 
   /** A thread's batch is gone (its master's host says so, crossHost.child `known: false`): it is a thread of his own
@@ -5818,17 +5836,8 @@ export class SessionRegistry {
       // A batch thread opens knowing its batch (batchContext.ts): the batch-mates this computer holds, named only
       // where this thread reads them whole, and one pointer to its master's notes. Whatever window started it.
       const masterId = first && !meta.parentId ? meta.masterId : null
-      if (masterId) {
-        const master = this.store.getSession(masterId) ?? null
-        const batch = await batchContext({
-          reader: meta,
-          master,
-          masterHost: master ? null : farMasterHost(meta, (id) => this.store.getSession(id) ?? null),
-          threads: this.indexOf().byMaster.get(masterId) ?? [],
-          reach: (s) => this.reachOf(meta, s)
-        })
-        if (batch) out = `${batch}\n\n${out}`
-      }
+      const batch = masterId ? await this.batchBlockOf(meta) : null
+      if (batch) out = `${batch}\n\n${out}`
       // Shared context (M8): root project threads open knowing the project —
       // the journal, the sibling transcripts, the journal-append contract.
       if (first && !meta.parentId && meta.projectId) {
@@ -5850,6 +5859,13 @@ export class SessionRegistry {
           out = `${ctx}\n\n${out}`
         }
       }
+    }
+    // A thread adopted into a batch after its first message reads its batch block once, ahead of the next message its
+    // harness takes (setBatchMembership): never with a compaction's command, never with a watchdog's retry as handed.
+    const adopted = !first && !opts?.prepared && (opts?.forward || !isCompactCommand(text)) && this.store.getSetting(BATCH_OWED_PREFIX + sessionId) !== null
+    if (adopted) {
+      const batch = await this.batchBlockOf(meta)
+      if (batch) out = `${batch}\n\n${out}`
     }
     // A NEW pass re-arms the task-list contract in-band: the thread
     // preamble that demanded it rode the FIRST message only, and by later
@@ -6111,6 +6127,8 @@ export class SessionRegistry {
         throw err
       }
     } finally {
+      // The adopted thread's batch block was read: a send that failed owes it still.
+      if (delivered && adopted) this.store.setSetting(BATCH_OWED_PREFIX + sessionId, null)
       this.inFlightDone(sessionId, flight)
       // Reports the harness took leave the disk even when the registry closes meanwhile: a restart must not send them twice.
       // A send the watchdog took over leaves its reports to the watchdog (recoverSilence).

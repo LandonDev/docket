@@ -21,6 +21,8 @@ import { CrossHostThreads } from './remote/crossHostThreads'
 
 const sends = new Map<string, string[]>()
 const ctxs = new Map<string, DriverCtx>()
+/** Threads whose next send the harness refuses, once. */
+const failing = new Set<string>()
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: {
     claude: {
@@ -30,6 +32,7 @@ vi.mock('./drivers', () => ({
         ctxs.set(id, ctx)
         return {
           send: async (text: string) => {
+            if (failing.delete(id)) throw new Error('the harness refused it')
             sends.set(id, [...(sends.get(id) ?? []), text])
             ctx.emit({ type: 'status', status: 'running' })
           },
@@ -59,6 +62,7 @@ beforeEach(async () => {
   setOrchestrationRegistry(registry)
   sends.clear()
   ctxs.clear()
+  failing.clear()
 })
 afterEach(async () => {
   await registry.close()
@@ -193,6 +197,93 @@ describe('a job master’s batch', () => {
   })
 })
 
+describe('a thread adopted into a batch after its first message', () => {
+  const sent = (id: string, n: number): string => sends.get(id)?.[n] ?? ''
+
+  it('reads the batch block once, after the master’s rules in the next message its harness takes, and no project block again', async () => {
+    const m = await master()
+    const a = await start(m, { title: 'Lay the track' })
+    const loose = await registry.create({ projectId, provider: 'claude', title: 'Loose' })
+    await registry.send(loose.id, 'hello')
+    settle(loose.id)
+    expect(first(loose.id)).not.toContain('<batch-context>')
+    registry.setBatchMembership(loose.id, m)
+    await registry.send(loose.id, 'carry on')
+    // The master's rules, heard for the first time too, then the batch, then his words.
+    expect(sent(loose.id, 1)).toMatch(/^<master-rules>[\s\S]*<\/master-rules>\n\n<batch-context>[\s\S]*<\/batch-context>\n\ncarry on$/)
+    expect(block(sent(loose.id, 1), 'batch-context')).toBe(
+      [
+        '<batch-context>',
+        `You are one thread of the batch of master "Ship the rail" (${m}).`,
+        `Its notes hold its goal, decisions and pointers: app_read_thread ${m} shows them.`,
+        'Other threads of this batch on this computer, newest first:',
+        `    · implementation: "Lay the track" (running, updated 1s ago) — app_read_thread ${a}`,
+        '</batch-context>'
+      ].join('\n')
+    )
+    expect(sent(loose.id, 1)).not.toContain('<project-context>')
+    settle(loose.id)
+    await registry.send(loose.id, 'and again')
+    expect(sent(loose.id, 2)).toContain('and again')
+    expect(sent(loose.id, 2)).not.toContain('<batch-context>')
+  })
+
+  it('reads it in its first message alone when it joined before it ran', async () => {
+    const m = await master()
+    const fresh = await registry.create({ projectId, provider: 'claude', title: 'Fresh' })
+    registry.setBatchMembership(fresh.id, m)
+    await registry.send(fresh.id, 'hello')
+    expect(batchOf(fresh.id)).toContain(`master "Ship the rail" (${m})`)
+    settle(fresh.id)
+    await registry.send(fresh.id, 'go on')
+    expect(sent(fresh.id, 1)).not.toContain('<batch-context>')
+  })
+
+  it('is owed the block still when the send that carried it failed, and gets none once it has left the batch', async () => {
+    const m = await master()
+    const loose = await registry.create({ projectId, provider: 'claude', title: 'Loose' })
+    await registry.send(loose.id, 'hello')
+    settle(loose.id)
+    registry.setBatchMembership(loose.id, m)
+    failing.add(loose.id)
+    await registry.send(loose.id, 'carry on').catch(() => {})
+    expect(sent(loose.id, 1)).toBe('')
+    settle(loose.id)
+    await registry.send(loose.id, 'carry on, again')
+    expect(sent(loose.id, 1)).toContain(`<batch-context>\nYou are one thread of the batch of master "Ship the rail" (${m}).`)
+    const gone = await registry.create({ projectId, provider: 'claude', title: 'Gone' })
+    await registry.send(gone.id, 'hello')
+    settle(gone.id)
+    registry.setBatchMembership(gone.id, m)
+    registry.leaveBatch(gone.id, m)
+    await registry.send(gone.id, 'carry on')
+    expect(sent(gone.id, 1)).not.toContain('<batch-context>')
+  })
+
+  it('is told no more than a thread that opened there: a plain thread whose row names a job’s master reads no title and counts its threads', async () => {
+    store.setSetting('workspace.root', root)
+    store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
+    const folder = join(root, 'Work', 'flyers')
+    await mkdir(folder, { recursive: true })
+    const job = await registry.createWorkspace(folder, 'Flyers', { kind: 'work', sector: 'cosmic' })
+    const jm = await registry.create({ provider: 'claude', workspaceId: job.id, threadType: 'chat', title: 'Run the flyers', master: true })
+    await registry.send(jm.id, 'run the job', { by: { kind: 'owner' } })
+    settle(jm.id)
+    const j1 = await start(jm.id, { title: 'Draft the flyer' })
+    const plain = await registry.create({ projectId, provider: 'claude', title: 'Plain' })
+    await registry.send(plain.id, 'hello')
+    settle(plain.id)
+    expect(() => registry.setBatchMembership(plain.id, jm.id)).toThrow()
+    // A row that names the job's master all the same, owed the block as an adopted thread is.
+    const stamped = store.updateSession(plain.id, { masterId: jm.id })!
+    ;(registry as unknown as { notifyMeta: (m: SessionMeta) => void }).notifyMeta(stamped)
+    store.setSetting(`batchContextOwed:${plain.id}`, '1')
+    await registry.send(plain.id, 'carry on')
+    expect(block(sent(plain.id, 1), 'batch-context')).toBe(['<batch-context>', "You are one thread of a master's batch.", 'This batch has 1 other thread on this computer.', '</batch-context>'].join('\n'))
+    expect(sent(plain.id, 1)).not.toMatch(new RegExp(`Run the flyers|Draft the flyer|${jm.id}|${j1}`))
+  })
+})
+
 describe('a master on another computer', () => {
   const BOX = `env_${'b'.repeat(22)}`
   const caller = { environmentId: BOX, sessionId: 'box-master', title: 'Box master', permission: 'auto' as const }
@@ -231,5 +322,35 @@ describe('a master on another computer', () => {
     expect(registry.get(grand)!.masterId).toBe('box-master')
     expect(batchOf(grand)).toContain(`a master on another computer (${far}).`)
     expect(batchOf(grand)).toContain(`"Mac side" (running, updated 1s ago) — app_read_thread ${started.sessionId}`)
+  })
+
+  it('is named by the computer that asked when the box carried the start, never by the box', async () => {
+    const MINI = `env_${'n'.repeat(22)}`
+    const settings = new Map<string, string>()
+    const svc = new CrossHostThreads({
+      environmentId: `env_${'m'.repeat(22)}`,
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
+      registry,
+      environments: () => [{ id: BOX, name: 'box' }],
+      link: () => null,
+      pathMap: () => ({ roots: {}, prefixes: {} }),
+      workRoot: () => root,
+      log: () => {},
+      forwarded: { carrier: (from) => from === BOX, terms: (_asker, permission) => ({ ok: true, permission }) }
+    })
+    setBatchOwnerLookup((id) => svc.ownerOf(id))
+    onTestFinished(() => setBatchOwnerLookup(null))
+    const started = (await svc.handle(
+      'thread.start',
+      {
+        caller: { environmentId: MINI, sessionId: 'mini-master', title: 'Mini master', permission: 'auto' as const },
+        args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the mini', title: 'Mac side', cwd: root, masterId: 'mini-master', rules: DEFAULT_STANDING },
+        forwarded: { environmentId: MINI, kind: 'own' }
+      },
+      { from: BOX, deadlineAt: Date.now() + 60_000 }
+    )) as { sessionId: string }
+    expect(batchOf(started.sessionId)).toContain(`a master on another computer (${MINI}:mini-master).`)
+    expect(batchOf(started.sessionId)).toContain(`app_read_thread ${MINI}:mini-master asks that computer for them.`)
+    expect(first(started.sessionId)).not.toContain(BOX)
   })
 })
