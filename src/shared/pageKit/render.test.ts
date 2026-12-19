@@ -1,0 +1,162 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { KIT_PAGE_POLICY, renderKitDocument, renderParts } from './render'
+import { PartError, readParts } from './schema'
+import { pageGuide, PART_GUIDES, PARTS_GUIDE } from './guide'
+import { ticks } from './chart'
+
+const draw = (parts: unknown) => renderParts(readParts(parts))
+
+describe('each part from its data', () => {
+  it('text: the first is the lead; paragraphs, a list and a section heading', () => {
+    const html = draw(['The finding **first**.\n\nA second paragraph.', '## Where the time went', '- one\n- two'])
+    expect(html).toContain('<div class="k-text k-lead" data-part="text-1"><p>The finding <strong>first</strong>.</p><p>A second paragraph.</p></div>')
+    expect(html).toContain('<h2 class="k-h1" data-part="text-2">Where the time went</h2>')
+    expect(html).toContain('<ul><li>one</li><li>two</li></ul>')
+  })
+
+  it('heading: its level and detail', () => {
+    expect(draw([{ heading: 'Each build', detail: 'Sorted by wait' }])).toBe('<main class="k-page"><h2 class="k-h1" data-part="heading-1">Each build<span class="k-detail">Sorted by wait</span></h2></main>')
+    expect(draw([{ heading: 'Small', level: 2 }])).toContain('<h3 class="k-h2"')
+  })
+
+  it('table: numbers on the end edge, tones, details, a total, a caption; stacks only past three columns', () => {
+    const html = draw([{ table: { columns: ['Build', 'State', { name: 'Score', end: true }], rows: [['Side column', { text: 'Landed', tone: 'ok', detail: 'two rounds' }, 9.5], ['Usage', { text: 'Failed', tone: 'bad' }, null]], total: ['All', '', 1234.5], caption: 'By wait' } }])
+    expect(html).toContain('<table class="k-table">')
+    expect(html).toContain('<th scope="col" class="k-end">Score</th>')
+    expect(html).toContain('<td class="k-ok" data-h="State">Landed<span class="k-sub">two rounds</span></td>')
+    expect(html).toContain('<td class="k-end" data-h="Score">9.5</td>')
+    expect(html).toContain('<tfoot><tr><td data-h="Build">All</td><td data-h="State"></td><td class="k-end" data-h="Score">1,234.5</td></tr></tfoot>')
+    expect(html).toContain('<p class="k-cap">By wait</p>')
+    expect(draw([{ table: { columns: ['a', 'b', 'c', 'd'], rows: [[1, 2, 3, 4]] } }])).toContain('k-table k-stack')
+  })
+
+  it('facts, scores and a call-out', () => {
+    expect(draw([{ facts: [['Waited', '42 min']] }])).toContain('<dl class="k-facts" data-part="facts-1"><dt>Waited</dt><dd>42 min</dd></dl>')
+    const scores = draw([{ scores: [{ value: '4 of 6', label: 'Landed' }, { value: '1', label: 'Needs you', note: 'a pick', tone: 'warn' }] }])
+    expect(scores).toContain('<dl class="k-scores" data-part="scores-1" data-n="2">')
+    expect(scores).toContain('<div><dd class="k-score k-warn">1</dd><dt>Needs you</dt><dd class="k-note">a pick</dd></div>')
+    const callout = draw([{ callout: 'Overview waits on your pick', text: 'Two looks.', tone: 'warning' }])
+    expect(callout).toContain('<div class="k-callout k-warn" role="alert"')
+    expect(callout).toContain('<div class="k-callout-title">Overview waits on your pick</div><div class="k-callout-text">Two looks.</div>')
+  })
+
+  it('bars: a round scale, widths against its top, one neutral series, a tone, a stacked legend', () => {
+    const one = draw([{ chart: { kind: 'bars', unit: 'min', rows: [['Reviews', 220], ['Waiting on him', 84, 'warn']] } }])
+    expect(one).toContain('aria-label="Reviews: 220 min"')
+    expect(one).toContain('--w:88.00%') // 220 of a 250 top
+    expect(one).toContain('--c:var(--chart-neutral)')
+    expect(one).toContain('--c:var(--warning)')
+    expect(one).toContain('<span style="--x:100.00%">250 min</span>')
+    expect(one).not.toContain('k-legend')
+    const stacked = draw([{ chart: { series: ['Work', 'Waiting'], rows: [{ name: 'Maps', values: [4, 14] }] } }])
+    expect(stacked).toContain('<ul class="k-legend"><li><i style="--c:var(--chart-1)"></i>Work</li>')
+    expect(stacked).toContain('--f:14;--c:var(--chart-2)')
+    expect(ticks(220)).toEqual([0, 50, 100, 150, 200, 250])
+    expect(ticks(18)).toEqual([0, 5, 10, 15, 20])
+  })
+
+  it('pictures: numbered in a row, one alone takes the column', () => {
+    const row = draw([{ pictures: [['/tmp/a.png', 'At rest'], '/tmp/b.png'], size: 's' }])
+    expect(row).toContain('<ul class="k-pics" data-part="pictures-1" style="--h:160px">')
+    expect(row).toContain('<figure data-item="1"><img src="/tmp/a.png" alt="At rest"><figcaption><b>1</b><span>At rest</span></figcaption></figure>')
+    expect(draw([{ pictures: [{ src: '/tmp/a.png', caption: 'Only' }] }])).toContain('k-pics k-one')
+  })
+
+  it('keeps an id a thread gave, else the kind and its count', () => {
+    expect(draw([{ id: 'costs', facts: [['a', 'b']] }, { facts: [['c', 'd']] }])).toMatch(/data-part="costs".*data-part="facts-2"/)
+  })
+})
+
+describe('a part\'s words never become markup', () => {
+  it('escapes every field', () => {
+    const evil = '<img src=x onerror=alert(1)>'
+    const html = draw([
+      evil,
+      { heading: evil, detail: evil },
+      { table: { columns: [evil], rows: [[evil], [{ text: evil, detail: evil }]] } },
+      { facts: [[evil, evil]] },
+      { scores: [{ value: evil, label: evil, note: evil }, { value: '1', label: evil }] },
+      { callout: evil, text: evil },
+      { chart: { unit: evil, rows: [[evil, 1]] } },
+      { pictures: [['/tmp/a".png', evil]] }
+    ])
+    expect(html).not.toMatch(/<img src=x/)
+    expect(html).not.toMatch(/onerror=alert\(1\)>/)
+    expect(html).toContain('/tmp/a&quot;.png')
+  })
+
+  it('a kit page carries its rule first, and the rule reaches nothing', () => {
+    const doc = renderKitDocument(readParts(['x']), '</title><script>alert(1)</script>')
+    expect(doc).toMatch(/^<!doctype html><html lang="en" data-kit="1"><head><meta http-equiv="Content-Security-Policy"/)
+    expect(doc).toContain('&lt;/title&gt;&lt;script&gt;')
+    expect(KIT_PAGE_POLICY).toContain("default-src 'none'")
+    expect(KIT_PAGE_POLICY).toContain("script-src 'none'")
+    expect(KIT_PAGE_POLICY).toContain("img-src data:")
+  })
+})
+
+describe('an error names the part, the field and the shape wanted', () => {
+  const error = (parts: unknown) => {
+    try {
+      readParts(parts)
+    } catch (err) {
+      expect(err).toBeInstanceOf(PartError)
+      return (err as Error).message
+    }
+    throw new Error('no error')
+  }
+
+  it('in one line, with an example', () => {
+    expect(error({})).toMatch(/^parts must be a list, e\.g\. \[/)
+    expect(error([{ tabel: {} }])).toMatch(/^part 1 names no part \("tabel"\)\. Parts: text, heading/)
+    expect(error(['ok', { table: { columns: ['a'], rows: [['x', 'y']] } }])).toBe('part 2 (table): row 1 has 2 cells for 1 columns.')
+    expect(error([{ table: { columns: ['a'], rows: ['x'] } }])).toMatch(/^part 1 \(table\): row 1 must be a list of cells, e\.g\. \["Side column", 9\.5\]; got "x"$/)
+    expect(error([{ scores: [{ value: 1, label: 'a' }] }])).toMatch(/^part 1 \(scores\) must be two to four/)
+    expect(error([{ callout: 'x', tone: 'loud' }])).toBe('part 1 (callout): tone must be "ok", "warn", "bad" or "info"; got "loud"')
+    expect(error([{ pictures: [['shot.png']] }])).toMatch(/^part 1 \(pictures\): picture 1 must be the absolute path of a picture file/)
+    expect(error([{ chart: { rows: [['a', 'x']] } }])).toMatch(/^part 1 \(chart\): row 1 must be \[name, number\]/)
+    expect(error([{ steps: [] }])).toMatch(/^part 1: "steps" comes in a later kit/)
+    for (const message of [error({}), error([{ tabel: 1 }]), error([{ facts: 'x' }])]) expect(message).not.toContain('\n')
+  })
+})
+
+describe('page_guide', () => {
+  it('lists every part, one at a time, and the free page\'s rules', () => {
+    for (const name of Object.keys(PART_GUIDES)) expect(PARTS_GUIDE).toContain(`- ${name}:`)
+    expect(pageGuide({ part: 'table' })).toBe(PART_GUIDES.table)
+    expect(pageGuide({ free: true })).toMatch(/^A free page sits in a reply/)
+    expect(pageGuide({ part: 'nope' })).toMatch(/^No part "nope"\./)
+  })
+
+  it('every example in the guide reads as a part', () => {
+    // The first balanced {...} in each line, with its optional marks filled in as a thread would.
+    const firstObject = (line: string) => {
+      const start = line.indexOf('{"')
+      let depth = 0
+      for (let i = start; i < line.length; i++) {
+        if (line[i] === '{') depth++
+        else if (line[i] === '}' && --depth === 0) return line.slice(start, i + 1)
+      }
+      return undefined
+    }
+    for (const line of Object.values(PART_GUIDES)) {
+      const example = firstObject(line)
+      if (!example) continue
+      const filled = example
+        .replace(/"(\w+)"\?:/g, '"$1":')
+        .replace(/"s"\|"m"\|"l"/, '"m"')
+        .replace(/"warn"\|"info"\|"bad"\|"ok"/, '"warn"')
+        .replace(/1 or 2/, '1')
+        .replace(/\[\.\.\.\]/, '["All", 1, "x"]')
+        .replace(/, …/g, '')
+        .replace(/"…"/g, '"x"')
+      expect(() => readParts([JSON.parse(filled)]), line).not.toThrow()
+    }
+  })
+
+  it('stays the size the plan gives it', () => {
+    expect(new TextEncoder().encode(PARTS_GUIDE).length).toBeLessThan(2_000)
+    expect(readFileSync(new URL('./guide.ts', import.meta.url), 'utf8')).toContain('FREE_PAGE_GUIDE')
+  })
+})

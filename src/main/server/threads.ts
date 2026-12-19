@@ -283,7 +283,7 @@ export function designSystemNote(_session: SessionMeta, designSystem?: DesignSys
 }
 
 /** T3 Code's "Showing visuals" instruction: when a page says more than prose. */
-export const SHOWING_VISUALS = `Showing visuals: when a chart, table, diagram, image collage, or mockup would say more than prose, build a self-contained HTML page, check it with html_preview, then publish it with html_render before your final reply. The reader sees the page above that reply, so don't announce or restate it; add only what it doesn't say.`
+export const SHOWING_VISUALS = `Showing visuals: when a chart, table, diagram, image collage, or mockup would say more than prose, show it as a page with html_render before your final reply (html_preview only when you need to see it first). The reader sees the page above that reply, so don't announce or restate it; add only what it doesn't say.`
 
 /**
  * Thread-type identity (docs/PLAN-2.md M10): what this thread is, how it

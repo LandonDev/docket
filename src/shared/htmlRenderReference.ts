@@ -14,8 +14,13 @@ export interface HtmlRenderReference {
   readonly sessionId: string
   readonly pageId: string
   readonly title: string
-  /** The agent's frame height in CSS pixels, and the cap on any measured height. */
+  /**
+   * The agent's frame height in CSS pixels, and the cap on any measured height. A page published with no height
+   * carries the largest, so its frame fits the page.
+   */
   readonly height: number
+  /** The kit's major version when the page was drawn from parts; absent for a page written by hand. */
+  readonly kit?: number
   /**
    * `[width, contentHeight]` pairs main measured at publish, ascending by
    * width. Absent when measuring failed or timed out.
@@ -24,13 +29,13 @@ export interface HtmlRenderReference {
 }
 
 /**
- * The transcript column is `max-w-4xl` (896px) with 16px of padding each
- * side, so a page at full width gets 864px. Narrower windows shrink it.
+ * The transcript column is 768px (`COLUMN_MAX_PX` in surfaces/transcriptOutlineModel.ts, docs/DESIGN.md "The
+ * transcript"), so a page at full width gets 768px. Narrower windows shrink it.
  */
-export const HTML_RENDER_COLUMN_WIDTH = 864
+export const HTML_RENDER_COLUMN_WIDTH = 768
 
 /** Frame widths main measures a page at, from a narrow window to the full column. */
-export const HTML_RENDER_MEASURE_WIDTHS = [320, 400, 480, 560, 640, 728, 800, 864] as const
+export const HTML_RENDER_MEASURE_WIDTHS = [320, 400, 480, 560, 640, 704, 768] as const
 
 const MAX_MEASURED_HEIGHTS = 24
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -57,7 +62,7 @@ function readMeasuredHeights(value: unknown) {
 
 export function readHtmlRenderReference(value: unknown): HtmlRenderReference | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { sessionId, pageId, title, height, heights } = value as Record<string, unknown>
+  const { sessionId, pageId, title, height, heights, kit } = value as Record<string, unknown>
   if (
     typeof sessionId !== 'string' ||
     !ID_PATTERN.test(sessionId) ||
@@ -75,6 +80,7 @@ export function readHtmlRenderReference(value: unknown): HtmlRenderReference | u
     pageId,
     title: title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || 'HTML',
     height: clampHtmlRenderHeight(height),
+    ...(typeof kit === 'number' && Number.isInteger(kit) && kit > 0 && kit < 1000 ? { kit } : {}),
     ...(measured === undefined ? {} : { heights: measured })
   }
 }

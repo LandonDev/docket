@@ -154,6 +154,15 @@ Read the file a task touches before changing that subject.
   `TEMP_CODE_APP_TOOLS_STDIO=1`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by
   `bridgeCallRefusal` (apptools.ts); undeclared arguments refused.
   docs/agents/app-bridge.md (`docs/agents/app-bridge.md`)
+- **Pages** — `html_render` and `html_preview` take `parts`, `html` or `path` (`pageSource`,
+  src/main/server/htmlRender.ts); `page_guide` (`app.pageGuide`). The kit is src/shared/pageKit/: `schema.ts`
+  (`readParts`, `PartError`, `PAGE_FORMAT`, `KIT`), `render.ts` (`renderParts`, `renderKitDocument`,
+  `KIT_PAGE_POLICY`), `kit.css.ts` (`k-` classes), `inline.ts`, `chart.ts`, `guide.ts` (`PARTS_GUIDE`,
+  `FREE_PAGE_GUIDE`), `base.css.ts` (the `tc-house` layer, `data-kit="off"`), `lint.ts` (`LINT_SCRIPT`,
+  `pageFindings`), `cost.ts` (`fieldReport`, `calls.jsonl`). Tokens: `htmlRenderTheme`,
+  `HTML_RENDER_COLUMN_WIDTH` 768. A fenced thread's file and pictures: `pagePathReach`, `fencedPageReach`.
+  Proofs: scripts/lib/pageShots.ts, scripts/page-shots.ts, scripts/page-cost.ts.
+  docs/agents/pages.md (`docs/agents/pages.md`)
 - **Prompt overhead** — what a fresh thread's first request carries, measured
   per model by `bun run script:measure-first-request`; prompt byte budgets
   (src/shared/promptBudget.ts) and the thrash guard (`context_thrash`).

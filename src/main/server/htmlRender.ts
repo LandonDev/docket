@@ -4,12 +4,15 @@ import { join, resolve, sep } from 'node:path'
 import {
   clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
+  HTML_RENDER_MAX_HEIGHT,
   HTML_RENDER_MAX_TITLE_LENGTH,
   HTML_RENDER_MEASURE_WIDTHS,
   injectHtmlRenderBootstrap,
   type HtmlRenderAppearance,
   type HtmlRenderReference
 } from '@shared/htmlRender'
+import { renderKitDocument } from '@shared/pageKit/render'
+import { KIT, PAGE_FORMAT, PartError, readParts, type Part } from '@shared/pageKit/schema'
 
 /**
  * Agent HTML pages (ported from T3 Code's HtmlRender.ts): local images are
@@ -63,6 +66,14 @@ export interface PreviewResult {
   readonly contentHeight: number
   readonly capturedHeight: number
   readonly consoleMessages: readonly ConsoleMessage[]
+  /** What the page check found (src/shared/pageKit/lint.ts), one line each; absent when it found nothing. */
+  readonly findings?: readonly string[]
+}
+
+/** A page's heights at each measured width, and what the check found while measuring. */
+export interface Measured {
+  readonly heights: Array<readonly [number, number]>
+  readonly findings?: readonly string[]
 }
 
 export interface HtmlPreview extends PreviewResult {
@@ -78,7 +89,7 @@ export interface HtmlPreviewer {
     width: number
     appearance: HtmlRenderAppearance
   }): Promise<PreviewResult>
-  measure(html: string, widths: readonly number[]): Promise<Array<readonly [number, number]>>
+  measure(html: string, widths: readonly number[]): Promise<Measured>
 }
 
 let previewer: HtmlPreviewer | null = null
@@ -297,6 +308,79 @@ export async function inlineLocalImages(
   }
 }
 
+// ── the page a call names ────────────────────────────────────────────
+
+/** The longest page a thread may send, as text or as a file. */
+export const MAX_PAGE_SOURCE_CHARS = 512_000
+const PAGE_FILE = /\.(?:html?|json)$/i
+
+/** What a call names as its page: its parts, the HTML itself, or a file that holds either. */
+export interface PageSource {
+  readonly parts?: unknown
+  readonly html?: string
+  readonly path?: string
+}
+
+/** A page as the host draws it: its parts, or a free page's HTML. */
+export type Page = { readonly kind: 'parts'; readonly parts: Part[] } | { readonly kind: 'html'; readonly html: string }
+
+export class HtmlRenderSourceError extends Error {}
+
+/** Parts a harness sent as a JSON string. */
+function partsText(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new PartError('parts must be a list, not words: e.g. ["The finding first.", {"facts": [["Waited", "42 min"]]}]')
+  }
+}
+
+/** A file's parts: `{"parts": [...]}` or the list alone. */
+function partsOf(text: string, path: string): Part[] {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch (err) {
+    throw new HtmlRenderSourceError(`${path} is not JSON: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return readParts(data)
+}
+
+/**
+ * The page a call names. `path` lets a thread write a page once and name the same file to html_preview and
+ * html_render, never sending its text twice. The file is read under the rule a local picture has: an absolute
+ * path to a regular file, of the kinds the call takes (.html, .htm, or .json for parts), within the size a page
+ * may be, and text (no NUL byte), so no other file comes in under a page's name.
+ */
+export async function pageSource(input: PageSource): Promise<Page> {
+  const given = [input.parts !== undefined, input.html !== undefined, input.path !== undefined].filter(Boolean).length
+  if (given > 1) throw new HtmlRenderSourceError('Pass one of parts, html or path.')
+  if (input.parts !== undefined) return { kind: 'parts', parts: readParts(typeof input.parts === 'string' ? partsText(input.parts) : input.parts) }
+  if (input.html !== undefined) return { kind: 'html', html: input.html }
+  const path = input.path
+  if (path === undefined) throw new HtmlRenderSourceError('Pass parts, the page as data; html, a page written by hand; or path, an absolute path to a .json or .html file you wrote.')
+  if (!new RegExp(`^${ABSOLUTE_PATH}`, 'i').test(path))
+    throw new HtmlRenderSourceError(`${path} is not an absolute path; write the page to a file and pass its absolute path.`)
+  if (!PAGE_FILE.test(path)) throw new HtmlRenderSourceError(`${path} is not a .json or .html file.`)
+  const info = await stat(path).catch(() => null)
+  if (!info?.isFile()) throw new HtmlRenderSourceError(`${path} could not be read; pass the absolute path of a page you wrote.`)
+  if (info.size > MAX_PAGE_SOURCE_CHARS * 4)
+    throw new HtmlRenderSourceError(`${path} is ${formatMib(info.size)}; a page is at most ${MAX_PAGE_SOURCE_CHARS.toLocaleString('en-US')} characters.`)
+  const bytes = await readCapped(path, MAX_PAGE_SOURCE_CHARS * 4 + 1)
+  if (bytes === null) throw new HtmlRenderSourceError(`${path} could not be read.`)
+  if (bytes.includes(0)) throw new HtmlRenderSourceError(`${path} is not a text file.`)
+  const text = new TextDecoder().decode(bytes)
+  if (text.length > MAX_PAGE_SOURCE_CHARS)
+    throw new HtmlRenderSourceError(`${path} is ${text.length.toLocaleString('en-US')} characters; a page is at most ${MAX_PAGE_SOURCE_CHARS.toLocaleString('en-US')}.`)
+  if (!text.trim()) throw new HtmlRenderSourceError(`${path} is empty.`)
+  return /\.json$/i.test(path) ? { kind: 'parts', parts: partsOf(text, path) } : { kind: 'html', html: text }
+}
+
+/** The document a page is drawn as: a kit page from its parts, a free page as written. */
+const documentOf = (page: Page, title: string) => (page.kind === 'parts' ? renderKitDocument(page.parts, title) : page.html)
+
+export { PartError }
+
 // ── prepare, preview, publish, remove ────────────────────────────────
 
 const MIN_PREVIEW_WIDTH = 240
@@ -313,17 +397,18 @@ export async function prepare(html: string): Promise<string> {
 }
 
 /** Screenshots a page in the hidden window, tolerating unreadable local images. */
-export async function preview(input: {
-  html: string
-  width?: number
-  appearance?: HtmlRenderAppearance
-}): Promise<HtmlPreview> {
+export async function preview(
+  input: PageSource & {
+    width?: number
+    appearance?: HtmlRenderAppearance
+  }
+): Promise<HtmlPreview> {
   if (!previewer) throw new Error('The preview window is not available in this build.')
   const width = Math.min(
     MAX_PREVIEW_WIDTH,
     Math.max(MIN_PREVIEW_WIDTH, Math.round(input.width ?? HTML_RENDER_COLUMN_WIDTH))
   )
-  const inlined = await inline(input.html)
+  const inlined = await inline(documentOf(await pageSource(input), 'Preview'))
   const shot = await previewer.preview({
     html: inlined.html,
     width,
@@ -336,47 +421,67 @@ export async function preview(input: {
   }
 }
 
-async function measure(html: string): Promise<HtmlRenderReference['heights']> {
-  if (!previewer) return undefined
+async function measure(html: string): Promise<{ heights?: HtmlRenderReference['heights']; findings?: readonly string[] }> {
+  if (!previewer) return {}
   try {
-    const heights = await previewer.measure(html, HTML_RENDER_MEASURE_WIDTHS)
-    return [...heights].sort(([left], [right]) => left - right)
+    const measured = await previewer.measure(html, HTML_RENDER_MEASURE_WIDTHS)
+    return {
+      heights: [...measured.heights].sort(([left], [right]) => left - right),
+      ...(measured.findings?.length ? { findings: measured.findings } : {})
+    }
   } catch (err) {
     console.error('[html-render] could not measure a page; publishing it without heights:', err)
-    return undefined
+    return {}
   }
+}
+
+/** A published page: what the transcript keeps, and what the check found (for the thread, never stored). */
+export interface Published {
+  readonly reference: HtmlRenderReference
+  readonly findings?: readonly string[]
 }
 
 /**
  * Stores a prepared page for the renderer to show inline, measuring its
- * height at each frame width.
+ * height at each frame width and checking it as it does. With no height the
+ * frame fits the page.
  */
-export async function publish(input: {
-  sessionId: string
-  html: string
-  title: string
-  height: number
-}): Promise<HtmlRenderReference> {
-  const html = await prepare(input.html)
+export async function publish(
+  input: PageSource & {
+    sessionId: string
+    title: string
+    height?: number
+  }
+): Promise<Published> {
+  const page = await pageSource(input)
+  const title = input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || 'HTML'
+  const html = await prepare(documentOf(page, title))
   const dir = pagesDir(input.sessionId)
   const pageId = nanoid(16)
   const filePath = join(dir, `${pageId}.html`)
   await mkdir(dir, { recursive: true })
   await writeFile(filePath, html)
-  let heights: HtmlRenderReference['heights']
+  // A kit page keeps its data beside its file, so it can be drawn again by a later kit (a saved Page).
+  if (page.kind === 'parts')
+    await writeFile(join(dir, `${pageId}.page.json`), JSON.stringify({ format: PAGE_FORMAT, kit: KIT, title, parts: page.parts }))
+  let measured: Awaited<ReturnType<typeof measure>>
   try {
-    heights = await measure(html)
+    measured = await measure(html)
   } catch (err) {
     // Only the returned reference lets thread deletion find the page.
     await rm(filePath, { force: true })
     throw err
   }
   return {
-    sessionId: input.sessionId,
-    pageId,
-    title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || 'HTML',
-    height: clampHtmlRenderHeight(input.height),
-    ...(heights === undefined ? {} : { heights })
+    reference: {
+      sessionId: input.sessionId,
+      pageId,
+      title,
+      height: clampHtmlRenderHeight(input.height ?? HTML_RENDER_MAX_HEIGHT),
+      ...(page.kind === 'parts' ? { kit: KIT } : {}),
+      ...(measured.heights === undefined ? {} : { heights: measured.heights })
+    },
+    ...(measured.findings ? { findings: measured.findings } : {})
   }
 }
 

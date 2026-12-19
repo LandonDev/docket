@@ -154,34 +154,19 @@ const providerField = (description, providers = PROVIDERS) => ({ type: 'string',
 
 // Copies of src/shared/htmlRender.ts's descriptions (this script has no
 // imports); app-bridge.test.ts keeps them equal.
-const HTML_PAGE_RULES =
-  'Write one self-contained document with inline <style> and <script>. Local images written as absolute file paths (src="/abs/shot.png", CSS url(/abs/bg.webp), or a JS string) are inlined automatically; remote http(s) URLs, such as a CDN chart library, load as-is.'
-const HTML_RENDER_LAYOUT_GUIDE = [
-  "The frame is borderless on the thread's background, as wide as the reply column (864px at full width, about 320px when the window is narrow), and its left edge lines up with your reply text.",
-  "The page sits on the thread's own background, so by default leave html, body, and the outermost element with no background color. This overrides general style preferences such as a fixed black page background.",
-  'Use a fluid width with no horizontal padding on the outermost element, and no outer card, border, or banner title: the page is part of your reply.',
-  'If a box needs its own background (a mock of a specific screen, a panel that must stand apart), give it at least 16px of padding on every side and var(--radius) corners, so content never touches its edge.',
-  'Give charts fixed pixel heights rather than heights that scale with width.',
-  "Let content set the page's height. Avoid viewport-based heights such as 100vh or height:100% on html or body; the frame grows to fit the page, so they can make it grow again and again."
-].join(' ')
-const HTML_RENDER_THEME_GUIDE = [
-  "temp-code injects its active theme as CSS custom properties on :root, and they follow the user's theme and light/dark mode live:",
-  '--background (page background, identical to the thread around the frame), --foreground, --muted, --muted-foreground,',
-  '--card, --card-foreground, --border, --input, --ring, --primary, --primary-foreground (solid buttons), --accent, --accent-foreground (brand accent), --link,',
-  '--destructive, --warning, --success, --info, --code-background,',
-  '--chart-1 … --chart-6 (categorical series for charts), --radius, --font-sans, --font-mono.',
-  "The base stylesheet sets html background/color/font from these, body margin to 0, and hides the page's scrollbar; your own CSS overrides it."
-].join(' ')
-export const HTML_PREVIEW_TOOL_DESCRIPTION = `Render an HTML page in temp-code's hidden browser window and get back a PNG screenshot, contentHeight (the height the page needs at this width), and its console output: log, warning, error, and uncaught exceptions, with locations pointing into page.html. console.log is a fine way to report your own checks. Use it to check and iterate on a page before html_render. ${HTML_PAGE_RULES} The page gets the theme variables and layout described in html_render.`
-export const HTML_RENDER_TOOL_DESCRIPTION = `Show a finished HTML page (chart, table, diagram, collage, mockup) inline in this thread, above your final text reply; call it before writing that reply. The reader already sees the page, so the reply should not announce it, say where it is, or restate it: add only what the page doesn't say. Preview with html_preview first. temp-code fits the frame to the page's height at each reader's width. A height below the page's contentHeight caps the frame there, and the rest scrolls inside it. ${HTML_PAGE_RULES} ${HTML_RENDER_LAYOUT_GUIDE} ${HTML_RENDER_THEME_GUIDE}`
+export const HTML_PREVIEW_TOOL_DESCRIPTION = `Draw a page in the app's hidden window and get back a picture of it, its contentHeight, its console output and what the host's check of it found. It takes parts, html or path as html_render does. Use it when you need to see a page; html_render does not need it first.`
+export const HTML_RENDER_TOOL_DESCRIPTION = `Show a page inline in this thread, above your final reply; call it before writing that reply. The reader sees the page, so the reply must not announce it or restate it: add only what it doesn't say. Pass parts, the page as data: a list of text, heading, pictures, table, facts, scores, callout and chart (bars) that the host draws in Docket's look; page_guide gives each part's fields. Pass html, one self-contained document, only when no part fits; the host styles its bare tags and the first result gives the rules. path names a .json (parts) or .html file you wrote, to send a page once. Local pictures are absolute paths. The frame fits the page; the result says what the host's check found.`
+export const PAGE_GUIDE_TOOL_DESCRIPTION = `The fields of each part html_render draws, with examples; part names one. With free: true, the rules for a page written as HTML.`
 const HTML_TOOL_PARAMS = {
-  html: 'A complete, self-contained HTML document.',
-  width:
-    'Viewport width in CSS pixels, 240-1600. Defaults to 864, the reply column at full width; use about 400 to check a narrow window.',
+  parts: 'The page as data: a list of parts (page_guide lists them).',
+  html: 'A complete, self-contained HTML document, when no part fits.',
+  path: 'The absolute path of a .json file of parts or a .html file, in place of parts or html.',
+  width: 'Viewport width in CSS pixels, 240-1600. Defaults to 768, the reply column; 320 is the narrowest it gets.',
   appearance: 'Theme to preview. Defaults to dark.',
   title: 'Short name for the page.',
-  height:
-    "The frame height in CSS pixels, 80-2000. Use html_preview's contentHeight, or less to make long content scroll inside the frame."
+  height: "Leave it out and the frame fits the page. A height in CSS pixels, 80-2000, below the page's own makes it scroll inside the frame.",
+  part: 'One part to describe: text, heading, pictures, table, facts, scores, callout or chart.',
+  free: 'true for the rules of a page written as HTML.'
 }
 
 // Copies of src/shared/research.ts (the bridge has no imports); app-bridge.test.ts keeps them equal.
@@ -599,11 +584,13 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        parts: { type: 'array', maxItems: 200, description: HTML_TOOL_PARAMS.parts },
         html: { type: 'string', minLength: 1, maxLength: 512000, description: HTML_TOOL_PARAMS.html },
+        path: { type: 'string', minLength: 1, maxLength: 4096, description: HTML_TOOL_PARAMS.path },
         width: { type: 'integer', minimum: 240, maximum: 1600, description: HTML_TOOL_PARAMS.width },
         appearance: { type: 'string', enum: ['dark', 'light'], description: HTML_TOOL_PARAMS.appearance }
       },
-      required: ['html']
+      required: []
     }
   },
   // ── merge before review (src/shared/review.ts; app-bridge.test.ts keeps these equal) ──
@@ -670,11 +657,25 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
+        parts: { type: 'array', maxItems: 200, description: HTML_TOOL_PARAMS.parts },
         html: { type: 'string', minLength: 1, maxLength: 512000, description: HTML_TOOL_PARAMS.html },
+        path: { type: 'string', minLength: 1, maxLength: 4096, description: HTML_TOOL_PARAMS.path },
         title: { type: 'string', minLength: 1, maxLength: 200, description: HTML_TOOL_PARAMS.title },
         height: { type: 'integer', minimum: 80, maximum: 2000, description: HTML_TOOL_PARAMS.height }
       },
-      required: ['html', 'title', 'height']
+      required: ['title']
+    }
+  },
+  {
+    name: 'page_guide',
+    description: PAGE_GUIDE_TOOL_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        part: { type: 'string', maxLength: 40, description: HTML_TOOL_PARAMS.part },
+        free: { type: 'boolean', description: HTML_TOOL_PARAMS.free }
+      },
+      required: []
     }
   }
 ]
@@ -1343,6 +1344,7 @@ export const METHOD_FOR = {
   list_limits: 'app.listLimits',
   html_preview: 'app.htmlPreview',
   html_render: 'app.htmlRender',
+  page_guide: 'app.pageGuide',
   cite_source: 'app.citeSource',
   update_notes: 'app.updateNotes',
   post_status: 'app.postStatus',

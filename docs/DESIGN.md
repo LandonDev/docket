@@ -282,7 +282,7 @@ per theme, and follows a change live:
 | The document (BlockNote) | the tokens through work-kit's `--bn-*` map, the scheme passed as a prop | prop |
 | Mail's frames | a designed mail on white paper in both themes; a plain one in the host's inks, set on the frame's root from outside, with a sender's colour moved only when it would not read | tokens set again, the frame kept |
 | The ONLYOFFICE editor | the window's scheme when it opens | not live |
-| An agent's HTML page | the frame variables in "html_render" (`src/shared/htmlRender.ts`) | posted to the frame |
+| An agent's HTML page | the app's own token values, sent as the frame variables (`htmlRenderTheme`, `src/shared/htmlRender.ts`) over the page's built-in pair; a kit page's parts and a free page's bare tags take them (docs/agents/pages.md) | posted to the frame |
 | Guest, form and pairing pages, the Mac's computer banner | the viewer's system; their palettes are copies held equal to index.css by test | media query |
 
 ### Appearance by place
@@ -494,6 +494,7 @@ rainbows.
 | 15px | an h2 in the model's prose; a document's body (a plan, a board's plan, a report: 15/24, its h3 15/24 medium) |
 | 16px | a title: a dialog's, a sheet's, a page's, an inbox item's, a note's, a report's, an agent's (semibold on 24px lines at -0.01em, one recipe, `lib/typeScaleGuard.test.ts`); an h1 in the model's prose; a document's h2 |
 | 18px | a document's h1 (26px lines, -0.01em) |
+| 20px | one place: the number in a page's score cell (the house kit's `scores`, 28px lines, semibold, -0.01em), the look he picked for pages (docs/agents/pages.md) |
 
 Work's canvases keep this scale. A document (the shared editor, a
 meeting's notes, one compare column) is 15/24 body in a 672px measure,

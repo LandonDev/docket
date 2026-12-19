@@ -378,6 +378,7 @@ const {
   htmlRenderTool
 } = await import('./apptools')
 const { setHtmlPreviewer, setHtmlRenderRoot } = await import('./htmlRender')
+const { FREE_PAGE_GUIDE } = await import('@shared/pageKit/guide')
 const { HTML_RENDER_SHOWN_MESSAGE } = await import('@shared/htmlRender')
 const { mkdtempSync, rmSync } = await import('node:fs')
 const { tmpdir } = await import('node:os')
@@ -393,6 +394,7 @@ it('APP_TOOLS lists both html tools under the app server prefix', () => {
 
 it('the schemas reject a missing title and an out-of-range height or width', () => {
   expect(z.object(HTML_RENDER_SHAPE).safeParse({ html: '<p/>', height: 300 }).success).toBe(false)
+  expect(z.object(HTML_RENDER_SHAPE).safeParse({ path: '/tmp/p.html', title: 'T' }).success).toBe(true)
   expect(z.object(HTML_RENDER_SHAPE).safeParse({ html: '<p/>', title: 'T', height: 5000 }).success).toBe(false)
   expect(z.object(HTML_RENDER_SHAPE).safeParse({ html: '<p/>', title: 'T', height: 300 }).success).toBe(true)
   expect(z.object(HTML_PREVIEW_SHAPE).safeParse({ html: '<p/>', width: 100 }).success).toBe(false)
@@ -407,14 +409,18 @@ it('html_preview carries the metrics as text and the screenshot as an image part
       capturedHeight: 420,
       consoleMessages: [{ level: 'error', text: 'Uncaught Error: boom (page.html:3)' }]
     }),
-    measure: async () => []
+    measure: async () => ({ heights: [] })
   })
-  const result = await htmlPreviewTool({ html: '<p>x</p>' })
+  const result = await htmlPreviewTool({ html: '<p>x</p>' }, 'sess-preview')
   expect(result.isError).toBeUndefined()
   expect(result.content[1]).toEqual({ type: 'image', data: 'UE5H', mimeType: 'image/png' })
   const metrics = JSON.parse((result.content[0] as { text: string }).text)
-  expect(metrics).toMatchObject({ width: 864, contentHeight: 420, capturedHeight: 420 })
+  expect(metrics).toMatchObject({ width: 768, contentHeight: 420, capturedHeight: 420 })
   expect(metrics.png).toBeUndefined()
+  // The free page's rules come with a thread's first page, once.
+  expect(metrics.guide).toBe(FREE_PAGE_GUIDE)
+  const again = JSON.parse(((await htmlPreviewTool({ html: '<p>x</p>' }, 'sess-preview')).content[0] as { text: string }).text)
+  expect(again.guide).toBeUndefined()
   expect(metrics.consoleMessages[0].text).toContain('page.html:3')
   setHtmlPreviewer(null)
 })
@@ -426,14 +432,17 @@ it('html_render returns the reference with the no-restate message; an inline err
     preview: async () => {
       throw new Error('unused')
     },
-    measure: async (_html, widths) => widths.map((w) => [w, 200] as const)
+    measure: async (_html, widths) => ({ heights: widths.map((w) => [w, 200] as const), findings: ['a glow: 1 place, div'] })
   })
   const ok = await htmlRenderTool('sess-9', { html: '<p>x</p>', title: 'Chart', height: 300 })
   expect(ok.isError).toBeUndefined()
   const parsed = JSON.parse((ok.content[0] as { text: string }).text)
   expect(parsed.message).toBe(HTML_RENDER_SHOWN_MESSAGE)
   expect(parsed.htmlRender).toMatchObject({ sessionId: 'sess-9', title: 'Chart', height: 300 })
-  expect(parsed.htmlRender.heights).toHaveLength(8)
+  expect(parsed.htmlRender.heights).toHaveLength(7)
+  // The check's findings go to the thread beside the reference, never into it.
+  expect(parsed.findings).toEqual(['a glow: 1 place, div'])
+  expect(parsed.htmlRender.findings).toBeUndefined()
   expect(existsSync(join(root, 'sess-9', `${parsed.htmlRender.pageId}.html`))).toBe(true)
 
   const bad = await htmlRenderTool('sess-9', {
@@ -443,6 +452,29 @@ it('html_render returns the reference with the no-restate message; an inline err
   })
   expect(bad.isError).toBe(true)
   expect((bad.content[0] as { text: string }).text).toContain('/definitely/not/here.png')
+  setHtmlPreviewer(null)
+  rmSync(root, { recursive: true, force: true })
+})
+
+it('html_render draws parts into one self-contained page with its rule, keeps the data, and gives no free-page guide', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'tc-apptools-'))
+  setHtmlRenderRoot(root)
+  setHtmlPreviewer({ preview: async () => { throw new Error('unused') }, measure: async (_html, widths) => ({ heights: widths.map((w) => [w, 200] as const) }) })
+  const ok = await htmlRenderTool('sess-kit', { parts: ['Four of six landed.', { facts: [['Waited', '42 min']] }], title: 'Batch' })
+  const parsed = JSON.parse((ok.content[0] as { text: string }).text)
+  expect(parsed.htmlRender).toMatchObject({ sessionId: 'sess-kit', title: 'Batch', kit: 1, height: 2000 })
+  expect(parsed.guide).toBeUndefined()
+  const file = readFileSync(join(root, 'sess-kit', `${parsed.htmlRender.pageId}.html`), 'utf8')
+  expect(file).toContain('<style id="tc-theme">')
+  expect(file).toContain("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'")
+  expect(file).toContain('<dl class="k-facts"')
+  const data = JSON.parse(readFileSync(join(root, 'sess-kit', `${parsed.htmlRender.pageId}.page.json`), 'utf8'))
+  expect(data).toMatchObject({ format: 1, kit: 1, title: 'Batch', parts: [{ kind: 'text' }, { kind: 'facts', id: 'facts-1' }] })
+  // A harness that sends the list as a string is read as the list; a wrong part teaches.
+  expect((await htmlRenderTool('sess-kit', { parts: '["x"]', title: 'T' })).isError).toBeUndefined()
+  const bad = await htmlRenderTool('sess-kit', { parts: [{ table: { columns: ['a'] } }], title: 'T' })
+  expect(bad.isError).toBe(true)
+  expect((bad.content[0] as { text: string }).text).toMatch(/^part 1 \(table\): rows must be a list/)
   setHtmlPreviewer(null)
   rmSync(root, { recursive: true, force: true })
 })

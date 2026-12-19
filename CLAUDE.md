@@ -82,6 +82,9 @@ env -u ELECTRON_RUN_AS_NODE \
 - **The app bridge** — scripts/app-mcp-bridge.mjs, the app tools of Codex, Muse and
   Antigravity; every call carries the thread's `appToken`.
   [app-bridge.md](docs/agents/app-bridge.md)
+- **Pages** — `html_render` draws a page from `parts` in the house kit, or from HTML
+  the host styles and checks. A part's words never become markup; a kit page reaches
+  nothing. [pages.md](docs/agents/pages.md)
 - **Prompt overhead** — what a thread's first request carries, by part
   (`script:measure-real-first-request`), and its budgets (src/shared/promptBudget.ts).
   Every thread pays for a new tool, prompt line or index word on every request.

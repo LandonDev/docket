@@ -36,6 +36,13 @@ function readTheme(appearance: HtmlRenderAppearance): HtmlRenderTheme {
   const tokens: HtmlRenderTokens = {
     background: read("--background", fallback.background),
     foreground: read("--foreground", fallback.foreground),
+    card: read("--card", fallback.card),
+    muted: read("--muted", fallback.muted),
+    border: read("--border", fallback.border),
+    input: read("--input", fallback.input),
+    mutedForeground: read("--muted-foreground", fallback.mutedForeground),
+    faintForeground: read("--faint-foreground", fallback.faintForeground),
+    imageOutline: read("--image-outline", fallback.imageOutline),
     accent: read("--color-accent", fallback.accent),
     link: read("--link-color", fallback.link),
     success: read("--thread-success", fallback.success),
@@ -46,6 +53,11 @@ function readTheme(appearance: HtmlRenderAppearance): HtmlRenderTheme {
     cyan: read("--thread-cyan", fallback.cyan),
     // The busy tint is the page palette's own, not an app token.
     busy: fallback.busy,
+    chart1: read("--chart-1", fallback.chart1),
+    chart2: read("--chart-2", fallback.chart2),
+    chart3: read("--chart-3", fallback.chart3),
+    chart4: read("--chart-4", fallback.chart4),
+    chartNeutral: read("--chart-neutral", fallback.chartNeutral),
     fontSans: read("--font-sans", fallback.fontSans),
     fontMono: read("--font-mono", fallback.fontMono),
   };

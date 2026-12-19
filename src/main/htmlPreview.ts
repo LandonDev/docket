@@ -2,14 +2,17 @@ import { BrowserWindow, session } from 'electron'
 import { ASSET_SCHEME } from '@shared/assets'
 import {
   DEFAULT_TOKENS,
+  HTML_RENDER_COLUMN_WIDTH,
   htmlRenderTheme,
   htmlRenderThemeFragment,
+  htmlRenderThemeMessage,
   type HtmlRenderAppearance
 } from '@shared/htmlRender'
+import { LINT_SCRIPT, pageFindings, type PageCheck, type PageFacts } from '@shared/pageKit/lint'
 import { handleAssetRequest } from './assets'
 import { holdPreviewPage } from './htmlPreviewPages'
 import { allowRequest, PREVIEW_PAGE_PREFIX } from './htmlPreviewPolicy'
-import type { ConsoleMessage, HtmlPreviewer, PreviewResult } from './server/htmlRender'
+import type { ConsoleMessage, HtmlPreviewer, Measured, PreviewResult } from './server/htmlRender'
 
 /**
  * The hidden window `html_preview` screenshots pages in and `html_render`
@@ -49,6 +52,8 @@ let win: BrowserWindow | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 let sessionReady = false
 let consoleSink: ((message: ConsoleMessage) => void) | null = null
+// The web hosts the page in the window asks for, allowed or not: the check reports a page that reaches out.
+let reachSink: string[] | null = null
 
 function prepareSession(): void {
   if (sessionReady) return
@@ -58,6 +63,13 @@ function prepareSession(): void {
   // the scheme itself, through the same handler.
   ses.protocol.handle(ASSET_SCHEME, handleAssetRequest)
   ses.webRequest.onBeforeRequest((details, callback) => {
+    if (reachSink && /^https?:/i.test(details.url)) {
+      try {
+        reachSink.push(new URL(details.url).host)
+      } catch {
+        // not a URL the check can name
+      }
+    }
     callback({ cancel: !allowRequest(details.url) })
   })
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
@@ -70,7 +82,7 @@ function window(): BrowserWindow {
   win = new BrowserWindow({
     show: false,
     frame: false,
-    width: 864,
+    width: HTML_RENDER_COLUMN_WIDTH,
     height: VIEWPORT_HEIGHT,
     webPreferences: {
       // What makes capturePage paint a window nobody shows.
@@ -160,6 +172,50 @@ async function cleanUp(): Promise<void> {
 const themeFragment = (appearance: HtmlRenderAppearance) =>
   htmlRenderThemeFragment(htmlRenderTheme(DEFAULT_TOKENS[appearance], appearance))
 
+const otherTheme = (appearance: HtmlRenderAppearance): HtmlRenderAppearance => (appearance === 'dark' ? 'light' : 'dark')
+
+/** The check's facts in the loaded page, or undefined when the page will not answer. */
+async function gather(mode: 'full' | 'contrast' | 'width'): Promise<PageFacts | undefined> {
+  try {
+    return (await window().webContents.executeJavaScript(`${LINT_SCRIPT}(${JSON.stringify(mode)})`, true)) as PageFacts
+  } catch {
+    return undefined
+  }
+}
+
+/** Gives the loaded page another theme in place, as the frame does, and waits for it to paint. */
+async function switchTheme(appearance: HtmlRenderAppearance): Promise<void> {
+  const message = htmlRenderThemeMessage(htmlRenderTheme(DEFAULT_TOKENS[appearance], appearance))
+  await window().webContents.executeJavaScript(`window.postMessage(${JSON.stringify(message)}, '*')`, true)
+  await window().webContents.executeJavaScript(SETTLE_EXPRESSION, true)
+}
+
+/** The other theme's contrast, then the width at 320, read in place after the page's own pass; a page that
+ *  will not answer keeps what was read so far, since the check never holds a page up. */
+async function checkRest(check: PageCheck & { appearance: HtmlRenderAppearance }, width: number): Promise<PageCheck> {
+  let done: PageCheck = check
+  try {
+    const other = otherTheme(check.appearance)
+    await switchTheme(other)
+    const facts = await gather('contrast')
+    if (facts) done = { ...done, other: { appearance: other, facts } }
+    if (!done.narrow) {
+      if (width !== NARROW_WIDTH) {
+        window().setContentSize(NARROW_WIDTH, VIEWPORT_HEIGHT)
+        await window().webContents.executeJavaScript(SETTLE_EXPRESSION, true)
+      }
+      const narrow = await gather('width')
+      if (narrow) done = { ...done, narrow }
+    }
+  } catch {
+    // the page went away mid-check
+  }
+  return done
+}
+
+/** The narrowest frame a page must fit. */
+const NARROW_WIDTH = 320
+
 /** Loads the page at `width` and returns the settled content height. */
 async function loadAt(url: string, width: number): Promise<number> {
   const w = window()
@@ -203,11 +259,17 @@ async function previewPage(input: {
     })
   }
   const page = holdPreviewPage(input.html)
+  reachSink = []
   try {
     const url = `${page.url}${themeFragment(input.appearance)}`
     const contentHeight = await loadAt(url, input.width)
     const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT))
     const png = await capture(input.width, capturedHeight)
+    // The check runs after the picture, so nothing it moves shows in it.
+    const main = await gather('full')
+    const findings = pageFindings(
+      await checkRest({ ...(main ? { main } : {}), appearance: input.appearance, reach: reachSink }, input.width)
+    )
     const consoleMessages =
       omitted === 0
         ? messages
@@ -215,9 +277,10 @@ async function previewPage(input: {
             ...messages,
             { level: 'warning' as const, text: `${omitted} more console messages were omitted.` }
           ]
-    return { png, contentHeight, capturedHeight, consoleMessages }
+    return { png, contentHeight, capturedHeight, consoleMessages, ...(findings.length ? { findings } : {}) }
   } finally {
     consoleSink = null
+    reachSink = null
     page.release()
     await cleanUp()
     touch()
@@ -226,19 +289,27 @@ async function previewPage(input: {
 
 /**
  * Content heights at each width, each from a fresh load, since pages often
- * lay themselves out from the width once at load.
+ * lay themselves out from the width once at load. The check reads the width
+ * at the narrowest load and the rest at the widest.
  */
-async function measurePage(
-  html: string,
-  widths: readonly number[]
-): Promise<Array<readonly [number, number]>> {
+async function measurePage(html: string, widths: readonly number[]): Promise<Measured> {
   const page = holdPreviewPage(html)
+  reachSink = []
   try {
     const url = `${page.url}${themeFragment('dark')}`
     const heights: Array<readonly [number, number]> = []
-    for (const width of widths) heights.push([width, await loadAt(url, width)])
-    return heights
+    let narrow: PageFacts | undefined
+    for (const width of widths) {
+      heights.push([width, await loadAt(url, width)])
+      if (width === NARROW_WIDTH) narrow = await gather('width')
+    }
+    const main = await gather('full')
+    const findings = pageFindings(
+      await checkRest({ ...(main ? { main } : {}), ...(narrow ? { narrow } : {}), appearance: 'dark', reach: reachSink }, widths.at(-1) ?? NARROW_WIDTH)
+    )
+    return { heights, ...(findings.length ? { findings } : {}) }
   } finally {
+    reachSink = null
     page.release()
     await cleanUp()
     touch()

@@ -380,6 +380,7 @@ import {
   setAppWork,
   setProjectPlans
 } from './apptools'
+import { pageGuide } from '@shared/pageKit/guide'
 import type { RevealWindow } from './work/reveal'
 import { loadWork, type WorkLoader } from './work/load'
 /** Work as the loader started it (work/load.ts). */
@@ -7193,13 +7194,18 @@ export async function startServer(
           // Agent HTML pages: errors go back as the frame's error string,
           // which the bridge hands the model as an isError tool result.
           case 'app.htmlPreview': {
-            callerOf(registry, req.params.sessionId)
-            sendFrame({ id: req.id, ok: true, result: await appHtmlPreview(req.params) })
+            const caller = callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: await appHtmlPreview(req.params, caller.id) })
             break
           }
           case 'app.htmlRender': {
             const caller = callerOf(registry, req.params.sessionId)
             sendFrame({ id: req.id, ok: true, result: await appHtmlRender(caller.id, req.params) })
+            break
+          }
+          case 'app.pageGuide': {
+            callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: pageGuide(req.params) })
             break
           }
           // Citations: the registry refuses outside a research tree (the

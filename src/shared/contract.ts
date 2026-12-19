@@ -1580,7 +1580,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.htmlPreview'),
     params: z.object({
       sessionId: z.string(),
-      html: z.string().min(1).max(512_000),
+      parts: z.unknown().optional(),
+      html: z.string().min(1).max(512_000).optional(),
+      path: z.string().min(1).max(4096).optional(),
       width: z.number().int().min(240).max(1600).optional(),
       appearance: z.enum(['dark', 'light']).optional()
     })
@@ -1590,10 +1592,18 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('app.htmlRender'),
     params: z.object({
       sessionId: z.string(),
-      html: z.string().min(1).max(512_000),
+      parts: z.unknown().optional(),
+      html: z.string().min(1).max(512_000).optional(),
+      path: z.string().min(1).max(4096).optional(),
       title: z.string().min(1).max(200),
-      height: z.number().int().min(80).max(2000)
+      height: z.number().int().min(80).max(2000).optional()
     })
+  }),
+  // What each kit part takes, or the free page's rules: a thread asks when it needs them.
+  z.object({
+    id: z.string(),
+    method: z.literal('app.pageGuide'),
+    params: z.object({ sessionId: z.string(), part: z.string().max(40).optional(), free: z.boolean().optional() })
   }),
   // A stored agent page by id, for the desktop showing a thread of another
   // host: the Mac's asset handler asks the thread's host over the peer link.

@@ -9,7 +9,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   HTML_PREVIEW_TOOL_DESCRIPTION,
   HTML_RENDER_TOOL_DESCRIPTION,
-  HTML_TOOL_PARAMS
+  HTML_TOOL_PARAMS,
+  PAGE_GUIDE_TOOL_DESCRIPTION
 } from '@shared/htmlRender'
 import { CITE_TOOL_DESCRIPTION, CITE_TOOL_PARAMS } from '@shared/research'
 import { NOTES_STREAK_STOP, POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, POST_STATUS_TOOL_NAME, UPDATE_NOTES_DESCRIPTION, UPDATE_NOTES_PARAMS, UPDATE_NOTES_TOOL_NAME } from '@shared/notes'
@@ -42,7 +43,7 @@ import {
   RESTART_ELSEWHERE_TOOL_DESCRIPTION,
   RESTART_ELSEWHERE_TOOL_NAME
 } from '@shared/gate'
-import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, MOVE_THREAD_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
+import { PLAN_THREADS_SHAPE, NOTE_DECISION_SHAPE, POST_STATUS_SHAPE, SKILL_REMOVE_SHAPE, SKILL_WRITE_SHAPE, ADOPT_THREAD_SHAPE, ARCHIVE_THREADS_SHAPE, MOVE_THREAD_SHAPE, NEEDS_YOU_SHAPE, RESTART_ELSEWHERE_SHAPE, BATCH_GATE_SHAPE, BATCH_RULES_SHAPE, CITE_SHAPE, HTML_PREVIEW_SHAPE, HTML_RENDER_SHAPE, PAGE_GUIDE_SHAPE, MERGE_BRANCH_SHAPE, REPORT_FINDINGS_SHAPE } from './apptools'
 import * as addons from '@shared/addons'
 import { offeredProviders } from '@shared/catalog'
 import { setAntigravityHost } from '@shared/antigravity'
@@ -565,9 +566,13 @@ describe('app-mcp-bridge html tools', () => {
     expect(render.description).toBe(HTML_RENDER_TOOL_DESCRIPTION)
     expect(Object.keys(preview.inputSchema.properties)).toEqual(Object.keys(HTML_PREVIEW_SHAPE))
     expect(Object.keys(render.inputSchema.properties)).toEqual(Object.keys(HTML_RENDER_SHAPE))
-    expect(preview.inputSchema.required).toEqual(['html'])
-    expect(render.inputSchema.required).toEqual(['html', 'title', 'height'])
-    for (const tool of [preview, render]) {
+    // A page comes as html or as path, so neither is required; html_render needs its title alone.
+    expect(preview.inputSchema.required).toEqual([])
+    expect(render.inputSchema.required).toEqual(['title'])
+    const guide = bridge.TOOLS.find((t) => t.name === 'page_guide')!
+    expect(guide.description).toBe(PAGE_GUIDE_TOOL_DESCRIPTION)
+    expect(Object.keys(guide.inputSchema.properties)).toEqual(Object.keys(PAGE_GUIDE_SHAPE))
+    for (const tool of [preview, render, guide]) {
       for (const [name, schema] of Object.entries(tool.inputSchema.properties)) {
         expect(schema.description).toBe(HTML_TOOL_PARAMS[name as keyof typeof HTML_TOOL_PARAMS])
       }

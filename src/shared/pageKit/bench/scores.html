@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--foreground);font-size:14px;line-height:1.55}
+p.lead{font-size:15px;margin:0 0 18px;max-width:64ch}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:22px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.card .n{font-size:22px;font-weight:600;letter-spacing:-0.01em}
+.card .l{font-size:12px;color:var(--muted-foreground)}
+.card.warn .n{color:var(--warning)}
+h3{font-size:14px;font-weight:600;margin:0 0 8px}
+ul{margin:0;padding-left:18px}
+li{margin:4px 0}
+.callout{margin-top:18px;border-radius:8px;padding:10px 12px;background:color-mix(in srgb,var(--info) 10%,transparent);font-size:13px}
+@media (max-width:560px){.cards{grid-template-columns:repeat(2,1fr)}}
+</style></head><body>
+<p class="lead">The batch landed four of six builds in a day. Reviews took the longest wait, and one build still needs a pick.</p>
+<div class="cards">
+<div class="card"><div class="n">4 of 6</div><div class="l">Builds landed</div></div>
+<div class="card"><div class="n">9.2</div><div class="l">Median review score</div></div>
+<div class="card"><div class="n">3 hr 40 min</div><div class="l">Waiting on reviews</div></div>
+<div class="card warn"><div class="n">1</div><div class="l">Needs you</div></div>
+</div>
+<h3>What is left</h3>
+<ul><li>Pick a look for Overview</li><li>Fix the usage build's gate</li><li>Land the clear button after its second round</li></ul>
+<div class="callout">The next round starts when the last build lands.</div>
+</body></html>

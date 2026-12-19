@@ -107,7 +107,7 @@ describe('prepare and preview', () => {
         calls.push(input)
         return { png: 'AAAA', contentHeight: 300, capturedHeight: 300, consoleMessages: [] }
       },
-      measure: async () => []
+      measure: async () => ({ heights: [] })
     })
     const result = await preview({ html: `<img src="${join(dir, 'nope.png')}">`, width: 9000 })
     expect(result.width).toBe(1600)
@@ -131,17 +131,18 @@ describe('publish and removePages', () => {
       preview: async () => {
         throw new Error('unused')
       },
-      measure: async (_html, widths) => widths.map((w) => [w, 1000 - w] as const).reverse()
+      measure: async (_html, widths) => ({ heights: widths.map((w) => [w, 1000 - w] as const).reverse(), findings: ['a box inside a box: 1 place, div in div'] })
     })
-    const reference = await publish({
+    const { reference, findings } = await publish({
       sessionId: 'sess-1',
       html: '<p>x</p>',
       title: '  Chart  ',
       height: 99_999
     })
+    expect(findings).toEqual(['a box inside a box: 1 place, div in div'])
     expect(reference).toMatchObject({ sessionId: 'sess-1', title: 'Chart', height: 2000 })
     expect(reference.pageId).toMatch(/^[\w-]{16}$/)
-    expect(reference.heights?.map(([w]) => w)).toEqual([320, 400, 480, 560, 640, 728, 800, 864])
+    expect(reference.heights?.map(([w]) => w)).toEqual([320, 400, 480, 560, 640, 704, 768])
     const file = join(root, 'sess-1', `${reference.pageId}.html`)
     expect(readFileSync(file, 'utf8')).toContain('<p>x</p>')
     expect(await readPage('sess-1', reference.pageId)).toContain('<p>x</p>')
@@ -163,8 +164,44 @@ describe('publish and removePages', () => {
         throw new Error('window gone')
       }
     })
-    const reference = await publish({ sessionId: 's2', html: '<p/>', title: 'T', height: 100 })
+    const { reference, findings } = await publish({ sessionId: 's2', html: '<p/>', title: 'T', height: 100 })
     expect(reference.heights).toBeUndefined()
+    expect(findings).toBeUndefined()
     await removePages(['s2'])
+  })
+})
+
+describe('a page named by path', () => {
+  const stub = () =>
+    setHtmlPreviewer({
+      preview: async (input) => ({ png: 'AAAA', contentHeight: 10, capturedHeight: 10, consoleMessages: [{ level: 'log', text: input.html.includes('from a file') ? 'read' : 'not read' }] }),
+      measure: async (_html, widths) => ({ heights: widths.map((w) => [w, 300] as const) })
+    })
+
+  it('reads a .html file once and uses it for both tools; with no height the frame fits the page', async () => {
+    stub()
+    setHtmlRenderRoot(join(dir, 'renders'))
+    const file = join(dir, 'page.html')
+    writeFileSync(file, '<h1>from a file</h1>')
+    expect((await preview({ path: file })).consoleMessages[0]?.text).toBe('read')
+    const { reference } = await publish({ sessionId: 'sp', path: file, title: 'T' })
+    expect(await readPage('sp', reference.pageId)).toContain('<h1>from a file</h1>')
+    expect(reference.height).toBe(2000)
+    await removePages(['sp'])
+  })
+
+  it('reads only what a page may be, and says what to do', async () => {
+    stub()
+    const read = (input: { html?: string; path?: string }) => preview(input).then(() => 'ok', (err: Error) => err.message)
+    writeFileSync(join(dir, 'secret.html'), Buffer.from([0x3c, 0x70, 0x3e, 0x00, 0x01]))
+    writeFileSync(join(dir, 'empty.html'), '  ')
+    expect(await read({})).toMatch(/^Pass parts, the page as data; html, a page written by hand; or path/)
+    expect(await read({ html: '<p/>', path: join(dir, 'page.html') })).toBe('Pass one of parts, html or path.')
+    expect(await read({ path: 'page.html' })).toMatch(/not an absolute path/)
+    expect(await read({ path: join(dir, 'shot.png') })).toMatch(/not a \.json or \.html file/)
+    expect(await read({ path: join(dir, 'none.html') })).toMatch(/could not be read/)
+    expect(await read({ path: dir + '/' })).toMatch(/not a \.json or \.html file/)
+    expect(await read({ path: join(dir, 'secret.html') })).toMatch(/not a text file/)
+    expect(await read({ path: join(dir, 'empty.html') })).toMatch(/is empty/)
   })
 })

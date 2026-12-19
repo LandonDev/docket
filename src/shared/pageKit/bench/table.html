@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--foreground);font-size:14px}
+h2{font-size:15px;font-weight:600;margin:20px 0 8px}
+h2:first-child{margin-top:0}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:500;color:var(--muted-foreground);padding:8px 12px;background:var(--muted);white-space:nowrap}
+td{padding:8px 12px;border-top:1px solid var(--border);vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px}
+.ok{background:color-mix(in srgb,var(--success) 15%,transparent);color:var(--success)}
+.warn{background:color-mix(in srgb,var(--warning) 15%,transparent);color:var(--warning)}
+.bad{background:color-mix(in srgb,var(--destructive) 15%,transparent);color:var(--destructive)}
+.note{color:var(--muted-foreground);font-size:12px;display:block}
+</style></head><body>
+<h2>Each build</h2>
+<div class="tbl-wrap"><table><thead><tr><th>Build</th><th>State</th><th class="num">Score</th><th class="num">Waited</th><th class="num">Rounds</th></tr></thead><tbody>
+<tr><td>Side column</td><td><span class="tag ok">Landed</span></td><td class="num">9.5</td><td class="num">42 min</td><td class="num">2</td></tr>
+<tr><td>Progress line</td><td><span class="tag ok">Landed</span></td><td class="num">9.0</td><td class="num">1 hr 5 min</td><td class="num">3</td></tr>
+<tr><td>Overview's two views</td><td><span class="tag warn">Needs a pick</span><span class="note">Two looks pinned</span></td><td class="num">8.5</td><td class="num">1 hr 53 min</td><td class="num">4</td></tr>
+<tr><td>Usage at the side foot</td><td><span class="tag bad">Failed its gate</span></td><td class="num">–</td><td class="num">12 min</td><td class="num">1</td></tr>
+<tr><td>Clear on any thread</td><td><span class="tag warn">In review</span></td><td class="num">8.0</td><td class="num">35 min</td><td class="num">2</td></tr>
+</tbody></table></div>
+<h2>Who reviewed</h2>
+<div class="tbl-wrap"><table><thead><tr><th>Reviewer</th><th class="num">Rounds</th><th class="num">Median</th></tr></thead><tbody>
+<tr><td>Opus 5.5 High</td><td class="num">11</td><td class="num">8.9</td></tr>
+<tr><td>GPT-6.3 Astra High</td><td class="num">7</td><td class="num">8.4</td></tr>
+</tbody></table></div>
+</body></html>

@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { declarations, resolve, themes } from '../renderer/src/lib/colourMath'
+import { FREE_PAGE_GUIDE } from './pageKit/guide'
 import {
   DEFAULT_TOKENS,
   HTML_RENDER_MAX_HEIGHT,
-  HTML_RENDER_THEME_GUIDE,
   HTML_RENDER_THEME_VARIABLES,
   htmlRenderFileName,
   htmlRenderFrameHeight,
@@ -220,13 +220,23 @@ describe('readHtmlRenderContentHeight', () => {
 describe('htmlRenderTheme', () => {
   it('yields every documented variable with values the bootstrap keeps whole', () => {
     const theme = htmlRenderTheme(DEFAULT_TOKENS.dark, 'dark')
-    for (const name of HTML_RENDER_THEME_VARIABLES) {
-      expect(HTML_RENDER_THEME_GUIDE).toContain(name.replace(/-[1-6]$/, '-1'))
-      expect(theme.variables[name]).toMatch(/^[^;{}<>]+$/)
-    }
+    for (const name of HTML_RENDER_THEME_VARIABLES) expect(theme.variables[name]).toMatch(/^[^;{}<>]+$/)
+    // Every variable the free page's guide names is one the page has.
+    for (const [name] of FREE_PAGE_GUIDE.matchAll(/--[a-z0-9-]+[a-z0-9]/g))
+      expect(HTML_RENDER_THEME_VARIABLES.some((variable) => variable.startsWith(name))).toBe(true)
     expect(theme.variables['--background']).toBe(DEFAULT_TOKENS.dark.background)
-    expect(theme.variables['--chart-1']).toBe(DEFAULT_TOKENS.dark.accent)
-    expect(theme.variables['--muted']).toContain(DEFAULT_TOKENS.dark.foreground)
+    // The app's own surfaces and chart series, not mixes of the foreground.
+    expect(theme.variables['--card']).toBe(DEFAULT_TOKENS.dark.card)
+    expect(theme.variables['--muted']).toBe(DEFAULT_TOKENS.dark.muted)
+    expect(theme.variables['--chart-1']).toBe(DEFAULT_TOKENS.dark.chart1)
+    expect(theme.variables['--radius']).toBe('8px')
+    expect(theme.variables['--text-sm']).toBe('13px')
+    expect(theme.variables['--leading-sm']).toBe('20px')
+  })
+
+  it('keeps every name an older page used', () => {
+    const old = ['--background', '--foreground', '--muted', '--muted-foreground', '--card', '--card-foreground', '--border', '--input', '--ring', '--primary', '--primary-foreground', '--accent', '--accent-foreground', '--link', '--destructive', '--warning', '--success', '--info', '--code-background', '--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--chart-6', '--radius', '--font-sans', '--font-mono']
+    for (const name of old) expect(HTML_RENDER_THEME_VARIABLES).toContain(name)
   })
 
   it('falls back to the app\'s own tokens in both themes', () => {
@@ -243,7 +253,19 @@ describe('htmlRenderTheme', () => {
       danger: '--thread-danger',
       info: '--thread-info',
       violet: '--thread-violet',
-      cyan: '--thread-cyan'
+      cyan: '--thread-cyan',
+      card: '--card',
+      muted: '--muted',
+      border: '--border',
+      input: '--input',
+      mutedForeground: '--muted-foreground',
+      faintForeground: '--faint-foreground',
+      imageOutline: '--image-outline',
+      chart1: '--chart-1',
+      chart2: '--chart-2',
+      chart3: '--chart-3',
+      chart4: '--chart-4',
+      chartNeutral: '--chart-neutral'
     } as const
     for (const appearance of ['dark', 'light'] as const) {
       for (const [name, token] of Object.entries(TOKEN))
@@ -347,5 +369,54 @@ describe('htmlRenderFrameHeight', () => {
     const copy = readHtmlRenderReference(JSON.parse(JSON.stringify(measured)))!
     expect(htmlRenderReferencesEqual(measured, copy)).toBe(true)
     expect(htmlRenderReferencesEqual(measured, { ...copy, heights: [[400, 1290]] })).toBe(false)
+  })
+})
+
+describe('the bootstrap lays a sent theme over its own', () => {
+  const run = (hash: string) => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(injectHtmlRenderBootstrap('<p>x</p>'))![1]!
+    const style = { textContent: '' }
+    const win = { parent: null as unknown, addEventListener: () => {} }
+    win.parent = win
+    const doc = { getElementById: () => style, addEventListener: () => {} }
+    new Function('window', 'document', 'location', 'history', script)(
+      win,
+      doc,
+      { hash, pathname: '/p.html', search: '' },
+      { replaceState: () => {} }
+    )
+    return style.textContent
+  }
+
+  it('keeps its built-in values for a variable an older sender does not know', () => {
+    // An older app sends only the names it had, and its own --card.
+    const css = run(`#tc-theme=${encodeURIComponent(JSON.stringify({ appearance: 'light', variables: { '--card': 'red' } }))}`)
+    expect(css).toContain('color-scheme:light')
+    expect(css).toContain('--card:red;')
+    expect(css).toContain(`--faint-foreground:${DEFAULT_TOKENS.light.faintForeground};`)
+    expect(css).toContain('--text-sm:13px;')
+    expect(css).not.toContain(`--card:${DEFAULT_TOKENS.light.card};`)
+  })
+})
+
+describe('the house styles', () => {
+  it('come after the theme, in one layer, weightless, and off under data-kit (a mock or a kit page)', () => {
+    const injected = injectHtmlRenderBootstrap('<html><head><style>h1{color:red}</style></head><body><h1>x</h1></body></html>')
+    const house = /<style id="tc-house">([\s\S]*?)<\/style>/.exec(injected)![1]!
+    expect(injected.indexOf('id="tc-house"')).toBeGreaterThan(injected.indexOf('id="tc-theme"'))
+    expect(injected.indexOf('id="tc-house"')).toBeLessThan(injected.indexOf('h1{color:red}'))
+    expect(house.startsWith('@layer tc-house{')).toBe(true)
+    // Every selector hangs from the scope that data-kit="off" switches off, inside :where().
+    const body = house.slice('@layer tc-house{'.length, -1)
+    for (const [, selectors] of body.matchAll(/([^{}]+)\{[^{}]*\}/g))
+      for (const selector of selectors!.split(/,(?![^()]*\))/))
+        expect(selector).toMatch(/^:where\(:root:not\(\[data-kit\]\)\) (?::where\([^]*\))?(?:::[a-z-]+)?$/)
+  })
+
+  it('stay on the type scale', () => {
+    const house = /<style id="tc-house">([\s\S]*?)<\/style>/.exec(injectHtmlRenderBootstrap('<p>x</p>'))![1]!
+    for (const [, px] of house.matchAll(/font-size:var\(--text-[a-z]+,(\d+)px\)/g))
+      expect([12, 13, 14, 15, 16]).toContain(Number(px))
+    expect(house).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(|box-shadow|gradient/i)
   })
 })

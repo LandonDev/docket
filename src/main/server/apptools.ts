@@ -37,6 +37,8 @@ import {
   HTML_RENDER_TOOL_DESCRIPTION,
   HTML_RENDER_TOOL_NAME,
   HTML_TOOL_PARAMS,
+  PAGE_GUIDE_TOOL_DESCRIPTION,
+  PAGE_GUIDE_TOOL_NAME,
   type HtmlRenderAppearance,
   type HtmlRenderReference
 } from '@shared/htmlRender'
@@ -142,7 +144,8 @@ import { deferredTool, type McpServerLike } from './addons/exposure'
 import { mergeReviews } from './mergeReview'
 import { buildAnswer, looks } from './looks'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, LOOK_BUILD_NOTES_MAX, LOOK_HTML_MAX, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
-import { preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
+import { MAX_PAGE_SOURCE_CHARS, preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
+import { FREE_PAGE_GUIDE, pageGuide } from '@shared/pageKit/guide'
 import { AROUND_ROWS, INLINE_DIGEST_MAX_CHARS, mirrorRelPath, threadDigest, threadDigestAround } from './mirror'
 import { materialLineOf, splitRefId } from '@shared/forward'
 import type { SessionRegistry } from './sessions'
@@ -1537,29 +1540,46 @@ export const UPDATE_NOTES_SHAPE = {
 // ── agent HTML pages (ported from T3 Code) ───────────────────────────
 
 export interface HtmlPreviewArgs {
-  html: string
+  parts?: unknown
+  html?: string
+  path?: string
   width?: number
   appearance?: HtmlRenderAppearance
 }
 
 export interface HtmlRenderArgs {
-  html: string
+  parts?: unknown
+  html?: string
+  path?: string
   title: string
-  height: number
+  height?: number
+}
+
+// The threads that have had the free page's rules: once each, with the first page they write by hand. Kept in
+// memory, so a thread may get them once more after a restart.
+const guided = new Set<string>()
+
+/** The free page's rules for a thread's first page written by hand, and nothing after. */
+function guideOnce(sessionId: string | undefined, args: { parts?: unknown; path?: string }): { guide?: string } {
+  const byHand = args.parts === undefined && !/\.json$/i.test(args.path ?? '')
+  if (!sessionId || !byHand || guided.has(sessionId)) return {}
+  guided.add(sessionId)
+  return { guide: FREE_PAGE_GUIDE }
 }
 
 /** Screenshot + metrics of a page; throws with a message the agent can act on. */
-export function appHtmlPreview(args: HtmlPreviewArgs): Promise<HtmlPreview> {
-  return previewHtml(args)
+export async function appHtmlPreview(args: HtmlPreviewArgs, sessionId?: string): Promise<HtmlPreview & { guide?: string }> {
+  const result = await previewHtml(args)
+  return { ...result, ...guideOnce(sessionId, args) }
 }
 
 /** Publish a page into the calling thread; throws with a message the agent can act on. */
 export async function appHtmlRender(
   sessionId: string,
   args: HtmlRenderArgs
-): Promise<{ htmlRender: HtmlRenderReference; message: string }> {
-  const htmlRender = await publishHtml({ sessionId, ...args })
-  return { htmlRender, message: HTML_RENDER_SHOWN_MESSAGE }
+): Promise<{ htmlRender: HtmlRenderReference; message: string; findings?: readonly string[]; guide?: string }> {
+  const { reference, findings } = await publishHtml({ sessionId, ...args })
+  return { htmlRender: reference, message: HTML_RENDER_SHOWN_MESSAGE, ...(findings ? { findings } : {}), ...guideOnce(sessionId, args) }
 }
 
 /** The MCP content parts of a preview: the metrics as JSON, then the screenshot. */
@@ -1590,25 +1610,39 @@ async function htmlTool(run: () => Promise<ToolResult>): Promise<ToolResult> {
   }
 }
 
+/** A page as data, as text or as a file; `pageSource` (htmlRender.ts) takes exactly one. A harness that sends
+ *  the list as a JSON string is read as the list. */
+const PAGE_SOURCE_SHAPE = {
+  parts: z.array(z.unknown()).max(200).or(z.string().max(MAX_PAGE_SOURCE_CHARS)).optional().describe(HTML_TOOL_PARAMS.parts),
+  html: z.string().min(1).max(MAX_PAGE_SOURCE_CHARS).optional().describe(HTML_TOOL_PARAMS.html),
+  path: z.string().min(1).max(4096).optional().describe(HTML_TOOL_PARAMS.path)
+}
+
 export const HTML_PREVIEW_SHAPE = {
-  html: z.string().min(1).max(512_000).describe(HTML_TOOL_PARAMS.html),
+  ...PAGE_SOURCE_SHAPE,
   width: z.number().int().min(240).max(1600).optional().describe(HTML_TOOL_PARAMS.width),
   appearance: z.enum(['dark', 'light']).optional().describe(HTML_TOOL_PARAMS.appearance)
 }
 
 export const HTML_RENDER_SHAPE = {
-  html: z.string().min(1).max(512_000).describe(HTML_TOOL_PARAMS.html),
+  ...PAGE_SOURCE_SHAPE,
   title: z.string().min(1).max(HTML_RENDER_MAX_TITLE_LENGTH).describe(HTML_TOOL_PARAMS.title),
   height: z
     .number()
     .int()
     .min(HTML_RENDER_MIN_HEIGHT)
     .max(HTML_RENDER_MAX_HEIGHT)
+    .optional()
     .describe(HTML_TOOL_PARAMS.height)
 }
 
-export const htmlPreviewTool = (args: HtmlPreviewArgs): Promise<ToolResult> =>
-  htmlTool(async () => ({ content: htmlPreviewContent(await appHtmlPreview(args)) }))
+export const PAGE_GUIDE_SHAPE = {
+  part: z.string().max(40).optional().describe(HTML_TOOL_PARAMS.part),
+  free: z.boolean().optional().describe(HTML_TOOL_PARAMS.free)
+}
+
+export const htmlPreviewTool = (args: HtmlPreviewArgs, sessionId?: string): Promise<ToolResult> =>
+  htmlTool(async () => ({ content: htmlPreviewContent(await appHtmlPreview(args, sessionId)) }))
 
 export const htmlRenderTool = (sessionId: string, args: HtmlRenderArgs): Promise<ToolResult> =>
   htmlTool(async () => text(JSON.stringify(await appHtmlRender(sessionId, args))))
@@ -2132,11 +2166,13 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           ]
         : []),
       pageTool(tool(HTML_PREVIEW_TOOL_NAME, HTML_PREVIEW_TOOL_DESCRIPTION, HTML_PREVIEW_SHAPE, (args) =>
-        htmlPreviewTool(args)
+        htmlPreviewTool(args, session.id)
       )),
       pageTool(tool(HTML_RENDER_TOOL_NAME, HTML_RENDER_TOOL_DESCRIPTION, HTML_RENDER_SHAPE, (args) =>
         htmlRenderTool(session.id, args)
       )),
+      // The parts' fields: it rides with the page tools, loaded where they are and found by search where they are.
+      pageTool(tool(PAGE_GUIDE_TOOL_NAME, PAGE_GUIDE_TOOL_DESCRIPTION, PAGE_GUIDE_SHAPE, async (args) => text(pageGuide(args)))),
       // Computer use on a Mac thread: deferred behind tool search, or loaded for a thread that is going to use it (computer/mcp.ts).
       // Carried to a Mac from here, a Work thread gets it only when its workspace may use that Mac.
       ...(!markedId(session.id) && (computerHooks.current?.available() || farDesktopOk(session.id)) ? computerTools(session) : []),
@@ -2272,6 +2308,7 @@ export const APP_TOOLS = [
   `mcp__app__${PLAN_THREADS_TOOL}`,
   `mcp__app__${HTML_PREVIEW_TOOL_NAME}`,
   `mcp__app__${HTML_RENDER_TOOL_NAME}`,
+  `mcp__app__${PAGE_GUIDE_TOOL_NAME}`,
   `mcp__app__${CITE_TOOL_NAME}`,
   `mcp__app__${PLAN_COMPLETE_TOOL_NAME}`,
   `mcp__app__${MERGE_BRANCH_TOOL_NAME}`,
