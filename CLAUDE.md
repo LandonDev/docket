@@ -293,8 +293,8 @@ Read the file a task touches before changing that subject.
 - [ETAs](docs/agents/etas.md), [jobs](docs/agents/etas-jobs.md), [briefs](docs/agents/etas-briefs.md), [forecast](docs/agents/etas-forecast.md) — src/main/server/eta/between.ts decides which builds still await review. See scripts/eta-report.ts.
 - [Away](docs/agents/away-from-computer.md) by host and workspace. The desktop shows
   decisions inline. A provider without `note_decision` keeps its report.
-- **Add-ons** — MCP servers every harness reaches through `app`, one copy
-  on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).
+- **Add-ons** — MCP via `app` (src/main/server/addons/). Owners grant per job.
+  Rules span jobs on one home.
   [docs/agents/add-ons.md](docs/agents/add-ons.md)
 - **Skills** — one store, materialized per host and provider
   (src/main/server/skills/); Codex and Muse get a pointer to a skill named in a

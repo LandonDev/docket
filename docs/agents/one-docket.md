@@ -1176,3 +1176,11 @@ in the main menu. On a project, **Code** heads the repo submenus and
 **Project** asks for a name and an optional sector. **Code folder**
 opens the local folder picker. When Work is off or the window lacks
 permission, the Project view explains why and offers only Cancel.
+
+### Workspace servers in Project settings
+
+The job’s Project settings sheet shows [Servers](add-ons.md#workspace-servers)
+below Code for a window that can change the home’s settings. The switch
+changes access to that job alone. Open a server to search all tools and
+review their shared rules. Save rules applies only the edits made in the
+dialog. The sheet never retries a change after a lost reply.

@@ -175,7 +175,7 @@ export interface WorkAdmission {
   /** A `session.create` that asks for Work (`scope: 'work'`) or carries `about`: throws to refuse. The router calls it for no other create; the scope itself is stamped where the row is made. */
   admitSession(params: CreateSessionParams, by: Caller): void
 }
-export type ScopePart = (ctx: WorkCtx, deps: WorkPartDeps, homes: WorkHomes) => Pick<WorkCtx, 'scopeOf' | 'mentionReach'> & WorkAdmission
+export type ScopePart = (ctx: WorkCtx, deps: WorkPartDeps, homes: WorkHomes, servers: () => import('./outbox/workspaceServers').WorkspaceServers | undefined) => Pick<WorkCtx, 'scopeOf' | 'mentionReach'> & WorkAdmission
 
 /**
  * The context, with each member from the file of the milestone that owns
@@ -217,7 +217,7 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
     }
   }
   const homes = new WorkHomes(deps, hostLabel)
-  const { scopeOf, mentionReach, ...admission } = part('scope.ts', ['scopeOf', 'mentionReach', 'createWorkspace', 'admitSession'], () => scopePart(ctx, deps, homes))
+  const { scopeOf, mentionReach, ...admission } = part('scope.ts', ['scopeOf', 'mentionReach', 'createWorkspace', 'admitSession'], () => scopePart(ctx, deps, homes, () => outboxHostOf(ctx)?.servers))
   Object.assign(
     ctx,
     { scopeOf, mentionReach },

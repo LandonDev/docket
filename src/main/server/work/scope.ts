@@ -7,7 +7,6 @@ import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
 import { builtInSector, fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, projectPressRequired, projectThread, protectedBatchThread, sessionScopeOf, workAdmissionFor, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
-import { outboxHostOf } from './outbox/ctx'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
 import type { SectorAuthorization } from './modules'
@@ -896,7 +895,7 @@ export function joinNewDesktops(
   return fresh
 }
 
-export const scopePart: ScopePart = (ctx, deps, homes) => {
+export const scopePart: ScopePart = (ctx, deps, homes, servers) => {
   homes.mountStandIns(ctx, deps)
   // The links every scope check across a link reads: this host's own rows and its copies (links/store.ts).
   setLinkSource({
@@ -914,9 +913,9 @@ export const scopePart: ScopePart = (ctx, deps, homes) => {
     isWork: (workspaceId) => workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work'),
     granted: (id, row) => {
       const job = facts.workspaces().find(w => w.id === id)
-      return !!job && ctx.enabled() && !!outboxHostOf(ctx)?.servers.visible(job, row)
+      return !!job && ctx.enabled() && !!servers()?.visible(job, row)
     },
-    safe: row => outboxHostOf(ctx)?.servers.safe(row) ?? false,
+    safe: row => servers()?.safe(row) ?? false,
     forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false,
     lifeosRow: (addonId) => deps.addons?.workMarks(addonId)?.role === 'lifeos'
   })
