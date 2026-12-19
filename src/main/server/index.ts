@@ -291,7 +291,7 @@ import { doctorDoor, localRefusal, markOwnerKey, operatorState, OWNER_PRESSES, o
 import { hisPress } from './hisPress'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
-import type { PlanThread, RunFact } from '@shared/runPlan'
+import { PLAN_GO_MS, type PlanThread, type RunFact } from '@shared/runPlan'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -3938,8 +3938,9 @@ export async function startServer(
         return { at, lands: owes !== null, landed: (owes ?? 0) > 0 }
       }
       const far = crossHostAgents.children(masterId).find((r) => r.sessionId === run.sessionId)
-      // No row here and no record of it on another computer: the batch holds it no more (deleted, or let go by its host).
-      if (!far) return { at: 'gone' }
+      // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
+      // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
+      if (!far) return run.host === 'here' ? { at: 'gone' } : undefined
       const lands = canLand({ threadType: (far.threadType ?? null) as SessionMeta['threadType'], scope: far.work ? 'work' : undefined })
       const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
       const stale = !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
@@ -3957,9 +3958,13 @@ export async function startServer(
       return far ? { host: far.environmentId } : null
     },
     start: (masterId, t, brief, sessionId) => startPlanned(registry, masterId, t, runPlanPickOf(masterId, t), brief, sessionId),
+    barOf: (masterId) => registry.masterRules?.effectiveOf(masterId).review ?? null,
     tell: (masterId, line) => registry.whisper(masterId, line),
+    // A report of the host's own: it starts a turn of a master at rest, as a child's settle does.
+    wake: (masterId, line) => void registry.deliverAgentReport(masterId, { agentId: 'run-plan', title: 'Run plan', status: 'notice', text: line }),
+    need: (masterId, need) => batchRuns.planNeed(masterId, need),
     check: (caller, t) => planStartCheck(registry.get(caller.id) ?? (caller as SessionMeta), t, runPlanPickOf(caller.id, t)),
-    readFile: readBriefFile
+    readFile: (path, root) => readBriefFile(path, root, { holds: (real) => ownerHolds(real, ownerReadRules), secret: isOwnerSecret })
   })
   setRunPlans(runPlans)
   // The board's coming rows read the plan: each change, and each plan kept from before this boot (eta/host.ts `setRunPlan`).
@@ -3971,6 +3976,8 @@ export async function startServer(
   // A thread's meta moves many times a second while it works: one look per master a quarter second after the first move.
   const runPlanPokes = new Map<string, ReturnType<typeof setTimeout>>()
   const offRunPlanMeta = registry.onMeta((m) => {
+    // A master at rest: a go that came into the turn just ended is armed, or dropped if that turn proposed (runPlan/index.ts).
+    if (m.isMaster && m.status !== 'running' && m.status !== 'starting') runPlans.rested(m.id)
     const masterId = m.masterId
     if (!masterId || runPlanPokes.has(masterId) || !runPlans.store.has(masterId)) return
     runPlanPokes.set(masterId, setTimeout(() => {
@@ -3982,6 +3989,27 @@ export async function startServer(
     for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
   }, 20_000)
   runPlanTick.unref?.()
+  // A master deleted for good takes its plan, briefs and log with it.
+  const offRunPlanRemoved = registry.onRemoved((ids) => {
+    for (const id of ids) runPlans.forget(id)
+  })
+  /**
+   * A message of his sent with "go" (`runPlan.sendGo`), until its row is stored: the go is written only then, so a
+   * go never stands without his message. Every other message of his to a master takes a kept go back, by whatever
+   * road it came (a send, a queued message going, a forward, a board order).
+   */
+  const runPlanGoSends = new Map<string, { text: string; via: string; rev?: number; at: number; approved?: string[] }>()
+  const offRunPlanHeard = registry.onHisText((sessionId, row) => {
+    try {
+      const pending = runPlanGoSends.get(sessionId)
+      if (pending && pending.text === row.text && Date.now() - pending.at <= PLAN_GO_MS) {
+        runPlanGoSends.delete(sessionId)
+        pending.approved = runPlans.go(sessionId, pending.via, { rev: pending.rev, midTurn: row.midTurn })
+      } else runPlans.heardHim(sessionId, 'message')
+    } catch (err) {
+      console.error('[run-plan] a go could not be noted:', err)
+    }
+  })
   const offGateRuns = gateQueue().onRun((run) => {
     etas.gateRan(run.ms, run)
     // A batch step's own run: how long it ran, for its length once the step is marked over.
@@ -6040,6 +6068,13 @@ export async function startServer(
               return sendFrame({ id: req.id, ok: true, result: { ok: true } })
           }
         }
+        // A recipe or a review bar may move under a run plan: each plan is looked at once the rules are set (runner.ts `sync`).
+        // His press alone reaches here: the door refuses `batch.setRules` from anyone else (localCaller.ts `OWNER_PRESSES`).
+        if (req.method === 'batch.setRules') {
+          setTimeout(() => {
+            for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
+          }, 0)
+        }
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters, ownBoard ? (state) => batchRuns.desktopBoard(state) : undefined)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
@@ -6360,22 +6395,26 @@ export async function startServer(
           case 'runPlan.start':
           case 'runPlan.release':
           case 'runPlan.sendGo': {
-            const press = hisPress(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }, req.method === 'runPlan.sendGo' ? 'A go with his message' : req.method === 'runPlan.start' ? 'Start' : 'Starting a round')
+            const press = hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, req.method === 'runPlan.sendGo' ? 'A go with his message' : req.method === 'runPlan.start' ? 'Start' : 'Starting a round')
             if ('refused' in press) throw new Error(press.refused)
             if (req.method === 'runPlan.start') sendFrame({ id: req.id, ok: true, result: runPlans.start(req.params.masterId, req.params.rev, req.params.scope, press.via) })
             else if (req.method === 'runPlan.release') sendFrame({ id: req.id, ok: true, result: runPlans.release(req.params.masterId, req.params.rev, req.params.round, press.via) })
             else {
               const target = registry.get(req.params.sessionId)
               if (!target?.isMaster) throw new Error('refused: a go goes with a message to a master')
-              // The go first, so the turn his message starts reads it; a send that fails takes it back.
-              const approved = runPlans.go(target.id, press.via, req.params.rev)
+              // The plan he saw must be the plan that is, before anything is sent.
+              runPlans.goCheck(target.id, req.params.rev)
+              // The go is written as his row is stored (`runPlanGoSends`), never before: a send that fails leaves none.
+              const pending = { text: req.params.text, via: press.via, at: Date.now(), ...(req.params.rev !== undefined ? { rev: req.params.rev } : {}) } as { text: string; via: string; rev?: number; at: number; approved?: string[] }
+              runPlanGoSends.set(target.id, pending)
               try {
                 await registry.send(target.id, req.params.text, { attachments: req.params.attachments, by: userTextByOf(principal) })
               } catch (err) {
-                runPlans.heardHim(target.id, press.via)
+                if (runPlanGoSends.get(target.id) === pending) runPlanGoSends.delete(target.id)
                 throw err
               }
-              sendFrame({ id: req.id, ok: true, result: { approved } })
+              // A message that waits in the queue keeps its go for when its row lands; `approved` is what started now.
+              sendFrame({ id: req.id, ok: true, result: { approved: pending.approved ?? [] } })
             }
             break
           }
@@ -6991,9 +7030,6 @@ export async function startServer(
             break
           }
           case 'session.send': {
-            // His own message to a master without the go: a go he gave before and the master has not spent is taken back.
-            const said = hisPress(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }, 'A message')
-            if ('via' in said) runPlans.heardHim(req.params.sessionId, said.via)
             registry.setQuietAway(req.params.sessionId, req.params.quietAway)
             await registry.send(req.params.sessionId, req.params.text, {
               provider: req.params.provider,
@@ -8614,6 +8650,8 @@ export async function startServer(
       clearInterval(runPlanTick)
       for (const timer of runPlanPokes.values()) clearTimeout(timer)
       offRunPlanMeta()
+      offRunPlanRemoved()
+      offRunPlanHeard()
       setRunPlans(null)
       runWatch.dispose()
       heldUpdates.close()

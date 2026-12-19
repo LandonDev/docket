@@ -25,12 +25,41 @@ describe('RunPlanStore', () => {
     const two = store.write('m', { by: 'him', via: 'window', op: 'renamed A', edit: true }, (p) => applyOps(p, [{ op: 'set', id: 'a', fields: { title: 'Mine' } }], 'him', 2).plan)
     expect([two.rev, two.hisRev, two.masterSaw]).toEqual([2, 2, 1])
     expect(store.changes('m')).toEqual([
-      { rev: 1, at: 101, by: 'master', via: 'tool', op: 'proposed 1 thread' },
-      { rev: 2, at: 102, by: 'him', via: 'window', op: 'renamed A' }
+      { seq: 1, rev: 1, at: 101, by: 'master', via: 'tool', op: 'proposed 1 thread' },
+      { seq: 2, rev: 2, at: 102, by: 'him', via: 'window', op: 'renamed A' }
     ])
-    expect(store.changes('m', 1).map((c) => c.rev)).toEqual([2])
+    expect(store.changes('m', 1).map((c) => c.seq)).toEqual([2])
     expect(store.masters()).toEqual(['m'])
     expect([store.has('m'), store.has('other')]).toEqual([true, false])
+  })
+
+  it('leaves the rev where it was for the host\'s bookkeeping, and still counts and logs it', () => {
+    const { store } = make()
+    const heard: [number, number][] = []
+    store.onChange((p) => heard.push([p.rev, p.seq]))
+    const a = add('a')
+    store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan)
+    const quiet = store.write('m', { by: 'host', via: 'runner', quiet: true, op: 'Starting "A"' }, (p) => ({ ...p, threads: p.threads.map((t) => ({ ...t, starting: { sessionId: 's', host: 'here', at: 1 } })) }))
+    expect([quiet.rev, quiet.seq]).toEqual([1, 2])
+    // A press that read rev 1 before the host's write still stands.
+    expect(store.write('m', { by: 'him', via: 'window', op: 'press', rev: 1 }, (p) => ({ ...p })).rev).toBe(2)
+    expect(heard).toEqual([[1, 1], [1, 2], [2, 3]])
+    expect(store.changes('m').map((c) => [c.seq, c.rev, c.by])).toEqual([[1, 1, 'master'], [2, 1, 'host'], [3, 2, 'him']])
+    expect(store.changes('m', 2).map((c) => c.seq)).toEqual([3])
+  })
+
+  it('keeps the digest of what the plan would start, given by its host at every write', () => {
+    const { store } = make()
+    store.digest = (plan) => `d${plan.threads.length}`
+    const a = add('a')
+    expect(store.write('m', { by: 'master', via: 'tool', op: 'p', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan).digest).toBe('d1')
+  })
+
+  it('remembers nothing for a thread that has no plan', () => {
+    const { store } = make()
+    expect(store.has('never')).toBe(false)
+    for (let i = 0; i < 50; i++) expect(store.get(`thread-${i}`)).toBeNull()
+    expect((store as unknown as { cache: Map<string, unknown> }).cache.size).toBe(0)
   })
 
   it('keeps the brief as the host\'s copy with its sha, and refuses a document that names a brief it does not keep', () => {

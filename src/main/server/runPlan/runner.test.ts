@@ -12,6 +12,11 @@ interface World {
   /** sessions by id: what the fake host knows */
   sessions: Map<string, RunFact & { host: string; briefed: boolean }>
   told: string[]
+  /** lines that start a turn of the master */
+  woke: string[]
+  /** each need the host showed or ended (null) */
+  needs: ({ title: string; detail?: string } | null)[]
+  bar: { opus: number; sol: number; rounds: number }
   /** what the next start of a title answers, in place of a start */
   answer: Map<string, StartOutcome | 'throw' | 'hang'>
   recipe: { model: string }
@@ -21,7 +26,7 @@ interface World {
 
 function world(db = openDb(':memory:')): World {
   let t = 1_000
-  const w = { calls: [], sessions: new Map(), told: [], answer: new Map(), recipe: { model: 'fable' }, ended: false } as unknown as World
+  const w = { calls: [], sessions: new Map(), told: [], woke: [], needs: [], bar: { opus: 9, sol: 0, rounds: 10 }, answer: new Map(), recipe: { model: 'fable' }, ended: false } as unknown as World
   w.store = new RunPlanStore(db, () => ++t)
   w.deps = {
     store: w.store,
@@ -46,9 +51,13 @@ function world(db = openDb(':memory:')): World {
       w.sessions.set(sessionId, { at: 'running', host, briefed: true })
       return { sessionId, host, pick: w.deps.pickOf('m', th)! }
     },
-    tell: (_m, line) => w.told.push(line)
+    barOf: () => w.bar,
+    tell: (_m, line) => w.told.push(line),
+    wake: (_m, line) => w.woke.push(line),
+    need: (_m, need) => w.needs.push(need)
   }
   w.runner = new RunPlanRunner(w.deps)
+  w.store.digest = (plan) => w.runner.digest(plan)
   w.runner.open()
   return w
 }
@@ -209,13 +218,88 @@ describe('RunPlanRunner', () => {
     await w.runner.tick('m')
     expect(thread(w, 'A').held?.why).toBe('no provider serves model "gone".')
     expect(thread(w, 'B').held?.why).toBe('the database is locked')
-    expect(w.told.find((l) => l.startsWith('<plan-held>'))).toMatch(/"A": no provider serves model "gone"\.\n- "B": the database is locked/)
+    // The line starts a turn of the master (a whisper would wait for a turn nobody starts), and he sees one need.
+    expect(w.told.some((l) => l.startsWith('<plan-held>'))).toBe(false)
+    expect(w.woke).toHaveLength(1)
+    expect(w.woke[0]).toMatch(/^<plan-held>[\s\S]*"A" \(A\): no provider serves model "gone"\.\n- "B" \(B\): the database is locked/)
+    expect(w.needs.at(-1)).toEqual({ title: 'Look at the run plan: 2 threads could not start', detail: 'no provider serves model "gone".' })
     await w.runner.tick('m')
     expect(w.calls.map(([t]) => t)).toEqual(['A', 'B', 'C'])
     w.answer.delete('A')
     w.runner.start('m', rev(w), { items: ['A'] }, 'window')
     await w.runner.tick('m')
     expect(w.calls.map(([t]) => t)).toEqual(['A', 'B', 'C', 'A'])
+    expect(w.needs.at(-1)).toEqual({ title: 'Look at the run plan: a thread could not start', detail: 'the database is locked' })
+    // The master drops the other: nothing is held, and the need ends.
+    w.store.write('m', { by: 'master', via: 'tool', op: 'dropped B' }, (p) => applyOps(p, [{ op: 'drop', id: 'B' }], 'master', 9).plan)
+    await w.runner.tick('m')
+    expect(w.needs.at(-1)).toBeNull()
+    expect(w.woke).toHaveLength(1)
+  })
+
+  it('a round held by a held thread says so once: the next round waits, the master is woken and he sees the need', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest'], ['r2', 'rest']], [['A', 'r1'], ['B', 'r2']])
+    w.answer.set('A', { refused: 'refused: that computer is offline' })
+    w.runner.start('m', rev(w), 'all', 'window')
+    await w.runner.tick('m')
+    await w.runner.tick('m')
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    expect(w.woke).toHaveLength(1)
+    expect(w.needs).toEqual([{ title: 'Look at the run plan: a thread could not start', detail: 'that computer is offline' }])
+    expect(w.runner.view(w.store.get('m')!)).toMatchObject({ held: 1, rounds: [{ id: 'r1', state: 'released' }, { id: 'r2', state: 'held', holding: ['A'] }] })
+  })
+
+  it('an addition he has not approved never holds the round after it', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest'], ['r2', 'rest']], [['A', 'r1'], ['B', 'r2']])
+    w.runner.start('m', rev(w), 'all', 'window')
+    await w.runner.tick('m')
+    // The master adds to the round that is running; he never presses on it.
+    w.store.write('m', { by: 'master', via: 'tool', op: 'added Late', briefs: [{ itemId: 'Late', text: 'brief of Late' }] }, (p) =>
+      applyOps(p, [{ op: 'add', id: 'Late', round: 'r1', thread: { title: 'Late', threadType: 'implementation', brief: { sha: briefSha('brief of Late'), chars: 1 } } }], 'master', 3).plan
+    )
+    settle(w, 'A', {})
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
+    expect(thread(w, 'Late').approved).toBeUndefined()
+    expect(w.needs.filter(Boolean)).toEqual([])
+  })
+
+  it('moves the rev when the recipe moves under the plan, at its next look, and pushes', async () => {
+    const w = world()
+    const heard: number[] = []
+    w.deps.changed = () => heard.push(rev(w))
+    propose(w, [['r1', 'rest']], [['A', 'r1']])
+    const read = rev(w)
+    await w.runner.tick('m')
+    expect(rev(w)).toBe(read)
+    w.recipe = { model: 'astra' }
+    let pushed = 0
+    w.store.onChange(() => pushed++)
+    await w.runner.tick('m')
+    expect(rev(w)).toBe(read + 1)
+    expect(pushed).toBe(1)
+    expect(() => w.runner.start('m', read, 'all', 'window')).toThrow(/^moved:/)
+    // A bar that moves does the same.
+    w.bar = { opus: 0, sol: 0, rounds: 0 }
+    expect(w.runner.sync('m')).toBe(true)
+    expect(w.runner.sync('m')).toBe(false)
+    expect(rev(w)).toBe(read + 2)
+  })
+
+  it('keeps the rev he read while the host starts threads and lets rounds go', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest'], ['r2', 'rest']], [['A', 'r1'], ['B', 'r2']])
+    w.runner.start('m', rev(w), 'all', 'window')
+    const read = rev(w)
+    await w.runner.tick('m')
+    settle(w, 'A', {})
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
+    expect(rev(w)).toBe(read)
+    expect(w.store.changes('m').filter((c) => c.by === 'host').every((c) => c.rev === read)).toBe(true)
   })
 
   it('does nothing for a master that is gone or archived, and nothing while held for the boot', async () => {
@@ -323,5 +407,7 @@ describe('one start per thread across a crash and a restart', () => {
     expect(after.calls.map(([t]) => t)).toEqual(['B'])
     expect(thread(after, 'A').held?.why).toMatch(/may have gone through/)
     expect(thread(after, 'A').runs).toEqual([])
+    expect(after.woke[0]).toMatch(/^<plan-held>[\s\S]*was cut and may have gone through[\s\S]*"A" \(A\)/)
+    expect(after.needs.at(-1)).toMatchObject({ title: 'Look at the run plan: a thread could not start' })
   })
 })

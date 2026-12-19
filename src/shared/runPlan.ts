@@ -145,12 +145,26 @@ export interface PlanGo {
   at: number
   /** how he sent it: `window`, or the paired key's id */
   via: string
+  /**
+   * Whether the master's next proposal may spend it. True when his message started a turn. False when it came into
+   * a turn already running: a proposal of that turn may have been written before the master read his words, so the
+   * go is armed only once that turn ends with nothing proposed (server/runPlan/index.ts `rested`).
+   */
+  armed: boolean
 }
 
 export interface RunPlan {
   masterId: string
-  /** goes up with every change, his, the master's or the host's */
+  /**
+   * What he presses against. It goes up with every change to what the plan says or what he approved: the master's
+   * proposal, his edit, his press, and the host's note that a recipe or review bar moved under it. The host's own
+   * bookkeeping (a start, a held start, a round let go by its rule) does not move it.
+   */
   rev: number
+  /** goes up with every write, bookkeeping too: the change log's order, and what a window asks changes since */
+  seq: number
+  /** the digest of what the plan would start as things stood at the last write (`planDigest`, hashed by the host) */
+  digest?: string
   /** the master's one line on why this shape */
   note?: string
   /** at most this many of the plan's threads live at once; absent: no bound */
@@ -166,7 +180,7 @@ export interface RunPlan {
   threads: PlanThread[]
 }
 
-export const emptyPlan = (masterId: string): RunPlan => ({ masterId, rev: 0, rounds: [], threads: [] })
+export const emptyPlan = (masterId: string): RunPlan => ({ masterId, rev: 0, seq: 0, rounds: [], threads: [] })
 
 // ── What the host knows that the document does not ──────────────────────────────────────────────────────────────
 
@@ -194,23 +208,42 @@ export interface PlanFacts {
 
 const sorted = (list: readonly string[] | undefined): string[] => [...(list ?? [])].sort()
 
+/** The batch's own review bar, as its standing rules give it (standingRules.ts `ReviewRule`). */
+export interface ReviewBar {
+  opus: number
+  sol: number
+  rounds: number
+}
+
+/** The review a thread gets as resolved: none, its own scores, or the batch's bar as it stands. */
+export function resolvedReview(thread: Pick<PlanThread, 'review'>, bar: ReviewBar | null): PlanReview {
+  const r = thread.review
+  if (r?.mode === 'none') return { mode: 'none' }
+  if (r?.mode === 'own') return r
+  return { mode: 'rules', ...(bar ?? {}), ...(r?.recipe ? { recipe: r.recipe } : {}), ...(r?.start ? { start: r.start } : {}) }
+}
+
 /**
- * What an approval covers, as one canonical string: everything that decides what starts, where, on what and
- * when. `pick` is the model as resolved (the thread's own, else its role's recipe row), so a recipe change that
- * moves a thread's model moves its content. The round's rule and the round before it are part of when it starts,
- * so they are part of the content too. The host hashes this (sha256); nothing weaker, since a master writes the
- * brief and could search a short hash for a twin.
+ * What an approval covers, as one canonical string: everything that decides what starts, where, on what, under
+ * what review and when. `pick` is the model as resolved (the thread's own, else its role's recipe row) and `bar` the
+ * batch's review bar, so a recipe or a bar changed under the plan moves a thread's content. The round's rule and
+ * the round before it are part of when it starts, so they are part of the content too. The host hashes this
+ * (sha256); nothing weaker, since a master writes the brief and could search a short hash for a twin.
+ *
+ * Not covered, and so the master's to change after his Start: the batch's tests rule and standing lines, and the
+ * plan's proposed end (which waits for a press of its own).
  */
-export function contentOf(plan: Pick<RunPlan, 'rounds'>, thread: PlanThread, pick: RolePick | null): string {
+export function contentOf(plan: Pick<RunPlan, 'rounds'>, thread: PlanThread, pick: RolePick | null, bar: ReviewBar | null = null): string {
   const at = plan.rounds.findIndex((r) => r.id === thread.round)
   const round = plan.rounds[at]
+  const review = resolvedReview(thread, bar)
   return JSON.stringify([
     thread.title,
     thread.threadType,
     !!thread.master,
     thread.role ?? null,
     pick ? [pick.provider ?? null, pick.model, pick.reasoning ?? null, !!pick.context1m] : null,
-    thread.review ? [thread.review.mode, thread.review.opus ?? null, thread.review.sol ?? null, thread.review.rounds ?? null, thread.review.recipe ?? null, thread.review.start ?? null] : null,
+    [review.mode, review.opus ?? null, review.sol ?? null, review.rounds ?? null, review.recipe ?? null, review.start ?? null],
     thread.computer ?? null,
     sorted(thread.needs),
     sorted(thread.after),
@@ -226,6 +259,22 @@ export function contentOf(plan: Pick<RunPlan, 'rounds'>, thread: PlanThread, pic
     sorted(thread.seedThreadIds),
     !!thread.context1m,
     thread.brief.sha
+  ])
+}
+
+/**
+ * Everything the plan would start, as things stand, in one canonical string: each thread not begun with its content
+ * hash, the rounds, and the plan's own bounds. The host hashes it into `RunPlan.digest` at every write. A digest that
+ * no longer matches means a recipe or a review bar moved under the plan with no write: the host then moves the rev
+ * (`server/runPlan/runner.ts sync`), so a press that names the rev he read never approves what he did not see.
+ */
+export function planDigest(plan: RunPlan, hash: (thread: PlanThread) => string): string {
+  return JSON.stringify([
+    plan.threads.filter((t) => !t.dropped && !begun(t)).map((t) => [t.id, hash(t)]),
+    plan.rounds.map((r) => [r.id, r.begins]),
+    plan.atOnce ?? null,
+    plan.ifLimited ?? null,
+    plan.end ? [plan.end.steps, plan.end.land ?? null, plan.end.then ?? null] : null
   ])
 }
 
@@ -304,8 +353,8 @@ export function liveCount(plan: RunPlan, facts: PlanFacts): number {
 }
 
 /**
- * Whether a round's own rule is met: every thread of the round before has run and is at rest, and under `landed`
- * each one that lands has landed. The first round's rule is met by nothing: it begins with Start. A round before
+ * Whether a round's own rule is met: every thread of the round before that he approved has run and is at rest, and
+ * under `landed` each one that lands has landed. A thread he never approved and that has not begun is not counted. The first round's rule is met by nothing: it begins with Start. A round before
  * that is not released, or holds a thread that has not begun, holds this one. `holding` names what does.
  */
 export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { met: boolean; holding: string[] } {
@@ -313,7 +362,8 @@ export function roundRule(plan: RunPlan, roundId: string, facts: PlanFacts): { m
   const round = plan.rounds[at]
   if (!round || at <= 0) return { met: at === 0, holding: [] }
   const before = plan.rounds[at - 1]
-  const threads = plan.threads.filter((t) => t.round === before.id && live(t))
+  // A thread he never approved and that has not begun holds nothing: an addition waiting for his press must not stall the round after.
+  const threads = plan.threads.filter((t) => t.round === before.id && live(t) && (!!t.approved || begun(t)))
   const holding = threads.filter((t) => !hasRun(t) || !(round.begins === 'landed' ? landedOrRest(runState(t, facts)) : atRest(runState(t, facts)))).map((t) => t.id)
   return { met: !!before.releasedAt && holding.length === 0, holding }
 }
@@ -671,6 +721,8 @@ export interface ThreadView {
   pick: RolePick | null
   /** the pick is the thread's own, not the recipe's */
   ownPick: boolean
+  /** the review it gets as resolved: none, its own scores, or the batch's bar as it stands */
+  review: PlanReview
   waits?: Waits
   /** the newest session that ran it */
   sessionId?: string
@@ -693,9 +745,11 @@ export interface PlanView {
   rounds: RoundView[]
   /** how many threads wait for his press */
   toApprove: number
+  /** how many threads the host could not start: each has `held.why` on the document */
+  held: number
 }
 
-export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThread) => RolePick | null): PlanView {
+export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThread) => RolePick | null, bar: ReviewBar | null = null): PlanView {
   const due = new Set(dueItems(plan, facts))
   const threads = plan.threads.map((t): ThreadView => {
     const state = threadStateOf(plan, t, facts, due)
@@ -703,7 +757,7 @@ export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThr
     const own = state === 'waiting' ? waitsOf(plan, t, facts) : undefined
     // Approved, its round let go and nothing to wait for, yet not due: only `atOnce` holds it.
     const waits = own && !own.round && !own.after ? { atOnce: true as const } : own
-    return { id: t.id, state, pick: lastRun(t)?.pick ?? pickOf(t), ownPick: !!t.pick, ...(waits ? { waits } : {}), ...(run ? { sessionId: run.sessionId, host: run.host } : {}) }
+    return { id: t.id, state, pick: lastRun(t)?.pick ?? pickOf(t), ownPick: !!t.pick, review: resolvedReview(t, bar), ...(waits ? { waits } : {}), ...(run ? { sessionId: run.sessionId, host: run.host } : {}) }
   })
   const waiting = (roundId: string): number => plan.threads.filter((t, at) => t.round === roundId && (threads[at].state === 'proposed' || threads[at].state === 'changed')).length
   const rounds = plan.rounds.map((r, at): RoundView => {
@@ -711,5 +765,5 @@ export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThr
     const state = r.releasedAt ? 'released' : at > 0 && r.begins === 'press' ? 'press' : rule.met ? 'ready' : 'held'
     return { id: r.id, state, holding: r.releasedAt ? [] : rule.holding, toApprove: waiting(r.id) }
   })
-  return { state: planStateOf(plan, facts), threads, rounds, toApprove: rounds.reduce((sum, r) => sum + r.toApprove, 0) }
+  return { state: planStateOf(plan, facts), threads, rounds, toApprove: rounds.reduce((sum, r) => sum + r.toApprove, 0), held: threads.filter((t) => t.state === 'held').length }
 }

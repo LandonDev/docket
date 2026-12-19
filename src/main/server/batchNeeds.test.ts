@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NEEDS_YOU_OPEN_MAX, type NeedsYou } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
-import { Batches } from './batch'
+import { Batches, PLAN_NEED_ID } from './batch'
 
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
   ({ id, parentId: null, archived: false, createdAt: 1, status: 'idle', title: `T ${id}`, projectId: 'p1', threadType: 'implementation', ...patch }) as SessionMeta
@@ -40,6 +40,27 @@ describe('needs_you', () => {
     expect(w.b.needsYouTool(w.master(), { clear: id })).toBe(`cleared ${id}`)
     expect(w.b.get('m').needs).toEqual([])
     expect(w.b.needsYouTool(w.master(), { clear: id })).toBe(`no open item ${id}`)
+  })
+
+  it('shows the host\'s one need for a run plan: not one of the master\'s five, not the master\'s to clear, ended by the host', () => {
+    const w = world()
+    for (let i = 0; i < NEEDS_YOU_OPEN_MAX - 1; i++) w.b.needsYouTool(w.master(), { title: `Press ${i}` })
+    w.b.planNeed('m', { title: 'Look at the run plan: a thread could not start', detail: 'no provider serves model "gone"' })
+    expect(w.b.get('m').needs!.find((n) => n.id === PLAN_NEED_ID)).toMatchObject({ title: 'Look at the run plan: a thread could not start', detail: 'no provider serves model "gone"' })
+    expect(w.told.filter((t) => t.item.id === PLAN_NEED_ID)).toHaveLength(1)
+    // The master still has its fifth, and cannot hide the host's.
+    expect(w.b.needsYouTool(w.master(), { title: 'A fifth of its own' })).toMatch(/^raised/)
+    expect(w.b.needsYouTool(w.master(), { clear: PLAN_NEED_ID })).toMatch(/^refused: that item is the host's/)
+    // A count that moves redraws the item and rings nothing; the same words change nothing.
+    w.b.planNeed('m', { title: 'Look at the run plan: 2 threads could not start', detail: 'x' })
+    w.b.planNeed('m', { title: 'Look at the run plan: 2 threads could not start', detail: 'x' })
+    expect(w.b.get('m').needs!.filter((n) => n.id === PLAN_NEED_ID).map((n) => n.title)).toEqual(['Look at the run plan: 2 threads could not start'])
+    expect(w.told.filter((t) => t.item.id === PLAN_NEED_ID)).toHaveLength(1)
+    w.b.planNeed('m', null)
+    expect(w.b.get('m').needs!.some((n) => n.id === PLAN_NEED_ID)).toBe(false)
+    // A thread that is no master gets none.
+    w.b.planNeed('c', { title: 'x' })
+    expect(w.b.get('c').needs ?? []).toEqual([])
   })
 
   it('holds five open at most, and an expired item leaves on its own', () => {
