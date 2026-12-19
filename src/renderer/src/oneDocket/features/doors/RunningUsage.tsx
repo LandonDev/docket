@@ -24,7 +24,8 @@ const said = (line: RunningLine, words: string): string => [`${PROVIDER_NAME[lin
  * its name, the bar of its tightest window, then the share left or when room
  * comes back), tightest first. One button, so a press opens the full Usage
  * view; the columns are shared down the lines, so every bar and every number
- * starts on one edge.
+ * starts on one edge. Its width is the column's, never its names': the side
+ * column sizes to its content, and a long account name would widen it.
  */
 export function RunningUsage({ lines, now, ...trigger }: { lines: readonly RunningLine[]; now: number } & React.ComponentProps<"button">) {
   const { shown, more } = foldLines(lines);
@@ -33,7 +34,7 @@ export function RunningUsage({ lines, now, ...trigger }: { lines: readonly Runni
       variant="ghost"
       data-running-usage
       aria-label={`Usage: ${shown.map(line => said(line, lineWords(line, now).words)).join("; ")}${more ? `; ${more} more` : ""}`}
-      className="grid h-auto w-full content-center grid-cols-[1rem_minmax(0,1fr)_3.5rem_auto] items-center justify-start gap-x-2 gap-y-1.5 rounded-md px-3 py-1.5 text-start font-normal hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost"
+      className="grid h-auto w-full content-center [contain:inline-size] grid-cols-[1rem_minmax(0,1fr)_3.5rem_auto] items-center justify-start gap-x-2 gap-y-1.5 rounded-md px-3 py-1.5 text-start font-normal hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost"
       {...trigger}
     >
       {shown.map(line => {
