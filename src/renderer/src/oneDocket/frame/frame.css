@@ -85,32 +85,23 @@
     padding-inline: 8px;
   }
 }
-/* After a name: unread 4px from it, the working mark on the trailing edge.
-   The reserved width is the glyph's, so a resting name sits centred and a
-   mark or a two-digit count comes and goes without moving a tab. */
+/* After a name, only when a tab has a number: unread 4px from the name, then
+   8px to the working mark, whose number sits 2px after it. A tab with
+   neither ends 8px after its name, so every gap between tabs is the same. */
 .one-tail {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
-  min-width: 26px;
 }
-/* The working mark and its number are one unit, on the tab's trailing edge. */
 .one-work {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 4px;
-  margin-inline-start: auto;
+  gap: 2px;
 }
-/* The right-hand controls keep one 4px step from Inbox to New. */
-@media (min-width: 761px) {
-  .one-top:not([data-fit="minimal"]) > :is(.one-wide + .one-tools, .one-tools + .one-actions) {
-    margin-inline-start: -8px;
-  }
-  .one-tools > .flex-1 {
-    display: none;
-  }
+.one-top .one-tail > .one-work:first-child {
+  margin-inline-start: 4px;
 }
 .one-top .one-name {
   display: grid;
@@ -154,23 +145,16 @@
     display: none;
   }
 }
-.one-top[data-fit="dense"] .one-chats .one-name,
-.one-top:is([data-fit="compact"],[data-fit="minimal"]) :is(.one-chats .one-name,.one-count) {
+.one-top:is([data-fit="dense"],[data-fit="compact"],[data-fit="minimal"]) .one-chats .one-name {
   display: none;
 }
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
   padding-inline: 4px;
 }
-.one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-tail {
-  min-width: 14px;
-}
-/* A narrow row drops the unread count first, then the working number. The mark stays. */
-.one-top[data-fit="minimal"] .one-working {
-  display: none;
-}
-/* Chats without its name is a glyph alone: centred until it has a mark. */
-.one-top[data-fit="dense"] .one-chats .one-tail:empty,
-.one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-chats .one-tail:not(:has(.one-work)) {
+/* A narrow row drops the working number first, then the unread count: unread
+   is the one he acts on. The mark stays, and a tail left empty takes no room. */
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-working,
+.one-top[data-fit="minimal"] :is(.one-count, .one-tail:not(:has(.one-work))) {
   display: none;
 }
 /* Keep the working mark’s space when a compact row omits the chevron. */

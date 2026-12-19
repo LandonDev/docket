@@ -619,6 +619,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
               </Button>
             }
           />
+          {/* One group with one 4px step from Inbox to New. A narrow window lays its parts out itself. */}
+          <div className="flex items-center gap-1 max-[760px]:contents">
           <div className="one-wide flex items-center gap-1">
             {current && allowedPage(current, "tasks") && !slots.pages && (
               <Button variant="ghost" size="sm" className="one-extra" onClick={() => openPage("tasks")}>
@@ -667,11 +669,10 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
               />,
             )}
             {slot("awayHistory")}
-            <div className="flex-1" />
             <Button
               size="sm"
               variant="ghost"
-              className="one-choice"
+              className="one-choice ms-auto"
               aria-current={overview || undefined}
               onClick={() => (overview ? back() : navigate(overviewRoute))}
             >
@@ -721,6 +722,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             >
               <Plus />
             </IconButton>
+          </div>
           </div>
           <WindowControls />
         </header>

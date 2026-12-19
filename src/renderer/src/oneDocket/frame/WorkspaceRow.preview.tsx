@@ -91,7 +91,6 @@ export function TabStates() {
             <Button variant="ghost" size="sm" className="one-choice one-chats">
               <MessageMultiple aria-hidden className="size-4" />
               <span className="one-name" data-label="Chats">Chats</span>
-              <span className="one-tail" />
             </Button>
             <Tab row={tab("Garden", 3, 8)} active />
             <Tab row={tab("Atlas")} />
@@ -101,14 +100,14 @@ export function TabStates() {
               +3<ChevronDown aria-hidden className="one-chev" />
             </Button>
           </nav>
+          <div className="flex items-center gap-1 max-[760px]:contents">
           <div className="one-wide flex items-center gap-1">
             <IconButton label="Inbox"><Inbox /></IconButton>
           </div>
           <div className="one-tools flex items-center gap-1">
             <Button size="sm" variant="ghost" aria-label="Pages" className="one-pages"><Blocks /><span>Pages</span></Button>
             <Button size="sm" variant="ghost" className="away-trigger"><Moon /><span>Away history</span></Button>
-            <div className="flex-1" />
-            <Button size="sm" variant="ghost" className="one-choice">
+            <Button size="sm" variant="ghost" className="one-choice ms-auto">
               <Layers /><span className="one-name" data-label="Overview">Overview</span>
             </Button>
             <div className="one-wide"><IconButton label="Settings"><Settings /></IconButton></div>
@@ -116,6 +115,7 @@ export function TabStates() {
           <div className="one-actions flex items-center gap-1">
             <IconButton label="Search"><Search /></IconButton>
             <IconButton label="New thread"><Plus /></IconButton>
+          </div>
           </div>
         </div>
       ))}

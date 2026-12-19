@@ -26,21 +26,15 @@ function glyph(row: Row, size: string) {
 
 const capped = (count: number) => count > 99 ? "99+" : String(count);
 
-/** The tail's reserved width: the working mark with one digit, or an unread
- *  count of up to three, comes and goes inside it without moving a tab. */
-const TAIL = 26;
-
-/** What the tail takes after a name: its 4px gap, then the reserved slot,
- *  or the unread count (8px a digit) and the working unit (a 14px mark, 4px,
- *  its number) 8px apart. */
+/** What the tail adds to a tab's width: nothing when the tab has neither
+ *  number; else the unread count 4px after the name (8px a digit) and the
+ *  working unit 8px after what precedes it (a 14px mark, 2px, its number). */
 export function tailWidth(count: number, running: number) {
-  const unread = count ? 8 * capped(count).length : 0;
-  const work = running ? 18 + 8 * capped(running).length : 0;
-  return 4 + Math.max(TAIL, unread + work + (unread && work ? 8 : 0));
+  return (count ? 4 + 8 * capped(count).length : 0) + (running ? 24 + 8 * capped(running).length : 0);
 }
 
-/** The threads at work: the mark and, 4px after it, how many. One unit, so
- *  the number never reads as the unread count. */
+/** The threads at work: the mark and, tight after it, how many, in the mark's
+ *  quiet tone. One unit, so the number never reads as the unread count. */
 function Working({ count, sample }: { count: number; sample?: boolean }) {
   return (
     <span className="one-work">
@@ -50,13 +44,16 @@ function Working({ count, sample }: { count: number; sample?: boolean }) {
   );
 }
 
-/** After a name, each in its own place: the unread count 4px from the name,
- *  the working unit on the tab's trailing edge. A sample holds the mark's
- *  box alone, so the measuring rack never mounts a spinner. */
+/** After a name, and only when there is something to say: the unread count
+ *  close to the name in the foreground tone (it is the one that wants him),
+ *  then a clear step to the working unit. A tab with neither ends at its
+ *  name. A sample holds the mark's box alone, so the measuring rack never
+ *  mounts a spinner. */
 function Tail({ count, running, sample }: { count: number; running: number; sample?: boolean }) {
+  if (!count && !running) return null;
   return (
     <span className="one-tail">
-      {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{capped(count)}</span>}
+      {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-foreground">{capped(count)}</span>}
       {running > 0 && <Working count={running} sample={sample} />}
     </span>
   );
@@ -66,8 +63,8 @@ function menuRow(row: Row, show = false): Extract<MenuRow, { kind: "item" }> {
   return {
     kind: "item", id: show ? "show:" + row.key : row.key, label: show ? "Show " + row.label : row.label,
     icon: () => glyph(row, "size-3.5"),
-    end: row.running ? <Working count={row.running} /> : undefined,
-    description: row.detail, hint: row.count ? String(row.count) : undefined,
+    end: row.count || row.running ? <Tail count={row.count} running={row.running} /> : undefined,
+    description: row.detail,
   };
 }
 
@@ -80,8 +77,7 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
   );
   const { first, length } = interval(index, room, widths, more, reserve);
   // Only the extra neighbour can shrink. Reserve its gap, padding and
-  // glyph, about four letters and an ellipsis, plus its tail: the
-  // reserved slot even when nothing runs.
+  // glyph, about four letters and an ellipsis, plus its tail.
   const used = widths.slice(first, first + length).reduce((sum, w) => sum + w + 4, more);
   const spare = room - used;
   const visible = rows.slice(first, first + Math.max(1, length));
@@ -89,7 +85,7 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
     for (const i of [first + length, first - 1]) {
       const extra = rows[i];
       if (!extra) continue;
-      if (spare < 88 + tailWidth(extra.count, extra.running)) continue;
+      if (spare < 88 + 14 + 4 + tailWidth(extra.count, extra.running)) continue;
       return { visible: i < first ? [extra, ...visible] : [...visible, extra], extra };
     }
   }
@@ -216,7 +212,7 @@ const WorkspaceButton = memo(function WorkspaceButton({ row, selected, focusable
         tabIndex={focusable ? 0 : -1}
         aria-current={selected || undefined}
         aria-label={label}
-        aria-description={row.running ? row.running + " running" : undefined}
+        aria-description={row.running ? row.running + " working" : undefined}
         onPointerDown={event => sortable?.onItemPointerDown(row.key, event)}
         onClick={event => {
           if (!event.detail || !sortable?.consumeClick()) onSelect(row);
@@ -249,7 +245,7 @@ const ChatsButton = memo(function ChatsButton({ count, running, current, focusab
   return (
     <Tip label={runningLabel("Chats", running)} side="bottom">
       <Button variant="ghost" size="sm" aria-label="Chats" className="one-choice one-chats"
-        aria-description={running ? running + " running" : undefined}
+        aria-description={running ? running + " working" : undefined}
         tabIndex={focusable ? 0 : -1} aria-current={current || undefined} onClick={onClick}>
         <MessageMultiple aria-hidden className="size-4" />
         <span className="one-name" data-label="Chats">Chats</span>
@@ -482,7 +478,7 @@ export function WorkspaceRow({
                   size="sm"
                   className="one-more text-muted-foreground tabular-nums"
                   aria-label="More workspaces"
-                  aria-description={overflowRunning ? overflowRunning + " running" : undefined}
+                  aria-description={overflowRunning ? overflowRunning + " working" : undefined}
                 >
                   +{count}{overflowRunning ? <RunningMark /> : <ChevronDown aria-hidden className="one-chev" />}
                 </Button>

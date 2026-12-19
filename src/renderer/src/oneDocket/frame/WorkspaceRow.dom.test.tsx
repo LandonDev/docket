@@ -109,13 +109,18 @@ it("keeps one glyph across a home change and prefers an explicit tab look over a
 it("keeps fragments in More until about four letters fit beside the glyph and count", () => {
   const tabs = rows();
   const fit = (key: string, width: number) => visibleRows(tabs, key, width, [120, 120, 120, 120], 44);
-  expect(fit(tabs[0].key, 410)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
-  expect(fit(tabs[3].key, 410)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
-  expect(fit(tabs[0].key, 409).visible).toEqual(tabs.slice(0, 2));
+  expect(fit(tabs[0].key, 398)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
+  expect(fit(tabs[3].key, 398)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
+  expect(fit(tabs[0].key, 397).visible).toEqual(tabs.slice(0, 2));
+  // A fragment needs the room of its numbers too: 20px for two unread digits, 32px more for the mark and one.
+  const wide = (width: number) => visibleRows(tabs, tabs[0].key, width, [120, 120, 200, 120], 44).extra;
+  expect(wide(398)).toBe(tabs[2]);
   tabs[2].count = 15;
-  expect(fit(tabs[0].key, 410).extra).toBe(tabs[2]);
+  expect(wide(417)).toBeUndefined();
+  expect(wide(418)).toBe(tabs[2]);
   tabs[2].running = 1;
-  expect(fit(tabs[0].key, 410).extra).toBeUndefined();
+  expect(wide(449)).toBeUndefined();
+  expect(wide(450)).toBe(tabs[2]);
 });
 
 it("keeps the start of a single-word name at 88px and caps its unread badge", () => {
@@ -172,9 +177,9 @@ it("updates just the changed tab, keeps the title and unread count, and stops it
   renders.mockClear();
   tabs[0] = { ...tabs[0], running: 3 };
   view.rerender(row());
-  expect(renders.mock.calls).toEqual([["First, team/site, 3 running"]]);
-  expect(button.parentElement?.dataset.tip).toBe("First, team/site, 3 running");
-  expect(button.getAttribute("aria-description")).toBe("3 running");
+  expect(renders.mock.calls).toEqual([["First, team/site, 3 working"]]);
+  expect(button.parentElement?.dataset.tip).toBe("First, team/site, 3 working");
+  expect(button.getAttribute("aria-description")).toBe("3 working");
   expect(button.querySelector("[data-tab-name]")).toBe(name);
   expect(button.querySelector(".one-count")?.textContent).toBe("4");
   expect(button.lastElementChild).toBe(space);
@@ -237,36 +242,75 @@ it("lines up resting and running names with New… and puts the mark after unrea
   // jsdom has no layout. Each label follows exactly one 14px glyph, as in New….
   expect(create.children[1].textContent).toBe("New…");
   expect(resting.children[1].textContent).toBe("Recent");
+  // A resting row ends at its name: no empty tail holds room.
   expect(resting.children).toHaveLength(2);
   expect(resting.querySelector("[data-state=working]")).toBeNull();
   expect(working.children[1].textContent).toBe("Second");
-  expect(working.children[2].textContent).toBe("7");
-  expect(working.children[3].querySelector("[data-state=working]")).toBeTruthy();
+  // One tail, as on a tab: unread in the foreground tone, then the mark and its muted number.
+  const tail = working.children[2].querySelector(".one-tail")!;
+  expect([...tail.children].map(child => child.className.split(" ")[0])).toEqual(["one-count", "one-work"]);
+  expect(tail.children[0].textContent).toBe("7");
+  expect(tail.children[0].className).toContain("text-foreground");
+  expect(tail.querySelector(".one-working")!.textContent).toBe("1");
 });
 
-it("reserves one tail for idle, unread and working tabs and grows only for a wide pair", () => {
-  // A resting tab, unread digits and a working mark with one digit all fit the 26px slot after a 4px step.
-  for (const [count, running] of [[0, 0], [3, 0], [12, 0], [140, 0], [0, 1], [0, 8]]) expect(tailWidth(count, running)).toBe(30);
-  expect(tailWidth(0, 12)).toBe(38);
-  expect(tailWidth(0, 140)).toBe(46);
-  expect(tailWidth(3, 1)).toBe(46);
-  expect(tailWidth(12, 12)).toBe(62);
+it("gives a tail only the room its numbers take", () => {
+  expect(tailWidth(0, 0)).toBe(0);
+  // Unread: a 4px step, then 8px a digit, "99+" at most.
+  expect([3, 12, 140].map(count => tailWidth(count, 0))).toEqual([12, 20, 28]);
+  // Working: an 8px step, the 14px mark, 2px, then the digits.
+  expect([1, 12, 140].map(running => tailWidth(0, running))).toEqual([32, 40, 48]);
+  expect(tailWidth(3, 1)).toBe(44);
+  expect(tailWidth(12, 12)).toBe(60);
 });
 
-it("keeps the tail on an idle tab and puts unread before the working mark and its number", () => {
+it("draws no tail on a tab with nothing to count, so every pill ends at its name", () => {
+  renderRow(rows(), [], false, 2000);
+  expect(screen.getByRole("button", { name: /^First/ }).querySelector(".one-tail")).toBeNull();
+  expect(screen.getByRole("button", { name: "Chats" }).querySelector(".one-tail")).toBeNull();
+});
+
+it("puts unread before the working mark and its number, each in its own tone", () => {
   const tabs = rows();
   tabs[1] = { ...tabs[1], running: 7, count: 3 };
   tabs[2] = { ...tabs[2], running: 140 };
   renderRow(tabs, [], false, 2000);
-  const idle = screen.getByRole("button", { name: /^First/ }).querySelector(".one-tail")!;
-  expect(idle.children).toHaveLength(0);
   const tail = screen.getByRole("button", { name: /^Second/ }).querySelector(".one-tail")!;
   expect([...tail.children].map(child => child.className.split(" ")[0])).toEqual(["one-count", "one-work"]);
   expect(tail.children[0].textContent).toBe("3");
+  // Unread wants him: the foreground tone, medium. The working number is muted, as its mark is.
+  expect(tail.children[0].className).toContain("text-foreground");
+  expect(tail.children[0].className).toContain("font-medium");
   const work = tail.children[1];
   expect(work.children[0].matches("[data-state=working]") || work.children[0].querySelector("[data-state=working]")).toBeTruthy();
   expect(work.querySelector(".one-working")!.textContent).toBe("7");
+  expect(work.querySelector(".one-working")!.className).toContain("text-muted-foreground");
+  expect(work.querySelector(".one-working")!.className).toContain("font-normal");
   expect(screen.getByRole("button", { name: new RegExp("^" + tabs[2].label) }).querySelector(".one-working")!.textContent).toBe("99+");
+});
+
+it("lets the working number go before unread when room runs out, and the mark last", () => {
+  const style = document.createElement("style");
+  style.textContent = readFileSync(__dirname + "/frame.css", "utf8");
+  document.head.appendChild(style);
+  try {
+    const tabs = rows();
+    tabs[1] = { ...tabs[1], running: 7, count: 3 };
+    const { view } = renderRow(tabs, [], false, 2000);
+    const header = view.container.querySelector("header")!;
+    header.className = "one-top";
+    const tab = screen.getByRole("button", { name: /^Second/ });
+    const shown = (part: string) => getComputedStyle(tab.querySelector(part)!).display !== "none";
+    const at = (fit: string) => {
+      header.dataset.fit = fit;
+      return [shown(".one-count"), shown(".one-working"), shown(".one-work")];
+    };
+    expect(at("dense")).toEqual([true, true, true]);
+    expect(at("compact")).toEqual([true, false, true]);
+    expect(at("minimal")).toEqual([false, false, true]);
+  } finally {
+    style.remove();
+  }
 });
 
 it("keeps overflow and hidden work visible on More and on the matching picker rows", async () => {
@@ -275,7 +319,7 @@ it("keeps overflow and hidden work visible on More and on the matching picker ro
   tabs[3].running = 1;
   const { view, row, onSelect } = renderRow(tabs, [tabs[3].key], false, 210);
   const more = screen.getByLabelText("More workspaces");
-  expect(more.getAttribute("aria-description")).toBe("3 running");
+  expect(more.getAttribute("aria-description")).toBe("3 working");
   expect(more.querySelectorAll("[data-state=working]")).toHaveLength(1);
   fireEvent.click(more);
   const second = await screen.findByRole("menuitem", { name: /Second/ });
@@ -290,7 +334,7 @@ it("keeps overflow and hidden work visible on More and on the matching picker ro
   tabs[1] = { ...tabs[1], running: 0 };
   view.rerender(row());
   expect(second.querySelector("[data-state=working]")).toBeNull();
-  expect(view.container.querySelector(".one-more")?.getAttribute("aria-description")).toBe("1 running");
+  expect(view.container.querySelector(".one-more")?.getAttribute("aria-description")).toBe("1 working");
   fireEvent.click(second);
   expect(onSelect).toHaveBeenCalledWith(tabs[1]);
 });
