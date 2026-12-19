@@ -347,6 +347,29 @@ characters); the first message 23 to 25 KB, 2.1 KB of it the spawning words the 
 memory index 18.3 KB; and in 67 of 298 threads a git status of 6 to 18 KB, the last release commit's subject (16 KB
 for v537's notes).
 
+### After, on an isolated instance of the branch
+
+One implementation thread per model at high effort, his 54 skills in the store, the house preamble as project
+rules, no master (so no batch block or master's rules: about 5.2k tokens a real batch build adds back).
+
+| Part | Fable 5.2, 200k | Fable 5.2, 1M | Opus 5.5, 200k | Opus 5.5, 1M |
+|---|---:|---:|---:|---:|
+| System prompt | 7.8k | 7.8k | 6.2k | 6.2k |
+| Tool schemas | 15.2k | 15.2k | 15.2k | 15.2k |
+| Deferred tool names | 396 | 396 | 399 | 399 |
+| Skills listing | 4.2k | 4.2k | 4.4k | 4.4k |
+| MCP servers | 548 | 548 | 552 | 552 |
+| Instruction files | 8.3k | 8.3k | 8.4k | 8.4k |
+| Memory | 6.9k | 7.0k | 7.0k | 7.0k |
+| First message | 3.5k | 3.6k | 3.7k | 3.7k |
+| Context | 649 | 649 | 654 | 654 |
+| Environment | 610 | 610 | 614 | 615 |
+| **Whole request** | **48.3k** | **48.3k** | **47.1k** | **47.2k** |
+
+A real batch build reads about 52–54k: 27% of a 200k window, from 41%. What is left is mostly Claude Code's own
+(its prompt 4.6k, its 11 built-in tools 11.4k, which the SDK cannot defer), the memory index (6.9k) and the index
+(6.0k). Codex's request (GPT-6.3 Astra, 22.1k) did not change: nothing it is sent was touched.
+
 ### What was cut, and what holds it
 
 | Part | The change | Held by |
