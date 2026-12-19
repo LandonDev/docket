@@ -79,6 +79,7 @@ export async function lifeosProjectIn(
 /** What opening a mirror asks of the registry. */
 export interface MirrorRegistry {
   listProjects(): ProjectMeta[]
+  workspaceProject?(row: ProjectMeta): { fromJob?: { workspaceId: string } } | undefined
   createProject(workspaceId: string, name: string, mode: 'local', opts: { lifeosProjectId: string }): Promise<ProjectMeta>
 }
 
@@ -103,6 +104,12 @@ export async function openMirror(
   if (workspaceKindOf(workspace) !== 'work' || !workspace.sector) throw new Error(`${workspace.name} is not a Work workspace linked to LifeOS`)
   const mine = registry.listProjects().find((p) => p.workspaceId === workspace.id && p.lifeosProjectId === lifeosProjectId)
   if (mine) return mine.archived && !o.forSettings ? (await lifeosProjectIn(ctx, workspace, lifeosProjectId), mine) : mine
+  const code = registry.listProjects().find(p => p.lifeosProjectId === lifeosProjectId &&
+    registry.workspaceProject?.(p)?.fromJob?.workspaceId === workspace.id)
+  if (code) {
+    await lifeosProjectIn(ctx, workspace, lifeosProjectId, o.forSettings ? { over: true } : undefined)
+    return code
+  }
   const key = `${workspace.id}\0${lifeosProjectId}`
   let making = opening.get(key)
   if (!making) {
