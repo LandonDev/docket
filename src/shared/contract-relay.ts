@@ -321,6 +321,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'host.name.get': 'link',
   'host.readiness': 'link',
   'load.get': 'link',
+  // a far computer's things, read on that computer (running.ts): a thread's section and a computer's list ask it there
+  'running.get': 'link',
   'power.status': 'link',
   // and their setters (D1b): plan one's manage table, which the box and the computer each ask of the caller (manage.ts)
   ...MANAGE_RELAY,

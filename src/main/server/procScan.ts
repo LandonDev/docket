@@ -165,3 +165,43 @@ export async function readProcTable(options: ProcScanOptions = {}): Promise<Guar
   await Promise.all(Array.from({ length: Math.min(PROC_READERS, names.length) }, reader))
   return rows
 }
+
+/** `btime` of a /proc/stat, in ms: when the machine booted, which a process's start ticks count from. */
+export function parseBootTime(text: string): number | null {
+  const m = /^btime\s+(\d+)/m.exec(text)
+  return m ? Number(m[1]) * 1000 : null
+}
+
+let bootCache: number | null = null
+/** When this machine booted, epoch ms; null off Linux. Read once. */
+export async function bootTimeMs(root = '/proc'): Promise<number | null> {
+  if (bootCache !== null) return bootCache
+  bootCache = await readFile(join(root, 'stat'), 'utf8').then(parseBootTime, () => null)
+  return bootCache
+}
+
+/** `write_bytes` of a /proc/<pid>/io: what it caused to be written to disk, in bytes. */
+export function parseWriteBytes(text: string): number | null {
+  const m = /^write_bytes:\s+(\d+)/m.exec(text)
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * Bytes each of `pids` has written to disk, from `/proc/<pid>/io`: one more small file, read only for the processes
+ * of things (the book, running/book.ts), PROC_READERS at a time like the table. A pid that left or is not ours to
+ * read is absent from the answer.
+ */
+export async function readProcWrites(pids: readonly number[], root = '/proc'): Promise<Map<number, number>> {
+  const out = new Map<number, number>()
+  let next = 0
+  const reader = async (): Promise<void> => {
+    const buf = Buffer.allocUnsafe(READ_CHUNK)
+    while (next < pids.length) {
+      const pid = pids[next++]
+      const bytes = await readSmall(join(root, String(pid), 'io'), buf).then(parseWriteBytes, () => null)
+      if (bytes !== null) out.set(pid, bytes)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PROC_READERS, pids.length) }, reader))
+  return out
+}

@@ -393,6 +393,8 @@ import { SkillPointers, configureSkillPointers } from './skills/pointers'
 import { configureClaudeSkillRoots, personClaudeJson } from './skills/claudeRoots'
 import { UserServerRules, configureUserServers } from './userServers'
 import { hostLoadSampler } from './load/host'
+import type { RunningBook } from './running/book'
+import { runningBook } from './running/host'
 import { codexLiveRoots, configureCodexSkills } from './skills/codexSkills'
 import { skillTextMap } from './skills/skillText'
 import { workspaceForCwd, workspaceOfThread } from './skills/views'
@@ -2333,6 +2335,8 @@ export async function startServer(
   // After the instance mark: every stdio add-on server carries it beside TEMP_CODE_ADDON, so the sweep below reaps one the add-on host lost.
   await addonHost.start()
   addonGrants.start()
+  /** The book of what is running here (running/book.ts), made once the load sampler is: the guard tells it what it ended. */
+  const runningRef: { current: RunningBook | null } = { current: null }
   const guard = new ProcessGuard({
     ...hostGuardDeps(),
     instance: guardInstance,
@@ -2340,6 +2344,8 @@ export async function startServer(
     // A command the open turn still waits on is listed too (`foreground`), and is no background call: its processes end with it.
     backgroundCalls: (id) => new Set((registry.get(id)?.background?.tasks ?? []).flatMap((t) => (t.callId && !t.foreground ? [t.callId] : []))),
     harnessPids: () => new Set(registry.harnessPids()),
+    // What it ended, for the book's ended rows (running/book.ts).
+    ended: (end) => runningRef.current?.guardEnded(end),
     threadOfHarness: (pid) => [...registry.liveIds()].find((id) => registry.harnessPid(id) === pid) ?? null,
     capBytes: () => {
       const mb = Number(store.getSetting(MEMORY_CAP_SETTING))
@@ -4224,6 +4230,21 @@ export async function startServer(
       return meta ? { title: meta.title, masterId: meta.masterId ?? null } : null
     },
     freeBytes: () => admission.state().memory.freeMB * 1024 * 1024
+  })
+  // What is running here, thing by thing (running/): the same look, kept apart per thread.
+  runningRef.current = runningBook({
+    platform: process.platform,
+    server: process.pid,
+    host: () => ({ id: environmentId, name: hostLabel(), platform: process.platform }),
+    sampler: hostLoad,
+    thread: (id) => registry.rowOf(id),
+    rootOf: (id) => registry.rootSessionOf(id),
+    liveThreads: () => registry.liveIds(),
+    ports: () => resources.listAll({ kind: 'port', environmentId }),
+    runs: () => devRuns.running(),
+    listeners: async () => (await listenerScanner.get(10_000)).listeners,
+    sessions: () => computerRpc.sessions().sessions,
+    tailOf: async (threadId, taskId) => (await readTaskLog(taskLogDeps, threadId, taskId, undefined)).data || null
   })
   // Away from computer: the threads read it at spawn, and every flip reaches the running turns.
   registry.away = away
@@ -7469,6 +7490,9 @@ export async function startServer(
             break
           case 'load.get':
             sendFrame({ id: req.id, ok: true, result: await hostLoad.read() })
+            break
+          case 'running.get':
+            sendFrame({ id: req.id, ok: true, result: await runningRef.current!.read(req.params?.scope) })
             break
           case 'hosts.facts':
             hostsSinks.add(hostsSink)

@@ -86,7 +86,9 @@ look.ts, behind an io the tests fake:
   (`TEMP_CODE_THREAD`, processGuard.ts `markersOf`) once while it lives, by
   pid and start; a read that fails is asked again at the next look. Off a unit (a Linux desktop) the table is this user's whole,
   an owner check a pid, and Docket's are those under the server.
-- **macOS**: one `ps` of this user's processes through the exec broker;
+- **macOS**: one `ps` of this user's processes through the exec broker
+  (`MAC_PS_FORMAT`: its group, CPU time and age, one format for the load
+  list and the book);
   Docket's are those under the server in the tree, the rest are `other`, a
   cost per program. Free memory is the reading admission.ts already keeps.
   No environment is read (it would cost a `ps` a process), so a job that
@@ -99,7 +101,9 @@ look.ts, behind an io the tests fake:
 
 ### The roll-up
 
-rollup.ts, pure. A process is a thread's when a harness is above it in the
+rollup.ts, pure, over the one grouping the book of what is running shares
+(running/things.ts `groupsOf`; the words in shared/runningWords.ts;
+docs/agents/what-is-running.md). A process is a thread's when a harness is above it in the
 tree (the registry's harness pids), or, with none above it, when its
 environment carried the thread's mark. A thread's processes under one child
 of its harness are one group: a Bash call, or an MCP server (a child that is

@@ -1,4 +1,6 @@
 import { LOAD_ROWS, costWeight, type LoadBatch, type LoadCost, type LoadKind, type LoadPart, type LoadThread } from '@shared/hostLoad'
+import { SHELL, instanceName, jobName, programOf, vmName } from '@shared/runningWords'
+import { groupKind, groupsOf, looseKind, procKey, type GroupFacts, type LoadProc } from '../running/things'
 
 /**
  * Whose a computer's processes are and what they cost, from one process
@@ -21,26 +23,10 @@ import { LOAD_ROWS, costWeight, type LoadBatch, type LoadCost, type LoadKind, ty
  * are one cost.
  */
 
-export interface LoadProc {
-  pid: number
-  ppid: number
-  rssKb: number
-  /** CPU time it has used since it began, in ms; null where the table does not say. */
-  cpuMs: number | null
-  /** When it began, where the table says (Linux, in ticks after boot): with the pid, its identity across looks. */
-  start: number | null
-  args: string
-  /** One of Docket's: in the server's cgroup, or under the server in the tree. */
-  own: boolean
-}
+export { procKey, type LoadProc } from '../running/things'
+export { headOf, isMcpServer, jobName, programOf, vmName } from '@shared/runningWords'
 
-export interface RollFacts {
-  /** The server's own pid: a chain stops under it, so nothing is read off the server's own command line. */
-  server: number
-  /** Harness pid → its thread. */
-  harness: ReadonlyMap<number, string>
-  /** A process with no harness above it → the thread its environment names. */
-  marked: ReadonlyMap<number, string>
+export interface RollFacts extends GroupFacts {
   /** Each process's CPU ms at the look before this one, by `procKey`, and the ms between the two tables; null when there is no fair base. */
   prev: { cpuMs: ReadonlyMap<string, number>; elapsedMs: number } | null
   thread(id: string): { title: string; masterId: string | null } | null
@@ -58,80 +44,12 @@ export interface RollUp {
   docket: { cpu: number | null; memory: number; processes: number }
 }
 
-/** A process's identity across looks: its pid, and when it began where the table says, so a reused pid is a new process. */
-export const procKey = (p: Pick<LoadProc, 'pid' | 'start'>): string => (p.start === null ? String(p.pid) : `${p.pid}@${p.start}`)
-
-const SHELL = /^(?:\S*\/)?(?:ba|z|da|k|fi)?sh(?:\s|$)/
-const VM = /(?:^|[\\/])qemu-system-[\w.-]+(?:\.exe)?(?:\s|$)/
-const INSTANCE = /(?:^|[\\/])(?:electron|chrome|chromium|chrome-headless-shell|headless_shell|Xvfb)(?:\.exe)?(?:\s|$)/i
-/** An agent app's own process by its command line: one kept warm has no thread yet. */
-const HARNESS = /(?:^|[\\/])claude(?:\.exe)?(?:\s.*)?\s--output-format\s+stream-json|(?:^|[\\/])codex(?:\.exe)?(?:\s.*)?\sapp-server(?:\s|$)|(?:^|[\\/])muse(?:\.exe)?(?:\s.*)?\sserve(?:\s|$)/
-/** Programs that run a script or a package named after them: what they run is the next words, not the program. */
-const RUNNERS = new Set(['node', 'bun', 'bunx', 'npx', 'npm', 'pnpm', 'yarn', 'deno', 'python', 'python3', 'uv', 'uvx', 'java'])
-
-/** A command line's words, the first whole even when it is a quoted path with spaces. */
-function wordsOf(args: string): string[] {
-  const text = args.trimStart()
-  if (text.startsWith('"')) {
-    const end = text.indexOf('"', 1)
-    if (end > 0) return [text.slice(1, end), ...text.slice(end + 1).trim().split(/\s+/).filter(Boolean)]
-  }
-  return text.split(/\s+/).filter(Boolean)
+/** The cores a process kept busy between two tables; null for one the table before did not hold (it may have begun since). */
+export function cpuBetween(p: LoadProc, prev: RollFacts['prev']): number | null {
+  if (!prev || p.cpuMs === null || prev.elapsedMs <= 0) return null
+  const before = prev.cpuMs.get(procKey(p))
+  return before === undefined || before > p.cpuMs ? null : (p.cpuMs - before) / prev.elapsedMs
 }
-
-const fileOf = (path: string): string => path.split(/[\\/]/).pop() ?? path
-
-/**
- * What a command line runs, in its own words: the program, and for a runner (node, npx, java…) the next two words
- * that are no flag, which name the script or package. Never the rest, so a file it reads (`tail typecheck.log`) or a
- * folder it works in names nothing.
- */
-export function headOf(args: string): string[] {
-  const [first = '', ...rest] = wordsOf(args)
-  const program = fileOf(first).replace(/\.exe$/i, '')
-  if (!RUNNERS.has(program.toLowerCase())) return [program]
-  return [program, ...rest.filter((word) => !word.startsWith('-')).slice(0, 2)]
-}
-
-/** An MCP server, by what it runs: a program or package named for MCP, or a command whose own word is `mcp` (`convex mcp start`). */
-export function isMcpServer(args: string): boolean {
-  if (headOf(args).some((word) => /mcp|modelcontextprotocol/i.test(word))) return true
-  return wordsOf(args).slice(0, 4).some((word) => word === 'mcp')
-}
-
-/** What a process is doing, by its command line; the first that matches names its job. */
-const JOBS: [string, RegExp][] = [
-  ['Tests', /\bvitest\b|tinypool|\bjest\b|\bbun test\b|\bswift(?:pm)?-test|\bxctest\b/],
-  ['Typecheck', /(?:^|[\s/])tsc(?:\s|$)|scripts\/typecheck\.ts|\btypecheck\b/],
-  ['Gate', /scripts\/gate\.ts|\brun gate\b/],
-  ['Proof', /scripts\/e2e-|\bjourneys\b|docket-walk|\bplaywright\b/],
-  ['Previews', /ui[-:]preview/],
-  ['Build', /electron-vite build|electron-builder|\bvite build\b|\besbuild\b|\bxcodebuild\b|\bswift-build\b|\bswift-frontend\b|\bcargo\b|\brustc\b/],
-  ['Java build', /\bgradle\w*\b|\bmaven\b|(?:^|[\s/])mvn(?:\s|$)|\bjavac\b/],
-  ['Java', /(?:^|\/)java(?:\s|$)/],
-  ['LibreOffice', /\bsoffice\b/]
-]
-
-/** A job's name from what one of its processes runs, or null. */
-export function jobName(args: string): string | null {
-  const head = headOf(args).join(' ')
-  for (const [name, re] of JOBS) if (re.test(head)) return name
-  return null
-}
-
-/** The program a command line runs, as its file's name: "/usr/bin/java -jar x" is "java". */
-export function programOf(args: string): string {
-  return fileOf(wordsOf(args)[0] ?? '') || 'unknown'
-}
-
-/** A virtual machine's name: the rig's Windows machines by what they are for, any other by kind alone (its own name may say anything). */
-export function vmName(args: string): string {
-  const name = /\s-name\s+(?:guest=)?([^,\s]+)/.exec(args)?.[1] ?? ''
-  if (!/^tc-win/.test(name)) return 'Virtual machine'
-  return /standing/.test(name) ? "Work's Windows VM" : 'Windows VM'
-}
-
-const instanceName = (args: string): string => (/(?:^|[\\/])electron(?:\.exe)?(?:\s|$)/i.test(args) ? 'Dev instance' : /(?:^|\/)Xvfb(?:\s|$)/.test(args) ? 'Xvfb' : 'Browser')
 
 interface Sum {
   cpu: number | null
@@ -147,16 +65,7 @@ const add = (sum: Sum, cpu: number | null, memory: number, processes = 1): void 
 const round = (n: number | null): number | null => (n === null ? null : Math.round(n * 100) / 100)
 
 export function rollUp(procs: readonly LoadProc[], facts: RollFacts): RollUp {
-  const byPid = new Map(procs.map((p) => [p.pid, p]))
-  /**
-   * The cores a process kept busy between the two tables. One the table before did not hold is not known: it may
-   * have begun since or been missed, and its lifetime CPU says nothing of the span. The next look knows it.
-   */
-  const cpuOf = (p: LoadProc): number | null => {
-    if (!facts.prev || p.cpuMs === null || facts.prev.elapsedMs <= 0) return null
-    const before = facts.prev.cpuMs.get(procKey(p))
-    return before === undefined || before > p.cpuMs ? null : (p.cpuMs - before) / facts.prev.elapsedMs
-  }
+  const cpuOf = (p: LoadProc): number | null => cpuBetween(p, facts.prev)
 
   const parts = new Map<LoadKind, Sum>()
   const threads = new Map<string, Sum>()
@@ -182,57 +91,34 @@ export function rollUp(procs: readonly LoadProc[], facts: RollFacts): RollUp {
     if (thread !== null) row.threads.add(thread)
   }
 
-  /** A thread's processes under one child of its harness (one Bash call, one server), or under one top with its mark. */
-  const groups = new Map<string, { thread: string; top: LoadProc; started: boolean; members: LoadProc[]; sum: Sum }>()
-  for (const p of procs) {
+  // One grouping for the load list and the book (running/things.ts).
+  const { placed, groups } = groupsOf(procs, facts)
+  for (const at of placed) {
+    const p = at.proc
     const one: Sum = { cpu: cpuOf(p), memory: p.rssKb * 1024, processes: 1 }
-    if (!p.own) {
+    if (at.at === 'other') {
       // Not Docket's: one part, and a cost per program.
       add(sumOf(parts, 'other'), one.cpu, one.memory)
       add(sumOf(others, programOf(p.args)), one.cpu, one.memory)
-      continue
-    }
-    if (facts.harness.has(p.pid)) {
-      tally('harness', 'Agent apps', facts.harness.get(p.pid)!, one)
-      continue
-    }
-    // The chain from the process up to, and not including, the harness or the server above it.
-    const chain: LoadProc[] = [p]
-    let harness: number | null = null
-    for (let at = byPid.get(p.ppid), hops = 0; at && at.own && at.pid !== facts.server && hops < 64; at = byPid.get(at.ppid), hops++) {
-      if (facts.harness.has(at.pid)) {
-        harness = at.pid
-        break
-      }
-      chain.push(at)
-    }
-    const top = chain[chain.length - 1]
-    const thread = harness !== null ? facts.harness.get(harness)! : (chain.map((c) => facts.marked.get(c.pid)).find((id) => id !== undefined) ?? null)
-    if (thread === null) {
+    } else if (at.at === 'harness') tally('harness', 'Agent apps', at.thread, one)
+    else if (at.at === 'loose') {
       // No thread's: a machine the keeper runs, an add-on's server, an agent app kept warm, else Docket itself.
-      const vm = chain.find((c) => VM.test(c.args))
-      if (vm) tally('vm', vmName(vm.args), null, one)
-      else if (HARNESS.test(p.args)) tally('harness', 'Agent apps', null, one)
-      else if (chain.some((c) => !SHELL.test(c.args) && isMcpServer(c.args))) tally('helper', 'MCP servers', null, one)
-      else tally('docket', 'Docket itself', null, one)
-      continue
+      const loose = looseKind(p, at.chain)
+      if (loose.kind === 'vm') tally('vm', vmName(loose.vm.args), null, one)
+      else tally(loose.kind, loose.kind === 'harness' ? 'Agent apps' : loose.kind === 'helper' ? 'MCP servers' : 'Docket itself', null, one)
     }
-    const key = `${thread}\0${top.pid}`
-    const group = groups.get(key) ?? { thread, top, started: harness !== null, members: [], sum: none() }
-    groups.set(key, group)
-    group.members.push(p)
-    add(group.sum, one.cpu, one.memory)
   }
-  for (const { thread, top, started, members, sum } of groups.values()) {
-    const heaviest = [...members].sort((a, b) => b.rssKb - a.rssKb)
-    const vm = members.find((p) => VM.test(p.args))
-    const instance = members.find((p) => INSTANCE.test(p.args))
-    if (vm) tally('vm', vmName(vm.args), thread, sum)
-    // An MCP server is started by the app itself, never through a shell; a Bash call always is.
-    else if (started && !SHELL.test(top.args) && isMcpServer(top.args)) tally('helper', 'MCP servers', thread, sum)
-    else if (instance) tally('instance', instanceName(instance.args), thread, sum)
+  for (const group of groups) {
+    const { thread, members } = group
+    const sum = none()
+    for (const p of members) add(sum, cpuOf(p), p.rssKb * 1024)
+    const kind = groupKind(group)
+    if (kind.kind === 'vm') tally('vm', vmName(kind.by.args), thread, sum)
+    else if (kind.kind === 'helper') tally('helper', 'MCP servers', thread, sum)
+    else if (kind.kind === 'instance') tally('instance', instanceName(kind.by.args), thread, sum)
     // A job is named by what it runs, read off its heaviest processes first; else by its heaviest program that is no shell.
     else {
+      const heaviest = [...members].sort((a, b) => b.rssKb - a.rssKb)
       // A shell's words are the model's command, any text at all: only what runs under it names the job.
       const programs = heaviest.filter((p) => !SHELL.test(p.args))
       tally('job', programs.map((p) => jobName(p.args)).find((n) => n !== null) ?? programOf((programs[0] ?? heaviest[0]).args), thread, sum)

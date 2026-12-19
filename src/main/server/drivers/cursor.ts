@@ -1,3 +1,4 @@
+import { THREAD_MARK } from '@shared/bashMarks'
 import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { modelInfo, type Reasoning } from '@shared/catalog'
@@ -184,7 +185,8 @@ export const cursorDriver: HarnessDriver = {
       throw new Error(
         'cursor-agent not found on the login-shell PATH — install it, log in (`cursor-agent login`), and make sure its bin dir is exported from ~/.zprofile'
       )
-    const env = await harnessEnv()
+    // The thread's mark, as every other harness carries it (running/marks.ts).
+    const env = { ...(await harnessEnv()), [THREAD_MARK]: session.id }
 
     let proc: ChildProcess | null = null
     // The todo list belongs to the cursor session, not to one turn — a

@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import os from 'node:os'
-import { markersOf } from '../processGuard'
-import { cgroupTreePids, readProcTable } from '../procScan'
+import { linuxMarks } from '../running/marks'
+import { TICK_MS, bootTimeMs, cgroupTreePids, readProcTable } from '../procScan'
 import { scanWinProcesses } from '../procTree'
 import { execFileOffBudget } from '../spawnBudget'
-import { lookAt, parseLoadPs, unitOf, type LookIo } from './look'
+import { MAC_PS_FORMAT, lookAt, parseLoadPs, unitOf, type LookIo } from './look'
 import type { LoadProc } from './rollup'
 import { HostLoadSampler, WIN_TABLE_MS } from './sampler'
 
@@ -36,14 +36,25 @@ function tableOf(platform: NodeJS.Platform): () => Promise<Row[]> {
     return async () => {
       const pids = await cgroupTreePids()
       if (pids === null && inUnit) throw new Error('the unit\'s process list could not be read')
-      return (await readProcTable({ uid, pids: async () => pids })).map((p) => ({ pid: p.pid, ppid: p.ppid, rssKb: p.rssKb, cpuMs: p.cpuMs ?? null, start: p.start ?? null, args: p.args }))
+      const boot = await bootTimeMs()
+      return (await readProcTable({ uid, pids: async () => pids })).map((p) => ({
+        pid: p.pid,
+        ppid: p.ppid,
+        pgid: p.pgid,
+        rssKb: p.rssKb,
+        cpuMs: p.cpuMs ?? null,
+        start: p.start ?? null,
+        // Its start in ticks after boot, on the wall clock.
+        ...(boot !== null && p.start !== undefined ? { since: boot + p.start * TICK_MS } : {}),
+        args: p.args
+      }))
     }
   }
   if (platform === 'win32') {
     let kept: { at: number; rows: Row[] } | null = null
     return async () => {
       if (kept && performance.now() - kept.at < WIN_TABLE_MS) return kept.rows
-      const rows = (await scanWinProcesses()).map((p) => ({ pid: p.pid, ppid: p.ppid, rssKb: p.rssKb, cpuMs: null, start: p.startedAt, args: p.args }))
+      const rows = (await scanWinProcesses()).map((p) => ({ pid: p.pid, ppid: p.ppid, rssKb: p.rssKb, cpuMs: null, start: p.startedAt, ...(p.startedAt === null ? {} : { since: p.startedAt }), args: p.args }))
       // A computer always runs something: an empty table is one PowerShell could not read.
       if (rows.length === 0) throw new Error('the process table could not be read')
       kept = { at: performance.now(), rows }
@@ -52,10 +63,10 @@ function tableOf(platform: NodeJS.Platform): () => Promise<Row[]> {
   }
   const who = uid === undefined ? ['-A'] : ['-u', String(uid)]
   return async () => {
-    const rows = await execFileOffBudget('ps', ['-ww', ...who, '-o', 'pid=,ppid=,rss=,time=,args='], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }).then(
-      ({ stdout }) => parseLoadPs(stdout),
+    const rows = await execFileOffBudget('ps', ['-ww', ...who, '-o', MAC_PS_FORMAT], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }).then(
+      ({ stdout }) => parseLoadPs(stdout, Date.now()),
       // `ps` exits 1 when a pid went mid-listing: what it printed is still good.
-      (err: { stdout?: string }) => parseLoadPs(err.stdout ?? '')
+      (err: { stdout?: string }) => parseLoadPs(err.stdout ?? '', Date.now())
     )
     if (rows.length === 0) throw new Error('ps printed no process')
     return rows
@@ -89,10 +100,11 @@ export function hostLoadSampler(deps: HostLoadDeps, platform: NodeJS.Platform = 
     server: process.pid,
     look: () => lookAt(io),
     harness: deps.harness,
-    // A mark names a thread only while the registry knows it: a warm app's `warm:<id>` and an add-on's are no thread.
+    // A mark names a thread only while the registry knows it: a warm app's `warm:<id>` is the thread that adopted it,
+    // an add-on's is no thread.
     markOf: async (pid) => {
       if (platform !== 'linux') return null
-      const thread = markersOf(await readFile(`/proc/${pid}/environ`, 'utf8').catch(() => null)).threadId
+      const thread = (await linuxMarks(pid)).threadId
       return thread && deps.thread(thread) ? thread : null
     },
     thread: deps.thread

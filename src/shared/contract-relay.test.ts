@@ -178,7 +178,7 @@ describe('one of his own computers on a relayed lane', () => {
 
 describe('a computer read from another of his computers (C4)', () => {
   it("carries the page's and Load's reads, and of the setters only the manage table's (D1b)", () => {
-    for (const m of ['admission.get', 'limits.settings', 'keeper.get', 'doctor.get', 'antigravity.path', 'userServers.get', 'host.name.get', 'host.readiness', 'load.get', 'power.status'] as const)
+    for (const m of ['admission.get', 'limits.settings', 'keeper.get', 'doctor.get', 'antigravity.path', 'userServers.get', 'host.name.get', 'host.readiness', 'load.get', 'running.get', 'power.status'] as const)
       expect(RELAY_METHODS[m], m).toBe('link')
     for (const m of ['admission.set', 'limits.settings.set', 'keeper.set', 'userServers.set', 'host.name.set', 'antigravity.path.set', 'macBridge.policy.set', 'providers.update', 'providers.install'] as const)
       expect(RELAY_METHODS[m], m).toBe('link')

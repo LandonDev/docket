@@ -1,3 +1,5 @@
+import { shownCommand } from '@shared/commandScrub'
+import { threadOfMark } from './running/marks'
 import { createHash, randomBytes } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -109,6 +111,8 @@ export interface ProcessGuardDeps {
   threadOfHarness?(pid: number): string | null
   /** The per-call RSS cap in bytes (the setting, else DEFAULT_CALL_CAP_BYTES). */
   capBytes(): number
+  /** A process the guard ended, for the book (running/book.ts): an ended thing says why. */
+  ended?(end: { pid: number; threadId: string; why: 'orphan' | 'cap'; args: string; at: number }): void
   /** This instance; absent, the sweep owns every marked orphan (the in-process proofs). */
   instance?: GuardInstance
   now?: () => number
@@ -412,8 +416,11 @@ export class ProcessGuard {
         continue
       }
       if (now - since < ORPHAN_GRACE_MS || this.terminated.has(r.pid)) continue
-      this.log(`[guard] orphan thread=${m.threadId} pid=${r.pid} rss=${fmtMB(r.rssKb * 1024)} ${r.args}`)
-      if (this.deps.kill(r.pid, 'SIGTERM')) this.terminated.set(r.pid, now)
+      this.log(`[guard] orphan thread=${m.threadId} pid=${r.pid} rss=${fmtMB(r.rssKb * 1024)} ${shownCommand(r.args)}`)
+      if (this.deps.kill(r.pid, 'SIGTERM')) {
+        this.terminated.set(r.pid, now)
+        this.deps.ended?.({ pid: r.pid, threadId: m.threadId, why: 'orphan', args: r.args, at: now })
+      }
     }
     for (const pid of [...this.orphanSeen.keys()]) if (!present.has(pid)) this.orphanSeen.delete(pid)
     // The cap: a call's processes over it are killed, and its result will say so.
@@ -435,6 +442,7 @@ export class ProcessGuard {
       this.capped.set(callId, { rssBytes: bytes, capBytes: cap })
       this.log(`[guard] cap thread=${call.threadId} call=${callId} rss=${fmtMB(bytes)} over ${fmtMB(cap)}: ${plural(tree.length, 'process', 'processes')} killed`)
       this.killRows(tree, rows, ledger, harness, now)
+      for (const r of tree) this.deps.ended?.({ pid: r.pid, threadId: call.threadId, why: 'cap', args: r.args, at: now })
       this.calls.delete(callId)
     }
   }
@@ -490,7 +498,8 @@ export class ProcessGuard {
       const read = markersOf(await this.deps.environ(r.pid, r.args))
       // An add-on's stdio server (addons/downstream.ts) is swept like a thread's process once the add-on host that ran it is gone.
       const threadId =
-        read.threadId ?? (read.claudePid ? (this.deps.threadOfHarness?.(read.claudePid) ?? `claude:${read.claudePid}`) : read.addonId ? `addon:${read.addonId}` : null)
+        // A warm harness's mark reads as the thread that adopted it (running/marks.ts); unadopted, it stays a mark of its own.
+        (threadOfMark(read.threadId) ?? read.threadId) ?? (read.claudePid ? (this.deps.threadOfHarness?.(read.claudePid) ?? `claude:${read.claudePid}`) : read.addonId ? `addon:${read.addonId}` : null)
       m = { threadId, callId: read.callId, instanceId: read.instanceId }
       this.markers.set(key, m)
       if (this.markers.size > 5_000) this.markers.delete(this.markers.keys().next().value as string)

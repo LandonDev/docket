@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { argsOfCmdline, cgroupTreePids, pageSizeFromAuxv, parseProcStat, PROC_READERS, readProcTable } from './procScan'
+import { argsOfCmdline, cgroupTreePids, pageSizeFromAuxv, parseBootTime, parseProcStat, parseWriteBytes, PROC_READERS, readProcTable, readProcWrites } from './procScan'
 
 /** A fixture `/proc`: one dir per pid with the two files the reader takes. */
 let root: string
@@ -134,5 +134,24 @@ describe('cgroupTreePids', () => {
     expect(await cgroupTreePids((await tree('1:name=systemd:/x\n', {})).procRoot, join(root, 'cgroup'))).toBeNull()
     await rm(join(root, 'proc'), { recursive: true, force: true })
     expect(await cgroupTreePids((await tree('0::/gone.service\n', {})).procRoot, join(root, 'cgroup'))).toBeNull()
+  })
+})
+
+describe('what a process wrote, and when the machine booted', () => {
+  it('reads write_bytes and btime', () => {
+    expect(parseWriteBytes('rchar: 10\nwchar: 20\nsyscr: 1\nsyscw: 2\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 0\n')).toBe(8192)
+    expect(parseWriteBytes('')).toBeNull()
+    expect(parseBootTime('cpu  1 2 3\nbtime 1765000000\nprocesses 9\n')).toBe(1_765_000_000_000)
+  })
+
+  it('reads the io file of each pid asked, leaving out one that is gone', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'proc-io-'))
+    try {
+      await mkdir(join(root, '7'))
+      await writeFile(join(root, '7', 'io'), 'write_bytes: 123\n')
+      expect(await readProcWrites([7, 8], root)).toEqual(new Map([[7, 123]]))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

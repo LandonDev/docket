@@ -62,6 +62,8 @@ const BULK_METHODS: ReadonlySet<string> = new Set([
   'doctor.get',
   // A look at the machine: the process table and a second look for CPU (load/sampler.ts).
   'load.get',
+  // The same look, read thing by thing (running/book.ts).
+  'running.get',
   'fs.watch',
   'host.deploy',
   'host.deployStatus',

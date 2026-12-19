@@ -1,3 +1,5 @@
+import { THREAD_MARK } from '@shared/bashMarks'
+import { noteWarmAdopted } from '../running/marks'
 import type { ChildProcess } from 'node:child_process'
 import { spawnLowered } from '../childPriority'
 import { adoptTree } from '../procTree'
@@ -26,7 +28,7 @@ import { WarmPool, type WarmSpec } from './warm'
  */
 
 /** The env key a thread's scope rides in; rebound at adoption, left out of the shape. */
-export const CLAUDE_REBIND = ['ANTHROPIC_BASE_URL']
+export const CLAUDE_REBIND = ['ANTHROPIC_BASE_URL', THREAD_MARK]
 
 const STDERR_LINES = 40
 
@@ -131,7 +133,7 @@ export const claudeWarm = new WarmPool<ChildProcess>({
   spawn: async (id, spec, onExit) => {
     const url = gateway()?.warmClaudeUrl(id)
     if (!url) throw new Error('the gateway is not running')
-    const proc = spawnClaude({ ...spec, env: claudeWarm.envFor(spec, { ANTHROPIC_BASE_URL: url }) }, undefined, `warm ${id}`)
+    const proc = spawnClaude({ ...spec, env: claudeWarm.envFor(spec, { ANTHROPIC_BASE_URL: url, [THREAD_MARK]: `warm:${id}` }) }, undefined, `warm ${id}`)
     warmGenerations.set(proc, claudeGenerationOfRoot(spec.env.CLAUDE_CONFIG_DIR))
     proc.once('exit', () => {
       gateway()?.releaseWarm(id)
@@ -192,6 +194,8 @@ export function spawnOrAdoptClaude(
       // A local spawn dies with the SDK's abort signal; the adopted one does the same.
       if (signal) signal.addEventListener('abort', () => killClaude(warm.proc), { once: true })
       console.log(`[claude] ${choice.thread}: adopted the warm process ${warm.id}`)
+      // Its shells keep the warm mark: read as this thread's (running/marks.ts).
+      noteWarmAdopted(warm.id, choice.thread)
       return { proc: holdStdin(warm.proc, rebound), warmId: warm.id, skillsGeneration: warmGenerations.get(warm.proc) ?? null }
     }
     // adopt() logged the miss and made this the shape to keep warm.

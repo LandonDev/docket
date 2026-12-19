@@ -545,6 +545,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'userServers.set': 'admin',
   // A computer's CPU and memory and Docket's part of it (hostLoad.ts): Overview and a computer's Load section read it while they show.
   'load.get': 'read',
+  // What is running on a computer, thing by thing (running.ts): each thread's things with their cost, from the look load.get takes.
+  'running.get': 'read',
   // Every computer this host knows with its presence and facts (remote/hostsTable.ts).
   'hosts.facts': 'read',
   'hosts.unwatch': 'read',

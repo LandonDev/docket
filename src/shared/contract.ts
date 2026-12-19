@@ -14,6 +14,7 @@ import { PowerRequestSchemas } from './contract-power'
 import { LimitRequestSchemas } from './contract-limits'
 import { UserServerRequestSchemas } from './userServers'
 import { HostLoadRequestSchemas } from './hostLoad'
+import { RunningRequestSchemas } from './running'
 import { HostFactsRequestSchemas } from './hostFacts'
 import { SyncRequestSchemas } from './syncStatus'
 import { CheckoutsRequestSchemas } from './checkouts'
@@ -289,6 +290,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...LimitRequestSchemas,
   ...UserServerRequestSchemas,
   ...HostLoadRequestSchemas,
+  ...RunningRequestSchemas,
   ...HostFactsRequestSchemas,
   ...SyncRequestSchemas,
   ...CheckoutsRequestSchemas,

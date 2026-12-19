@@ -56,9 +56,10 @@ describe('the small readings', () => {
   })
 
   it('reads ps rows, the command line whole', () => {
-    expect(parseLoadPs('  501     1  20480   0:12.50 /Applications/Docket.app/Contents/MacOS/Docket --flag\n  777   501    512   1:00.00 node x.js\n\n')).toEqual([
-      { pid: 501, ppid: 1, rssKb: 20480, cpuMs: 12_500, start: null, args: '/Applications/Docket.app/Contents/MacOS/Docket --flag' },
-      { pid: 777, ppid: 501, rssKb: 512, cpuMs: 60_000, start: null, args: 'node x.js' }
+    const now = 1_800_000_000_000
+    expect(parseLoadPs('  501     1   501  20480   0:12.50 01:02:03 /Applications/Docket.app/Contents/MacOS/Docket --flag\n  777   501   777    512   1:00.00    00:42 node x.js\n\n', now)).toEqual([
+      { pid: 501, ppid: 1, pgid: 501, rssKb: 20480, cpuMs: 12_500, start: null, since: now - 3_723_000, args: '/Applications/Docket.app/Contents/MacOS/Docket --flag' },
+      { pid: 777, ppid: 501, pgid: 777, rssKb: 512, cpuMs: 60_000, start: null, since: now - 42_000, args: 'node x.js' }
     ])
   })
 

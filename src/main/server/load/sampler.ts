@@ -59,9 +59,18 @@ export interface SamplerDeps {
   wait?: (ms: number) => Promise<void>
 }
 
+/** One read whole: the look, the look its CPU is measured against, whose each process is, and the load it adds up to. */
+export interface LoadSnapshot {
+  look: Look
+  base: Look
+  harness: Map<number, string>
+  marked: Map<number, string>
+  answer: HostLoad
+}
+
 export class HostLoadSampler {
-  private last: { look: Look; answer: HostLoad } | null = null
-  private out: Promise<HostLoad> | null = null
+  private last: LoadSnapshot | null = null
+  private out: Promise<LoadSnapshot> | null = null
   /** Each unowned process's mark, by `procKey`, kept while the process lives: an environment is read once. */
   private readonly marks = new Map<string, string | null>()
 
@@ -72,14 +81,19 @@ export class HostLoadSampler {
   }
 
   read(): Promise<HostLoad> {
-    if (this.last && this.clock() - this.last.look.clock < SHARE_MS) return Promise.resolve(this.last.answer)
+    return this.snapshot().then((s) => s.answer)
+  }
+
+  /** The read whole, for the book (running/book.ts): the same look `read` answers from, shared the same way. */
+  snapshot(): Promise<LoadSnapshot> {
+    if (this.last && this.clock() - this.last.look.clock < SHARE_MS) return Promise.resolve(this.last)
     this.out ??= this.sample().finally(() => {
       this.out = null
     })
     return this.out
   }
 
-  private async sample(): Promise<HostLoad> {
+  private async sample(): Promise<LoadSnapshot> {
     let base = this.last && this.clock() - this.last.look.clock <= BASE_MAX_MS ? this.last.look : null
     if (!base) {
       base = await this.deps.look()
@@ -88,17 +102,11 @@ export class HostLoadSampler {
     const look = await this.deps.look()
     // One snapshot of the harnesses for both what is under them and whose they are.
     const harness = this.deps.harness()
-    const answer = loadOf(look, base, {
-      platform: this.deps.platform,
-      cores: this.deps.cores,
-      server: this.deps.server,
-      harness,
-      marked: look.procsOk ? await this.marked(look.procs, harness) : new Map(),
-      thread: this.deps.thread
-    })
+    const marked = look.procsOk ? await this.marked(look.procs, harness) : new Map<number, string>()
+    const answer = loadOf(look, base, { platform: this.deps.platform, cores: this.deps.cores, server: this.deps.server, harness, marked, thread: this.deps.thread })
     // A look whose table failed is kept as the base for the machine's clocks; the next table is compared with none.
-    this.last = { look, answer }
-    return answer
+    this.last = { look, base, harness, marked, answer }
+    return this.last
   }
 
   /** The marks of Docket's processes that have no harness above them: read once each, forgotten when the process is gone. */

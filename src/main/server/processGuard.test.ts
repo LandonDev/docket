@@ -102,7 +102,7 @@ describe('the orphan sweep', () => {
     later(w, 1_000)
     await w.guard.tick()
     expect(w.kills).toEqual(['SIGTERM 1000', 'SIGTERM 1001'])
-    expect(w.log).toEqual([`[guard] orphan thread=t1 pid=1000 rss=2734MB ${TINYPOOL}`, `[guard] orphan thread=t1 pid=1001 rss=2734MB ${TINYPOOL}`])
+    expect(w.log).toEqual([`[guard] orphan thread=t1 pid=1000 rss=2734MB node process.js`, `[guard] orphan thread=t1 pid=1001 rss=2734MB node process.js`])
     // Still there past the kill grace: SIGKILL, and no second SIGTERM in the same sweep.
     later(w, KILL_GRACE_MS)
     await w.guard.tick()
@@ -151,7 +151,7 @@ describe('the orphan sweep', () => {
     later(w, 1_000)
     await w.guard.tick()
     expect(w.kills).toEqual(['SIGTERM 6000'])
-    expect(w.log).toEqual(['[guard] orphan thread=addon:ad_fake pid=6000 rss=49MB node fakeMcpServer.ts --stdio'])
+    expect(w.log).toEqual(['[guard] orphan thread=addon:ad_fake pid=6000 rss=49MB node fakeMcpServer.ts'])
     // macOS reads the mark off `ps -E` too.
     expect(markersOf(environFromPsE('node s.js PATH=/usr/bin TEMP_CODE_ADDON=ad_x\n', 'node s.js')).addonId).toBe('ad_x')
   })
@@ -171,7 +171,7 @@ describe('the orphan sweep', () => {
     const onDev = world(rows(), environs, { instance: dev })
     await sweep(onDev)
     expect(onDev.kills).toEqual(['SIGTERM 5001'])
-    expect(onDev.log).toEqual([`[guard] orphan thread=t1 pid=5001 rss=49MB ${TINYPOOL}`])
+    expect(onDev.log).toEqual([`[guard] orphan thread=t1 pid=5001 rss=49MB node process.js`])
     const onProd = world(rows(), environs, { instance: prod })
     await sweep(onProd)
     expect(onProd.kills).toEqual(['SIGTERM 5000', 'SIGTERM 5002'])

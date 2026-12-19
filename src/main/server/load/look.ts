@@ -152,12 +152,17 @@ export function psTimeMs(text: string): number | null {
   return Math.round((((days * 24 + hours) * 60 + minutes) * 60 + seconds + fraction) * 1000)
 }
 
-/** `ps -o pid=,ppid=,rss=,time=,args=` → rows. */
-export function parseLoadPs(text: string): Omit<LoadProc, 'own'>[] {
+/** The Mac's one `ps` format for the load list and the book: its group, its CPU time and how long it has run. */
+export const MAC_PS_FORMAT = 'pid=,ppid=,pgid=,rss=,time=,etime=,args='
+
+/** `ps -o pid=,ppid=,pgid=,rss=,time=,etime=,args=` → rows, each begun `etime` before `now`. */
+export function parseLoadPs(text: string, now: number): Omit<LoadProc, 'own'>[] {
   const out: Omit<LoadProc, 'own'>[] = []
   for (const line of text.split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
-    if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), rssKb: Number(m[3]), cpuMs: psTimeMs(m[4]), start: null, args: m[5].trim() })
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line)
+    if (!m) continue
+    const up = psTimeMs(m[6])
+    out.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), rssKb: Number(m[4]), cpuMs: psTimeMs(m[5]), start: null, ...(up === null ? {} : { since: now - up }), args: m[7].trim() })
   }
   return out
 }

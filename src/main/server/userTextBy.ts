@@ -1,5 +1,6 @@
 import { allows, type Principal } from '@shared/capabilities'
 import type { UserTextBy } from '@shared/events'
+import { threadOfMark } from './running/marks'
 
 /**
  * Who a socket's message is from (events.ts UserTextBySchema): the owner at a
@@ -15,12 +16,9 @@ export function userTextByOf(principal: Principal): UserTextBy {
 }
 
 /** A warm harness keeps the mark it was spawned with (`warm:<id>`) after a
- *  thread adopts it (drivers/codex.ts): its shells name that mark, read here
- *  as the adopting thread. */
-const warmAdopted = new Map<string, string>()
-export function noteWarmAdopted(warmId: string, sessionId: string): void {
-  warmAdopted.set(`warm:${warmId}`, sessionId)
-}
+ *  thread adopts it: its shells name that mark, read as the adopting thread
+ *  (running/marks.ts). */
+export { noteWarmAdopted } from './running/marks'
 
 /** The thread a local socket's URL names (`?thread=<id>`, tc-local from a
  *  thread's shell; a warm mark read as the thread that adopted it), when it
@@ -29,6 +27,6 @@ export function localThreadOf(url: string, known: (sessionId: string) => boolean
   const q = url.indexOf('?')
   if (q < 0) return null
   const named = new URLSearchParams(url.slice(q + 1)).get('thread')
-  const id = named?.startsWith('warm:') ? warmAdopted.get(named) : named
+  const id = threadOfMark(named)
   return id && known(id) ? id : null
 }
