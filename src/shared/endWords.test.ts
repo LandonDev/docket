@@ -61,6 +61,14 @@ describe('why a thing ended, off the end of its output', () => {
     expect(endReason('Terminated early by the user')).toBeNull()
     expect(endReason('error: command failed: process terminated by signal SIGSEGV')).toEqual({ kind: 'signal', signal: 'SIGSEGV' })
     expect(endReason('error Command failed with exit code 137')).toEqual({ kind: 'signal', signal: 'SIGKILL' })
+    expect(endReason('Process terminated by signal 9')).toEqual({ kind: 'signal', signal: 'SIGKILL' })
+  })
+
+  it('reads no signal off an assertion that quotes one', () => {
+    expect(endReason("AssertionError: expected 'terminated by signal SIGTERM' to be 'done'")).toBeNull()
+    expect(endReason('AssertionError: expected the child to be terminated by signal SIGTERM')).toBeNull()
+    expect(endReason("Error: expected 'exited with code 137'")).toBeNull()
+    expect(endReason('TypeError: the worker exited with code 143')).toBeNull()
   })
 
   it('names nothing for a failing test run whose titles name a signal, a port or a full disk', () => {

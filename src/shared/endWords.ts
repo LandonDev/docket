@@ -38,8 +38,9 @@ const RULES: [RegExp, (m: RegExpExecArray) => RunningReason][] = [
   [/^zsh: command not found: \S+$/, () => ({ kind: 'not-found' })],
   // The shell's own words for a program a signal stopped, and the exit codes of one.
   [/^(?:(?:\S+: )?line \d+: +\d+ (Killed|Terminated)\s+.*|(Killed|Terminated))$/, (m) => ({ kind: 'signal', signal: (m[1] ?? m[2]) === 'Killed' ? 'SIGKILL' : 'SIGTERM' })],
-  [/\bterminated by signal (SIG[A-Z]+|\d+)\b/, (m) => ({ kind: 'signal', signal: SIGNALS[m[1]] ?? m[1] })],
-  [/\bexit(?:ed with)? (?:code|status) (137|143)$/, (m) => ({ kind: 'signal', signal: SIGNALS[m[1]] })]
+  // A tool's own line, whole: never one that quotes (an assertion's expected text) or an error type's message.
+  [/^(?!\w*Error\b)[^'"`]*\bterminated by signal (SIG[A-Z]+|\d+)$/, (m) => ({ kind: 'signal', signal: SIGNALS[m[1]] ?? m[1] })],
+  [/^(?!\w*Error\b)[^'"`]*\bexit(?:ed with)? (?:code|status) (137|143)$/, (m) => ({ kind: 'signal', signal: SIGNALS[m[1]] })]
 ]
 
 /** The reason the end of an output gives; null for none. */
