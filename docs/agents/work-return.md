@@ -21,6 +21,9 @@ on the entry graph's Work list in scripts/entryGraph.test.ts); the writer is Wor
   copied.
 - A view reads its place with `keptPlace(workspaceId, key, shape)` (work/shell/place.ts): only the fields the shape
   names, of their type, so a record from another release reads as nothing. `keepPlace` writes it.
+- One Docket keeps each tab's last pane in the same window record, under the workspace's key (`code:…`, `job:…`) with
+  the place key `last` (oneDocket/navigation/lastPlace.ts). A key is no workspace id, so the two never meet.
+  [one-docket.md](one-docket.md) "A tab reopens on the pane left in it".
 
 ## Who reads and writes it
 

@@ -19,6 +19,11 @@ every door did before: Work search's open (work/search/open.ts), a thread starte
 (`workStartPort`, which must answer its draft's id at once), `revealPort`, and a subagent's pane. The rules (quick changes, a press
 during the dissolve, the kept hover, failure) are in [appearance.md](appearance.md) "One picture: `changePlace`".
 
+In One Docket a workspace tab is a door too. Its press reopens the pane last shown in that workspace
+(oneDocket/navigation/lastPlace.ts): a thread through `onSelectHistorySession`, a file tab through `restorePlace`,
+else the rail's row. Each takes the same `changePlace`, so the motion is the one dissolve.
+[one-docket.md](one-docket.md) "A tab reopens on the pane left in it" has the rules.
+
 - `settleColours()` finishes the colour transitions a flip starts; no rule holds transitions off.
 - Monaco and the terminal read no style on a flip (both palettes kept per theme).
 - `lib/pressThrough.ts`: a press during a dissolve ends it, and a rail row (`[data-nav]`) under it takes it.

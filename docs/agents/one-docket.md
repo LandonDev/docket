@@ -132,6 +132,45 @@ last place. An explicit page opens that view. Native Back and Forward own
 the visit trail. A missing home keeps its tab and offers **Retry**. A
 deleted workspace offers **Dismiss**.
 
+### A tab reopens on the pane left in it
+
+Press another tab, Chats, Overview, Settings or a utility page, then the
+first tab: it shows the thread, draft, file or page it showed before. A
+reload and a restart keep it, for each window. 1.0.527 lost this when the
+tab's memory was removed and every press took the rail's landing rule.
+
+- `navigation/lastPlace.ts` keeps the pane under the workspace's key in
+  the window's return record (`work.return.v1`, place key `last`, written
+  with `keepPlace`). It is no second store. The shape is
+  `{ at, thread?, target?, tabId? }`: a thread or draft, or a native tab
+  on a file or a terminal, or neither for the workspace's own start.
+- `usePlaces` writes it once the pane has settled: the pane's workspace
+  is the folder's, the route is no utility page and the computer has
+  named itself.
+- A repo's pane is kept under the repo's key and a job's under the job's
+  (`placeKey`). `lastPlace` reads the tab's key and each member's key
+  through `identity.moves` and takes the newest, as the layout record's
+  fields are read. So the place follows a repo linked into a job and out
+  again.
+- Only the tab press recalls it (`select` in `frame/Frame.tsx`). Pages,
+  **Add**, the footer and search ask for the workspace's start. A thread
+  opens through the thread route, so its parked tab comes back with its
+  scroll and draft. A file tab comes back through `restorePlace`.
+- A thread that is archived, gone or on a computer out of reach opens the
+  tab's start, with no notice. The start is the rail's landing rule, and
+  for a job its [Work return record](work-return.md).
+- A tab's own thread opened from Overview is no Overview result, so it
+  offers no way back there.
+- The resolver closes Settings before it enters a workspace or a page
+  (`shell.closeOverlays()` in `navigation/resolve.ts`). The rail leaves
+  Settings open and does nothing for the folder it is already in.
+
+Who owns what: the tab memory says which pane of a workspace was last.
+Work return says a job's view, meeting and own thread, and each view's
+inner place. The visit trail owns Back and Forward. The native tabs own
+each open thread's scroll and draft. Changes and Project settings are
+dialogs over a place and are not remembered.
+
 ## One home per job
 
 The box keeps `work_job_homes` by sector. It seeds missing entries from
