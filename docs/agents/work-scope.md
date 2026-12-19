@@ -73,7 +73,7 @@ before it lands.
 | a Work parent or starter naming a project or workspace outside its own | `a Work thread starts threads only in its own workspace …` |
 | a Work parent or starter asking `scope: 'code'` | `a thread a Work thread starts is a Work thread` |
 | `scope: 'work'` naming a code workspace or project without `fromJob` | `… is not a Work workspace` |
-| a root Work thread that is not a chat, research, planning or implementation thread | `a Work thread is a chat, a research, a planning or an implementation thread` |
+| a root Work thread of the retired orchestration type, or of none | `a Work thread is a chat, a research, a planning, a project-plan, an implementation or a prototype thread` |
 | a Work thread on a harness that is not offered | `Work threads run on Claude, Codex or Muse Code. … is not offered for Work …` (Antigravity named among them where agy is installed and signed in) |
 
 Code branches on the row (`session.scope === 'work'`), never on the switch.
@@ -108,13 +108,18 @@ off; nothing new of Work is made. A code create gets `null` from
 - **Work Chats.** A Work thread outside every workspace: `workspaceId`
   null, `projectId` null, running in `<work root>/Work/Chats`. The
   add-on scope of a Work Chat is `WORK_HOME` (`"~work"`).
-- **Types.** A Work thread is a chat, a research, a planning or an
-  implementation thread (`WORK_THREAD_TYPES`, work/scope.ts); a master is a
-  chat or research thread with the pin, pinned by him or started by a thread
-  with `app_start_thread { master: true }` (master-threads.md). `retype`
-  refuses anything else: a project plan is code's, and so is a prototype
-  when that type lands, since a look is built from a codebase's own
-  components. A plan and its build are how a long job hands out its parts:
+- **Types.** A Work thread is any type a new thread may take: a chat, a
+  research, a planning, a project-plan, an implementation or a prototype
+  thread (`WORK_THREAD_TYPES`, work/scope.ts). A master is a chat or research
+  thread with the pin, pinned by him, born pinned (`session.create { master }`,
+  no project needed) or started by a thread with `app_start_thread { master: true }`
+  (master-threads.md). Orchestration is retired everywhere; `create` and `retype` refuse it.
+  **The type moves nothing of the fence.** `scopeAtBirth` settles the scope, the workspace and the link from the
+  workspace, the parent and the starter, and reads the type last, as a membership check. A window, stale or not
+  his, may send any type and gets the same stamp, folder, servers, allowed and denied tools and Work tools as a
+  chat. The type picks the thread's words and its own app tools: `plan_complete` for the two plans, `pin_look` and
+  `build_look` for a prototype (work/scope.test.ts, work/fence.test.ts, work/links/masterStart.test.ts).
+  A plan and its build are how a long job hands out its parts:
   a Work plan is the steps of the job and what each needs from him, and its
   `plan_complete` starts a Work build as a code plan's does (planFlow.ts
   passes `scope: 'work'`, so a Work Chat's plan builds in Work Chats). A
@@ -128,9 +133,12 @@ off; nothing new of Work is made. A code create gets `null` from
   the far host cannot read the file (`WORK_PLAN_STAYS`). Start build on a Work plan offers only the harnesses
   Work runs (StartBuildDialog.tsx passes `WORK_PROVIDERS`, as Work's drafts do). A Work plan tells a thread of
   his that started it its status alone (`statusOnlyReport`); a Work
-  planner another host's master started builds as it was let in. Only the type rule moved: the stamp, the fence,
-  Away and the rail read the scope as before. Work's pickers still offer
-  Chat and Research by hand (the renderer's `WORK_THREAD_TYPES`).
+  planner another host's master started builds as it was let in.
+  A project plan of a job keeps a code project plan's sections, in the job's folder; nothing lands, so the app
+  ticks no milestone. A prototype's looks are pages and pictures in the job's folder, and `build_look` starts a
+  Work build there (`workProjectPlan`, `workPrototype`, threads.ts). The classic app's Work pickers offer Chat and
+  Research by hand (the renderer's `WORK_THREAD_TYPES`); One Docket offers every type in a job
+  ([One set of thread types](one-docket.md#one-set-of-thread-types)).
 - **The folder.** A Work thread runs in its project, in the folder its
   Work parent gave it, in its workspace, or in Work Chats' folder. A cwd a
   client names is not used.
@@ -689,12 +697,17 @@ the code text, and a code thread reads the code text byte for byte as
 before (threads.test.ts, sessions-notes.test.ts):
 
 - A chat's handoffs (`workChatHandoffs`, threads.ts): a research thread,
-  another chat, a plan of the job or a thread that does it
-  (`WORK_THREAD_TYPES`); no "which thread type" question. Confirm only
+  another chat, a plan of the job, a thread that does it or looks to pick
+  from; no "which thread type" question. Confirm only
   deletes and sending things, never "prod changes".
 - A plan (`workPlanning`): read the job's own material first, then ask; the
   document's `## Tasks` are the job's steps, each with one line on what it
   needs from him (a decision, a sign-in, a file, a press on a held send).
+- A project plan (`workProjectPlan`): the job's material first, the five
+  sections the plan's reader keeps, and a tick only on his word.
+- A prototype (`workPrototype`): looks as pages and pictures in the
+  thread's folder, made from the job's own brand and templates; no
+  worktree, scratch code or dev server.
 - A build (`workBuild`): the task list and pass rules a code build reads
   (`BUILD_LIST_RULES`), no git discipline and no merge note, and one line
   that every send, post, share, publish or delete still goes through the

@@ -13,6 +13,7 @@ import { sessionDisplayTitle, type Session } from "./session";
 import { send, startThread } from "./tcserver/commands";
 import { linkOfProject } from "./tcserver/projects";
 import { sessionStore } from "./tcserver/store";
+import { isWorkThread } from "./workRow";
 import type { SessionMeta } from "./tcserver/types";
 
 /**
@@ -109,12 +110,14 @@ function inherited(plan: Session) {
  *  to it so the build started from that plan ticks it when it lands. It
  *  then flows through the ordinary single-build path. */
 export async function startMilestonePlanning(plan: Session, milestone: Milestone): Promise<SessionMeta> {
-  if (!plan.planPath || !plan.projectId) throw new Error("the project plan has no file or project");
+  const job = isWorkThread(plan);
+  if (!plan.planPath || !(plan.projectId || job)) throw new Error("the project plan has no file or project");
   const thread = await startThread(
     { ...inherited(plan), threadType: "planning", title: milestoneThreadTitle(milestone) },
-    milestonePlanningBrief(plan.planPath, milestone),
+    milestonePlanningBrief(plan.planPath, milestone, job),
   );
-  await linkMilestone(thread.id, { projectId: plan.projectId, milestone: milestone.index });
+  // A job's plan filed under no project has no row to keep the link on: its milestone is ticked in words, by its thread.
+  if (plan.projectId) await linkMilestone(thread.id, { projectId: plan.projectId, milestone: milestone.index });
   return thread;
 }
 
@@ -123,7 +126,8 @@ export async function startMilestonePlanning(plan: Session, milestone: Milestone
  *  planPath, which would set the build ticking a task list the project plan
  *  does not have (the app ticks the milestone itself). */
 export async function startMilestoneBuild(plan: Session, milestone: Milestone): Promise<SessionMeta> {
-  if (!plan.planPath || !plan.projectId) throw new Error("the project plan has no file or project");
+  const job = isWorkThread(plan);
+  if (!plan.planPath || !(plan.projectId || job)) throw new Error("the project plan has no file or project");
   const thread = await startThread(
     {
       ...inherited(plan),
@@ -131,9 +135,9 @@ export async function startMilestoneBuild(plan: Session, milestone: Milestone): 
       title: milestoneThreadTitle(milestone),
       goal: milestone.doneWhen ?? undefined,
     },
-    milestoneBuildBrief(plan.planPath, milestone),
+    milestoneBuildBrief(plan.planPath, milestone, job),
   );
-  await linkMilestone(thread.id, { projectId: plan.projectId, milestone: milestone.index });
+  if (plan.projectId) await linkMilestone(thread.id, { projectId: plan.projectId, milestone: milestone.index });
   return thread;
 }
 

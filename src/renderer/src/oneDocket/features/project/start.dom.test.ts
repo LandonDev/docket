@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { workspaceIdentity } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
 import { newThreadContext } from "../../../lib/projectHostChoice";
-import { registerWorkspacePolicy } from "../../../lib/workspacePolicy";
+import { everyTypeAt, registerWorkspacePolicy } from "../../../lib/workspacePolicy";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { projectPolicy, rememberOrigin } from "./start";
@@ -150,4 +150,27 @@ it.each([true, false])("fetches the linked checkout before creating on the home 
     }));
     expect(draftProgress(id)).toBeUndefined();
   } finally { stop(); }
+});
+
+it("says a job's own thread takes every type, with a repo or none, and leaves repos, Chats and the classic app their own rule", () => {
+  const filed = [...projects, { id: "filed", workspaceId: "lab", environmentId: "box", cwd: "/lab/x" }] as ProjectMeta[];
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces, projects: filed });
+  const p = policy();
+  const lab = { environmentId: "box", workspaceId: "lab" };
+  expect(p.everyType!(lab)).toBe(true);
+  // filed under one of the job's projects, whose row may carry no workspace of its own
+  expect(p.everyType!({ environmentId: "box", projectId: "filed" })).toBe(true);
+  // a job no repo is linked to
+  expect(policy("ready", false).everyType!(lab)).toBe(true);
+  // a repo and its project, a chat outside every workspace, and a workspace no tab holds
+  for (const row of [{ environmentId: "local", workspaceId: "site" }, { environmentId: "box", projectId: "q" }, { environmentId: "box" }, { environmentId: "box", workspaceId: null }, { environmentId: "box", workspaceId: "gone" }])
+    expect(p.everyType!(row), JSON.stringify(row)).toBe(false);
+  // The classic app registers no policy: a job there keeps Work's two types.
+  expect(everyTypeAt(lab)).toBe(false);
+  const stop = registerWorkspacePolicy(p);
+  try {
+    expect(everyTypeAt(lab)).toBe(true);
+    expect(everyTypeAt(null)).toBe(false);
+  } finally { stop(); }
+  expect(everyTypeAt(lab)).toBe(false);
 });

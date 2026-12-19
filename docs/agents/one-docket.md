@@ -157,6 +157,38 @@ the thread’s branch and requires review for each new diff. The
 [project thread rules](workspace-links.md#project-threads) explain the
 limits of these checks on a full-access shell.
 
+## One set of thread types
+
+A new thread has the same type choices in every workspace: Chat, Master,
+Prototype, then Plan, Project plan, Implement and Research behind the
+control beside them. A job's own draft, with a linked repo or none, draws
+the repo draft's row (type, options, name) under Work's row. Work's row
+keeps the filing control, the model and Access, and its popover no longer
+repeats the type. A job has no folder or branch to pick and one home, so
+those three pickers are absent. Work Chats keep Chat and Research.
+
+`projectPolicy` answers `everyType` for a job's own thread
+(features/project/start.ts). The shared composer, the thread menu's Type
+and a Work master's Add thread ask `everyTypeAt` (lib/workspacePolicy.ts).
+The classic root registers no policy, so its Work pickers are unchanged.
+
+The host decides what a thread is. It stamps `scope: 'work'` from the
+workspace, parent or starter before it reads the type, so a type from any
+window changes no scope, fence, Work tool or grant
+([Types](work-scope.md#scope-the-row-decides), work/scope.test.ts,
+work/fence.test.ts). What each type does in a job:
+
+| Type | In a job |
+|---|---|
+| Chat, Research | As before. |
+| Master | A chat born pinned, with no project. Its batch holds the job's threads of any type. It has `batch_rules` and no `batch_gate` or `merge_branch`. |
+| Plan | Writes the job's steps. **Start build** or `plan_complete` starts a job thread that carries them out. |
+| Project plan | Writes goals and milestones to the job's folder. **Plan milestone** and **Build milestone** start job threads. Ticks and the pin need a filed project; otherwise the thread ticks on his word. |
+| Implement | A job thread with the job's files and tools. Nothing lands, and no review or merge control is drawn. It reaches a linked repo with [`repo_open`](workspace-links.md#a-job-opens-a-repo). |
+| Prototype | Looks are pages and pictures in the job's folder. **Build this** starts a job thread. |
+
+Every send stays held for his press in each of them.
+
 ## Tab order and page stars
 
 Drag a tab or use right-click or Shift+F10 to move or hide it. The same
@@ -475,6 +507,8 @@ outside the repository. For a code change, run the relevant tests with
 - Startup and isolation live in `root/choice.dom.test.ts`,
   `oneDocket/root/OneApp.dom.test.tsx` and `lib/oneDocketFence.test.ts`
   under `src/renderer/src`.
+- Thread types in a job live in `features/project/start.dom.test.ts`,
+  `chrome/Composer.layout.dom.test.tsx` and `lib/tcserver/commands.test.ts`.
 - Grouping and navigation live in `identity/identity.test.ts`,
   `navigation/routes.dom.test.tsx` and `frame/Frame.dom.test.tsx`.
 - Layout tests cover reconnects, followers and old stars in

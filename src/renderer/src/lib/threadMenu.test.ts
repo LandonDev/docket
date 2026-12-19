@@ -312,6 +312,8 @@ describe("threadMenuRows for a Work thread", () => {
   it("offers Chat and Research alone, no Dev server, and no Resources… with nothing to remove", () => {
     const work = threadMenuRows(facts({ work: true, dev: { open: false } }));
     expect(typesOf(work)).toEqual(["type:chat", "type:research"]);
+    // A job's own thread where it takes every type: the list a repo's thread has.
+    expect(typesOf(threadMenuRows(facts({ work: true, everyType: true })))).toEqual(["type:chat", "type:planning", "type:project-plan", "type:implementation", "type:research", "type:prototype"]);
     expect(ids(work)).not.toContain("dev");
     expect(ids(work)).not.toContain("resources");
     expect(row(threadMenuRows(facts({ work: true, resources: 1, removable: 1 })), "resources")).toMatchObject({ hint: "1" });

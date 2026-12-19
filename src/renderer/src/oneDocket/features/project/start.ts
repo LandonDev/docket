@@ -65,6 +65,13 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
       return tab?.job?.home ?? tab?.job?.copies[0];
     },
     needsPress: projectPressRequired,
+    // One set of thread types in every workspace: a job's own thread starts as any of them, repo or none.
+    // Work Chats stand outside every workspace and keep their two.
+    everyType(row) {
+      const filed = row.projectId && workspaceStore.getSnapshot().projects.find(p => p.id === row.projectId && p.environmentId === row.environmentId);
+      const id = filed ? filed.workspaceId : row.workspaceId;
+      return !!id && identity.groupFor({ host: row.environmentId, workspaceId: id })?.kind === "job";
+    },
     place(ctx, projects) {
       const filed = ctx.projectId && projects.find(p => p.id === ctx.projectId);
       const row = filed || workspaceStore.getSnapshot().workspaces.find(w => w.id === ctx.workspaceId && w.path === ctx.cwd);

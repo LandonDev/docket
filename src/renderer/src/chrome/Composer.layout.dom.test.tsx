@@ -268,6 +268,57 @@ describe("the draft row", () => {
     expect(render(<Composer {...props({ draftRow: false })} />).container.querySelector("[data-composer-draft-row]")).toBeNull();
   });
 
+  // One set of thread controls in every workspace (lib/workspacePolicy.ts `everyType`): a job's own draft takes the repo
+  // draft's row as it is, less what a job has none of (a folder to pick, a branch).
+  it("a job's draft that takes every type draws the repo draft's type control and name field, with no folder or branch; another Work draft keeps Work's own", async () => {
+    const { DraftRow } = await import("./Composer");
+    const row = (everyType: boolean) =>
+      render(
+        <DraftRow
+          draft
+          cwd="/job"
+          recents={[]}
+          enabled
+          busy={false}
+          sessionId="s1"
+          work
+          everyType={everyType}
+          threadType="chat"
+          master={false}
+          onMasterChange={noop}
+          draftTitle=""
+          onDraftTitleChange={noop}
+          onCwdChange={noop}
+          onThreadTypeChange={noop}
+          onClose={noop}
+        />,
+      ).container.querySelector<HTMLElement>("[data-composer-draft-row]")!;
+    const job = row(true);
+    expect([...job.querySelectorAll("[data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
+    expect(job.querySelector("[data-thread-type-picker]")?.getAttribute("aria-label")).toBe("Other thread types");
+    expect(job.querySelector("[data-composer-title]")).not.toBeNull();
+    expect(job.querySelector("[data-branch-picker]")).toBeNull();
+    expect(job.querySelector("[data-cwd-picker], [aria-label^='Project']")).toBeNull();
+    cleanup();
+    const plain = row(false);
+    expect(plain.querySelector("[data-draft-type]")).toBeNull();
+    expect(plain.querySelector("[data-thread-type-picker]")?.getAttribute("aria-label")).toBe("Thread type");
+  });
+
+  it("a Work draft has the draft row only where it takes every type, under Work's own row", () => {
+    const work = (everyType: boolean) =>
+      render(<Composer {...props({ work: true, everyType, threadType: "chat", master: false, onMasterChange: noop, onThreadTypeChange: noop, draftTitle: "", onDraftTitleChange: noop })} />).container;
+    expect(work(false).querySelector("[data-composer-draft-row]")).toBeNull();
+    cleanup();
+    const job = work(true);
+    const row = job.querySelector("[data-composer-draft-row]")!;
+    expect(row).not.toBeNull();
+    // After the row under the box, as a repo draft's is.
+    const bar = job.querySelector("[data-composer-bar]")!;
+    expect(bar.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...row.querySelectorAll("[data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
+  });
+
   it("the draft row's controls share one 24px box", async () => {
     const { DraftRow } = await import("./Composer");
     const { container } = render(

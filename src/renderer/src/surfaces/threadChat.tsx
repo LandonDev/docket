@@ -64,6 +64,7 @@ import { askOnGesture } from "../lib/preconnect";
 import { useKept } from "../lib/keptValue";
 import { macBridgeChunk, messageQueueChunk, sessionReviewChunk } from "./chunks";
 import { useWorkSession } from "../lib/workRow";
+import { useEveryType } from "../lib/workspacePolicy";
 import { hasPendingQuestion } from "../lib/threadStripModel";
 import type { SessionMeta } from "../lib/tcserver/types";
 
@@ -185,6 +186,8 @@ export const ThreadComposer = memo(function ThreadComposer({
   const workCwd = sessionWorkCwd(session);
   const access = useShownAccess(session);
   const work = useWorkSession(session);
+  // A job's own draft takes every thread type where the layout says so (lib/workspacePolicy.ts); Work Chats keep their two.
+  const everyType = useEveryType(session) && work;
   const block = useEnvironmentBlock(session.environmentId);
   const macRequests = useMacBridgeRequests(session.environmentId, session.id);
   const paused = session.status === "paused";
@@ -242,6 +245,7 @@ export const ThreadComposer = memo(function ThreadComposer({
       hideProjectPicker={hideProjectPicker}
       draftRow={draftRow}
       work={work}
+      everyType={everyType}
       context={session.context}
       quoteRequest={quoteRequest}
       initialDraft={session.inboxCard || session.noteCard || session.handoffCard ? undefined : session.composerSeed}
@@ -253,8 +257,9 @@ export const ThreadComposer = memo(function ThreadComposer({
       onGesture={() => askOnGesture(session)}
       {...bound}
       threadType={session.parentId ? null : (session.threadType ?? "chat")}
-      // Master is offered where a batch can run: a draft in a project (a batch's steps run on one).
-      master={sessionStore.isDraft(id) && session.projectId ? !!session.draftMaster : undefined}
+      // Master is offered where a batch can run: a draft in a project (a batch's steps run on one), or a job's own
+      // draft where it takes every type (a Work master's batch lands nothing, so it needs no project).
+      master={sessionStore.isDraft(id) && (session.projectId || everyType) ? !!session.draftMaster : undefined}
       onMasterChange={(on) => setDraftMaster(id, on)}
       draftTitle={sessionStore.isDraft(id) ? (session.draftTitle ?? "") : undefined}
       onDraftTitleChange={(title) => setDraftTitle(id, title)}

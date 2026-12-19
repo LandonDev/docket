@@ -9,9 +9,10 @@ can read.
 
 ## The type
 
-- `prototype` is a `ThreadTypeSchema` value (src/shared/domain.ts), a code
-  type: Work's allow-list (`WORK_THREAD_TYPES`, work/scope.ts) leaves it
-  out, so a Work thread can neither be one nor start one.
+- `prototype` is a `ThreadTypeSchema` value (src/shared/domain.ts). A Work
+  thread may be one and start one (`WORK_THREAD_TYPES`, work/scope.ts): a
+  job has no repo, so its looks are pages and pictures in its folder, and
+  its pick starts a Work build (work-scope.md "Types").
 - It is offered wherever a type is: `app_start_thread` on Claude and on
   the bridge (scripts/app-mcp-bridge.mjs, whose enum the test holds to the
   schema), the remote `start_session`, the draft row's switch beside Chat

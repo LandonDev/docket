@@ -77,6 +77,8 @@ export type ThreadMenuFacts = {
   play?: boolean;
   /** A Work thread or draft (lib/workRow.ts): Work's two types, no Dev server, Resources… only when it has some. */
   work?: boolean;
+  /** A job's own thread where it takes every type (lib/workspacePolicy.ts): the Type submenu lists them all. */
+  everyType?: boolean;
   /** What this window's key may ask the thread's host (`linkMay`, D5): a row it may not use is not drawn. Absent: all. */
   may?: (method: CoreMethod) => boolean;
 };
@@ -189,7 +191,7 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
     disabled: live,
     ...(live ? { reason: "Stop or wait for the turn to end" } : {}),
     // An old row of a retired type (orchestration) still sees its own type ticked.
-    items: withOwn(threadTypesFor(!!facts.work), type).map((each) => ({
+    items: withOwn(threadTypesFor(!!facts.work && !facts.everyType), type).map((each) => ({
       kind: "item",
       id: `type:${each}`,
       label: THREAD_LABELS[each],

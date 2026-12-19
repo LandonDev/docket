@@ -36,6 +36,7 @@ import {
 } from "./commands";
 import { sessionStore, type Link } from "./store";
 import { workspaceStore } from "./workspaces";
+import { registerWorkspacePolicy } from "../workspacePolicy";
 
 /** Whether this Mac bridges threads made on the host (lib/macBridge.ts). */
 const bridge = vi.hoisted(() => ({ on: false, set: [] as string[], noPeer: false }));
@@ -469,6 +470,32 @@ describe("thread commands", () => {
     await send(plain, "hello", [], undefined, undefined);
     await send(loose, "hello", [], undefined, undefined);
     for (const n of [1, 2, 3]) expect(link.of("session.create")[n]).not.toHaveProperty("master");
+  });
+
+  it("a job's chat draft picked as Master is created pinned with no project, only where a layout says a job takes every type", async () => {
+    const draft = () => ({ ...newSession("local", "claude", "/job", undefined, undefined, { workspaceId: "job" }), draftMaster: true });
+    // The classic app registers no policy: a job's draft pins nothing.
+    const classic = draft();
+    sessionStore.mutate([classic]);
+    await send(classic, "run the job", [], undefined, undefined);
+    expect(link.of("session.create")[0]).not.toHaveProperty("master");
+    const everyType = vi.fn((row: { workspaceId?: string | null }) => row.workspaceId === "job");
+    const stop = registerWorkspacePolicy({ job: () => undefined, heading: () => undefined, needsPress: () => false, place: () => undefined, origin: () => undefined, everyType });
+    try {
+      const job = draft();
+      const elsewhere = { ...newSession("local", "claude", "/other", undefined, undefined, { workspaceId: "other" }), draftMaster: true };
+      const plan = { ...draft(), threadType: "planning" as const };
+      sessionStore.mutate([job, elsewhere, plan]);
+      await send(job, "run the job", [], undefined, undefined);
+      // The window names no scope and no fence: the host stamps the job's thread by its workspace.
+      expect(link.of("session.create")[1]).toMatchObject({ threadType: "chat", master: true, workspaceId: "job", projectId: null });
+      expect(link.of("session.create")[1]).not.toHaveProperty("scope");
+      await send(elsewhere, "hello", [], undefined, undefined);
+      await send(plan, "plan it", [], undefined, undefined);
+      for (const n of [2, 3]) expect(link.of("session.create")[n]).not.toHaveProperty("master");
+    } finally {
+      stop();
+    }
   });
 
   it("a successor draft sends its pick with the pin, and drops it once he switched the draft back to Chat", async () => {

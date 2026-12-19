@@ -1,5 +1,5 @@
 import { confirmAction } from "../../chrome/confirmQueue";
-import { workspacePolicy } from "../workspacePolicy";
+import { everyTypeAt, workspacePolicy } from "../workspacePolicy";
 import { REASONING_LEVELS } from "@server/shared/catalog";
 import { nativeModelId } from "../models";
 import { bridgeFor, bridgeNewThread, bridgesNewThreads } from "../macBridge";
@@ -282,7 +282,7 @@ async function createDraft(session: Session, first?: FirstSend): Promise<{ meta:
     ...(session.planPath ? { planPath: session.planPath } : {}),
     ...(session.threadRules ? { threadRules: session.threadRules } : {}),
     // A chat draft picked as Master is born pinned, so its first spawn is a master's.
-    ...(session.draftMaster && session.projectId && (session.threadType ?? "chat") === "chat" ? { master: true } : {}),
+    ...(session.draftMaster && (session.projectId || everyTypeAt(session)) && (session.threadType ?? "chat") === "chat" ? { master: true } : {}),
     // New master from this…: the old master's successor, which the host makes from the pick (masterSuccessor.ts).
     ...(session.draftMaster && session.draftSuccessor && (session.threadType ?? "chat") === "chat" ? { successor: session.draftSuccessor } : {}),
     // A name typed in the draft row is the thread's title, kept over the generated one.

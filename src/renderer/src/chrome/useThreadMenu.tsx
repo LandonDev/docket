@@ -10,6 +10,7 @@ import { sessionStore } from "../lib/tcserver/store";
 import { workPlayPort } from "../lib/workSwitch";
 import { useProjects, useWorkspaces } from "../lib/tcserver/workspaces";
 import { isWorkSession } from "../lib/workRow";
+import { everyTypeAt } from "../lib/workspacePolicy";
 import type { ThreadRules } from "@server/shared/rules";
 import type { SessionMeta, ThreadType } from "../lib/tcserver/types";
 import { continueTargetOf, THREAD_MENU_METHODS, threadMenuRows, treeFactsOf, type ThreadMenuExtra } from "../lib/threadMenu";
@@ -171,6 +172,7 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
         draft: sessionStore.isDraft(id),
         play: t.scope === "work" && !!t.workspaceId && !t.parentId && !!workPlayPort.get()?.maySave(environmentId),
         work: isWorkSession(t, workspaces),
+        everyType: everyTypeAt({ environmentId, workspaceId: t.workspaceId, projectId: t.projectId }),
         // Read when the menu opens (rows are built then): a row the key may not use is not drawn (D5, boards-03).
         may: (method) => linkMay(environmentId, method),
       },

@@ -149,6 +149,9 @@ type Props = {
   draftRow?: boolean
   /** A Work thread or draft (lib/workRow.ts): Work's own row under the box (work/composer) and its own words. */
   work?: boolean
+  /** A job's own draft where a new thread takes every type (lib/workspacePolicy.ts `everyType`): the draft row's type,
+   *  options and name sit under Work's row, as under a repo draft's. */
+  everyType?: boolean
   /** A Work draft's filing control moved it: its project, or loose in a job (App's `onDraftFile`). */
   onDraftFile?: (to: DraftPlace) => void
   context?: ContextUsage
@@ -243,6 +246,7 @@ export function Composer({
   hideProjectPicker = false,
   draftRow = true,
   work = false,
+  everyType = false,
   context,
   quoteRequest,
   initialDraft,
@@ -1298,6 +1302,7 @@ export function Composer({
             </div>
           </div>
           {work ? (
+            <>
             <WorkComposerRow
               sessionId={sessionId}
               draft={draftRow && rowOpen}
@@ -1308,7 +1313,8 @@ export function Composer({
               environmentId={environmentId}
               hotkeys={hotkeys && enabled}
               threadType={threadType}
-              onThreadTypeChange={onThreadTypeChange}
+              // Where the draft row under it holds the type and its options, the popover keeps Access alone.
+              onThreadTypeChange={everyType ? undefined : onThreadTypeChange}
               onModelChange={changeModel}
               onModelSettingsChange={changeModelSettings}
               onRuntimeModeChange={onRuntimeModeChange}
@@ -1323,6 +1329,28 @@ export function Composer({
                 </>
               }
             />
+            {everyType ? (
+              // A job's draft takes the repo draft's own row: the folder is the filing control above, and a job has no branch.
+              <DraftRow
+                draft={draftRow && rowOpen}
+                cwd={cwd}
+                recents={recents}
+                enabled={enabled}
+                busy={busy}
+                sessionId={sessionId}
+                work
+                everyType
+                threadType={threadType}
+                master={master}
+                onMasterChange={onMasterChange}
+                draftTitle={draftTitle}
+                onDraftTitleChange={onDraftTitleChange}
+                onCwdChange={onCwdChange}
+                onThreadTypeChange={onThreadTypeChange}
+                onClose={() => inputRef.current?.focus()}
+              />
+            ) : null}
+            </>
           ) : (
             <>
               <ComposerBar
@@ -1461,6 +1489,7 @@ export function DraftRow({
   sessionId,
   hideProjectPicker,
   work = false,
+  everyType = false,
   threadType,
   onCwdChange,
   onChooseFolder,
@@ -1482,8 +1511,10 @@ export function DraftRow({
   branch?: string
   sessionId?: string
   hideProjectPicker?: boolean
-  /** A Work draft: no branch picker, only Work's thread types. */
+  /** A Work draft: no folder or branch picker, and only Work's thread types unless `everyType`. */
   work?: boolean
+  /** A job's draft that takes every type (lib/workspacePolicy.ts): the repo draft's own type control, Master among its choices. */
+  everyType?: boolean
   threadType?: ThreadType | null
   onCwdChange: (cwd: string) => void
   onChooseFolder?: () => void
@@ -1522,12 +1553,12 @@ export function DraftRow({
           )}
           {sessionId && enabled ? <DraftHostPicker sessionId={sessionId} onClose={onClose} /> : null}
           {work || newFolder ? null : <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />}
-          {!threadType || !onThreadTypeChange ? null : !work && master !== undefined && onMasterChange ? (
+          {!threadType || !onThreadTypeChange ? null : (!work || everyType) && master !== undefined && onMasterChange ? (
             <DraftType sessionId={sessionId} threadType={threadType} master={master} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
           ) : (
             <>
-              <ThreadTypeChip value={threadType} onChange={onThreadTypeChange} onClose={onClose} work={work} />
-              {draft && !work && sessionId ? <DraftOptions sessionId={sessionId} threadType={threadType} onClose={onClose} /> : null}
+              <ThreadTypeChip value={threadType} onChange={onThreadTypeChange} onClose={onClose} work={work && !everyType} />
+              {draft && (!work || everyType) && sessionId ? <DraftOptions sessionId={sessionId} threadType={threadType} onClose={onClose} /> : null}
             </>
           )}
           {draftTitle !== undefined && onDraftTitleChange ? <DraftTitleField value={draftTitle} onChange={onDraftTitleChange} onDone={onClose} /> : null}

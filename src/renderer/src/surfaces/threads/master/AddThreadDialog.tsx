@@ -21,6 +21,7 @@ import { ChoiceToggle } from "../../../components/choice-toggle";
 import { Textarea } from "../../../components/ui/textarea";
 import { THREAD_LABELS, WORK_THREAD_TYPES } from "../threadTypes";
 import { isWorkThread } from "../../../lib/workRow";
+import { everyTypeAt } from "../../../lib/workspacePolicy";
 import { linkedHosts } from "./boardActions";
 import { pickerOf } from "./recipePick";
 import { effectiveOf, pickForType } from "./standingEdit";
@@ -144,9 +145,9 @@ function AddThreadForm({
   pending,
   setPending,
 }: AddThreadProps & { pending: boolean; setPending: (pending: boolean) => void }) {
-  // A Work master's batch holds Work threads: chats and research only.
+  // A Work master's batch holds Work threads: chats and research, or every type where its job takes them all.
   const work = isWorkThread(master);
-  const types = work ? WORK_THREAD_TYPES : TYPES;
+  const types = work && !everyTypeAt(master) ? WORK_THREAD_TYPES : TYPES;
   const [type, setType] = useState<ThreadType>(work ? "chat" : "implementation");
   const metaOf = (id: string) => sessionStore.metaOf(id);
   const [first] = useState(() => firstChoice(master, type, metaOf));

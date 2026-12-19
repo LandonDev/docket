@@ -223,7 +223,14 @@ const describe = (m: Milestone): string => {
 
 /** The first message of the planning thread "Plan the next milestone" starts:
  *  it points at the project plan and names the milestone to plan. */
-export function milestonePlanningBrief(planPath: string, m: Milestone): string {
+export function milestonePlanningBrief(planPath: string, m: Milestone, job = false): string {
+  // A job's milestone is done, never built or landed: its plan is the steps of the work.
+  if (job)
+    return `Plan milestone ${m.index} of the project plan at ${planPath}: "${m.title}".
+
+${describe(m)}
+
+Read the project plan first — its Goals, Current state and the other milestones are the context — and plan ONLY this milestone: what to do, in what order, with the steps a thread will work through. Treat the milestone's "Done when" as the plan's finish line. Milestones that depend on this one are out of scope.`
   return `Plan milestone ${m.index} of the project plan at ${planPath}: "${m.title}".
 
 ${describe(m)}
@@ -233,7 +240,13 @@ Read the project plan first — its Goals, Current state and the other milestone
 
 /** The first message of an implementation thread that builds one milestone
  *  straight from the project plan. */
-export function milestoneBuildBrief(planPath: string, m: Milestone): string {
+export function milestoneBuildBrief(planPath: string, m: Milestone, job = false): string {
+  if (job)
+    return `Do milestone ${m.index} of the project plan at ${planPath}: "${m.title}".
+
+${describe(m)}
+
+Read the project plan first for the goals and the current state, then do this one milestone; its "Done when" is the finish line. Other milestones are out of scope.`
   return `Build milestone ${m.index} of the project plan at ${planPath}: "${m.title}".
 
 ${describe(m)}
