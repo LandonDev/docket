@@ -358,8 +358,10 @@ describe("a Work draft's composer", () => {
       fireEvent.click(full);
     });
     expect(onRuntimeModeChange).toHaveBeenCalledWith("full-access");
-    // The draft row under it holds the type choice.
-    expect([...container.querySelectorAll("[data-composer-draft-row] [data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
+    // The draft row under it holds the type choice (its switch is a chunk of its own: wait for it to mount).
+    await vi.waitFor(() =>
+      expect([...container.querySelectorAll("[data-composer-draft-row] [data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]),
+    );
   });
 
   it("a research draft's settings hold its per-run options, as a code draft's do; a chat draft's hold none", async () => {
