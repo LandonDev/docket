@@ -17,6 +17,7 @@ import { threadKey } from "../../navigation/routes";
 import { useResultPlaces } from "../results/places";
 import type { FramePorts, WorkspaceKey } from "../../ports";
 import { coverFrame, frameCovered } from "../../../lib/paneCover";
+import { onAwayHistoryDoor } from "./door";
 import { watchHistory, type History, type RecordRow } from "./history";
 import "./history.css";
 
@@ -218,15 +219,25 @@ function HistoryView({ hidden, close, open, ports }: {
   );
 }
 
-// The feature slot lives in the header. Use the frame's content rows for
-// the page, leaving the underlying pane, its drafts and its scroll intact.
+// Pages opens this page. The slot stays in the header for the way back from a
+// thread opened here. Use the frame's content rows for the page, leaving the
+// underlying pane, its drafts and its scroll intact.
 export function AwayHistory({ ports }: { ports: FramePorts }) {
-  const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const route = ports.getRoute();
   const atSource = !!source && route.kind === "thread" && source === threadKey(route.thread);
   const reached = useRef(false);
+  useEffect(
+    () =>
+      onAwayHistoryDoor(() => {
+        choose();
+        setSource(null);
+        setRoot(anchor.current?.closest<HTMLElement>(".one-window") ?? null);
+      }),
+    [],
+  );
   useLayoutEffect(() => {
     if (atSource) reached.current = true;
     else if (source && reached.current) {
@@ -237,7 +248,8 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
   function close() {
     setSource(null);
     setRoot(null);
-    trigger.current?.focus({ preventScroll: true });
+    // Pages opened it, so focus goes back to that door.
+    root?.querySelector<HTMLElement>(".one-pages")?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
     if (!root) return;
@@ -259,13 +271,13 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
     const uncover = frameCovered() ? undefined : coverFrame(close);
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
-      if (!(event.target instanceof Element && event.target.closest("[data-away-history], .away-trigger"))) return;
+      if (!(event.target instanceof Element && event.target.closest("[data-away-history]"))) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
     const other = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest(".one-top") && !event.target.closest(".away-trigger")) setRoot(null);
+      if (event.target instanceof Element && event.target.closest(".one-top")) setRoot(null);
     };
     root.addEventListener("keydown", escape, true);
     root.addEventListener("click", other, true);
@@ -276,31 +288,26 @@ export function AwayHistory({ ports }: { ports: FramePorts }) {
       root.removeEventListener("click", other, true);
     };
   }, [root, source, atSource]);
-  const label = source ? "Back to Away history" : "Away history";
   return (
     <>
-      <Tip label={label} side="bottom">
-        <Button
-          ref={trigger}
-          variant="ghost"
-          size="sm"
-          className="away-trigger"
-          aria-label={label}
-          aria-expanded={!!root && !source}
-          onClick={(event) => {
-            if (source) {
+      <span ref={anchor} hidden />
+      {source && (
+        <Tip label="Back to Away history" side="bottom">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="away-trigger"
+            aria-label="Back to Away history"
+            onClick={() => {
               if (!atSource) choose();
-              return setSource(null);
-            }
-            if (root) return close();
-            choose();
-            setRoot(event.currentTarget.closest<HTMLElement>(".one-window"));
-          }}
-        >
-          {source ? <ChevronLeft /> : <Moon />}
-          <span>Away history</span>
-        </Button>
-      </Tip>
+              setSource(null);
+            }}
+          >
+            <ChevronLeft />
+            <span>Away history</span>
+          </Button>
+        </Tip>
+      )}
       {root &&
         createPortal(
           <HistoryView

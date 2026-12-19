@@ -6696,8 +6696,10 @@ It never draws the classic sidebar. Start the top row with Back, then
 Forward when available, then Activity on wide screens. Keep Activity’s
 28px slot even when there is no list. While Overview, Search, Away history
 or Settings covers the pane, clear the workspace selection. Only the
-cover’s own control reads as selected. Away history keeps its own Back and
-hides the top row’s navigation buttons in place. Keep the Panel toggle
+cover’s own control reads as selected. Away history opens from Pages and has
+no control in the top row. It keeps its own Back and hides the top row’s
+navigation buttons in place. A thread opened from it shows **Away history** in
+the top row as the way back, until he leaves that thread. Keep the Panel toggle
 at the pane’s top right. Native pages keep Back.
 
 Show Update, Watched, Sign in and Limits below the top row when needed.
@@ -6710,7 +6712,7 @@ It moves no rows.
 The top row is 40px plus a hairline. Leave 12px between the workspace,
 favorite, tool and action groups and 4px within each. Measure names at
 the selected weight. Give a workspace name up to 184px and cut it at
-the end. Cap unread badges at 99+. Give up Overview counts, the Away history label, favorite labels
+the end. Cap unread badges at 99+. Give up Overview counts, the label of Away history’s way back, favorite labels
 and the Pages label in that order, only as far as needed to fit another
 whole workspace. Put remaining tabs under More workspaces,
 keeping the current one in view. Show one tab per job with its linked
@@ -6764,7 +6766,15 @@ batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a
 mixed list put Offline beside the computer glyph.
 
-Put Away, Usage and the thread menu at the foot of the list. Usage opens
+Put Away, Usage and the thread menu at the foot of the list. While a
+thread is at work, Usage is one line per account it spends from, on any
+computer, above Away: the harness mark, the account’s name, a 56px bar of
+its tightest window, then the share left at the right edge. Once the
+account is limited or under a tenth, say when room comes back in its place
+(“resets 3:10 PM”), bar and words in the warning tone. Start the marks and
+names on Away’s edges and end the words on its switch’s. Draw three lines
+at most, else the two tightest and “+N” under the names. The lines are one
+button. With no thread at work, keep the word Usage after Away. Usage opens
 a popover. Keep the thread menu in the title bar when the foot is out of
 view. Never show both triggers at once. Put Agents, Computer and Open
 beside in the thread footer. The draft picker leads with the project,

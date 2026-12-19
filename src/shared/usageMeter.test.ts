@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProfileView, UsageReport } from 'aliax-core/shared/types'
 import { emptyAccounts, type AccountHeadroom, type AccountsSnapshot } from './accounts'
-import { drawnWindows, GENERAL_LABELS, isLow, meterFor, NO_CAPS_NOTE, PROVIDER_NAME, untilShort, untilWords, windowAsOf, windowName } from './usageMeter'
+import { accountMeter, drawnWindows, GENERAL_LABELS, isLow, meterFor, NO_CAPS_NOTE, PROVIDER_NAME, untilShort, untilWords, windowAsOf, windowName } from './usageMeter'
 
 const NOW = 1_000_000_000
 const MIN = 60_000
@@ -286,5 +286,36 @@ describe('a Codex model\'s own bucket on the meter (GPT-6.3 Astra audit, G2)', (
       { label: 'gpt-6-astra:gate', usedPercent: 100, resetsAt: NOW + HOUR }
     ]
     expect(drawnWindows(windows, NOW).map((w) => w.label)).toEqual(['week', 'gpt-6-2-astra:5h'])
+  })
+})
+
+describe('accountMeter: one account as the pooled share counts it', () => {
+  it('reads the tightest general window and its reset, and pools to the provider share', () => {
+    const s = snapshot([report('a', [['5h', 80, NOW + HOUR], ['Weekly', 30, NOW + 50 * HOUR]]), report('b', [['5h', 0], ['Weekly', 40, NOW + 9 * HOUR]])])
+    const a = accountMeter('claude', s.providers.claude, 'a', NOW)
+    const b = accountMeter('claude', s.providers.claude, 'b', NOW)
+    expect(a).toEqual({ share: 0.2, resetsAt: NOW + HOUR, limited: null })
+    expect(b).toEqual({ share: 0.6, resetsAt: NOW + 9 * HOUR, limited: null })
+    expect(meterFor('claude', s, NOW)?.share).toBeCloseTo((a!.share! + b!.share!) / 2)
+  })
+
+  it('leaves a scoped cap out while the account has a general window, as the pool does', () => {
+    const s = snapshot([report('a', [['5h', 10], ['Fable', 95, NOW + HOUR]])])
+    expect(accountMeter('claude', s.providers.claude, 'a', NOW)?.share).toBe(0.9)
+  })
+
+  it('says limited with the time it lifts, from the provider or the gateways', () => {
+    const limit = snapshot([report('a', [['5h', 100]], { rateLimit: { until: NOW + 20 * MIN } } as Partial<UsageReport>)])
+    expect(accountMeter('claude', limit.providers.claude, 'a', NOW)).toEqual({ share: 0, resetsAt: NOW + 20 * MIN, limited: { until: NOW + 20 * MIN } })
+    const held = snapshot([report('a', [['5h', 10]])], { headroom: { a: throttle(NOW + 5 * MIN) } })
+    expect(accountMeter('claude', held.providers.claude, 'a', NOW)?.limited).toEqual({ until: NOW + 5 * MIN })
+  })
+
+  it('is null with nothing to draw: no report, an expired one, a plan with no caps, no accounts', () => {
+    const s = snapshot([report('a', [], { note: NO_CAPS_NOTE }), report('b', [['5h', 10]], { expired: true })])
+    expect(accountMeter('claude', s.providers.claude, 'a', NOW)).toBeNull()
+    expect(accountMeter('claude', s.providers.claude, 'b', NOW)).toBeNull()
+    expect(accountMeter('claude', s.providers.claude, 'gone', NOW)).toBeNull()
+    expect(accountMeter('claude', undefined, 'a', NOW)).toBeNull()
   })
 })

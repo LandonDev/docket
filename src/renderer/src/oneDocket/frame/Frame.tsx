@@ -3,6 +3,7 @@ import { useRailRecents } from "../../stores/project";
 import { unreadByTab, workingByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
+import { openAwayHistory } from "../features/awayHistory/door";
 import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -569,8 +570,9 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
         { kind: "item", id: "outbox", label: "Outbox" },
       );
     }
+    items.push({ kind: "sep" });
+    if (slots.awayHistory) items.push({ kind: "item", id: "awayHistory", label: "Away history" });
     items.push(
-      { kind: "sep" },
       ...(["inbox", "notes", "masters", "computers", "settings"] as const)
         .filter((id) => id !== "masters" || !isWebMode())
         .map((id) => ({
@@ -583,6 +585,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   };
   const pick = (id: string) => {
     if (id.startsWith("view:")) openPage(id.slice(5));
+    else if (id === "awayHistory") openAwayHistory();
     else if (id === "workChats") navigate({ version: 2, kind: "chats", workspaceKey: "workChats" });
     else if (id === "loose" && active) navigate({ version: 2, kind: "chats", workspaceKey: active });
     else navigate(utility(id as Utility));

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { EnvLink } from "../../../lib/connection/link";
 import { registry } from "../../../lib/connection/registry";
 import { frameCovered } from "../../../lib/paneCover";
 import type { FramePorts } from "../../ports";
+import { openAwayHistory } from "./door";
 import entry from "./entry";
 
 const row = {
@@ -46,15 +47,19 @@ function setup(request = vi.fn().mockResolvedValue(results)) {
   const Slot = entry.slots.awayHistory;
   render(
     <div className="one-window">
+      <button className="one-pages">Pages</button>
       <Slot ports={{ openThread, getRoute: () => route } as unknown as FramePorts} />
       <textarea defaultValue="Draft" />
     </div>,
   );
-  const trigger = screen.getByRole("button", { name: "Away history" });
+  // Pages is the door. The top row holds no Away history control of its own.
+  const trigger = screen.getByRole("button", { name: "Pages" });
+  expect(screen.queryByRole("button", { name: /Away history/ })).toBeNull();
   expect(request).not.toHaveBeenCalled();
-  fireEvent.click(trigger);
+  open();
   return { trigger, request, openThread };
 }
+const open = () => act(() => openAwayHistory());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -81,7 +86,7 @@ it("opens only by request, searches the reason, host and workspace, and routes t
   expect(trigger.closest("[data-show-away]")).toBeNull();
   expect(frameCovered()).toBe(false);
   expect(screen.getByDisplayValue("Draft")).toBeTruthy();
-  fireEvent.click(trigger);
+  open();
   fireEvent.click(await screen.findByText("Schedule"));
   expect(openThread).toHaveBeenCalledWith({ host: "box", sessionId: "b" });
   expect(trigger.closest("[data-show-away]")).toBeNull();
@@ -101,10 +106,8 @@ it("distinguishes a failed read, no history and no matches, and retries without 
   fireEvent.click(await screen.findByText("Retry"));
   await screen.findByText("No decisions recorded yet.");
   fireEvent.click(screen.getByLabelText("Back from Away history"));
-  // Waking the tooltip can remount its trigger.
-  const reopened = screen.getByRole("button", { name: "Away history" });
-  expect(document.activeElement).toBe(reopened);
-  fireEvent.click(reopened);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pages" }));
+  open();
   await screen.findByText("Renewals");
   const field = screen.getByLabelText("Search Away history");
   fireEvent.change(field, { target: { value: "missing" } });

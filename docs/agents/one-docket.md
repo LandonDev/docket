@@ -432,7 +432,7 @@ narrow window when a top bar shortcut drops out.
 | --- | --- |
 | Update, Watched, Sign in, Limits (4, 6–8) | Notice rows below the top bar. Stop ends screen viewing or control. Resume acts on the stopped threads the connection can reach. |
 | What’s New (3) | Pages → Docket → What’s New. Settings keeps Check for updates. |
-| Away and Usage (5, 9) | Foot of Activity. Away is all workspaces in one press; right-click it for the ones that are away. A tab's menu holds that workspace's own Away. Usage opens the account meters. Away history has its own control in the top bar. |
+| Away and Usage (5, 9) | Foot of Activity. Away is all workspaces in one press; right-click it for the ones that are away. A tab's menu holds that workspace's own Away. Above Away, the foot lists each account a thread is spending from now, on any computer: its harness, its name, the bar of its tightest window, then the share left, or when room comes back once it is limited or under a tenth. It draws three lines at most, else the two tightest and a count. A press opens the account meters. With no thread at work the foot keeps the word Usage for that door. Away history is under Pages → Docket. |
 | Settings and its section list (10, 61) | Settings in the wide top bar or Pages → Docket → Settings. The side column shows the same settings list and Back. |
 | Back and Forward (11, 68) | Leading edge of the top bar. Forward appears when the visit trail allows it. Native pages keep their own Back. |
 | Sidebar toggle and resize handles (12, 13) | Activity folds the desktop list. At 760 px and below it opens a drawer and leaves the saved fold alone. The column has a set width. |

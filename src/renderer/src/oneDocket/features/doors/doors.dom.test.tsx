@@ -182,6 +182,51 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
 });
 
+it("draws a line for each account a thread spends from now, on any computer, and opens Usage on a press", async () => {
+  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
+  vi.spyOn(away, "startAway").mockImplementation(() => {});
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
+  warmMenus();
+  const now = Date.now();
+  const read = (provider: "claude" | "codex", rooms: Record<string, number>) => {
+    const snapshot = emptyAccounts();
+    snapshot.updatedAt = now;
+    snapshot.providers[provider].profiles = Object.keys(rooms).map(name => ({ name, email: "", createdAt: 1, active: true }));
+    snapshot.providers[provider].reports = Object.entries(rooms).map(([profileName, left]) => ({
+      profileName, ok: true, fetchedAt: now, windows: [{ label: "5h", usedPercent: 100 - left, resetsAt: now + 2 * 60 * 60_000 }],
+    })) as never;
+    return { snapshot, loaded: true };
+  };
+  const states = new Map([["local", read("claude", { first: 70, resting: 20 })], ["far", read("codex", { second: 4 })]]);
+  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(states as never);
+  vi.spyOn(accounts, "useAccounts").mockReturnValue(states.get("local") as never);
+  const thread = (id: string, over: object) => ({
+    id, title: id, cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
+    provider: "claude", model: "claude-fable-5-2", status: "running", account: "first", ...over,
+  } as never);
+  sessionStore.hydrate([
+    { environmentId: "local", sessions: [thread("a", {}), thread("b", {}), thread("idle", { status: "idle", account: "resting" })] },
+    { environmentId: "far", sessions: [thread("c", { provider: "codex", model: "gpt-6.3-astra", account: "second" })] },
+  ]);
+  const view = render(<SideFoot ports={ports} />);
+  const lines = [...view.container.querySelectorAll("[data-line]")];
+  expect(lines.map(line => line.getAttribute("data-line"))).toEqual(["second", "first"]);
+  expect(lines[0]!.lastElementChild!.textContent).toMatch(/^resets \d{1,2}:\d{2} [AP]M$/);
+  expect(lines[0]!.lastElementChild!.className).toContain("text-warning");
+  expect(lines[1]!.lastElementChild!.textContent).toBe("70% left");
+  expect(screen.queryByRole("button", { name: "Usage" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex account second, resets .+; Claude account first, 70% left$/ }));
+  expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("Claude");
+  // The turns end, as the hosts push it: the lines go and the quiet word keeps the door.
+  act(() => {
+    for (const id of ["a", "b"]) sessionStore.injectPush({ push: "session", session: thread(id, { status: "idle", environmentId: "local" }) }, "local");
+    sessionStore.injectPush({ push: "session", session: thread("c", { status: "idle", provider: "codex", account: "second", environmentId: "far" }) }, "far");
+  });
+  await waitFor(() => expect(view.container.querySelector("[data-line]")).toBeNull());
+  expect(screen.getByRole("button", { name: "Usage" })).toBeTruthy();
+});
+
 it("reserves computer destinations for the thread menu, away from navigation", () => {
   const actions = navigationRows([
     { kind: "item", id: "rename", label: "Rename" },

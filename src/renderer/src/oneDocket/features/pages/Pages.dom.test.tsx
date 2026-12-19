@@ -143,6 +143,7 @@ it("lists each registered place and keeps the two project routes distinct", () =
   expect(directory(false, true).flatMap((g) => g.items.map((i) => i.id))).toEqual([
     "search",
     "inbox",
+    "awayHistory",
     "notes",
     "computers",
     "load",
@@ -467,6 +468,20 @@ it("uses the native Work search, connection, load and account actions", async ()
   expect(settings).toHaveBeenCalledWith("connections");
   expect(computers).toHaveBeenCalledWith("overview");
   expect(accounts.mock.calls).toEqual([["accounts"], ["stats"]]);
+});
+
+it("lists Away history among Docket's pages, with no pin, and opens it through its door", async () => {
+  const { onAwayHistoryDoor } = await import("../awayHistory/door");
+  const opened = vi.fn();
+  const stop = onAwayHistoryDoor(opened);
+  render(<Pages ports={ports()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Pages" }));
+  const row = await screen.findByRole("button", { name: "Open Away history" });
+  expect(row.parentElement?.querySelector(".page-pin")).toBeNull();
+  fireEvent.click(row);
+  stop();
+  expect(opened).toHaveBeenCalledOnce();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Open Away history" })).toBeNull());
 });
 
 it("lists every pinned page in one group, with no overflow menu", () => {

@@ -6,6 +6,7 @@ import {
   Folder,
   GitCompare,
   Milestone,
+  Moon,
   Terminal,
   Inbox,
   Layers,
@@ -26,7 +27,7 @@ import { rowOfView, workColumnViews, workViewRows, WORK_VIEWS } from "../../../w
 import { type Route, type Utility, type TabKey } from "../../navigation/routes";
 
 export type RepoAction = "files" | "goToFile" | "terminal" | "plan";
-type Action = RepoAction | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes";
+type Action = RepoAction | "whatsNew" | "accounts" | "stats" | "read" | "connections" | "load" | "workSearch" | "changes" | "awayHistory";
 export type Item = {
   id: string;
   label: string;
@@ -99,6 +100,7 @@ export function directory(work: boolean, web = isWebMode()): Group[] {
     items: [
       utility("search", "Search threads", Search),
       utility("inbox", "Inbox", Inbox),
+      action("awayHistory", "Away history", Moon),
       utility("notes", "Notes", StickyNote),
       ...(web ? [] : [utility("masters", "Masters", Layers)]),
       utility("computers", "Computers", Desktop),

@@ -2,6 +2,7 @@
 import { awayPlace, awaySpaces } from "../../lib/awayPlace";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { bindActivityCommand } from "../features/doors/activityCommand";
+import { openAwayHistory } from "../features/awayHistory/door";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeTasksClient } from "work-kit/views";
 import { tooltipChunk } from "../../components/ui/tooltip";
@@ -356,7 +357,15 @@ it.each(["Overview", "Search", "Settings", "Away history"])("clears the current 
   expect(selected()?.getAttribute("aria-label")).toBe("Chats");
   if (cover === "Settings") act(() => shell.openSettings());
   else if (cover === "Search") act(() => shell.openSearchView());
-  else fireEvent.click(await screen.findByRole("button", { name: cover }));
+  else if (cover === "Away history") {
+    // Pages lists it; the top row has no control of its own for it.
+    expect(screen.queryByRole("button", { name: cover })).toBeNull();
+    // The feature's slot mounts a moment after the frame.
+    await waitFor(() => {
+      act(() => openAwayHistory());
+      expect(screen.getByLabelText("Back from Away history")).toBeTruthy();
+    });
+  } else fireEvent.click(await screen.findByRole("button", { name: cover }));
   expect(selected()).toBeNull();
   if (cover === "Away history") {
     fireEvent.click(screen.getByLabelText("Back from Away history"));

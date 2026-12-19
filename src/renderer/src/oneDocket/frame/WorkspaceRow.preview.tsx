@@ -1,7 +1,7 @@
 import { workspaceIdentity } from "../identity";
 import { workspaceLayout } from "../features/layout";
 import type { ReactNode } from "react";
-import { Blocks, ChevronDown, Inbox, Layers, MessageMultiple, Moon, Plus, Search, Settings } from "../../chrome/icons";
+import { Blocks, ChevronDown, Inbox, Layers, MessageMultiple, Plus, Search, Settings } from "../../chrome/icons";
 import { IconButton } from "../../chrome/TitleBar";
 import { Button } from "../../components/ui/button";
 import { TabContents, WorkspaceRow } from "./WorkspaceRow";
@@ -106,7 +106,6 @@ export function TabStates() {
           </div>
           <div className="one-tools flex items-center gap-1">
             <Button size="sm" variant="ghost" aria-label="Pages" className="one-pages"><Blocks /><span>Pages</span></Button>
-            <Button size="sm" variant="ghost" className="away-trigger"><Moon /><span>Away history</span></Button>
             <Button size="sm" variant="ghost" className="one-choice ms-auto">
               <Layers /><span className="one-name" data-label="Overview">Overview</span>
             </Button>

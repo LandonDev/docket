@@ -133,6 +133,34 @@ function accountRoom(report: UsageReport, accounts: ProviderAccounts, general: S
   return { room, resetsAt, throttled, throttledUntil }
 }
 
+/** One account's place among the lines of the accounts at work (the One Docket foot). */
+export interface AccountMeter {
+  /** Room 0..1 in its tightest general window, as the pooled share counts this account; null before it reported. */
+  share: number | null
+  /** When that window refills, when it is ahead. */
+  resetsAt: number | null
+  /** Throttled or usage-limited now; until is when that lifts, when known. */
+  limited: { until: number | null } | null
+}
+
+/**
+ * One account's meter: the same room and reset `meterFor` pools for its
+ * provider, so a line for the account and the provider's bar never disagree.
+ * Null when there is nothing to draw: no usable report and no throttle.
+ */
+export function accountMeter(provider: AccountProvider, accounts: ProviderAccounts | undefined, name: string, now = Date.now()): AccountMeter | null {
+  if (!accounts) return null
+  const report = accounts.reports.find((r) => r.profileName === name)
+  const throttle = throttleOf(name, report, accounts, now)
+  const limited = throttle.throttled ? { until: throttle.throttledUntil } : null
+  if (!report || !usable(report)) return limited ? { share: null, resetsAt: null, limited } : null
+  const labels = GENERAL_LABELS[provider]
+  const names = new Set(accounts.profiles.map((p) => p.name))
+  const anyGeneral = accounts.reports.some((r) => names.has(r.profileName) && usable(r) && r.windows.some((w) => labels.includes(w.label)))
+  const room = accountRoom(report, accounts, anyGeneral ? new Set(labels) : null, now)
+  return { share: room.room, resetsAt: room.resetsAt, limited }
+}
+
 const soonest = (times: (number | null)[]): number | null => {
   const known = times.filter((t): t is number => t !== null)
   return known.length > 0 ? Math.min(...known) : null

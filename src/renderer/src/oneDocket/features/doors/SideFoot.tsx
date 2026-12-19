@@ -10,6 +10,7 @@ import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
 import { useAccounts } from "../../../stores/accounts";
 import { FootMenu } from "./FootMenu";
+import { RunningUsage, useRunningLines } from "./RunningUsage";
 import type { FramePorts } from "../../ports";
 
 // UsageMeter includes its own LimitStrip. Keep the same meter and details
@@ -30,22 +31,40 @@ export function SideFoot({ ports }: { ports: FramePorts }) {
     const meter = meterFor(provider, snapshot, now);
     return meter ? [{ provider, meter, now }] : [];
   });
+  const lines = useRunningLines(now);
+  const usage = (trigger: React.ReactElement) => (
+    <Popover>
+      <PopoverTrigger render={trigger} />
+      <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
+        {meters.map(row => (
+          <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
+            <Usage {...row} />
+          </div>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
   return (
-    <div className="one-foot flex items-center gap-1 border-t border-r border-border bg-sidebar p-1 text-[13px] max-[760px]:[&_button]:min-h-11">
-      <div className="one-away min-w-0 flex-1"><AwayRow /></div>
-      {meters.length > 0 && (
-          <Popover>
-            <PopoverTrigger render={<Button variant="ghost" size="sm">Usage</Button>} />
-            <PopoverContent side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-x-hidden overflow-y-auto px-3 py-0">
-              {meters.map(row => (
-                <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
-                  <Usage {...row} />
-                </div>
-              ))}
-            </PopoverContent>
-          </Popover>
-      )}
-      {ports.titleActions && <FootMenu actions={ports.titleActions} />}
+    <FootShell
+      running={lines.length > 0 && usage(<RunningUsage lines={lines} now={now} />)}
+      away={<AwayRow />}
+      trailing={<>
+        {lines.length === 0 && meters.length > 0 && usage(<Button variant="ghost" size="sm">Usage</Button>)}
+        {ports.titleActions && <FootMenu actions={ports.titleActions} />}
+      </>}
+    />
+  );
+}
+
+/** The foot's layout: the accounts at work first, read without a press, then the Away row with what trails it. With none at work the quiet word keeps the door to Usage. */
+export function FootShell({ running, away, trailing }: { running: React.ReactNode; away: React.ReactNode; trailing: React.ReactNode }) {
+  return (
+    <div className="one-foot flex flex-col gap-1 border-t border-r border-border bg-sidebar p-1 text-[13px] max-[760px]:[&_button]:min-h-11">
+      {running}
+      <div className="flex items-center gap-1">
+        <div className="one-away min-w-0 flex-1">{away}</div>
+        {trailing}
+      </div>
     </div>
   );
 }
