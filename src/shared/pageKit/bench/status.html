@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--foreground);font-size:14px;line-height:1.5}
+h2{font-size:16px;font-weight:600;margin:0 0 6px}
+h3{font-size:14px;font-weight:600;margin:18px 0 8px}
+.muted{color:var(--muted-foreground);font-size:13px}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+ul.list li{display:flex;gap:8px;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none}
+.ok{background:var(--success)}.warn{background:var(--warning)}.bad{background:var(--destructive)}
+.sub{color:var(--muted-foreground)}
+.banner{margin-top:16px;padding:10px 12px;border-radius:8px;border-left:3px solid var(--warning);background:var(--muted);font-size:13px}
+</style></head><body>
+<h2>Where the release stands</h2>
+<p class="muted">Three of five steps are done. The publish waits on one failing check.</p>
+<h3>Steps</h3>
+<ul class="list">
+<li><span class="dot ok"></span><span>Gate, commit tier <span class="sub">· passed in 6 min</span></span></li>
+<li><span class="dot ok"></span><span>Build, signed <span class="sub">· 1.0.412</span></span></li>
+<li><span class="dot ok"></span><span>Updater end to end <span class="sub">· older copy reached 1.0.412</span></span></li>
+<li><span class="dot bad"></span><span>Renderer soak <span class="sub">· idle frames above the budget</span></span></li>
+<li><span class="dot warn"></span><span>Publish <span class="sub">· waits on the soak</span></span></li>
+</ul>
+<div class="banner"><b>The soak fails on idle frames.</b> A detached animation in the side column keeps painting.</div>
+</body></html>

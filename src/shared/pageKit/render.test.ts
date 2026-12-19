@@ -22,7 +22,8 @@ describe('each part from its data', () => {
 
   it('table: numbers on the end edge, tones, details, a total, a caption; stacks only past three columns', () => {
     const html = draw([{ table: { columns: ['Build', 'State', { name: 'Score', end: true }], rows: [['Side column', { text: 'Landed', tone: 'ok', detail: 'two rounds' }, 9.5], ['Usage', { text: 'Failed', tone: 'bad' }, null]], total: ['All', '', 1234.5], caption: 'By wait' } }])
-    expect(html).toContain('<table class="k-table">')
+    // Three columns keep their columns; a cell with a line under it makes the rows start on their first line.
+    expect(html).toContain('<table class="k-table k-long">')
     expect(html).toContain('<th scope="col" class="k-end">Score</th>')
     expect(html).toContain('<td class="k-ok" data-h="State">Landed<span class="k-sub">two rounds</span></td>')
     expect(html).toContain('<td class="k-end" data-h="Score">9.5</td>')
@@ -37,7 +38,7 @@ describe('each part from its data', () => {
     expect(scores).toContain('<dl class="k-scores" data-part="scores-1" data-n="2">')
     expect(scores).toContain('<div><dd class="k-score k-warn">1</dd><dt>Needs you</dt><dd class="k-note">a pick</dd></div>')
     const callout = draw([{ callout: 'Overview waits on your pick', text: 'Two looks.', tone: 'warning' }])
-    expect(callout).toContain('<div class="k-callout k-warn" role="alert"')
+    expect(callout).toContain('<div class="k-callout k-warn" role="note"')
     expect(callout).toContain('<div class="k-callout-title">Overview waits on your pick</div><div class="k-callout-text">Two looks.</div>')
   })
 
@@ -54,6 +55,40 @@ describe('each part from its data', () => {
     expect(stacked).toContain('--f:14;--c:var(--chart-2)')
     expect(ticks(220)).toEqual([0, 50, 100, 150, 200, 250])
     expect(ticks(18)).toEqual([0, 5, 10, 15, 20])
+  })
+
+  it('a toned row of a stacked chart keeps each segment its series colour, and marks the row by its name', () => {
+    const html = draw([{ chart: { series: ['Work', 'Waiting'], rows: [{ name: 'Your read', values: [10, 6], tone: 'warn' }, ['Maps', 4, 14]] } }])
+    expect(html).toContain('<span class="k-bar-name k-warn" style="grid-row:1" title="Your read">Your read</span>')
+    expect(html).toContain('<i style="--f:10;--c:var(--chart-1)"></i><i style="--f:6;--c:var(--chart-2)"></i>')
+    expect(html).not.toContain('--c:var(--warning)')
+    expect(html).toContain('<span class="k-bar-name" style="grid-row:2" title="Maps">Maps</span>')
+    // With one series the bar itself takes the tone, and the name stays quiet.
+    const one = draw([{ chart: { rows: [['Your read', 16, 'warn']] } }])
+    expect(one).toContain('--c:var(--warning)')
+    expect(one).toContain('<span class="k-bar-name" style=')
+  })
+
+  it('bars: each row carries its figure on the right edge, the total of a stacked row', () => {
+    expect(draw([{ chart: { unit: 'min', rows: [['Reviews', 220]] } }])).toContain('<span class="k-bar-val" style="grid-row:1" aria-hidden="true">220 min</span>')
+    expect(draw([{ chart: { series: ['a', 'b'], rows: [['All', 149, 52]] } }])).toContain('<span class="k-bar-val" style="grid-row:1" aria-hidden="true">201</span>')
+  })
+
+  it('table: a column of running text, or a cell with a line under it, makes rows start on their first line; running text stacks when narrow', () => {
+    expect(draw([{ table: { columns: ['a', 'b'], rows: [[1, 2]] } }])).toContain('<table class="k-table">')
+    expect(draw([{ table: { columns: ['a', { name: 'b', wrap: true }], rows: [[1, 'long words']] } }])).toContain('<table class="k-table k-stack k-long">')
+    expect(draw([{ table: { columns: ['a', 'b'], rows: [[1, { text: 'x', detail: 'under it' }]] } }])).toContain('<table class="k-table k-long">')
+  })
+
+  it('three scores stay three a row when narrow only if every value is short', () => {
+    const three = (values: string[]) => draw([{ scores: values.map((value) => ({ value, label: 'x' })) }])
+    expect(three(['9', '8', '6'])).toContain('data-n="3" data-short>')
+    expect(three(['9 days', '8', '6'])).toContain('data-n="3">')
+    expect(draw([{ scores: [{ value: '1', label: 'a' }, { value: '2', label: 'b' }] }])).not.toContain('data-short')
+  })
+
+  it('a call-out is a note, never a live region', () => {
+    for (const tone of ['warn', 'bad', 'info', 'ok']) expect(draw([{ callout: 'x', tone }])).toContain(`<div class="k-callout k-${tone}" role="note"`)
   })
 
   it('pictures: numbered in a row, one alone takes the column', () => {
@@ -118,6 +153,39 @@ describe('an error names the part, the field and the shape wanted', () => {
     expect(error([{ chart: { rows: [['a', 'x']] } }])).toMatch(/^part 1 \(chart\): row 1 must be \[name, number\]/)
     expect(error([{ steps: [] }])).toMatch(/^part 1: "steps" comes in a later kit/)
     for (const message of [error({}), error([{ tabel: 1 }]), error([{ facts: 'x' }])]) expect(message).not.toContain('\n')
+  })
+})
+
+describe('parts read from a file', () => {
+  const error = (parts: unknown) => {
+    try {
+      readParts(parts, { fromFile: true })
+    } catch (err) {
+      return (err as Error).message
+    }
+    throw new Error('no error')
+  }
+
+  it('name the field and the kind of thing found, never the file\'s own text', () => {
+    const secret = 'hunter2-SECRET'
+    const messages = [
+      error([{ [secret]: secret }]),
+      error([{ callout: 'x', tone: secret }]),
+      error([{ table: { columns: ['a'], rows: [secret] } }]),
+      error([{ table: { columns: [{ nam: secret }], rows: [[1]] } }]),
+      error([{ chart: { kind: secret, rows: [['a', 1]] } }]),
+      error([{ chart: { rows: [[secret, secret]] } }]),
+      error([{ pictures: [[secret]] }]),
+      error([{ heading: 'x', level: secret }]),
+      error([{ facts: [[secret]] }]),
+      error({ [secret]: secret })
+    ]
+    for (const message of messages) expect(message).not.toContain('hunter2')
+    expect(messages[1]).toBe('part 1 (callout): tone must be "ok", "warn", "bad" or "info"; got words')
+    expect(messages[2]).toBe('part 1 (table): row 1 must be a list of cells, e.g. ["Side column", 9.5]; got words')
+    expect(messages[0]).toMatch(/^part 1 names no part\. Parts: text, heading/)
+    // The same parts sent by the thread itself still show what it sent.
+    expect(() => readParts([{ callout: 'x', tone: secret }])).toThrow(/got "hunter2-SECRET"/)
   })
 })
 

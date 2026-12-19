@@ -1,0 +1,1 @@
+["## Threads in each round, by model",{"chart":{"kind":"bars","series":["Fable 5.2","Opus 5.5","GPT-6.3 Astra"],"rows":[["Round 1",19,6,7],["Round 2",28,9,5],["Round 3",8,2,2]],"caption":"Reviews run on Opus; the mechanical builds on Astra."}}]

@@ -59,6 +59,35 @@ describe.skipIf(!chromePath())('kit pages in headless Chrome', () => {
     }
   }, 30_000)
 
+  it('keeps every column of a table with long names and lines under them inside a 768px frame', async () => {
+    const long = 'A thread whose name runs on and on, as his real ones do, well past what one line of a column can hold'
+    const doc = injectHtmlRenderBootstrap(
+      renderKitDocument(readParts([{ table: { columns: ['Working', 'Model', { name: 'Done', end: true }, { name: 'Done by', end: true }], rows: [[{ text: long, detail: `${long} ${long}` }, 'Fable 5.2 High', { text: '94%', detail: '15 of 16 tasks' }, { text: '10:59 PM', detail: '28 min late' }]] } }]), 'Board')
+    )
+    await browser.load(doc, 768, dark)
+    const wide = await browser.eval<[number, number, number]>(`(() => { const s = document.querySelector('.k-scroll'); const last = document.querySelector('tbody td:last-child').getBoundingClientRect(); return [s.scrollWidth, s.clientWidth, Math.round(last.right)] })()`)
+    expect(wide[0]).toBeLessThanOrEqual(wide[1])
+    expect(wide[2]).toBeLessThanOrEqual(768)
+    // Stacked at 320, a cell's second line sits under its value, in the value's column.
+    await browser.load(doc, 320, dark)
+    const narrow = await browser.eval<[number, number]>(`(() => { const td = document.querySelector('tbody td:nth-child(3)'); const sub = td.querySelector('.k-sub').getBoundingClientRect(); return [Math.round(sub.left), Math.round(td.getBoundingClientRect().left)] })()`)
+    expect(narrow[0]).toBe(narrow[1] + 96 + 12)
+  }, 30_000)
+
+  it('wraps pictures that do not fit a wide frame so none is hidden, and scrolls them in a narrow one', async () => {
+    // Four wide pictures, as his screenshots are: 800 by 500, drawn as SVG data.
+    const svg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="gray"/></svg>')}`
+    const body = renderKitDocument(readParts([{ pictures: ['/tmp/a.png', '/tmp/b.png', '/tmp/c.png', '/tmp/d.png'] }]), 'Pictures').replaceAll(/\/tmp\/[a-d]\.png/g, svg)
+    const doc = injectHtmlRenderBootstrap(body)
+    await browser.load(doc, 768, dark)
+    const wide = await browser.eval<number[]>(`[...document.querySelectorAll('.k-pics img')].map((i) => Math.round(i.getBoundingClientRect().right))`)
+    expect(Math.max(...wide)).toBeLessThanOrEqual(768)
+    expect(new Set(await browser.eval<number[]>(`[...document.querySelectorAll('.k-pics img')].map((i) => Math.round(i.getBoundingClientRect().top))`)).size).toBe(2)
+    await browser.load(doc, 320, dark)
+    const narrow = await browser.eval<[number, number, number]>(`(() => { const u = document.querySelector('.k-pics'); return [u.scrollWidth > u.clientWidth ? 1 : 0, document.documentElement.scrollWidth, new Set([...u.querySelectorAll('img')].map((i) => Math.round(i.getBoundingClientRect().top))).size] })()`)
+    expect(narrow).toEqual([1, 320, 1])
+  }, 30_000)
+
   it('lays scores two a row and stacks the wide table into records under 520px', async () => {
     await browser.load(page, 320, dark)
     const narrow = await browser.eval<[number, string]>(`[new Set([...document.querySelectorAll('.k-scores > div')].map((d) => d.getBoundingClientRect().top)).size, getComputedStyle(document.querySelector('.k-stack tr')).display]`)

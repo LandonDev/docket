@@ -31,25 +31,34 @@ export const KIT_CSS = [
   '.k-table{width:100%;border-collapse:collapse;font-size:13px;line-height:20px}',
   '.k-table th{height:32px;padding:0 12px;text-align:start;vertical-align:middle;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground);white-space:nowrap;border-bottom:1px solid var(--border)}',
   '.k-table td{height:40px;padding:0 12px;vertical-align:middle;white-space:nowrap;color:var(--muted-foreground)}',
-  '.k-table td:first-child{color:var(--foreground)}',
+  // The first column may wrap, so a long name never pushes the columns after it out of the frame.
+  '.k-table td:first-child{color:var(--foreground);white-space:normal;min-width:96px}',
   '.k-table th:first-child,.k-table td:first-child{padding-inline-start:0}',
   '.k-table th:last-child,.k-table td:last-child{padding-inline-end:0}',
   '.k-table tbody tr+tr{border-top:1px solid var(--border)}',
   '.k-table tfoot td{border-top:1px solid var(--border);font-weight:500;color:var(--foreground)}',
   '.k-table .k-end{text-align:end}',
-  '.k-table .k-wrap{white-space:normal;min-width:160px;padding-block:8px}',
+  '.k-table .k-wrap{white-space:normal;min-width:160px}',
   '.k-table td.k-ok{color:var(--success)}.k-table td.k-warn{color:var(--warning)}.k-table td.k-bad{color:var(--destructive)}.k-table td.k-info{color:var(--info)}',
-  '.k-table .k-sub{display:block;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
-  '.k-table td:has(.k-sub){padding-block:8px}',
+  '.k-table .k-sub{display:block;font-size:12px;line-height:16px;color:var(--muted-foreground);white-space:normal;font-weight:400}',
+  // A table whose rows run to more than one line (a column that wraps, a cell with a line under it): every cell
+  // starts on the row's first line, so a short cell is never left floating beside a tall one.
+  '.k-long td{height:auto;padding-block:10px;vertical-align:top}',
+  // A line under a short figure stays one line; under a name or running text it wraps with it.
+  '.k-table td:not(:first-child):not(.k-wrap) .k-sub{white-space:nowrap}',
   '@container kit (max-width:520px){' +
     '.k-stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}' +
     '.k-stack,.k-stack tbody,.k-stack tfoot,.k-stack tr{display:block}' +
     '.k-stack tr{padding:8px 0}' +
-    '.k-stack td{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;height:auto;padding:0;white-space:normal;text-align:start}' +
+    '.k-stack td{display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:12px;height:auto;min-width:0;padding:0;white-space:normal;text-align:start}' +
     '.k-stack td.k-end{text-align:start}' +
     '.k-stack td::before{content:attr(data-h);font-size:12px;color:var(--muted-foreground)}' +
-    '.k-stack td:first-child{display:block;margin-bottom:2px;font-weight:500}' +
+    '.k-stack td:first-child{display:block;font-weight:500}' +
+    '.k-stack td+td{margin-top:4px}' +
+    '.k-stack td:not(:first-child):not(.k-wrap) .k-sub{white-space:normal}' +
     '.k-stack td:first-child::before{content:none}' +
+    '.k-stack .k-sub{grid-column:2}' +
+    '.k-stack td:first-child .k-sub{font-weight:400}' +
     '.k-stack td:empty{display:none}' +
     '.k-stack tfoot td{border-top:0}' +
     '.k-stack tfoot tr{border-top:1px solid var(--border)}' +
@@ -67,8 +76,10 @@ export const KIT_CSS = [
   '.k-scores dd{margin:0}',
   '.k-score{font-size:20px;line-height:28px;font-weight:600;letter-spacing:-0.01em;overflow-wrap:anywhere}',
   '.k-scores dt{order:2;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
-  '.k-scores .k-note{order:3;margin-top:4px;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
-  '@container kit (max-width:520px){.k-scores[data-n="4"]{--n:2}.k-scores[data-n="3"]{--n:1}}',
+  // The note is a step quieter than the name over it, so the two never read as one label.
+  '.k-scores .k-note{order:3;margin-top:4px;font-size:12px;line-height:16px;color:var(--faint-foreground)}',
+  // Narrow: four go two a row; three short values stay three a row, three longer ones go two over one whole row.
+  '@container kit (max-width:520px){.k-scores[data-n="4"],.k-scores[data-n="3"]:not([data-short]){--n:2}.k-scores[data-n="3"]:not([data-short])>div:last-child{grid-column:1/-1}.k-scores[data-short]>div{padding-inline:12px}}',
 
   // The call-out: the app's Alert. A tint of its tone, its mark on the first line, the sentence in medium weight.
   '.k-callout{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;padding:10px 12px;border-radius:8px;font-size:13px;line-height:20px}',
@@ -86,9 +97,13 @@ export const KIT_CSS = [
   '.k-legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:0;list-style:none;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
   '.k-legend li{display:flex;align-items:center;gap:6px}',
   '.k-legend i{width:8px;height:8px;border-radius:50%;background:var(--c)}',
-  '.k-bars{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);column-gap:12px;font-size:12px;line-height:16px}',
+  '.k-bars{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr) auto;column-gap:12px;font-size:12px;line-height:16px}',
   '.k-bar-name{grid-column:1;padding-block:6px;text-align:end;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  // A toned row of a stacked chart: its name takes the tone, its segments keep their series' colours.
+  '.k-bar-name.k-ok{color:var(--success)}.k-bar-name.k-warn{color:var(--warning)}.k-bar-name.k-bad{color:var(--destructive)}.k-bar-name.k-info{color:var(--info)}',
   '.k-bar-plot{grid-column:2;display:flex;align-items:center;position:relative;z-index:1}',
+  // Each row's number on the right edge of its own column: the axis gives the scale, this the figure.
+  '.k-bar-val{grid-column:3;padding-block:6px;text-align:end;white-space:nowrap}',
   '.k-bar{display:flex;height:10px;width:var(--w);border-radius:0 4px 4px 0;overflow:hidden}',
   '.k-bar>i{flex:var(--f) 0 0;background:var(--c)}',
   '.k-grid{grid-column:2;grid-row:1/var(--end);position:relative}',
@@ -102,13 +117,17 @@ export const KIT_CSS = [
   // In a narrow frame every other tick goes, and the one before the last, so no two touch.
   '@container kit (max-width:520px){.k-axis>span:nth-child(even):not(:last-child),.k-axis>span:nth-last-child(2){display:none}}',
 
-  // Pictures: one height in a row that scrolls on its own and snaps, each with the image's hairline, numbered
-  // under it with its caption; one picture alone takes the column.
-  '.k-pics{display:flex;gap:16px;margin:0;padding:0 0 4px;list-style:none;overflow-x:auto;scroll-snap-type:x mandatory}',
-  '.k-pics figure{flex:none;width:min-content;max-width:85cqw;margin:0;scroll-snap-align:start}',
-  '.k-pics img{display:block;width:auto;height:auto;max-width:85cqw;max-height:var(--h);border-radius:8px;outline:1px solid var(--image-outline);outline-offset:-1px}',
+  // Pictures: one height in a row, numbered under each with its caption, each with the image's hairline. A row
+  // that does not fit wraps, and no picture is wider than half the column, so wide screenshots pair up and none
+  // is hidden; in a narrow frame the row scrolls on its own and snaps, the next picture showing at the edge.
+  // One picture alone takes the column.
+  '.k-pics{display:flex;flex-wrap:wrap;gap:16px;margin:0;padding:0;list-style:none}',
+  '.k-pics figure{width:min-content;margin:0}',
+  '.k-pics img{display:block;width:auto;height:auto;max-width:calc(50cqw - 8px);max-height:var(--h);border-radius:8px;outline:1px solid var(--image-outline);outline-offset:-1px}',
   '.k-pics figcaption{display:flex;gap:6px;margin-top:8px;font-size:12px;line-height:16px;color:var(--muted-foreground)}',
   '.k-pics figcaption b{font-weight:500;color:var(--foreground)}',
+  '.k-pics figcaption strong{font-weight:500;color:var(--foreground)}',
+  '@container kit (max-width:520px){.k-pics:not(.k-one){flex-wrap:nowrap;padding-bottom:4px;overflow-x:auto;scroll-snap-type:x mandatory}.k-pics:not(.k-one) li{flex:none;scroll-snap-align:start}.k-pics:not(.k-one) img{max-width:85cqw}}',
   '.k-pics.k-one figure{width:auto;max-width:100%}',
   '.k-pics.k-one img{max-width:100%;max-height:none}',
 

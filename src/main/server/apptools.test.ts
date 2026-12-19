@@ -380,7 +380,7 @@ const {
 const { setHtmlPreviewer, setHtmlRenderRoot } = await import('./htmlRender')
 const { FREE_PAGE_GUIDE } = await import('@shared/pageKit/guide')
 const { HTML_RENDER_SHOWN_MESSAGE } = await import('@shared/htmlRender')
-const { mkdtempSync, rmSync } = await import('node:fs')
+const { mkdtempSync, realpathSync, rmSync } = await import('node:fs')
 const { tmpdir } = await import('node:os')
 
 it('APP_TOOLS lists plan_complete under the app server prefix', () => {
@@ -477,6 +477,20 @@ it('html_render draws parts into one self-contained page with its rule, keeps th
   expect((bad.content[0] as { text: string }).text).toMatch(/^part 1 \(table\): rows must be a list/)
   setHtmlPreviewer(null)
   rmSync(root, { recursive: true, force: true })
+})
+
+it('a fenced thread\'s page path is held to its own folders; any other thread\'s is not', async () => {
+  const { pagePathReach } = await import('./apptools')
+  const job = mkdtempSync(join(tmpdir(), 'tc-reach-'))
+  const sessions = { get: (id: string) => ({ work: { id, cwd: job, scope: 'work' }, marked: { id, cwd: job, scope: 'code', linkFrom: { by: 'thread' } }, code: { id, cwd: job, scope: 'code' } })[id] } as never
+  expect(pagePathReach('code', sessions).mayRead).toBeUndefined()
+  expect(pagePathReach(undefined, sessions).mayRead).toBeUndefined()
+  for (const id of ['work', 'marked']) {
+    const mayRead = pagePathReach(id, sessions).mayRead!
+    expect(await mayRead(join(realpathSync(job), 'page.html'))).toBe(true)
+    expect(await mayRead('/etc/hosts.html')).toBe(false)
+  }
+  rmSync(job, { recursive: true, force: true })
 })
 
 // ── app_start_thread from a master (CLAUDE.md "Master threads") ──────

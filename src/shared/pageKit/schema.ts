@@ -61,13 +61,30 @@ const TONES: Record<string, Tone> = { ok: 'ok', success: 'ok', good: 'ok', warn:
 const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp)$/i
 const ABSOLUTE = /^(?:\/(?!\/)|[a-z]:[\\/])/i
 
+// Parts read from a file: an error then names the field and the kind of thing found there, never the file's
+// own text, so a file that is not a page (another thread's, another job's) says nothing of what it holds.
+let quiet = false
+
+const kindOf = (value: unknown) => (value === null ? 'null' : Array.isArray(value) ? 'a list' : typeof value === 'object' ? 'an object' : typeof value === 'string' ? 'words' : `a ${typeof value}`)
+
 const shown = (value: unknown) => {
+  if (quiet) return kindOf(value)
   const text = JSON.stringify(value) ?? String(value)
   return text.length > 60 ? `${text.slice(0, 57)}…` : text
 }
 
-/** Reads a thread's parts, or throws a `PartError` that teaches the shape. */
-export function readParts(input: unknown): Part[] {
+/** Reads a thread's parts, or throws a `PartError` that teaches the shape. `fromFile` keeps what the error repeats
+ *  to field names. */
+export function readParts(input: unknown, options: { fromFile?: boolean } = {}): Part[] {
+  quiet = options.fromFile === true
+  try {
+    return read(input)
+  } finally {
+    quiet = false
+  }
+}
+
+function read(input: unknown): Part[] {
   const list = Array.isArray(input) ? input : isObject(input) && Array.isArray(input.parts) ? input.parts : undefined
   if (!list) throw new PartError('parts must be a list, e.g. ["The finding first.", {"table": {"columns": ["Build", "State"], "rows": [["Side column", "Landed"]]}}]')
   if (list.length === 0) throw new PartError('parts is empty: send at least one, e.g. ["The finding first."]')
@@ -116,7 +133,7 @@ function readPart(raw: unknown, where: string): Bare<Part> {
   if (!kind) {
     const later = kinds.find((key) => LATER.includes(key))
     if (later) throw new PartError(`${where}: "${later}" comes in a later kit; draw it as a table or text for now. Parts now: ${PART_KINDS.join(', ')}.`)
-    throw new PartError(`${where} names no part (${kinds.map((k) => `"${k}"`).join(', ') || 'nothing'}). Parts: ${PART_KINDS.join(', ')}; e.g. {"facts": [["Waited", "42 min"]]}`)
+    throw new PartError(`${where} names no part${quiet ? '' : ` (${kinds.map((k) => `"${k}"`).join(', ') || 'nothing'})`}. Parts: ${PART_KINDS.join(', ')}; e.g. {"facts": [["Waited", "42 min"]]}`)
   }
   const at = `${where} (${kind})`
   switch (kind) {
@@ -217,7 +234,7 @@ function readChart(chart: unknown, at: string): Bare<Part> {
   const example = '{"chart": {"kind": "bars", "unit": "min", "rows": [["Waiting on reviews", 220], ["Building", 156]]}}'
   if (!isObject(chart)) throw new PartError(`${at} must be {kind: "bars", rows}, e.g. ${example}`)
   const kind = chart.kind === undefined ? 'bars' : chart.kind
-  if (kind !== 'bars') throw new PartError(`${at}: kind "${String(kind)}" comes in a later kit; "bars" is drawn now, e.g. ${example}`)
+  if (kind !== 'bars') throw new PartError(`${at}: kind ${quiet ? 'named' : `"${String(kind)}"`} comes in a later kit; "bars" is drawn now, e.g. ${example}`)
   const series = chart.series === undefined ? [] : chart.series
   if (!Array.isArray(series) || series.length > 4 || series.some((s) => typeof s !== 'string'))
     throw new PartError(`${at}: series must be up to four names of the numbers in each row, e.g. "series": ["Work", "Waiting"]`)

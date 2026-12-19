@@ -6,13 +6,20 @@
  * would store it now. Pictures stay where `--out` says: they hold his names, so they are never committed.
  *
  *   bun scripts/page-shots.ts --out /tmp/shots --old /tmp/old page.html…
+ *
+ * A page written `stored.html::parts.json` is drawn another way: the stored page above, and under it the same
+ * content as a kit page from the parts file, as a publish would store it (`parts-NN.png`). That is the kit's
+ * proof on his own pages.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PNG } from 'pngjs'
 import { DEFAULT_TOKENS, htmlRenderTheme, injectHtmlRenderBootstrap, type HtmlRenderTheme } from '../src/shared/htmlRender'
+import { inlineLocalImages } from '../src/main/server/htmlRender'
 import { pageFindings } from '../src/shared/pageKit/lint'
+import { renderKitDocument } from '../src/shared/pageKit/render'
+import { readParts } from '../src/shared/pageKit/schema'
 import { openPageBrowser } from './lib/pageShots'
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, old: { type: 'string' }, max: { type: 'string' } } })
@@ -64,9 +71,14 @@ function stack(rows: PNG[]): PNG {
 const browser = await openPageBrowser()
 const report: string[] = []
 try {
-  for (const [index, file] of positionals.entries()) {
+  let pairs = 0
+  let pages = 0
+  for (const entry of positionals) {
+    const [file, partsFile] = entry.split('::') as [string, string | undefined]
     const stored = readFileSync(file, 'utf8')
-    const after = republished(stored)
+    const after = partsFile
+      ? (await inlineLocalImages(injectHtmlRenderBootstrap(renderKitDocument(readParts(JSON.parse(readFileSync(partsFile, 'utf8'))), 'Page')))).html
+      : republished(stored)
     const rows: PNG[] = []
     for (const [html, theme] of [[stored, old], [after, now]] as const) {
       const pictures: PNG[] = []
@@ -77,7 +89,7 @@ try {
         }
       rows.push(row(pictures))
     }
-    const name = `page-${String(index + 1).padStart(2, '0')}`
+    const name = partsFile ? `parts-${String(++pairs).padStart(2, '0')}` : `page-${String(++pages).padStart(2, '0')}`
     writeFileSync(join(out, `${name}.png`), PNG.sync.write(stack(rows)))
     await browser.load(after, 320, now('dark'))
     const narrow = await browser.lint('width')

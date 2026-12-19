@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
-import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { appendFile, mkdir, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import {
   clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
@@ -13,6 +13,7 @@ import {
 } from '@shared/htmlRender'
 import { renderKitDocument } from '@shared/pageKit/render'
 import { KIT, PAGE_FORMAT, PartError, readParts, type Part } from '@shared/pageKit/schema'
+import { PAGE_CALLS_FILE, type PageCall } from '@shared/pageKit/cost'
 
 /**
  * Agent HTML pages (ported from T3 Code's HtmlRender.ts): local images are
@@ -319,10 +320,15 @@ export interface PageSource {
   readonly parts?: unknown
   readonly html?: string
   readonly path?: string
+  /**
+   * For a caller held inside a fence (a Work thread, a marked code thread): whether a file, by its resolved
+   * path, is one it may read. Absent for a thread that reads the host's files with its own tools anyway.
+   */
+  readonly mayRead?: (realPath: string) => Promise<boolean>
 }
 
-/** A page as the host draws it: its parts, or a free page's HTML. */
-export type Page = { readonly kind: 'parts'; readonly parts: Part[] } | { readonly kind: 'html'; readonly html: string }
+/** A page as the host draws it: its parts, or a free page's HTML; `fileBytes` when it came from a file. */
+export type Page = ({ readonly kind: 'parts'; readonly parts: Part[] } | { readonly kind: 'html'; readonly html: string }) & { readonly fileBytes?: number }
 
 export class HtmlRenderSourceError extends Error {}
 
@@ -335,15 +341,16 @@ function partsText(text: string): unknown {
   }
 }
 
-/** A file's parts: `{"parts": [...]}` or the list alone. */
+/** A file's parts: `{"parts": [...]}` or the list alone. An error names a field, never the file's text: the
+ *  parser's own message quotes what it read, so it is not passed on. */
 function partsOf(text: string, path: string): Part[] {
   let data: unknown
   try {
     data = JSON.parse(text)
-  } catch (err) {
-    throw new HtmlRenderSourceError(`${path} is not JSON: ${err instanceof Error ? err.message : String(err)}`)
+  } catch {
+    throw new HtmlRenderSourceError(`${path} is not JSON; a parts file is a list, or {"parts": [...]}.`)
   }
-  return readParts(data)
+  return readParts(data, { fromFile: true })
 }
 
 /**
@@ -362,18 +369,77 @@ export async function pageSource(input: PageSource): Promise<Page> {
   if (!new RegExp(`^${ABSOLUTE_PATH}`, 'i').test(path))
     throw new HtmlRenderSourceError(`${path} is not an absolute path; write the page to a file and pass its absolute path.`)
   if (!PAGE_FILE.test(path)) throw new HtmlRenderSourceError(`${path} is not a .json or .html file.`)
-  const info = await stat(path).catch(() => null)
-  if (!info?.isFile()) throw new HtmlRenderSourceError(`${path} could not be read; pass the absolute path of a page you wrote.`)
+  // A fenced caller reads only its own folders, judged on the resolved path so a link cannot lead out, and
+  // answered as a missing file is, so a refusal says nothing of what exists elsewhere.
+  const unread = `${path} could not be read; pass the absolute path of a page you wrote.`
+  const file = input.mayRead ? await realpath(path).catch(() => null) : path
+  if (file === null || (input.mayRead && !(await input.mayRead(file)))) throw new HtmlRenderSourceError(input.mayRead ? `${path} could not be read; a page's file must be in this thread's own folder or its attachments.` : unread)
+  const info = await stat(file).catch(() => null)
+  if (!info?.isFile()) throw new HtmlRenderSourceError(unread)
   if (info.size > MAX_PAGE_SOURCE_CHARS * 4)
     throw new HtmlRenderSourceError(`${path} is ${formatMib(info.size)}; a page is at most ${MAX_PAGE_SOURCE_CHARS.toLocaleString('en-US')} characters.`)
-  const bytes = await readCapped(path, MAX_PAGE_SOURCE_CHARS * 4 + 1)
+  const bytes = await readCapped(file, MAX_PAGE_SOURCE_CHARS * 4 + 1)
   if (bytes === null) throw new HtmlRenderSourceError(`${path} could not be read.`)
   if (bytes.includes(0)) throw new HtmlRenderSourceError(`${path} is not a text file.`)
   const text = new TextDecoder().decode(bytes)
   if (text.length > MAX_PAGE_SOURCE_CHARS)
     throw new HtmlRenderSourceError(`${path} is ${text.length.toLocaleString('en-US')} characters; a page is at most ${MAX_PAGE_SOURCE_CHARS.toLocaleString('en-US')}.`)
   if (!text.trim()) throw new HtmlRenderSourceError(`${path} is empty.`)
-  return /\.json$/i.test(path) ? { kind: 'parts', parts: partsOf(text, path) } : { kind: 'html', html: text }
+  const fileBytes = bytes.byteLength
+  return /\.json$/i.test(path) ? { kind: 'parts', parts: partsOf(text, path), fileBytes } : { kind: 'html', html: text, fileBytes }
+}
+
+/**
+ * One line a call in `<root>/calls.jsonl`: which tool, how the page came (parts, html, path), the bytes the thread
+ * sent and what the check found. No word of the page itself. `scripts/page-cost.ts --since` reads it to say how
+ * many pages are parts pages and what a published page cost with its previews. Never lets a call fail.
+ */
+async function recordCall(tool: PageCall['tool'], input: PageSource & { sessionId?: string }, page: Page, findings: number, pageId?: string): Promise<void> {
+  if (!root) return
+  const mode: PageCall['mode'] = input.parts !== undefined ? 'parts' : input.html !== undefined ? 'html' : 'path'
+  const sent = mode === 'parts' ? (typeof input.parts === 'string' ? input.parts : JSON.stringify(input.parts)) : mode === 'html' ? input.html! : input.path!
+  const call: PageCall = {
+    at: Date.now(),
+    tool,
+    mode,
+    kit: page.kind === 'parts',
+    bytes: Buffer.byteLength(sent),
+    ...(page.fileBytes === undefined ? {} : { fileBytes: page.fileBytes }),
+    findings,
+    ...(input.sessionId && ID_PATTERN.test(input.sessionId) ? { sessionId: input.sessionId } : {}),
+    ...(pageId ? { pageId } : {})
+  }
+  try {
+    await mkdir(root, { recursive: true })
+    await appendFile(join(root, PAGE_CALLS_FILE), `${JSON.stringify(call)}\n`)
+  } catch {
+    // the count is a convenience
+  }
+}
+
+const within = (path: string, root: string) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
+const real = (path: string) => realpath(path).catch(() => null)
+
+/**
+ * What a fenced thread may name as a page's file: one in its own attachments, or in its folder, though never in
+ * another thread's attachments there. Each root is resolved, so a link in or out of a root is judged where it
+ * leads. `own` are the thread's attachment folders (attachmentDirsOf), `folder` its cwd.
+ */
+export function fencedPageReach(reach: { readonly folder?: string | null; readonly own: readonly string[] }): (realPath: string) => Promise<boolean> {
+  return async (path) => {
+    for (const dir of reach.own) {
+      const mine = await real(dir)
+      if (mine && within(path, mine)) return true
+    }
+    const folder = reach.folder ? await real(reach.folder) : null
+    if (!folder || !within(path, folder)) return false
+    // Every thread's attachments sit side by side: a sibling's are not this thread's.
+    for (const dir of reach.own) {
+      const all = await real(dirname(dir))
+      if (all && within(path, all)) return false
+    }
+    return true
+  }
 }
 
 /** The document a page is drawn as: a kit page from its parts, a free page as written. */
@@ -399,6 +465,7 @@ export async function prepare(html: string): Promise<string> {
 /** Screenshots a page in the hidden window, tolerating unreadable local images. */
 export async function preview(
   input: PageSource & {
+    sessionId?: string
     width?: number
     appearance?: HtmlRenderAppearance
   }
@@ -408,12 +475,14 @@ export async function preview(
     MAX_PREVIEW_WIDTH,
     Math.max(MIN_PREVIEW_WIDTH, Math.round(input.width ?? HTML_RENDER_COLUMN_WIDTH))
   )
-  const inlined = await inline(documentOf(await pageSource(input), 'Preview'))
+  const page = await pageSource(input)
+  const inlined = await inline(documentOf(page, 'Preview'))
   const shot = await previewer.preview({
     html: inlined.html,
     width,
     appearance: input.appearance ?? 'dark'
   })
+  await recordCall('html_preview', input, page, shot.findings?.length ?? 0)
   return {
     ...shot,
     width,
@@ -462,16 +531,18 @@ export async function publish(
   await mkdir(dir, { recursive: true })
   await writeFile(filePath, html)
   // A kit page keeps its data beside its file, so it can be drawn again by a later kit (a saved Page).
-  if (page.kind === 'parts')
-    await writeFile(join(dir, `${pageId}.page.json`), JSON.stringify({ format: PAGE_FORMAT, kit: KIT, title, parts: page.parts }))
+  const dataPath = join(dir, `${pageId}.page.json`)
+  if (page.kind === 'parts') await writeFile(dataPath, JSON.stringify({ format: PAGE_FORMAT, kit: KIT, title, parts: page.parts }))
   let measured: Awaited<ReturnType<typeof measure>>
   try {
     measured = await measure(html)
   } catch (err) {
-    // Only the returned reference lets thread deletion find the page.
+    // Only the returned reference lets thread deletion find the page: its file and its data both go.
     await rm(filePath, { force: true })
+    await rm(dataPath, { force: true })
     throw err
   }
+  await recordCall('html_render', input, page, measured.findings?.length ?? 0, pageId)
   return {
     reference: {
       sessionId: input.sessionId,

@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--foreground);font-size:14px;line-height:1.5}
+h2{font-size:16px;font-weight:600;margin:0 0 6px}
+h3{font-size:14px;font-weight:600;margin:18px 0 8px}
+.muted{color:var(--muted-foreground);font-size:13px}
+p{max-width:68ch;margin:0 0 12px}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin:4px 0}
+code{font-family:var(--font-mono);font-size:12.5px;background:var(--muted);padding:1px 5px;border-radius:4px}
+.lead{font-size:15px}
+</style></head><body>
+<p class="lead">Landings wait in one line because each one runs the whole gate on the merged tree.</p>
+<h3>What holds a landing up</h3>
+<ul><li>The typecheck: about four minutes, and only one runs at a time.</li><li>A rebase when <code>origin/master</code> moved while it waited.</li><li>A review that asks for a second round.</li></ul>
+<h3>What would help</h3>
+<ul><li>Typecheck each branch as it is pushed, not at the landing.</li><li>Land branches that touch different files side by side.</li><li>Keep a queued landing's place across a restart.</li></ul>
+<p>The first two are in this round's builds; the third landed yesterday.</p>
+</body></html>

@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
+  fencedPageReach,
   findLocalImages,
   HtmlRenderImageTooLargeError,
   HtmlRenderImagesNotFoundError,
@@ -203,5 +204,66 @@ describe('a page named by path', () => {
     expect(await read({ path: dir + '/' })).toMatch(/not a \.json or \.html file/)
     expect(await read({ path: join(dir, 'secret.html') })).toMatch(/not a text file/)
     expect(await read({ path: join(dir, 'empty.html') })).toMatch(/is empty/)
+  })
+})
+
+describe('a page named by path, for a thread held inside a fence', () => {
+  const stub = () =>
+    setHtmlPreviewer({
+      preview: async (input) => ({ png: 'AAAA', contentHeight: 10, capturedHeight: 10, consoleMessages: [{ level: 'log', text: input.html }] }),
+      measure: async (_html, widths) => ({ heights: widths.map((w) => [w, 300] as const) })
+    })
+
+  it('reads its own folder and attachments, and nothing else: not another thread\'s attachments, not a link out', async () => {
+    stub()
+    const job = join(dir, 'job')
+    const mine = join(job, '.temp-code', 'attachments', 'me')
+    const theirs = join(job, '.temp-code', 'attachments', 'them')
+    const other = join(dir, 'other-job')
+    for (const folder of [mine, theirs, other]) mkdirSync(folder, { recursive: true })
+    writeFileSync(join(job, 'page.html'), '<p>in my folder</p>')
+    writeFileSync(join(mine, 'page.html'), '<p>in my attachments</p>')
+    writeFileSync(join(theirs, 'page.html'), '<p>SECRET of a sibling</p>')
+    writeFileSync(join(other, 'page.html'), '<p>SECRET of another job</p>')
+    writeFileSync(join(other, 'data.json'), '{"password": "SECRET-hunter2"}')
+    symlinkSync(join(other, 'page.html'), join(job, 'link.html'))
+    symlinkSync(join(other, 'data.json'), join(mine, 'link.json'))
+    const mayRead = fencedPageReach({ folder: job, own: [mine] })
+    const read = (path: string) => preview({ path, mayRead }).then((r) => r.consoleMessages[0]!.text, (err: Error) => `refused: ${err.message}`)
+
+    expect(await read(join(job, 'page.html'))).toContain('in my folder')
+    expect(await read(join(mine, 'page.html'))).toContain('in my attachments')
+    for (const path of [join(theirs, 'page.html'), join(other, 'page.html'), join(other, 'data.json'), join(job, 'link.html'), join(mine, 'link.json'), join(other, 'absent.html')]) {
+      const answer = await read(path)
+      // One answer for a file outside and a file that is not there, and none of it the file's text.
+      expect(answer).toBe(`refused: ${path} could not be read; a page's file must be in this thread's own folder or its attachments.`)
+      expect(answer).not.toContain('SECRET')
+    }
+    // The same files for a thread with no fence, which reads the host's files itself.
+    expect(await preview({ path: join(other, 'page.html') }).then((r) => r.consoleMessages[0]!.text)).toContain('another job')
+  })
+
+  it('a parts file that is not one says so without quoting it', async () => {
+    stub()
+    writeFileSync(join(dir, 'torn.json'), '{"password": "SECRET-hunter2"')
+    writeFileSync(join(dir, 'other.json'), '{"password": "SECRET-hunter2"}')
+    writeFileSync(join(dir, 'wrong.json'), '[{"callout": "x", "tone": "SECRET-hunter2"}]')
+    const read = (name: string) => preview({ path: join(dir, name) }).then(() => 'ok', (err: Error) => err.message)
+    expect(await read('torn.json')).toBe(`${join(dir, 'torn.json')} is not JSON; a parts file is a list, or {"parts": [...]}.`)
+    expect(await read('other.json')).toMatch(/^parts must be a list/)
+    expect(await read('wrong.json')).toBe('part 1 (callout): tone must be "ok", "warn", "bad" or "info"; got words')
+  })
+
+  it('publishing parts leaves its page and its data, and nothing else', async () => {
+    stub()
+    const root = join(dir, 'renders-kit')
+    setHtmlRenderRoot(root)
+    const { reference } = await publish({ sessionId: 'sk', parts: ['x'], title: 'T' })
+    expect(readdirSync(join(root, 'sk')).sort()).toEqual([`${reference.pageId}.html`, `${reference.pageId}.page.json`])
+    // The call is recorded for the field report: how it came and its size, never its words.
+    const calls = readFileSync(join(root, 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    expect(calls).toEqual([{ at: expect.any(Number), tool: 'html_render', mode: 'parts', kit: true, bytes: 5, findings: 0, sessionId: 'sk', pageId: reference.pageId }])
+    await removePages(['sk'])
+    expect(existsSync(join(root, 'sk'))).toBe(false)
   })
 })

@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--foreground);font-size:14px;line-height:1.5}
+h2{font-size:16px;font-weight:600;margin:0 0 6px}
+h3{font-size:14px;font-weight:600;margin:18px 0 8px}
+.muted{color:var(--muted-foreground);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:18px}
+.card{padding:12px 16px;border-right:1px solid var(--border)}
+.card:last-child{border-right:0}
+.card .n{font-size:20px;font-weight:600}
+.card .l{font-size:12px;color:var(--muted-foreground)}
+.card .s{font-size:12px;color:var(--muted-foreground);margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:12px;font-weight:500;color:var(--muted-foreground);padding:8px 12px 8px 0;border-bottom:1px solid var(--border)}
+td{padding:9px 12px 9px 0;border-bottom:1px solid var(--border)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:520px){.cards{grid-template-columns:1fr}.card{border-right:0;border-bottom:1px solid var(--border)}}
+</style></head><body>
+<div class="cards">
+<div class="card"><div class="n">9</div><div class="l">Opus 5.5 High</div><div class="s">Round 3, passed</div></div>
+<div class="card"><div class="n">8</div><div class="l">GPT-6.3 Astra High</div><div class="s">Round 3, passed</div></div>
+<div class="card"><div class="n">6</div><div class="l">Fable 5.2 High</div><div class="s">Round 2, two fixes asked</div></div>
+</div>
+<h3>By round</h3>
+<table><thead><tr><th>Round</th><th class="num">Opus</th><th class="num">Astra</th><th class="num">Fable</th><th>Asked for</th></tr></thead><tbody>
+<tr><td>1</td><td class="num">6</td><td class="num">7</td><td class="num">5</td><td>Proof on real data; a narrow layout</td></tr>
+<tr><td>2</td><td class="num">8</td><td class="num">8</td><td class="num">6</td><td>Two fixes to the chart</td></tr>
+<tr><td>3</td><td class="num">9</td><td class="num">8</td><td class="num">–</td><td>Nothing</td></tr>
+</tbody></table>
+</body></html>

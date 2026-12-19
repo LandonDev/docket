@@ -15,6 +15,15 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 - `path` names a `.json` file of parts or a `.html` page the thread wrote, so a page goes out once and both
   tools name the same file. It is read under a local picture's rule: absolute, a regular file of those kinds,
   at most 512,000 characters, text (no NUL byte).
+- **A fenced thread's `path` stays in its own folders.** A Work thread or a marked code thread
+  (`fencedSession`) may name only a file in its own folder or its attachments, never another thread's
+  attachments, judged on the resolved path so a link cannot lead out (`pagePathReach` in apptools.ts,
+  `fencedPageReach` in htmlRender.ts). Else `path` would bring in any .html or .json on the host, another
+  job's among them, and hand it back as a picture. A file outside is answered as a missing one is. Any other
+  thread reads the host's files with its own tools, so `path` gives it nothing new and is not held.
+- **An error never repeats a file's text.** Parts read from a file are refused by field name and the kind of
+  thing found ("got words"), not the value (`readParts(…, {fromFile: true})`); a file that is not JSON says so
+  without the parser's message, which quotes what it read. Parts a thread sent itself still show what it sent.
 - `height` is optional. Without it the reference carries 2000 and the frame fits the page; a height below the
   page's own still makes it scroll inside the frame.
 - `page_guide {part?, free?}` answers from `src/shared/pageKit/guide.ts`: the part list (`PARTS_GUIDE`), one
@@ -63,12 +72,21 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
 - **The look** is a port of the Resources look he picked (sheet D, `look-kit.png` of thread agiME-DKesdV), on
   DESIGN.md's scales, every colour a theme variable. A part narrows by a container query at 520px. The table is
   the app's flat table (12px quiet header in 32px, 13px cells in 40px rows, hairlines, numbers on the end edge,
-  other columns in muted ink); over three columns it stacks into records under 520px. Scores are one bounded
+  other columns in muted ink). Its first column may wrap, so a long name never pushes later columns out of the
+  frame. A table whose rows run past one line (a `wrap` column, a cell with a `detail`) starts every cell on
+  the row's first line (`k-long`). Under 520px it stacks into records when it has more than three columns or a
+  `wrap` column (`k-stack`); an empty cell drops out of its record. Scores are one bounded
   region with hairlines, the number at 20/28 semibold (the look's, the one size off DESIGN.md's scale, see
-  below), two a row under 520px. The callout is the app's Alert. Bars lie down, as the look's chart: grid lines on
+  below), its note in faint ink under a muted name. Under 520px four go two a row; three stay three a row when
+  every value is four characters or fewer (`data-short`), else two over one whole row. The callout is the app's
+  Alert, `role="note"`: it is there when the page loads, so it is no live region. Bars lie down, as the look's chart: grid lines on
   `--border`, 12px muted ticks, bars rounded on their data end, one series in `--chart-neutral`, a row of his in
-  amber, more series in `--chart-1..4` with a legend over the plot. Pictures are one row at one height (160, 240
-  or 360px) that scrolls and snaps, numbered, each with the image hairline; one picture takes the column.
+  amber, more series in `--chart-1..4` with a legend over the plot, and each row's figure (a stacked row's total)
+  on the right edge of its own column. A toned row of a stacked chart keeps each
+  segment its series' colour, so the split and the legend stay true; the tone marks the row's name. Pictures are one row at one height (160, 240
+  or 360px), numbered, each with the image hairline. A row that does not fit wraps, and no picture is wider than
+  half the column, so wide screenshots pair up and none is hidden; under 520px the row scrolls on its own and
+  snaps. One picture takes the column.
 
 ## The free page (slice 1)
 
@@ -104,8 +122,19 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   pages before (as stored, the old theme) and after (the old bootstrap swapped for today's), at 320 and 768 in
   both themes, one sheet per page, and writes what the check finds. Pictures of his pages hold his names: keep
   them out of the repo.
-- `bun scripts/page-cost.ts` prints the bench: as parts a page is a median 26% of the bytes of the same page by
-  hand, 13% of what it cost with the preview a hand page needed (`cost.test.ts` holds it at 40%).
+- A stored page written `stored.html::parts.json` on that command is drawn above the same content as a kit
+  page from the parts file (`parts-NN.png`): the kit's proof on his own pages.
+- `bun scripts/page-cost.ts` prints the bench of twelve made-up pages: as parts a page is a median 29% of the
+  bytes of the same page by hand (12% to 46%), 14% of what it cost with the preview a hand page needed
+  (`cost.test.ts` holds the median at 40%).
+- **The field report.** Each `html_preview` and `html_render` call appends one line to
+  `<userData>/html-renders/calls.jsonl` (`recordCall`, htmlRender.ts): the tool, how the page came (parts, html,
+  path), whether it was a kit page, the bytes the call carried, a file's size, the number of findings, the
+  thread and the page id. Never a word of the page. `bun scripts/page-cost.ts --since <YYYY-MM-DD> --calls <a
+  copy of the file>` prints, week by week: pages published, the share that were kit pages, the median bytes a
+  thread sent per published page with its previews counted (a file named by path once), and findings per page
+  (`fieldReport`, cost.ts). The plan's targets, four weeks on: six in ten new pages are kit pages, and a page
+  costs a fifth of the baseline.
 
 ## Differences from the look he picked, and why
 
@@ -117,5 +146,9 @@ seven's part K gave pages two moves (plan: `.temp-code/plans/r7-house-kit.md`, s
   columns or fewer and stacks a wider one.
 - The look's call-out is the app's Alert (8px corners, a tinted ground); the plan's was a card with 12px
   corners. The kit draws the Alert.
-- The look draws bars with an axis and no value labels; the plan put the value at the end of each bar. The kit
-  draws the look's axis and puts each value in the bar's label and title.
+- The look draws bars with an axis and no value labels; the plan put the value on the right edge. The kit draws
+  both: his own pages carried the figures, and drawn as parts without them the numbers were lost.
+- The look's picture strip scrolls sideways at every width. The kit wraps it when wide: his screenshots are
+  landscape, and a strip hid half of them.
+- The look centres a short cell beside a tall one. The kit starts every cell on the row's first line when a
+  row runs past one line: his tables hold running text.

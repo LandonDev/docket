@@ -14,6 +14,8 @@ export const KIT_PAGE_POLICY = "default-src 'none'; img-src data:; style-src 'un
 
 const attr = escapeHtml
 const PICTURE_HEIGHT = { s: 160, m: 240, l: 360 } as const
+/** A score value this short keeps three to a row in a narrow frame; a longer one goes two and one. */
+const SHORT_SCORE = 4
 const MARKS: Record<Tone, string> = {
   // Lucide's circle-check, circle-alert and info, drawn in the tone's colour.
   ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
@@ -60,8 +62,11 @@ function cellText(cell: Cell): string {
 const cellTone = (cell: Cell) => (cell && typeof cell === 'object' && cell.tone ? cell.tone : undefined)
 
 function table(part: Extract<Part, { kind: 'table' }>): string {
-  // A wide table stacks into records in a narrow frame; one of three columns or fewer keeps its columns.
-  const stack = part.columns.length > 3
+  // A table stacks into records in a narrow frame when its columns cannot stand side by side there: more than
+  // three, or one that holds running text. A row that runs past one line starts every cell on its first line.
+  const wraps = part.columns.some((column) => column.wrap)
+  const stack = part.columns.length > 3 || wraps
+  const long = wraps || [...part.rows, ...(part.total ? [part.total] : [])].some((row) => row.some((cell) => cell !== null && typeof cell === 'object' && cell.detail))
   const classes = (c: number, cell?: Cell) => {
     const column = part.columns[c]!
     const tone = cell === undefined ? undefined : cellTone(cell)
@@ -71,7 +76,7 @@ function table(part: Extract<Part, { kind: 'table' }>): string {
   const row = (cells: readonly Cell[]) =>
     `<tr>${cells.map((cell, c) => `<td${classes(c, cell)} data-h="${attr(part.columns[c]!.name)}">${cellText(cell)}</td>`).join('')}</tr>`
   return (
-    `<div class="k-scroll" data-part="${attr(part.id)}"><table class="k-table${stack ? ' k-stack' : ''}">` +
+    `<div class="k-scroll" data-part="${attr(part.id)}"><table class="k-table${stack ? ' k-stack' : ''}${long ? ' k-long' : ''}">` +
     `<thead><tr>${part.columns.map((column, c) => `<th scope="col"${classes(c)}>${escapeHtml(column.name)}</th>`).join('')}</tr></thead>` +
     `<tbody>${part.rows.map(row).join('')}</tbody>` +
     (part.total ? `<tfoot>${row(part.total)}</tfoot>` : '') +
@@ -84,16 +89,20 @@ function bars(part: Extract<Part, { kind: 'bars' }>): string {
   const scale = ticks(Math.max(...totals))
   const top = scale.at(-1)!
   const many = part.series.length > 1
-  const colour = (i: number, tone?: Tone) =>
-    tone ? `var(--${tone === 'ok' ? 'success' : tone === 'warn' ? 'warning' : tone === 'bad' ? 'destructive' : 'info'})` : many ? `var(--chart-${i + 1})` : 'var(--chart-neutral)'
+  // One series: its bars are neutral, and a toned row's bar takes the tone. More than one: every segment keeps its
+  // series' colour, so the split and the legend stay true, and the tone marks the row's name instead.
+  const toneColour = (tone: Tone) => `var(--${tone === 'ok' ? 'success' : tone === 'warn' ? 'warning' : tone === 'bad' ? 'destructive' : 'info'})`
+  const colour = (i: number, tone?: Tone) => (many ? `var(--chart-${i + 1})` : tone ? toneColour(tone) : 'var(--chart-neutral)')
   const legend = many ? `<ul class="k-legend">${part.series.map((name, i) => `<li><i style="--c:${colour(i)}"></i>${escapeHtml(name)}</li>`).join('')}</ul>` : ''
   const rows = part.rows
     .map((row, r) => {
       const label = `${row.name}: ${many ? row.values.map((v, i) => `${part.series[i]} ${withUnit(v, part.unit)}`).join(', ') : withUnit(row.values[0]!, part.unit)}`
       const segments = row.values.map((v, i) => (v > 0 ? `<i style="--f:${v};--c:${colour(i, row.tone)}"></i>` : '')).join('')
+      const named = many && row.tone ? ` k-${row.tone}` : ''
       return (
-        `<span class="k-bar-name" style="grid-row:${r + 1}" title="${attr(row.name)}">${escapeHtml(row.name)}</span>` +
-        `<span class="k-bar-plot" style="grid-row:${r + 1}"><span class="k-bar" role="img" aria-label="${attr(label)}" title="${attr(label)}" style="--w:${((totals[r]! / top) * 100).toFixed(2)}%">${segments}</span></span>`
+        `<span class="k-bar-name${named}" style="grid-row:${r + 1}" title="${attr(row.name)}">${escapeHtml(row.name)}</span>` +
+        `<span class="k-bar-plot" style="grid-row:${r + 1}"><span class="k-bar" role="img" aria-label="${attr(label)}" title="${attr(label)}" style="--w:${((totals[r]! / top) * 100).toFixed(2)}%">${segments}</span></span>` +
+        `<span class="k-bar-val" style="grid-row:${r + 1}" aria-hidden="true">${escapeHtml(withUnit(totals[r]!, part.unit))}</span>`
       )
     })
     .join('')
@@ -128,7 +137,7 @@ function partMarkup(part: Part, index: number): string {
       return `<dl class="k-facts" data-part="${attr(part.id)}">${part.facts.map(([name, value]) => `<dt>${inline(name)}</dt><dd>${inline(value)}</dd>`).join('')}</dl>`
     case 'scores':
       return (
-        `<dl class="k-scores" data-part="${attr(part.id)}" data-n="${part.scores.length}">` +
+        `<dl class="k-scores" data-part="${attr(part.id)}" data-n="${part.scores.length}"${part.scores.length === 3 && part.scores.every((score) => score.value.length <= SHORT_SCORE) ? ' data-short' : ''}>` +
         part.scores
           .map((s) => `<div><dd class="k-score${s.tone ? ` k-${s.tone}` : ''}">${escapeHtml(s.value)}</dd><dt>${inline(s.label)}</dt>${s.note ? `<dd class="k-note">${inline(s.note)}</dd>` : ''}</div>`)
           .join('') +
@@ -136,7 +145,7 @@ function partMarkup(part: Part, index: number): string {
       )
     case 'callout':
       return (
-        `<div class="k-callout k-${part.tone}" role="${part.tone === 'warn' || part.tone === 'bad' ? 'alert' : 'status'}" data-part="${attr(part.id)}">` +
+        `<div class="k-callout k-${part.tone}" role="note" data-part="${attr(part.id)}">` +
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="k-${part.tone}">${MARKS[part.tone]}</svg>` +
         `<div class="k-callout-title">${inline(part.callout)}</div>${part.text ? `<div class="k-callout-text">${inline(part.text)}</div>` : ''}</div>`
       )

@@ -144,7 +144,8 @@ import { deferredTool, type McpServerLike } from './addons/exposure'
 import { mergeReviews } from './mergeReview'
 import { buildAnswer, looks } from './looks'
 import { BUILD_LOOK_PARAMS, BUILD_LOOK_TOOL_DESCRIPTION, BUILD_LOOK_TOOL_NAME, LOOK_BUILD_NOTES_MAX, LOOK_HTML_MAX, PIN_LOOK_PARAMS, PIN_LOOK_TOOL_DESCRIPTION, PIN_LOOK_TOOL_NAME } from '@shared/looks'
-import { MAX_PAGE_SOURCE_CHARS, preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
+import { fencedPageReach, MAX_PAGE_SOURCE_CHARS, preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
+import { attachmentDirsOf } from './attachmentDir'
 import { FREE_PAGE_GUIDE, pageGuide } from '@shared/pageKit/guide'
 import { AROUND_ROWS, INLINE_DIGEST_MAX_CHARS, mirrorRelPath, threadDigest, threadDigestAround } from './mirror'
 import { materialLineOf, splitRefId } from '@shared/forward'
@@ -1567,9 +1568,27 @@ function guideOnce(sessionId: string | undefined, args: { parts?: unknown; path?
   return { guide: FREE_PAGE_GUIDE }
 }
 
+/**
+ * What a page's `path` may name for this caller. A thread held inside a fence (a Work thread, a marked code
+ * thread: `fencedSession`) reads only its own folder and attachments, since `path` would else bring in any
+ * .html or .json on the host, another job's among them, and hand it back as a picture. Any other thread reads
+ * the host's files with its own tools, so `path` gives it nothing new.
+ */
+export function pagePathReach(sessionId: string | undefined, sessions: Pick<SessionRegistry, 'get'> | null = registry): { mayRead?: (realPath: string) => Promise<boolean> } {
+  const session = sessionId ? sessions?.get(sessionId) : undefined
+  if (!session || !fencedSession(session)) return {}
+  let own: string[] = []
+  try {
+    own = attachmentDirsOf(session)
+  } catch {
+    // no attachment folders known: its own folder alone
+  }
+  return { mayRead: fencedPageReach({ folder: session.cwd, own }) }
+}
+
 /** Screenshot + metrics of a page; throws with a message the agent can act on. */
 export async function appHtmlPreview(args: HtmlPreviewArgs, sessionId?: string): Promise<HtmlPreview & { guide?: string }> {
-  const result = await previewHtml(args)
+  const result = await previewHtml({ ...args, ...(sessionId ? { sessionId } : {}), ...pagePathReach(sessionId) })
   return { ...result, ...guideOnce(sessionId, args) }
 }
 
@@ -1578,7 +1597,7 @@ export async function appHtmlRender(
   sessionId: string,
   args: HtmlRenderArgs
 ): Promise<{ htmlRender: HtmlRenderReference; message: string; findings?: readonly string[]; guide?: string }> {
-  const { reference, findings } = await publishHtml({ sessionId, ...args })
+  const { reference, findings } = await publishHtml({ sessionId, ...args, ...pagePathReach(sessionId) })
   return { htmlRender: reference, message: HTML_RENDER_SHOWN_MESSAGE, ...(findings ? { findings } : {}), ...guideOnce(sessionId, args) }
 }
 
