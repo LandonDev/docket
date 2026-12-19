@@ -3,8 +3,9 @@
 A master's plan of the threads it will start: rounds, each thread's brief, model, review and computer, what it waits
 for, and the end steps. The master proposes it with `plan_threads`. He presses Start. Then the host starts each
 thread itself, in the plan's order, when its round has begun and what it waits for is met. The plan:
-`.temp-code/plans/r7-run-plan.md`. This page covers slice P1, the host's side. The card (P2) and the refusal of a
-master's own `app_start_thread` (P3) come later. Until P3 a master may still start threads as before.
+`.temp-code/plans/r7-run-plan.md`. This page covers slice P1, the host's side. The card (P2) is the window's side
+(docs/agents/master-threads.md "The run plan card"). The refusal of a master's own `app_start_thread` (P3) comes
+later. Until P3 a master may still start threads as before.
 
 ## The object
 
@@ -205,7 +206,7 @@ pick times its length (`plannedLength`). A started thread leaves the list and ha
 
 ## Not yet
 
-- The card (P2), editing (`runPlan.edit`, P4), warnings (P5), the board's line (P6), the phone (P7).
+- Editing (`runPlan.edit`, P4), warnings (P5), the board's line (P6), the phone (P7).
 - The refusal of a master's own start (P3). Until then a master may start threads itself, and those are not tied to
   plan items.
 - The outlook does not yet chain a round to the round before for its times; it reads `after` alone.

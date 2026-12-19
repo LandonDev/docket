@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, openRoundPlan, smallPlan } from "./planFixture";
+import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, openRoundPlan, planThread, smallPlan } from "./planFixture";
 import { GROUPED_OVER, planView, shownRows, type PlanRow } from "./planModel";
 import { afterWords, inSentence, reviewInSentence, reviewWords, startsWords } from "./planWords";
 
@@ -107,7 +107,7 @@ describe("planView", () => {
 
   it("names the end steps as one sentence, the master's proposed end before the batch's own", () => {
     expect(view(answerOf(smallPlan()), fixtureFacts()).end).toEqual(["Land", "check", "release", "update the box", "publish"]);
-    const proposed = { ...smallPlan(), end: { steps: [{ id: "gate", name: "Check", kind: "gate" as const }] } };
+    const proposed = { ...smallPlan(), end: { steps: [{ id: "gate", name: "Check", kind: "gate" as const }], by: "master" as const, at: 1 } };
     expect(view(answerOf(proposed), fixtureFacts()).end).toEqual(["Check"]);
   });
 
@@ -139,7 +139,7 @@ describe("the press that is next", () => {
 
   it("is Start again for threads the master added after Start", () => {
     const plan = largePlan(true);
-    plan.threads.push({ id: "new", round: "r3", title: "One more page", threadType: "implementation" });
+    plan.threads.push(planThread("new", "r3", "One more page", "implementation"));
     const v = view(answerOf(plan), fixtureFacts());
     expect(v.press?.call).toEqual({ do: "start", scope: "all" });
     expect(v.roundOnly).toBeNull();

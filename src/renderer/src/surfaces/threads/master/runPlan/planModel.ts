@@ -126,7 +126,7 @@ export function readAlone(plan: RunPlan, recipe: PlanRules["recipe"]): HostView 
     const role = roleOfStart(thread.threadType, thread.role);
     const run = thread.runs?.at(-1) ?? thread.starting;
     const state: HostThreadState = thread.dropped ? "dropped" : thread.runs?.length ? "running" : thread.starting ? "starting" : thread.held ? "held" : thread.approved ? "waiting" : "proposed";
-    return { id: thread.id, state, pick: thread.runs?.at(-1)?.pick ?? thread.pick ?? (role ? (recipe[role] ?? null) : null), ...(run ? { sessionId: run.sessionId, host: run.host } : {}) };
+    return { id: thread.id, state, pick: thread.runs?.at(-1)?.pick ?? thread.pick ?? (role ? (recipe[role] ?? null) : null), ownPick: !!thread.pick, ...(run ? { sessionId: run.sessionId, host: run.host } : {}) };
   });
   const waits = (roundId: string): number => plan.threads.filter((thread, at) => thread.round === roundId && threads[at]!.state === "proposed").length;
   const rounds = plan.rounds.map((round, at): HostRound => ({ id: round.id, state: round.releasedAt != null ? "released" : at > 0 && round.begins === "press" ? "press" : "held", holding: [], toApprove: waits(round.id) }));
