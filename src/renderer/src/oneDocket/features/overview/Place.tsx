@@ -22,14 +22,18 @@ export function SpaceGlyph({ space }: { space: Item['space'] }) {
 
 /**
  * Whose a thread is, on one line under its title in a panel, a brief and a
- * row: the workspace's glyph in the title's icon column, its name, then the
- * project. Under a workspace's own heading (`grouped`) the line names the
- * project alone, and a thread with none has no line.
+ * row: the workspace's glyph in the title's icon column and its name. A
+ * second name follows only where the workspace cannot say it: the master of
+ * a batch thread listed apart from its batch, else another repo of the tab
+ * with its mark, else a LifeOS project. A code project is named nowhere.
+ * Under a workspace's own heading (`grouped`) the line holds the repo or the
+ * LifeOS project alone, and a thread with neither has no line.
  */
 export function Place({ item, grouped = false }: { item: Item; grouped?: boolean }) {
   const { space } = item
-  const project = item.project && item.project !== space.name ? item.project : undefined
-  if (grouped && !project) return null
+  const master = !grouped && item.apart && item.master !== item.row.title ? item.master : undefined
+  const second = master ?? (item.project && item.project !== space.name ? item.project : undefined)
+  if (grouped && !second) return null
   return (
     <span className="ov-space" data-grouped={grouped || undefined}>
       {!grouped && (
@@ -40,14 +44,12 @@ export function Place({ item, grouped = false }: { item: Item; grouped?: boolean
           </TruncateTip>
         </>
       )}
-      {project && (
+      {second && (
         <>
           {!grouped && <span aria-hidden>/</span>}
-          {/* A repo's mark goes before its name: under a workspace heading
-              it takes the empty icon column. */}
-          {item.mark && <ProjectMark group={item.mark} tab={item.markTab} size="sm" className="-mx-px" />}
-          <TruncateTip text={project}>
-            <span className="ov-project truncate">{project}</span>
+          {!master && item.mark && <ProjectMark group={item.mark} tab={item.markTab} size="sm" className="-mx-px" />}
+          <TruncateTip text={second}>
+            <span className="ov-project truncate">{second}</span>
           </TruncateTip>
         </>
       )}

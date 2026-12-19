@@ -220,3 +220,51 @@ it("words a master's batch by its current pass, with the whole count only where 
   expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.batch).toEqual({ count: '3 threads', all: null })
   expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.earlier).toEqual([])
 })
+
+it('names on the place line another repo of the tab or a LifeOS project, and never a code project', () => {
+  const wide = workspaceIdentity({
+    primary: 'mac', box: 'server', ownOrder: [], workOn: new Set(['mac']), reachable: new Set(['mac', 'server']),
+    workspaces: [
+      { id: 'a', environmentId: 'server', name: 'Research', path: '/src', linkId: 'wl_shared' },
+      { id: 'd', environmentId: 'server', name: 'Tools', path: '/tools', linkId: 'wl_tools' },
+      { id: 'a', environmentId: 'mac', name: 'School', kind: 'work', sector: 'school' }
+    ] as WorkspaceMeta[],
+    links: [{ workHost: 'mac', workWorkspaceId: 'a', codeHost: 'server', codeWorkspaceId: 'a' } as never]
+  })
+  const tools = { host: 'server', workspaceId: 'd' }
+  const filed = [
+    ...projects,
+    { environmentId: 'server', workspaceId: 'd', id: 'q', name: 'Sharpen' },
+    { environmentId: 'mac', workspaceId: 'a', id: 'plan', name: 'Term plan', lifeosProjectId: 'lp1' }
+  ] as ProjectMeta[]
+  const rows = [
+    // A code project in a tab of its own repo, one in a repo under a job's tab, and a LifeOS project in the job.
+    activity('own', { workspace: tools, project: { ...tools, projectId: 'q' } }),
+    run,
+    activity('filed', { workspace: linked, scope: 'work', environmentId: 'mac', project: { ...linked, projectId: 'plan' } }),
+    activity('loose', { workspace: linked, scope: 'work' })
+  ]
+  const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows }, wide, undefined, {}, 0, filed)
+  const read = Object.fromEntries(items.map(item => [item.row.title, [item.space.name, item.project, item.filed]]))
+  expect(read).toEqual({
+    own: ['Tools', undefined, 'Sharpen'],
+    first: ['School', 'Research', 'Drafts'],
+    filed: ['School', 'Term plan', 'Term plan'],
+    loose: ['School', undefined, undefined]
+  })
+  // The search still finds a thread by the code project no row draws.
+  expect(select(items, { ...initial, query: 'sharpen' }, now).selected.map(item => item.row.title)).toEqual(['own'])
+})
+
+it('marks a batch thread apart only where a search or a save lists it outside its batch', () => {
+  const master = activity('master', { status: 'running', isMaster: true })
+  const child = activity('seedling', { master: master.ref })
+  const saved = { version: 1, hosts: [], pins: [{ ref: { ...child.ref, seq: 1 }, ts: 1, available: true }], changes: [] }
+  const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [master, child] }, identity, saved, {}, 0)
+  const listed = (criteria: Partial<typeof initial>) => select(items, { ...initial, ...criteria }, now).selected
+    .map(item => [item.row.title, item.master, item.apart, item.children.map(c => c.apart)])
+  // In the list the child sits under its master.
+  expect(listed({ filter: 'All' })).toEqual([['master', undefined, undefined, [undefined]]])
+  expect(listed({ filter: 'All', query: 'seedling' })).toEqual([['seedling', 'master', true, []]])
+  expect(listed({ filter: 'Review later' })).toEqual([['seedling', 'master', true, []]])
+})

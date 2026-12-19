@@ -30,8 +30,13 @@ export type Item = {
   /** The tab the mark is drawn in, the thread's space: its projects share out the colours. */
   markTab?: WorkspaceTab
   held?: number
+  /** What its place line names after the workspace: another repo of the tab, else a LifeOS project. Never a code project. */
   project?: string
+  /** Its project's name, code or LifeOS: the search finds by it, and no row draws a code one. */
+  filed?: string
   master?: string
+  /** Listed apart from its batch, by a search or a save: its place line names its master. */
+  apart?: true
   pins: Pin[]
   children: Item[]
   pending: ActivityRow['pendingChildren']
@@ -78,7 +83,7 @@ export function dataset(
     return { key: row.scope === 'work' ? `job:${host}:${workspaceId}` : `code:${host}:${workspaceId}`,
       name: workspaceId, target: row.workspace }
   }
-  const labels = new Map(projects.map(p => [JSON.stringify([p.environmentId, p.workspaceId, p.id]), p.name]))
+  const filed = new Map(projects.map(p => [JSON.stringify([p.environmentId, p.workspaceId, p.id]), p]))
   const { activity: marked, held } = withHeldSends(activity, identity, waiting)
   const pins = new Map<string, Map<number, Pin>>()
   for (const pin of results?.pins ?? []) {
@@ -97,14 +102,15 @@ export function dataset(
     const native = row.workspace && identity?.groupFor(row.workspace)
     const mark = native?.kind === 'code' && native.key !== space.key ? native : undefined
     const repo = mark?.label
-    const project = row.project && labels.get(JSON.stringify([row.environmentId, row.project.workspaceId, row.project.projectId]))
+    const project = row.project && filed.get(JSON.stringify([row.environmentId, row.project.workspaceId, row.project.projectId]))
     const group = sidebarSection(source)
     const pass = batchPass(source)
     const item: Item = {
       key,
       row,
       group,
-      project: project && project !== space.name ? project : repo,
+      project: repo ?? (project?.lifeosProjectId && project.name !== space.name ? project.name : undefined),
+      filed: project?.name,
       orphanResult: source.orphanResult,
       unseen: source.unseen,
       unread,
@@ -140,12 +146,13 @@ export function flatten(items: Item[], expanded?: Set<string>): Item[] {
 }
 
 function matches(item: Item, terms: string[]) {
-  const { row, space, repo, project, master } = item
+  const { row, space, repo, project, filed, master } = item
   const text = [
     row.title,
     row.currentTask,
     row.latestStep,
     project,
+    filed,
     space.name,
     repo,
     master,
@@ -163,6 +170,8 @@ export function section(item: Item) {
   return item.group ?? 'Finished'
 }
 const order = ['Needs you', 'Running', 'Unread', 'Waiting', 'Review later', 'Finished']
+// A list holds a batch thread of its own only when a search or a save found it there.
+const alone = (item: Item): Item => (item.master ? { ...item, apart: true } : item)
 export function select(items: Item[], criteria: Criteria, now: number, openKey?: string) {
   const { scope, filter, minutes, sort } = criteria
   const terms = criteria.query.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -178,7 +187,7 @@ export function select(items: Item[], criteria: Criteria, now: number, openKey?:
     for (const owner of saved) {
       if (!owner.pins.length || (minutes && owner.pins[0].ts < now - minutes * 60000)) continue
       counts['Review later']++
-      if (filter === 'Review later') selected.push(owner)
+      if (filter === 'Review later') selected.push(alone(owner))
     }
     if (minutes && item.state === 'Finished' && item.row.updatedAt < now - minutes * 60000) continue
     // A title or model search reaches settled rows without changing the saved filter.
@@ -187,7 +196,7 @@ export function select(items: Item[], criteria: Criteria, now: number, openKey?:
     counts.All++
     counts[item.state]++
     if (item.unread) counts.Unread++
-    if ((filter === 'Active' && active) || filter === 'All' || filter === item.state || (filter === 'Unread' && item.unread)) selected.push(item)
+    if ((filter === 'Active' && active) || filter === 'All' || filter === item.state || (filter === 'Unread' && item.unread)) selected.push(alone(item))
   }
   selected.sort((a, b) => {
     const rank = sort === 'Activity' ? order.indexOf(section(a)) - order.indexOf(section(b)) : 0

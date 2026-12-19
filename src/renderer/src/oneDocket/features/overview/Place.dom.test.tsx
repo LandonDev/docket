@@ -6,7 +6,7 @@ import { saveTabGroupMascot } from '../../../lib/tabGroups'
 import { workspaceLayout, type LayoutSnapshot } from '../layout'
 import { tabAppearance } from '../layout/appearance'
 import type { Item } from './model'
-import { SpaceGlyph, SpaceLooks } from './Place'
+import { Place, SpaceGlyph, SpaceLooks } from './Place'
 
 const key = 'job:garden'
 const legacy = '/repos/garden'
@@ -48,4 +48,34 @@ it('draws a look synced for the workspace over the older choice, as the tab does
   vi.spyOn(workspaceLayout, 'getSnapshot').mockReturnValue({ ...workspaceLayout.getSnapshot(), look: () => look })
   expect(place()).toBe(tab(look))
   expect(place()).not.toBe(tab())
+})
+
+const mark = { kind: 'code', key: 'code:wl_a', label: 'Seeds', copies: [], leader: { id: 'a' } } as unknown as Item['mark']
+function line(extra: Partial<Item> = {}, grouped = false) {
+  const item = { key: 'thread', space, row: { title: 'Sow the beds' }, ...extra } as unknown as Item
+  const view = render(<Place item={item} grouped={grouped} />)
+  const node = view.container.querySelector('.ov-space')
+  const read = node && { text: node.textContent, mark: node.querySelector('[data-project-mark]')?.getAttribute('data-project-mark') ?? null }
+  view.unmount()
+  return read
+}
+
+it('names the workspace alone, and after it only another repo, a LifeOS project or the master of a thread listed apart', () => {
+  expect(line()).toEqual({ text: 'Garden', mark: null })
+  // The model hands over another repo of the tab with its mark, or a LifeOS project with none.
+  expect(line({ project: 'Seeds', mark })).toEqual({ text: 'Garden/Seeds', mark: 'code:wl_a' })
+  expect(line({ project: 'Spring plan' })).toEqual({ text: 'Garden/Spring plan', mark: null })
+  // Under its master the row above already names the batch.
+  expect(line({ master: 'Plant out' })).toEqual({ text: 'Garden', mark: null })
+  // Found by a search or a save, it stands alone: the master takes the second place, and the repo's mark goes with the repo.
+  expect(line({ master: 'Plant out', apart: true })).toEqual({ text: 'Garden/Plant out', mark: null })
+  expect(line({ master: 'Plant out', apart: true, project: 'Seeds', mark })).toEqual({ text: 'Garden/Plant out', mark: null })
+  expect(line({ master: 'Sow the beds', apart: true })).toEqual({ text: 'Garden', mark: null })
+})
+
+it('holds the repo or the LifeOS project alone under a workspace’s heading, and draws no line for a thread with neither', () => {
+  expect(line({}, true)).toBeNull()
+  expect(line({ master: 'Plant out', apart: true }, true)).toBeNull()
+  expect(line({ project: 'Seeds', mark }, true)).toEqual({ text: 'Seeds', mark: 'code:wl_a' })
+  expect(line({ project: 'Spring plan' }, true)).toEqual({ text: 'Spring plan', mark: null })
 })
