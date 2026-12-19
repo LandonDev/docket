@@ -6,6 +6,7 @@ import { setWorkOn } from "../../lib/workSwitch";
 import { CATALOG } from "@server/shared/catalog";
 import { DEFAULT_PLAN_SETTINGS } from "@server/shared/plans";
 import { DEFAULT_REVIEW_SETTINGS } from "@server/shared/review";
+import { SEED_BOOK, withDefault } from "@server/shared/reviewBook";
 import { emptyAccounts } from "@server/shared/accounts";
 import { DEFAULT_RULES, withProbedDefaults } from "@server/shared/rules";
 import { Page, PageEmpty } from "../../components/page";
@@ -773,6 +774,8 @@ const reviewAnswer =
     const projectId = (params as { projectId?: string | null } | undefined)?.projectId ?? null;
     return projectId ? { override: { ...settings, beforeMerge: false }, global: settings, settings: { ...settings, beforeMerge: false }, source: "project", home } : { override: null, global: settings, settings, source: "global", home };
   };
+// His kinds of review as he would keep them: the seeded two, and one workspace whose docs get Screens.
+const BOOK_ANSWER = { book: withDefault(SEED_BOOK, { scope: "workspace", linkId: "wl_temp" }, "docs", "screens"), overridden: true, home: ON_THE_BOX };
 const ROUTING = [
   { id: "r1", task: "Bulk edits and migrations", provider: "codex", model: "gpt-6.2-sol", reasoning: "high", enabled: true },
   { id: "r2", task: "Anything a person will see", provider: "claude", model: "claude-opus-5-5", reasoning: "high", enabled: true },
@@ -1440,13 +1443,13 @@ const PAGES: Record<
     body: () => <OrchestrationPage />,
     answers: { "rules.get": { rules: { ...withProbedDefaults(DEFAULT_RULES), routing: ROUTING }, overridden: true, home: BOX_OFFLINE } },
   },
-  reviews: { title: "Reviews", description: <HomeLine page="reviews" />, body: () => <ReviewsPage />, answers: { ...EVERYWHERE_LISTS, "review.get": reviewAnswer(true, ON_THE_BOX) } },
+  reviews: { title: "Reviews", description: <HomeLine page="reviews" />, body: () => <ReviewsPage />, answers: { ...EVERYWHERE_LISTS, "review.get": reviewAnswer(true, ON_THE_BOX), "reviewRecipes.get": BOOK_ANSWER } },
   // A key that may read the sets but not change them (no admin on this window's computer): values as words.
   "reviews-readonly": {
     title: "Reviews",
     description: <HomeLine page="reviews" />,
     body: () => <ReviewsPage />,
-    answers: { ...EVERYWHERE_LISTS, "review.get": reviewAnswer(true, ON_THE_BOX) },
+    answers: { ...EVERYWHERE_LISTS, "review.get": reviewAnswer(true, ON_THE_BOX), "reviewRecipes.get": BOOK_ANSWER },
     statuses: { local: { lastHello: helloOf(["read", "operate", "approve"], 397) } },
   },
   "defaults-readonly": {
@@ -1463,7 +1466,7 @@ const PAGES: Record<
     answers: { "rules.get": { rules: { ...withProbedDefaults(DEFAULT_RULES), routing: ROUTING }, overridden: true, home: ON_THE_BOX } },
     statuses: { local: { lastHello: helloOf(["read", "operate", "approve"], 397) } },
   },
-  "reviews-off": { title: "Reviews", description: <HomeLine page="reviews" />, body: () => <ReviewsPage />, answers: { "review.get": reviewAnswer(false, ON_THE_BOX) } },
+  "reviews-off": { title: "Reviews", description: <HomeLine page="reviews" />, body: () => <ReviewsPage />, answers: { "review.get": reviewAnswer(false, ON_THE_BOX), "reviewRecipes.get": BOOK_ANSWER } },
   workspace: {
     title: "temp-code",
     description: "/srv/agents/work/temp-code, on this Mac",

@@ -21,6 +21,7 @@ import { OpenCue, SettingRow } from "./settings/parts/SettingRow";
 import { andList } from "@shared/addons";
 import { reviewerModel } from "../lib/reviewScope";
 import { useDraft } from "./settings/parts/useDraft";
+import { ReviewKinds } from "./settings/reviews/ReviewKinds";
 import { useSaved, type Saved } from "./settings/parts/useSaved";
 import { useHeldLook } from "./settings/parts/useHeldLook";
 
@@ -67,6 +68,7 @@ export function ReviewsPage() {
           <ReviewSkeleton />
         )}
       </PageSection>
+      <ReviewKinds environmentId={environmentId} blocked={blocked} readOnly={!may} />
     </>
   );
 }
