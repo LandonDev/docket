@@ -4356,11 +4356,17 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   with a 12px spinner just after it until it lands; the field keeps taking words but Send waits until the move
   lands or fails. A failure says so in a toast in plain words, and the control names the old place again. A Work Chat's draft reads "Work Chats" and its menu lists the
   jobs. There is no type choice (Chat | Master | Prototype and its other types), name field, host picker or context meter.
-  **In One Docket a job's own draft has the type choice and the name field**: the code draft row as it is (28px, its
-  first control on `+`'s axis) under Work's row, holding Chat | Master | Prototype, the other types, a research
-  draft's options glyph and the name field. It has no folder, branch or host picker: the filing control above is its
-  place, a job has no branch, and a job has one home. The settings popover then holds Access alone. A Work Chat's
-  draft, and every Work draft in the classic app, is as above (lib/workspacePolicy.ts `everyType`).
+  **In One Docket a job's own draft and a Work Chat's have the type choice and the name field**: the code draft row
+  (28px) under Work's row, holding Chat | Master | Prototype, the other types, a research draft's options glyph and
+  the name field. It has no folder, branch or host picker: the filing control above is its place, a job has no
+  branch, and a Work draft has one home. With no ghost control before it, the pill leads the row, 8px in from the
+  row's inset (a ghost control's own padding): its track's edge sits where the filing control's glyph and the `+`
+  begin, and never hangs left of them. Work's row then ends in Access itself, the code row's quiet trigger in Work's
+  words ("Works on its own ⌄", the mode's glyph alone under 20rem), its list as the popover's was with the hold said
+  once under the modes; there is no settings glyph and no popover, for a draft or a thread. The other types' list
+  says a plan and a project plan in a job's words. So a job's composer differs from a repo's by the walls alone: the
+  filing control in place of folder and branch, and Work's four providers. Every Work draft in the classic app is as
+  above (lib/workspacePolicy.ts `everyType`).
 - **The thread** asks "Reply, or steer the work". At its row's right end, without a press: the context meter (the code
   row's `ContextMeter`: the 14px ring, then the tokens of the window, "312K of 1M", where code says the percent; amber
   from 90% of the way to the thread's compaction point, src/shared/compaction.ts; the spinner while it compacts; its

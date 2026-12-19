@@ -27,7 +27,9 @@ big for one build is a project plan's job: split it into milestones.
   document.
 - **The file** is `<cwd>/.temp-code/plans/project.md`, one per project
   (`projectPlanPathFor` in src/shared/projectPlan.ts; `planPath` of the
-  thread). Fixed sections, in order: `## Goals`, `## Current state`,
+  thread). A thread outside every project and workspace (a chat at home,
+  a Work Chat) shares its folder with others like it, so its plan is its
+  own file, `plans/project-<thread>.md` (`ownProjectPlanPathFor`). Fixed sections, in order: `## Goals`, `## Current state`,
   `## Milestones`, `## Risks`, `## Open questions`. Each milestone is a
   `###` heading under Milestones, `### [ ] 1. <title>`, followed by
   `- Scope: …`, `- Dependencies: …` and `- Done when: …`. The parser

@@ -136,8 +136,10 @@ off; nothing new of Work is made. A code create gets `null` from
   planner another host's master started builds as it was let in.
   A project plan of a job keeps a code project plan's sections, in the job's folder; nothing lands, so the app
   ticks no milestone. A prototype's looks are pages and pictures in the job's folder, and `build_look` starts a
-  Work build there (`workProjectPlan`, `workPrototype`, threads.ts). The classic app's Work pickers offer Chat and
-  Research by hand (the renderer's `WORK_THREAD_TYPES`); One Docket offers every type in a job
+  Work build there (`workProjectPlan`, `workPrototype`, threads.ts). In Work Chats, one folder every Work Chat
+  shares, a project plan is the thread's own file (`ownProjectPlanPathFor`), and what a Work Chat starts stays a
+  Work Chat. The classic app's Work pickers offer Chat and
+  Research by hand (the renderer's `WORK_THREAD_TYPES`); One Docket offers every type in a job and in Work Chats
   ([One set of thread types](one-docket.md#one-set-of-thread-types)).
 - **The folder.** A Work thread runs in its project, in the folder its
   Work parent gave it, in its workspace, or in Work Chats' folder. A cwd a

@@ -161,14 +161,16 @@ limits of these checks on a full-access shell.
 
 A new thread has the same type choices in every workspace: Chat, Master,
 Prototype, then Plan, Project plan, Implement and Research behind the
-control beside them. A job's own draft, with a linked repo or none, draws
-the repo draft's row (type, options, name) under Work's row. Work's row
-keeps the filing control, the model and Access, and its popover no longer
-repeats the type. A job has no folder or branch to pick and one home, so
-those three pickers are absent. Work Chats keep Chat and Research.
+control beside them. A job's own draft, with a linked repo or none, and
+a Work Chat's draw the repo draft's row (type, options, name) under
+Work's row. Work's row holds the filing control, the model and Access,
+with no settings popover. A job's composer differs from a repo's by the
+walls alone: the filing control stands where the folder and branch
+would, the model list is Work's four providers, and a Work draft has one
+home, so there is no computer to pick.
 
-`projectPolicy` answers `everyType` for a job's own thread
-(features/project/start.ts). The shared composer, the thread menu's Type
+`projectPolicy` answers `everyType` for a job's own thread and for a
+Work Chat (features/project/start.ts). The shared composer, the thread menu's Type
 and a Work master's Add thread ask `everyTypeAt` (lib/workspacePolicy.ts).
 The classic root registers no policy, so its Work pickers are unchanged.
 
@@ -176,7 +178,7 @@ The host decides what a thread is. It stamps `scope: 'work'` from the
 workspace, parent or starter before it reads the type, so a type from any
 window changes no scope, fence, Work tool or grant
 ([Types](work-scope.md#scope-the-row-decides), work/scope.test.ts,
-work/fence.test.ts). What each type does in a job:
+work/fence.test.ts). What each type does in a job or a Work Chat:
 
 | Type | In a job |
 |---|---|
@@ -188,6 +190,17 @@ work/fence.test.ts). What each type does in a job:
 | Prototype | Looks are pages and pictures in the job's folder. **Build this** starts a job thread. |
 
 Every send stays held for his press in each of them.
+
+A Work Chat stands outside every workspace, and what it starts stays
+there. A master born in Work Chats holds a batch of Work Chats. **Start
+build**, **Build this** and a plan's milestone buttons start Work Chats.
+None reaches a job or a repo. A project plan outside every project and
+workspace keeps a file of its own, `plans/project-<thread>.md`, since
+such threads share one folder (`ownProjectPlanPathFor`,
+src/shared/projectPlan.ts); a chat outside every workspace gets the same.
+
+Still to do: the phone offers Chat and Research for a job
+(ios/TempCodeClient/Sources/TempCodeClient/Rendering/ThreadChoices.swift).
 
 ## Tab order and page stars
 

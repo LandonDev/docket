@@ -4,7 +4,8 @@
   an implementation thread (orchestration threads are retired; an older
   phone's ask for one gets an implementation thread). The 1/2/3 worker count and the per-worker brief are gone.
 - The `project-plan` thread type (docs/PROJECT-PLAN.md) writes
-  `<cwd>/.temp-code/plans/project.md` with fixed sections (Goals, Current
+  `<cwd>/.temp-code/plans/project.md` (a thread outside every project and
+  workspace: `plans/project-<thread>.md`, its own) with fixed sections (Goals, Current
   state, Milestones with scope/dependencies/done-when, Risks, Open
   questions; parser in src/shared/projectPlan.ts), calls the same
   `plan_complete` app tool as an ordinary plan (the section above): for a
