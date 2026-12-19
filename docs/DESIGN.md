@@ -2267,7 +2267,9 @@ The kinds, each a hand-made body built from components/ui:
   band along the bar's foot, still where motion is reduced. A page that did not load is `EmptyState`: "Can't reach
   localhost:5173", "The dev server stopped answering.", Try again. Folded, the page is a 288px still in the thread's
   top right on the popover fill (12px radius, the overlay shadow) over a 36px row: globe, title, the grow press, the
-  verb. Under any layer over its rectangle the live page gives way to its still. The Work canvas keeps its read-only
+  verb. In a row under 680px the page takes the width and a Thread glyph stands before the verb. The agent's pointer is a
+  pointer with a few words on the dark label ("Pressed Apply") where it acted, gone after 1.4s. Under any layer over
+  its rectangle the live page gives way to its still. The Work canvas keeps its read-only
   bar above until B8.
 - **Form.** Its two halves are a 24px segmented switch after the mode.
   The bar ends in the stepper while changes wait, Publish (the one

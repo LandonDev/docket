@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BrowserPage } from "@server/shared/browserPane";
 import type { BrowserSeatProps } from "../../../lib/browserPanePort";
-import { SplitShell, useSplit, NARROW_FOLD } from "../../../surfaces/threads/SplitShell";
+import { useSplit, NARROW_FOLD } from "../../../surfaces/threads/SplitShell";
+import { useSashKeys } from "../../../hooks/useSashKeys";
 import { EmptyState } from "../../../surfaces/SurfaceSkeleton";
 import { Button } from "../../../components/ui/button";
 import { Tip } from "../../../components/tip";
@@ -18,11 +19,19 @@ const bridge = (): Window["tcBrowser"] => (typeof window === "undefined" ? undef
 /** Layers that draw over a live page: a view paints above the window, so the page gives way to its still under them. */
 const LAYERS = '[role="menu"],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="tooltip"],[data-sonner-toast],[data-slot="popover-content"]';
 
+/** The split's bounds, in percent of the row (SplitShell's own). */
+const SPLIT_MIN = 30;
+const SPLIT_MAX = 70;
+const SPLIT_START = 62;
+
 /**
  * The browser pane beside a thread (look A; docs/agents/browser.md): the page on the left at the split he left it, the
- * thread on the right, never under 360px. It draws nothing until the thread has a page open here. Folded, the page is a
- * still in the thread's corner with its one verb; the grow press seats it again. A narrow window gives the page the
- * width under the same bar. The page itself is main's view, drawn over the rectangle this reports.
+ * thread on the right, never under 360px. With no page open here the thread is drawn as it always was, inside two plain
+ * boxes that clip and position nothing, so a thread that never opens a page is unchanged; the thread's own box is the
+ * same element throughout, so opening a page never remounts it. Folded, the page is a still in the thread's corner with
+ * its one verb; the grow press seats it again. In a row too narrow for both (`NARROW_FOLD`) the page takes the width
+ * under the same bar and the thread waits, parked, behind the bar's Thread press. The page itself is main's view, drawn
+ * over the rectangle this reports.
  */
 export function BrowserSeat({ session, children }: BrowserSeatProps) {
   const threadId = session.id;
@@ -31,36 +40,72 @@ export function BrowserSeat({ session, children }: BrowserSeatProps) {
   const seat = useSeat(threadId);
   const page = pages.find((p) => p.id === seat.page) ?? null;
   const split = useSplit(seat.split);
+  const { rootRef, setSplit, setManual } = split;
+  // Another thread in the same view: its own split.
+  useEffect(() => setSplit(browserStore.seatOf(threadId).split), [threadId, setSplit]);
   useEffect(() => {
     if (!split.dragging && Math.round(split.split) !== seat.split) browserStore.seat(threadId, { split: Math.round(split.split) });
   }, [split.dragging, split.split, seat.split, threadId]);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
-    const el = split.rootRef.current;
+    const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < NARROW_FOLD));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [split.rootRef]);
+  }, [rootRef]);
+  const sashKeys = useSashKeys({
+    label: "Resize",
+    orientation: "vertical",
+    value: split.split,
+    min: SPLIT_MIN,
+    max: SPLIT_MAX,
+    getSpan: () => 100,
+    onChange: (next) => {
+      setManual(true);
+      setSplit(next);
+    },
+    onReset: () => setSplit(SPLIT_START),
+  });
   const shown = seat.open && !seat.float && !!page;
+  const floating = seat.open && seat.float && !!page;
+  const parked = shown && narrow;
   return (
-    <SplitShell
-      board={shown ? <PagePane threadId={threadId} page={page!} pages={pages} /> : null}
-      chat={
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          {children}
-          {seat.open && seat.float && page ? <Float threadId={threadId} page={page} /> : null}
+    <div ref={rootRef} className={`flex min-h-0 min-w-0 flex-1${shown ? " relative" : ""}`}>
+      {shown ? (
+        <div data-board className="flex min-h-0 min-w-0 flex-col" style={{ flexBasis: narrow ? "100%" : `${String(split.split)}%`, flexGrow: 0, flexShrink: 1 }}>
+          <PagePane threadId={threadId} page={page} pages={pages} narrow={narrow} />
         </div>
-      }
-      hasBoard={shown}
-      collapsed={shown && narrow}
-      onToggleChat={() => page && void fold(threadId, page.id)}
-      splitState={split}
-    />
+      ) : null}
+      {shown && !narrow ? (
+        <div
+          {...sashKeys}
+          onPointerDown={split.startDrag}
+          className={`relative w-px shrink-0 cursor-col-resize outline-none focus-visible:bg-accent ${split.dragging ? "bg-foreground/12" : "bg-border hover:bg-foreground/7"}`}
+        >
+          {/* The hairline is the sash; this widens the grab to 8px. */}
+          <span className="absolute inset-y-0 -inset-x-1" />
+        </div>
+      ) : null}
+      <div
+        data-browser-thread
+        inert={parked || undefined}
+        className={
+          parked
+            ? "invisible absolute inset-y-0 right-0 flex w-90 flex-col"
+            : shown
+              ? "relative flex min-h-0 min-w-90 flex-1 flex-col overflow-hidden"
+              : `flex min-h-0 min-w-0 flex-1 flex-col${floating ? " relative" : ""}`
+        }
+      >
+        {children}
+        {floating ? <Float threadId={threadId} page={page} /> : null}
+      </div>
+    </div>
   );
 }
 
-function PagePane({ threadId, page, pages }: { threadId: string; page: BrowserPage; pages: BrowserPage[] }) {
+function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: BrowserPage; pages: BrowserPage[]; narrow: boolean }) {
   const servers = useBrowser((s) => s.servers[threadId]) ?? NO_SERVERS;
   const [editing, setEditing] = useState(false);
   const b = bridge();
@@ -84,6 +129,7 @@ function PagePane({ threadId, page, pages }: { threadId: string; page: BrowserPa
         }}
         onPick={(id) => browserStore.seat(threadId, { page: id })}
         onFold={() => void fold(threadId, page.id)}
+        narrow={narrow}
         onClose={() => void b?.close(page.id)}
         onDriver={driver}
       />

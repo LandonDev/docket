@@ -23,6 +23,7 @@ describe('the browser tools', () => {
     const tools = browserTools(meta('r', { agentType: 'reviewer' }), () => null, host())
     expect(tools.map((t) => t.name)).not.toContain('browser_act')
     expect(await callBrowser(host(), 'r', 'browser_act', { steps: [] }, true)).toMatch(/^refused: a reviewer reads/)
+    expect(await callBrowser(host(), 'r', 'browser_pages', { close: 'p1' }, true)).toMatch(/^refused: a reviewer reads/)
   })
 
   it('reach a subagent\'s root thread\'s pages', () => {

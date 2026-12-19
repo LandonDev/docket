@@ -27,7 +27,7 @@ export interface ActPage {
   /** history, which the debugger does not drive as well as the page's own controller */
   history: { back(): boolean; forward(): boolean; reload(): void }
   /** where the agent's pointer is drawn, in the page's CSS pixels */
-  pointer?: (x: number, y: number, label: string) => void
+  pointer?: (x: number, y: number, verb: string, ref?: number) => void
 }
 
 const WAIT_MAX_MS = 10_000
@@ -133,7 +133,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
         await landsOn(p.link, await pageFrames(p.link, p.sid, p.oopifs), point, null, undefined, 'the browser')
       } else return refuse('action_unsupported', `${s.do} needs a ref, or x and y`)
       const label = s.do === 'hover' ? 'Hovered' : s.do === 'right_click' ? 'Right-clicked' : 'Pressed'
-      p.pointer?.(point[0], point[1], label)
+      p.pointer?.(point[0], point[1], label, s.ref)
       await mouse(p, point, s.do === 'hover' ? 'none' : s.do === 'right_click' ? 'right' : 'left', s.do === 'double_click' ? 2 : 1)
       return `${s.do} ${s.ref !== undefined ? `[${s.ref}]` : `${point[0]},${point[1]}`}`
     }
@@ -141,7 +141,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
     case 'fill': {
       if (s.ref !== undefined) {
         const point = await centreOf(p, s.ref)
-        p.pointer?.(point[0], point[1], s.do === 'fill' ? 'Filled' : 'Typed')
+        p.pointer?.(point[0], point[1], s.do === 'fill' ? 'Filled' : 'Typed in', s.ref)
         await onNode(p, s.ref, s.do === 'fill' ? `function () { ${ELEMENT} el.focus(); if (typeof el.select === "function") el.select(); else document.execCommand("selectAll") }` : `function () { ${ELEMENT} el.focus() }`)
       }
       // text goes in as text, never a key per character: a pasted value, a value no layout types
