@@ -465,6 +465,13 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.setRules': 'operate',
   'batch.stopStep': 'operate',
   'batch.clearNeed': 'operate',
+  // A master's sister (contract-sister.ts): reading her answers is a read; a question spends his accounts, as a send does.
+  'sister.get': 'read',
+  'sister.open': 'operate',
+  'sister.model': 'operate',
+  'sister.stop': 'operate',
+  'sister.startOver': 'operate',
+  'sister.seen': 'operate',
   'batch.seen': 'operate',
   'batch.summarize': 'operate',
   'batch.adopt': 'operate',

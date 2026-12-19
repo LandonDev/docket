@@ -1,5 +1,6 @@
 import { OWNER_MARK } from '@shared/bashMarks'
 import { randomUUID } from 'node:crypto'
+import { sisterClaudeOptions, sisterHooks } from '../sister/harness'
 import type { ChildProcess } from 'node:child_process'
 import type {
   CanUseTool,
@@ -2215,6 +2216,10 @@ export const claudeDriver: HarnessDriver = {
         return allowed ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, session.scope === 'work' ? harnessDeniedOf(session.id) : [])
+    // A master's sister (docs/agents/sister.md): her options replace all of the above, last, so nothing added survives.
+    const sisterMaster = sisterHooks.current?.masterOf(session.id) ?? null
+    if (sisterMaster) releaseAppTools(options.mcpServers?.app)
+    if (sisterMaster) sisterClaudeOptions(options, sisterHooks.current!.server(session.id, sisterMaster), sisterHooks.current!.prompt(sisterMaster))
     // Every CLI spawn goes through the warm pool (claudeWarm.ts): a fresh
     // thread whose traffic our own gateway routes (the owner's, or no shim)
     // adopts the warm process of the SDK's exact spec when one waits, and
@@ -2226,7 +2231,7 @@ export const claudeDriver: HarnessDriver = {
     let cli: ChildProcess | null = null
     const own = gw?.url('claude')
     // A Work thread spawns cold: a process kept warm since an earlier start read the Work root before this one put it back.
-    const warmable = !fencedSession(session) && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
+    const warmable = !sisterMaster && !fencedSession(session) && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
     options.spawnClaudeCodeProcess = (spawnOpts) => {
       state.mcpStartedAt = performance.now()
       const spawned = spawnOrAdoptClaude(

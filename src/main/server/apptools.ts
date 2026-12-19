@@ -1,4 +1,5 @@
 import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
+import { sisterMethodRefusal } from '@shared/sister'
 import type { TaskBinding } from './work/links/task'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
@@ -385,6 +386,8 @@ export function reachesAppTools(provider: SessionMeta['provider']): boolean {
  */
 export function bridgeCallRefusal(method: string, params: unknown, info: AppBridgeInfo | null = bridge, denied: (sessionId: string) => readonly string[] = harnessDeniedOf): string | null {
   const { sessionId, appToken } = (params ?? {}) as { sessionId?: unknown; appToken?: unknown }
+  // A master's sister makes no bridge call but those her list names (none today): she only answers (docs/agents/sister.md).
+  if ((method.startsWith('app.') || method.startsWith('mac.')) && typeof sessionId === 'string' && registry?.sisterOf(sessionId)) return sisterMethodRefusal(method)
   // The Mac bridge's calls (mac.run, mac.writeFile, …) are its own token's; a narrowed thread makes none of them.
   if (method.startsWith('mac.')) return typeof sessionId === 'string' && denied(sessionId).length ? `forbidden: ${method} is not available to this thread` : null
   if (!method.startsWith('app.')) return null
@@ -771,7 +774,8 @@ async function readThreadDigest(
     const body = seq === null ? remoteDigest(threadId, r) : remoteAround(threadId, r, seq)
     return r.material ? `${r.material}\n\n${body}` : body
   }
-  const meta = reg.get(threadId)
+  // A sister is no thread: no other thread may read her, whatever id it names (docs/agents/sister.md).
+  const meta = reg.sisterOf(threadId) ? null : reg.get(threadId)
   // A `<host>:<id>` thread on another of his computers, read through the box inside this thread's fence (lane N2).
   const far = !meta && caller && fleet && seq === null ? farThreadOf(threadId) : null
   if (far) {

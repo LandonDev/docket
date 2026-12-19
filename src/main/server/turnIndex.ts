@@ -341,7 +341,7 @@ export class TurnIndex {
        JOIN turn_index ti ON ti.ordinal = (events_fts.rowid >> 32)
        JOIN ${table} e ON e.session_id = ti.session_id AND e.seq = (events_fts.rowid & ${SEQ_MASK})
        JOIN sessions s ON s.id = ti.session_id
-       WHERE events_fts MATCH ? ${workspace ? 'AND s.workspace_id = ?' : ''} ${work ? WORK_ROWS_SQL : ''} ${threads ? THREADS_SQL('ti.session_id') : ''}`
+       WHERE events_fts MATCH ? AND s.sister_of IS NULL ${workspace ? 'AND s.workspace_id = ?' : ''} ${work ? WORK_ROWS_SQL : ''} ${threads ? THREADS_SQL('ti.session_id') : ''}`
   }
 }
 

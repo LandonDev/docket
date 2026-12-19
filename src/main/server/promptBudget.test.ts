@@ -8,6 +8,9 @@ import type { SessionMeta } from '@shared/events'
 import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { DS_ADDON_MAX, DS_COMMAND_MAX, DS_DOCS_MAX, DS_LABEL_MAX, DS_NAME_MAX, DS_PATH_MAX, DS_SIZES_MAX, DS_THEMES_MAX, type DesignSystem } from '@shared/designSystem'
 import { BATCH_INDEX_MAX, batchContext } from './batchContext'
+import { batchNow, type SisterReadDeps } from './sister/reads'
+import { sisterPrompt } from './sister/prompt'
+import { sisterServer } from './sister/tools'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { storeWorkspaceKeys } from './workspaceKeys'
@@ -179,6 +182,18 @@ beforeAll(async () => {
   const batch = await batchContext({ reader: mate(0), master: null, masterHost: 'env_abcdefghijklmnopqrstuv', threads: Array.from({ length: BATCH_INDEX_MAX + 4 }, (_, i) => mate(i)), reach: () => 'words' })
   expect(batch?.match(/app_read_thread thread-id/g)).toHaveLength(BATCH_INDEX_MAX)
   measured.set('firstMessage.batchContext', bytes(batch ?? ''))
+  // A master's sister (docs/agents/sister.md): her whole system prompt with a title at its widest, her tool server's
+  // tools/list, and the block ahead of each question with a batch far past what it may name.
+  measured.set('sister.prompt', bytes(sisterPrompt({ title: 'W'.repeat(200) })))
+  {
+    const sisterDeps = sisterBudgetDeps(impl)
+    const [sa, sb] = InMemoryTransport.createLinkedPair()
+    const sisterClient = new Client({ name: 'budget-sister', version: '0' })
+    await Promise.all([sisterServer(sisterDeps, () => impl).instance.connect(sa), sisterClient.connect(sb)])
+    measured.set('sister.tools', bytes(JSON.stringify((await sisterClient.listTools()).tools)))
+    await sisterClient.close()
+    measured.set('firstMessage.sisterNow', bytes(await batchNow(sisterDeps, { ...impl, title: 'W'.repeat(200) })))
+  }
   withDesign.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: DESIGN }) ?? ''))
   withDesign.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: DESIGN }) ?? ''))
   atCaps.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: FULLEST }) ?? ''))
@@ -282,3 +297,29 @@ describe('prompt budgets', () => {
     expect(withRouting.get('claude.implementation')).toBeGreaterThan(measured.get('claude.implementation')!)
   })
 })
+
+/** A batch of 200 threads, every title and line at its widest: what the sister's block may never pass. */
+function sisterBudgetDeps(master: SessionMeta): SisterReadDeps {
+  const ids = Array.from({ length: 200 }, (_, i) => `thread-id-${String(i).padStart(3, '0')}`)
+  const long = 'W'.repeat(400)
+  return {
+    session: () => master,
+    children: () => [],
+    subagents: () => [],
+    board: async () => ({
+      children: [],
+      digests: Object.fromEntries(ids.map((id) => [id, { state: long, question: long }])),
+      state: {
+        masterId: master.id, rules: {} as never, steps: [], landed: [], pending: ids, held: [], blocked: null, finishedAt: null,
+        children: ids.map((id) => ({ sessionId: id, environmentId: 'env', title: long, status: 'running', threadType: 'implementation', provider: 'claude', model: 'claude-opus-5-5' })),
+        needs: Array.from({ length: 5 }, (_, i) => ({ id: String(i), title: long, at: 0 }))
+      },
+      status: { line: long, at: 0, movedAt: 0, stale: false }
+    }),
+    log: async () => ({ entries: [], before: null }),
+    reach: async () => 'words',
+    digest: () => '',
+    search: async () => ({ hits: [], truncated: false }),
+    now: () => 0
+  }
+}

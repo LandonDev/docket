@@ -1,0 +1,84 @@
+import { z } from 'zod'
+import { SISTER_QUESTION_MAX, type SisterPick, type SisterSource } from './sister'
+
+/**
+ * The sister's calls (docs/agents/sister.md). The Swift generator does not read this file: the phone's contract is
+ * what it was. A window learns of a sister only through these calls and the `sister` push, which goes to the sockets
+ * that asked `sister.get` for her master. Her session is in no thread list and no `session` push, and her id is on
+ * no wire: every call names the master.
+ */
+
+/** One question and her answer, folded by the host from her own rows (sister/answers.ts). */
+export interface SisterExchange {
+  /** The seq of his question's row in her log: stable, and the order. */
+  id: number
+  question: string
+  askedAt: number
+  /** Her words so far, as markdown. */
+  answer: string
+  /** queued: not sent yet; reading: no word yet; answering: words are landing; done; stopped by him; failed. */
+  state: 'queued' | 'reading' | 'answering' | 'done' | 'stopped' | 'failed'
+  /** When her first word landed, epoch ms; null before it. */
+  firstWordAt: number | null
+  endedAt: number | null
+  /** The model that answered, as his question's row was stamped. */
+  model: string | null
+  /** What she read for this answer, in the order she read it, each once: the host's record, never her words. */
+  sources: SisterSource[]
+  /** She looked and could not find out: what would settle it. The window then says "Looked in". */
+  unknown: { settle: string } | null
+  /** While she reads: what her newest read is on, in words, and since when. */
+  reading: { name: string; since: number } | null
+  /** Why it failed, in the host's words. */
+  error: string | null
+}
+
+/** What a window shows of a master's sister. */
+export interface SisterView {
+  masterId: string
+  /** Whether she has been made (she is made at his first question). */
+  exists: boolean
+  /** Why she cannot be asked here, in his words; null when she can. */
+  refusal: string | null
+  /** His pick of her model. */
+  pick: SisterPick
+  /** What she runs on now: the pick resolved against the master's row. */
+  runsOn: { provider: string; model: string; reasoning: string | null }
+  /** The newest exchanges, oldest first. */
+  exchanges: SisterExchange[]
+  /** Older exchanges exist: ask again with `before`. */
+  more: boolean
+  /** The newest exchange he has seen (its id), as this host keeps it; 0 when none. */
+  seenTo: number
+}
+
+export const SISTER_PAGE = 20
+export const SISTER_PAGE_MAX = 100
+
+const request = <M extends string, P extends z.ZodType>(method: M, params: P) => z.object({ id: z.string(), method: z.literal(method), params })
+const id = z.string().min(1).max(200)
+
+export const SisterPickSchema = z.union([
+  z.object({ same: z.literal(true) }),
+  z.object({ same: z.literal(false), model: z.string().min(1).max(200), reasoning: z.string().min(1).max(40).optional() })
+])
+
+export const SisterRequestSchemas = [
+  /** → SisterView. The socket hears the `sister` push for this master from now on. `before`: exchanges older than this id. */
+  request('sister.get', z.object({ masterId: id, before: z.number().int().optional(), limit: z.number().int().min(1).max(SISTER_PAGE_MAX).optional() })),
+  /** → { ok: true }. His question. Makes her at the first one. Starts and changes nothing else. */
+  request('sister.open', z.object({ masterId: id, text: z.string().min(1).max(SISTER_QUESTION_MAX) })),
+  /** → { ok: true }. His pick of her model; it applies from her next answer. */
+  request('sister.model', z.object({ masterId: id, pick: SisterPickSchema })),
+  /** → { ok: true }. Stops the answer she is writing. */
+  request('sister.stop', z.object({ masterId: id })),
+  /** → { ok: true }. Archives her session; his next question makes a new one. */
+  request('sister.startOver', z.object({ masterId: id })),
+  /** → { ok: true }. He has seen her answers up to this exchange. */
+  request('sister.seen', z.object({ masterId: id, to: z.number().int().min(0) }))
+] as const
+
+/** To the sockets that asked `sister.get` for this master: her view moved (one exchange, or all of it). */
+export type SisterPush =
+  | { push: 'sister'; masterId: string; exchange: SisterExchange }
+  | { push: 'sister'; masterId: string; view: SisterView }

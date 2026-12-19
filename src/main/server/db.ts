@@ -560,6 +560,12 @@ export function openDb(path: string): DatabaseSync {
   if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'need_cleared'").get()) {
     db.exec('ALTER TABLE sessions ADD COLUMN need_cleared TEXT')
   }
+  // A master's sister (docs/agents/sister.md): her master's id, null on every other row. One live sister a master.
+  // The tie is not a field of SessionMeta: a list, a search and a push leave her out by this column.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'sister_of'").get()) {
+    db.exec('ALTER TABLE sessions ADD COLUMN sister_of TEXT')
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_sister ON sessions(sister_of) WHERE sister_of IS NOT NULL AND archived = 0')
   // The limit resume's columns, each checked and added by itself: an exit between two of them leaves the next boot
   // adding only what is still missing.
   const addLimitColumn = (table: string, column: string, type: string): void => {
@@ -983,6 +989,38 @@ export class Store {
     const rows = db.prepare(`SELECT id FROM sessions WHERE cold = 1`).all() as unknown as { id: string }[]
     for (const r of rows) this.coldIds.add(r.id)
     this.turnIndex = new TurnIndex(db)
+    const sisters = db.prepare(`SELECT id, sister_of FROM sessions WHERE sister_of IS NOT NULL`).all() as unknown as { id: string; sister_of: string }[]
+    for (const r of sisters) this.sisters.set(r.id, r.sister_of)
+  }
+
+  /** Every sister's master, by her id, archived ones too (docs/agents/sister.md): kept with each write, so asking is a map read. */
+  private readonly sisters = new Map<string, string>()
+
+  /** The master this session is the sister of, or null: it is an ordinary thread. */
+  sisterOf(sessionId: string): string | null {
+    return this.sisters.get(sessionId) ?? null
+  }
+
+  /** A master's live (unarchived) sister, or null. */
+  sisterFor(masterId: string): string | null {
+    const row = this.stmt(`SELECT id FROM sessions WHERE sister_of = ? AND archived = 0 AND ${VISIBLE}`).get(masterId) as { id: string } | undefined
+    return row?.id ?? null
+  }
+
+  /** Every sister a master has had, archived ones too, newest first. */
+  sistersOf(masterId: string): string[] {
+    return (this.stmt(`SELECT id FROM sessions WHERE sister_of = ? ORDER BY created_at DESC`).all(masterId) as unknown as { id: string }[]).map((r) => r.id)
+  }
+
+  /** Whether any row with this id is in the table, a moved or moving one too (VISIBLE hides those). */
+  rowExists(id: string): boolean {
+    return !!this.stmt(`SELECT 1 AS x FROM sessions WHERE id = ?`).get(id)
+  }
+
+  /** Ties a fresh row to its master. Written once, right after the row's insert and before anything hears of it. */
+  setSisterOf(sessionId: string, masterId: string): void {
+    this.stmt(`UPDATE sessions SET sister_of = ? WHERE id = ?`).run(masterId, sessionId)
+    this.sisters.set(sessionId, masterId)
   }
 
   /** Index every session the turn index does not hold yet, newest first,
@@ -1480,7 +1518,7 @@ export class Store {
     const sql = `SELECT n.session_id AS sessionId, n.updated_at AS updatedAt,
                         substr(n.text, max(1, instr(lower(n.text), ?) - 60), 180) AS snippet
                  FROM session_notes n JOIN sessions s ON s.id = n.session_id
-                 WHERE instr(lower(n.text), ?) > 0
+                 WHERE instr(lower(n.text), ?) > 0 AND s.sister_of IS NULL
                    ${options.workspaceId ? 'AND s.workspace_id = ?' : ''}
                    ${options.scope === 'work' ? WORK_ROWS_SQL : ''}
                    ${options.sessionIds ? THREADS_SQL('n.session_id') : ''}
@@ -1547,6 +1585,7 @@ export class Store {
       if (this.moving === sid) this.moving = null
     }
     this.turnIndex.forget(ids)
+    for (const sid of ids) this.sisters.delete(sid)
     for (const sid of ids) this.rowChanged({ id: sid, row: null })
     return ids
   }
@@ -2724,7 +2763,7 @@ export class Store {
 
   sessionsOfProject(projectId: string): SessionMeta[] {
     const rows = this
-      .stmt(`SELECT * FROM sessions WHERE project_id = ? AND ${VISIBLE}`)
+      .stmt(`SELECT * FROM sessions WHERE project_id = ? AND sister_of IS NULL AND ${VISIBLE}`)
       .all(projectId) as unknown as SessionRowRaw[]
     return rows.map(toMeta)
   }
@@ -2732,7 +2771,7 @@ export class Store {
   /** One-off chats hung directly off a workspace (no project). */
   sessionsOfWorkspace(workspaceId: string): SessionMeta[] {
     const rows = this
-      .stmt(`SELECT * FROM sessions WHERE workspace_id = ? AND ${VISIBLE}`)
+      .stmt(`SELECT * FROM sessions WHERE workspace_id = ? AND sister_of IS NULL AND ${VISIBLE}`)
       .all(workspaceId) as unknown as SessionRowRaw[]
     return rows.map(toMeta)
   }
@@ -2851,7 +2890,7 @@ export class Store {
                      max(1, instr(lower(json_extract(e.payload, '$.text')), ?) - 60), 180) AS snippet,
               0 AS rank
        FROM ${table} e JOIN sessions s ON s.id = e.session_id
-       WHERE ${TURN_ROW_SQL}
+       WHERE ${TURN_ROW_SQL} AND s.sister_of IS NULL
          AND instr(lower(json_extract(e.payload, '$.text')), ?) > 0
          ${ws ? 'AND s.workspace_id = ?' : ''}
          ${work ? WORK_ROWS_SQL : ''}

@@ -290,7 +290,13 @@ import { codexTiersReady, probeCodexTiers, startCodexTiers } from './drivers/cod
 import { forgetClaudeTiers, startClaudeTiers } from './drivers/claudeTiers'
 import { forgetCodexVersion, installedCodexVersion, noticeCodexFound } from './drivers/codexVersion'
 import { codexRowWarning, codexSignInFile } from './drivers/codexSignIn'
-import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors } from './mirror'
+import { backfillMirrors, cappedThreadDigest, clearFencedMirrors, stopMirrors, threadDigest, threadDigestAround } from './mirror'
+import { batchNow, SISTER_READ_MAX_CHARS, type SisterReadDeps } from './sister/reads'
+import { Sisters } from './sister/open'
+import { sisterServer } from './sister/tools'
+import { sisterPrompt } from './sister/prompt'
+import { sisterHooks } from './sister/harness'
+import { SISTER_REFUSED, SISTER_WITHHELD_SECTORS } from '@shared/sister'
 import { bootMark, bootNote } from './boot'
 import { setLimitMissLog } from './limitText'
 import { setCodexBootFailureLog } from './drivers/codex'
@@ -1935,13 +1941,14 @@ export async function startServer(
     environmentId,
     hostName: (id) => (id === environmentId ? hostLabel() : (hostNameOf(id) ?? id)),
     sessions: () => registry.list(),
-    session: (id) => registry.get(id) ?? null,
+    // A sister is no thread another computer may find or read (docs/agents/sister.md).
+    session: (id) => (registry.sisterOf(id) ? null : (registry.get(id) ?? null)),
     facts: () => ({ ...scopeFactsOf(registry), host: environmentId }),
     pull: () => crossHostThreads.fleetPull(),
     projectLinkId: (id) => (id ? (registry.getProject(id)?.linkId ?? null) : null),
     search: async (query, sessionIds) =>
       (await store.searchEvents({ query, sessionIds, perThread: true, limit: FLEET_HITS_MAX })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
-    digest: (meta) => ({ digest: cappedThreadDigest(registry, meta) }),
+    digest: (meta) => ({ digest: registry.sisterOf(meta.id) ? '' : cappedThreadDigest(registry, meta) }),
     selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
     ...(isHeadless() ? { peers: fleetPeers } : {}),
     call: (envId, caller, args, deadlineMs) => hostLinks.call(envId, 'thread.fleet', { caller, args }, deadlineMs),
@@ -2010,7 +2017,8 @@ export async function startServer(
     managed: () => managedHere.current(),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
-      digest: cappedThreadDigest(registry, meta),
+      // A sister is no thread a link may read: her answers may quote another workspace.
+      digest: registry.sisterOf(meta.id) ? (() => { throw new Error(`unknown session: ${meta.id}`) })() : cappedThreadDigest(registry, meta),
       projectName: meta.projectId ? (registry.getProject(meta.projectId)?.name ?? null) : null
     }),
     // A thread whose landing still runs here is not done to the batch that asks (thread.list): a read, never a change.
@@ -3883,6 +3891,43 @@ export async function startServer(
     for (const id of sessionIds) if (store.getSetting(`${NO_MERGE_PREFIX}${id}`) !== null) store.setSetting(`${NO_MERGE_PREFIX}${id}`, null)
   })
   batchRuns.onChange((state) => boardDigests.batchMoved(state.masterId))
+  // A master's sister (docs/agents/sister.md): her reads over this host's board, log and batch threads, her tool server
+  // and prompt for her harness, and her lifecycle. She is no thread of any list; only the `sister.*` calls reach her.
+  const sisterReads: SisterReadDeps = {
+    session: (id) => (registry.sisterOf(id) ? null : registry.get(id)),
+    children: (masterId) => registry.batchChildren(masterId).filter((c) => !registry.sisterOf(c.id)),
+    subagents: (id) => registry.treeIds(id).filter((x) => x !== id && !registry.sisterOf(x)).flatMap((x) => registry.get(x) ?? []),
+    board: (masterId) => boardDigests.board(masterId, () => batchRuns.get(masterId)),
+    log: (masterId, before, limit) => batchTimeline.page(masterId, before, limit),
+    reach: (reader, thread) => registry.readReachOf(reader, thread),
+    digest: (meta, seq) => (seq === undefined ? threadDigest(registry, meta) : threadDigestAround(registry, meta, seq, SISTER_READ_MAX_CHARS)),
+    search: (query, sessionIds) => store.searchEvents({ query, sessionIds, limit: 40 }),
+    now: () => Date.now()
+  }
+  const sisters = new Sisters({
+    registry,
+    store,
+    // A withheld sector has no sister until he says (the mail chat's rule; plan call 4).
+    withheld: (master) => {
+      const workspaceId = master.projectId ? (registry.getProject(master.projectId)?.workspaceId ?? null) : master.workspaceId
+      const sector = registry.listWorkspaces().find((w) => w.id === workspaceId)?.sector ?? null
+      return sector && SISTER_WITHHELD_SECTORS.includes(sector) ? 'No sister on this job: its sector is withheld.' : null
+    }
+  })
+  sisters.attach()
+  sisterHooks.current = {
+    masterOf: (id) => registry.sisterOf(id),
+    server: (_id, masterId) => sisterServer(sisterReads, () => (registry.sisterOf(masterId) ? null : registry.get(masterId))),
+    prompt: (masterId) => sisterPrompt({ title: registry.get(masterId)?.title ?? 'a master' })
+  }
+  registry.sisterReady = () => sisterHooks.current !== null
+  registry.sisterLead = async (id) => {
+    const masterId = registry.sisterOf(id)
+    const master = masterId ? registry.get(masterId) : null
+    return master ? batchNow(sisterReads, master) : null
+  }
+  // Which sockets asked `sister.get` for which master: only they hear the `sister` push.
+  const sisterWatch = new Map<number, Set<string>>()
   // Every unarchived master here in one answer (`batch.masters`), and every linked host's for the Mac's menu bar
   // item (mastersWatch.ts, src/main/tray.ts): asked once as a link comes up, then kept from the pushes it carries.
   // A row says while its landing runs, however its turn ended: its batch's briefs count it at work (mastersMenu.ts).
@@ -4887,6 +4932,10 @@ export async function startServer(
     const offCopies = principal.kind === 'local' ? receivedCopies.onChange((held) => emitPush({ push: 'copies-held', held })) : () => undefined
     // A prototype's looks changed (a look pinned, his pick): every client follows, as with the notes.
     const offLooks = threadLooks.onChange((doc) => emitPush({ push: 'looks', sessionId: doc.sessionId, looks: doc }))
+    // A sister's answer moved: only a socket that asked `sister.get` for that master hears it (docs/agents/sister.md).
+    const offSister = sisters.onChange((masterId, exchange) => {
+      if (sisterWatch.get(connection)?.has(masterId)) emitPush({ push: 'sister', masterId, exchange })
+    })
     // A master's batch moved a step, or one child's digest moved: the
     // sockets watching that master's board hear the delta (boardWatch.ts);
     // a socket that never asked for a board (the phone) gets the whole state.
@@ -5710,6 +5759,31 @@ export async function startServer(
         if (req.method === 'batch.board') boardWatch.ask(connection, req.params.masterId)
         // Marked as the ask comes, before its answer: a line that lands meanwhile is pushed, and folded over it.
         if (req.method === 'batch.masters') askedMasters = true
+        if (req.method.startsWith('sister.')) {
+          switch (req.method) {
+            case 'sister.get': {
+              let watched = sisterWatch.get(connection)
+              if (!watched) sisterWatch.set(connection, (watched = new Set()))
+              watched.add(req.params.masterId)
+              return sendFrame({ id: req.id, ok: true, result: sisters.view(req.params.masterId, req.params.before, req.params.limit) })
+            }
+            case 'sister.open':
+              await sisters.open(req.params.masterId, req.params.text, userTextByOf(principal))
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.model':
+              sisters.setPick(req.params.masterId, req.params.pick)
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.stop':
+              await sisters.stop(req.params.masterId)
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.startOver':
+              await sisters.startOver(req.params.masterId)
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+            case 'sister.seen':
+              sisters.seen(req.params.masterId, req.params.to)
+              return sendFrame({ id: req.id, ok: true, result: { ok: true } })
+          }
+        }
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters, ownBoard ? (state) => batchRuns.desktopBoard(state) : undefined)
         if (batched.handled) return sendFrame({ id: req.id, ok: true, result: batched.result })
         const macBridged = handleMacBridge(req, macBridge)
@@ -7041,6 +7115,8 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: registry.queueList(req.params.sessionId) })
             break
           case 'queue.add':
+            // A sister takes no order (docs/agents/sister.md).
+            if (req.params.order && registry.sisterOf(req.params.sessionId)) throw new Error(SISTER_REFUSED)
             registry.setQuietAway(req.params.sessionId, req.params.quietAway)
             sendFrame({
               id: req.id,
@@ -7706,6 +7782,8 @@ export async function startServer(
       offMasterLine()
       offBoardSeen()
       boardWatch.drop(connection)
+      offSister()
+      sisterWatch.delete(connection)
       offCatalog()
       offQueue()
       offLive()

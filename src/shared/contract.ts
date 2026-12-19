@@ -36,6 +36,7 @@ import { MacJobRequestSchemas } from './contract-macjobs'
 import { HostRequestSchemas } from './contract-host'
 import { HostDevicesRequestSchemas } from './contract-hostdevices'
 import { ResourcesRequestSchemas } from './contract-resources'
+import { SisterRequestSchemas } from './contract-sister'
 import { PortsRequestSchemas } from './contract-ports'
 import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
@@ -318,6 +319,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...HostRequestSchemas,
   ...HostDevicesRequestSchemas,
   ...ResourcesRequestSchemas,
+  // The sister of a master (contract-sister.ts): outside the phone's contract.
+  ...SisterRequestSchemas,
   ...PortsRequestSchemas,
   // Work in progress kept on the box (contract-wip.ts): a host's batch threads, at each settle.
   ...WipRequestSchemas,
@@ -2061,6 +2064,8 @@ export type ServerPush =
   | import('./contract-work').WorkPush
   // Thread resources (contract-resources.ts): a thread's ledger rows after any change.
   | import('./contract-resources').ResourcesPush
+  // A master's sister (contract-sister.ts): to the sockets that asked `sister.get` for that master, and no other.
+  | import('./contract-sister').SisterPush
   // Dev servers forwarded to the Mac (contract-ports.ts): the host's list and stream frames down a Mac's link, the Mac's forwards to its renderer.
   | import('./contract-ports').PortsPush
   // The Dev Server button (contract-devservers.ts): a run's state plus any new log lines, to every client.

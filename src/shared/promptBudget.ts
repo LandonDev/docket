@@ -90,7 +90,15 @@ export const PROMPT_BUDGET = {
    * The `<batch-context>` block a batch thread's first message opens with (batchContext.ts), at its fullest: eight
    * rows, every title at its cap, a master on another computer. The block drops rows rather than pass it.
    */
-  'firstMessage.batchContext': 1_792
+  'firstMessage.batchContext': 1_792,
+  /**
+   * A master's sister (docs/agents/sister.md), added 2026-12-19: her whole system prompt (it replaces the harness's),
+   * her tool server's tools/list, and the `<batch-now>` block ahead of each question, which drops rows rather than
+   * pass 3 KiB (sister/reads.ts `SISTER_NOW_MAX`). Measured 2,100, 2,445 and 3,046 bytes.
+   */
+  'sister.prompt': 3_072,
+  'sister.tools': 3_072,
+  'firstMessage.sisterNow': 3_072
 } as const satisfies Record<string, number>
 
 export type PromptPart = keyof typeof PROMPT_BUDGET

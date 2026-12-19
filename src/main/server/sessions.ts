@@ -7,6 +7,7 @@ import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
 import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
+import { SISTER_REFUSED, sisterProviderRefusal } from '@shared/sister'
 import { ORDER_HELD_PAUSED, ORDER_HELD_RECOVERY, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
 import { fitLine, STATUS_MAX_CHARS } from '@shared/contract-batch'
@@ -1034,7 +1035,8 @@ export const REFRESH_SLICE = 100
 const PROVIDER_TICK_MS = 5_000
 
 /** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list). */
-export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work' }
+/** `sisters`: a master's sister is listed too (docs/agents/sister.md); without it no list holds her. */
+export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; sisters?: true }
 
 /** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
 const FIRST_NOTICE_MS = 3_000
@@ -1703,7 +1705,8 @@ export class SessionRegistry {
     // Slots are counted by handle: every harness up or booting, whatever its
     // row says; a running or watching row with no harness (a zombie the
     // sweep has not reached, a master Stop idled) holds none. No table read.
-    return new Set<string>([...this.handles.keys(), ...this.starting.keys()])
+    // A sister holds no running slot: she answers beside the batch, never in its line (docs/agents/sister.md).
+    return new Set<string>([...this.handles.keys(), ...this.starting.keys()].filter((id) => !this.store.sisterOf(id)))
   }
 
   /** How long a thread sits idle before its harness may give its slot to the queue. */
@@ -2259,7 +2262,7 @@ export class SessionRegistry {
       const meta = index.byId.get(fold.sessionId)
       if (!meta) continue
       const decorated = this.decorate(meta, index)
-      for (const l of this.metaListeners) l(decorated, 'folds')
+      for (const l of this.store.sisterOf(meta.id) ? this.sisterMetaListeners : this.metaListeners) l(decorated, 'folds')
     }
   }
 
@@ -2481,6 +2484,7 @@ export class SessionRegistry {
     const rows: ResumeAfterBootRow[] = []
     for (const s of this.store.listSessions({ archived: false })) {
       if (s.status !== 'running' && s.status !== 'starting') continue
+      if (this.store.sisterOf(s.id)) continue
       const inFlight =
         this.handles.has(s.id) || this.starting.has(s.id) || this.resumePending.has(s.id)
       if (!inFlight) continue
@@ -2501,6 +2505,7 @@ export class SessionRegistry {
 
   /** The ledger row for a thread whose turn a harness is working now. */
   private recordMidTurn(sessionId: string, at: number): void {
+    if (this.store.sisterOf(sessionId)) return
     this.store.recordResumeAfterBoot([
       { sessionId, recordedAt: at, lastUserSeq: this.lastUserSeq.get(sessionId) ?? null, shutdownAt: null }
     ])
@@ -2517,6 +2522,8 @@ export class SessionRegistry {
   /** `still`: a queued boot nudge's own last check (`startQueued`), asked with this one at the driver's dispatch. */
   async resumeStopped(sessionId: string, opts: { restartedAt?: number; still?: () => boolean } = {}): Promise<boolean> {
     if (this.closed) return false
+    // A sister's cut answer stays cut: the host never nudges her; he asks again.
+    if (this.store.sisterOf(sessionId)) return false
     this.resumePending.delete(sessionId)
     const meta = this.store.getSession(sessionId)
     // A thread of a tree he paused waits for his Resume of the tree (the one admission).
@@ -2800,6 +2807,8 @@ export class SessionRegistry {
   listRaw(opts: ListOptions = { archived: false }, index: SessionIndex = this.indexOf()): SessionMeta[] {
     const rows: SessionMeta[] = []
     for (const s of index.byId.values()) {
+      // A sister is no thread of any list unless asked by name (docs/agents/sister.md).
+      if (!opts.sisters && this.store.sisterOf(s.id)) continue
       if ((opts.archived === undefined || s.archived === opts.archived) && (opts.projectId === undefined || s.projectId === opts.projectId) && (opts.scope === undefined || s.scope === opts.scope)) rows.push(s)
     }
     return rows.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -3386,6 +3395,8 @@ export class SessionRegistry {
    *  resumer's (limitResume.ts), which waits for this to land. */
   private onLimitError(sessionId: string, window: LimitWindow, refused: string | null = null): void {
     if (window === 'transient' || !this.limits || this.limited.has(sessionId)) return
+    // A sister's answer cut by a limit is not resumed by the host: he asks again.
+    if (this.store.sisterOf(sessionId)) return
     const meta = this.store.getSession(sessionId)
     const routed = meta ? pickedProviderOf(meta.provider, meta.model) : null
     if (!meta || !routed) return
@@ -4354,6 +4365,7 @@ export class SessionRegistry {
   setMaster(sessionId: string, master: boolean): void {
     const thread = this.store.getSession(sessionId)
     if (!thread) throw new Error(`unknown session: ${sessionId}`)
+    if (this.store.sisterOf(sessionId)) throw new Error(SISTER_REFUSED)
     if (thread.parentId) throw new Error(`session ${sessionId} is a subagent; only a root thread can be a master`)
     if (!!thread.isMaster === master) return
     // Read before the mark moves: what this thread's harness listed at its spawn.
@@ -4504,6 +4516,7 @@ export class SessionRegistry {
   setBatchMembership(sessionId: string, masterId: string, opts?: { earlier?: boolean }): void {
     const thread = this.store.getSession(sessionId)
     if (!thread) throw new Error(`unknown session: ${sessionId}`)
+    if (this.store.sisterOf(sessionId) || this.store.sisterOf(masterId)) throw new Error(SISTER_REFUSED)
     this.assertBatchScope(thread, masterId)
     const next = this.store.updateSession(sessionId, { masterId, ...(thread.startedBy ? {} : { startedBy: masterId }) }, { keepTime: !!opts?.earlier })
     // Settled when it joined: nobody told the master its result. One still at work ends in front of the master.
@@ -5102,7 +5115,8 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
+  /** `sisterOf`: the row is that master's sister (sister/open.ts), tied before anything hears of it. Only the host sets it. */
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; sisterOf?: string } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -5317,6 +5331,7 @@ export class SessionRegistry {
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
     this.store.insertSession(meta)
+    if (internal.sisterOf) this.store.setSisterOf(id, internal.sisterOf)
     if (params.quietAway) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
     // is stored, even inside the far join below, removes the thread at its next boot (`dropUnbriefed`).
@@ -5409,6 +5424,8 @@ export class SessionRegistry {
   /** Why a message's run settings are refused, before anything is changed: a Work thread never switches to a harness
    *  with no fence, nor does a marked code thread (fencedSession, docs/agents/workspace-links.md). */
   private runSettingsRefusal(meta: SessionMeta, opts?: RunSettings): string | null {
+    // A sister moves to no harness the host cannot keep from its shell (docs/agents/sister.md).
+    if (this.store.sisterOf(meta.id)) return sisterProviderRefusal(opts?.model ? resolveModel(opts?.provider ?? meta.provider, opts.model).provider : (opts?.provider ?? meta.provider))
     if (!fencedSession(meta)) return null
     const provider = opts?.model ? resolveModel(opts?.provider ?? meta.provider, opts.model).provider : (opts?.provider ?? meta.provider)
     return workProviderRefusal(provider)
@@ -5707,7 +5724,9 @@ export class SessionRegistry {
     // every thread started in a project, on every start path — all of them
     // end here. A retry of an echoed send reads the stamp its row already
     // carries, so the harness gets the same text the transcript shows.
-    const stamp = !first ? null : opts?.echoed ? this.store.firstUserPreamble(sessionId) : this.firstStamp(meta, text, { ...opts, ...(successor ? { successor: successor.block } : {}) })
+    // A sister's question carries no project preamble: she reads no house rules, only his words and her lead.
+    const sisterTurn = this.store.sisterOf(sessionId) !== null
+    const stamp = !first || sisterTurn ? null : opts?.echoed ? this.store.firstUserPreamble(sessionId) : this.firstStamp(meta, text, { ...opts, ...(successor ? { successor: successor.block } : {}) })
     // What the user sees moves NOW: the user row and a 'starting' status
     // land before the harness boots and before the undo baseline is taken,
     // so busySince anchors to the send and the header chip goes live at
@@ -5749,7 +5768,7 @@ export class SessionRegistry {
     // its stamp are stored exactly as a held-back boot stores them; the
     // message waits at the front of the queue and `startQueued` sends it.
     const harness = this.handles.has(sessionId) || this.starting.has(sessionId)
-    if (!opts?.echoed && this.scheduler.admit(meta, { first, optIn: this.wantsQueue(meta), harness }) === 'queue') {
+    if (!opts?.echoed && !sisterTurn && this.scheduler.admit(meta, { first, optIn: this.wantsQueue(meta), harness }) === 'queue') {
       this.spans.drop(sessionId)
       this.queueOptIn.delete(sessionId)
       this.append(sessionId, { type: 'status', status: 'queued' })
@@ -5929,7 +5948,7 @@ export class SessionRegistry {
     // the instructions the thread opened with.
     const retyped = !first && this.store.getRetyped(sessionId)
     if (retyped) this.store.setRetyped(sessionId, false)
-    if (first || retyped) {
+    if ((first || retyped) && !sisterTurn) {
       // The workspace's design system, where it names one: a prototype builds from it, a build reads its one line.
       const parts = [threadPreamble(meta, meta.parentId ? undefined : { designSystem: this.designSystemOf(meta) })]
       // COMPUTER_MECHANICS, as its own part, for every codex and Muse thread that has the tools,
@@ -5994,7 +6013,7 @@ export class SessionRegistry {
     }
     // A thread adopted into a batch after its first message reads its batch block once, ahead of the next message its
     // harness takes (setBatchMembership): never with a compaction's command, never with a watchdog's retry as handed.
-    const adopted = !first && !opts?.prepared && (opts?.forward || !isCompactCommand(text)) && this.store.getSetting(BATCH_OWED_PREFIX + sessionId) !== null
+    const adopted = !sisterTurn && !first && !opts?.prepared && (opts?.forward || !isCompactCommand(text)) && this.store.getSetting(BATCH_OWED_PREFIX + sessionId) !== null
     if (adopted) {
       const batch = await this.batchBlockOf(meta)
       if (batch) out = `${batch}\n\n${out}`
@@ -6029,7 +6048,8 @@ export class SessionRegistry {
       since?.take()
       // /compact is the command alone: the held lines (and the reports they carry) wait for the turn after it.
       // A watchdog's retry goes as it was handed (`prepared`): its held lines are in it already.
-      const lead = first && !command && !opts?.prepared ? await this.firstNoticeOf(sessionId) : null
+      // A sister's lead is the batch as it stands now (sister/now.ts), ahead of every question; no Work notice.
+      const lead = sisterTurn ? (command || opts?.prepared ? null : await this.sisterLead?.(sessionId).catch(() => null) ?? null) : first && !command && !opts?.prepared ? await this.firstNoticeOf(sessionId) : null
       const held = command || opts?.prepared ? null : this.takeNotices(sessionId)
       if (held) newsHeard = held.heard
       const notices = command ? '' : [lead, held?.text].filter(Boolean).join('\n\n')
@@ -6071,7 +6091,8 @@ export class SessionRegistry {
           out = await foreignReference(out, tokens, ref.name, foreign, here?.cwd ?? null)
           continue
         }
-        const refMeta = this.store.getSession(ref.sessionId!)
+        // A sister is no thread a reference or a seed may carry (docs/agents/sister.md).
+        const refMeta = this.store.sisterOf(ref.sessionId!) ? null : this.store.getSession(ref.sessionId!)
         if (!refMeta) continue
         // A seed a thread picked (app_start_thread's seedThreadIds) is what the reach rule gives THIS thread, its
         // recipient (work/scope.ts `reach`): its state alone writes nothing and names nothing; a Work thread's words
@@ -9147,6 +9168,12 @@ export class SessionRegistry {
     const stored = this.store.getSession(sessionId)
     if (!stored) throw new Error(`unknown session: ${sessionId}`)
     this.assertNotMoving(sessionId)
+    // A sister boots only on a harness the host can keep from its shell, and only once her read tools are served.
+    if (this.store.sisterOf(sessionId)) {
+      const notHere = sisterProviderRefusal(stored.provider)
+      if (notHere) throw new Error(notHere)
+      if (!this.sisterReady?.()) throw new Error('The sister cannot start on this computer: her read tools are not served here.')
+    }
     // Every respawn (continue, account refresh, resume) reads the row, so a
     // row holding a display slug (`fable-5.1`) must be normalized here too,
     // not only at send time: the driver launches `--model` from this.
@@ -9931,12 +9958,14 @@ export class SessionRegistry {
     if (event.type === 'turn-complete' || (event.type === 'status' && (event.status === 'idle' || event.status === 'error' || event.status === 'stopped' || event.status === 'watching'))) {
       this.reopenIfPlanChanged(sessionId)
     }
+    // A sister keeps no mirror file and gets no turn pass: nothing the host writes reaches another thread or starts her turn.
+    const sister = this.store.sisterOf(sessionId) !== null
     if (event.type === 'turn-complete' && persisted?.status !== 'paused') {
-      if (this.row(sessionId)?.projectId) scheduleMirror(this, sessionId)
+      if (!sister && this.row(sessionId)?.projectId) scheduleMirror(this, sessionId)
       const asked = this.askTurns.delete(sessionId)
       const worked = this.turnWorked.delete(sessionId)
       if (!this.erroredTurns.has(sessionId)) {
-        if (!asked && worked) this.armTurnPass(sessionId)
+        if (!sister && !asked && worked) this.armTurnPass(sessionId)
         // A turn went through: the sign-in works again, so a later 401 posts afresh.
         this.signIns.delete(sessionId)
       }
@@ -9949,7 +9978,7 @@ export class SessionRegistry {
     // Every row moves the thread's clock: the meta's lastEventAt ("nothing for 3 h").
     this.lastActivity.set(sessionId, Math.max(this.lastActivity.get(sessionId) ?? 0, row.ts))
     for (const listener of this.subscribers.get(sessionId) ?? []) listener(row)
-    for (const listener of this.eventListeners) listener(row)
+    for (const listener of sister ? this.sisterEventListeners : this.eventListeners) listener(row)
     // A subagent stopped with its tree reports to no one: its parent was
     // stopped by the same Stop, and the report would wake it again.
     if (settleToReport && !this.quietSettles.delete(settleToReport.id)) notifyParentOfSettle(this, settleToReport, { hold: holdSettle })
@@ -10130,6 +10159,28 @@ export class SessionRegistry {
     return () => this.metaListeners.delete(listener)
   }
 
+  /** A sister's rows and metas (docs/agents/sister.md): the only listeners that hear of her. `onMeta` and `onEvent` never do. */
+  onSisterMeta(listener: MetaListener): () => void {
+    this.sisterMetaListeners.add(listener)
+    return () => this.sisterMetaListeners.delete(listener)
+  }
+  onSisterEvent(listener: SessionListener): () => void {
+    this.sisterEventListeners.add(listener)
+    return () => this.sisterEventListeners.delete(listener)
+  }
+  private readonly sisterMetaListeners = new Set<MetaListener>()
+  private readonly sisterEventListeners = new Set<SessionListener>()
+
+  /** The master this session is the sister of, or null (db.ts `sisterOf`). */
+  sisterOf(sessionId: string): string | null {
+    return this.store.sisterOf(sessionId)
+  }
+
+  /** What rides ahead of each question to a sister (sister/now.ts): set by the server; a sister with none hears her question alone. */
+  sisterLead: ((sessionId: string) => Promise<string | null>) | null = null
+  /** Whether a sister's harness may start here: her tools are served (sister/harness.ts). Closed until the server says so. */
+  sisterReady: (() => boolean) | null = null
+
   onRemoved(listener: RemovedListener): () => void {
     this.removedListeners.add(listener)
     return () => this.removedListeners.delete(listener)
@@ -10174,6 +10225,8 @@ export class SessionRegistry {
    * `running`: only a turn under way, not one still starting (the estimator's asks).
    */
   whisperLive(sessionId: string, text: string, running = false): Promise<boolean> {
+    // Nothing of the host's reaches a sister's turn.
+    if (this.store.sisterOf(sessionId)) return Promise.resolve(false)
     const handle = this.handles.get(sessionId)
     const status = this.store.getSession(sessionId)?.status
     if (!handle?.whisper || !(running ? status === 'running' : isWorking(status))) return Promise.resolve(false)
@@ -10184,6 +10237,7 @@ export class SessionRegistry {
   }
 
   whisper(sessionId: string, text: string, stillTrue: () => boolean = () => true): void {
+    if (this.store.sisterOf(sessionId)) return
     const status = this.store.getSession(sessionId)?.status
     const handle = this.handles.get(sessionId)
     if (this.asleep(sessionId)) {
@@ -10963,6 +11017,7 @@ export class SessionRegistry {
   }
 
   private holdNotice(sessionId: string, text: string): void {
+    if (this.store.sisterOf(sessionId)) return
     const list = this.notices.get(sessionId) ?? []
     if (!list.includes(text)) list.push(text)
     this.notices.set(sessionId, list)
@@ -11029,6 +11084,8 @@ export class SessionRegistry {
   /** The held lines, once ('' when none), and `heard`: the send that carries them calls it once its harness took
    *  them, which marks a master's news read (batchTimeline.ts news); a send that fails never calls it. */
   private takeNotices(sessionId: string): { text: string; heard: () => void } {
+    // A sister hears his question and her lead alone: no Away, no tools word, no rules, no news, no reminder.
+    if (this.store.sisterOf(sessionId)) return { text: '', heard: () => {} }
     // A harness told another away state than the one in force hears the
     // current one first (an idle thread, a watching master's wake, a queued
     // thread's start); on and off again while it idled tells it nothing.
@@ -12728,6 +12785,11 @@ export class SessionRegistry {
     }
     const index = this.indexOf()
     const decorated = this.decorate(session, index)
+    // A sister's row is heard by her own listeners alone: no list, push, notice, board or mirror hears of her.
+    if (this.store.sisterOf(session.id)) {
+      for (const l of this.sisterMetaListeners) l(decorated, producer)
+      return
+    }
     for (const l of this.metaListeners) l(decorated, producer)
     if (session.parentId) {
       const root = index.byId.get(this.rootSessionOf(session.id))
