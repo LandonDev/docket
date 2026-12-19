@@ -1011,6 +1011,16 @@ describe('the guards at a landing', () => {
     expect(held).toContain('Fix it on feature')
   })
 
+  it('a guard file the branch left unrun is its own fault, even when the target is red on the same test', async () => {
+    const { git } = fakeGit()
+    const mine = RED_GUARDS.replace('(full log:', 'Error: also, 1 of its 52 files ran no test: scripts/docsGuard.test.ts.\n(full log:')
+    const { runGate } = fakeGate((o) => (o.step === 'guards' ? { ok: false, log: o.branch === 'master' ? RED_GUARDS : mine, exitCode: 1 } : {}))
+    const held = await new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, ...declared }).mergeBranch(reg.add({ cwd: '/wt', masterId: 'master1' }), {})
+    expect(held).toMatch(/^HELD: guards failed on feature: /)
+    expect(held).not.toContain("not this branch's fault")
+    expect(held).toContain('Fix it on feature')
+  })
+
   it('a target with no guards, or one that cannot be checked out: the branch\'s red stands as its own', async () => {
     const { git } = fakeGit({ treeAt: async (_c: string, dir: string) => { if (dir.endsWith('/target')) throw new Error('checkout failed') } })
     const { runs, runGate } = fakeGate((o) => (o.step === 'guards' ? { ok: false, log: RED_GUARDS, exitCode: 1 } : {}))

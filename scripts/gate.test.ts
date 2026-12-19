@@ -931,9 +931,10 @@ describe('a guard that did not run, and a red one by name', () => {
     expect(one.tail).toBe('Test Files  2 passed (2)\nError: guards exited green, but 1 of its 2 files ran no test: b.test.ts. A rule file that did not run holds nothing: no pass')
     const none = judgeFiles(step, { exitCode: 0, tail: '' }, null, repo)
     expect(none).toEqual({ exitCode: 1, tail: 'Error: guards exited green but its report could not be read, so none of its 2 files is known to have run: no pass' })
-    // A red run is itself, and a row that names no files is not read.
+    // A red run keeps its exit and names the files that did not run beside its failures; a row that names no files is not read.
     const red = { exitCode: 1, tail: 'FAIL' }
     expect(judgeFiles(step, red, null, repo)).toBe(red)
+    expect(judgeFiles(step, red, { success: false, testResults: [ran('a.test.ts')] }, repo)).toEqual({ exitCode: 1, tail: 'FAIL\nError: also, 1 of its 2 files ran no test: b.test.ts.' })
     expect(judgeFiles({ name: 'vitest' }, green, null, repo)).toBe(green)
     // Many: six by name, the rest counted.
     const many = { name: 'guards', files: Array.from({ length: 9 }, (_, i) => `f${i}.test.ts`) }

@@ -1241,7 +1241,14 @@ export function unrunFiles(files: readonly string[], report: JsonReport | null, 
  * guard that could not run never passes for the rules it holds; a report that cannot be read proves nothing ran.
  */
 export function judgeFiles(step: Pick<Step, 'name' | 'files'>, judged: { exitCode: number | null; tail: string }, report: JsonReport | null, repo: string): { exitCode: number | null; tail: string } {
-  if (judged.exitCode !== 0 || !step.files?.length) return judged
+  if (!step.files?.length) return judged
+  // Red already: the files that ran no test at all (none passed, none failed) are named beside its failures, so a
+  // missing rule file is never hidden by another's.
+  if (judged.exitCode !== 0) {
+    const ran = new Set((report?.testResults ?? []).filter((f) => (f.assertionResults ?? []).some((a) => a.status === 'passed' || a.status === 'failed')).map((f) => relTo(repo, f.name ?? '')))
+    const unrun = report?.testResults ? step.files.filter((f) => !ran.has(f)) : null
+    return unrun?.length ? { ...judged, tail: `${judged.tail}\nError: also, ${unrun.length} of its ${step.files.length} files ran no test: ${unrun.slice(0, 6).join(', ')}${unrun.length > 6 ? `, and ${unrun.length - 6} more` : ''}.` } : judged
+  }
   const unrun = unrunFiles(step.files, report, repo)
   const note =
     unrun === null

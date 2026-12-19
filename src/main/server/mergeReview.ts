@@ -2146,7 +2146,9 @@ function guardsRed(branch: string, target: string, result: GateRunResult, there:
   const theirs = there ? failedTestsOf(there.log) : []
   const own = there ? tests.filter((t) => !theirs.includes(t)) : tests
   const named = (list: string[]): string => `${list[0]}${list.length > 1 ? `, and ${list.length - 1} more` : ''}`
-  if (there && !own.length) {
+  // Guard files that ran no test on the branch and did on the target (a file it deleted) are its own fault, named or not.
+  const unrun = (r: GateRunResult): string => /files ran no test: (.+?)\.(?: A rule file|$)/m.exec(r.log)?.[1] ?? ''
+  if (there && !own.length && (!unrun(result) || unrun(result) === unrun(there))) {
     const detail = `red on ${target} too: ${tests.length ? named(tests) : plainDetail(there)}`
     return { line: `Guards failed on ${branch} and on ${target} too: ${tests.length ? named(tests) : plainDetail(result)}`, detail, notOurs: true }
   }
