@@ -11,7 +11,7 @@ import { recordFlush, recordSlowFlush, timed } from './stalls'
 import { ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
 import type { EventReader } from './dbWorkers'
 import { dirname } from 'node:path'
-import type { LinkFrom } from '@shared/events'
+import type { LinkFrom, OpenedRepo, SessionRepo } from '@shared/events'
 import { PageRows, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
 import type { EventsPage } from '@shared/wire'
 import type { AgentEvent, ClearedNeed, EndedTask, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
@@ -92,6 +92,21 @@ export function openDb(path: string): DatabaseSync {
       native_id  TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS session_repos (
+      session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      link_id TEXT NOT NULL,
+      sector TEXT NOT NULL,
+      workspace_id TEXT NOT NULL,
+      project_id TEXT,
+      base TEXT NOT NULL,
+      target TEXT NOT NULL,
+      cwd TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK(mode IN ('read', 'write')),
+      branch TEXT,
+      CHECK ((mode = 'read') = (branch IS NULL)),
+      PRIMARY KEY (session_id, link_id),
+      UNIQUE (session_id, workspace_id)
     );
     CREATE TABLE IF NOT EXISTS events ${EVENTS_COLUMNS};
     CREATE TABLE IF NOT EXISTS workspaces (
@@ -1338,29 +1353,75 @@ export class Store {
     return this.rowWritten(id)
   }
 
-  /** repo_open is one-way. A move that froze this row first wins. */
-  openJobRepo(id: string, repo: NonNullable<SessionMeta['openedRepo']>): SessionMeta {
-    return this.requireProjectPress(id, repo)
+  /** Keep the first checkout readable by older hosts. Old rows and moves
+   * carry only opened_repo. Import that branch on the next open. */
+  private withRepos = (row: SessionRowRaw): SessionMeta => {
+    const meta = toMeta(row)
+    if (meta.openedRepo) {
+      const repos = this.stmt(`SELECT link_id AS linkId, sector, workspace_id AS workspaceId,
+        project_id AS projectId, base, target, cwd, mode, branch FROM session_repos
+        WHERE session_id = ? ORDER BY rowid`).all(meta.id) as unknown as SessionRepo[]
+      if (repos.length) meta.openedRepos = repos
+    }
+    return meta
   }
 
-  /** A protected write is admitted only after the recipient and its local
-   * descendants are durable. Far starter ids belong to another computer.
-   * Only repo_open may also set opened_repo. Neither operation clears a bit. */
-  requireProjectPress(id: string, repo?: NonNullable<SessionMeta['openedRepo']>): SessionMeta {
-    const opening = repo ? 1 : 0
+  openJobRepo(id: string, checkout: OpenedRepo | SessionRepo): SessionMeta {
+    const { mode, branch, ...repo } = 'mode' in checkout ? checkout :
+      { ...checkout, mode: 'write' as const, branch: `tc/link-${id}` }
+    const insert = this.stmt(`INSERT INTO session_repos
+      (session_id, link_id, sector, workspace_id, project_id, base, target, cwd, mode, branch)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const add = (r: OpenedRepo, m: string, b: string | null) =>
+      insert.run(id, r.linkId, r.sector, r.workspaceId, r.projectId, r.base, r.target, r.cwd, m, b)
+    this.db.exec('SAVEPOINT open_repo')
+    let rows: { id: string }[]
+    try {
+      const session = this.getSession(id)
+      if (!session || session.agentType === 'reviewer') throw new Error('Cannot open a repo here.')
+      const first = session.openedRepo
+      if (first && !session.openedRepos) add(first, 'write', `tc/link-${id}`)
+      const previous = session.openedRepos?.find(r => r.linkId === repo.linkId)
+      if (previous) {
+        if (previous.mode !== 'read' || mode !== 'write' || previous.workspaceId !== repo.workspaceId ||
+            previous.sector !== repo.sector || previous.projectId !== repo.projectId || previous.base !== repo.base ||
+            previous.target !== repo.target) throw new Error('The checkout changed.')
+        this.stmt("UPDATE session_repos SET mode = 'write', cwd = ?, branch = ? WHERE session_id = ? AND link_id = ?")
+          .run(repo.cwd, branch, id, repo.linkId)
+      } else add(repo, mode, branch)
+      if (!first || first.linkId === repo.linkId)
+        this.stmt('UPDATE sessions SET opened_repo = ? WHERE id = ?').run(JSON.stringify(repo), id)
+      rows = this.markProjectPress(id, true)
+      this.db.exec('RELEASE open_repo')
+    } catch (error) {
+      this.db.exec('ROLLBACK TO open_repo; RELEASE open_repo')
+      throw error
+    }
+    return this.notifyPress(id, rows)
+  }
+
+  requireProjectPress(id: string): SessionMeta {
+    return this.notifyPress(id, this.markProjectPress(id, false))
+  }
+
+  /** A move that froze the row first wins. Far starters belong to another computer. */
+  private markProjectPress(id: string, opening: boolean) {
     const rows = this.stmt(`WITH RECURSIVE tree(id) AS (
-        SELECT id FROM sessions WHERE id = ? AND (? = 0 OR (scope = 'work' AND opened_repo IS NULL))
+        SELECT id FROM sessions WHERE id = ?
           AND moving_to IS NULL AND moving_from IS NULL AND moved_to IS NULL
         UNION
         SELECT s.id FROM sessions s JOIN tree t ON s.parent_id = t.id OR
           (s.far_starter IS NULL AND s.started_by = t.id) OR s.plan_thread_id = t.id
       ) UPDATE sessions SET
-        opened_repo = CASE WHEN id = ? AND ? THEN ? ELSE opened_repo END,
         project_press = CASE WHEN id = ? AND ? THEN project_press ELSE 1 END,
         updated_at = ?
       WHERE id IN (SELECT id FROM tree) RETURNING id`)
-      .all(id, opening, id, opening, repo ? JSON.stringify(repo) : null, id, opening, Date.now()) as { id: string }[]
-    if (!rows.length) throw new Error(repo ? 'This thread moved or already opened a repo.' : 'Cannot require approval on this thread here. The message was refused.')
+      .all(id, id, Number(opening), Date.now()) as { id: string }[]
+    if (!rows.length) throw new Error(opening ? 'This thread moved.' : 'Cannot require approval on this thread here. The message was refused.')
+    return rows
+  }
+
+  private notifyPress(id: string, rows: { id: string }[]) {
     const opened = this.rowWritten(id)!
     for (const row of rows) if (row.id !== id) this.rowWritten(row.id)
     return opened
@@ -1796,7 +1857,7 @@ export class Store {
   getSession(id: string): SessionMeta | null {
     const r = this.stmt(`SELECT * FROM sessions WHERE id = ? AND ${VISIBLE}`).get(id) as
       SessionRowRaw | undefined
-    return r ? toMeta(r) : null
+    return r ? this.withRepos(r) : null
   }
 
   /** Visible, unarchived root threads created before `before` with no row
@@ -1810,14 +1871,14 @@ export class Store {
            AND NOT EXISTS (SELECT 1 FROM cold.events c WHERE c.session_id = s.id)`
       )
       .all(before) as unknown as SessionRowRaw[]
-    return rows.map(toMeta)
+    return rows.map(this.withRepos)
   }
 
   childrenOf(parentId: string): SessionMeta[] {
     const rows = this
       .stmt(`SELECT * FROM sessions WHERE parent_id = ? AND ${VISIBLE} ORDER BY created_at DESC`)
       .all(parentId) as unknown as SessionRowRaw[]
-    return rows.map(toMeta)
+    return rows.map(this.withRepos)
   }
 
   /** A session's newest `user-text` rows, newest first, at most `limit` (the Outbox's reader of his words, outbox/ask.ts). */
@@ -2101,7 +2162,7 @@ export class Store {
     const rows = this
       .stmt(`SELECT * FROM sessions ${where} ORDER BY created_at DESC`)
       .all() as unknown as SessionRowRaw[]
-    return rows.map(toMeta)
+    return rows.map(this.withRepos)
   }
 
   /** The newest time each session's status rows may not go back to: its newest status row's appended by this
@@ -2765,7 +2826,7 @@ export class Store {
     const rows = this
       .stmt(`SELECT * FROM sessions WHERE project_id = ? AND sister_of IS NULL AND ${VISIBLE}`)
       .all(projectId) as unknown as SessionRowRaw[]
-    return rows.map(toMeta)
+    return rows.map(this.withRepos)
   }
 
   /** One-off chats hung directly off a workspace (no project). */
@@ -2773,7 +2834,7 @@ export class Store {
     const rows = this
       .stmt(`SELECT * FROM sessions WHERE workspace_id = ? AND sister_of IS NULL AND ${VISIBLE}`)
       .all(workspaceId) as unknown as SessionRowRaw[]
-    return rows.map(toMeta)
+    return rows.map(this.withRepos)
   }
 
   // ── settings (key/value, e.g. orchestrator policy) ─────────────────

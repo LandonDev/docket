@@ -764,6 +764,17 @@ export interface ClearedNeed {
   sends?: string[]
 }
 
+export interface OpenedRepo {
+  linkId: string
+  sector: string
+  workspaceId: string
+  projectId: string | null
+  base: string
+  target: string
+  cwd: string
+}
+export type SessionRepo = OpenedRepo & { mode: 'read' | 'write'; branch: string | null }
+
 export interface SessionMeta {
   id: string
   parentId: string | null
@@ -905,8 +916,10 @@ export interface SessionMeta {
   routineRunId?: string | null
   /** Inherited from a Work thread that opened a repo. Grants no checkout or tools. */
   projectPress?: true
-  /** A Work thread's one private checkout, fixed by repo_open on this computer. */
-  openedRepo?: { linkId: string; sector: string; workspaceId: string; projectId: string | null; base: string; target: string; cwd: string }
+  /** First checkout, in the shape older hosts read. */
+  openedRepo?: OpenedRepo
+  /** All checkouts, including the first. Only the host sets these. */
+  openedRepos?: SessionRepo[]
   /** A Work start from another host. Only 'clean' also rules out a routine. Never read from a create request. */
   farStarter?: 'clean' | 'no-project' | 'project' | 'unknown'
   /** The other side of a workspace link the thread came across (`sessions.link_from`, docs/agents/workspace-links.md), stamped once; absent otherwise. */
