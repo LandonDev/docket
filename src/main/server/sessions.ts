@@ -1,5 +1,6 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
+import { currentLedger } from './playbook/ledger'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -8036,8 +8037,9 @@ export class SessionRegistry {
     sessionId: string,
     patch: { fast?: boolean; ultrafast?: boolean; context1m?: boolean; model?: string },
     /** `hold`: the caller continues the thread itself, so what parked waits for that send.
-     *  `still`: asked once the old harness is down, right before the row changes; false changes nothing. */
-    opts: { hold?: boolean; still?: () => boolean } = {}
+     *  `still`: asked once the old harness is down, right before the row changes; false changes nothing.
+     *  `his`: the call is his own (playbook/ledger.ts `isHisCall`): a batch thread's change is kept in `his_changes`. */
+    opts: { hold?: boolean; still?: () => boolean; his?: boolean } = {}
   ): Promise<void> {
     const meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
@@ -8063,6 +8065,11 @@ export class SessionRegistry {
     const effort = modelChanged && isModeRung(meta.reasoning) ? { reasoning: clampReasoning(meta.provider, model!, meta.reasoning) } : {}
     const next = this.store.updateSession(sessionId, modelChanged ? { ...rest, model, ...effort } : rest)
     if (next) this.notifyMeta(next)
+    if (modelChanged && opts.his) {
+      const at = Date.now()
+      currentLedger()?.hisChange({ sessionId, kind: 'model', before: meta.model, after: model!, at })
+      if (effort.reasoning) currentLedger()?.hisChange({ sessionId, kind: 'reasoning', before: meta.reasoning, after: effort.reasoning, at })
+    }
     if (modelChanged) {
       this.expectAccount(sessionId, { fresh: true })
       this.releaseCapHold(sessionId, { drain: !opts.hold })
