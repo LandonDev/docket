@@ -1,16 +1,18 @@
 # Review before merge: an optional second model between the gate and the merge
 
-- [Project threads](workspace-links.md#project-threads) always need review.
-  The reviewer must check the diff and commit messages for job material.
+- [Project threads](workspace-links.md#project-threads) use the owning
+  project’s review setting. With review on, the reviewer checks the diff
+  and commit messages for job material.
   Reviewers get no Work tools or job key. A timeout holds the merge.
   A pass applies only to the same head, base and target on that branch.
   Even Merge anyway refuses a new project head. After a Work thread calls
-  [repo_open](workspace-links.md#a-job-opens-a-repo), the host uses its
-  pinned repo for the diff and its private branch for the head. It checks
-  the job link again under the landing lock. The reviewer reads a separate
+  [repo_open](workspace-links.md#a-job-opens-a-repo), `merge_branch {repo}`
+  uses that checkout’s project for review and its private branch for the head.
+  The landing gate runs even with review off. The host asks the workspace
+  home again under the lock, before the target moves and before the push. The reviewer reads a separate
   checkout of that head and keeps the Work fence.
   If the target moved, rebase and call `merge_branch` again.
-- For other threads, review defaults to off. Settings → Reviews holds the global set; a project's
+- Review defaults to off. Settings → Reviews holds the global set; a project's
   settings sheet (its Reviews section) overrides it whole, with "Use global
   setting" to go back. Keys: `review` and `review:project:<id>` in the
   settings table (`src/shared/review.ts` ReviewSettingsSchema: beforeMerge,

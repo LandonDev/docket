@@ -80,7 +80,9 @@ On the job side, `repo_open` keeps `TEMP_CODE_SCOPE=work`. Success adds
 `merge_branch` to Claude’s app server and the HTTP and stdio lists. Stdio
 also sends `notifications/tools/list_changed`. On resume the host sets
 `TEMP_CODE_REPO_OPEN=1` from the row. The host checks the stored checkout
-at dispatch. Only the reviewer may report findings.
+at dispatch. Pass the ID returned by `repo_open` as `merge_branch {repo}`.
+The host rejects read checkouts and IDs outside the thread’s own list.
+Only the reviewer may report findings.
 
 `listedTools` uses the flags that `bridgeMcpConfig` sets at spawn for the batch's tools (`BATCH_TOOLS`: `batch_rules`,
 `batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`, `restart_elsewhere`, `move_thread`) to a master
