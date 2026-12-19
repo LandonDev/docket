@@ -246,6 +246,31 @@ describe('RunPlanRunner', () => {
   })
 })
 
+describe('a start whose closing write failed', () => {
+  it('is read from the session it left at the next look, never made again', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest']], [['A', 'r1']])
+    w.runner.start('m', rev(w), 'all', 'window')
+    const write = w.store.write.bind(w.store)
+    let failed = false
+    w.store.write = (id, how, mutate) => {
+      if (!failed && how.op.startsWith('Started "A"')) {
+        failed = true
+        throw new Error('disk full')
+      }
+      return write(id, how, mutate)
+    }
+    await w.runner.tick('m')
+    expect(thread(w, 'A').starting).toBeDefined()
+    expect(thread(w, 'A').runs).toEqual([])
+    await w.runner.tick('m')
+    expect(w.calls.map(([t]) => t)).toEqual(['A'])
+    expect(thread(w, 'A').starting).toBeUndefined()
+    expect(thread(w, 'A').runs).toHaveLength(1)
+    expect(w.store.changes('m').map((c) => c.op)).toContain('Settled a start that was left open')
+  })
+})
+
 describe('one start per thread across a crash and a restart', () => {
   /** A host that dies inside a start: the mark is on disk, the start never answers. Then a new host on the same database. */
   async function crashInside(fate: 'never-made' | 'made-with-brief' | 'made-without-brief' | 'unnamed') {
