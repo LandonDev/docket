@@ -73,6 +73,9 @@ export interface TrackRun {
   /** the worked clock at its first sign of a review (a reviewer spawned, a status that names one) and at its first call to land: where its work gave way to each (work.ts "phases") */
   reviewAt?: number
   landAt?: number
+  /** a call of its to land answered "NOT LANDED YET" (it waited in line, or a message freed it) and the landing went
+   *  on with no call on it: the worked clock stops while the thread waits, so its land phase is no landing's length */
+  letGo?: true
   /** how many times it has changed minutes it had given (a rename of what is left): its restatements */
   restates?: number
   /** the worked clock when a call of its to land was last refused */
@@ -126,7 +129,7 @@ export interface Track {
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
   | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number; /** the estimate judged was a restatement, and which words asked the thread for its minutes */ re?: true; words?: number }
-  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean; /** the worked clock when its review began and when it first called to land, and whether its messages named a round limit */ reviewAt?: number; landAt?: number; capped?: boolean; milestones?: Milestone[] }
+  | { fact: 'run'; first: boolean; /** the minutes the thread first gave its steps, summed (ms), when every one had some; and the words that asked for them */ said?: number; words: number; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean; /** the worked clock when its review began and when it first called to land, and whether its messages named a round limit */ reviewAt?: number; landAt?: number; /** a call to land let go and the landing went on without it (`Run.letGo`) */ letGo?: true; capped?: boolean; milestones?: Milestone[] }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
 
@@ -323,6 +326,7 @@ function endRun(t: Track, ts: number, facts: TrackFact[], cut = false): void {
     clean: !open,
     ...(run.reviewAt !== undefined ? { reviewAt: run.reviewAt } : {}),
     ...(run.landAt !== undefined ? { landAt: run.landAt } : {}),
+    ...(run.letGo ? { letGo: true as const } : {}),
     ...(run.capped ? { capped: true } : {})
   })
 }
@@ -420,6 +424,9 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
         // teach the history's landing length; whether the landing was refused is the merge service's word, not this
         // text's (`foldRefusal`): "NOT LANDED YET" is a call let go, and the landing it left may still go through.
         facts.push({ fact: 'landing', took: ts - t.landing.since, at: ts, ok: landedOk(String(event.output ?? '')) })
+        // Let go: the landing waits its turn or runs on with no call, and the thread is free or ends its turn. Its run
+        // teaches no land phase (replay.ts `learn`): the worked clock missed the wait.
+        if (t.run && /^\s*NOT LANDED YET/.test(String(event.output ?? ''))) t.run.letGo = true
         t.landing = null
       }
       break

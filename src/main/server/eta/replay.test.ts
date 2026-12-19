@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { stripEstimate } from './kinds'
 import { Model, type Stats } from './model'
+import { phaseKey } from './work'
 import { learn, batchLooks, batchShots, outlookAllDone, percentMiss, percentRows, replay, START_POINT, statedPercent, summarize, summarizeBatches, type ReplayShot, type Trace } from './replay'
 import type { Blend } from './work'
 
@@ -259,4 +260,20 @@ it('learns time to finish only from past completed phases and keeps Persistent o
   expect(model.get('remaining-review-1')).toBeUndefined()
   learn(model, fact, ctx)
   expect(model.read('remaining-review-1/capped/resumed/gpt')?.median).toBeCloseTo(300000)
+})
+
+describe('a land phase from a call that let go', () => {
+  it('learns none: the queue wait it left out would teach landings take seconds; a call that waited teaches its own', () => {
+    const who = { type: 'implementation', family: 'opus', batch: true }
+    const run = (letGo: boolean) => ({ fact: 'run' as const, first: true, words: 10, startedAt: 0, took: 40 * 60_000, wall: 40 * 60_000, at: 0, turned: true, tasks: 3, brief: 0, steers: 0, rounds: 0, heldLandings: 0, clean: true, landAt: 40 * 60_000 - 2_000, ...(letGo ? { letGo: true as const } : {}) })
+    const key = phaseKey('land', { ...who, first: true, capped: false })
+    const freed = new Model()
+    learn(freed, run(true), who)
+    expect(freed.get(key)).toBeUndefined()
+    // Its other parts still teach: it did land, and its work ran up to the call.
+    expect(freed.get(phaseKey('landed', { ...who, first: true, capped: false }))?.n).toBe(1)
+    const waited = new Model()
+    learn(waited, run(false), who)
+    expect(waited.get(key)?.n).toBe(1)
+  })
 })

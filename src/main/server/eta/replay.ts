@@ -103,7 +103,9 @@ export function learn(model: Model, fact: TrackFact, ctx: Who): void {
         model.add(phaseKey('review', who), Math.max((landAt ?? fact.took) - reviewAt, 30_000))
         model.add(phaseKey('rounds', who), Math.max(fact.rounds, 1))
       }
-      if (landAt !== undefined) model.add(phaseKey('land', who), Math.max(fact.took - landAt, 10_000))
+      // A call that let go (it waited in line, or a message freed it) left the landing to run with the thread idle or
+      // elsewhere: the worked clock has no part of the wait, so the run's land phase is no landing's length.
+      if (landAt !== undefined && !fact.letGo) model.add(phaseKey('land', who), Math.max(fact.took - landAt, 10_000))
     }
   } else if (fact.fact === 'round') {
     model.add('review-round', Math.max(fact.took, 30_000))
