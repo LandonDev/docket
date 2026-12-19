@@ -1,4 +1,5 @@
 import { limitModelName } from './codexBuckets'
+import { clockWords } from './etaWords'
 import type { Failure, LimitWindow, SessionMeta } from './events'
 
 /**
@@ -20,8 +21,10 @@ export const RESUME_STALE_MS = 24 * 60 * 60_000
 export const RESUME_LONGEST_MS = 8 * 24 * 60 * 60_000
 /** How long past a known reset the host keeps looking for room before it gives the stop up: a night. */
 export const RESET_MARGIN_MS = RESUME_NIGHT_MS
-/** How long after a stop the host first looks at it, by the resumes its tree has had tonight. */
-export const RESUME_BACKOFF_MS = [30_000, 120_000, 600_000] as const
+/** How long after a stop the host first looks at it, by the tries its tree has had tonight. The last is the wait
+ *  between tries past the third: a nudge that never goes in does not spend the night (`decideResume`), so a stop may
+ *  be tried more than three times, an hour apart. */
+export const RESUME_BACKOFF_MS = [30_000, 120_000, 600_000, 3_600_000] as const
 /** The same for a turn the provider cut, spaced wider: a link that drops for a quarter of an hour (a Wi-Fi blip at
  *  night) must not spend the night's three tries in it. */
 export const CUT_BACKOFF_MS = [60_000, 600_000, 3_600_000] as const
@@ -32,13 +35,16 @@ export const FABLE_FALLBACK_MODEL = 'claude-opus-5-5'
 export const isFableModel = (provider: string, model: string | null | undefined): boolean => provider === 'claude' && /^claude-fable-/.test(model ?? '')
 
 /** `limit`: a usage window is spent, and the thread goes on when the model has room again.
- *  `cut`: the provider cut the turn (overloaded, a per-minute limit, a dropped stream, a dead harness), and asking again is the fix. */
-export type StopWhy = 'limit' | 'cut'
+ *  `cut`: the provider cut the turn (overloaded, a per-minute limit, a dropped stream, a dead harness), and asking again is the fix.
+ *  `setup`: Codex could not set its account up (`account_setup`); the account is out of routing, and the thread goes
+ *  on at once on another account with room, or waits for one as a limit stop does. */
+export type StopWhy = 'limit' | 'cut' | 'setup'
 
 /** Which resume a failure is owed, or null: a failure asking again would not change. */
 export function stopWhyOf(failure: Pick<Failure, 'kind' | 'limit'> | null | undefined): StopWhy | null {
   if (!failure) return null
   if (failure.kind === 'quota') return 'limit'
+  if (failure.kind === 'account_setup') return 'setup'
   if (failure.kind === 'rate_limited') return !failure.limit?.window || failure.limit.window === 'transient' ? 'cut' : 'limit'
   if (failure.kind === 'network' || failure.kind === 'harness_crashed') return 'cut'
   return null
@@ -52,6 +58,8 @@ export interface StopView {
   triedAt?: number
   /** Host resumes the thread's tree has had inside the night. */
   made: number
+  /** Of `made`, the tries whose nudge the harness took; absent, every try is taken as gone in. */
+  sent?: number
   /** The failure still shows: nothing has cleared it (a continue, a message, the turn going on). */
   failed: boolean
   /** Between turns, with no switch of account in flight: a continue would land. */
@@ -107,22 +115,32 @@ export function staleAt(v: Pick<StopView, 'why' | 'stoppedAt' | 'resetsAt'>): nu
 export function decideResume(v: StopView, now: number, given?: readonly number[]): ResumeDecision {
   const waits = given ?? (v.why === 'cut' ? CUT_BACKOFF_MS : RESUME_BACKOFF_MS)
   if (v.archived || !v.failed) return { do: 'drop' }
+  // A stop that waits for room: on its own account or another, never on a clock alone.
+  const forRoom = v.why !== 'cut'
   const fallback = v.why === 'limit' && v.room !== true && v.fallback
   if (!v.enabled && !fallback) return { do: 'off' }
   if (v.paused || !v.atRest) return { do: 'wait', until: null }
   if (now > staleAt(v)) return { do: 'give-up', why: 'stale' }
-  if (v.made >= RESUME_CAP) return { do: 'give-up', why: 'cap' }
+  if (!underCap(triesCounted(v.why, v.made, v.sent))) return { do: 'give-up', why: 'cap' }
   if (v.why === 'limit' && v.blind && v.room !== true && !fallback) return { do: 'give-up', why: 'blind' }
-  const backoff = v.why === 'limit' && v.made === 0 ? 0 : waits[Math.min(v.made, waits.length - 1)]
+  const backoff = forRoom && v.made === 0 ? 0 : waits[Math.min(v.made, waits.length - 1)]
   // The clock runs from the last try that failed, so a host that wakes late spaces the rest as it would have.
   const due = Math.max(Math.max(v.stoppedAt, v.triedAt ?? 0) + backoff, v.why === 'cut' ? (v.liftsAt ?? 0) : 0)
   if (now < due) return { do: 'wait', until: due }
-  if (v.why === 'limit' && v.room !== true && !fallback) return { do: 'wait', until: null }
+  if (forRoom && v.room !== true && !fallback) return { do: 'wait', until: null }
   return { do: 'resume', fallback }
 }
 
 /** Whether the cap leaves room for one more host resume of a tree. */
 export const underCap = (made: number): boolean => made < RESUME_CAP
+
+/**
+ * The tries the night's cap counts. For a stop that waits for room, only those whose nudge went in: a nudge that
+ * never reached the thread was no resume of it, and the next try takes the next account with room. Counted whole,
+ * three nudges that stood down in twelve minutes left a thread "waiting for you" with room on another account
+ * (28 times in the 30 days to 2026-12-19). A cut turn is counted whole, as ever: its tries are spaced by a clock.
+ */
+export const triesCounted = (why: StopWhy, made: number, sent: number | undefined): number => (why === 'cut' ? made : Math.min(made, sent ?? made))
 
 /** The words a limit window goes by in a line he reads: "Fable", "5-hour", "weekly"; a Codex model's own bucket
  *  by the model's name ("GPT-6.3 Astra"). */
@@ -135,6 +153,7 @@ export function limitName(window: LimitWindow | undefined): string {
 /** The nudge's reason, as the `<continue-run>` line reads it. */
 export function resumeReason(why: StopWhy | 'fallback', summary: string | null | undefined): string {
   if (why === 'fallback') return 'the Fable usage limit; the app moved this thread to Opus 5.5, so carry on as you were'
+  if (why === 'setup') return 'an account Codex could not set up, not by anything you did; the app moved this thread to another account and resumed it by itself'
   return why === 'limit'
     ? 'a usage limit that has room again; the app resumed this thread by itself'
     : `the provider cutting the turn${summary ? ` (${summary})` : ''}, not by anything you did; the app resumed this thread by itself`
@@ -146,7 +165,7 @@ export const RESUME_CAP_WORDS = `Up to ${RESUME_CAP} times in ${RESUME_NIGHT_HOU
 /** The notice row for one host resume: "Resumed after a usage limit, 2 of 3 in 12 hours". A Fable thread that went
  *  on as Opus 5.5 says so in the same line. One line, no period, as every notice reads. */
 export function resumedWords(why: StopWhy | 'fallback', made: number): string {
-  const after = why === 'fallback' ? 'on Opus 5.5 after Fable ran out' : why === 'cut' ? 'after a dropped turn' : 'after a usage limit'
+  const after = why === 'fallback' ? 'on Opus 5.5 after Fable ran out' : why === 'cut' ? 'after a dropped turn' : why === 'setup' ? 'on another account' : 'after a usage limit'
   return `Resumed ${after}, ${made} of ${RESUME_CAP} in ${RESUME_NIGHT_HOURS} hours`
 }
 
@@ -160,6 +179,23 @@ export function gaveUpWords(why: GiveUpWhy, made: number, sent = made): string {
 }
 
 const times = (n: number): string => (n === 1 ? 'once' : `${n} times`)
+
+/** When room returns, after a give-up's words: "; room returns Mon 6:47 PM". Nothing when no host can say, or the time has passed. */
+export function roomReturnsWords(resetsAt: number | null | undefined, now: number, zone?: string): string {
+  return resetsAt !== null && resetsAt !== undefined && resetsAt > now ? `; room returns ${clockWords(resetsAt, now, zone)}` : ''
+}
+
+/**
+ * The one line a stopped thread and its parent are told at the stop, when no account of the provider has room for
+ * the model: what is out, when it is back, and what can be done. The thread or its parent decides; the app picks no
+ * model for it. `tool` names the call that lists what has room now.
+ */
+export function noRoomLine(o: { model: string; accounts: string; resetsAt: number | null; now: number; zone?: string; resumes: boolean; tool?: string }): string {
+  const back = o.resetsAt !== null && o.resetsAt > o.now ? ` until ${clockWords(o.resetsAt, o.now, o.zone)}` : ''
+  const then = o.resumes ? (back ? ' The app resumes it then by itself.' : ' The app resumes it by itself when room returns.') : ''
+  const pick = o.tool ? ` (${o.tool} lists what has room now)` : ''
+  return `${o.model} has no room on any ${o.accounts} account${back}.${then} To go on sooner, use another model${pick}.`
+}
 
 /** What a parent or master is told when the host gives a child up: why, what it tried, and how many of those tries went
  *  in. "Resumed" only for a nudge the harness took; a day's wait only when it waited one. */

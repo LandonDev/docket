@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { CATALOG, setInstalledCodexVersion } from '@shared/catalog'
 import { clockWords } from '@shared/etaWords'
+import { setCodexOwnAccount } from './codexTiers'
 import type { DriverCtx } from './types'
 
 /**
@@ -61,7 +62,7 @@ vi.mock('../batch', () => ({ masterEditRefusal: () => null }))
 const driverNotes = vi.fn<(body: string) => void>()
 vi.mock('../stalls', async (importOriginal) => ({ ...(await importOriginal<typeof import('../stalls')>()), recordDriverNote: (body: string) => driverNotes(body) }))
 
-const { codexDriver, codexWarm, bootOptions, codexEffort, codexInputs, codexErrorOf, codexBuckets, modelInputsOf, listedContextWindow, webSearchInput, CODEX_MAPPED_ITEMS } = await import('./codex')
+const { codexDriver, codexWarm, bootOptions, codexEffort, codexInputs, codexErrorOf, codexBuckets, ownReadIsOf, modelInputsOf, listedContextWindow, webSearchInput, CODEX_MAPPED_ITEMS } = await import('./codex')
 
 const base = {
   id: 'sess-1',
@@ -535,6 +536,8 @@ describe('the one real 6.3 turn (fixtures/codex/turn-astra-low-0177.jsonl)', () 
       else return false
       return true
     })
+    // The recording's computer was signed in to Codex as the account the thread spent from: its boot read is that account's.
+    setCodexOwnAccount('acct-spawn')
     const { handle } = await boot(script, {}, astra)
     await handle.send('Reply with the single word ok.')
     expect(turnStarts()[0].params).toMatchObject({ effort: 'low', input: [{ type: 'text', text: 'Reply with the single word ok.' }] })
@@ -546,6 +549,7 @@ describe('the one real 6.3 turn (fixtures/codex/turn-astra-low-0177.jsonl)', () 
     const at = errors[0].limit!.resetsAt!
     // The refusal came at 2026-12-11 3:46 PM Central; the week lifts Monday.
     expect(clockWords(at, 1_797_020_788_000, 'America/Chicago')).toBe('Mon 10:04 PM')
+    setCodexOwnAccount(null)
     expect(driverNotes.mock.calls.some((c) => c[0].includes('fallback'))).toBe(false)
     expect(of('turn-complete')).toHaveLength(1)
     expect(of('status').map((e) => e.status)).toEqual(['running', 'idle'])
@@ -671,5 +675,17 @@ describe('the large window (slice W)', () => {
     await settle(10)
     expect(of('context').at(-1)).toMatchObject({ tokens: 3000, window: 828_400 })
     await handle.dispose()
+  })
+})
+
+describe('Codex\'s own usage read is filed only under the account it describes (2026-12-18)', () => {
+  it('a routed sign-in is the thread\'s account; the computer\'s own sign-in is filed only on that same account', () => {
+    expect(ownReadIsOf('open@example.com', true, null)).toBe(true)
+    expect(ownReadIsOf('open@example.com', false, 'full@example.com')).toBe(false)
+    expect(ownReadIsOf('Full@Example.com', false, 'full@example.com')).toBe(true)
+    // Not knowing whose sign-in it is files nothing: the gateway's poll reads each account by name.
+    expect(ownReadIsOf('open@example.com', false, null)).toBe(false)
+    // A thread with no route spends from the computer's own sign-in: its read is that thread's.
+    expect(ownReadIsOf(null, false, 'full@example.com')).toBe(true)
   })
 })

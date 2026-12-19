@@ -93,6 +93,22 @@ export interface Choice {
   vanished?: { pin?: string; sticky?: string }
 }
 
+/**
+ * A report as routing judges it. A Claude account's `Credits` window is its extra-usage balance: spent, it means no
+ * overage past the plan, never that the plan is used up. Core counts any full Credits window as no room
+ * (aliax-core `blockedWindow`), and so one Claude account, Credits at 100% since 2026-10-22 and Fable 0%, took no
+ * thread from 2026-12-12 while eleven of fourteen others had no Fable left. It had served 43 threads on 2026-11-29
+ * with the same Credits reading. Its "out of usage credits" stops of 2026-11-24 came with Fable at 100%: the plan's
+ * own window, which still decides. So a Claude report loses that window before any room is judged; every other
+ * service keeps it (Codex's spend limits are its whole account).
+ */
+export function planReport<R extends UsageReport | undefined | null>(serviceId: ServiceId, report: R): R {
+  if (!report || serviceId !== 'claude-code' || !report.windows.some((w) => w.label === 'Credits')) return report
+  return { ...report, windows: report.windows.filter((w) => w.label !== 'Credits') }
+}
+
+export const planReports = (serviceId: ServiceId, reports: UsageReport[]): UsageReport[] => reports.map((r) => planReport(serviceId, r))
+
 export interface EligibilityInput {
   serviceId: ServiceId
   out?: string[]
@@ -105,7 +121,7 @@ export interface EligibilityInput {
 /** The same health, usage and cooldown rule for a spawn and a failover. */
 export function eligible(name: string, { serviceId, out = [], reports, headroom, tiers, now }: EligibilityInput): boolean {
   return !out.includes(name) &&
-    hasRoom(serviceId, reports.find((r) => r.profileName === name), tiers, now) &&
+    hasRoom(serviceId, planReport(serviceId, reports.find((r) => r.profileName === name)), tiers, now) &&
     (headroom?.[name]?.throttledUntil ?? 0) <= now
 }
 
@@ -160,7 +176,7 @@ export function chooseAccount({ pin, current: given, stored = null, model, provi
   if (hold && known(given)) return withVanished({ route: { account: given, pin: false }, current: given })
   if (headroom) return withVanished(withService(chooseScored({ pin, current: given, model, serviceId, snap, known, room, load: effectiveLoad, headroom, lastActiveAt, fresh, now })))
   const pick = (tried: string[]): string | null =>
-    pickFromCache({ serviceId, model, scoped: true, profiles: snap.profiles.filter((p) => room(p.name)), reports: snap.reports, tried: [...tried, ...out], load: effectiveLoad, cap: DEFAULT_THREAD_CAP, now })
+    pickFromCache({ serviceId, model, scoped: true, profiles: snap.profiles.filter((p) => room(p.name)), reports: planReports(serviceId, snap.reports), tried: [...tried, ...out], load: effectiveLoad, cap: DEFAULT_THREAD_CAP, now })
 
   if (known(pin)) {
     const expected = room(pin) ? pin : known(current) && room(current) ? current : (pick([pin]) ?? pin)
@@ -208,7 +224,7 @@ interface ScoredInput {
 function chooseScored({ pin, current, model, serviceId, snap, known, room, load, headroom, lastActiveAt, fresh, now }: ScoredInput): Choice {
   const usable = (name: string | null): name is string => known(name) && room(name)
   const ranked = (except: string[]) =>
-    rankAccounts({ serviceId, model, names: snap.profiles.map((p) => p.name).filter((n) => usable(n) && !except.includes(n)), reports: snap.reports, headroom, load, now })
+    rankAccounts({ serviceId, model, names: snap.profiles.map((p) => p.name).filter((n) => usable(n) && !except.includes(n)), reports: planReports(serviceId, snap.reports), headroom, load, now })
   if (known(pin)) {
     const expected = usable(pin) ? pin : usable(current) ? current : (ranked([pin])[0]?.name ?? pin)
     return { route: { account: pin, pin: true }, current: expected }

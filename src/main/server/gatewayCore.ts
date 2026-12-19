@@ -31,6 +31,7 @@ import { newTrace, upstreamTrace, type UpstreamTrace } from './upstream'
 import { GatewayControlTimeout } from './gatewayWire'
 import { shapeEnabled, shapeLine, startShape } from './gatewayShape'
 import { dropRoutedPlaceholder } from './drivers/codexSignIn'
+import { isAccountsCheck, nameSelected, selectedAccount } from './gatewayDiscovery'
 
 /**
  * The gateway's byte path, wherever it runs: the listeners, the scope
@@ -415,8 +416,11 @@ export class GatewayCore {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse, scope?: RouteScope): Promise<void> {
+    // The account Codex itself selected, read before the placeholder goes: the accounts check must name it.
+    let selected = ''
     if (scope) {
       req.url = scopedCodexPath(req.url ?? '/', scope)
+      selected = selectedAccount(req.headers)
       // A computer signed in through the gateway alone: its placeholder account id never goes upstream.
       dropRoutedPlaceholder(req.headers)
     } else req.url = rebindWarmPath(req.url ?? '/', (id) => this.warm.get(id))
@@ -482,10 +486,13 @@ export class GatewayCore {
       sample(this.byteTimes, outAt - trace.firstByteAt)
       if (sampling) c.onSendTiming?.({ thread, id: rec.id, phase: 'first-byte', at: performance.timeOrigin + trace.firstByteAt })
     }) as unknown as ServerResponse
+    // Codex's routing discovery alone is held whole, so its answer can name the account Codex selected (gatewayDiscovery.ts).
+    const discovery = selected !== '' && rec.method === 'GET' && parsed.service === 'codex' && parsed.scope !== null && parsed.scope.service !== 'meta' && isAccountsCheck(parsed.rest)
+    const to = discovery ? (new DiscoveryResponse(relay, selected) as unknown as ServerResponse) : relay
     let out: Awaited<ReturnType<typeof forward>>
     try {
       out = await upstreamTrace.run(trace, () =>
-        parsed.scope && serviceId ? this.forwardScoped(req, relay, parsed.service, serviceId, parsed.scope) : this.forward(req, relay)
+        parsed.scope && serviceId ? this.forwardScoped(req, to, parsed.service, serviceId, parsed.scope) : this.forward(req, to)
       )
     } finally {
       res.off('close', onClose)
@@ -669,6 +676,76 @@ export class HeldResponse {
     this.through = true
     this.res.writeHead(401, headers)
     this.res.end(Buffer.concat(chunks))
+  }
+}
+
+/** An accounts check is a few hundred bytes; an answer past this is no account list and goes through as it comes. */
+const DISCOVERY_MAX_BYTES = 256 * 1024
+
+/**
+ * The response forward writes to for Codex's routing discovery alone: a 200 is kept whole until it ends, then sent
+ * naming the account Codex selected (`nameSelected`) or, when there is nothing to rename, as the bytes it came in.
+ * Any other status goes straight through.
+ */
+export class DiscoveryResponse {
+  private held: { headers: Record<string, string>; chunks: Buffer[]; bytes: number } | null = null
+
+  constructor(private readonly res: ServerResponse, private readonly selected: string) {}
+
+  get headersSent(): boolean {
+    return this.held !== null || this.res.headersSent
+  }
+
+  writeHead(status: number, headers: Record<string, string> = {}): this {
+    if (status === 200) this.held = { headers, chunks: [], bytes: 0 }
+    else this.res.writeHead(status, headers)
+    return this
+  }
+
+  write(chunk: Buffer | string): boolean {
+    if (!this.held) return this.res.write(chunk)
+    this.keep(chunk)
+    if (this.held.bytes <= DISCOVERY_MAX_BYTES) return true
+    const { headers, chunks } = this.held
+    this.held = null
+    this.res.writeHead(200, headers)
+    return this.res.write(Buffer.concat(chunks))
+  }
+
+  once(event: string, fn: () => void): this {
+    // Nothing held ever waits for room.
+    if (this.held && event === 'drain') fn()
+    else this.res.once(event, fn)
+    return this
+  }
+
+  end(data?: Buffer | string): this {
+    if (!this.held) {
+      this.res.end(data)
+      return this
+    }
+    if (data) this.keep(data)
+    const { headers, chunks } = this.held
+    this.held = null
+    const came = Buffer.concat(chunks)
+    const named = nameSelected(came.toString('utf8'), this.selected)
+    if (named === null) {
+      this.res.writeHead(200, headers)
+      this.res.end(came)
+      return this
+    }
+    const body = Buffer.from(named)
+    // Core already left out the upstream's length and encoding (fetch decoded the body); the new body states its own.
+    const kept = Object.fromEntries(Object.entries(headers).filter(([k]) => !['content-length', 'content-encoding'].includes(k.toLowerCase())))
+    this.res.writeHead(200, { ...kept, 'content-length': String(body.length) })
+    this.res.end(body)
+    return this
+  }
+
+  private keep(chunk: Buffer | string): void {
+    const bytes = Buffer.from(chunk)
+    this.held!.chunks.push(bytes)
+    this.held!.bytes += bytes.length
   }
 }
 

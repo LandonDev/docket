@@ -147,6 +147,7 @@ const FAILURE_LINES: Record<FailureKind, [summary: string, cause: string]> = {
   quota: ['work@example.com has nothing left to spend', 'the plan is out of credits'],
   key_invalid: ['Meta refused the key build-key', 'the key was revoked or never valid'],
   model_not_on_plan: ['GPT-6.3 Astra is not open to work@example.com', "OpenAI refused the model for the account's Pro plan: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset."],
+  account_setup: ['Codex could not set up work@example.com', 'Not a usage limit: no usage was spent and nothing waits on a reset. Codex on this computer is signed in to another account: sign Codex in to work@example.com here, or pin the thread to the account Codex is signed in to.'],
   model_unavailable: ['claude-fable-5-1 is not available here', 'the model is orchestrators-only on this host'],
   network: ['api.anthropic.com could not be reached', 'the socket closed before the first byte'],
   harness_crashed: ['The harness exited mid-turn', 'claude exited with code 137'],

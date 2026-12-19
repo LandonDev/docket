@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configure, pinProfile, pinnedProfile, vault, type ServiceView, type UsageReport } from 'aliax-core'
 import { HeadroomStore } from './headroom'
-import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, OUT_RETRY_MS, OUT_UNPROBED_MS, READ_ASK_MS, RATE_REFRESH_MS, UNSERVED_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
+import { AccountsService, accountsPusher, ACCOUNTS_PUSH_MS, BROKEN_RETRY_MS, OUT_RETRY_MS, OUT_UNPROBED_MS, READ_ASK_MS, RATE_REFRESH_MS, UNSERVED_MS, RESET_GRACE_MS, type AccountsDeps, pickableChange, type PickableChange } from './accounts'
 import type { AccountHeadroom, AccountsSnapshot } from '@shared/accounts'
 
 /**
@@ -683,5 +683,72 @@ describe('pickableChange', () => {
     expect(pickableChange(picture(), picture({ claude: { pinned: 'b@x.com', out: [], throttled: [], profiles: [['a@x.com', false, []], ['b@x.com', false, []]] } }))).toEqual({ claude: 'all' })
     expect(pickableChange(null, picture())).toEqual({ claude: 'all', codex: 'all' })
     expect(pickableChange(picture(), picture())).toBeNull()
+  })
+})
+
+describe('limits read right (round seven)', () => {
+  it('an account Codex could not set up leaves routing until it answers, owed one notice, and comes back after the hold', async () => {
+    ;({ cleanup } = fixture())
+    vault.upsertProfile('codex', { name: 'd@x.com', accountId: '4', email: 'd@x.com', createdAt: 4 })
+    vault.saveSecret('codex', 'd@x.com', '{}')
+    let now = 1_800_000_000_000
+    const { svc } = service({ now: () => now, load: () => ({}) })
+    await svc.list()
+    expect(svc.markBroken('codex', 'c@x.com', 'selected workspace missing from routing discovery')).toBe(true)
+    // Told once: later faults on it add no notice.
+    expect(svc.markBroken('codex', 'c@x.com', 'selected workspace missing from routing discovery')).toBe(false)
+    expect(svc.outFor('codex')).toEqual(['c@x.com'])
+    const meta = { id: 's', provider: 'codex', model: 'gpt-6.3-astra', account: 'c@x.com' } as never
+    expect(svc.routeFor(meta, null).current).toBe('d@x.com')
+    expect(svc.roomElsewhere('codex', 'gpt-6.3-astra', 'd@x.com')).toBe(false)
+    // The cheap read says why it is out and when it is tried again.
+    expect(svc.limitsNow().out).toContainEqual({ provider: 'codex', account: 'c@x.com', why: 'setup', until: now + BROKEN_RETRY_MS })
+    // A request it answers lifts the mark at once, and a later fault is news again.
+    svc.markAnswered('codex', 'c@x.com')
+    expect(svc.outFor('codex')).toEqual([])
+    expect(svc.markBroken('codex', 'c@x.com', 'x')).toBe(true)
+    now += BROKEN_RETRY_MS
+    expect(svc.outFor('codex')).toEqual([])
+  })
+
+  it('the picture carries routing\'s own verdict: an account out whole, and the models one has no room for', async () => {
+    ;({ cleanup } = fixture())
+    const reports = (id: string): UsageReport[] =>
+      id === 'claude-code'
+        ? [
+            { profileName: 'a@x.com', windows: [{ label: '5h', usedPercent: 10 }, { label: 'Fable', usedPercent: 100, resetsAt: 1_900_000_000_000 }] },
+            { profileName: 'b@x.com', windows: [{ label: '5h', usedPercent: 10 }] }
+          ]
+        : reportsFor(id)
+    const { svc } = service({ usage: vi.fn(async (id) => reports(id)), now: () => 1_800_000_000_000, load: () => ({}) })
+    const snap = await svc.list()
+    const routing = snap.providers.claude.routing!
+    expect(routing.models).toContain('claude-fable-5-2')
+    expect(routing.closed['a@x.com']?.models).toContain('claude-fable-5-2')
+    expect(routing.closed['a@x.com']?.models).not.toContain('claude-opus-5-5')
+    expect(routing.closed['b@x.com']).toBeUndefined()
+    svc.markBroken('codex', 'c@x.com', 'selected workspace missing from routing discovery')
+    await svc.rebuildNow()
+    expect(svc.snapshot().providers.codex.routing!.closed['c@x.com']).toEqual({ out: true })
+  })
+
+  it('a Claude account whose extra-usage credits are spent still takes Fable while its plan has room (the live case of 2026-12-19)', async () => {
+    ;({ cleanup } = fixture())
+    const reports = (id: string): UsageReport[] =>
+      id === 'claude-code'
+        ? [
+            // a: Fable spent, as eleven of fourteen were. b: Weekly 1%, Fable 0%, its extra-usage Credits at 100% for two months.
+            { profileName: 'a@x.com', windows: [{ label: 'Weekly', usedPercent: 40 }, { label: 'Fable', usedPercent: 100, resetsAt: 1_900_000_000_000 }] },
+            { profileName: 'b@x.com', windows: [{ label: 'Weekly', usedPercent: 1 }, { label: 'Fable', usedPercent: 0 }, { label: 'Credits', usedPercent: 100 }] }
+          ]
+        : reportsFor(id)
+    const { svc } = service({ usage: vi.fn(async (id) => reports(id)), now: () => 1_800_000_000_000, load: () => ({}) })
+    await svc.list()
+    expect(svc.hasRoom('claude', 'claude-fable-5-2', 'b@x.com')).toBe(true)
+    expect(svc.roomElsewhere('claude', 'claude-fable-5-2', 'a@x.com')).toBe(true)
+    const meta = { id: 's', provider: 'claude', model: 'claude-fable-5-2', account: null } as never
+    expect(svc.routeFor(meta, null).current).toBe('b@x.com')
+    // A plan window spent with no credits left stops it as ever.
+    expect(svc.spentWindow('claude', 'claude-fable-5-2', 'b@x.com')).toBeNull()
   })
 })

@@ -105,6 +105,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.interruptAgent': 'local',
   'app.listAgents': 'local',
   'app.listHosts': 'local',
+  'app.listLimits': 'local',
   'app.updateNotes': 'local',
   'app.postStatus': 'local',
   'app.noteDecision': 'local',

@@ -70,7 +70,9 @@ function ids(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
       if (routed && ctx.roomElsewhere !== false) return ["route", "pick-model", "retry"];
       return ["pick-model", "retry"];
     case "model_not_on_plan":
-      // The plan is the account's: another account while one could take the model, else another model.
+    case "account_setup":
+      // The plan, or the setup Codex could not finish, is the account's: another account while one could take the
+      // model, else another model.
       return routed && ctx.roomElsewhere !== false ? ["route", "pick-model", "retry"] : ["pick-model", "retry"];
     case "model_unavailable":
       return ["pick-model", "retry"];

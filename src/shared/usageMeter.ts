@@ -162,7 +162,8 @@ export interface ModelMeter {
   share: number
   /** When that window refills, when it is ahead. */
   resetsAt: number | null
-  /** That window is empty, or the provider refuses the account: the model cannot run here now. */
+  /** The model cannot run here now, by routing's own verdict where the host gave one (`closedFor`): the windows
+   *  are empty, or the account is out of routing; from an older host, that window is empty. */
   limited: boolean
 }
 
@@ -170,9 +171,9 @@ export interface ModelMeter {
  * What one model has left on one account: the tightest of the account's
  * general windows and the model's own cap (Claude's weekly cap for the model,
  * a Codex model's bucket, whose `gate` reads as empty while it stands). Every
- * window is the report's own; nothing is estimated. Another model's cap and
- * the gateways' cooldown (kept per account, whatever model was refused) never
- * mark this one. Null with nothing to draw.
+ * window is the report's own; nothing is estimated. Another model's cap never
+ * marks this one. `limited` is routing's verdict, so the line says limited
+ * exactly when a pick would pass the account by. Null with nothing to draw.
  */
 export function modelMeter(provider: AccountProvider, accounts: ProviderAccounts | undefined, name: string, model: string, now = Date.now()): ModelMeter | null {
   const found = accounts?.reports.find((r) => r.profileName === name)
@@ -185,7 +186,26 @@ export function modelMeter(provider: AccountProvider, accounts: ProviderAccounts
   const labels = new Set(modelLabels(provider, model))
   const named = own.some((w) => labels.has(w.label))
   const { room, resetsAt } = accountRoom(report, accounts, named ? labels : new Set(own.map((w) => w.label)), now)
-  return { share: room, resetsAt, limited: room === 0 }
+  const shut = closedFor(accounts, name, model)
+  // Routing passes the account by for a reason the bars do not show (a setup fault, a cooldown): limited, and the
+  // bars' own refill time is not when that lifts, so none is said.
+  if (shut === true && room > 0) return { share: room, resetsAt: null, limited: true }
+  return { share: room, resetsAt, limited: shut ?? room === 0 }
+}
+
+/**
+ * Routing's verdict on the model for this account, as the host stamped it on the picture (`ProviderAccounts.routing`):
+ * true when a pick would pass the account by now, false when it would take it, null where the host said nothing of
+ * this model (an older host, a model outside its catalog) and the windows are the only word.
+ */
+export function closedFor(accounts: ProviderAccounts, name: string, model: string): boolean | null {
+  const routing = accounts.routing
+  if (!routing) return null
+  const verdict = routing.closed[name]
+  if (verdict?.out) return true
+  const id = model.replace(/\[1m\]$/i, '')
+  if (!routing.models.includes(id)) return null
+  return verdict?.models?.includes(id) ?? false
 }
 
 const soonest = (times: (number | null)[]): number | null => {

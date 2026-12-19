@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyAccounts, type AccountHeadroom, type AccountsSnapshot } from '@shared/accounts'
-import { chooseAccount, eligible, resolvePin } from './accountRouting'
+import { chooseAccount, eligible, planReport, resolvePin } from './accountRouting'
 
 const NOW = 1_800_000_000_000
 const full = (label: string) => ({ label, usedPercent: 100, resetsAt: NOW + 3_600_000 })
@@ -426,5 +426,19 @@ describe('a Codex model\'s own bucket routes that model alone (GPT-6.3 Astra aud
     expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6-astra', provider: 'codex', snapshot: gated, headroom, now: NOW }).current).toBe('B')
     expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6-astra', provider: 'codex', snapshot: gated, headroom, now: NOW + 60_001 }).current).toBe('A')
     expect(chooseAccount({ pin: null, current: 'A', model: 'gpt-6.3-astra', provider: 'codex', snapshot: gated, headroom, now: NOW }).current).toBe('A')
+  })
+})
+
+describe('planReport (the live case of 2026-12-19)', () => {
+  const report = { profileName: 'p', windows: [{ label: 'Fable', usedPercent: 0 }, { label: 'Credits', usedPercent: 100 }] }
+  it('a Claude account\'s spent extra-usage credits are no plan window: the account keeps its room', () => {
+    expect(eligible('p', { serviceId: 'claude-code', reports: [report], tiers: ['5h', 'Weekly', 'Fable'], now: 0 })).toBe(true)
+    expect(planReport('claude-code', report).windows.map((w) => w.label)).toEqual(['Fable'])
+  })
+  it('every other service keeps its Credits window, and a report with none is the same object', () => {
+    expect(eligible('p', { serviceId: 'codex', reports: [report], tiers: ['5h', 'week'], now: 0 })).toBe(false)
+    const plain = { profileName: 'p', windows: [{ label: '5h', usedPercent: 1 }] }
+    expect(planReport('claude-code', plain)).toBe(plain)
+    expect(planReport('claude-code', undefined)).toBeUndefined()
   })
 })

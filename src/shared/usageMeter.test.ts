@@ -350,3 +350,26 @@ describe('modelMeter: what one model has left on one account', () => {
     expect(flat(SCOPED_CAPS)).toEqual(flat(CORE_CAPS))
   })
 })
+
+describe('a usage line reads limited exactly when routing does (round seven)', () => {
+  const accounts = (routing?: NonNullable<AccountsSnapshot['providers']['codex']['routing']>): AccountsSnapshot['providers']['codex'] => ({
+    pinned: null,
+    owner: 'temp-code',
+    profiles: [{ name: 'open', active: false } as ProfileView],
+    reports: [{ profileName: 'open', windows: [{ label: '5h', usedPercent: 3 }, { label: 'week', usedPercent: 3 }] }],
+    ...(routing ? { routing } : {})
+  })
+
+  it('an account out of routing reads limited with room on its bars, and says no refill time it does not have', () => {
+    const meter = modelMeter('codex', accounts({ models: ['gpt-6.3-astra'], closed: { open: { out: true } } }), 'open', 'gpt-6.3-astra', 0)
+    expect(meter).toMatchObject({ limited: true, resetsAt: null })
+    expect(meter!.share).toBeGreaterThan(0.9)
+  })
+
+  it('a model routing has room for is not limited; a model it did not judge, or an older host, falls back to the bars', () => {
+    expect(modelMeter('codex', accounts({ models: ['gpt-6.3-astra'], closed: {} }), 'open', 'gpt-6.3-astra', 0)?.limited).toBe(false)
+    expect(modelMeter('codex', accounts({ models: ['gpt-6.3-astra'], closed: { open: { models: ['gpt-6.3-astra'] } } }), 'open', 'gpt-6.3-astra', 0)?.limited).toBe(true)
+    expect(modelMeter('codex', accounts({ models: [], closed: {} }), 'open', 'gpt-6.3-astra', 0)?.limited).toBe(false)
+    expect(modelMeter('codex', accounts(), 'open', 'gpt-6.3-astra', 0)?.limited).toBe(false)
+  })
+})

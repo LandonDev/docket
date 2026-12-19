@@ -88,6 +88,7 @@ export function startCodexTiers(store: SettingsStore): Promise<void> {
   const cache = readTierCache(store)
   const cached = cache.last ? cache.accounts[cache.last] : undefined
   if (cached) applySpeedTiers(cached)
+  if (cache.last) ownAccount = cache.last
   const probe = probeCodexTiers(store)
   ready = cached ? Promise.resolve() : probe
   return ready
@@ -95,6 +96,16 @@ export function startCodexTiers(store: SettingsStore): Promise<void> {
 
 /** Resolves once `catalog.get` can answer with tiers (see startCodexTiers). */
 export const codexTiersReady = (): Promise<void> => ready
+
+/** The account this computer's Codex is signed in to, as its last probe named it (`account/read`, kept with the
+ *  tiers across restarts); null before one answered, or with no sign-in. The driver files Codex's own usage read
+ *  under a thread's account only when the two are one (codex.ts `ownReadIsOf`). */
+let ownAccount: string | null = null
+export const codexOwnAccount = (): string | null => ownAccount
+/** A test's or the probe's word on it. */
+export function setCodexOwnAccount(account: string | null): void {
+  ownAccount = account
+}
 
 export function probeCodexTiers(store: SettingsStore): Promise<void> {
   if (providerCliOff()) return Promise.resolve()
@@ -104,6 +115,7 @@ export function probeCodexTiers(store: SettingsStore): Promise<void> {
     if (!answer) return
     const cache = readTierCache(store)
     const account = answer.account ?? ''
+    ownAccount = answer.account
     cache.last = account
     cache.accounts[account] = answer.tiers
     store.setSetting(KEY, JSON.stringify(cache))

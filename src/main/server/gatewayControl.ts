@@ -1,6 +1,7 @@
 import { accounts, localAccounts, vault, type ForwardHooks, type LimitInfo, type ServiceId } from 'aliax-core'
 import type { ControlPlane, FailedOverInfo, NetworkInfo, RequestInfo, ResponseInfo, RoutingHooks, ScopedRequest } from './gatewayCore'
 import { observingLimit } from './usageSamples'
+import { planReport } from './accountRouting'
 
 /**
  * The gateway's host in this very process: aliax-core's own reads of the
@@ -31,7 +32,8 @@ export class InProcessControl implements ControlPlane {
   }
 
   async usageReport(...[serviceId, name]: Parameters<ControlPlane['usageReport']>) {
-    return accounts.cachedReport(serviceId, name)
+    // The report as routing judges it (accountRouting.ts `planReport`): core's check before a send reads this.
+    return planReport(serviceId, await accounts.cachedReport(serviceId, name))
   }
 
   usage(...[serviceId, force]: Parameters<ControlPlane['usage']>) {

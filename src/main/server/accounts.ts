@@ -39,8 +39,9 @@ import {
   type PeerState,
   type VaultLockReason,
   type ProviderAccounts, type MintProgress } from '@shared/accounts'
+import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
-import { chooseAccount, eligible, type ResolvedPin, type RouteOptions } from './accountRouting'
+import { chooseAccount, eligible, planReport, planReports, type ResolvedPin, type RouteOptions } from './accountRouting'
 import { agyProfileViews, chargeAgyLimit } from './antigravityUsage'
 import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
@@ -133,6 +134,47 @@ const PROBED: ReadonlySet<AccountProvider> = new Set<AccountProvider>(['codex'])
  * one request may try the account, as an unprobed mark lets one every ten minutes.
  */
 export const OUT_UNPROBED_MS = 60 * 60_000
+/**
+ * How long an account Codex could not set up stays out of routing (failureKind.ts `ACCOUNT_SETUP`). Nothing can
+ * probe it: the fault is in Codex's own check before a turn, which only a turn makes. So the mark holds this long,
+ * then one thread may try the account again; a request it answers lifts the mark at once, and a second fault marks
+ * it again without a second notice.
+ */
+export const BROKEN_RETRY_MS = 30 * 60_000
+
+/** One model's room across a provider's accounts, as routing judges it now (`limitsNow`). */
+export interface ModelRoom {
+  provider: AccountProvider
+  model: string
+  /** Whether some account could take a turn of this model now. */
+  room: boolean
+  /** With none: when the first has room again, where the host knows. */
+  opensAt: number | null
+}
+
+/** An account out of routing whole, and why (`limitsNow`). */
+export interface AccountOut {
+  provider: AccountProvider
+  account: string
+  why: 'sign-in' | 'setup' | 'held'
+  /** When the mark lapses and the account is tried again; null while it waits on a sign-in or its giver. */
+  until: number | null
+}
+
+/** The catalog's models by the accounts they spend from: one list for the snapshot's verdicts and for `limitsNow`. */
+function modelsBySpender(): Map<AccountProvider, string[]> {
+  const by = new Map<AccountProvider, string[]>()
+  for (const harness of Object.keys(CATALOG) as ProviderId[]) {
+    for (const m of CATALOG[harness].models) {
+      const picked = pickedProviderOf(harness, m.id)
+      if (!picked) continue
+      const list = by.get(picked) ?? []
+      if (!list.includes(m.id)) list.push(m.id)
+      by.set(picked, list)
+    }
+  }
+  return by
+}
 /**
  * How long "this account may not use this model" is believed (a Codex 400 `model_not_found`): a plan that lacks the
  * model stays so, but a rollout flaps within minutes (openai/codex #67287), so the account gets another try in time.
@@ -346,6 +388,8 @@ export class AccountsService {
   private failovers = new Map<string, Promise<Switched | null>>()
   /** Accounts a 401 took out of routing, with when: provider → name → marked at. */
   private out = new Map<AccountProvider, Map<string, number>>()
+  /** Accounts Codex could not set up, with when and in whose words (`markBroken`): provider → name → mark. */
+  private broken = new Map<AccountProvider, Map<string, { at: number; words: string; told: boolean }>>()
   /** A host resume's account for a thread while it goes on (`holdRoute`): the one the host vouched for, kept as the
    *  route while it has room, so the spawn does not trade it for a higher pick nobody has read. */
   private held = new Map<string, HeldRoute>()
@@ -622,10 +666,35 @@ export class AccountsService {
     return fresh
   }
 
-  /** The account answered: the mark lifts. */
+  /** The account answered: the mark lifts, and so does a setup fault's. */
   markAnswered(serviceId: ServiceId, name: string): void {
     const provider = PROVIDER_OF[serviceId]
-    if (provider) this.out.get(provider)?.delete(name)
+    if (!provider) return
+    this.out.get(provider)?.delete(name)
+    if (this.broken.get(provider)?.delete(name)) {
+      console.log(`[accounts] ${provider}: ${name} answered a request; back in routing`)
+      this.nudge()
+    }
+  }
+
+  /**
+   * Codex could not set the account up before a turn (failureKind.ts `ACCOUNT_SETUP`): it leaves routing until a
+   * request of its own is answered, or `BROKEN_RETRY_MS` passes and one thread tries it again. No window is charged
+   * and no reset is read: nothing was spent. Answers whether the person is owed the one notice of it: true the first
+   * time the account is marked, false while it has been told and has not answered since, however often it faults.
+   */
+  markBroken(provider: AccountProvider, name: string, words: string): boolean {
+    const marks = this.broken.get(provider) ?? new Map<string, { at: number; words: string; told: boolean }>()
+    const was = marks.get(name)
+    marks.set(name, { at: this.deps.now(), words, told: true })
+    this.broken.set(provider, marks)
+    if (!was || !this.isBroken(provider, name, was.at)) this.nudge()
+    return !was?.told
+  }
+
+  /** Whether the account's setup mark still holds; `at` judges an older mark's time. */
+  isBroken(provider: AccountProvider, name: string, at = this.broken.get(provider)?.get(name)?.at): boolean {
+    return at !== undefined && this.deps.now() - at < BROKEN_RETRY_MS
   }
 
   isOut(provider: AccountProvider, name: string): boolean {
@@ -650,6 +719,9 @@ export class AccountsService {
       for (const [name, at] of this.out.get(provider) ?? []) {
         if (!expired.has(name) && this.isOut(provider, name)) marks.push({ serviceId: SERVICE_OF[provider], name, until: at + outHoldMs(provider) })
       }
+      for (const [name, mark] of this.broken.get(provider) ?? []) {
+        if (!expired.has(name) && !this.isOut(provider, name) && this.isBroken(provider, name)) marks.push({ serviceId: SERVICE_OF[provider], name, until: mark.at + BROKEN_RETRY_MS })
+      }
     }
     return marks
   }
@@ -658,6 +730,7 @@ export class AccountsService {
   outFor(provider: AccountProvider): string[] {
     const names = new Set<string>()
     for (const [name] of this.out.get(provider) ?? []) if (this.isOut(provider, name)) names.add(name)
+    for (const [name] of this.broken.get(provider) ?? []) if (this.isBroken(provider, name)) names.add(name)
     for (const r of this.snap.providers[provider].reports) if (r.expired) names.add(r.profileName)
     for (const name of this.deps.held?.(provider) ?? []) names.add(name)
     if (provider === 'antigravity') for (const name of this.deps.agyOut?.() ?? []) names.add(name)
@@ -787,10 +860,10 @@ export class AccountsService {
       scoped: info.thread !== undefined,
       window: info.limit.window,
       profiles: snap.profiles.filter((p) => usable(p.name)),
-      reports: snap.reports,
+      reports: planReports(info.serviceId, snap.reports),
       tried: [...new Set([...info.tried, ...out, ...excluded])],
       load: this.deps.load(provider),
-      poll: (name) => this.deps.usageOf(info.serviceId, name).catch(() => null),
+      poll: (name) => this.deps.usageOf(info.serviceId, name).then((r) => planReport(info.serviceId, r), () => null),
       now
     })
   }
@@ -860,9 +933,66 @@ export class AccountsService {
     return this.readRoom(meta, pin, since, opts).room
   }
 
+  /**
+   * What each model has room for now, and which accounts are out of routing: one read of the picture the picks
+   * use, with no poll (a thread or its parent asks this before it chooses a model; `list_limits`). `room` is the
+   * spawn's own rule (`eligible`) over every account; a provider with no account on this computer is left out.
+   */
+  limitsNow(): { models: ModelRoom[]; out: AccountOut[] } {
+    const models: ModelRoom[] = []
+    const out: AccountOut[] = []
+    for (const [provider, ids] of modelsBySpender()) {
+      const snap = this.snap.providers[provider]
+      if (!snap?.profiles.length) continue
+      for (const model of ids) {
+        const room = this.roomElsewhere(provider, model, null) === true
+        models.push({ provider, model, room, opensAt: room ? null : this.opensAt(provider, model) })
+      }
+      const names = new Set(snap.profiles.map((p) => p.name))
+      for (const name of this.outFor(provider)) {
+        if (!names.has(name)) continue
+        const mark = this.broken.get(provider)?.get(name)
+        const setup = !!mark && this.isBroken(provider, name)
+        const held = (this.deps.held?.(provider) ?? []).includes(name)
+        out.push({ provider, account: name, why: setup ? 'setup' : held ? 'held' : 'sign-in', until: setup ? mark.at + BROKEN_RETRY_MS : null })
+      }
+    }
+    return { models, out }
+  }
+
+  /**
+   * Routing's own verdict on each account, for the snapshot (`ProviderAccounts.routing`): out of routing whole, or
+   * the catalog's models it has no room for now, by the rule a spawn and a failover use (`eligible`). A window
+   * that draws usage says a model is limited by this and not by its own reading of the bars, so the two agree.
+   */
+  private withVerdicts(snap: AccountsSnapshot): AccountsSnapshot {
+    const now = this.deps.now()
+    const by = modelsBySpender()
+    const providers = { ...snap.providers }
+    for (const provider of ACCOUNT_PROVIDERS) {
+      const view = snap.providers[provider]
+      if (!view?.profiles.length) continue
+      const out = this.outFor(provider)
+      const serviceId = SERVICE_OF[provider]
+      const closed: NonNullable<ProviderAccounts['routing']>['closed'] = {}
+      const models = by.get(provider) ?? []
+      const rooms = models.map((model) => ({ model, headroom: this.headroomFor(provider, model), tiers: tiersFor(serviceId, model), unserved: this.unservedFor(provider, model) }))
+      for (const { name } of view.profiles) {
+        if (out.includes(name)) {
+          closed[name] = { out: true }
+          continue
+        }
+        const shut = rooms.filter((r) => r.unserved.includes(name) || !eligible(name, { serviceId, out, reports: view.reports, headroom: r.headroom, tiers: r.tiers, now })).map((r) => r.model)
+        if (shut.length) closed[name] = { models: shut }
+      }
+      providers[provider] = { ...view, routing: { models, closed } }
+    }
+    return { ...snap, providers }
+  }
+
   /** The account a host resume should put the thread on: the one `roomRead` vouched for (the best pick when the host
    *  can vouch for it, else a lower one read since the stop); null when it vouches for none. */
-  vouchedAccount(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts: { failed?: { window?: Limit['window']; quota?: boolean } } = {}): HeldRoute | null {
+  vouchedAccount(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts: { failed?: { window?: Limit['window']; quota?: boolean }; avoid?: string[] } = {}): HeldRoute | null {
     const read = this.readRoom(meta, pin, since, opts)
     const provider = pickedProviderOf(meta.provider, meta.model)
     return read.room === true && read.account && provider ? { account: read.account, serviceId: SERVICE_OF[provider] } : null
@@ -907,7 +1037,8 @@ export class AccountsService {
     meta: SessionMeta,
     pin: ResolvedPin | null,
     since: number,
-    opts: { ask?: boolean; sticky?: boolean; failed?: { window?: Limit['window']; quota?: boolean } }
+    /** `avoid`: accounts a try of this stop already failed to start on; the next try takes another. */
+    opts: { ask?: boolean; sticky?: boolean; failed?: { window?: Limit['window']; quota?: boolean }; avoid?: string[] }
   ): { room: boolean | null; account: string | null } {
     const provider = pickedProviderOf(meta.provider, meta.model)
     const snap = provider ? this.snap.providers[provider] : null
@@ -917,7 +1048,10 @@ export class AccountsService {
     // `sticky`: the route a turn starting now takes (the row's account while it has room), not the best fresh pick.
     // Through the gateway a pin is no different: the account vouched for is held, and the gateway sends every request
     // of the turn to it (`substitute`), the pin's open or not.
-    const account = this.routeFor(meta, pin, { fresh: !opts.sticky }).current ?? meta.account ?? null
+    const avoid = opts.avoid ?? []
+    const picked = this.routeFor(meta, pin, { fresh: !opts.sticky, ...(avoid.length ? { avoid } : {}) }).current ?? meta.account ?? null
+    // With accounts to avoid and nothing else picked, there is no next account: the stop waits.
+    const account = picked && avoid.includes(picked) ? null : picked
     const serviceId = SERVICE_OF[provider]
     const model = meta.model ?? null
     const now = this.deps.now()
@@ -929,7 +1063,7 @@ export class AccountsService {
       if (opts.ask) for (const p of snap.profiles) if (fullForGood(p.name)) this.askRead(serviceId, p.name)
       return { room: false, account: null }
     }
-    const usable = (name: string): boolean => eligible(name, { serviceId, out: this.outFor(provider), reports: snap.reports, headroom: this.headroomFor(provider, model), tiers, now })
+    const usable = (name: string): boolean => !avoid.includes(name) && eligible(name, { serviceId, out: this.outFor(provider), reports: snap.reports, headroom: this.headroomFor(provider, model), tiers, now })
     if (!usable(account)) {
       if (opts.ask && fullForGood(account)) this.askRead(serviceId, account)
       return { room: false, account }
@@ -1016,7 +1150,7 @@ export class AccountsService {
     const report = account ? this.snap.providers[provider]?.reports.find((r) => r.profileName === account) : undefined
     if (!report || report.expired) return null
     const serviceId = SERVICE_OF[provider]
-    return blockedWindow(serviceId, report, tiersFor(serviceId, model), this.deps.now())?.window ?? null
+    return blockedWindow(serviceId, planReport(serviceId, report), tiersFor(serviceId, model), this.deps.now())?.window ?? null
   }
 
   /** When the account's cooldown for the model lifts, by the gateway's picture; null when it is not in one. */
@@ -1061,7 +1195,8 @@ export class AccountsService {
       let at = headroom?.[p.name]?.throttledUntil ?? 0
       let known = !report?.expired
       let asOf: number | null = Infinity
-      for (const label of [...tiers, 'Credits']) {
+      // A Claude account's spent extra-usage balance never keeps it out (accountRouting.ts `planReport`).
+      for (const label of serviceId === 'claude-code' ? tiers : [...tiers, 'Credits']) {
         const w = liveWindow(report, label, now)
         if (!w || w.usedPercent < 100) continue
         // A full window with no reset on file (credits, a report with no clock) has no known end.
@@ -1179,7 +1314,9 @@ export class AccountsService {
       return
     }
     this.landedSeq = seq
+    // The marks are in `outFor`, which reads the picture's own dead sign-ins: the verdicts are stamped on the new one.
     this.snap = snap
+    snap = this.snap = this.withVerdicts(snap)
     this.built = true
     this.armReset()
     // A mark that waits on its account's own read asks for it again (`askRead` spaces the asks).

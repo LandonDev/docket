@@ -436,7 +436,7 @@ describe('a turn the provider cut', () => {
 })
 
 describe('a child stopped on a limit', () => {
-  it('wakes its parent with no report while the host owes it a resume, and with one when the host gives up', async () => {
+  it('with no account left, tells its parent at the stop in one line, and once more when the host gives up', async () => {
     const { id: parent } = await running()
     const child = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', parentId: parent })
     await registry.send(child.id, 'go')
@@ -444,14 +444,18 @@ describe('a child stopped on a limit', () => {
     await sleep(20)
     const before = sends.filter((s) => s.id === parent).length
     await fail(child.id, LIMIT)
-    expect(sends.filter((s) => s.id === parent)).toHaveLength(before)
+    // No account has room for its model: the parent hears so now, with when room returns, and chooses.
+    const told = sends.filter((s) => s.id === parent).slice(before)
+    expect(told).toHaveLength(1)
+    expect(told[0].text).toContain('It stopped on a usage limit. Sonnet 5.5 has no room on any Claude account until')
+    expect(told[0].text).toContain('To go on sooner, use another model (list_limits lists what has room now).')
     expect(registry.resumesItself(child.id)).toBe(true)
     // The night's resumes run out under it.
     for (let n = 0; n < RESUME_CAP; n++) registry.resumer.take(parent)
     await registry.resumer.tick()
     await sleep(30)
     expect(registry.resumesItself(child.id)).toBe(false)
-    const woke = sends.filter((s) => s.id === parent).slice(before)
+    const woke = sends.filter((s) => s.id === parent).slice(before + 1)
     expect(woke).toHaveLength(1)
     expect(woke[0].text).toContain('<subagent-report>')
     expect(notices(child.id).at(-1)).toContain('waiting for you')
@@ -483,8 +487,9 @@ describe('what a host resume never touches', () => {
     const before = sends.length
     room.own = true
     await registry.resumer.tick()
-    // The limit stop had room and went; the cut turn waits for its clock; the root is not nudged.
-    expect(sends.slice(before).map((s) => s.id)).toEqual([kids[0]])
+    // The limit stop had room and went; the cut turn waits for its clock; the root is not nudged (it heard the
+    // limit stop's one line at the stop, when no account had room, and that is all).
+    expect(sends.slice(before).filter((s) => s.id !== parent).map((s) => s.id)).toEqual([kids[0]])
     expect(registry.get(kids[1])?.canContinue).toBe(true)
     expect(continues(parent)).toHaveLength(0)
   })

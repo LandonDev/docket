@@ -14,8 +14,11 @@ import {
   RESET_MARGIN_MS,
   RESUME_LONGEST_MS,
   RESUME_STALE_MS,
+  noRoomLine,
+  roomReturnsWords,
   staleAt,
   stopWhyOf,
+  triesCounted,
   type StopView
 } from './limitResume'
 
@@ -227,5 +230,40 @@ describe('a limit stop that knows its reset waits to it (GPT-6.3 Astra audit, G5
     expect(decideResume(stop({ made: RESUME_CAP }), SUN)).toEqual({ do: 'give-up', why: 'cap' })
     expect(decideResume(stop({ paused: true, room: true }), SUN)).toEqual({ do: 'wait', until: null })
     expect(decideResume(stop({ enabled: false }), SUN)).toEqual({ do: 'off' })
+  })
+})
+
+describe('limits read right (round seven)', () => {
+  it('an account Codex could not set up is a stop that waits for room, never for a clock', () => {
+    expect(stopWhyOf(failure({ kind: 'account_setup' }))).toBe('setup')
+    expect(decideResume(view({ why: 'setup', room: true }), T0)).toEqual({ do: 'resume', fallback: false })
+    expect(decideResume(view({ why: 'setup', room: null }), T0)).toEqual({ do: 'wait', until: null })
+  })
+
+  it('the night counts the nudges that went in: a try that never reached the thread leaves the next one, an hour on', () => {
+    expect(triesCounted('limit', 3, 0)).toBe(0)
+    expect(triesCounted('limit', 3, 1)).toBe(1)
+    expect(triesCounted('limit', 3, undefined)).toBe(3)
+    expect(triesCounted('cut', 3, 0)).toBe(3)
+    // Three tries, none went in, room on another account: a fourth, its clock an hour from the last.
+    const v = view({ made: 3, sent: 0, triedAt: T0, room: true })
+    expect(decideResume(v, T0 + RESUME_BACKOFF_MS[3] - 1)).toEqual({ do: 'wait', until: T0 + RESUME_BACKOFF_MS[3] })
+    expect(decideResume(v, T0 + RESUME_BACKOFF_MS[3])).toEqual({ do: 'resume', fallback: false })
+    // Three that went in and stopped again: the night is spent, as before.
+    expect(decideResume(view({ made: 3, sent: 3, room: true }), T0 + 3_600_000)).toEqual({ do: 'give-up', why: 'cap' })
+  })
+
+  it('the stop\'s one line says what is out, when it is back, and that another model is the way on sooner', () => {
+    const now = Date.UTC(2026, 11, 18, 16, 30)
+    const reset = Date.UTC(2026, 11, 21, 23, 47)
+    expect(noRoomLine({ model: 'GPT-6.3 Astra', accounts: 'ChatGPT', resetsAt: reset, now, zone: 'America/Chicago', resumes: true, tool: 'list_limits' })).toBe(
+      'GPT-6.3 Astra has no room on any ChatGPT account until Mon 5:47 PM. The app resumes it then by itself. To go on sooner, use another model (list_limits lists what has room now).'
+    )
+    expect(noRoomLine({ model: 'Gemini 4 Neon', accounts: 'Antigravity', resetsAt: null, now, resumes: false })).toBe(
+      'Gemini 4 Neon has no room on any Antigravity account. To go on sooner, use another model.'
+    )
+    expect(roomReturnsWords(reset, now, 'America/Chicago')).toBe('; room returns Mon 5:47 PM')
+    expect(roomReturnsWords(now - 1, now)).toBe('')
+    expect(roomReturnsWords(null, now)).toBe('')
   })
 })

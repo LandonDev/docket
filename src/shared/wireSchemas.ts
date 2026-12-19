@@ -317,7 +317,10 @@ export const ProviderAccountsSchema = z.object({
   profiles: z.array(AccountProfileSchema),
   reports: z.array(UsageReportSchema),
   note: z.string().optional(),
-  headroom: z.record(z.string(), AccountHeadroomSchema).optional()
+  headroom: z.record(z.string(), AccountHeadroomSchema).optional(),
+  routing: z
+    .object({ models: z.array(z.string()), closed: z.record(z.string(), z.object({ out: z.boolean().optional(), models: z.array(z.string()).optional() })) })
+    .optional()
 })
 export const AccountsSnapshotSchema = z.object({
   updatedAt: z.number().int(),

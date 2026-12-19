@@ -663,9 +663,11 @@ export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | u
 export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, opts: { hold?: boolean } = {}): void {
   const targets = settleTargets(child)
   if (targets.length === 0 || awaited.has(child.id) || settleSuppressed(child)) return
-  // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do, so no wake.
-  // It hears once if the host gives up (limitResume.ts).
-  if (reg.resumesItself?.(child.id)) return
+  // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do while another
+  // account has room, so no wake. With none, it hears at the stop, in one line: when room returns and that another
+  // model is the way on sooner (`noRoomLine`); the choice is its own. It hears once more if the host gives up.
+  const noRoom = reg.resumesItself?.(child.id) ? (reg.noRoomLine?.(child.id) ?? null) : null
+  if (reg.resumesItself?.(child.id) && !noRoom) return
   const turn = latestTurnRows(turnTail(reg, child.id))
   const pending = child.status === 'waiting' ? pendingOf(turn) : null
   const tail = turnText(turn).slice(-600)
@@ -677,8 +679,9 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
     ? `Its last turn failed: ${failure.summary}.${failure.resume?.state === 'spent' ? ` ${gaveUpReport(failure.resume)}` : ''}\n`
     : ''
   const reply = `${failed}${tail ? `Latest reply:\n${tail}` : '(no reply text)'}`
-  const body =
-    child.status === 'waiting'
+  const body = noRoom
+    ? `It stopped on a usage limit. ${noRoom}`
+    : child.status === 'waiting'
       ? pending?.kind === 'question'
         ? `It is WAITING on a question — answer it with answer_agent (requestId ${pending.requestId}).${question}`
         : 'It is WAITING on a permission approval — only the user can grant that.'
@@ -888,7 +891,9 @@ const settledReport = async (parent: SessionMeta, id: string, meta: SessionMeta)
         : { waitingOn: watchPhrase(registry!.get(id)?.background ?? meta.background), note: 'its turn ended; background work keeps it alive, its reply is complete' }
       : {}),
     ...(meta.status === 'stopped' ? { note: 'its harness died; Resume it or start another' } : {}),
-    ...(registry!.resumesItself?.(id) ? { note: 'it stopped on a usage limit or a cut turn; the app resumes it by itself, so leave it and wait again' } : {})
+    ...(registry!.resumesItself?.(id)
+      ? { note: registry!.noRoomLine?.(id) ?? 'it stopped on a usage limit or a cut turn; the app resumes it by itself, so leave it and wait again' }
+      : {})
   }
 }
 
@@ -1637,6 +1642,14 @@ function etaOf(s: SessionMeta): { expectedDone?: string } {
 /** list_hosts, here and in the bridge (scripts/app-mcp-bridge.mjs). */
 export const LIST_HOSTS_DESCRIPTION = "His computers as placement sees them: kind, order, what each has, load, free slots."
 
+/** list_limits, here and in the bridge (scripts/app-mcp-bridge.mjs). */
+export const LIST_LIMITS_DESCRIPTION = 'What each model has room for now and which accounts are out, as routing reads it: read before you pick a model.'
+
+/** list_limits: the picture routing picks from (sessions.ts `limitsNow`); no poll. */
+export function orchListLimits(): string {
+  return registry ? registry.limitsNow() : 'orchestration registry not ready'
+}
+
 /** list_hosts: every computer this host knows (crossHostAgents.ts `listHosts`). */
 export function orchListHosts(): string {
   const hosts = crossHost?.listHosts()
@@ -1818,7 +1831,8 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       tool('list_agents', 'List the subagents of this session with their status (those on other hosts carry host and a `<host>:<id>` agent id).', {}, async () =>
         text(await orchListAgents(parent))
       ),
-      tool('list_hosts', LIST_HOSTS_DESCRIPTION, {}, async () => text(orchListHosts()))
+      tool('list_hosts', LIST_HOSTS_DESCRIPTION, {}, async () => text(orchListHosts())),
+      tool('list_limits', LIST_LIMITS_DESCRIPTION, {}, async () => text(orchListLimits()))
     ]
   })
 }
@@ -1831,7 +1845,8 @@ export const ORCHESTRATOR_TOOLS = [
   'mcp__orchestrator__answer_agent',
   'mcp__orchestrator__interrupt_agent',
   'mcp__orchestrator__list_agents',
-  'mcp__orchestrator__list_hosts'
+  'mcp__orchestrator__list_hosts',
+  'mcp__orchestrator__list_limits'
 ]
 
 // ── orchestrator prompt ────────────────────────────────────────────

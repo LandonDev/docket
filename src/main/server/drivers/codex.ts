@@ -21,7 +21,7 @@ import { routedEndpointFor, type RoutedEndpoint } from '../endpoint'
 import { CODEX_NO_ACCOUNT, CODEX_REFRESH_METHOD, CodexSignInError, codexInitParams, codexRoutedArgs, codexSignInFile, ensureCodexSignIn } from './codexSignIn'
 import { gateway } from '../gateway'
 import { observeCodexSnapshot } from '../gatewayObserve'
-import { serviceTierFor } from './codexTiers'
+import { codexOwnAccount, serviceTierFor } from './codexTiers'
 import { THREAD_MARK } from '../processGuard'
 import { noteWarmAdopted } from '../userTextBy'
 import { spawnLowered } from '../childPriority'
@@ -724,6 +724,22 @@ export function codexBuckets(snapshot: unknown): CodexBucket[] {
     : s.rateLimits ? [s.rateLimits] : []
   const own = (b: CodexBucket): boolean => !b.limitId || b.limitId === 'codex'
   return [...all.filter((b) => !own(b)), ...all.filter(own)]
+}
+
+/**
+ * Whether Codex's own usage read (`account/rateLimits/read`) describes the account a thread is routed to. A
+ * thread's route reaches its sampling calls alone; the read goes out under the sign-in the process holds. Where
+ * Docket gave the process its sign-in (`routed`), that is the thread's route. Where the computer has its own, it
+ * is that account, whatever the thread was routed to: on 2026-12-18 the box's Codex was signed in to an account
+ * whose week was spent, and every thread's boot filed that week, with its reset, on the other account the thread
+ * was routed to. Routing then saw no room there for a minute at a time, and threads stopped on a limit no
+ * provider had named. A thread with no route (`thread` null) spends from that very sign-in, so its read is filed,
+ * under the pin, as ever. An own sign-in not yet known (`own` null) files nothing: the gateway's own poll reads
+ * each account by name.
+ */
+export function ownReadIsOf(thread: string | null, routed: boolean, own: string | null): boolean {
+  if (routed || !thread) return true
+  return !!own && thread.toLowerCase() === own.toLowerCase()
 }
 
 /** A window's length in minutes as a limit's name: a week's is `weekly`, five hours' `5h`. */
@@ -1786,8 +1802,11 @@ export const codexDriver: HarnessDriver = {
       : () => {}
     // A move during the boot reached no tracked handle: the scope's root of now, set before the next turn.
     if (skillScope) wantedRoot = codexSkillRoot(skillScope.workspaceId)
-    // The first usage numbers for the footer; updates arrive as notifications.
-    conn.request('account/rateLimits/read', {}).then(observeSnapshot, () => {})
+    // The first usage numbers for the footer; updates arrive as notifications. This read is Codex's own: it goes
+    // out under the sign-in the process holds, so it is filed only where that is the thread's account (`ownReadIsOf`).
+    conn.request('account/rateLimits/read', {}).then((snapshot) => {
+      if (ownReadIsOf(ctx.accountOf?.() ?? account, routedSignIn, codexOwnAccount())) observeSnapshot(snapshot)
+    }, () => {})
 
     // Rehydrate the persisted goal (goals live in ~/.codex/goals_1.sqlite
     // and survive resume). Emit only when the log disagrees — a resume of

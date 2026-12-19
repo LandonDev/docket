@@ -927,7 +927,8 @@ const PAUSED_OF: Record<number, 'owed' | 'told' | 'off' | undefined> = { 3: 'owe
 /** One row of limit_stops: a thread the host owes a resume (limitResume.ts). */
 export interface LimitStopRow {
   sessionId: string
-  why: 'limit' | 'cut'
+  /** shared/limitResume.ts `StopWhy`: a spent window, a cut turn, or an account Codex could not set up. */
+  why: 'limit' | 'cut' | 'setup'
   stoppedAt: number
   /** The host gave up on it and said so; the row stays so the thread's meta keeps saying it. */
   told: boolean
@@ -1899,7 +1900,7 @@ export class Store {
       told: number
       tried_at: number | null
     }[]
-    return rows.map((r) => ({ sessionId: r.session_id, why: r.why === 'limit' ? 'limit' : 'cut', stoppedAt: r.stopped_at, told: r.told === 1, ...(r.told >= 2 ? { halted: true } : {}), ...(PAUSED_OF[r.told] ? { paused: PAUSED_OF[r.told] } : {}), ...(r.tried_at !== null ? { triedAt: r.tried_at } : {}) }))
+    return rows.map((r) => ({ sessionId: r.session_id, why: r.why === 'limit' || r.why === 'setup' ? r.why : 'cut', stoppedAt: r.stopped_at, told: r.told === 1, ...(r.told >= 2 ? { halted: true } : {}), ...(PAUSED_OF[r.told] ? { paused: PAUSED_OF[r.told] } : {}), ...(r.tried_at !== null ? { triedAt: r.tried_at } : {}) }))
   }
 
   dropLimitStop(sessionId: string): void {

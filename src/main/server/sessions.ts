@@ -72,9 +72,11 @@ import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
-import { classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE, stopLimitOf } from './failureKind'
+import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE, stopLimitOf } from './failureKind'
+import { hisZone } from './zone'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
-import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, resumedWords, resumeReason, stopWhyOf } from '@shared/limitResume'
+import { clockWords } from '@shared/etaWords'
+import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, noRoomLine, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
 import { DEFAULT_LIMIT_SETTINGS, type LimitSettings } from '@shared/contract-limits'
 import {
@@ -87,7 +89,7 @@ import {
   type RootTreeSummary,
   isSettleReport
 } from '@shared/session-lifecycle'
-import { isAccountProvider, isHeldProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
+import { isAccountProvider, isHeldProvider, pickedProviderOf, routedProviderOf, SIGN_IN_NAME, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
 import type { AwayNotice, EndedTask, LimitWindow, LinkFrom, PreambleStamp, RunLife, UserTextBy } from '@shared/events'
 import type { NeedClear } from '@shared/needEnds'
@@ -764,6 +766,7 @@ const TOOL_WORDS: Record<string, Activity> = {
   interrupt_agent: { text: 'Interrupting an agent', kind: 'think' },
   list_agents: { text: 'Listing agents', kind: 'investigate' },
   list_hosts: { text: 'Listing computers', kind: 'investigate' },
+  list_limits: { text: 'Reading usage limits', kind: 'investigate' },
   Monitor: { text: 'Monitoring', kind: 'investigate' },
   CronCreate: { text: 'Scheduling a wake-up', kind: 'think' },
   ScheduleWakeup: { text: 'Scheduling a wake-up', kind: 'think' },
@@ -932,10 +935,10 @@ export interface AccountRouter {
   planOf?(provider: AccountProvider, account: string | null): string | null
   /** Room the host can vouch for on the account the thread's next turn spends from, by a read after `since`
    *  (AccountsService.roomRead); `ask` asks for that read while the answer is unknown. */
-  roomRead?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { ask?: boolean; sticky?: boolean; failed?: { window?: LimitWindow; quota?: boolean } }): boolean | null
+  roomRead?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { ask?: boolean; sticky?: boolean; failed?: { window?: LimitWindow; quota?: boolean }; avoid?: string[] }): boolean | null
   /** The route `roomRead` vouched for (its account and service together), the one a host resume puts the thread on;
    *  null when none. */
-  vouchedAccount?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { failed?: { window?: LimitWindow; quota?: boolean } }): HeldRoute | null
+  vouchedAccount?(meta: SessionMeta, pin: ResolvedPin | null, since: number, opts?: { failed?: { window?: LimitWindow; quota?: boolean }; avoid?: string[] }): HeldRoute | null
   /** Keep that route as a thread's while a host resume takes it on; null lets go. */
   holdRoute?(sessionId: string, route: HeldRoute | null): void
   /** The harness took a held resume's nudge: the held account takes the turn's first request whatever the picture says
@@ -943,6 +946,11 @@ export interface AccountRouter {
   freezeHold?(sessionId: string): void
   /** Whether the held route (its very account and service) still has room; null when none is held. */
   holdOpen?(sessionId: string, model: string | null): boolean | null
+  /** Codex could not set the account up (failureKind.ts `account_setup`): out of routing until it answers again.
+   *  Answers whether this is the first word of it, owed one notice to him. */
+  markBroken?(provider: AccountProvider, name: string, words: string): boolean
+  /** What each model has room for now, and which accounts are out (`list_limits`). */
+  limitsNow?(): { models: { provider: AccountProvider; model: string; room: boolean; opensAt: number | null }[]; out: { provider: AccountProvider; account: string; why: string; until: number | null }[] }
   /** Whether nothing will ever vouch for this stop's room (a Muse window with no reset, `live` sessions of its own up). */
   roomUnknowable?(meta: SessionMeta, pin: ResolvedPin | null, live: (account: string) => number, failed?: { window?: LimitWindow; quota?: boolean }): boolean
 }
@@ -3406,6 +3414,26 @@ export class SessionRegistry {
     if (!LIVE_STATUSES.has(meta.status) || meta.status === 'watching') this.continueAfterLimit(sessionId)
   }
 
+  /**
+   * Codex could not set an account up (failureKind.ts `account_setup`). The account leaves routing (accounts.ts
+   * `markBroken`), so the thread's next pick and every new thread go elsewhere, and the threads on it re-pick at the
+   * rebuild. The first time, one notice row on the thread names the account and the fix; later faults add none.
+   */
+  private accountSetupFault(meta: SessionMeta, account: string, words: string): void {
+    const routed = limitProviderOf(meta)
+    if (!routed || !this.limits?.markBroken?.(routed, account, words)) return
+    console.log(`[accounts] ${routed}: ${account} failed Codex's account check ("${words}"); out of routing until it answers`)
+    queueMicrotask(() => {
+      if (this.closed) return
+      this.append(meta.id, {
+        type: 'notice',
+        kind: 'limit',
+        account,
+        message: `${account} is out of routing: Codex could not set it up. ${accountSetupFix(words, account)}`
+      })
+    })
+  }
+
   /** A Google account a thread moves to at its quota stop: none unless he turned the switch on, and never off a pin
    *  (docs/agents/antigravity.md "Holding and switching"). The cached picture alone picks it; no poll, no other host. */
   private agySwitchFor(meta: SessionMeta): Switched | null {
@@ -3458,6 +3486,42 @@ export class SessionRegistry {
   /** Whether the host will resume this stopped thread by itself: its settle wakes no parent and no master meanwhile. */
   resumesItself(sessionId: string): boolean {
     return this.resumer.owes(sessionId)
+  }
+
+  /**
+   * The one line a thread stopped on a limit or an account Codex could not set up, and its parent, are told at the
+   * stop when no account of its provider has room for its model now (shared/limitResume.ts `noRoomLine`): when room
+   * returns, whether the app resumes it then, and that another model is the way on sooner. Null while another
+   * account has room: the host moves the thread there by itself and nobody need act.
+   */
+  noRoomLine(sessionId: string): string | null {
+    const meta = this.row(sessionId)
+    const failure = this.folds.get(sessionId)?.failure
+    if (!meta || !failure || failure.roomElsewhere !== false) return null
+    if (failure.kind !== 'rate_limited' && failure.kind !== 'quota' && failure.kind !== 'account_setup') return null
+    if (failure.kind === 'rate_limited' && stopWhyOf(failure) !== 'limit') return null
+    const routed = limitProviderOf(meta)
+    if (!routed) return null
+    const model = meta.model ?? null
+    // The thread's own account may have room again (a cooldown lifted): then nothing is out.
+    if (this.limits?.hasRoom?.(routed, model, meta.account ?? null)) return null
+    const name = (model && modelInfo(meta.provider, model.replace(/\[1m\]$/i, ''))?.label) || model || 'The model'
+    const resetsAt = failure.limit?.resetsAt ?? this.limits?.opensAt?.(routed, model) ?? null
+    return noRoomLine({ model: name, accounts: SIGN_IN_NAME[routed], resetsAt, now: Date.now(), zone: hisZone(this.store), resumes: this.resumer.owes(sessionId), tool: 'list_limits' })
+  }
+
+  /** `list_limits`: what each model has room for now and which accounts are out, as routing reads it; no poll. */
+  limitsNow(): string {
+    const read = this.limits?.limitsNow?.()
+    if (!read) return 'this computer routes no accounts'
+    const zone = hisZone(this.store)
+    const now = Date.now()
+    const at = (t: number | null): string | null => (t === null || t <= now ? null : clockWords(t, now, zone))
+    return JSON.stringify({
+      limited: read.models.filter((m) => !m.room).map((m) => ({ provider: m.provider, model: m.model, back: at(m.opensAt) })),
+      available: read.models.filter((m) => m.room).map((m) => `${m.provider}:${m.model}`),
+      accountsOut: read.out.map((o) => ({ provider: o.provider, account: o.account, why: o.why, until: at(o.until) }))
+    })
   }
 
   /** The stop on the books for this thread, by a stable id (the thread and when it stopped); null with none. A newer
@@ -3569,7 +3633,9 @@ export class SessionRegistry {
     // not a fresh pick: asked right before a host resume delivers.
     if (this.limits?.roomRead) {
       const failed = this.failedLimitOf(meta.id)
-      return this.limits.roomRead(meta, this.pinOf(meta), this.stopSince(meta.id), { ask: true, sticky: opts.onRoute === true, ...(failed ? { failed } : {}) })
+      // A fresh pick leaves out the accounts a try of this stop could not start on (`resumeAvoid`); the route a turn now takes is the route.
+      const avoid = opts.onRoute ? undefined : this.resumeAvoid.get(meta.id)
+      return this.limits.roomRead(meta, this.pinOf(meta), this.stopSince(meta.id), { ask: true, sticky: opts.onRoute === true, ...(failed ? { failed } : {}), ...(avoid?.length ? { avoid } : {}) })
     }
     const account = meta.account ?? null
     if (this.limits?.hasRoom?.(routed, model, account) === true) return true
@@ -3604,15 +3670,20 @@ export class SessionRegistry {
     const meta = model ? { ...row, model } : row
     const was = meta.account ?? null
     const failed = this.failedLimitOf(sessionId)
-    const vouched = this.limits?.vouchedAccount?.(meta, this.pinOf(meta), this.stopSince(sessionId), failed ? { failed } : {}) ?? null
+    const avoid = this.resumeAvoid.get(sessionId)
+    const vouched = this.limits?.vouchedAccount?.(meta, this.pinOf(meta), this.stopSince(sessionId), { ...(failed ? { failed } : {}), ...(avoid?.length ? { avoid } : {}) }) ?? null
     // Held as the route while the resume runs and through the turn it starts, so the spawn takes it and the gateway
     // sends every request of that turn to it (`substitute`), until it is refused or the turn settles (`releaseHeldRoute`).
     this.limits?.holdRoute?.(sessionId, vouched)
     if (vouched) this.heldRoutes.add(sessionId)
     if (vouched) this.setAccount(sessionId, vouched.account)
-    else this.expectAccount(sessionId, { fresh: true })
+    else this.expectAccount(sessionId, { fresh: true, ...(avoid?.length ? { avoid } : {}) })
     if (this.handles.has(sessionId) && (this.row(sessionId)?.account ?? null) !== was) this.pendingReboot.add(sessionId)
   }
+
+  /** Per stopped thread, the accounts a host resume put it on whose nudge never went in: the next try takes another
+   *  account with room (`takeVouchedAccount`, `roomNow`). Cleared by a nudge that goes in and by a new failure. */
+  private readonly resumeAvoid = new Map<string, string[]>()
 
   /** Threads whose route a resume holds (`takeVouchedAccount`), until the turn it started settles. */
   private readonly heldRoutes = new Set<string>()
@@ -3763,7 +3834,9 @@ export class SessionRegistry {
         // A night spent on an Opus 5.5 harness that would not start says why, once.
         const refused = this.bootRefusals.get(id)
         this.bootRefusals.delete(id)
-        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made, sent) + (refused ? `. The last try could not start Opus 5.5: ${refused}.` : '') })
+        // When room returns, where the host knows: "waiting for you" is said only when nothing has room, and then says when it will.
+        const back = why === 'blind' ? '' : roomReturnsWords(this.folds.get(id)?.failure?.limit?.resetsAt ?? null, Date.now(), hisZone(this.store))
+        this.append(id, { type: 'notice', kind: 'limit', message: gaveUpWords(why, made, sent) + back + (refused ? `. The last try could not start Opus 5.5: ${refused}.` : '') })
       },
       report: (id) => {
         const meta = this.row(id)
@@ -3854,8 +3927,12 @@ export class SessionRegistry {
         // request of that turn (`releaseHeldRoute`). One that never went in left the row as it was.
         if (!sent.has(id)) {
           this.releaseHeldRoute(id)
+          // The account it was put on did not take it: the next try goes elsewhere. A cut turn waits on its clock alone.
+          const on = this.row(id)?.account
+          if (on && before.get(id)?.why !== 'cut') this.resumeAvoid.set(id, [...new Set([...(this.resumeAvoid.get(id) ?? []), on])])
           continue
         }
+        this.resumeAvoid.delete(id)
         this.append(id, { type: 'notice', kind: 'limit', message: resumedWords(moving.has(id) ? 'fallback' : (before.get(id)?.why ?? 'limit'), made(id)) })
         this.limitReasons.delete(id)
       }
@@ -9087,7 +9164,9 @@ export class SessionRegistry {
     // on the last snapshot's favourite. The row shows the pick at once; the
     // gateway corrects it.
     const pin = this.pinOf(meta)
-    const { route, current, vanished } = this.limits?.routeFor(meta, pin, { fresh: true }) ?? { route: null, current: null }
+    // A host resume's boot leaves out the accounts an earlier try of the stop could not start on (`resumeAvoid`).
+    const avoid = this.resumeAvoid.get(sessionId)
+    const { route, current, vanished } = this.limits?.routeFor(meta, pin, { fresh: true, ...(avoid?.length ? { avoid } : {}) }) ?? { route: null, current: null }
     if (vanished) this.accountGone(meta, pin, vanished)
     this.spawnedWith.set(sessionId, { model: meta.model ?? null, reasoning: meta.reasoning ?? null, pin: vanished?.pin ? null : (pin?.name ?? null), narrowed: this.narrowedKey(sessionId) })
     this.setAccount(sessionId, current)
@@ -9380,11 +9459,20 @@ export class SessionRegistry {
       const failure = classified.limit && owner ? { ...classified, limit: this.limitNow(owner, classified.limit) } : classified
       // The switcher and the offered rule see a Google account agy refused at once, not at the next check.
       if (classified.kind === 'oauth_expired' && owner?.provider === 'antigravity' && owner.account) this.agySignedOut?.(owner.account)
+      // An account Codex could not set up leaves routing until it answers again; he hears of it once, by name.
+      if (failure.kind === 'account_setup' && failure.account && owner) this.accountSetupFault(owner, failure.account, event.message)
       // A failure the host can resume by itself is a stop on its books, and the row says what it is owed (limitResume.ts).
       this.limitReasons.delete(sessionId)
+      this.resumeAvoid.delete(sessionId)
       this.failureGen.set(sessionId, (this.failureGen.get(sessionId) ?? 0) + 1)
       const resume = this.resumer.stopped(sessionId, failure, { limitKnown: !!this.limits && !!owner && limitProviderOf(owner) !== null })
       event = { ...event, failure: { ...failure, ...(resume ? { resume } : {}), at: Date.now() } }
+      // With no account of its provider left for its model, the thread hears it as its next turn opens, in the one
+      // line its parent hears at the settle (`noRoomLine`): it chooses what to do, the app chooses no model for it.
+      queueMicrotask(() => {
+        const line = this.closed ? null : this.noRoomLine(sessionId)
+        if (line) this.holdNotice(sessionId, line)
+      })
     }
     // The settle that ends a stopped turn: what is parked for the thread
     // (its subagents' reports) waits for its next turn instead of starting one.

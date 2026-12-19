@@ -254,6 +254,10 @@ export const FailureKindSchema = z.enum([
    *  `model_not_in_accessible_catalog`): its plan lacks it, or the rollout has not reached it. Entitlement, not
    *  quota: no window is spent and the host owes no resume */
   'model_not_on_plan',
+  /** Codex could not set the account up before the turn (its "workspace routing discovery": the workspace it is
+   *  signed in to is not among the account's). A setup fault, never a limit: no window is spent, no reset applies,
+   *  and the account is out of routing until it answers again (failureKind.ts `ACCOUNT_SETUP`) */
+  'account_setup',
   /** the provider could not be reached */
   'network',
   /** the harness process died or its stream ended mid-turn */
@@ -281,8 +285,9 @@ export const FailureSchema = z.object({
   cause: z.string(),
   /** A usage cap (`rate_limited`, `quota`) on a picked provider: whether
    *  another account had room for the model when it landed; and for a model
-   *  the account was refused (`model_not_on_plan`), whether another account
-   *  could take it. Absent on every other kind and from an older host. */
+   *  the account was refused (`model_not_on_plan`) or that Codex could not set
+   *  up (`account_setup`), whether another account could take it. Absent on
+   *  every other kind and from an older host. */
   roomElsewhere: z.boolean().optional(),
   /** A usage cap's stop: the window that is spent (absent when the provider
    *  named none), and when the thread's model has room again on some account

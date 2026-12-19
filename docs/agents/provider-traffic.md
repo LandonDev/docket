@@ -796,6 +796,70 @@ routed to (aliax-core's `forward`). Two listeners:
   src/shared/codexBuckets.test.ts; the renewal and the plan line in
   aliax-core test/codex-plan-renew.test.ts and codexRenew.test.ts.
 
+- **Limits read right** (round seven, 2026-12-19; the replay is
+  sessions-limits-dec18.test.ts). Measured over 30 days: 294 limit stops on 195
+  threads stood about 270 thread-hours, 118 never ran again.
+  - *The window comes from the reset.* A refusal's words often name only a
+    reset ("try again at Dec 14th, 2026 11:04 PM"); `resetNamed`
+    (src/main/server/limitReset.ts) reads Codex's, Muse's and Antigravity's
+    recorded forms, and `windowByReset` files a guessed `5h`, or no window,
+    as `weekly` when that reset is more than five hours off. A named window
+    (week, a model's cap, credits, per-minute) stands. The stop carries that
+    reset when the picture has none (`classifyFailure`).
+  - *An account Codex could not set up is no limit.* `account_setup`
+    (failureKind.ts `ACCOUNT_SETUP`, ahead of every limit and 401 rule):
+    "selected workspace missing from routing discovery" and its siblings. No
+    window, no reset. The account leaves routing (accounts.ts `markBroken`,
+    `BROKEN_RETRY_MS` 30 min, lifted at once by an answered request) and the
+    first fault writes one notice row naming the account and the fix
+    (`accountSetupFix`); the stop is `setup` and resumes on another account
+    with room. The 2026-11-29 "workspace routing discovery failed/timed out"
+    rows stay `network`.
+  - *Why Dec 18 read as a weekly limit, and the two fixes.* (1) Each Codex
+    boot's `account/rateLimits/read` goes out under the computer's own Codex
+    sign-in, but was filed under the thread's routed account: the box's
+    sign-in was the full account, so the other read 100% with the full one's
+    reset for a minute at each boot (stats.db). It is now filed only where
+    the two are one (codex.ts `ownReadIsOf`, the sign-in from
+    codexTiers.ts `codexOwnAccount`). (2) Core asks the `pickNext` hook both
+    after a provider's 429 and before a send its cached report holds full;
+    index.ts noted both as a 429 for the thread, so the next error took that
+    window and reset. Only a 429 the account sent in the last 5 s is noted
+    now (`providerRefused`). (3) The cause of the error itself: Codex 0.177.1
+    checks that the workspace it is signed in to is in
+    `/api/codex/accounts/check`, which lists only the routed account. The
+    gateway names the selected account in that answer
+    (src/main/server/gatewayDiscovery.ts, gatewayCore.ts
+    `DiscoveryResponse`); no other request changes.
+  - *Told at the stop.* With no account of its provider left for the model,
+    `noRoomLine` (sessions.ts, words in shared/limitResume.ts) is one line:
+    "GPT-6.3 Astra has no room on any ChatGPT account until Mon 5:47 PM. The
+    app resumes it then by itself. To go on sooner, use another model
+    (list_limits lists what has room now)." The thread holds it for its next
+    turn; the parent or master gets it as the settle's report at once
+    (orchestration.ts `notifyParentOfSettle`), and `wait_for_agent` gives it
+    as the note. The app picks no model. `list_limits` (orchestrator tool and
+    bridge, `app.listLimits`) answers routing's picture with no poll:
+    limited models with when they are back, available ones, accounts out and
+    why.
+  - *A resume that does not go in tries the next account.* The account a
+    try put the thread on and whose nudge never went in is avoided by the
+    next (`resumeAvoid`, `roomRead`/`vouchedAccount` `avoid`). The night's
+    cap counts nudges that went in (`triesCounted`); past the third, tries
+    are an hour apart (`RESUME_BACKOFF_MS[3]`). A give-up says when room
+    returns (`roomReturnsWords`).
+  - *The usage lines say what routing says.* Each picture carries
+    `ProviderAccounts.routing` (accounts.ts `withVerdicts`): the models
+    judged, and per account `out` or the models with no room, by `eligible`.
+    `modelMeter` reads `limited` from it (`closedFor`); an older host or an
+    unjudged model falls back to the bars.
+  - *Spent Claude credits do not close an account.* A Claude `Credits`
+    window is the extra-usage balance; core counted it full as no room for
+    every model, so an account at Fable 0% took no thread from 12-12 while
+    11 of 14 others had Fable spent (it served 43 threads on 11-29 with
+    Credits at 100%). Routing judges a Claude report without it
+    (accountRouting.ts `planReport`: eligibility, the picks, the failover
+    poll, the gateway's pre-send check, `opensRead`, `spentWindow`).
 - **Threads resume by themselves** (src/main/server/limitResume.ts, the rule
   in src/shared/limitResume.ts, the hooks in sessions.ts; since 2026-12-06).
   A failure the host can fix by asking again is a stop on its books

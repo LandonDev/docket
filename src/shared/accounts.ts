@@ -123,6 +123,15 @@ export interface ProviderAccounts {
   mint?: MintProgress
   /** Per account, what the gateways of every host have seen of its rate limits (main/server/headroom.ts). */
   headroom?: Record<string, AccountHeadroom>
+  /**
+   * Routing's own verdict when the picture was built (main/server/accounts.ts `withVerdicts`). `models`: the models
+   * the host judged (its catalog's, for this provider). `closed`, per account: `out`, the account is out of routing
+   * whole (a dead sign-in, a setup fault, held by its giver); `models`, those of the judged models it has no room
+   * for now. An account with room for everything has no entry. A usage line reads "limited" from this
+   * (usageMeter.ts `modelMeter`), so it says so exactly when a pick would pass the account by. Absent from an older
+   * host, and silent on a model the host did not judge: the reader falls back to the windows.
+   */
+  routing?: { models: string[]; closed: Record<string, { out?: boolean; models?: string[] }> }
 }
 
 /**

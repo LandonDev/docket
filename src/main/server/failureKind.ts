@@ -8,6 +8,7 @@ import { splitPath } from 'aliax-core'
 import { AGY_FRESH_SESSION, AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNKNOWN, AGY_REQUEST_REFUSED, AGY_SIGNED_OUT, resetIn } from './drivers/harness/antigravityWords'
 import type { NetworkInfo } from './gatewayCore'
 import { CODEX_DIRECT_401, CODEX_NO_ACCOUNT, CODEX_SIGN_IN_REFUSED } from './drivers/codexSignIn'
+import { resetNamed, windowByReset } from './limitReset'
 
 /**
  * Why a turn failed, decided here in main and never re-derived in a
@@ -38,11 +39,27 @@ export interface GatewayRefusal {
  */
 export function stopLimitOf(
   provider: ProviderId,
-  harness: { window: LimitWindow } | null | undefined,
+  harness: { window: LimitWindow; resetsAt?: number } | null | undefined,
   gateway: { window: LimitWindow } | null | undefined
-): { window: LimitWindow } | null {
-  if (provider === 'codex' && gateway && gateway.window !== 'transient') return gateway
-  return harness && harness.window !== 'transient' ? harness : (gateway ?? harness ?? null)
+): { window: LimitWindow; resetsAt?: number } | null {
+  // The reset the harness named rides with whichever window wins: it is the refusal's own, and the window is read by it.
+  const reset = harness?.resetsAt !== undefined ? { resetsAt: harness.resetsAt } : {}
+  if (provider === 'codex' && gateway && gateway.window !== 'transient') return { ...gateway, ...reset }
+  return harness && harness.window !== 'transient' ? harness : gateway ? { ...gateway, ...reset } : (harness ?? null)
+}
+
+/**
+ * Whether the provider itself just refused this account with a 429. Core asks the host for the next account in two
+ * cases: after a 429 it received, and before it sends, when its cached report holds the account's window full. Only
+ * the first is a refusal. Noted as one, the second filed whatever error the thread hit next as that window's limit:
+ * on 2026-12-18 Codex's own "selected workspace missing from routing discovery" became "hit its weekly limit" on an
+ * account 3% used, because another account's week had been filed on it a moment before (codex.ts `ownReadIsOf`).
+ * `seen` holds when each account last answered 429, by `refusalKey`.
+ */
+export const REFUSAL_SEEN_MS = 5_000
+export const refusalKey = (serviceId: string, account: string): string => `${serviceId}\n${account}`
+export function providerRefused(seen: ReadonlyMap<string, number>, serviceId: string, account: string | null, now: number): boolean {
+  return !!account && now - (seen.get(refusalKey(serviceId, account)) ?? -Infinity) < REFUSAL_SEEN_MS
 }
 
 function upstreamTimeoutOf(message: string): GatewayRefusal['timeout'] {
@@ -70,8 +87,10 @@ export interface FailureContext {
   account: string | null
   /** Whether that account is on file here; null when the host cannot say. */
   accountKnown: boolean | null
-  /** The limit the driver's text classifier found, when it did. */
-  limit?: { window: LimitWindow } | null
+  /** The limit the driver's text classifier found, when it did, with the reset the harness named where it named one. */
+  limit?: { window: LimitWindow; resetsAt?: number } | null
+  /** The moment of the failure, for a reset its words name by the clock ("try again at 6:47 PM"); now when absent. */
+  now?: number
   /** Whether the catalog offers the thread's model on this host. */
   modelVisible: boolean
   /** The gateway's last refusal for this thread, when recent. */
@@ -97,6 +116,29 @@ const ALIAX_NO_ACCOUNT = /Aliax has no saved account/i
 
 const codexUnsigned = (ctx: FailureContext): boolean =>
   ctx.provider === 'codex' && (CODEX_DIRECT_401.test(ctx.message) || ctx.message.includes(CODEX_NO_ACCOUNT) || ctx.message.includes(CODEX_SIGN_IN_REFUSED))
+
+/**
+ * Codex's own check of the account before a turn ("workspace routing discovery", Codex 0.177): it asks which
+ * workspaces the account has and refuses the turn when the answer does not fit the account it is signed in to. No
+ * request for the model went out, so nothing was spent and no window is full: it is a fault in how the account is
+ * set up here, never a usage limit. On 2026-12-18 three of a master's four builders failed on these words and were
+ * filed as a weekly limit with another account's reset. The words are Codex's and may change: they live here, with
+ * a fixture each in failureKind.test.ts.
+ */
+export const ACCOUNT_SETUP =
+  /selected workspace missing from routing discovery|duplicate workspace in routing discovery|workspace routing requires a ChatGPT account id|workspace routing discovery (?:missing backend origin|has invalid account routing override|must return an origin)|invalid workspace routing override|the selected workspace (?:is unavailable|requires a new sign-in)/i
+/** The one of them that means Codex is signed in here as another account than the thread was sent to. */
+const OTHER_SIGN_IN = /selected workspace missing from routing discovery/i
+/** The same check when it got no answer at all: the network's fault, and asking again is the fix. */
+const DISCOVERY_DOWN = /workspace routing discovery (?:failed|timed out|cancelled)/i
+
+/** What he can do about an account Codex could not set up, in one sentence: the notice and the card both say it. */
+export function accountSetupFix(message: string, account: string | null): string {
+  const name = account ?? 'that account'
+  return OTHER_SIGN_IN.test(message)
+    ? `Codex on this computer is signed in to another account: sign Codex in to ${name} here, or pin the thread to the account Codex is signed in to.`
+    : `Open ${name} at chatgpt.com and check its workspace, then sign Codex in again on this computer.`
+}
 
 const routedOf = (ctx: FailureContext): RoutedProvider | null => (ctx.routed !== undefined ? ctx.routed : routedProviderOf(ctx.provider, ctx.model))
 /** A Meta 429's Retry-After, as the gateway keeps it on the refusal (seconds), for the card's line. */
@@ -187,6 +229,12 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
   if (codexUnsigned(ctx)) return 'oauth_expired'
   if (ALIAX_NO_ACCOUNT.test(text)) return 'account_unknown'
   if (ALIAX_NO_SIGN_IN.test(text)) return 'oauth_expired'
+  // Codex's check of the account, ahead of every limit and sign-in rule: a refusal the gateway kept for the thread
+  // (a window the picture held full) says nothing about a turn that never reached the model.
+  if (ctx.provider === 'codex' && routedOf(ctx) !== 'meta') {
+    if (ACCOUNT_SETUP.test(text)) return 'account_setup'
+    if (DISCOVERY_DOWN.test(text)) return 'network'
+  }
   const gateway = ctx.gateway ?? null
   if (gateway?.timeout || gateway?.code === 'credential_timeout' || /credential_timeout/i.test(text)) return 'network'
   if (routedOf(ctx) === 'meta') {
@@ -382,6 +430,13 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
         cause: `${provider} refused the model for ${plan ? `the account's ${plan} plan` : "the account's plan"}: the plan lacks it, or the model has not reached the account yet. No usage was spent and nothing waits on a reset.`
       }
     }
+    case 'account_setup':
+      return {
+        summary: account ? `Codex could not set up ${account}` : 'Codex could not set up the account',
+        cause: `Not a usage limit: no usage was spent and nothing waits on a reset. ${accountSetupFix(ctx.message, account)}${
+          room === true ? ' Another account with room can take the thread.' : ''
+        }`
+      }
     case 'model_unavailable':
       if (ctx.provider === 'antigravity' && ctx.message.includes(AGY_PROTOCOL_UNKNOWN)) {
         return { summary: 'The installed agy speaks a protocol Docket does not know', cause: 'Update Docket, or install an agy version it was proven with. Another model can take the thread.' }
@@ -464,17 +519,28 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
   }
 }
 
+/** The providers whose refusal words name a reset in a recorded form (limitReset.test.ts). */
+const WORDS_NAME_RESET: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'muse', 'antigravity'])
+
 export function classifyFailure(ctx: FailureContext): Failure {
   const kind = failureKindOf(ctx)
   const cap = kind === 'rate_limited' || kind === 'quota'
-  // A refused model asks the same of the other accounts: the card leads with Route automatically only when one could take it.
-  const room = cap || kind === 'model_not_on_plan' ? (ctx.roomElsewhere?.() ?? null) : null
-  const { summary, cause } = describeFailure(kind, ctx, room)
-  // The stop a board reads: which window, and when the model is back (src/shared/limitResume.ts).
-  // Antigravity's accounts are not on the host's books: the reset is the one agy itself named, kept in the row's words.
-  const resetsAt = cap ? (ctx.opensAt?.() ?? (ctx.provider === 'antigravity' ? resetIn(ctx.message) : null)) : null
+  // The window is read from the reset the refusal names (limitReset.ts): more than five hours away is the week's.
+  const now = ctx.now ?? Date.now()
+  // Only the words of a provider whose wording is on record (limitReset.ts); Claude's windows come from its headers.
+  const named = cap ? (ctx.limit?.resetsAt ?? (WORDS_NAME_RESET.has(ctx.provider) ? resetNamed(ctx.message, now) : null)) : null
+  const window = cap ? windowByReset(ctx.limit?.window, named, now) : undefined
+  const read: FailureContext = window !== undefined && window !== ctx.limit?.window ? { ...ctx, limit: { ...ctx.limit, window } } : ctx
+  // A refused model, and an account Codex could not set up, ask the same of the other accounts: the card leads with
+  // Route automatically only when one could take the thread.
+  const room = cap || kind === 'model_not_on_plan' || kind === 'account_setup' ? (ctx.roomElsewhere?.() ?? null) : null
+  const { summary, cause } = describeFailure(kind, read, room)
+  // The stop a board reads: which window, and when the model is back (src/shared/limitResume.ts): by the host's
+  // picture of every account, else the reset the refusal itself named (the whole of it for Antigravity, whose
+  // accounts are not on the host's books, and for a window the picture has not read yet).
+  const resetsAt = cap ? (ctx.opensAt?.() ?? named ?? (ctx.provider === 'antigravity' ? resetIn(ctx.message) : null)) : null
   // A quota stop always carries it, with no window and no reset known too: the limits strip reads stops by it.
-  const limit = cap && (ctx.limit || resetsAt !== null || kind === 'quota') ? { limit: { ...(ctx.limit ? { window: ctx.limit.window } : {}), resetsAt } } : {}
+  const limit = cap && (window !== undefined || resetsAt !== null || kind === 'quota') ? { limit: { ...(window !== undefined ? { window } : {}), resetsAt } } : {}
   return { kind, account: refusedAccount(ctx), summary, cause, ...(room === null ? {} : { roomElsewhere: room }), ...limit }
 }
 

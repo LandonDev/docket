@@ -31,7 +31,7 @@ import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type Host
 import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
 import { lifeosAddress } from '@shared/pagePolicy'
-import { networkRefusalOf, refusalCodeOf } from './failureKind'
+import { networkRefusalOf, providerRefused, refusalCodeOf, refusalKey } from './failureKind'
 import { softRequest, withoutModes } from '@shared/softEfforts'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
 import { hasCreateSteps, runCreateSteps, type ItemFailed } from './createSteps'
@@ -332,6 +332,7 @@ import {
   orchInterruptAgent,
   orchListAgents,
   orchListHosts,
+  orchListLimits,
   orchSendToAgent,
   orchSpawnAgent,
   needsJobPlacement,
@@ -4105,6 +4106,8 @@ export async function startServer(
     }, 5_000)
     headroomRows.unref()
   }
+  /** When each account last answered 429 (failureKind.ts `providerRefused`). */
+  const refusedAt = new Map<string, number>()
   const gateway = await startGateway({
     claimShim: options.claimShim ?? false,
     dataDir: options.dataDir ?? dirname(dbPath),
@@ -4124,6 +4127,7 @@ export async function startServer(
         // The answering account's service: the scope's (`s=meta`), else the lane's.
         const serviceId = (info as { serviceId?: 'meta' | null }).serviceId ?? (isRoutedProvider(info.service) ? SERVICE_OF[info.service] : null)
         if (info.account && serviceId) headroomChanged()
+        if (info.status === 429 && info.account && serviceId) refusedAt.set(refusalKey(serviceId, info.account), Date.now())
         if (info.status < 400 && info.account && serviceId) {
           accounts.markAnswered(serviceId, info.account)
           // The account serves the model it just answered for: where a thread another account was refused may go.
@@ -4137,7 +4141,9 @@ export async function startServer(
           if (info.thread) registry.noteRefusal(info.thread, { status: 400, code: info.entitlement, account: info.account })
           return Promise.resolve(accounts.pickServing(info))
         }
-        if (info.thread) registry.noteRefusal(info.thread, { status: 429, code: null, account: info.account, limit: { window: info.limit.window } })
+        // Noted only on the provider's own 429: core asks here before it sends too, from its cached report.
+        if (info.thread && providerRefused(refusedAt, info.serviceId, info.account, Date.now()))
+          registry.noteRefusal(info.thread, { status: 429, code: null, account: info.account, limit: { window: info.limit.window } })
         return accounts.pickNext(info)
       },
       // A request out at the provider: the thread's row says so past 15 s (sessions.ts providerRequest).
@@ -7243,6 +7249,10 @@ export async function startServer(
           case 'app.listHosts':
             callerOf(registry, req.params.sessionId)
             sendFrame({ id: req.id, ok: true, result: orchListHosts() })
+            break
+          case 'app.listLimits':
+            callerOf(registry, req.params.sessionId)
+            sendFrame({ id: req.id, ok: true, result: orchListLimits() })
             break
           case 'app.mergeBranch': {
             const reviews = mergeReviews()

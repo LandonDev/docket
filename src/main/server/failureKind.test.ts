@@ -4,7 +4,7 @@ import { fallbackFailure } from '@shared/failureFallback'
 import { stopWhyOf } from '@shared/limitResume'
 import { UpstreamTimeout } from './upstream'
 import { AGY_FRESH_SESSION, AGY_REQUEST_REFUSED } from './drivers/harness/antigravityWords'
-import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, refusalCodeOf, stopLimitOf, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
+import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, providerRefused, REFUSAL_SEEN_MS, refusalCodeOf, refusalKey, stopLimitOf, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
 
 const ctx = (over: Partial<FailureContext> = {}): FailureContext => ({
   message: '',
@@ -542,5 +542,125 @@ describe('entitlement is not quota: a Codex 400 that refuses the account the mod
     expect(failureKindOf(ctx({ message: 'not_found_error: model: claude-x' }))).toBe('model_unavailable')
     expect(failureKindOf(codex({ message: 'turn failed', gateway: { status: 400, code: 'context_length_exceeded', account: 'a@x.com' } }))).toBe('unknown')
     expect(FailureKindSchema.options).toContain('model_not_on_plan')
+  })
+})
+
+describe('a refusal\'s window is read from the reset it names (limits read right, 2026-12-19)', () => {
+  // The 77 Codex stops of 2026-12-09 and 12-10, word for word: the text rule could only guess `5h`.
+  const message = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 14th, 2026 11:04 PM.'
+  const stoppedAt = new Date(2026, 11, 10, 18, 17).getTime()
+  const reset = new Date(2026, 11, 14, 23, 4).getTime()
+  const codex = (over: Partial<FailureContext> = {}): FailureContext =>
+    ctx({ provider: 'codex', model: 'gpt-6.1-sol', account: null, accountKnown: null, message, limit: { window: '5h' }, now: stoppedAt, ...over })
+
+  it('the recorded weekly refusal is filed as weekly, with the reset its words named', () => {
+    const failure = classifyFailure(codex())
+    expect(failure.kind).toBe('rate_limited')
+    expect(failure.limit).toEqual({ window: 'weekly', resetsAt: reset })
+    expect(failure.summary).toBe('OpenAI answered with a weekly limit')
+    expect(stopWhyOf(failure)).toBe('limit')
+  })
+
+  it('the same words with a reset three hours off stay the 5-hour window', () => {
+    const near = 'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 9:17 PM.'
+    const failure = classifyFailure(codex({ message: near }))
+    expect(failure.limit).toEqual({ window: '5h', resetsAt: new Date(2026, 11, 10, 21, 17).getTime() })
+    expect(failure.summary).toBe('OpenAI answered with a 5-hour limit')
+  })
+
+  it('the harness\'s own reset (Codex\'s snapshot) is read before its words, and the picture\'s time for every account wins for the board', () => {
+    const snapshot = classifyFailure(codex({ limit: { window: '5h', resetsAt: stoppedAt + 6 * 3_600_000 } }))
+    expect(snapshot.limit).toEqual({ window: 'weekly', resetsAt: stoppedAt + 6 * 3_600_000 })
+    // When another account is back sooner, the board says that time; the window is still this refusal's.
+    const sooner = classifyFailure(codex({ opensAt: () => stoppedAt + 3_600_000 }))
+    expect(sooner.limit).toEqual({ window: 'weekly', resetsAt: stoppedAt + 3_600_000 })
+  })
+
+  it('a model\'s own cap, credits and a per-minute limiter keep their names whatever the reset', () => {
+    expect(classifyFailure(codex({ limit: { window: { model: 'gpt-6-astra' } } })).limit?.window).toEqual({ model: 'gpt-6-astra' })
+    expect(classifyFailure(codex({ limit: { window: 'credits' } })).kind).toBe('quota')
+    expect(classifyFailure(codex({ limit: { window: 'transient' } })).limit?.window).toBe('transient')
+  })
+
+  it('stopLimitOf carries the harness\'s reset beside the gateway\'s window', () => {
+    expect(stopLimitOf('codex', { window: '5h', resetsAt: 5 }, { window: 'weekly' })).toEqual({ window: 'weekly', resetsAt: 5 })
+    expect(stopLimitOf('claude', { window: 'transient', resetsAt: 5 }, { window: '5h' })).toEqual({ window: '5h', resetsAt: 5 })
+    expect(stopLimitOf('codex', { window: '5h' }, null)).toEqual({ window: '5h' })
+  })
+
+  it('Antigravity\'s one account, 2026-12-15: a reset 21 hours off is no 5-hour stop', () => {
+    const agy = 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 20h52m16s. (resets 2026-12-16T21:09:30.000Z)'
+    const failure = classifyFailure(ctx({ provider: 'antigravity', model: 'gemini-4-neon', account: 'me@example.com', message: agy, limit: { window: '5h' }, now: Date.parse('2026-12-16T00:17:14Z') }))
+    expect(failure.limit).toEqual({ window: 'weekly', resetsAt: Date.parse('2026-12-16T21:09:30.000Z') })
+  })
+
+  it('a Muse refusal whose words named no window but a reset days out waits as a limit, not as a cut turn', () => {
+    const muse = 'API error 429 [request_id=d1bda2a7]: Subscription quota exhausted. Your usage window resets at 2026-11-23T00:00:00Z. (rate_limit_error)'
+    const failure = classifyFailure(ctx({ provider: 'muse', model: 'muse-wonder-1.0', message: muse, now: Date.parse('2026-11-19T20:42:00Z') }))
+    expect(failure.kind).toBe('rate_limited')
+    expect(failure.limit).toEqual({ window: 'weekly', resetsAt: Date.parse('2026-11-23T00:00:00Z') })
+    expect(stopWhyOf(failure)).toBe('limit')
+  })
+})
+
+describe('an account Codex could not set up is no limit (2026-12-18)', () => {
+  // The builders' error, word for word, with what the gateway had kept for the thread: a window the picture held
+  // full on that account, noted as a 429 though no 429 came.
+  const message = 'selected workspace missing from routing discovery'
+  const phantom = { status: 429, code: null, account: 'two@example.com', limit: { window: 'weekly' as const } }
+  const codex = (over: Partial<FailureContext> = {}): FailureContext =>
+    ctx({ provider: 'codex', model: 'gpt-6.3-astra', account: 'two@example.com', message, ...over })
+
+  it('is its own kind, with no limit and no reset, even when a limit is fresh for the thread', () => {
+    const failure = classifyFailure(codex({ gateway: phantom, limit: { window: 'weekly' }, opensAt: () => 1797896838000, roomElsewhere: () => false }))
+    expect(failure.kind).toBe('account_setup')
+    expect(failure.limit).toBeUndefined()
+    expect(failure.account).toBe('two@example.com')
+    expect(failure.summary).toBe('Codex could not set up two@example.com')
+    expect(failure.cause).toMatch(/^Not a usage limit: no usage was spent and nothing waits on a reset\./)
+    expect(failure.cause).toMatch(/sign Codex in to two@example\.com here/)
+    expect(failure.roomElsewhere).toBe(false)
+  })
+
+  it('says another account can take the thread when one has room', () => {
+    const failure = classifyFailure(codex({ roomElsewhere: () => true }))
+    expect(failure.roomElsewhere).toBe(true)
+    expect(failure.cause).toMatch(/Another account with room can take the thread\.$/)
+  })
+
+  it('reads before the 401 rule too, and holds Codex\'s other setup words', () => {
+    expect(failureKindOf(codex({ gateway: { status: 401, code: null, account: 'two@example.com' } }))).toBe('account_setup')
+    for (const words of [
+      'duplicate workspace in routing discovery',
+      'workspace routing requires a ChatGPT account id',
+      'workspace routing discovery missing backend origin',
+      'workspace routing discovery has invalid account routing override',
+      'The selected workspace is unavailable'
+    ]) {
+      const failure = classifyFailure(codex({ message: words }))
+      expect(failure.kind, words).toBe('account_setup')
+      expect(failure.cause, words).toMatch(/at chatgpt\.com/)
+    }
+  })
+
+  it('the host owes it no resume of its own kind, and the check that got no answer is the network\'s', () => {
+    expect(stopWhyOf(classifyFailure(codex()))).toBe('setup')
+    // 2026-11-29, 22 rows: the check itself failed while OpenAI was unreachable.
+    expect(failureKindOf(codex({ message: 'workspace routing discovery failed' }))).toBe('network')
+    expect(failureKindOf(codex({ message: 'workspace routing discovery timed out' }))).toBe('network')
+    // A lapsed sign-in at the check stays a sign-in.
+    expect(failureKindOf(codex({ message: 'workspace routing discovery unauthorized (401)' }))).toBe('oauth_expired')
+    // The words are Codex's alone: another harness saying them is not judged by this rule.
+    expect(failureKindOf(ctx({ message }))).not.toBe('account_setup')
+  })
+})
+
+describe('a refusal is noted only when the provider sent one (2026-12-18)', () => {
+  it('a 429 the account answered a moment ago is a refusal; a window core read from its cache before sending is not', () => {
+    const seen = new Map([[refusalKey('codex', 'full@example.com'), 1_000]])
+    expect(providerRefused(seen, 'codex', 'full@example.com', 2_000)).toBe(true)
+    expect(providerRefused(seen, 'codex', 'open@example.com', 2_000)).toBe(false)
+    expect(providerRefused(seen, 'codex', 'full@example.com', 1_000 + REFUSAL_SEEN_MS)).toBe(false)
+    expect(providerRefused(seen, 'codex', null, 2_000)).toBe(false)
   })
 })

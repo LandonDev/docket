@@ -2353,22 +2353,44 @@ public struct AccountHeadroom: Codable, Hashable, Sendable {
 }
 
 public struct ProviderAccounts: Codable, Hashable, Sendable {
+    public struct Routing: Codable, Hashable, Sendable {
+        public struct Closed: Codable, Hashable, Sendable {
+            public let out: Bool?
+            public let models: [String]?
+
+            public init(out: Bool? = nil, models: [String]? = nil) {
+                self.out = out
+                self.models = models
+            }
+        }
+
+        public let models: [String]
+        public let closed: [String: Closed]
+
+        public init(models: [String], closed: [String: Closed]) {
+            self.models = models
+            self.closed = closed
+        }
+    }
+
     public let pinned: String?
     public let profiles: [AccountProfile]
     public let reports: [UsageReport]
     public let note: String?
     public let headroom: [String: AccountHeadroom]?
+    public let routing: Routing?
 
-    public init(pinned: String?, profiles: [AccountProfile], reports: [UsageReport], note: String? = nil, headroom: [String: AccountHeadroom]? = nil) {
+    public init(pinned: String?, profiles: [AccountProfile], reports: [UsageReport], note: String? = nil, headroom: [String: AccountHeadroom]? = nil, routing: Routing? = nil) {
         self.pinned = pinned
         self.profiles = profiles
         self.reports = reports
         self.note = note
         self.headroom = headroom
+        self.routing = routing
     }
 
     private enum CodingKeys: String, CodingKey {
-        case pinned, profiles, reports, note, headroom
+        case pinned, profiles, reports, note, headroom, routing
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2378,6 +2400,7 @@ public struct ProviderAccounts: Codable, Hashable, Sendable {
         try container.encode(reports, forKey: .reports)
         try container.encodeIfPresent(note, forKey: .note)
         try container.encodeIfPresent(headroom, forKey: .headroom)
+        try container.encodeIfPresent(routing, forKey: .routing)
     }
 }
 

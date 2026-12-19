@@ -487,6 +487,12 @@ export const TOOLS = [
       "His computers as placement sees them: kind, order, what each has, load, free slots.",
     inputSchema: { type: 'object', properties: {} }
   },
+  {
+    // A copy of orchestration.ts LIST_LIMITS_DESCRIPTION.
+    name: 'list_limits',
+    description: 'What each model has room for now and which accounts are out, as routing reads it: read before you pick a model.',
+    inputSchema: { type: 'object', properties: {} }
+  },
   // ── agent HTML pages ───────────────────────────────────────────────
   {
     // A copy of src/shared/notes.ts's UPDATE_NOTES_DESCRIPTION and
@@ -1334,6 +1340,7 @@ export const METHOD_FOR = {
   interrupt_agent: 'app.interruptAgent',
   list_agents: 'app.listAgents',
   list_hosts: 'app.listHosts',
+  list_limits: 'app.listLimits',
   html_preview: 'app.htmlPreview',
   html_render: 'app.htmlRender',
   cite_source: 'app.citeSource',

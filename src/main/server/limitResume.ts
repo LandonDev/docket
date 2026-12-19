@@ -1,5 +1,5 @@
 import type { Failure } from '@shared/events'
-import { decideResume, RESUME_NIGHT_MS, RESUME_STALE_MS, resumeReason, staleAt, stopWhyOf, underCap, type GiveUpWhy, type ResumeDecision, type StopView } from '@shared/limitResume'
+import { decideResume, RESUME_NIGHT_MS, RESUME_STALE_MS, resumeReason, staleAt, stopWhyOf, triesCounted, underCap, type GiveUpWhy, type ResumeDecision, type StopView } from '@shared/limitResume'
 import type { LimitStopRow, Store } from './db'
 
 /**
@@ -173,7 +173,7 @@ export class LimitResumer {
     const view = this.host.view(row.sessionId)
     if (!view) return { do: 'drop' }
     return decideResume(
-      { ...view, why: row.why, stoppedAt: row.stoppedAt, ...(row.triedAt !== undefined ? { triedAt: row.triedAt } : {}), made: this.made(row.sessionId), enabled: this.host.enabled() },
+      { ...view, why: row.why, stoppedAt: row.stoppedAt, ...(row.triedAt !== undefined ? { triedAt: row.triedAt } : {}), made: this.made(row.sessionId), sent: this.sent(row.sessionId), enabled: this.host.enabled() },
       this.now(),
       this.opts.waits?.()
     )
@@ -187,7 +187,7 @@ export class LimitResumer {
     if (this.closed) return null
     const why = stopWhyOf(failure)
     // A limit the host cannot watch (a provider with no accounts on file) would wait for room it can never see.
-    if (!why || (why === 'limit' && opts.limitKnown === false)) {
+    if (!why || (why !== 'cut' && opts.limitKnown === false)) {
       this.forget(sessionId)
       return null
     }
@@ -197,7 +197,7 @@ export class LimitResumer {
     if (!this.host.enabled() && !(why === 'limit' && this.host.view(sessionId)?.fallback)) return null
     const made = this.made(sessionId)
     // The failure's row is not written yet, so no reset is known: a day, until the first restamp reads the stop's own.
-    if (underCap(made)) return { made, state: 'owed', until: row.stoppedAt + RESUME_STALE_MS }
+    if (this.underCap(sessionId, why)) return { made, state: 'owed', until: row.stoppedAt + RESUME_STALE_MS }
     this.put({ ...row, told: true })
     const stamp = this.spent(sessionId, 'cap')
     // The notice is a row of its own, written once the failure's row has landed.
@@ -209,6 +209,12 @@ export class LimitResumer {
       this.host.ended?.(sessionId)
     }, 0).unref?.()
     return stamp
+  }
+
+  /** Whether the night's cap leaves this thread one more try: a stop that waits for room counts the nudges that
+   *  went in alone (shared/limitResume.ts `triesCounted`). */
+  private underCap(sessionId: string, why: LimitStopRow['why'] | undefined = this.stops.get(sessionId)?.why): boolean {
+    return underCap(why ? triesCounted(why, this.made(sessionId), this.sent(sessionId)) : this.made(sessionId))
   }
 
   private put(row: LimitStopRow): void {
@@ -342,7 +348,7 @@ export class LimitResumer {
   /** `take`, and the try's time on each stop it charges, in one write. */
   private charge(rootId: string, rows: readonly LimitStopRow[]): boolean {
     const ids = rows.map((r) => r.sessionId)
-    if (!ids.every((id) => underCap(this.made(id)))) return false
+    if (!rows.every((row) => this.underCap(row.sessionId, row.why))) return false
     if (this.store.chargeLimitResume) this.store.chargeLimitResume(rootId, this.now(), this.now() - RESUME_NIGHT_MS, rows)
     else {
       this.store.addLimitResume(rootId, this.now(), this.now() - RESUME_NIGHT_MS, ids)
@@ -353,7 +359,7 @@ export class LimitResumer {
   }
 
   take(rootId: string, sessionIds: readonly string[] = []): boolean {
-    if (!(sessionIds.length ? sessionIds : [rootId]).every((id) => underCap(this.made(id)))) return false
+    if (!(sessionIds.length ? sessionIds : [rootId]).every((id) => this.underCap(id))) return false
     this.store.addLimitResume(rootId, this.now(), this.now() - RESUME_NIGHT_MS, sessionIds)
     return true
   }

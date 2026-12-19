@@ -1723,6 +1723,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('app.listHosts'),
     params: z.object({ sessionId: z.string() })
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('app.listLimits'),
+    params: z.object({ sessionId: z.string() })
   })
 ])
 /** `ui`: a person's click (send, approve, answer, stop, pause, resume, start
