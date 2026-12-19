@@ -358,14 +358,15 @@ it("keeps each loose home distinct in the live frame and recovers the project af
   expect(screen.queryByRole("button", { name: "Chat Title 1" })).toBeNull();
 });
 
-it("checks the current code project and starts drafts in both chat homes without visiting a prior thread", async () => {
+it("checks the current repo, names no code project and starts drafts in both chat homes without visiting a prior thread", async () => {
   const { actions } = await setup(3, false, [], true);
   const start = vi.fn(() => "draft");
   vi.spyOn(workStartPort, "get").mockReturnValue(start);
   for (const [name, path] of [["Work Chats", "~work"], ["Chats", "~"]]) {
     fireEvent.click(button("New thread in"));
     const menu = within(await screen.findByRole("menu"));
-    expect(menu.getByRole("menuitemcheckbox", { checked: true }).textContent).toContain("Alpha");
+    expect(menu.getByRole("menuitemcheckbox", { checked: true }).textContent).toContain("Source");
+    expect(menu.queryByRole("menuitemcheckbox", { name: /Alpha/ })).toBeNull();
     fireEvent.click(menu.getByText(name));
     expect(projectStore.getState().projectCwd).toBe(path);
     expect(start).toHaveBeenLastCalledWith(null, path);

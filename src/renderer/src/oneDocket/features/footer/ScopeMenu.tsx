@@ -40,16 +40,14 @@ export function pick(ports: FooterPorts, { route, jobKey }: Choice) {
   const group = ports.identity.groups.get(key);
   const row = group?.kind === "job" ? group.home : group?.leader;
   const native = workspaceStore.getSnapshot();
-  const projectId = route.kind === "workspace" ? route.projectId ?? null : null;
   if (!start || !row || !group || !group.copies.includes(workspaceByPath(native.workspaces, row.path)!) ||
-      !group.copies.some(w => registry.link(w.environmentId)?.connected) ||
-      (projectId && !native.projects.some(p => p.id === projectId && !p.archived &&
-        group.copies.some(w => w.environmentId === p.environmentId && w.id === p.workspaceId)))) {
+      !group.copies.some(w => registry.link(w.environmentId)?.connected)) {
     // The frame reports a stale or unreachable target and owns Retry.
     return ports.navigate(route);
   }
   choose();
-  const draft = start(projectId, row.path);
+  // No project is asked for: the shell files a repo's draft in its home project.
+  const draft = start(null, row.path);
   if (jobKey) rememberOrigin(draft, jobKey);
 }
 

@@ -24,9 +24,9 @@ export type Choice = {
   key: string;
   label: string;
   description?: string;
-  /** The repo a choice starts in, inside a tab of several projects. */
+  /** The repo a choice starts in, inside a tab that holds several places. */
   project?: CodeGroup;
-  route: Extract<Route, { kind: "workspace" | "chats" }>;
+  route: Extract<Route, { kind: "chats" }>;
 };
 
 function home(work: boolean) {
@@ -40,11 +40,9 @@ function home(work: boolean) {
 
 const localKey = (env: string, id: string) => JSON.stringify([env, id]);
 
-const projectKey = (code: WorkspaceKey, p: ProjectMeta) =>
-  JSON.stringify([code, p.linkId || localKey(p.environmentId, p.id)]);
-
 /** All open panes in a tab share a strip. Only a new draft needs a
- * particular repo or project, and the shell still picks its copy. */
+ * particular repo; its project is the repo's home project (project/home.ts),
+ * and the shell still picks its copy. */
 export function scopeIndex(
   workspaces: readonly WorkspaceMeta[],
   projects: readonly ProjectMeta[],
@@ -68,8 +66,7 @@ export function scopeIndex(
     const tab = ownerTab(identity, member, row.linkFrom);
     const group = identity.groupFor(member);
     if (!tab || !group) return;
-    const choice = project && group.kind === "code" ? projectKey(group.key, project) : group.key;
-    return { key: tab.key, choice, label: tab.label, place: tab.label + " workspace chats" };
+    return { key: tab.key, choice: group.key, label: tab.label, place: tab.label + " workspace chats" };
   }
 
   function choices(active: Scope, workOn: boolean): Choice[] {
@@ -80,25 +77,12 @@ export function scopeIndex(
         key: tab.key, label: tab.label,
         route: { version: 2, kind: "chats", workspaceKey: tab.key },
       });
-      const several = !!tab.job || tab.code.length > 1;
-      for (const code of tab.code) {
-        const seen = new Set<string>();
-        for (const p of projects) {
-          if (p.archived || identity.groupFor({ host: p.environmentId, workspaceId: p.workspaceId }) !== code) continue;
-          const key = projectKey(code.key, p);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          result.push({
-            key, jobKey: tab.job?.key, project: several ? code : undefined, label: p.name, description: tab.job && p.name !== code.label ? code.label : undefined,
-            route: { version: 2, kind: "workspace", workspaceKey: code.key, projectId: p.id },
-          });
-        }
-        // A repo without a project still has its own loose draft.
-        if (tab.job && !seen.size) result.push({
-          key: code.key, jobKey: tab.job.key, project: code, label: code.label,
-          route: { version: 2, kind: "chats", workspaceKey: code.key },
-        });
-      }
+      // The tab, then each repo where the tab holds more than itself. No project is named:
+      // a repo's draft files itself.
+      if (tab.job || tab.code.length > 1) for (const code of tab.code) result.push({
+        key: code.key, jobKey: tab.job?.key, project: code, label: code.label,
+        route: { version: 2, kind: "chats", workspaceKey: code.key },
+      });
     }
     result.push(global);
     if (workOn) result.push(work);
