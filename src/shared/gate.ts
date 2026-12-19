@@ -192,7 +192,7 @@ export const BATCH_RULES_PARAMS = {
   then: "notify: a notice row on this thread and a wake. archive-children: the same, and every done thread of the batch archived.",
   summary: "One line in your words, e.g. \"Land all seven, gate once, release, then tell me\".",
   startAgainAfter: "Minutes (10 to 1440) a thread's computer may stay offline before the app starts it again elsewhere by itself, as restart_elsewhere does; null turns it off (the default). Set it only when he asks.",
-  standing: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds } (0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back."
+  standing: "His standing rules; the app gives them to every batch thread, never copy them into a brief: { recipe: { planner|implementer|prototype|research|computer: { model, reasoning, context1m, provider? } }, review: { opus, sol: pass scores 0-10, rounds, recipe?: a kind of review he keeps (Council, Screens, ...), start?: rest|asked } (rounds 0: no reviews), tests: touched|suite, ask: never|interview, lines: [his words] }. Omitted fields and review parts stay; null lets a field follow the master above, or the default. Record a rule he states for the batch and say it back."
 }
 
 export const ADOPT_THREAD_TOOL_NAME = 'adopt_thread'

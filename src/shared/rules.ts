@@ -85,7 +85,10 @@ export const RolePickSchema = z.object({
 const ReviewRuleSchema = z.object({
   opus: z.number().min(0).max(10),
   sol: z.number().min(0).max(10),
-  rounds: z.number().int().min(0).max(REVIEW_ROUNDS_MAX)
+  rounds: z.number().int().min(0).max(REVIEW_ROUNDS_MAX),
+  /** a kind of review from his book, by id or name (shared/reviewBook.ts) */
+  recipe: z.string().trim().min(1).max(80).optional(),
+  start: z.enum(['rest', 'asked']).optional()
 })
 const StandingLinesSchema = z.array(z.string().max(STANDING_LINE_CHARS)).max(STANDING_LINES_MAX)
 const roleShape = <T extends z.ZodType>(row: T) => Object.fromEntries(RULE_ROLES.map((r) => [r, row])) as Record<(typeof RULE_ROLES)[number], T>
@@ -113,7 +116,7 @@ export const EffectiveRulesSchema = z.object({
 /** `batch_rules`' standing fields (standingRules.ts StandingPatch): a field sets, null puts it back. */
 export const StandingPatchSchema = z.object({
   recipe: z.object(roleShape(RolePickSchema.nullable().optional())).nullable().optional(),
-  review: ReviewRuleSchema.partial().nullable().optional(),
+  review: ReviewRuleSchema.extend({ recipe: z.string().trim().min(1).max(80).nullable(), start: z.enum(['rest', 'asked']).nullable() }).partial().nullable().optional(),
   tests: z.enum(['touched', 'suite']).nullable().optional(),
   ask: z.enum(['never', 'interview']).nullable().optional(),
   lines: StandingLinesSchema.nullable().optional()

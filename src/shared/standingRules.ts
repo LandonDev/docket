@@ -36,11 +36,18 @@ export interface RolePick {
   context1m?: boolean
 }
 
-/** A review passes at these scores; `rounds` caps the loop, 0 skips reviews. */
+/**
+ * A review passes at these scores; `rounds` caps the loop, 0 skips reviews. `recipe` names a kind of review from his
+ * book (shared/reviewBook.ts) for the batch's reviews, laid under these numbers (`forEngine`); absent, each review
+ * takes the kind its project, workspace or the book's table gives. `start`: `rest` starts a build thread's review
+ * when it comes to rest with new commits, `asked` (absent) when the thread asks.
+ */
 export interface ReviewRule {
   opus: number
   sol: number
   rounds: number
+  recipe?: string
+  start?: 'rest' | 'asked'
 }
 
 export type TestScope = 'touched' | 'suite'
@@ -73,7 +80,7 @@ export interface EffectiveRules {
 /** What `batch_rules` takes: a field sets, null puts it back to what the master above (or the default) says. */
 export interface StandingPatch {
   recipe?: Partial<Record<RuleRole, RolePick | null>> | null
-  review?: Partial<ReviewRule> | null
+  review?: (Partial<Omit<ReviewRule, 'recipe' | 'start'>> & { recipe?: string | null; start?: ReviewRule['start'] | null }) | null
   tests?: TestScope | null
   ask?: AskSetting | null
   lines?: string[] | null
@@ -117,7 +124,10 @@ export function cleanStanding(raw: StandingRules | null | undefined): StandingRu
     if (pick) recipe[role] = pick
   }
   if (Object.keys(recipe).length) out.recipe = recipe
-  if (raw.review) out.review = { opus: raw.review.opus, sol: raw.review.sol, rounds: raw.review.rounds }
+  if (raw.review) {
+    const recipe = raw.review.recipe?.trim()
+    out.review = { opus: raw.review.opus, sol: raw.review.sol, rounds: raw.review.rounds, ...(recipe ? { recipe } : {}), ...(raw.review.start === 'rest' ? { start: 'rest' as const } : {}) }
+  }
   if (raw.tests) out.tests = raw.tests
   if (raw.ask) out.ask = raw.ask
   if (raw.lines) out.lines = trimLines(raw.lines)
@@ -147,7 +157,8 @@ const samePick = (a: RolePick | undefined, b: RolePick | undefined): boolean =>
   !a || !b ? !a && !b : (a.provider ?? '') === (b.provider ?? '') && a.model === b.model && (a.reasoning ?? '') === (b.reasoning ?? '') && !!a.context1m === !!b.context1m
 
 const sameRecipe = (a: EffectiveRules['recipe'], b: EffectiveRules['recipe']): boolean => RULE_ROLES.every((r) => samePick(a[r], b[r]))
-const sameReview = (a: ReviewRule, b: ReviewRule): boolean => a.opus === b.opus && a.sol === b.sol && a.rounds === b.rounds
+const sameReview = (a: ReviewRule, b: ReviewRule): boolean =>
+  a.opus === b.opus && a.sol === b.sol && a.rounds === b.rounds && (a.recipe ?? '') === (b.recipe ?? '') && (a.start ?? 'asked') === (b.start ?? 'asked')
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i])
 
 export function sameStanding(a: EffectiveRules, b: EffectiveRules): boolean {
@@ -175,11 +186,10 @@ export function ownAfterEdit(own: StandingRules | null | undefined, inherited: E
   if (!sameReview(edited.review, opened.review)) {
     // Each part of the bar he changed, on the bar as it stands: a score the master set meanwhile stays.
     const stands = next.review ?? inherited.review
-    const review: ReviewRule = {
-      opus: edited.review.opus !== opened.review.opus ? edited.review.opus : stands.opus,
-      sol: edited.review.sol !== opened.review.sol ? edited.review.sol : stands.sol,
-      rounds: edited.review.rounds !== opened.review.rounds ? edited.review.rounds : stands.rounds
-    }
+    const changed = <K extends keyof ReviewRule>(k: K): ReviewRule[K] => (edited.review[k] !== opened.review[k] ? edited.review[k] : stands[k])
+    const recipe = changed('recipe')
+    const start = changed('start')
+    const review: ReviewRule = { opus: changed('opus'), sol: changed('sol'), rounds: changed('rounds'), ...(recipe ? { recipe } : {}), ...(start ? { start } : {}) }
     if (sameReview(review, inherited.review)) delete next.review
     else next.review = review
   }
@@ -213,7 +223,16 @@ export function patchStanding(own: StandingRules | null | undefined, patch: Stan
     next.recipe = recipe
   }
   if (patch.review === null) delete next.review
-  else if (patch.review) next.review = { ...(next.review ?? inherited.review), ...patch.review }
+  else if (patch.review) {
+    // A field sent as null goes back to following: a kind of review the book's tables give, reviews when asked.
+    const { recipe, start, ...scores } = patch.review
+    const review: ReviewRule = { ...(next.review ?? inherited.review), ...scores }
+    if (recipe === null) delete review.recipe
+    else if (recipe !== undefined) review.recipe = recipe
+    if (start === null) delete review.start
+    else if (start !== undefined) review.start = start
+    next.review = review
+  }
   if (patch.tests === null) delete next.tests
   else if (patch.tests) next.tests = patch.tests
   if (patch.ask === null) delete next.ask
@@ -338,7 +357,7 @@ export function standingSentences(rules: EffectiveRules, work: boolean, whole = 
           review:
             rules.review.rounds === 0
               ? 'Reviews (/council, /sol-loop) or any other review: skip them, even where your brief asks for one.'
-              : `Reviews (/council, /sol-loop), when your brief asks for one: pass when each reviewer it has reaches its score, Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}; stop after ${rounds(rules.review.rounds)} and say what is left in your final message.`,
+              : `Reviews (/council, /sol-loop), when your brief asks for one: ${rules.review.recipe ? `the kind of review is ${rules.review.recipe}; ` : ''}pass when each reviewer it has reaches its score, Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}; stop after ${rounds(rules.review.rounds)} and say what is left in your final message.`,
           tests: rules.tests === 'suite' ? 'Tests: run the whole suite before you land.' : 'Tests: run the ones you wrote or touched, not the whole suite.'
         }),
     ask:
@@ -405,7 +424,7 @@ export function standingLine(rules: EffectiveRules): string {
   const rows = RULE_ROLES.filter((r) => rules.recipe[r]).map((r) => `${ROLE_LABEL[r].toLowerCase()} ${pickLabel(rules.recipe[r]!)}`)
   return [
     rows.length ? rows.join(', ') : 'no model recipe',
-    rules.review.rounds === 0 ? 'no reviews' : `review Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}, ${rounds(rules.review.rounds)}`,
+    rules.review.rounds === 0 ? 'no reviews' : `review ${rules.review.recipe ? `${rules.review.recipe}, ` : ''}Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}, ${rounds(rules.review.rounds)}`,
     rules.tests === 'suite' ? 'the whole suite' : 'touched tests',
     rules.ask === 'interview' ? 'may ask' : 'asks nothing',
     ...(rules.lines.length ? [`${rules.lines.length} line${rules.lines.length === 1 ? '' : 's'}`] : [])
