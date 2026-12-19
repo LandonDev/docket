@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
+import { workspaceIdentity, type WorkspaceKey } from "../../identity";
 import type { ActivityRow } from "../activity/activity";
-import { activityRoots, batchPass, dormant, passWords } from "./scope";
+import type { ResultsSnapshot } from "../results/entry";
+import { PLACE, activityRoots, batchPass, dormant, passWords, rested, scope, sections } from "./scope";
 
 const master = { host: "box", sessionId: "m" };
 function row(id: string, extra: Partial<ActivityRow> = {}): ActivityRow {
@@ -120,4 +122,109 @@ it("calls a master dormant only while its whole batch rests", () => {
   expect(dormant(alone(lead, [row("a", { master: own, housed: true, status: "running" })]))).toBe(false);
   expect(dormant(alone(lead, [row("a", { master: own, housed: true, needsYou: true })]))).toBe(false);
   expect(dormant(alone(lead, [row("a", { master: own, housed: true, status: "error" })]))).toBe(false);
+});
+
+// A job with two repos linked in the order web, api; a repo of its own tab; a repo no tab of this job holds.
+const space = (id: string, extra = {}) => ({ id, name: id.toUpperCase(), path: "/" + id, environmentId: "box", createdAt: 1, git: true, ...extra });
+const identity = workspaceIdentity({
+  primary: "box", box: "box", ownOrder: [], workOn: new Set(["box"]), reachable: new Set(["box"]),
+  workspaces: [space("job", { kind: "work", sector: "lab", name: "Lab", git: false }), ...["api", "web", "solo"].map((id) => space(id))],
+  links: ["web", "api"].map((id, index) => ({
+    id, workHost: "box", workWorkspaceId: "job", workName: "Lab", workSector: "lab",
+    codeHost: "box", codeWorkspaceId: id, codeLinkId: null, codeName: id.toUpperCase(), madeAt: index + 1,
+  })),
+});
+const at = (workspaceId: string) => ({ workspace: { host: "box", workspaceId } });
+/** A read thread at rest with no master, in the web repo unless told. */
+const thread = (id: string, extra: Partial<ActivityRow> = {}) => row(id, { master: undefined, readAt: 200, ...at("web"), ...extra });
+const lead = (id: string, extra: Partial<ActivityRow> = {}) => thread(id, { isMaster: true, status: "idle", ...extra });
+const list = (rows: ActivityRow[], key: WorkspaceKey = "job:lab", pins: unknown[] = []) =>
+  scope(key, identity, { version: 1, revision: 1, hosts: [], rows }, { pins } as ResultsSnapshot, {}, 0, true);
+const names = (view: ReturnType<typeof scope>, place: string) => view.groups.get(place)!.map((item) => item.row.title);
+const web = identity.groupFor({ host: "box", workspaceId: "web" })!.key;
+const api = identity.groupFor({ host: "box", workspaceId: "api" })!.key;
+const solo = identity.groupFor({ host: "box", workspaceId: "solo" })!.key;
+
+const several = [
+  thread("ask", { needsYou: true }),
+  lead("made first", { status: "running", createdAt: 100 }),
+  lead("rested first", { createdAt: 400, updatedAt: 150, readAt: 150 }),
+  thread("run", { status: "running" }),
+  lead("made last", { createdAt: 300 }),
+  thread("below", { master: { host: "box", sessionId: "made last" }, status: "running" }),
+  lead("rested last", { createdAt: 50, updatedAt: 190, readAt: 190 }),
+  thread("mail", { ...at("job"), scope: "work", status: "running" }),
+  lead("plan", { ...at("job"), scope: "work", status: "running" }),
+  thread("api build", { ...at("api"), status: "running" }),
+];
+
+it("leads each place with its masters: those at work newest made first, then those at rest, then the other threads", () => {
+  const view = list(several);
+  expect([...view.groups.keys()]).toEqual(["job:lab", web, api]);
+  expect(names(view, web)).toEqual(["made last", "made first", "rested last", "rested first", "ask", "run"]);
+  expect(names(view, "job:lab")).toEqual(["plan", "mail"]);
+  expect(names(view, api)).toEqual(["api build"]);
+  // A tab of one place is one list under no heading, in the same order.
+  const one = list(several.map((r) => (r.workspace?.workspaceId === "web" ? { ...r, ...at("solo") } : r)), solo);
+  expect(one.projects).toBeUndefined();
+  expect([...one.groups.keys()]).toEqual([PLACE]);
+  expect(names(one, PLACE)).toEqual(["made last", "made first", "rested last", "rested first", "ask", "run"]);
+});
+
+it("moves no master when its state changes, or when he reads it", () => {
+  const order = names(list(several), web);
+  const change = (id: string, extra: Partial<ActivityRow>) => names(list(several.map((r) => (r.title === id ? { ...r, ...extra } : r))), web);
+  // A master that needs him says so on its own row and keeps its place.
+  expect(change("made first", { needsYou: true, updatedAt: 9_000 })).toEqual(order);
+  expect(change("made last", { status: "error", updatedAt: 9_000 })).toEqual(order);
+  // An unread master at rest stays among the rested ones, and reading it moves nothing.
+  expect(change("rested last", { readAt: 0 })).toEqual(order);
+  expect(rested(root([row("m", { isMaster: true, master: undefined, status: "idle", readAt: 0 }), row("done", { readAt: 200 })]))).toBe(true);
+  // A master that comes to rest joins the rested ones, by when it rested.
+  expect(change("made first", { status: "idle", updatedAt: 9_000, readAt: 9_000 })).toEqual(
+    ["made last", "made first", "rested last", "rested first", "ask", "run"],
+  );
+});
+
+it("orders the other threads by what they need, under no state heading", () => {
+  const rows = [
+    thread("recent"),
+    thread("saved", { updatedAt: 100, readAt: 100 }),
+    thread("queued", { status: "queued" }),
+    thread("unread", { readAt: 0 }),
+    thread("run late", { status: "running", busySince: 20 }),
+    thread("run early", { status: "running", busySince: 10 }),
+    thread("ask", { needsYou: true }),
+  ].map((r) => ({ ...r, ...at("solo") }));
+  const view = list(rows, solo, [{ ref: { host: "box", sessionId: "saved", seq: 1 }, available: true }]);
+  expect(names(view, PLACE)).toEqual(["ask", "run early", "run late", "unread", "queued", "saved", "recent"]);
+  for (const state of sections) expect(view.groups.has(state)).toBe(false);
+});
+
+it("names another repo on a row with its mark, a LifeOS project on a Work thread, and a code project on no row", () => {
+  const lab = identity.tabs.find((tab) => tab.key === "job:lab")!;
+  const rows = [
+    lead("batch", { projectName: "Roadmap" }),
+    thread("here", { master: { host: "box", sessionId: "batch" }, projectName: "Roadmap" }),
+    thread("in api", { master: { host: "box", sessionId: "batch" }, ...at("api"), projectName: "Core" }),
+    thread("elsewhere", { master: { host: "box", sessionId: "batch" }, ...at("solo") }),
+    thread("filed", { ...at("job"), scope: "work", projectName: "Autumn list", lifeosProject: true }),
+    thread("loose", { ...at("job"), scope: "work" }),
+  ];
+  const view = list(rows);
+  const [batch] = view.groups.get(web)!;
+  const child = (id: string) => batch.children.find((item) => item.row.title === id)!;
+  expect(batch).toMatchObject({ project: undefined, mark: undefined });
+  expect(child("here")).toMatchObject({ project: undefined, mark: undefined });
+  // A child in another repo of the tab, and one in a repo the tab does not hold, each listed once under its master.
+  expect(child("in api")).toMatchObject({ project: "API", mark: { key: api }, markTab: lab });
+  expect(child("elsewhere")).toMatchObject({ project: "SOLO", mark: { key: solo }, markTab: { key: solo } });
+  expect(names(view, api)).toEqual([]);
+  expect(names(view, "job:lab")).toEqual(["filed", "loose"]);
+  expect(view.groups.get("job:lab")!.map((item) => item.project)).toEqual(["Autumn list", undefined]);
+  // A tab of one place: its own rows name nothing, a child in another repo still does.
+  const one = list([lead("batch", { ...at("solo"), projectName: "Roadmap" }), thread("in web", { master: { host: "box", sessionId: "batch" } })], solo);
+  const [alone] = one.groups.get(PLACE)!;
+  expect(alone.project).toBeUndefined();
+  expect(alone.children[0]).toMatchObject({ project: "WEB", mark: { key: web }, markTab: lab });
 });

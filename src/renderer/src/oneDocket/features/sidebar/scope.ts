@@ -97,6 +97,15 @@ export function dormant(item: Item): boolean {
   return finished(item) && !item.row.actionPending && (!at || at === "Review later");
 }
 
+/**
+ * A master at rest: nothing at work or held under it and nothing asked of him. Whether he has read it is left
+ * out, so reading a master never moves it.
+ */
+export const rested = (item: Item) => dormant(item.unread ? { ...item, unread: false } : item);
+
+/** The one unheaded place of a tab that holds a single place. */
+export const PLACE = "Threads";
+
 export function scope(
   target: WorkspaceKey | WorkspaceRef,
   identity: WorkspaceIdentity | undefined,
@@ -120,49 +129,55 @@ export function scope(
       return chats ? owner === "chats" || (showWork && owner === "workChats") : owner === key;
     },
   );
-  // A tab that holds several projects is read by project: the job's own
-  // threads, then each linked repo in the order it was linked. That order
-  // never follows activity, so a thread's update cannot move a project.
+  // A tab is read by place: the job's own threads, then each linked repo in
+  // the order it was linked. That order never follows activity, so a thread's
+  // update cannot move a place. A tab of one place has one list and no heading.
   const members = !chats && tab ? [...(tab.job ? [tab.job] : []), ...tab.code] : [];
   const projects = members.length > 1 ? new Map<string, string>(members.map(group => [group.key, group.label])) : undefined;
+  const groupOf = (item: Item) => (item.row.workspace && identity?.groupFor(item.row.workspace)) || undefined;
   const home = (item: Item) => {
-    const group = item.row.workspace && identity?.groupFor(item.row.workspace);
+    const group = groupOf(item);
     return group && projects?.has(group.key) ? group.key : members[0].key;
   };
-  function label(item: Item, under = tab?.label, heading?: string) {
-    const group = item.row.workspace && identity?.groupFor(item.row.workspace);
-    const name = item.row.projectName || group?.label;
-    item.project = name === under ? undefined : name;
-    item.mark = item.project && heading && group && group.key !== heading && projects?.has(group.key) ? group : undefined;
-    item.markTab = item.mark && tab;
-    for (const child of item.children) label(child, under, heading);
+  const holds = (owner: WorkspaceTab, group: WorkspaceGroup) => owner.job?.key === group.key || owner.code.some(code => code.key === group.key);
+  // A row names a place only when it runs in another one than the place it is
+  // listed in: that repo's mark and name. A code project's name is on no row.
+  // A Work thread keeps the LifeOS project it is filed under.
+  function label(item: Item, place?: WorkspaceGroup) {
+    const group = groupOf(item);
+    const other = place && group && group.key !== place.key ? group : undefined;
+    item.project = other?.label ?? (item.row.lifeosProject ? item.row.projectName : undefined);
+    item.mark = other;
+    // The mark takes the colour of the tab that holds its repo, as that side column shows it.
+    item.markTab = other && (tab && holds(tab, other) ? tab : identity?.tabs.find(owner => holds(owner, other)) ?? tab);
+    for (const child of item.children) label(child, place);
   }
   const groups = new Map<string, Item[]>();
-  const state = new Map<Item, Section | "Recent">();
   if (chats) {
     groups.set("Chats", []);
     if (showWork) groups.set("Work Chats", []);
   } else {
-    for (const name of projects?.keys() ?? sections) groups.set(name, []);
+    for (const name of projects?.keys() ?? [PLACE]) groups.set(name, []);
   }
+  // In a place the masters lead and hold still: those at work or asking, newest
+  // made first, then those at rest, newest rested first. The other threads
+  // follow in the order of what they need.
+  const rank = new Map<Item, number>();
+  const places = [...sections, "Recent"];
   for (const root of roots.values()) {
-    const status = section(root) ?? "Recent";
-    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects ? home(root) : status;
-    label(root, projects?.get(name) ?? tab?.label, projects && name);
-    state.set(root, status);
-    if (!groups.has(name)) groups.set(name, []);
+    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects ? home(root) : PLACE;
+    label(root, chats ? undefined : projects ? identity?.groups.get(name as WorkspaceKey) : members[0]);
+    rank.set(root, chats ? 0 : root.row.isMaster ? (rested(root) ? -1 : -2) : places.indexOf(section(root) ?? "Recent"));
     groups.get(name)!.push(root);
   }
-  const recent = (item: Item) => chats || ["Recent", "Unread", "Review later"].includes(state.get(item)!);
-  const places = [...sections, "Recent"];
-  const order = (item: Item) => (projects ? places.indexOf(state.get(item)!) : 0);
+  const stamp = (a: Item, b: Item) => {
+    const at = rank.get(a)!;
+    if (at === -2) return (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0);
+    // Needs you, Running and Waiting hold the order their work began in.
+    return chats || at === -1 || [2, 4, 5].includes(at) ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0);
+  };
   for (const items of groups.values()) {
-    items.sort(
-      (a, b) =>
-        order(a) - order(b) ||
-        (recent(a) ? b.row.updatedAt - a.row.updatedAt : (a.row.busySince ?? 0) - (b.row.busySince ?? 0)) ||
-        threadKey(a.row.ref).localeCompare(threadKey(b.row.ref)),
-    );
+    items.sort((a, b) => rank.get(a)! - rank.get(b)! || stamp(a, b) || threadKey(a.row.ref).localeCompare(threadKey(b.row.ref)));
   }
   return { key, groups, projects };
 }

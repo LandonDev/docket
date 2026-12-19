@@ -335,6 +335,21 @@ it('reads the project label only from the matching computer', () => {
   expect(rows[0]).toMatchObject({ projectName: 'Site', workspace: { host: 'mac', workspaceId: 'site' } })
 })
 
+it('says when a thread is filed under a LifeOS project, and a settled row follows the project', () => {
+  const settled = new WeakMap<SessionMeta, ActivityRow>()
+  const session = meta('session', { projectId: 'project', status: 'done' })
+  const read = (lifeosProjectId?: string) => {
+    const projects = [{ id: 'project', environmentId: 'local', name: 'Autumn list', workspaceId: 'job', lifeosProjectId }]
+    const input = { hosts: [host], metas: [session], projects, briefs: new Map(), summaries: new Map(), digests: new Map() }
+    const [row] = projectActivity(input as unknown as ActivityInput, now, settled)
+    settled.set(session, row)
+    return row
+  }
+  expect(read().lifeosProject).toBeUndefined()
+  expect(read('lifeos-1')).toMatchObject({ projectName: 'Autumn list', lifeosProject: true })
+  expect(read().lifeosProject).toBeUndefined()
+})
+
 it('drops a stopped child when its batch lands it or finishes, keeping a new question', () => {
   const master = meta('m', { isMaster: true })
   const child = meta('c', { status: 'stopped', masterId: 'm' })

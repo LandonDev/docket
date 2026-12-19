@@ -57,6 +57,8 @@ export type ActivityRow = Pick<
   workspace: WorkspaceRef | null
   sector?: string | null
   projectName?: string
+  /** The project is one he files Work under in LifeOS: the one project a row still names. */
+  lifeosProject?: boolean
   project: ProjectRef | null
   scope: 'work' | 'code'
   parent: ThreadRef | null
@@ -283,6 +285,7 @@ export function projectActivity(
       previous &&
       previous.ref.host === hostOf(m) &&
       previous.projectName === project?.name &&
+      !previous.lifeosProject === !project?.lifeosProjectId &&
       previous.workspace?.workspaceId === (workspaceId ?? undefined)
     )
       return previous
@@ -349,6 +352,7 @@ export function projectActivity(
         ref,
         workspace,
         projectName: project?.name,
+        lifeosProject: !!project?.lifeosProjectId || undefined,
         project: workspace && projectId ? { ...workspace, projectId } : null,
         parentId: m.parentId,
         masterId: m.masterId,
