@@ -136,22 +136,38 @@ deleted workspace offers **Dismiss**.
 
 Press another tab, Chats, Overview, Settings or a utility page, then the
 first tab: it shows the thread, draft, file or page it showed before. A
-reload and a restart keep it, for each window. 1.0.527 lost this when the
-tab's memory was removed and every press took the rail's landing rule.
+reload keeps it, for each window; the record is written to last a restart
+too. An unsent draft comes back only while the window still holds it: a
+relaunch that drops the draft opens the tab's start.
 
-- `navigation/lastPlace.ts` keeps the pane under the workspace's key in
-  the window's return record (`work.return.v1`, place key `last`, written
-  with `keepPlace`). It is no second store. The shape is
-  `{ at, thread?, target?, tabId? }`: a thread or draft, or a native tab
-  on a file or a terminal, or neither for the workspace's own start.
+The remembered pane wins a tab press over running or unread work in that
+workspace, on purpose, by his words of 1.0.535: "Leaving and coming back
+to a workspace should take you to the thread or page you were on when you
+left like it did before". 1.0.527 had taken it out in three commits, as a
+simplification: `ca65941e7` stopped the press recalling a thread ("only
+the native rail knows which session should win this press"), `2363ff349`
+dropped the thread's write and the membership check, and `8aa6f1823`
+dropped the page memory. Every press then took the rail's landing rule.
+
+- `navigation/lastPlace.ts` keeps one pane for each tab, under the tab's
+  key in the window's return record (`work.return.v1`, place key `last`,
+  written with `keepPlace`). It is no second store. The shape is
+  `{ at, of?, thread?, target?, tabId? }`: a thread or draft, or a native
+  tab on a file or a terminal, or neither for the workspace's own start.
+  `of` names the repo the pane belongs to when that is not the tab itself.
 - `usePlaces` writes it once the pane has settled: the pane's workspace
   is the folder's, the route is no utility page and the computer has
   named itself.
-- A repo's pane is kept under the repo's key and a job's under the job's
-  (`placeKey`). `lastPlace` reads the tab's key and each member's key
-  through `identity.moves` and takes the newest, as the layout record's
-  fields are read. So the place follows a repo linked into a job and out
-  again.
+- A pane stays with the tab it was seen in while that tab holds its repo.
+  Once it does not (the repo was linked into a job, or unlinked from
+  one), the repo's first owner takes it: `lastPlace` reads every entry
+  through `identity.moves` and takes the newest that is this tab's. So
+  the place follows a repo into a job and out again, and a repo linked
+  into two jobs keeps a pane in each. A thread belongs to the job it
+  started in (`linkFrom`); a page or file of a repo in two jobs counts as
+  the first job's, as its route does.
+- A remembered file tab comes back only while it still shows a file or
+  terminal of this workspace (`tabStands`): native tabs are reused.
 - Only the tab press recalls it (`select` in `frame/Frame.tsx`). Pages,
   **Add**, the footer and search ask for the workspace's start. A thread
   opens through the thread route, so its parked tab comes back with its
