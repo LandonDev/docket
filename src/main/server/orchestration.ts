@@ -1644,7 +1644,7 @@ function etaOf(s: SessionMeta): { expectedDone?: string } {
 export const LIST_HOSTS_DESCRIPTION = "His computers as placement sees them: kind, order, what each has, load, free slots."
 
 /** list_limits, here and in the bridge (scripts/app-mcp-bridge.mjs). */
-export const LIST_LIMITS_DESCRIPTION = 'What each model has room for now and which accounts are out, as routing reads it: read before you pick a model.'
+export const LIST_LIMITS_DESCRIPTION = 'The room each model has now and the accounts out of routing: read before you pick a model.'
 
 /** list_limits: the picture routing picks from (sessions.ts `limitsNow`); no poll. */
 export function orchListLimits(): string {

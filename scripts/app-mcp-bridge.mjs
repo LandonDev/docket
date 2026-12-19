@@ -490,7 +490,7 @@ export const TOOLS = [
   {
     // A copy of orchestration.ts LIST_LIMITS_DESCRIPTION.
     name: 'list_limits',
-    description: 'What each model has room for now and which accounts are out, as routing reads it: read before you pick a model.',
+    description: 'The room each model has now and the accounts out of routing: read before you pick a model.',
     inputSchema: { type: 'object', properties: {} }
   },
   // ── agent HTML pages ───────────────────────────────────────────────
