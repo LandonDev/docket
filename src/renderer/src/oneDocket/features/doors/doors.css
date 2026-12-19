@@ -41,6 +41,22 @@
   flex-shrink: 0;
 }
 
+/* A notice's close ends its row, on one line down the bar: 12px from the
+   bar's edge, whatever the row holds before it. */
+.one-limit [data-limit] {
+  padding-inline-end: 0.5rem;
+}
+.one-limit [data-limit] > .one-notice-close {
+  margin-inline-start: auto;
+}
+.one-limit [data-limit] > div:has([data-press]) + .one-notice-close {
+  margin-inline-start: 0;
+}
+/* The close stands where a row's own hover dismissal was: one X, always seen. */
+.one-closable[data-own-close] :is([data-rail-reveal], [data-rail-trailing]) {
+  display: none;
+}
+
 /* More than one limit needs each model's name. Automatic retries also
    need their reset time. Shorten only a single manual Resume notice. */
 .one-limit > span {

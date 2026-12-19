@@ -18,6 +18,9 @@ import { IS_MAC } from "../../../lib/platform";
 import * as watchers from "../../../lib/videoWatchers";
 import * as accounts from "../../../stores/accounts";
 import type { FramePorts } from "../../ports";
+import * as updateStore from "../../../lib/updateStore";
+import { shell } from "../../../stores/shell";
+import { resetClosed } from "./closed";
 import { Notices } from "./Notices";
 import { SideFoot } from "./SideFoot";
 import { navigationRows } from "./ThreadActions";
@@ -42,6 +45,7 @@ afterEach(() => {
   headerStore.setState(initialHeaderState());
   resetBootResume();
   localStorage.clear();
+  resetClosed();
 });
 
 it("keeps routine update checks out of the header and opens the installed notes through the rail", () => {
@@ -66,6 +70,86 @@ it("keeps Sign in and Stop independent and never prints the viewer's name", asyn
   expect(screen.getByText(/Sign in to ChatGPT/)).toBeTruthy();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: /controlling.*Stop/ })); });
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it("closes the sign-in notice without signing in, across a remount, until he has signed in and out again", () => {
+  const target = vi.spyOn(signIn, "useSignInTarget").mockReturnValue("codex");
+  vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
+  const snapshot = emptyAccounts();
+  const account = vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: false } as never);
+  const view = render(<Notices ports={ports} />);
+  const close = screen.getByRole("button", { name: "Close sign-in notice" });
+  expect(close.tagName).toBe("BUTTON");
+  fireEvent.click(close);
+  expect(view.container.textContent).toBe("");
+  expect(view.container.querySelector("button")).toBeNull();
+  view.unmount();
+  // A new launch, the accounts not yet read: still closed.
+  const again = render(<Notices ports={ports} />);
+  expect(again.container.textContent).toBe("");
+  // Another provider to sign in to is another notice.
+  target.mockReturnValue("claude");
+  again.rerender(<Notices ports={ports} />);
+  expect(screen.getByText(/Sign in to Claude/)).toBeTruthy();
+  target.mockReturnValue("codex");
+  again.rerender(<Notices ports={ports} />);
+  expect(again.container.textContent).toBe("");
+  // Signed in, then out: the notice is a new one.
+  const signed = emptyAccounts();
+  signed.providers.codex.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
+  account.mockReturnValue({ snapshot: signed, loaded: true } as never);
+  target.mockReturnValue(null);
+  again.rerender(<Notices ports={ports} />);
+  account.mockReturnValue({ snapshot, loaded: true } as never);
+  target.mockReturnValue("codex");
+  again.rerender(<Notices ports={ports} />);
+  expect(screen.getByText(/Sign in to ChatGPT/)).toBeTruthy();
+});
+
+it("closes an update for that version only, never installing it, and closes Updated through the shell", () => {
+  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  const state = vi.spyOn(update, "useUpdateRowState").mockReturnValue({ kind: "available", version: "1.0.9", retry: false });
+  const dismiss = vi.spyOn(shell, "dismissUpdate").mockImplementation(() => {});
+  const install = vi.spyOn(updateStore.updateStore, "install").mockResolvedValue(undefined as never);
+  const view = render(<Notices ports={ports} />);
+  fireEvent.click(screen.getByRole("button", { name: "Close update notice" }));
+  expect(view.container.textContent).toBe("");
+  expect(install).not.toHaveBeenCalled();
+  state.mockReturnValue({ kind: "available", version: "1.0.10", retry: false });
+  view.rerender(<Notices ports={ports} />);
+  expect(view.container.textContent).toContain("1.0.10");
+  state.mockReturnValue({ kind: "available", version: "1.0.9", retry: true });
+  view.rerender(<Notices ports={ports} />);
+  expect(view.container.textContent).toContain("Retry");
+  state.mockReturnValue({ kind: "checking" });
+  view.rerender(<Notices ports={ports} />);
+  expect(screen.queryByRole("button", { name: /^Close/ })).toBeNull();
+  state.mockReturnValue({ kind: "updated", version: "1.0.9" });
+  view.rerender(<Notices ports={ports} />);
+  fireEvent.click(screen.getByRole("button", { name: "Close update notice" }));
+  expect(dismiss).toHaveBeenCalledOnce();
+  expect(whatsNew).not.toHaveBeenCalled();
+});
+
+it("closes the watched sign without stopping anyone, and says it again for a new viewer", () => {
+  vi.spyOn(signIn, "useSignInTarget").mockReturnValue(null);
+  vi.spyOn(update, "useUpdateRowState").mockReturnValue(null);
+  const who = vi.spyOn(watchers, "useVideoWatchers").mockReturnValue([{ id: "a" }] as never);
+  const stop = vi.spyOn(watchers, "stopWatchers").mockResolvedValue(null);
+  const view = render(<Notices ports={ports} />);
+  fireEvent.click(screen.getByRole("button", { name: "Close watch notice" }));
+  expect(stop).not.toHaveBeenCalled();
+  expect(view.container.querySelector("[data-watched-line]")).toBeNull();
+  who.mockReturnValue([{ id: "a" }, { id: "b" }] as never);
+  view.rerender(<Notices ports={ports} />);
+  expect(view.container.querySelector("[data-watched-line]")).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close watch notice" }));
+  // It ended, and the same viewer comes back: a new watching.
+  who.mockReturnValue([] as never);
+  view.rerender(<Notices ports={ports} />);
+  who.mockReturnValue([{ id: "a" }] as never);
+  view.rerender(<Notices ports={ports} />);
+  expect(view.container.querySelector("[data-watched-line]")).not.toBeNull();
 });
 
 it("announces resumed threads once across remounts without naming computers", async () => {
@@ -144,6 +228,15 @@ it("puts one limit notice in the frame for a stopped thread even after its link 
   expect(notice?.closest(".one-limit")?.querySelector("span")?.textContent).toBe("Claude limit");
   expect(notice?.querySelector("[data-limit-title]")?.textContent).toContain("Fable");
   expect(notice?.querySelector("[data-limit-detail]")?.textContent).toBe("1 thread stopped");
+  // The close is the line's last control; it hides the line and leaves the thread as it was.
+  const close = notice?.querySelector<HTMLElement>("[data-notice-close]");
+  expect(close?.getAttribute("aria-label")).toMatch(/^Close .*Fable/);
+  expect(notice?.lastElementChild?.contains(close ?? null) || notice?.lastElementChild === close).toBe(true);
+  const call = vi.spyOn(registry, "environment");
+  fireEvent.click(close!);
+  await waitFor(() => expect(container.querySelectorAll("[data-limit]")).toHaveLength(0));
+  expect(call).not.toHaveBeenCalled();
+  expect(container.querySelector(".one-notices")?.querySelector("button")).toBeNull();
 });
 
 it("keeps Move and Open on in the foot menu and delegates a pick for the shown thread", async () => {

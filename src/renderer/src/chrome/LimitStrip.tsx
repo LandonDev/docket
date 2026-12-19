@@ -43,14 +43,27 @@ export const unbroken = (words: string): string => words.replace(/\s/g, " ");
 /** The provider whose usage row a stopped thread sits under: the one its account comes from. */
 const placeOf = (m: SessionMeta): AccountProvider => routedProviderOf(m.provider, m.model) ?? (isAccountProvider(m.provider) ? m.provider : "claude");
 
-export function LimitStrip({ provider }: { provider: AccountProvider }) {
+export function LimitStrip({
+  provider,
+  shows,
+  end,
+}: {
+  provider: AccountProvider;
+  /** A line the place leaves out (one he closed there): it is not drawn and its reset is not named as shown. */
+  shows?: (line: LimitLine) => boolean;
+  /** A control of the place's own at a line's end. */
+  end?: (line: LimitLine) => ReactNode;
+}) {
   useStripSeat();
   // Each held thread with its root's pause: a root's push alone takes its threads off the presses.
   const held = useSessionMetasDerived(limitHeldOf, sameHeld);
   const now = useSlowClock(held.length > 0) || Date.now();
   const lines = useMemo(
-    () => limitLinesOf(held.filter((m) => placeOf(m) === provider), (at) => unbroken(resetClock(at, now)), now),
-    [held, provider, now],
+    () => {
+      const all = limitLinesOf(held.filter((m) => placeOf(m) === provider), (at) => unbroken(resetClock(at, now)), now);
+      return shows ? all.filter(shows) : all;
+    },
+    [held, provider, now, shows],
   );
   const resets = useMemo(() => (lines.length === 0 ? null : lines.flatMap((line) => (line.resetsAt === null ? [] : [line.resetsAt]))), [lines]);
   useEffect(() => {
@@ -62,7 +75,7 @@ export function LimitStrip({ provider }: { provider: AccountProvider }) {
   return (
     <div className="flex flex-col gap-1">
       {lines.map((line) => (
-        <LiveLine key={line.key} line={line} metas={held} />
+        <LiveLine key={line.key} line={line} metas={held} end={end?.(line)} />
       ))}
     </div>
   );
@@ -71,7 +84,7 @@ export function LimitStrip({ provider }: { provider: AccountProvider }) {
 /** A press as the view draws it: how many threads it reaches from here, and why it is held when no host of theirs answers. */
 export type OfferedPress = { press: LimitPress; ids: readonly string[]; held: string | null };
 
-function LiveLine({ line, metas }: { line: LimitLine; metas: readonly SessionMeta[] }) {
+function LiveLine({ line, metas, end }: { line: LimitLine; metas: readonly SessionMeta[]; end?: ReactNode }) {
   const may = useLinksMay();
   // A link that opens, drops or leaves its grace draws the presses again: the reads below are of the registry, so the
   // memo names what moves them.
@@ -102,7 +115,7 @@ function LiveLine({ line, metas }: { line: LimitLine; metas: readonly SessionMet
     );
   };
   const pick = useGooglePick(line, offered.length === 0, metas, may, statuses, graceEnded);
-  return <LimitLineView line={line} presses={offered} busy={busy} onPress={press} pick={pick} />;
+  return <LimitLineView line={line} presses={offered} busy={busy} onPress={press} pick={pick} end={end} />;
 }
 
 /** The words for a failure come with Work's error table, which the rail's first paint leaves out (entryGraph.test.ts);
@@ -228,6 +241,7 @@ export function LimitLineView({
   busy = null,
   onPress,
   pick = null,
+  end = null,
 }: {
   line: Pick<LimitLine, "key" | "title" | "detail" | "needsHim" | "accounts" | "ids">;
   /** The presses drawn, in order; none is a block of words alone. */
@@ -236,6 +250,8 @@ export function LimitLineView({
   onPress: (press: LimitPress) => void;
   /** An Antigravity line's Switch account, after the presses. */
   pick?: ReactNode;
+  /** The place's own control, last in the block. */
+  end?: ReactNode;
 }) {
   return (
     <div role="group" aria-label={line.title} aria-live="polite" data-limit={line.key} className="flex flex-col px-3 pt-1 pb-2">
@@ -270,6 +286,7 @@ export function LimitLineView({
           {pick}
         </div>
       ) : null}
+      {end}
     </div>
   );
 }
