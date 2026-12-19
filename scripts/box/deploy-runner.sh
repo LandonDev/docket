@@ -12,7 +12,7 @@
 set -uo pipefail
 dir=${TEMP_CODE_DEPLOY_DIR:-/run/temp-code/deploy}
 box_update=${TEMP_CODE_BOX_UPDATE:-/usr/local/sbin/box-update}
-request=$dir/request log=$dir/log exit_file=$dir/exit ref_file=$dir/ref want_file=$dir/want
+request=$dir/request log=$dir/log exit_file=$dir/exit ref_file=$dir/ref want_file=$dir/want now_file=$dir/now
 [[ -f $request ]] || exit 0
 # One line, nothing else: the app writes exactly that.
 ref=$(head -c 200 "$request" | tr -d '\n')
@@ -21,6 +21,12 @@ want=
 if [[ -f $want_file ]]; then
   want=$(head -c 100 "$want_file" | tr -d '\n')
   rm -f "$want_file"
+fi
+# `now` beside the request: his skip for an urgent deploy, the restart not waiting for running work (BOX_DRAIN=0).
+drain=1
+if [[ -f $now_file ]]; then
+  drain=0
+  rm -f "$now_file"
 fi
 # Order matters for the app's reading of the directory: no `exit` and an
 # empty `log` before `request` goes, so the state is never "finished" or
@@ -45,8 +51,8 @@ if [[ -n $want && ! $want =~ ^[0-9a-f]{40}$ ]]; then
   echo "ERROR: refused commit '$want': a full commit id only" >> "$log"
   finish 2
 fi
-echo "== box-update $ref${want:+ at $want} ($(date -u +%FT%TZ))" >> "$log"
-BOX_UPDATE_EXPECT=$want "$box_update" "$ref" >> "$log" 2>&1
+echo "== box-update $ref${want:+ at $want}$( ((drain)) || echo ', now') ($(date -u +%FT%TZ))" >> "$log"
+BOX_DRAIN=$drain BOX_UPDATE_EXPECT=$want "$box_update" "$ref" >> "$log" 2>&1
 status=$?
 echo "== box-update exited $status" >> "$log"
 finish "$status"

@@ -26,11 +26,27 @@ const seconds = (raw: string | null | undefined, fallback: number, max: number):
   return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : fallback
 }
 
-/** The window and the ceiling as milliseconds, from the settings' text. The ceiling is never under the window. */
+/** How long box-update waits for the host's go at most (`BOX_DRAIN_MAX_SECONDS`, box-update-lib.sh): 25 minutes. */
+export const UPDATER_LIMIT_S = 1500
+/** The time the host keeps between its ceiling and the updater's limit: its go, and the ask read, land before it. */
+export const UPDATER_MARGIN_S = 60
+/** The most the window and the ceiling may be: under the updater's limit, so the host's words never promise past it. */
+export const DRAIN_MAX_WINDOW_S = 20 * 60
+export const DRAIN_MAX_CEILING_MIN = (UPDATER_LIMIT_S - UPDATER_MARGIN_S) / 60
+
+/** The window and the ceiling as milliseconds, from the settings' text, each kept under the updater's limit
+ *  (`DRAIN_MAX_*`). The ceiling is never under the window. */
 export function drainTimes(get: (key: string) => string | null | undefined): { windowMs: number; ceilingMs: number } {
-  const windowMs = seconds(get(DRAIN_WINDOW_SETTING), DRAIN_WINDOW_DEFAULT_S, 3600) * 1000
-  const ceilingMs = seconds(get(DRAIN_CEILING_SETTING), DRAIN_CEILING_DEFAULT_MIN, 180) * 60_000
+  const windowMs = seconds(get(DRAIN_WINDOW_SETTING), DRAIN_WINDOW_DEFAULT_S, DRAIN_MAX_WINDOW_S) * 1000
+  const ceilingMs = seconds(get(DRAIN_CEILING_SETTING), DRAIN_CEILING_DEFAULT_MIN, DRAIN_MAX_CEILING_MIN) * 60_000
   return { windowMs, ceilingMs: Math.max(windowMs, ceilingMs) }
+}
+
+/** The times kept under the limit an updater named in its ask (seconds; null: none named), less the margin. */
+export function underLimit(times: { windowMs: number; ceilingMs: number }, limitS: number | null): { windowMs: number; ceilingMs: number } {
+  if (limitS === null || !Number.isFinite(limitS) || limitS <= 0) return times
+  const capMs = Math.max(0, limitS - UPDATER_MARGIN_S) * 1000
+  return { windowMs: Math.min(times.windowMs, capMs), ceilingMs: Math.min(times.ceilingMs, capMs) }
 }
 
 /**

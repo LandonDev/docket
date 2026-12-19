@@ -42,6 +42,7 @@ import { PortsRequestSchemas } from './contract-ports'
 import { WipRequestSchemas } from './contract-wip'
 import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
+import { DrainRequestSchemas } from './contract-drain'
 import { KeeperRequestSchemas } from './contract-keeper'
 import { HostUpdateRequestSchemas } from './contract-hostUpdate'
 import { ReadinessRequestSchemas } from './contract-readiness'
@@ -329,6 +330,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...DevServerRequestSchemas,
   // Admission control (contract-admission.ts): the running cap and what it is sized from.
   ...AdmissionRequestSchemas,
+  // An update's drain (contract-drain.ts): his two numbers and his Restart now.
+  ...DrainRequestSchemas,
   // The keeper (contract-keeper.ts): open at login and keep running, per computer.
   ...KeeperRequestSchemas,
   // Update without a click (contract-hostUpdate.ts): install when idle, or on another of his computers' word.

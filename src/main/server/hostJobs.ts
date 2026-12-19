@@ -304,7 +304,7 @@ export class DeployTrigger {
 
   private readonly version: string
   private readonly helpers: { runner: string; update: string; lib: string }
-  private file(name: 'request' | 'log' | 'exit' | 'ref' | 'run' | 'want'): string {
+  private file(name: 'request' | 'log' | 'exit' | 'ref' | 'run' | 'want' | 'now'): string {
     return join(this.dir, name)
   }
 
@@ -326,7 +326,8 @@ export class DeployTrigger {
 
   /** `commit`: the commit the ref must be when the runner fetches it (a batch's deploy, the one it released), written
    *  beside the request as `want`; without one an earlier `want` is taken away, and the ref deploys as it stands. */
-  async deploy(ref: string, id: string = randomUUID(), commit?: string): Promise<DeployStatus> {
+  /** `now`: restart without the drain (box-update's `BOX_DRAIN=0`), written beside the request as `now`. */
+  async deploy(ref: string, id: string = randomUUID(), commit?: string, now = false): Promise<DeployStatus> {
     if (!DEPLOY_REF.test(ref)) throw new Error(`refused ref '${ref}': master or a v1.0.N tag only`)
     if (!this.installed()) throw new Error(DEPLOY_NOT_INSTALLED)
     // A deploy bound to a commit is bound only where the root helpers that run it refuse any other. Where one is older
@@ -359,6 +360,12 @@ export class DeployTrigger {
       writeFileSync(wantTmp, `${commit}\n`, { mode: 0o644 })
       renameSync(wantTmp, this.file('want'))
     } else rmSync(this.file('want'), { force: true })
+    // Before the request too: the runner takes it with the request, and an earlier one never outlives its own.
+    if (now) {
+      const nowTmp = join(this.dir, `.now.${process.pid}.tmp`)
+      writeFileSync(nowTmp, '1\n', { mode: 0o644 })
+      renameSync(nowTmp, this.file('now'))
+    } else rmSync(this.file('now'), { force: true })
     const tmp = join(this.dir, `.request.${process.pid}.tmp`)
     writeFileSync(tmp, `${ref}\n`, { mode: 0o644 })
     renameSync(tmp, this.file('request'))
@@ -369,6 +376,7 @@ export class DeployTrigger {
     this.log.reset({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false, id })
     this.log.append(`== deploy ${ref} requested; waiting for the trigger\n`)
     if (unbound) this.log.append(`== not bound to ${asked}: ${unbound} is older than the commit check\n`)
+    if (now) this.log.append('== now: the restart does not wait for running work\n')
     if (!updaterDrains(this.helpers))
       this.log.append(`== the installed box-update is older than the drain: the restart is not held for running work; \`${DEPLOY_HELPERS_HINT}\` as root installs it\n`)
     this.watch()
@@ -851,7 +859,7 @@ export async function handleHost(req: ClientRequest, jobs: HostJobs, caller: Hos
     {
       // `master@<sha>`: master, bound to that commit.
       const bound = DEPLOY_BOUND_REF.exec(req.params.ref)
-      return done(await jobs.deploy.deploy(bound ? 'master' : req.params.ref, req.params.id, bound?.[1]))
+      return done(await jobs.deploy.deploy(bound ? 'master' : req.params.ref, req.params.id, bound?.[1], req.params.now === true))
     }
     case 'host.publishStatus':
       return done(await jobs.publish.status())

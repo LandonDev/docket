@@ -121,7 +121,9 @@ export const HostRequestSchemas = [
     z.object({
       ref: DeployRefSchema,
       /** the deploy's own id (HostJobStatus.id); the host makes one when absent */
-      id: z.string().min(1).max(64).optional()
+      id: z.string().min(1).max(64).optional(),
+      /** restart without the drain (his skip for an urgent deploy): running turns are cut, as before the drain */
+      now: z.boolean().optional()
     })
   ),
   /** → PublishStatus. Local only. */

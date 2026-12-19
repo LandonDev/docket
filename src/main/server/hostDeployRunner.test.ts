@@ -47,6 +47,23 @@ describe('deploy-runner.sh', () => {
     expect(read('log')).toContain('building v1.0.273')
     expect(read('exit')).toBe('3\n')
   })
+  it('his now (host.deploy {now: true}) reaches box-update as BOX_DRAIN=0, once; a plain deploy drains', async () => {
+    writeFileSync(fakeUpdate, '#!/bin/sh\necho "drain=$BOX_DRAIN"\n')
+    const trigger = new DeployTrigger({ dir, version: '1.0.270', pollMs: 5 })
+    await trigger.deploy('v1.0.273', 'urgent', undefined, true)
+    expect(read('now')).toBe('1\n')
+    expect(trigger.log.snapshot().text).toContain('== now: the restart does not wait for running work')
+    run()
+    expect(read('log')).toContain('== box-update v1.0.273, now (')
+    expect(read('log')).toContain('drain=0\n')
+    expect(existsSync(join(dir, 'now'))).toBe(false)
+    await new Promise((r) => setTimeout(r, 20))
+    await trigger.deploy('v1.0.274', 'plain')
+    expect(existsSync(join(dir, 'now'))).toBe(false)
+    run()
+    expect(read('log')).toContain('drain=1\n')
+    trigger.dispose()
+  })
   it('refuses any other ref without running box-update, with the same rule the app checks', () => {
     for (const bad of ['main', 'v1.0', 'v2.0.1', 'master; rm -rf /', '../x', 'release-3', 'master\nextra']) {
       writeFileSync(join(dir, 'request'), `${bad}\n`)

@@ -327,6 +327,10 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // Admission control (contract-admission.ts): read the cap and its sizing; only an admin pins it.
   'admission.get': 'read',
   'admission.set': 'admin',
+  // An update's drain (contract-drain.ts): anyone may look; his two numbers and his Restart now are an admin's.
+  'drain.settings': 'read',
+  'drain.settings.set': 'admin',
+  'host.drainNow': 'admin',
   // The keeper (contract-keeper.ts): anyone may look; it writes a login agent on that computer, so only an admin turns it.
   'keeper.get': 'read',
   'keeper.set': 'admin',

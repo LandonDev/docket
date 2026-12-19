@@ -3,6 +3,7 @@ import { SignInRow } from "../../../chrome/SignInRow";
 import { UpdateRow } from "../../../chrome/UpdateRow";
 import { RefreshCw } from "../../../chrome/icons";
 import { RailRow } from "../../../chrome/RailRow";
+import { Button } from "../../../components/ui/button";
 import { Closable, LimitNotice, NoticeBar, NoticeClose, WatchNotice } from "./Notices";
 
 const shut = () => {};
@@ -83,8 +84,9 @@ export function Draining() {
   return (
     <div className="one-window bg-sidebar text-[13px]">
       <NoticeBar>
-        <RailRow icon={RefreshCw} label="Updating the box in 2 min" tooltip="Updating the box after 3 threads reach a stopping point, within 2 minutes" onClick={() => {}} />
-        <RailRow icon={RefreshCw} label="Updating in 18 min" tooltip="Updating after a gate ends, within 18 minutes" onClick={() => {}} />
+        <RailRow icon={RefreshCw} label="Updating the box in 2 min" tooltip="Updating the box after 3 threads reach a stopping point, within 2 minutes" onClick={() => {}}
+          trailingInteractive trailing={<Button variant="ghost" size="xs" className="me-1 shrink-0 text-muted-foreground">Restart now</Button>} />
+        <RailRow icon={RefreshCw} label="Updating now" onClick={() => {}} />
         <Closable of="sign-in notice" onClose={shut}><SignInRow provider="claude" /></Closable>
       </NoticeBar>
     </div>

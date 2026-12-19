@@ -150,6 +150,37 @@ describe('the drain before an update', () => {
     expect(out!.tookMs).toBe(WINDOW + 60_000)
   })
 
+  it('parks no thread while a step holds the restart far from the ceiling; parks them once it ends, with a window from then', async () => {
+    const h = host()
+    h.holds.push({ kind: 'gate' })
+    h.thread('master', { waits: 1 })
+    h.thread('builder', { calls: 1 })
+    const p = h.drain.begin()
+    await vi.advanceTimersByTimeAsync(WINDOW + 60_000)
+    // Six minutes into a gate: nothing parked, both still at work, the line counts them with the gate.
+    expect(h.parked).toEqual([])
+    expect(h.lines.at(-1)).toBe('Updating after 2 threads reach a stopping point and a gate ends, within 14 minutes')
+    h.holds.length = 0
+    h.drain.nudge()
+    await vi.advanceTimersByTimeAsync(0)
+    // The gate ended: the waiting master is parked at once; the builder gets a whole window from now.
+    expect(h.parked).toEqual(['master'])
+    await vi.advanceTimersByTimeAsync(WINDOW - 1000)
+    expect(await settled(p)).toBeNull()
+    h.threads.get('builder')!.calls = 0
+    h.drain.callEnded('builder')
+    expect(await settled(p)).toMatchObject({ why: 'clear', parked: ['master', 'builder'], cut: [] })
+  })
+
+  it('parks as usual once the ceiling is within a window, though a step still holds the restart', async () => {
+    const h = host({ ceilingMs: WINDOW })
+    h.holds.push({ kind: 'release' })
+    h.thread('master', { waits: 1 })
+    void h.drain.begin()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.parked).toEqual(['master'])
+  })
+
   it('goes at the ceiling with a step still running, and names it', async () => {
     const h = host()
     h.holds.push({ kind: 'release', of: 'Work & Code' })
@@ -217,6 +248,33 @@ describe('the drain before an update', () => {
     const after = host()
     expect(after.drain.active).toBe(false)
     expect(after.closed()).toBe(false)
+  })
+
+  it('a ceiling past the asker\'s limit is cut to it: the held step goes when the updater would, said as the ceiling', async () => {
+    const h = host()
+    h.holds.push({ kind: 'gate' })
+    const p = h.drain.begin('master', { limitS: 400 })
+    await vi.advanceTimersByTimeAsync(0)
+    // 400 s less the 60 s margin: within 6 minutes, never the 20 the settings say.
+    expect(h.lines.at(-1)).toBe('Updating after a gate ends, within 6 minutes')
+    await vi.advanceTimersByTimeAsync(340_000)
+    expect(await settled(p)).toMatchObject({ why: 'ceiling', heldPast: [{ kind: 'gate' }] })
+  })
+
+  it('his Restart now says go at once: a thread between calls is parked, one inside a command and a held step are cut', async () => {
+    const h = host()
+    h.thread('between')
+    h.thread('inside', { calls: 1 })
+    h.holds.push({ kind: 'publish' })
+    const p = h.drain.begin()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await settled(p)).toBeNull()
+    expect(h.drain.goNow('his Restart now')).toBe(true)
+    const out = await settled(p)
+    expect(out).toMatchObject({ why: 'now', parked: ['between'], cut: ['inside'], heldPast: [{ kind: 'publish' }] })
+    expect(outcomeWords(out!)).toBe('restart now, as he asked; 1 thread parked at a stopping point; 1 thread is still inside a command and will be cut; 1 step still running will be cut (publish)')
+    // Nothing drains: the press does nothing.
+    expect(host().drain.goNow('again')).toBe(false)
   })
 
   it('a window of 0 is no drain: go at once, nothing closed', async () => {

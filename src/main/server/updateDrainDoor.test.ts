@@ -33,7 +33,7 @@ function updater(env: Record<string, string> = {}, target = 'v1.0.541'): Promise
   const at = Date.now()
   return new Promise((done) => {
     const child = spawn('bash', ['-c', `set -Eeuo pipefail; source '${LIB}'; drain_before_restart '${target}' '${data}'`], {
-      env: { ...process.env, TEMP_CODE_DEPLOY_DIR: dir, BOX_DRAIN_ACK_SECONDS: '2', BOX_DRAIN_MAX_SECONDS: '8', ...env }
+      env: { ...process.env, TEMP_CODE_DEPLOY_DIR: dir, BOX_DRAIN_ACK_SECONDS: '2', BOX_DRAIN_MAX_SECONDS: '120', ...env }
     })
     let out = ''
     child.stdout.on('data', (c) => (out += String(c)))
@@ -95,7 +95,7 @@ describe('box-update asks before it restarts', () => {
     expect(out).toContain('DRAIN: Updating after 1 thread reaches a stopping point, within a minute')
     expect(out).toMatch(/DRAIN PASS: 1 thread parked at a stopping point \(\d+s\)/)
     // The ask stays through the restart: taking it away would call the drain off.
-    expect(readFileSync(join(dir, 'drain'), 'utf8')).toBe(`v1.0.541\n${data}\n`)
+    expect(readFileSync(join(dir, 'drain'), 'utf8')).toBe(`v1.0.541\n${data}\n120\n`)
     host.stop()
   }, 20_000)
 
@@ -114,15 +114,36 @@ describe('box-update asks before it restarts', () => {
     expect(tookMs).toBeLessThan(6000)
   }, 20_000)
 
-  it('a host that acks and then dies never holds the update past the hard limit', async () => {
-    // The ack of a host that crashed mid-drain: nothing more is ever written.
+  it('a host that acks and never says go never holds the update past the hard limit', async () => {
+    // The ack of a host that lives on and never says go: the hard limit ends the wait.
     const run = updater({ BOX_DRAIN_MAX_SECONDS: '3' })
     await sleep(700)
-    writeFileSync(join(dir, 'drain.ack'), '4242\n')
+    writeFileSync(join(dir, 'drain.ack'), `${process.pid}\n`)
     const { out, code, tookMs } = await run
     expect(code).toBe(0)
     expect(out).toContain('DRAIN: no go from the host in 3s; restarting now')
     expect(tookMs).toBeLessThan(8000)
+  }, 20_000)
+
+  it('a host that acks and then dies: the updater sees the acking process gone and goes on at once', async () => {
+    // A stand-in host: a process that acks the ask, then is killed (a crash, or the service stopped mid-drain).
+    const acker = spawn('sleep', ['60'])
+    const run = updater({ BOX_DRAIN_MAX_SECONDS: '30' })
+    await sleep(700)
+    writeFileSync(join(dir, 'drain.ack'), `${acker.pid}\n`)
+    await sleep(1500)
+    acker.kill('SIGKILL')
+    const { out, code, tookMs } = await run
+    expect(code).toBe(0)
+    expect(out).toContain(`DRAIN: the host that answered (pid ${acker.pid}) is gone; restarting now`)
+    expect(tookMs).toBeLessThan(8000)
+  }, 20_000)
+
+  it('the ask carries the updater\'s own limit as its third line', async () => {
+    const run = updater({ BOX_DRAIN_ACK_SECONDS: '1', BOX_DRAIN_MAX_SECONDS: '777' })
+    await sleep(300)
+    expect(readFileSync(join(dir, 'drain'), 'utf8')).toBe(`v1.0.541\n${data}\n777\n`)
+    await run
   }, 20_000)
 
   it('another Docket reading the same folder answers nothing', async () => {
