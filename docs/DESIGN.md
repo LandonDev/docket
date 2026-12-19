@@ -964,8 +964,9 @@ pane: the first row of the alert slot above the panes, 32px, 12px words
 on a hairline, the same mark, words, act and Clear, and the slot here
 keeps the turn's time and its buttons; a stop there is its own row,
 Stopped and the reason with Clear, Resume staying here. The bars after it
-name the other threads ("Ship and Docs", "Ship, Docs and 3 more"), so no
-bar reads as this thread's (docs/agents/one-docket.md "A thread's need at
+name the other threads ("Ship and Docs", "Ship, Docs and 3 more"; titles in
+full ink, each cut on its own, the joins and the count muted and never cut;
+"Ship and 1 more" on a bar under 32rem), so no bar reads as this thread's (docs/agents/one-docket.md "A thread's need at
 the top"). A first response is said in the transcript's working line, never
 above the composer: Sending from the click until the host echoes the
 message, then the host's word for the wait (Starting the CLI, Initializing,

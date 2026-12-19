@@ -1005,12 +1005,18 @@ the top finds the card in the pane on screen that draws the thread
 (`data-session-drop`; `goToCard.ts` takes the pane itself). A Work
 thread whose head rows say its sends draws no sends row at the top. A
 cleared stop leaves the top and reads Stopped in muted ink in the
-strip again.
+strip again. A screen reader hears a stop once: the strip’s live word
+says nothing while the top says it, and its Resume reads “Resume” and
+the thread’s title.
 
 The bars after it name other threads’ needs, so they never read as this
 one’s: one title, two (“Ship and Docs”), or two and a count (“Ship, Docs
-and 3 more”, `namedThreads`). Classic draws no top and keeps “2
-threads”. The slot is bound by `bindNeedLine` (`features/clearNeed.tsx`,
+and 3 more”). `namedThreads` keeps the titles and the count apart, and
+`namedWords` joins them: each title in full ink, cut on its own, the
+joins and the count muted and never cut. Where the bar is under 32rem
+the second title goes into the count (“Ship and 1 more”); both forms are
+drawn and the bar’s own width picks one. Classic draws no top and keeps
+“2 threads”. The slot is bound by `bindNeedLine` (`features/clearNeed.tsx`,
 `Top: NeedTop` from `features/needTop.tsx`).
 
 ## Overview

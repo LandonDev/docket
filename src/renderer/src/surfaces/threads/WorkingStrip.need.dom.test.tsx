@@ -339,15 +339,18 @@ describe("WorkingStrip: while the top of the pane says the need", () => {
     h.holds = false;
     h.own = "stopped";
     const release = needTop.hold("chat");
-    strip({ status: "stopped", statusDetail: "The harness is gone" });
-    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
-    // The strip's announcement for a screen reader stays; nothing on screen says the stop.
+    strip({ status: "stopped", statusDetail: "The harness is gone", title: "Report" });
+    // Resume names its thread for a screen reader; the stop is heard once, from the top, never from here.
+    expect(screen.getByRole("button", { name: "Resume Report" })).toBeTruthy();
     expect(document.querySelector('[data-slot="status-mark"]')).toBeNull();
+    expect(document.querySelector('.sr-only[aria-live="polite"]')?.textContent).toBe("");
     expect(screen.queryByTestId("clear")).toBeNull();
     cleanup();
     h.own = null;
     strip({ status: "stopped", statusDetail: "The harness is gone" });
     expect(document.querySelector('[data-slot="status-mark"]')?.textContent).toContain("The harness is gone");
+    expect(document.querySelector('.sr-only[aria-live="polite"]')?.textContent).toBe("Stopped");
+    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
     release();
   });
 });

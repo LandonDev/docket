@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { STALE_WATCH_MS } from "@shared/watch";
 import { limitOnlyRoots } from "@shared/limitStrip";
-import { bannerThreads, namedThreads, pausedText, staleText, staleWatchers } from "./ThreadBanners";
+import { bannerThreads, namedThreads, namedWords, pausedText, staleText, staleWatchers } from "./ThreadBanners";
 
 function meta(id: string, over: Partial<SessionMeta> = {}): SessionMeta {
   return {
@@ -205,9 +205,21 @@ describe("staleWatchers", () => {
 });
 
 describe("namedThreads", () => {
-  it("names other threads, two in full and the rest counted", () => {
-    expect(namedThreads(["Ship"])).toBe("Ship");
-    expect(namedThreads(["Ship", "Docs"])).toBe("Ship and Docs");
-    expect(namedThreads(["Ship", "Docs", "Fix", "Port", "Test"])).toBe("Ship, Docs and 3 more");
+  it("names other threads as parts, two in full and the rest counted", () => {
+    expect(namedThreads(["Ship"])).toEqual({ titles: ["Ship"], more: 0 });
+    expect(namedThreads(["Ship", "Docs"])).toEqual({ titles: ["Ship", "Docs"], more: 0 });
+    expect(namedThreads(["Ship", "Docs", "Fix", "Port", "Test"])).toEqual({ titles: ["Ship", "Docs"], more: 3 });
+  });
+
+  it("keeps titles and joins apart, so a title holding \"and\" still reads as one title", () => {
+    expect(namedWords(namedThreads(["Ship"]))).toEqual(["Ship"]);
+    expect(namedWords(namedThreads(["Code and work", "Docs"]))).toEqual(["Code and work", " and ", "Docs"]);
+    expect(namedWords(namedThreads(["Ship", "Docs", "Fix", "Port", "Test"]))).toEqual(["Ship", ", ", "Docs", " and 3 more"]);
+  });
+
+  it("folds the second title into the count when narrow", () => {
+    expect(namedWords(namedThreads(["Ship"]), true)).toEqual(["Ship"]);
+    expect(namedWords(namedThreads(["Ship", "Docs"]), true)).toEqual(["Ship", " and 1 more"]);
+    expect(namedWords(namedThreads(["Ship", "Docs", "Fix"]), true)).toEqual(["Ship", " and 2 more"]);
   });
 });

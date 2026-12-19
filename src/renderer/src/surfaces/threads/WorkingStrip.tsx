@@ -283,7 +283,14 @@ export const WorkingStrip = memo(function WorkingStrip({
             <Actions need={need(true)}>
               {may ? (
                 <HeldTip held={held}>
-                  <Button variant="secondary" size="xs" onClick={resume} disabled={resumeBusy || !!held}>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    onClick={resume}
+                    disabled={resumeBusy || !!held}
+                    // Alone here while the top says the stop: a screen reader hears which thread it resumes.
+                    aria-label={stopAtTop && !resumeBusy ? `Resume ${session.title || "this thread"}` : undefined}
+                  >
                     <BusyLabel busy={resumeBusy} label="Resume" busyLabel="Resuming…" />
                   </Button>
                 </HeldTip>
@@ -313,9 +320,9 @@ export const WorkingStrip = memo(function WorkingStrip({
 
   return (
     <div className={cn("@container/working relative mx-auto h-7 w-full shrink-0", COLUMN_MAX_CLASS)}>
-      {/* A screen reader hears the state change, never the second hand. */}
+      {/* A screen reader hears the state change, never the second hand, and a stop once: from the top while it says it. */}
       <span className="sr-only" aria-live="polite">
-        {visible ? STATUS_WORD[state] : ""}
+        {visible && !stopAtTop ? STATUS_WORD[state] : ""}
       </span>
       {/* Over the emptied row (unseen and inert then), so a turn's row still fades in and out under it. */}
       {rested || needs ? (

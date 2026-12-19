@@ -93,8 +93,35 @@ describe("under One Docket's top", () => {
       expect(section.firstElementChild).toBe(screen.getByTestId("top"));
       expect(screen.getByTestId("top").textContent).toBe("open");
       const [needs, failed] = screen.getAllByRole("alert");
-      expect(needs.textContent).toBe("Needs youShip, Docs and 1 moreOpen first");
+      // Both forms are drawn; the row's width shows one (wide: "Ship, Docs and 1 more", narrow: "Ship and 2 more").
+      expect(needs.textContent).toBe("Needs youShip, Docs and 1 more and 2 moreOpen first");
       expect(failed.textContent).toContain("Port and Test");
+    } finally {
+      needLinePort.adds = null;
+    }
+  });
+
+  it("draws each title on its own, the joins muted, and a tail that is never cut and stays at a narrow width", async () => {
+    const { needLinePort } = await import("../lib/threads/needLinePort");
+    needLinePort.adds = { ownNeed: () => null, askQuiet: () => false, sendQuiet: () => false, Clear: () => null, Top: () => null };
+    try {
+      metas.push(meta("open"), meta("Port", { status: "error", treeCanContinue: true }), meta("Code and work", { status: "error", treeCanContinue: true }));
+      render(<ThreadBanners projectId="p1" activeSessionId="open" onOpen={() => {}} />);
+      const bar = screen.getByRole("alert");
+      expect(bar.className).toContain("@container");
+      const names = bar.querySelector("[data-named]")!;
+      const parts = [...names.querySelectorAll("span.truncate, span.whitespace-pre")].map((e) => [e.textContent, e.className]);
+      expect(parts.map(([t]) => t)).toEqual(["Port", " and ", "Code and work", " and 1 more"]);
+      // Titles in full ink and cut on their own; the joins muted and never cut.
+      expect(parts[0][1]).toContain("text-foreground");
+      expect(parts[2][1]).toContain("truncate");
+      expect(parts[1][1]).toMatch(/shrink-0.*text-muted-foreground/);
+      // The second title and its join leave a narrow bar; the narrow tail shows there alone and does not shrink.
+      expect(parts[1][1]).toContain("@max-[32rem]:hidden");
+      expect(parts[2][1]).toContain("@max-[32rem]:hidden");
+      const tail = bar.querySelector("[data-narrow]")!;
+      expect(tail.className).toContain("@max-[32rem]:inline");
+      expect(tail.className).toContain("shrink-0");
     } finally {
       needLinePort.adds = null;
     }

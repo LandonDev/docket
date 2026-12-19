@@ -117,7 +117,7 @@ export function staleWatchers(
 }
 
 /** A banner's subject and what it says about it. */
-export type BannerLine = { subject: string; detail: string | null };
+export type BannerLine = { subject: string | Named; detail: string | null };
 
 /** Since when a thread has been quiet (an older host: since it began to watch). */
 const quietFrom = (m: Pick<SessionMeta, "background" | "busyWith">): number => m.busyWith?.quietSince ?? m.busyWith?.since ?? m.background?.watchingSince ?? 0;
@@ -140,10 +140,18 @@ export function pausedText(paused: readonly Pick<SessionMeta, "title">[], held: 
   return { subject, detail: `${batch}${heldSuffix(held)}`.replace(/^, /, "") || null };
 }
 
-/** Other threads by name, so a bar never reads as the open thread's: "A", "A and B", "A, B and 3 more". */
-export function namedThreads(titles: readonly string[]): string {
-  if (titles.length <= 2) return titles.join(" and ");
-  return `${titles[0]}, ${titles[1]} and ${titles.length - 2} more`;
+/** Other threads by name, so a bar never reads as the open thread's: the first two titles and how many more. */
+export type Named = { titles: readonly string[]; more: number };
+
+export function namedThreads(titles: readonly string[]): Named {
+  return { titles: titles.slice(0, 2), more: Math.max(0, titles.length - 2) };
+}
+
+/** The words a bar draws, wide ("A, B and 3 more") or narrow, where the second title goes into the count ("A and 4 more"). */
+export function namedWords({ titles: [first, second], more }: Named, narrow = false): string[] {
+  if (second === undefined) return [first];
+  if (narrow) return [first, ` and ${more + 1} more`];
+  return more > 0 ? [first, ", ", second, ` and ${more} more`] : [first, " and ", second];
 }
 
 /**
@@ -218,7 +226,7 @@ export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }:
   const stopWatchers = () => run("watching", () => each(stale, stopAll));
 
   // Under One Docket's top the bars name their threads; the old app counts them.
-  const several = (list: readonly SessionMeta[]): string =>
+  const several = (list: readonly SessionMeta[]): string | Named =>
     list.length === 1 ? list[0].title : Top ? namedThreads(list.map((m) => m.title)) : `${list.length} threads`;
   return (
     <section className="shrink-0" aria-label="Thread alerts" aria-live="polite">
@@ -417,10 +425,10 @@ function Banner({
   return (
     <div
       role={kind === "paused" || kind === "watching" ? "status" : "alert"}
-      className="flex h-8 items-center gap-1 border-b border-border px-3 text-xs"
+      className="@container flex h-8 items-center gap-1 border-b border-border px-3 text-xs"
     >
       <StatusMark state={BANNER_STATE[kind]} word={word ?? true} className="shrink-0" />
-      <span className="min-w-0 truncate font-medium text-foreground">{line.subject}</span>
+      {typeof line.subject === "string" ? <span className={TITLE}>{line.subject}</span> : <NamedThreads named={line.subject} />}
       {line.detail ? (
         <span className={cn("min-w-0 truncate", amber ? "text-warning tabular-nums" : "text-muted-foreground")}>{line.detail}</span>
       ) : null}
@@ -445,6 +453,32 @@ function Banner({
         </span>
       </span>
     </div>
+  );
+}
+
+const TITLE = "min-w-0 truncate font-medium text-foreground";
+const JOIN = "shrink-0 whitespace-pre text-muted-foreground";
+
+/** Other threads' titles in full ink, each cut on its own; the joins and the count muted and never cut (all are items
+ *  of one row, so only the titles give way). A narrow bar (the row's own width) folds the second title into the count,
+ *  so "and 1 more" stays in sight. */
+function NamedThreads({ named }: { named: Named }) {
+  const [first, ...wide] = namedWords(named);
+  const [, narrow] = namedWords(named, true);
+  return (
+    <span data-named="" className="flex min-w-0 items-baseline">
+      <span className={TITLE}>{first}</span>
+      {wide.map((part, i) => (
+        <span key={i} className={cn(i % 2 === 0 ? JOIN : TITLE, "@max-[32rem]:hidden")}>
+          {part}
+        </span>
+      ))}
+      {narrow ? (
+        <span data-narrow="" className={cn(JOIN, "hidden @max-[32rem]:inline")}>
+          {narrow}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
