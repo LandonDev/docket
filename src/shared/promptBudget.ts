@@ -92,7 +92,9 @@ export const PROMPT_BUDGET = {
    * The `<batch-context>` block a batch thread's first message opens with (batchContext.ts), at its fullest: eight
    * rows, every title at its cap, a master on another computer. The block drops rows rather than pass it.
    */
-  'firstMessage.batchContext': 1_792
+  'firstMessage.batchContext': 1_792,
+  /** A top master's `<before-here>` block, its first message alone (playbook/facts.ts beforeHere drops whole sentences to stay inside). */
+  'firstMessage.playbookFacts': 1_280
 } as const satisfies Record<string, number>
 
 export type PromptPart = keyof typeof PROMPT_BUDGET

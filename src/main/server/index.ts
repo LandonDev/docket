@@ -6257,6 +6257,9 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: { page, overridden: page !== null, home: rulesSync.homeFor(req.params.workspaceId, 'playbook.get') } })
             break
           }
+          case 'playbook.facts':
+            sendFrame({ id: req.id, ok: true, result: { facts: registry.playbookFacts(req.params.sessionId) } })
+            break
           case 'playbook.set':
           case 'playbook.addLine': {
             const refusal = playbookPressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })

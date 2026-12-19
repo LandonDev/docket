@@ -207,6 +207,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'build.status': 'read',
   'rules.get': 'read',
   'playbook.get': 'read',
+  'playbook.facts': 'read',
   'plans.get': 'read',
   'defaults.get': 'read',
   'defaults.list': 'read',
