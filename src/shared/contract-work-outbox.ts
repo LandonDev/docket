@@ -145,6 +145,18 @@ export interface GrantOffer {
   createdAt: number
 }
 
+const jobServer = z.object({ workspaceId: z.string().min(1), addonId: z.string().min(1) }).strict()
+export interface WorkspaceServer extends Omit<ToolRulesCard, 'tools'> {
+  enabled: boolean
+  granted: boolean
+  tools: ToolRuleRow[]
+}
+export interface ToolProposal {
+  tool: string
+  calls: number
+  proposed: 'runs' | 'held'
+}
+
 export const ToolRuleSchema = z.enum(['runs', 'held', 'off'])
 export const ToolHintsSchema = z.object({
   readOnly: z.boolean().optional(),
@@ -388,6 +400,10 @@ export const OutboxRequestSchemas = [
   request('work.outbox.setRules', z.object({ addonId: z.string(), rules: z.record(z.string(), ToolRuleSchema) })),
   /** → ToolRulesCard: mark a global add-on for Work threads, or take the mark off */
   request('work.outbox.setForWork', z.object({ addonId: z.string(), forWork: z.boolean() })),
+  request('work.addons.list', jobServer.pick({ workspaceId: true })),
+  request('work.addons.grant', jobServer),
+  request('work.addons.revoke', jobServer),
+  request('work.addons.propose', jobServer),
   /** → { results: WorkResult[] }: a thread's Results (its subagents' with it), or every one since a time (the return from Away), newest first */
   request('work.outbox.results', z.object({ sessionId: z.string().optional(), since: z.number().int().optional(), limit: z.number().int().min(1).max(500).optional(), /** these Results alone, by id, however many are newer (a view's listed rows read again) */ ids: z.array(z.string().max(200)).max(500).optional() })),
   /** → WorkResult: run its way back, once. A second press, or a press on one that cannot be taken back, is refused. */
@@ -436,6 +452,10 @@ export const OUTBOX_CAPS = {
   'work.outbox.takeOffer': 'admin',
   'work.outbox.dismissOffer': 'admin',
   'work.outbox.rules': 'read',
+  'work.addons.list': 'admin',
+  'work.addons.grant': 'admin',
+  'work.addons.revoke': 'admin',
+  'work.addons.propose': 'admin',
   'work.outbox.setRules': 'admin',
   'work.outbox.setForWork': 'admin',
   'work.outbox.results': 'read',

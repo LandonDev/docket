@@ -136,7 +136,7 @@ export const outbox: WorkModule = {
     }
   },
   async handle(req, ctx, by, signal) {
-    if (!req.method.startsWith('work.outbox.')) return NOT_HANDLED
+    if (!req.method.startsWith('work.outbox.') && !req.method.startsWith('work.addons.')) return NOT_HANDLED
     const host = hostOf(ctx)
     const box = host.outbox
     switch (req.method) {
@@ -214,6 +214,20 @@ export const outbox: WorkModule = {
       case 'work.outbox.dismissOffer':
         mustBePerson(by, 'admin')
         return handled(box.dismissOffer(req.params.id))
+      case 'work.addons.list':
+        mustBePerson(by, 'admin')
+        return handled({ servers: host.servers.list(req.params.workspaceId, by) })
+      case 'work.addons.propose':
+        mustBePerson(by, 'admin')
+        return handled({ proposals: await host.servers.propose(req.params.workspaceId, req.params.addonId, by, signal) })
+      case 'work.addons.grant':
+      case 'work.addons.revoke': {
+        mustBePerson(by, 'admin')
+        const granted = req.method === 'work.addons.grant'
+        host.servers.change(req.params.workspaceId, req.params.addonId, granted, by)
+        box.changed(null)
+        return handled({ granted })
+      }
       case 'work.outbox.rules': {
         if (!host.addons) return handled({ addons: [] })
         const cards: ToolRulesCard[] = workAddons(host, req.params ?? {}).map((row) => rulesCard(host.store, host.addons!, row, host.mcpUrl()))
@@ -299,6 +313,7 @@ export const outbox: WorkModule = {
     if (!host) return
     void host.outbox.cancelForRemoval(host.store.scheduledLifeosOf({ workspaceId: id }), 'The workspace this belonged to was deleted.')
     host.store.closeWorkspace(id, 'The workspace this belonged to was deleted.')
+    ctx.db.prepare('DELETE FROM work_addon_grants WHERE workspace_id=?').run(id)
     host.store.removeWorkspaceGrants(id)
     host.store.setAuto(id, false, 'host')
     host.earned.dropWorkspace(id)
