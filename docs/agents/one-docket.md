@@ -551,9 +551,9 @@ tab's number in the top row.
 **A place has three folds** (`Fold`, `nextFold`): open, with everything;
 running only, with the heading, what is at work and one **Show N more**
 row that opens it; and closed, with the heading alone, which then also
-carries the number of threads unread under it, before the working unit,
-as a tab's tail has them (the word is the number's label, not on the
-heading). A press on the heading steps
+says how many threads are unread under it ("1 unread"), before the
+working unit: the word stays, so no bare number sits between the place's
+count and the working number. A press on the heading steps
 through them, and its menu names the three. With nothing at work the
 middle fold shows what the closed one does, so a press there opens the
 place. A place folded to running only still shows the thread he has open.
@@ -727,8 +727,9 @@ checklist as "7/9 tasks" where it has one, the percent and one
 about-time. The status line is one thing: what holds the thread (a
 limit, a stall), else its newest step, else where its job stands; the
 others are in the line's tip. The time is one instant: a weak forecast's
-range is in its tip, never on the line. The time spent stands on the line
-only where there is no checklist and no finish to say. The checklist is
+range is in its tip, never on the line. Where there is no checklist the
+time spent leads the line; a thread with neither says its finish beside
+the working mark, so the line reads as one fact. The checklist is
 words and the bar is the percent's, so the two never read as one
 measure. At rest a master says the whole count alone
 ("57 threads") and draws no bar. Overview's panel head says the

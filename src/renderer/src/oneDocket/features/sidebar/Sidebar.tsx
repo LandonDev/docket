@@ -451,7 +451,8 @@ function List({
             )}
             {(unread > 0 || work > 0) && (
               <span className="local-marks">
-                {unread > 0 && <span className="local-unread" aria-label={unread + " unread"}>{unread}</span>}
+                {/* The number with its word: beside the place's count and the working number, a bare one says nothing. */}
+                {unread > 0 && <span><span className="local-unread">{unread}</span> unread</span>}
                 {work > 0 && <Work count={work} />}
               </span>
             )}

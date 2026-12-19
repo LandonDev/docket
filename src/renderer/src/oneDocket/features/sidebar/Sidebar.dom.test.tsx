@@ -1234,9 +1234,8 @@ it("starts a tab of many places on what is at work alone and a tab of few open, 
   expect(titles()).toEqual(["R1 run", "R3 run"]);
   const r1 = heading("R1");
   expect(r1.getAttribute("aria-expanded")).toBe("true");
-  // The unread number, then the working unit, as a tab's tail has them: the word is the label's.
-  expect(r1.querySelector(".local-unread")?.getAttribute("aria-label")).toBe("1 unread");
-  expect(r1.querySelector(".local-marks")?.textContent).toBe("11");
+  // The unread number with its word, then the working unit: no bare number sits between two others.
+  expect(r1.querySelector(".local-marks")?.textContent).toBe("1 unread1");
   expect(heading("R2").getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("button", { name: /more in R3/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show 2 more in R1" }));
@@ -1470,6 +1469,9 @@ it("holds a card at work to its name, one status line and one progress line", ()
       activeSince: at - 45 * 60000, done: 7, total: 9, forecast, estimatedPercent: 61,
     }),
     row("Plain", { latestStep: "Reading the brief", activeSince: at - 42 * 60000 }),
+    // A finish and nothing else to count: with a clock the time spent leads; with none the finish stands by the mark.
+    row("Timed", { latestStep: "Reading", activeSince: at - 42 * 60000, forecast: { at, asOf: at } as ActivityRow["forecast"] }),
+    row("Bare", { latestStep: "Reading", forecast: { at, asOf: at } as ActivityRow["forecast"] }),
     ...(() => {
       const sure = row("Sure", { isMaster: true, passFloor: 1_000, latestStep: "Waiting on one thread", activeSince: at - 50 * 60000, forecast, estimatedPercent: 37 });
       const between = row("Between", { isMaster: true, latestStep: "Reading the results", activeSince: at - 50 * 60000, forecast, estimatedPercent: 98 });
@@ -1492,6 +1494,12 @@ it("holds a card at work to its name, one status line and one progress line", ()
   expect(lines("Plain")).toEqual(["truncate", "local-meter"]);
   expect(card("Plain").querySelector(".local-meter")?.textContent).toBe("2m");
   expect(card("Plain").querySelector(".local-progress")).toBeNull();
+  const pair = (title: string) => card(title).querySelector<HTMLElement>(".local-meter > .local-pair")!;
+  expect(pair("Timed").textContent).toBe("2m" + "Estimated finish ~3:40 PM");
+  expect(pair("Timed").lastElementChild?.className).toContain("ml-auto");
+  expect(pair("Bare").textContent).toBe("Estimated finish ~3:40 PM");
+  expect(pair("Bare").lastElementChild?.className).not.toContain("ml-auto");
+  expect(pair("Bare").firstElementChild?.matches('[data-state="working"]')).toBe(true);
   // A master: one status line, then its progress line. The batch has no finish while a thread has no
   // estimate: three words say so where the time would be, and which thread is the tip's.
   expect(lines("Release")).toEqual(["truncate"]);

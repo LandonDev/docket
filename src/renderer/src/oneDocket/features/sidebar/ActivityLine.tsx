@@ -139,8 +139,11 @@ export const ActivityLine = memo(function ActivityLine({
   const range = eta ? weakRange(eta, row.job?.weak, Date.now()) : null;
   // A master between passes has a count and no pass for a percent to be of: its line says no percent.
   const measured = pass && batch && !pass.total ? null : percent;
+  // What leads a progress line, at its left: a master's threads, a thread's checklist, else its time spent. With
+  // none the finish stands beside the working mark, so the line reads as one fact.
+  const led = batch || !!tasks || ticking;
   const finish = eta ? (
-    <span className="ml-auto inline-flex shrink-0 gap-1">
+    <span className={cn("inline-flex shrink-0 gap-1", led && "ml-auto")}>
       {measured != null && (
         <strong className="text-foreground">
           <span className="sr-only">Estimated progress </span>
@@ -240,8 +243,8 @@ export const ActivityLine = memo(function ActivityLine({
                 {percent != null && <Bar percent={percent} />}
                 <span className="local-pair">
                   {working && <RunningMark />}
-                  {/* The time spent stands only where the line has no checklist and no finish to say. */}
-                  {tasks ? <span>{tasks}</span> : ticking && !finish ? <Elapsed row={row} /> : working && !finish ? <span>Working</span> : null}
+                  {/* A checklist, else the time spent, leads the line; a thread with neither says its finish there. */}
+                  {tasks ? <span>{tasks}</span> : ticking ? <Elapsed row={row} /> : working && !finish ? <span>Working</span> : null}
                   {ticking && finishTime}
                   {finish}
                 </span>
