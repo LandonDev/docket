@@ -50,9 +50,9 @@ export const PROMPT_BUDGET = {
   /**
    * The in-app browser's four tools (browser/tools.ts) as the app server lists them on a computer with Docket's window:
    * deferred behind tool search until a thread uses them or runs a dev server, so a first request carries their names.
-   * Set 2026-12-19 (B1); the plan's ceiling for all eleven is 6,000.
+   * Measured 3,452 on 2026-12-19 (B1), budget that plus 10% to the next KiB; the plan's ceiling for all eleven is 6,000.
    */
-  'browser.tools': 3_072,
+  'browser.tools': 4_096,
   /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.

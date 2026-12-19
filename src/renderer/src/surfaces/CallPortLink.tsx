@@ -25,7 +25,7 @@ export function CallPortLink({ callId }: { callId: string | undefined }) {
             data-call-port={open.port}
             onClick={(e) => {
               e.stopPropagation();
-              openPort(threadId, open);
+              openPort(threadId ?? null, open);
             }}
             className="px-1 font-normal text-muted-foreground hover:text-foreground"
           />
