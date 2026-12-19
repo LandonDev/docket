@@ -609,34 +609,26 @@ export const TOOLS = [
       }
     }
   },
-  // ── reviews (src/shared/reviewTools.ts; app-bridge.test.ts keeps these equal) ──
+  // ── reviews (src/shared/reviewTools.ts; fence.test.ts keeps these equal) ──
   {
     name: 'review_request',
-    description:
-      "Ask the host to review this thread's branch: it runs a recipe's reviewers (Council by default) side by side, read-only, on a checkout of your head, and answers each reviewer's score and the findings. A reviewer that is limited or not here is skipped and named. Called again after you commit fixes, it starts the second look. A message into your turn makes it answer NOT REVIEWED YET; the result then comes as a <review-report>.",
+    description: "Ask the host to review your branch: a recipe's reviewers (Council by default) read it side by side, read-only, and it answers each score and the findings. Call again after committing fixes for the second look.",
     inputSchema: {
       type: 'object',
       properties: {
-        recipe: { type: 'string', description: 'The recipe by name (Council, Screens). Defaults to Council.' },
-        kind: { type: 'string', enum: ['screens', 'plumbing', 'security', 'plan', 'docs', 'other'], description: 'The kind of work: screens, plumbing, security, plan, docs or other. Read from the paths when left out.' },
-        branch: { type: 'string', description: "The branch to review. Defaults to the branch this thread's directory is on." },
-        note: { type: 'string', description: 'Your hand-off words for the reviewers: what changed and what to look at. Passed to them as your words.' },
-        thread: { type: 'string', description: 'A master: the id of one of its threads to review instead of its own branch.' },
-        cancel: { type: 'boolean', description: 'true: stop the review that is open.' }
+        recipe: { type: 'string', description: 'Recipe name; default Council.' },
+        kind: { type: 'string', enum: ['screens', 'plumbing', 'security', 'plan', 'docs', 'other'], description: 'Kind of work; read from the paths if left out.' },
+        branch: { type: 'string', description: "Defaults to your folder's branch." },
+        note: { type: 'string', description: 'Your words to the reviewers on what changed.' },
+        thread: { type: 'string', description: 'A master: one of its threads to review.' },
+        cancel: { type: 'boolean', description: 'true: stop the open review.' }
       }
     }
   },
   {
     name: 'review_read',
-    description: 'One finding of your newest review in full: its body, who raised it and its state.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: { type: 'string', description: 'The finding, as the list names it: M1, S2.' },
-        review: { type: 'string', description: 'A review id; defaults to your newest.' }
-      },
-      required: ['id']
-    }
+    description: 'One finding of your newest review in full.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The finding: M1, S2.' }, review: { type: 'string', description: 'Review id; default your newest.' } }, required: ['id'] }
   },
   {
     name: 'report_findings',

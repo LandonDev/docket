@@ -41,20 +41,21 @@ export const PROMPT_BUDGET = {
    * Lowered from 34,304 and 41,984 on 2026-12-07, when the batch's tools left every thread but a master's and a chat
    * that may pin itself, report_findings every thread but a reviewer's, and a spawn batch entry its repeated descriptions.
    * Raised by 1 KiB each on 2026-12-10 for ask_user_question (793 bytes), listed to agy's threads alone (Gemini G).
+   * Raised by 1 KiB each on 2026-12-19 for review_request and review_read (1,121 bytes; docs/agents/reviews.md).
    */
-  'bridge.tools': 30_208,
+  'bridge.tools': 31_232,
   // Raised from 37,888 on 2026-12-10: the Mac bridge tools' `host` (lane N3) read 38,695.
-  'bridge.tools.macAndAddons': 38_912,
+  'bridge.tools.macAndAddons': 39_936,
   /**
    * The same for a master (its batch's tools, needs_you, plan_threads) and a chat that may pin itself. These are the old
    * caps of every thread's list, held as they stood: deploy_watch, batch_rules' `standing`, app_start_thread's `role` and
    * `from` raised them through 2026-12-07 while every thread carried the master's tools. Raised by 1 KiB each on
    * 2026-12-10 for agy's ask_user_question, and by 1.5 KiB each the same day for restart_elsewhere and move_thread
-   * (lanes N8 and N5, 964 and 393 bytes).
+   * (lanes N8 and N5, 964 and 393 bytes). And by 1 KiB each on 2026-12-19 for review_request and review_read.
    */
-  'bridge.tools.master': 36_864,
+  'bridge.tools.master': 37_888,
   // And with N3's `host` too: 45,410.
-  'bridge.tools.master.macAndAddons': 45_568,
+  'bridge.tools.master.macAndAddons': 46_592,
   /**
    * agy's system-prompt append per thread (`_meta.antigravity.systemPrompt.append`, threads.ts systemPromptMechanics):
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.
