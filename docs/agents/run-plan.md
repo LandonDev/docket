@@ -38,7 +38,8 @@ else is the run plan:
 - `threads` (with `rounds`): the whole plan. Threads already in it are matched by id, else by title, and set. New ones
   are added. Ones it leaves out are dropped, unless they have begun.
 - `changes`: `add`, `drop`, `set`, `move`, `addRound`, `setRound`, `dropRound`, by the ids the last answer gave.
-- A brief is its text or a `briefPath` the host reads once. Every thread of a run plan needs one.
+- A brief is its text or a `briefPath` the host reads once, only as a plain file inside the master's own folder
+  with every link resolved (`readBriefFile`). Every thread of a run plan needs one.
 - `after` names ids or titles: any number, in the same or an earlier round, on any computer. A name that matches
   nothing is refused at once, never left to wait forever, and so is a loop.
 - Each thread is checked at the proposal as its start would check it: `startRefusal` in apptools.ts (the catalog of
@@ -88,10 +89,12 @@ His message may carry a go, which skips the Start. The host accepts it only as a
 message's words and never from a thread: `runPlan.sendGo` is a send and a go in one call, behind `hisPress`, and the
 message is stamped his (`userTextByOf`).
 
-- If a plan waits for his Start, the go is Start all on the plan as it stands.
+- If a plan waits for his Start, the go is Start all on the plan as it stands. The window passes the `rev` he saw;
+  a plan that moved since is refused `moved:` and the message is not sent.
 - If nothing waits, the go is kept on the plan (`RunPlan.go`). The master's next proposal is approved by it and the
   go is spent. The log says `go:<via>`.
 - His next message without the go (`session.send` that passes `hisPress`) takes a kept go back (`heardHim`).
+- A kept go lapses after an hour (`PLAN_GO_MS`): a later proposal waits for his Start, and the log says so.
 
 The window's half is the composer's control. It is not built yet: the card's build or a later slice adds it.
 
@@ -109,9 +112,13 @@ another computer all apply. Past the running cap a thread is made queued, as tod
 | `landed` | as `rest`, and each thread that lands has landed (`owesChecks`; a far thread's `landedSha`) |
 | `press` | he presses (`runPlan.release`, or Start this round) |
 
-A round with no thread he approved never begins by its rule. A wait on a session the host knows nothing of is never
-met. A far thread's state is its record in `crossHost.children(masterId)`; while its computer is out of reach the
-last state heard stands (`stale` in its fact). `atOnce` bounds the plan's threads live at once.
+A round with no thread he approved never begins by its rule. A far thread's state is its record in
+`crossHost.children(masterId)`; while its computer is out of reach the last state heard stands (`stale` in its
+fact). A run with no row here and no record there is gone, and counts as at rest: the batch holds it no more.
+`atOnce` bounds the plan's threads live at once.
+
+A thread's meta moves many times a second while it works, so the host asks for one look per master a quarter second
+after the first move, and looks asked for while one waits its turn are that one (`tick`).
 
 **One start per thread, across a crash.** Before a start the runner writes the id it will use (`starting`). The
 session is made under that id: a local row's id (`plannedId` → `startWith {id}`), or a far start's `childId`, which
@@ -149,3 +156,5 @@ pick times its length (`plannedLength`). A started thread leaves the list and ha
   plan items.
 - The outlook does not yet chain a round to the round before for its times; it reads `after` alone.
 - `ifLimited` and `end` are stored and shown, not acted on.
+- A far start its computer refuses while placing it drops its record, so its plan thread reads as at rest, not held.
+- `<plan-started>` is read at the master's next turn; it does not wake a master at rest.
