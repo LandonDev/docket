@@ -22,6 +22,7 @@
  * CLIs run on their own CLAUDE_CONFIG_DIR, so none of them reaches the
  * installed app through the shim or reads the user's sign-in. Report: /tmp/tc-gateway-process/report.json
  */
+import './lib/asOwner'
 import { randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'

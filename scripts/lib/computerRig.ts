@@ -30,6 +30,7 @@ import { windowCoverage, type CoverWindow, type CoverageNote } from './windowCov
 import { answerHeadOf, parseStepLine, type BenchStep } from './computerBench'
 import { buildProbeApp, cleanupProbeApp, launchProbe, type ProbeAppBuild } from './tcProbeApp'
 import { CHROME_DRAW_COVERED, SETTLE_FRONT_MS, keepFrontAfterLaunch, restoreFront, type FrontWindow } from './settleFront'
+import { ownerKey } from './ownerKey'
 
 /**
  * The checkout a rig script runs in: the first folder up from `from` holding
@@ -410,6 +411,7 @@ export async function startRig(opts: {
   const pins = new LanePins()
   const server = await startServer(join(opts.work, 'data', 'app.db'), {
     dataDir: join(opts.work, 'data'),
+    ownerKey: ownerKey(),
     claimShim: false,
     remotePort: 0,
     computerResolveApp: (q) => pins.resolve(q),

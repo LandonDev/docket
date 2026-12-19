@@ -1,3 +1,5 @@
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
@@ -316,6 +318,7 @@ export class Run {
     linkTools(this.data)
     const env: Record<string, string> = {
       ...Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => !/^(TEMP_CODE_|CLAUDE|ANTHROPIC_)/.test(k) && k !== 'ELECTRON_RUN_AS_NODE')),
+      ...ownerEnv(),
       HOME: this.home,
       TMPDIR: join(this.root, 'tmp'),
       WINVM_DIR: `${this.data}/no-vm`,

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { networkInterfaces } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { install, control } from './drive.mjs'
-import { jobFolder, join, vault } from './pair.mjs'
+import { jobFolder, join, mintOwnerKey, vault } from './pair.mjs'
 import { bridge, verify } from './bridge.mjs'
 import { read, rpc, save, verifyBoot } from './data.mjs'
 
@@ -51,6 +51,8 @@ function launch(base, role) {
         HOME: base + '/home',
         LANG: 'C.UTF-8',
         TEMP_CODE_USER_DATA: base + '/data',
+        // This instance's owner key, for the kit's own sockets alone (pair.mjs `client`).
+        TEMP_CODE_OWNER_KEY: mintOwnerKey(base),
         TEMP_CODE_ALIAX_DATA_DIR: base + '/aliax',
         TEMP_CODE_NO_PROVIDER_CLI: '1',
         TEMP_CODE_HEADLESS: copy ? '1' : '0',

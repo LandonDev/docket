@@ -22,6 +22,7 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { configure } from 'aliax-core'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { StatsHost } from '../src/main/aliax/stats/statsHost'
 import { defaultRoots } from '../src/main/aliax/stats/indexer'
 
@@ -82,7 +83,7 @@ const gitBefore = gitChildren
 
 const { startServer } = await import('../src/main/server/index')
 const { currentLag } = await import('../src/main/server/stalls')
-const server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, dataDir: root })
+const server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, dataDir: root, ownerKey: ownerKey() })
 
 // ── a thread of 2,000 rows to read ──
 const SESSION = 'lane-focused'
@@ -104,7 +105,7 @@ interface Socket {
 }
 const open = (): Promise<Socket> =>
   new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/`)
+    const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}/`))
     let next = 1
     const pending = new Map<string, (frame: { ok: boolean; result?: unknown; error?: string }) => void>()
     ws.on('message', (data) => {

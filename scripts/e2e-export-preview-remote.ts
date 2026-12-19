@@ -4,6 +4,8 @@
  *   EXPORT_PREVIEW_TOOLS=<installed work-tools dir> bun scripts/e2e-export-preview-remote.ts <picture dir>
  * Only the installed converter binaries are shared. Both apps have scratch profiles and work roots.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -53,6 +55,7 @@ async function launch(name: string, headless: boolean) {
       stdio: ['ignore', log, log],
       env: {
         ...env,
+        ...ownerEnv(),
         HOME: home,
         XDG_CONFIG_HOME: join(home, '.config'),
         XDG_DATA_HOME: join(home, '.local/share'),

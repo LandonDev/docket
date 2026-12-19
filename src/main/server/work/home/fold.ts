@@ -1,4 +1,4 @@
-import { principalCaps, type Principal } from '@shared/capabilities'
+import { actingCaps, bareLocal, type Principal } from '@shared/capabilities'
 import { parseWorkspaceWorkSettings } from '@shared/work'
 import type { Fold } from '@shared/contract-work-home'
 import { foldedHere } from '../../jobAuthority'
@@ -11,9 +11,10 @@ import { outboxHostOf } from '../outbox/ctx'
 import { listRules } from '../rules/store'
 
 export function localOwner(deps: WorkDeps, by: Principal): void {
-  if (by.kind !== 'local' || by.thread !== undefined || !deps.homeRoute?.ownHost?.())
+  // His own window there: never a thread's socket, and never one that proved nothing (localCaller.ts).
+  if (by.kind !== 'local' || by.thread !== undefined || bareLocal(by) || !deps.homeRoute?.ownHost?.())
     throw new Error('Use your own window on the computer with the second copy.')
-  mustBePerson({ kind: by.kind, caps: principalCaps(by) }, 'admin')
+  mustBePerson({ kind: by.kind, caps: actingCaps(by) }, 'admin')
 }
 
 export function previous(ctx: WorkCtx, deps: WorkDeps, id: string) {

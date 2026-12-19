@@ -27,6 +27,7 @@
  * Nothing here touches /Applications/TempCode.app, a real HOME, the real
  * Aliax vault or the box's live temp-code.service.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'

@@ -21,6 +21,8 @@
  * `quit` ends it. Nothing here touches the box's temp-code.service or the
  * person's threads.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -115,6 +117,7 @@ async function main(): Promise<void> {
 
   const env: Record<string, string> = {
     ...(Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => !k.startsWith('TEMP_CODE_') && !k.startsWith('CLAUDE'))) as Record<string, string>),
+    ...ownerEnv(),
     HOME: inst.home,
     TMPDIR: inst.tmp,
     WINVM_DIR: `${inst.data}/no-vm`,

@@ -24,6 +24,7 @@
  * Nothing here touches /Applications/TempCode.app, a real HOME or the box's
  * live temp-code.service.
  */
+import './lib/asOwner'
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'

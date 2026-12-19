@@ -26,6 +26,7 @@
  * Aliax vault or the box's live temp-code.service. Provider calls go to a
  * dead loopback origin (TEMP_CODE_FAKE_PROVIDERS), so no turn reaches a model.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

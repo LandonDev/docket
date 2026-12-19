@@ -1,4 +1,5 @@
 import { WebSocket } from 'ws'
+import { ownerText } from '@shared/windowProof'
 import type { LinkRequest } from './remote/peerCalls'
 
 /**
@@ -16,8 +17,11 @@ export function harnessHostWanted(env: NodeJS.ProcessEnv = process.env): boolean
   return !!env.TEMP_CODE_USER_DATA && env.TEMP_CODE_CODE_HOST === 'self'
 }
 
-/** One request to this instance's own loopback server, on a socket of its own. */
-export function selfLink(port: () => number): LinkRequest {
+/**
+ * One request to this instance's own loopback server, on a socket of its own. The socket says the copy's owner key
+ * first (src/main/ownerKey.ts): a bare local socket is refused the code calls, as any caller that proved nothing is.
+ */
+export function selfLink(port: () => number, ownerKey?: string): LinkRequest {
   return (method, params, opts) =>
     new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port()}/`)
@@ -25,7 +29,10 @@ export function selfLink(port: () => number): LinkRequest {
         ws.terminate()
         reject(new Error(`${method} timed out`))
       }, opts?.timeoutMs ?? 30_000)
-      ws.on('open', () => ws.send(JSON.stringify({ id: 'code', method, params })))
+      ws.on('open', () => {
+        if (ownerKey) ws.send(ownerText(ownerKey))
+        ws.send(JSON.stringify({ id: 'code', method, params }))
+      })
       ws.on('message', (data) => {
         let frame: { id?: string; ok?: boolean; result?: unknown; error?: string }
         try {

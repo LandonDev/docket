@@ -1,4 +1,4 @@
-import { allows, type Principal } from '@shared/capabilities'
+import { allows, bareLocal, type Principal } from '@shared/capabilities'
 import type { UserTextBy } from '@shared/events'
 
 /**
@@ -8,9 +8,12 @@ import type { UserTextBy } from '@shared/events'
  * key of the MCP facade is another agent's, whatever it may do. A local socket
  * a thread's shell opened (tc-local names it, `Principal.thread`) is that
  * thread's: on the box the local socket is the threads' tool, not his window.
+ * A local socket that named no thread and proved nothing (`bareLocal`: a
+ * script, a shell, a thread that dropped its name) is nobody's: what it writes
+ * is stamped the app's, as a message with no writer is, never his.
  */
 export function userTextByOf(principal: Principal): UserTextBy {
-  if (principal.kind === 'local') return principal.thread ? { kind: 'thread', sessionId: principal.thread } : { kind: 'owner' }
+  if (principal.kind === 'local') return principal.thread ? { kind: 'thread', sessionId: principal.thread } : bareLocal(principal) ? { kind: 'app' } : { kind: 'owner' }
   return { kind: 'key', keyId: principal.keyId, owner: principal.audience === 'client' && allows(principal.caps, 'approve') }
 }
 

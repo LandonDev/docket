@@ -144,7 +144,9 @@ export const EVERY_ROW_PATHS = ['bun.lock', 'electron.vite.config.ts', 'scripts/
 /** The runners package.json starts the proofs through: bundled for node, or under bun with the Electron stub. */
 const RUNNERS = ['scripts/bundle-server.ts', 'scripts/lib/bundle-node-script.ts', 'scripts/proof-bun.ts', 'scripts/lib/proofBun.ts']
 /** The libraries every proof that waits for the build reads (gateBuild reads the soak judge's stamp). */
-const BUILD_WAIT_LIBS = ['scripts/lib/gateBuild.ts', 'scripts/lib/soak*.ts', 'scripts/perf/budgets.ts', 'scripts/perf/lib/probe.ts']
+// A proof that presses as an isolated copy's owner says its key (src/main/ownerKey.ts): every row that launches one runs these.
+const OWNER_LIBS = ['scripts/lib/ownerKey.ts', 'scripts/lib/asOwner.ts']
+const BUILD_WAIT_LIBS = ['scripts/lib/gateBuild.ts', 'scripts/lib/soak*.ts', 'scripts/perf/budgets.ts', 'scripts/perf/lib/probe.ts', ...OWNER_LIBS]
 const SOAK_PATHS = [
   'src/renderer/**',
   'src/preload/**',
@@ -461,7 +463,7 @@ export const STEPS: Step[] = [
     args: ['run', 'script:e2e-remote-fence'],
     lane: 'e2e',
     why: "the remote fence, pairing, webhook and hello rules, and his paired window's Work verbs, against a real server (boots an instance)",
-    paths: ['src/main/server/remote/**', 'scripts/e2e-remote-fence.ts', 'scripts/lib/workSourceAsks.ts', 'scripts/lib/pairedWindow.ts', 'src/shared/work/asks.ts', ...CONTRACT_PATHS, ...RUNNERS]
+    paths: ['src/main/server/remote/**', 'scripts/e2e-remote-fence.ts', 'scripts/lib/workSourceAsks.ts', 'scripts/lib/pairedWindow.ts', 'src/shared/work/asks.ts', ...OWNER_LIBS, ...CONTRACT_PATHS, ...RUNNERS]
   },
   // The store proofs: one at a time in the e2e lane after the fence, two
   // headless instances each at most, each waiting for the build (build.done).

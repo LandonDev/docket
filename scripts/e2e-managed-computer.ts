@@ -29,6 +29,8 @@
  * On Linux each instance runs under its own xvfb-run and dbus-run-session. Nothing here touches /Applications, a real
  * HOME or vault, or the box's live temp-code.service. TC_MC_KEEP=1 keeps the run's folder.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
@@ -283,7 +285,8 @@ function launchC(): Promise<void> | void {
       TEMP_CODE_CLAIM_SHIM: '0',
       TEMP_CODE_APP_TOKEN_SEED: E2E_APP_TOKEN_SEED,
       TEMP_CODE_WORK_ROOT: `${GDATA}\\work`,
-      AGENT_CLI_CREDENTIAL_STORE: 'file'
+      AGENT_CLI_CREDENTIAL_STORE: 'file',
+      ...ownerEnv()
     }
     const cmd = ['@echo off', ...Object.entries(env).map(([k, v]) => `set "${k}=${v}"`), `del "${GDATA}\\server.json" 2>nul`, `"${app.exe}" >> "${GDATA}\\c.log" 2>&1`, ''].join('\r\n')
     writeFileSync(join(root, 'start.cmd'), cmd)

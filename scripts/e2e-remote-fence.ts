@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configure } from 'aliax-core'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { startServer } from '../src/main/server/index'
 import { SESSION_NEEDS_CLIENT } from '../src/main/server/remote/auth'
 import { ELSEWHERE_METHODS, GUEST_METHODS } from '../src/main/server/remote/fence'
@@ -45,7 +46,7 @@ configure({
   secrets: { mode: 'chromiumKey', keychainItem: 'Test Safe Storage' },
   appName: 'temp-code-e2e'
 })
-const server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0 })
+const server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, ownerKey: ownerKey() })
 const base = `http://127.0.0.1:${server.remote!.port}`
 
 let failures = 0
@@ -219,6 +220,7 @@ check('the read key is stopped by the capability gate before the fence', (await 
 check('nothing outside was touched', readFileSync(out('secret.txt'), 'utf8') === 'secret\n' && !existsSyncSafe(out('new.txt')) && !existsSyncSafe(out('made')) && !existsSyncSafe(out('README.md')))
 check('the fence error names the method, never the path', !JSON.stringify((await reader.request('fs.readText', { path: out('secret.txt') })).error).includes(outside))
 const local = await open(`ws://127.0.0.1:${server.port}/`)
+asOwner(local.ws)
 check("the desktop's own loopback socket is not fenced", (await local.request('fs.readText', { path: out('secret.txt') })).result === 'secret\n')
 // The work root admits a new workspace from a remote client (the folder dialog); the bare home directory never does.
 const workRoot = mkdtempSync(join(tmpdir(), 'tc-fence-work-'))

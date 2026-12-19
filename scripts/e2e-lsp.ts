@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import WebSocket from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { startServer } from '../src/main/server'
 
 let failures = 0
@@ -20,10 +21,10 @@ const check = (name: string, ok: boolean, detail = ''): void => {
   if (!ok) failures++
 }
 
-const server = await startServer(join(mkdtempSync(join(tmpdir(), 'tc-lsp-db-')), 'lsp.db'))
+const server = await startServer(join(mkdtempSync(join(tmpdir(), 'tc-lsp-db-')), 'lsp.db'), { ownerKey: ownerKey() })
 
 // ── a tiny typed WS client for the contract ──────────────────────────
-const ws = new WebSocket(`ws://127.0.0.1:${server.port}`)
+const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}`))
 await new Promise((r) => ws.on('open', r))
 let nextId = 1
 const pending = new Map<string, (v: { ok: boolean; result?: unknown; error?: string }) => void>()

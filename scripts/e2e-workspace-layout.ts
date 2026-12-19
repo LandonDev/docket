@@ -1,6 +1,8 @@
 // bun scripts/e2e-workspace-layout.ts [path/to/catalog.json]
 // Two desktops and a box using the real server, peer links and scratch databases.
 // No builds, provider credentials, production data directories or external ports.
+import './lib/asOwner'
+import { ownerEnv, ownerKey } from './lib/ownerKey'
 import { Database } from 'bun:sqlite'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -22,7 +24,7 @@ if (process.argv[2] === '--host') {
   })
   const { startServer } = await import('../src/main/server/index')
   const { publishLocalPort } = await import('../src/main/headless')
-  const server = await startServer(join(dataDir, 'scratch.db'), { dataDir, claimShim: false })
+  const server = await startServer(join(dataDir, 'scratch.db'), { dataDir, claimShim: false, ownerKey: ownerKey() })
   publishLocalPort(dataDir, server.port)
   await new Promise<void>(resolve => process.once('SIGTERM', resolve))
   await server.close()
@@ -58,7 +60,7 @@ async function launch(name: Host) {
   const child = Bun.spawn([process.execPath, '--preload', './scripts/lib/electron-stub.ts', import.meta.path, '--host'], {
     cwd: join(import.meta.dir, '..'),
     env: {
-      HOME: join(data, 'home'), PATH: process.env.PATH, TMPDIR: join(data, 'tmp'), SHELL: '/bin/bash',
+      ...ownerEnv(), HOME: join(data, 'home'), PATH: process.env.PATH, TMPDIR: join(data, 'tmp'), SHELL: '/bin/bash',
       TEMP_CODE_USER_DATA: data, TEMP_CODE_ALIAX_DATA_DIR: join(data, 'aliax'), TEMP_CODE_WORK_ROOT: join(data, 'work'),
       TEMP_CODE_REMOTE_PORT: name === 'box' ? String(port) : '0',
       TEMP_CODE_BUILD_PLATFORM: name === 'giver' ? 'darwin' : name === 'pc' ? 'win32' : 'linux',

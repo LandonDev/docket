@@ -3,7 +3,7 @@ import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
-import { allows, LOCAL_CAPS, principalCaps, type Principal as SocketPrincipal } from '@shared/capabilities'
+import { allows, actingCaps, bareLocal, type Principal as SocketPrincipal } from '@shared/capabilities'
 import type { FilesTabs } from '@shared/contract-work-files'
 import type { ClientRequest, CreateSessionParams } from '@shared/contract'
 import type { WorkPush } from '@shared/contract-work'
@@ -303,7 +303,8 @@ export interface Work extends WorkAdmission {
 }
 
 const callerOf = (principal: SocketPrincipal): Caller =>
-  principal.kind === 'local' ? { kind: 'local', caps: LOCAL_CAPS, ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, ...(principal.via ? { via: principal.via } : {}), keyId: principal.keyId, audience: principal.audience, ...(principal.client ? { client: principal.client } : {}) }
+  // A bare local socket is held to what a reader and operator may ask (localCaller.ts), so no pillar's `mustBePerson` takes it for him.
+  principal.kind === 'local' ? { kind: 'local', caps: actingCaps(principal), ...(bareLocal(principal) ? { bare: true } : {}), ...(principal.thread !== undefined ? { fromThread: true } : {}) } : { kind: 'remote', caps: principal.caps, ...(principal.via ? { via: principal.via } : {}), keyId: principal.keyId, audience: principal.audience, ...(principal.client ? { client: principal.client } : {}) }
 
 export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES): Work {
   // The registry is filled by a load, never by importing it: without one the default list would be silently empty.
@@ -334,8 +335,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   const broadcast = (p: WorkPush, to?: PushTo): void => {
     const remoteOk = to?.path === undefined || remoteReaches(to.path)
     for (const [send, principal] of [...sinks]) {
-      if (to?.need && !allows(principalCaps(principal), to.need)) continue
-      if (to?.lacks && allows(principalCaps(principal), to.lacks)) continue
+      if (to?.need && !allows(actingCaps(principal), to.need)) continue
+      if (to?.lacks && allows(actingCaps(principal), to.lacks)) continue
       if (!remoteOk && principal.kind !== 'local') continue
       if (to?.only && (to.only === 'local') !== (principal.kind === 'local')) continue
       send(p)

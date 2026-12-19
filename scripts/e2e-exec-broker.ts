@@ -15,6 +15,7 @@
  * Nothing here touches /Applications/TempCode.app, its userData, the real
  * Aliax vault, ~/.claude or ~/.codex. Report: /tmp/tc-exec-broker/report.json
  */
+import './lib/asOwner'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

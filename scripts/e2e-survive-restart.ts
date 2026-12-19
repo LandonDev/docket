@@ -12,6 +12,7 @@
  * Aliax vault routes to (HOME is kept; only the app data is isolated).
  * TC_SURVIVE_KEEP=1 leaves the scratch tree behind for a look.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

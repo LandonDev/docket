@@ -23,6 +23,7 @@
  * CLI can run. Run: bun scripts/e2e-merge-review.ts   (build first:
  * electron-vite build)
  */
+import './lib/asOwner'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'

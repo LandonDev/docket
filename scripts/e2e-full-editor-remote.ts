@@ -19,6 +19,7 @@
  * Run (repo root, after `bunx electron-vite build`; on the box through the heavy queue):
  *   FULL_EDITOR_PLAYWRIGHT=<playwright-core> env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-full-editor-remote.ts [--out <dir>]
  */
+import './lib/asOwner'
 import { spawn } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer as httpServer, request as httpRequest } from 'node:http'

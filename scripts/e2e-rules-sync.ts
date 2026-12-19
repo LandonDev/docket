@@ -27,6 +27,8 @@
  * Nothing here touches /Applications/TempCode.app, a real HOME, the real
  * Aliax vault, the gateway marker or the box's live temp-code.service.
  */
+import './lib/asOwner'
+import { ownerEnv, ownerKey } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -54,7 +56,7 @@ if (hostArg !== -1) {
   })
   const { startServer } = await import('../src/main/server/index')
   const { publishLocalPort } = await import('../src/main/headless')
-  const host = await startServer(join(dataDir, 'temp-code.db'), { dataDir, claimShim: false })
+  const host = await startServer(join(dataDir, 'temp-code.db'), { dataDir, claimShim: false, ownerKey: ownerKey() })
   publishLocalPort(dataDir, host.port)
   await new Promise<void>((done) => process.once('SIGTERM', done))
   await host.close()
@@ -125,6 +127,7 @@ writeFileSync(
 function launch(inst: Inst): void {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/bin:/bin',
+    ...ownerEnv(),
     HOME: inst.home,
     XDG_CONFIG_HOME: join(inst.home, '.config'),
     XDG_DATA_HOME: join(inst.home, '.local/share'),

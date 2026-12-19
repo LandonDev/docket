@@ -31,7 +31,7 @@ const HOUR = 60 * 60_000
 const MONDAY_AT = 9 * HOUR
 
 export function mustBePerson(by: Caller): void {
-  if (by.kind === 'model' || !by.caps.includes('approve')) throw new Error(NOT_A_PERSON)
+  if (by.kind === 'model' || by.bare || !by.caps.includes('approve')) throw new Error(NOT_A_PERSON)
 }
 
 /** The first moment of next week in `tz`, counted from `now`. */

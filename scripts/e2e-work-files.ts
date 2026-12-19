@@ -30,6 +30,7 @@
  * only the processes it started (by pid, and by its own userData marker), and removes its temp dir.
  * TC_FILES_KEEP=1 leaves the temp dir for inspection.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

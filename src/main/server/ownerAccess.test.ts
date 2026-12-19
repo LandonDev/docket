@@ -26,3 +26,7 @@ it.each(['admin', 'approve'] as const)(
       expect(() => mustBePerson(caller, cap)).toThrow(NOT_A_PERSON)
   }
 )
+
+it('takes no local socket that proved nothing for him, whatever it holds (localCaller.ts)', () => {
+  for (const cap of ['admin', 'approve'] as const) expect(() => mustBePerson({ kind: 'local', caps: [cap], bare: true }, cap)).toThrow(NOT_A_PERSON)
+})

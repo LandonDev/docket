@@ -24,6 +24,7 @@
  * Run: bun scripts/e2e-limit-resume.ts     (build first: electron-vite build)
  * Report: /tmp/tc-limit-resume/report.json
  */
+import './lib/asOwner'
 import { randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'

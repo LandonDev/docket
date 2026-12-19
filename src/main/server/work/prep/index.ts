@@ -29,9 +29,9 @@ import { hisZone } from '../clock'
  */
 export const NOTES_TEMPLATE = 'Meeting notes'
 
-/** Refuse a thread’s own call to a person’s method. */
+/** Refuse a thread’s own call to a person’s method, and a local socket that has not proved it is his window (`Caller.bare`). */
 export function mustBePerson(by: Caller): void {
-  if (by.kind === 'model') throw new Error('only the owner changes a meeting’s page; a thread writes its brief with prep_write')
+  if (by.kind === 'model' || by.bare) throw new Error('only the owner changes a meeting’s page; a thread writes its brief with prep_write')
 }
 
 /** His change to the people added to a page: each once, kept for the series. */
