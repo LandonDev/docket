@@ -879,7 +879,8 @@ column; a seat in a panel’s and a brief’s head; in words on each Needs
 you row of Overview; first in the row’s menu; in words in Peek’s head,
 where a cross means Close; and the word Clear on the line above the
 composer, before the line’s act (in a running turn’s row, after the need
-and before Stop). One seat shows on hover or focus: the cross on a
+and before Stop), which for the thread on screen is the top of its pane
+(“A thread’s need at the top” below). One seat shows on hover or focus: the cross on a
 thread’s row inside an Overview master block, where it lies over the
 row’s end. The line’s Clear puts away what the
 line names and no more: the sends it counts, the agents that ask, the
@@ -981,6 +982,36 @@ master’s raised items and failed steps keep the board’s own Dismiss.
 
 One limit. The phone and Classic receive the record and do not read it
 yet.
+
+### A thread’s need at the top
+
+The open thread’s own need is said first, at the top of its pane, in the
+alert slot above the panes (`chrome/ThreadBanners.tsx`): its question or
+approval with Show, its failure with its reason and Show, its waiting
+sends with their one press, an agent’s ask with Open, each with its
+Clear, in the words the line above the composer would use. A stop is
+its own row there, Stopped with its reason and a Clear; Resume stays
+with the composer, as do Stop and Continue in a turn’s row. A stop with
+waiting sends is two rows, each with its Clear.
+
+The need is said once. While the top draws a thread (`needTop.hold`,
+`useNeedAtTop` in `lib/threads/needLinePort.ts`) that thread’s composer
+line says none of it, and its strip keeps only the turn’s time and its
+buttons. The thread on screen is the focused pane’s, or the subagent or
+footer seat shown in it; in a split the other panes keep their line
+above the composer. One rule makes both (`useThreadNeed`,
+`surfaces/threads/threadNeed.tsx`), so the words cannot part. Show from
+the top finds the card in the pane on screen that draws the thread
+(`data-session-drop`; `goToCard.ts` takes the pane itself). A Work
+thread whose head rows say its sends draws no sends row at the top. A
+cleared stop leaves the top and reads Stopped in muted ink in the
+strip again.
+
+The bars after it name other threads’ needs, so they never read as this
+one’s: one title, two (“Ship and Docs”), or two and a count (“Ship, Docs
+and 3 more”, `namedThreads`). Classic draws no top and keeps “2
+threads”. The slot is bound by `bindNeedLine` (`features/clearNeed.tsx`,
+`Top: NeedTop` from `features/needTop.tsx`).
 
 ## Overview
 

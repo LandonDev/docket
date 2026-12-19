@@ -16,6 +16,7 @@ import { stateLine } from "@shared/notes";
 import { useThreadNotes } from "../lib/threadNotes";
 import { seatedSession, subscribeToastAnchor } from "../lib/toastAnchor";
 import { subagentPort } from "../lib/subagentPort";
+import { needLinePort } from "../lib/threads/needLinePort";
 import { BusyLabel, Button } from "../components/ui/button";
 import { StatusMark, type ThreadState } from "../components/ui/status";
 import { cn } from "../lib/cn";
@@ -139,6 +140,12 @@ export function pausedText(paused: readonly Pick<SessionMeta, "title">[], held: 
   return { subject, detail: `${batch}${heldSuffix(held)}`.replace(/^, /, "") || null };
 }
 
+/** Other threads by name, so a bar never reads as the open thread's: "A", "A and B", "A, B and 3 more". */
+export function namedThreads(titles: readonly string[]): string {
+  if (titles.length <= 2) return titles.join(" and ");
+  return `${titles[0]}, ${titles[1]} and ${titles.length - 2} more`;
+}
+
 /**
  * One row under the title bar per thread state the user must act on:
  * paused trees (Continue / Stop) and trees whose last turn failed (Continue)
@@ -178,7 +185,10 @@ export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }:
     [activeSessionId, metas, now, projectId],
   );
 
-  if (paused.length === 0 && recovery.length === 0 && needsYou.length === 0 && stale.length === 0) return null;
+  // One Docket says the open thread's own need first, above the bars that name the others (oneDocket/features/needTop.tsx).
+  const Top = needLinePort.adds?.Top;
+  const top = Top && activeSessionId ? <Top sessionId={activeSessionId} onOpen={onOpen} /> : null;
+  if (!top && paused.length === 0 && recovery.length === 0 && needsYou.length === 0 && stale.length === 0) return null;
 
   const run = async (kind: Kind | "stop", work: () => Promise<number>): Promise<void> => {
     if (busy) return;
@@ -207,9 +217,12 @@ export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }:
   const continueLabel = recovery.length === 1 ? "Continue" : "Continue all";
   const stopWatchers = () => run("watching", () => each(stale, stopAll));
 
-  const several = (list: readonly SessionMeta[]): string => (list.length === 1 ? list[0].title : `${list.length} threads`);
+  // Under One Docket's top the bars name their threads; the old app counts them.
+  const several = (list: readonly SessionMeta[]): string =>
+    list.length === 1 ? list[0].title : Top ? namedThreads(list.map((m) => m.title)) : `${list.length} threads`;
   return (
     <section className="shrink-0" aria-label="Thread alerts" aria-live="polite">
+      {top}
       {needsYou.length === 1 ? (
         <NeedsYouBanner thread={needsYou[0]} onOpen={onOpen} />
       ) : needsYou.length > 1 ? (

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { STALE_WATCH_MS } from "@shared/watch";
 import { limitOnlyRoots } from "@shared/limitStrip";
-import { bannerThreads, pausedText, staleText, staleWatchers } from "./ThreadBanners";
+import { bannerThreads, namedThreads, pausedText, staleText, staleWatchers } from "./ThreadBanners";
 
 function meta(id: string, over: Partial<SessionMeta> = {}): SessionMeta {
   return {
@@ -201,5 +201,13 @@ describe("staleWatchers", () => {
     expect(staleText([one], now)).toEqual({ subject: "Deploy watch", detail: "35m" });
     expect(staleText([one], now + 1_000).detail).toBe("35m");
     expect(staleText([one], now + 30_000).detail).toBe("35m");
+  });
+});
+
+describe("namedThreads", () => {
+  it("names other threads, two in full and the rest counted", () => {
+    expect(namedThreads(["Ship"])).toBe("Ship");
+    expect(namedThreads(["Ship", "Docs"])).toBe("Ship and Docs");
+    expect(namedThreads(["Ship", "Docs", "Fix", "Port", "Test"])).toBe("Ship, Docs and 3 more");
   });
 });

@@ -15,6 +15,7 @@ import { linkMay, useLinksMay } from "../../lib/linkMayCore";
 import { needLinePort, type LineNeed } from "../../lib/threads/needLinePort";
 import { sessionStore } from "../../lib/tcserver/store";
 import { lineNeedOf, threadKey, type NeedTarget } from "./activity/activity";
+import { NeedTop } from "./needTop";
 
 /**
  * Clearing a Needs you by hand (docs/agents/one-docket.md "Clearing a Needs you").
@@ -223,7 +224,8 @@ function LineClear({ needs, title }: { needs: readonly LineNeed[]; title: string
 
 /**
  * One Docket's part of the line above the composer (lib/threads/needLinePort.ts): a need he
- * cleared is left out of its words, and Clear stands at the line's right. The root binds it at load,
+ * cleared is left out of its words, Clear stands at the line's right, and the open thread's need is said at the
+ * top of its pane in the line's place. The root binds it at load,
  * so the old app's line never reads the record.
  */
 export function bindNeedLine(): () => void {
@@ -232,6 +234,7 @@ export function bindNeedLine(): () => void {
     askQuiet: (asker) => needCleared.own(asker),
     sendQuiet: (writerId, sendId) => needCleared.send(sessionStore.metaOf(writerId)?.clearedNeed, sendId),
     Clear: LineClear,
+    Top: NeedTop,
   };
   return () => void (needLinePort.adds = null);
 }

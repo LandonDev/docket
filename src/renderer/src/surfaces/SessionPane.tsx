@@ -35,6 +35,7 @@ import { isWorkThread } from "../lib/workRow";
 import { ChatFooter, COLUMN_GUTTER_CLASS, columnClass } from "./threads/chatSlots";
 import { isMasterThread } from "../lib/masterThread";
 import { useOwnNeed } from "../lib/threads/agents";
+import { useNeedAtTop } from "../lib/threads/needLinePort";
 import { useSessionActions, useThreadChat } from "./threadChat";
 import * as serverCommands from "../lib/tcserver/commands";
 import { askPreconnect, idleForPreconnect } from "../lib/preconnect";
@@ -219,12 +220,14 @@ export const SessionPane = memo(function SessionPane({
   // the composer, a failed start or a stop, with its Clear: a failure's reason stands there, so this pane's line
   // says it no second time. The old app draws no strip here, as before.
   const ownNeed = useOwnNeed(hostEmpty ? session.id : null);
+  // While the top of the pane says the need, the strip keeps only a stop's Resume.
+  const atTop = useNeedAtTop(hostEmpty ? session.id : null);
   const quiet = hostEmpty ? (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col" data-transcript-empty>
         <NoRowsLine summary={ownNeed === "failed" ? undefined : session.failure?.summary} />
       </div>
-      <ChatFooter slots={{ transcript: null, strip: ownNeed ? renderSlots().strip : null, composer: composerOf(), anchor }} />
+      <ChatFooter slots={{ transcript: null, strip: ownNeed && (!atTop || ownNeed === "stopped") ? renderSlots().strip : null, composer: composerOf(), anchor }} />
     </>
   ) : waiting ? (
     <>

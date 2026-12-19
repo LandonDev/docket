@@ -309,3 +309,45 @@ describe("WorkingStrip: what the thread itself needs, where its rows say Needs y
     expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
   });
 });
+
+describe("WorkingStrip: while the top of the pane says the need", () => {
+  it("says none of it, at rest or in a turn's row, and says it again once the top lets go", async () => {
+    const { needTop } = await import("../../lib/threads/needLinePort");
+    const { act } = await import("@testing-library/react");
+    bind();
+    const release = needTop.hold("chat");
+    strip({ status: "idle" });
+    expect(need()).toBeNull();
+    expect(screen.queryByTestId("sheet")).toBeNull();
+    cleanup();
+    strip({ status: "running", busy: true, busySince: Date.now() });
+    expect(need()).toBeNull();
+    expect(screen.getByRole("button", { name: /stop/i })).toBeTruthy();
+    cleanup();
+    h.holds = false;
+    h.own = "failed";
+    strip({ status: "error", failure: { kind: "provider_error", summary: "The provider refused the request" } as Session["failure"] });
+    expect(need()).toBeNull();
+    expect(screen.queryByTestId("clear")).toBeNull();
+    act(release);
+    expect(need()?.getAttribute("data-need")).toBe("ended");
+  });
+
+  it("keeps a stop's Resume and gives its words to the top; a cleared stop keeps its words here", async () => {
+    const { needTop } = await import("../../lib/threads/needLinePort");
+    bind();
+    h.holds = false;
+    h.own = "stopped";
+    const release = needTop.hold("chat");
+    strip({ status: "stopped", statusDetail: "The harness is gone" });
+    expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+    // The strip's announcement for a screen reader stays; nothing on screen says the stop.
+    expect(document.querySelector('[data-slot="status-mark"]')).toBeNull();
+    expect(screen.queryByTestId("clear")).toBeNull();
+    cleanup();
+    h.own = null;
+    strip({ status: "stopped", statusDetail: "The harness is gone" });
+    expect(document.querySelector('[data-slot="status-mark"]')?.textContent).toContain("The harness is gone");
+    release();
+  });
+});

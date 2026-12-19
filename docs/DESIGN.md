@@ -959,7 +959,14 @@ says Clear, before the act at the row's end and, in a turn's row, after
 the need and before Stop; a stopped thread has it beside Resume. It is
 never shown on a hover alone, and where the window may not clear it is
 off with the reason in its tooltip (docs/agents/one-docket.md "Clearing
-a Needs you"). A first response is said in the transcript's working line, never
+a Needs you"). For the thread on screen that line moves to the top of the
+pane: the first row of the alert slot above the panes, 32px, 12px words
+on a hairline, the same mark, words, act and Clear, and the slot here
+keeps the turn's time and its buttons; a stop there is its own row,
+Stopped and the reason with Clear, Resume staying here. The bars after it
+name the other threads ("Ship and Docs", "Ship, Docs and 3 more"), so no
+bar reads as this thread's (docs/agents/one-docket.md "A thread's need at
+the top"). A first response is said in the transcript's working line, never
 above the composer: Sending from the click until the host echoes the
 message, then the host's word for the wait (Starting the CLI, Initializing,
 Waiting for the provider, a retry, "Waiting for the provider, 25s"), then

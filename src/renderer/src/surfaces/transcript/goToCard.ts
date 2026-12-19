@@ -1,5 +1,6 @@
 // A press that names a card of the open thread brings that card into view: a row of a Work thread's
-// head, and the need line above the composer, which sits beside the transcript and not inside it.
+// head, the need line above the composer, which sits beside the transcript and not inside it, and the top of the
+// pane, which passes the pane itself.
 import { reducedMotion } from "../../lib/motion";
 
 /** A question's card or an approval's row; a failure's card (FailureCard.tsx). */
@@ -7,11 +8,12 @@ const QUESTION = '[data-slot="question-card"], [data-approval-mark]';
 const FAILURE = "[data-failure-kind]";
 const TRANSCRIPT = ".agent-transcript";
 
-/** The transcript the press belongs to: the one around it, else the one of the nearest pane that holds both. */
+/** The transcript the press belongs to: the one around it, else the one of the nearest pane that holds both (or is
+ *  the pane, passed whole). */
 function transcriptOf(from: HTMLElement): HTMLElement | null {
   const around = from.closest<HTMLElement>(TRANSCRIPT);
   if (around) return around;
-  for (let at = from.parentElement; at; at = at.parentElement) {
+  for (let at: HTMLElement | null = from; at; at = at.parentElement) {
     const found = at.querySelectorAll<HTMLElement>(TRANSCRIPT);
     if (found.length === 1) return found[0];
     // Two transcripts under one parent are two panes: the press names neither.

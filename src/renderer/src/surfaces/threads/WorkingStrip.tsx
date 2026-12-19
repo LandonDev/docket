@@ -3,8 +3,8 @@ import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { STATUS_WORD, StatusMark } from "@renderer/components/ui/status";
 import { cn } from "@renderer/lib/cn";
 import { usePaneVisible } from "../../hooks/paneVisibility";
-import { pendingApprovalIndex, type Session } from "../../lib/session";
-import { composerSlotOf, hasPendingQuestion, threadStatus } from "../../lib/threadStripModel";
+import type { Session } from "../../lib/session";
+import { composerSlotOf, type threadStatus } from "../../lib/threadStripModel";
 import { turnElapsed, useClock } from "../../lib/turnClock";
 import { isMasterThread } from "../../lib/masterThread";
 import { useSessionMetasWhen } from "../../lib/tcserver/store";
@@ -13,29 +13,18 @@ import { COLUMN_MAX_CLASS } from "../transcriptOutlineModel";
 import { DUR } from "../../lib/ease";
 import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
-import { subagentPort } from "../../lib/subagentPort";
-import { useAskNeed, useHoldsSend, useOwnNeed } from "../../lib/threads/agents";
-import { ownAskWords } from "../../lib/threads/askNeed";
-import { needLinePort, type LineNeed } from "../../lib/threads/needLinePort";
+import { useNeedAtTop, type LineNeed } from "../../lib/threads/needLinePort";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
-import { threadFinishChunk, workHeadChunk } from "../chunks";
+import { threadFinishChunk } from "../chunks";
 import { TruncateTip } from "@renderer/components/tip";
-import { useOpenAgentDetail } from "../agentDetailContext";
-import { goToFailure, goToQuestion } from "../transcript/goToCard";
-import { NeedLine } from "./NeedLine";
+import { HeldNeedSheet, stripStatusOf, useThreadNeed } from "./threadNeed";
 
 /** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
  *  an extra: while it loads, and if its chunk cannot load, the strip is its time and Stop alone. */
 const StripFinish = threadFinishChunk.surface("StripFinish", null, () => null);
 /** The same place once a batch thread is at rest: when it finished against what was first said (ThreadFinish.tsx `StripPast`). */
 const StripPast = threadFinishChunk.surface("StripPast", null, () => null);
-/** The waiting sends of a thread's tree, named with their one press (transcript/HeldNeed.tsx); it rides the head's chunk,
- *  asked for only while this thread's tree holds one (`useHoldsSend`, read in the main bundle), so a thread that holds
- *  none loads nothing of Work. */
-const HeldNeed = workHeadChunk.surface("HeldNeed", null, () => null);
-/** The sheet that press opens, held by the strip so a turn starting or ending under it leaves it open. */
-const HeldNeedSheet = workHeadChunk.surface("HeldNeedSheet", null, () => null);
 
 /** The longest a Stop spins when nothing settles it: past this, the control takes a click again. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -91,6 +80,9 @@ function sameView(a: RowView | null, b: RowView): boolean {
  * Retry), and a stop, whose row already says Stopped with Resume. Each has
  * the layout's Clear in sight, one to a line, and it puts away what the
  * line names and nothing else: a need behind it shows next with its own.
+ * While the layout says the thread's need at the top of its pane
+ * (`useNeedAtTop`), the slot says none of it: a stop's row keeps Resume and
+ * gives its words to the top, and a turn's row keeps its time and Stop.
  */
 export const WorkingStrip = memo(function WorkingStrip({
   session,
@@ -111,28 +103,7 @@ export const WorkingStrip = memo(function WorkingStrip({
   /** The thread shows no rows: a failed turn has no card up the transcript, so its line carries no Show. */
   bare?: boolean;
 }) {
-  const raw = session.status ?? (session.busy ? "running" : "idle");
-  // A busy session whose row has not caught up still works, a send just
-  // made over a failure or a stop included (its click stamped sentAt).
-  const status =
-    session.busy &&
-    (raw === "idle" || raw === "done" || ((raw === "error" || raw === "stopped") && session.sentAt != null))
-      ? "running"
-      : raw;
-  const shownStatus = threadStatus({
-    status,
-    // A paused subagent pauses the root's row, as on its chip; Continue resumes the tree.
-    // A subagent carries its root's flags too, and keeps its own row.
-    treeHasPaused: !session.parentId && session.treeHasPaused,
-    treeCanContinue: !session.parentId && session.treeCanContinue,
-    activity: session.activity,
-    statusDetail: session.statusDetail,
-    tasks: session.tasks,
-    background: session.background,
-    busyWith: session.busyWith,
-    // Why the turn failed, for the need line: a failed state draws no row of its own here.
-    failure: session.failure?.summary,
-  });
+  const { status, shown: shownStatus } = stripStatusOf(session);
   const { state } = shownStatus;
   const slot = composerSlotOf(state);
   const visible = slot !== null;
@@ -215,67 +186,25 @@ export const WorkingStrip = memo(function WorkingStrip({
   // worked. Asked of its host only then, and only for a thread of a batch (a subagent's time is its thread's).
   const rested = !view && shown && !session.parentId && !!session.masterId && !session.busy && (status === "idle" || status === "done");
   // What the thread waits on him for, said in the slot whatever it holds: an agent's ask first, else its tree's
-  // waiting sends. A code thread may hold an act too, so the gate is whether its tree wrote a waiting item, never its scope.
-  const ask = useAskNeed(shown ? session.id : null);
-  const sends = useHoldsSend(shown ? session.id : null);
+  // waiting sends. A code thread may hold an act too, so the gate is whether its tree wrote a waiting item, never its
+  // scope. None of it while the top of the pane says it (read still: a stop's words move up only while it is a need).
+  const atTop = useNeedAtTop(session.id);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const openDetail = useOpenAgentDetail();
-  const Clear = needLinePort.adds?.Clear;
-  const named = !!needLinePort.adds;
-  // The thread's own need by its row's rule, named only while the strip draws that state: the record can run a
-  // push ahead of it (a send made over a failure reads running here at once).
-  const ownNeed = useOwnNeed(shown ? session.id : null);
-  const own = ownNeed === "asks" ? (state === "waiting" ? ownNeed : null) : ownNeed === state ? ownNeed : null;
-  const mine: readonly LineNeed[] = own ? [{ sessionId: session.id }] : [];
+  const { own, ask, sends, mine, line } = useThreadNeed({
+    session,
+    state,
+    detail: shownStatus.detail,
+    on: shown,
+    bare,
+    axis: ON_PLUS_AXIS,
+    onOpenSession,
+    onOpenSends: setOpenKey,
+  });
   // A stop's row is the strip's own (Stopped, Resume), so its Clear joins whatever else the line names.
-  const also = own === "stopped" ? mine : [];
-  // Which card it waits on, read from the transcript: the record of a wait often names neither.
-  const card = own !== "asks" ? null : hasPendingQuestion(session.blocks) ? "question" : pendingApprovalIndex(session.blocks) >= 0 ? "approval" : null;
-  const clearOf = (lines: readonly LineNeed[]): ReactNode =>
-    Clear && lines.length > 0 ? <Clear needs={lines} title={session.title || "this thread"} /> : undefined;
-  const need = (turn: boolean): ReactNode =>
-    own === "asks" ? (
-      <NeedLine
-        tone="asks"
-        words={ownAskWords(session, card)}
-        label="Show what it waits on"
-        press="Show"
-        onOpen={goToQuestion}
-        turn={turn}
-        named={named}
-        axis={ON_PLUS_AXIS}
-        clear={clearOf(mine)}
-      />
-    ) : own === "failed" ? (
-      turn ? null : (
-        <NeedLine
-          tone="ended"
-          words={shownStatus.detail ?? ""}
-          label="Show the failure"
-          press="Show"
-          onOpen={bare ? undefined : goToFailure}
-          named={named}
-          axis={ON_PLUS_AXIS}
-          clear={clearOf(mine)}
-        />
-      )
-    ) : ask ? (
-      <NeedLine
-        tone="asks"
-        words={ask.words}
-        label="Open the agent that waits"
-        onOpen={() => subagentPort.openChild(ask.ids[0], openDetail ?? onOpenSession)}
-        turn={turn}
-        named={named}
-        axis={ON_PLUS_AXIS}
-        clear={clearOf([...also, ...ask.ids.map((sessionId) => ({ sessionId }))])}
-      />
-    ) : sends ? (
-      <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} also={also} />
-    ) : (
-      clearOf(also)
-    );
-  const needs = (own === "failed" || !!ask || sends) && !view;
+  const also: readonly LineNeed[] = own === "stopped" ? mine : [];
+  const need = (turn: boolean): ReactNode => (atTop ? null : line(turn, also));
+  const needs = (own === "failed" || !!ask || sends) && !view && !atTop;
+  const stopAtTop = atTop && own === "stopped";
 
   // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it,
   // and stands in a column of its own (`TIME_COLUMN`), so what follows it starts on one edge whatever the time reads.
@@ -349,7 +278,8 @@ export const WorkingStrip = memo(function WorkingStrip({
       case "stopped":
         return (
           <>
-            {heldMark(shownStatus)}
+            {/* The top of the pane says the stop, its words and its Clear: here, Resume alone. */}
+            {stopAtTop ? null : heldMark(shownStatus)}
             <Actions need={need(true)}>
               {may ? (
                 <HeldTip held={held}>
@@ -399,7 +329,7 @@ export const WorkingStrip = memo(function WorkingStrip({
           {needs ? need(false) : null}
         </div>
       ) : null}
-      {sends ? <HeldNeedSheet sessionId={session.id} openKey={openKey} onClose={() => setOpenKey(null)} /> : null}
+      {sends && !atTop ? <HeldNeedSheet sessionId={session.id} openKey={openKey} onClose={() => setOpenKey(null)} /> : null}
       <div
         inert={!visible}
         data-leaving={!visible && leaving ? "" : undefined}

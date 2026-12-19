@@ -76,6 +76,45 @@ describe("the needs-you banner", () => {
   });
 });
 
+describe("under One Docket's top", () => {
+  it("says the open thread's own need first, and names the other threads the bars carry", async () => {
+    const { needLinePort } = await import("../lib/threads/needLinePort");
+    needLinePort.adds = {
+      ownNeed: () => null,
+      askQuiet: () => false,
+      sendQuiet: () => false,
+      Clear: () => null,
+      Top: ({ sessionId }) => <div data-testid="top">{sessionId}</div>,
+    };
+    try {
+      metas.push(meta("open"), meta("Ship"), meta("Docs"), meta("Fix"), meta("Port", { status: "error", treeCanContinue: true }), meta("Test", { status: "error", treeCanContinue: true }));
+      render(<ThreadBanners projectId="p1" activeSessionId="open" onOpen={() => {}} />);
+      const section = screen.getByRole("region", { name: "Thread alerts" });
+      expect(section.firstElementChild).toBe(screen.getByTestId("top"));
+      expect(screen.getByTestId("top").textContent).toBe("open");
+      const [needs, failed] = screen.getAllByRole("alert");
+      expect(needs.textContent).toBe("Needs youShip, Docs and 1 moreOpen first");
+      expect(failed.textContent).toContain("Port and Test");
+    } finally {
+      needLinePort.adds = null;
+    }
+  });
+
+  it("draws the top alone when no other thread needs him, and nothing in the old app", async () => {
+    const { needLinePort } = await import("../lib/threads/needLinePort");
+    const { container, unmount } = render(<ThreadBanners projectId="p1" activeSessionId="open" onOpen={() => {}} />);
+    expect(container.textContent).toBe("");
+    unmount();
+    needLinePort.adds = { ownNeed: () => null, askQuiet: () => false, sendQuiet: () => false, Clear: () => null, Top: () => <div data-testid="top" /> };
+    try {
+      render(<ThreadBanners projectId="p1" activeSessionId="open" onOpen={() => {}} />);
+      expect(screen.getByTestId("top")).toBeTruthy();
+    } finally {
+      needLinePort.adds = null;
+    }
+  });
+});
+
 describe("the needs-you banner beside the approval toasts", () => {
   it("says nothing of a thread whose approval a toast already carries", () => {
     metas.push(meta("Clean the build folder"));
