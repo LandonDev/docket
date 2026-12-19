@@ -1,11 +1,12 @@
 import { deliverOnRecord } from './forward'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROTOTYPE_NO_MERGE } from '@shared/review'
+import { WORK_SETTING_KEY } from '@shared/work'
 import { showingCount, showingWords } from '@shared/looks'
 import type { AgentEvent, SessionMeta } from '../../shared/events'
 import { appStartThread, appToolsMcp, setAppToolsRegistry } from './apptools'
@@ -339,6 +340,47 @@ describe('a prototype thread on a real registry', () => {
     expect(looks.get(proto.id).notes!.every((note) => note.sentAt === undefined)).toBe(true)
     expect(registry.queueList(proto.id).some((item) => item.text.includes('Bigger title'))).toBe(false)
     expect(sends.get(proto.id)!.length).toBe(before)
+  })
+})
+
+describe('a prototype in a job with no repo', () => {
+  it('is a Work thread with the look tools and no merge, pins a picture from its own folder, and Build this starts a Work build in the job', async () => {
+    store.setSetting('workspace.root', root)
+    store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
+    const folder = join(root, 'Work', 'flyers')
+    await mkdir(folder, { recursive: true })
+    const job = await registry.createWorkspace(folder, 'Flyers', { kind: 'work', sector: 'cosmic' })
+    const proto = await registry.create({ provider: 'claude', workspaceId: job.id, threadType: 'prototype', title: 'Flyer looks' })
+    expect(proto).toMatchObject({ scope: 'work', threadType: 'prototype', workspaceId: job.id, projectId: null, cwd: job.path })
+    await registry.send(proto.id, 'Three looks of the flyer', { by: { kind: 'owner' } })
+    await settle()
+    const first = sends.get(proto.id)![0]
+    expect(first).toContain('You are running a PROTOTYPE thread for a job')
+    expect(first).not.toContain('git worktree')
+    const names = await toolNames(registry.get(proto.id)!)
+    expect(names).toEqual(expect.arrayContaining(['pin_look', 'build_look']))
+    expect(names).not.toContain('merge_branch')
+
+    // A picture in the job's folder is the thread's own file; one outside it is not.
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)])
+    await writeFile(join(folder, 'bold.png'), png)
+    await writeFile(join(root, 'elsewhere.png'), png)
+    expect(await looks.pin(registry.get(proto.id)!, { title: 'Bold', note: 'Big type', picture: join(folder, 'bold.png') })).toMatch(/^Pinned look A: "Bold"/)
+    expect(await looks.pin(registry.get(proto.id)!, { title: 'Stray', note: 'n', picture: join(root, 'elsewhere.png') })).toMatch(/is not one of this thread's files/)
+    finish(proto.id)
+    await settle(80)
+
+    const built = (await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })) as { threadId: string }
+    expect(typeof built).toBe('object')
+    const build = registry.get(built.threadId)!
+    // The build is the job's own: a Work build in the job's folder, which lands nothing.
+    expect(build).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: job.id, projectId: null, cwd: job.path, startedBy: proto.id, title: 'Build Bold' })
+    await settle()
+    const brief = sends.get(build.id)![0]
+    expect(brief).toContain('Build the look he picked from the prototype thread "Flyer looks"')
+    expect(brief).toContain('The look was shown as a picture alone: there is no code to start from.')
+    expect(brief).not.toContain('scratch branch')
+    expect(await toolNames(build)).not.toContain('merge_branch')
   })
 })
 

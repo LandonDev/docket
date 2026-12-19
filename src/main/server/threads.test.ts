@@ -169,7 +169,7 @@ it('a Work chat hands off to research, a chat, a plan or a build and names no pr
   const text = threadPreamble(work('chat')) ?? ''
   expect(text).not.toMatch(CODE_WORDS)
   expect(text).toContain("start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: [\"thread-1\"]")
-  expect(text).toContain("When the user asks for a fresh chat, a plan of the job or a thread that does it, start one the same way (threadType 'chat' / 'planning' / 'implementation').")
+  expect(text).toContain("When the user asks for a fresh chat, a plan of the job, a thread that does it or looks to pick from, start one the same way (threadType 'chat' / 'planning' / 'implementation' / 'prototype').")
   expect(text).toContain('Confirm only destructive or outward-facing actions: deletes, sending things.')
   expect(text).not.toContain('ask exactly one question — which thread type')
 })
@@ -235,6 +235,50 @@ it('a Work chat bridged to codex reads the Work notes mechanics; a code one the 
   } finally {
     setAppBridge(null)
   }
+})
+
+it("a Work project plan surveys the job in the sections the plan's reader keeps, and ticks nothing by a landing; a code one reads as before", async () => {
+  const code = threadPreamble(session('project-plan')) ?? ''
+  expect(code).toContain('read the project context (PROJECT.md, the journal, threads/INDEX.md, the docs) and the codebase FIRST')
+  expect(code).toContain('Never tick a milestone yourself: the app ticks it when its implementation lands.')
+  const text = threadPreamble(work('project-plan')) ?? ''
+  expect(text).not.toMatch(CODE_WORDS)
+  expect(text).toContain('You are running a PROJECT PLAN thread for a job')
+  expect(text).toContain("read the job's own material FIRST (its mail, documents, the files in its folder, the threads before this one)")
+  // The same five sections and milestone line the parser and the options card read (shared/projectPlan.ts).
+  for (const heading of ['## Goals', '## Current state', '## Milestones', '## Risks', '## Open questions']) expect(text).toContain(heading)
+  expect(text).toContain('`### [ ] 1. <title>`')
+  expect(text).toContain('Tick a milestone only when the user tells you it is done')
+  expect(text).toContain('call plan_complete once')
+  expect(text).toContain('never start a thread from here')
+  expect(text).toContain('Write the plan to /tmp/plan.md')
+  const { projectPlanSpawnPrompt } = await import('./orchestration')
+  expect(projectPlanSpawnPrompt(session('project-plan'))).toContain('Spawn explorers to map the\ncodebase, the docs and the open work in parallel')
+  const spawn = projectPlanSpawnPrompt(work('project-plan'))
+  expect(spawn).toContain('Spawn explorers to read its\nmail, its documents and the open work in parallel')
+  expect(spawn).not.toMatch(/codebase|merge|branch/)
+})
+
+it("a Work prototype's looks are pages and pictures in its own folder, with no repo to build in, and its pick starts the job's build; a code one reads as before", async () => {
+  const code = threadPreamble(session('prototype')) ?? ''
+  expect(code).toContain('ONE scratch branch in its own git worktree')
+  const text = threadPreamble(work('prototype')) ?? ''
+  expect(text).not.toMatch(CODE_WORDS)
+  expect(text).not.toMatch(/dev server|repo\b|Storybook|PR\b/)
+  expect(text).toContain('You are running a PROTOTYPE thread for a job')
+  expect(text).toContain("Each look is a self-contained HTML page or a picture, saved in this thread's folder.")
+  expect(text).toContain('Pin each look with pin_look')
+  expect(text).toContain('call build_look with it: it starts the thread that makes the real thing in this job')
+  expect(text).toContain('Every send, post, share, publish or delete still goes through the hold, as in any Work thread')
+  // What its looks are made from: the job's own brand and templates, or the workspace's setting where it names one.
+  expect(text).toContain("find what this job's things are made from before you draw anything: a brand guide, a template")
+  const named = threadPreamble(work('prototype'), { designSystem: { name: 'Kobra on Base UI', docs: ['docs/DESIGN.md'], preview: '', sizes: [], themes: [] } }) ?? ''
+  expect(named).toContain('this workspace builds with Kobra on Base UI')
+  const { prototypeSpawnPrompt } = await import('./orchestration')
+  expect(prototypeSpawnPrompt(session('prototype'))).toContain("the scratch worktree's path")
+  const spawn = prototypeSpawnPrompt(work('prototype'))
+  expect(spawn).toContain("a file of its own in this thread's\nfolder")
+  expect(spawn).not.toMatch(/worktree|commit|merge/)
 })
 
 it("a Work chat's spawn example is a job's mail and documents; a code chat's is mapping code", async () => {
