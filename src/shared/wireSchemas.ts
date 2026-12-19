@@ -422,6 +422,10 @@ export type WireEventsPage = Flat<Omit<EventsPage, 'rows'> & { rows: WireEventRo
 
 // ── sessions, projects, workspaces ──────────────────────────────────────
 
+const OpenedRepoSchema = z.object({
+  linkId: z.string(), sector: z.string(), workspaceId: z.string(), projectId: z.string().nullable(),
+  base: z.string(), target: z.string(), cwd: z.string()
+})
 export const SessionMetaSchema = z.object({
   id: z.string(),
   parentId: z.string().nullable(),
@@ -494,10 +498,8 @@ export const SessionMetaSchema = z.object({
   scope: SessionScopeSchema.optional(),
   routineRunId: z.string().nullable().optional(),
   projectPress: z.literal(true).optional(),
-  openedRepo: z.object({
-    linkId: z.string(), sector: z.string(), workspaceId: z.string(), projectId: z.string().nullable(),
-    base: z.string(), target: z.string(), cwd: z.string()
-  }).optional(),
+  openedRepo: OpenedRepoSchema.optional(),
+  openedRepos: z.array(OpenedRepoSchema.extend({ mode: z.enum(['read', 'write']), branch: z.string().nullable() })).optional(),
   farStarter: z.enum(['clean', 'no-project', 'project', 'unknown']).optional(),
   linkFrom: z.object({ host: z.string(), workspaceId: z.string(), by: z.enum(['thread', 'owner']), projectSector: z.string().optional(), projectPress: z.literal(true).optional() }).optional(),
   workOutcome: ThreadOutcomeSchema.nullable().optional(),

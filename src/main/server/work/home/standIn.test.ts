@@ -586,6 +586,24 @@ async function linkedRepo() {
   return { owner, tree, ws, thread, call, link, list }
 }
 
+it('keeps the first checkout for old readers and rolls back a second open during a move', async () => {
+  const { thread } = await linkedRepo()
+  const first = { linkId: 'a', sector: job.sector, workspaceId: 'one', projectId: null, target: 'main', base: '/a', cwd: '/read', mode: 'read' as const, branch: null }
+  const second = { ...first, linkId: 'b', workspaceId: 'two', base: '/b', cwd: '/write', mode: 'write' as const, branch: 'tc/link-two' }
+  const old = peer.store.openJobRepo(thread.id, first).openedRepo
+  expect(old).not.toHaveProperty('mode')
+  peer.db.prepare('UPDATE sessions SET moving_to = ? WHERE id = ?').run('pc', thread.id)
+  expect(() => peer.store.openJobRepo(thread.id, second)).toThrow(/moved/)
+  peer.db.prepare('UPDATE sessions SET moving_to = NULL WHERE id = ?').run(thread.id)
+  expect(peer.store.getSession(thread.id)?.openedRepos).toEqual([first])
+  peer.store.openJobRepo(thread.id, second)
+  const read = peer.store.listSessions().find(s => s.id === thread.id)
+  expect(SessionMetaSchema.parse(read)).toMatchObject({ openedRepo: old, openedRepos: [first, second] })
+  const write = { ...first, mode: 'write' as const, branch: 'tc/link-one', cwd: '/new' }
+  expect(peer.store.openJobRepo(thread.id, write)).toMatchObject({ openedRepo: { cwd: '/new' }, openedRepos: [write, second] })
+  expect(() => peer.store.openJobRepo(thread.id, first)).toThrow(/changed/)
+})
+
 it('opens only the live job link, keeps its private tree and press rule through later turns and refuses to move it to an older peer', async () => {
   vi.stubEnv('HOME', root)
   try {
