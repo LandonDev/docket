@@ -8,8 +8,8 @@
  *      Fable full. The fallback takes the thread on as Opus 5.5; its row says so.
  *   3. Fable has room again. His next message starts a turn on Fable 5.2 at the same effort, and the row says
  *      "Back on Fable 5.2".
- *   4. Fable refuses again: the thread falls back once more, and its row says it stays on Opus until Fable resets.
- *      With room again before that reset, the next turn stays on Opus 5.5: one return per window.
+ *   4. Fable refuses again: the thread falls back once more, at no cost to the night's resumes, and its row says it
+ *      stays on Opus for at least 12 hours. With room again inside that night, the next turn stays on Opus 5.5.
  *
  * Nothing here touches the installed app, the box's service, its data, the real vault or a real provider.
  *
@@ -21,7 +21,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { chromiumEncrypt, deriveChromiumKey } from 'aliax-core/vault'
-import { backOnWords, STAYS_ON_OPUS_WORDS } from '../src/shared/fableReturn'
+import { backOnWords, FELL_AGAIN_WORDS } from '../src/shared/fableReturn'
 import { RESUMED_ON_OPUS_WORDS } from '../src/shared/limitStrip'
 import { REPO, prepareEnv, sh, sleep } from './lib/packagedApp'
 import { stopTree } from './lib/processTree'
@@ -332,9 +332,9 @@ try {
   fake.fableOutUntil = Date.now() + 3_600_000
   const before = noticesOf(id).length
   await local.request('session.send', { sessionId: id, text: 'Fable refuses again.' })
-  await until('the second fallback', 120_000, async () => (await meta(id))?.model === OPUS && noticesOf(id).length > before)
+  await until('the second fallback', 120_000, async () => (await meta(id))?.model === OPUS && noticesOf(id).length > before && noticesOf(id).at(-1) !== backOnWords(FABLE))
   await until('the second fallback settled', 120_000, async () => (await meta(id))?.status === 'idle')
-  check('it fell back once more, and its row says it stays on Opus until Fable resets', noticesOf(id).at(-1)?.startsWith(RESUMED_ON_OPUS_WORDS) === true && noticesOf(id).at(-1)?.endsWith(STAYS_ON_OPUS_WORDS) === true, noticesOf(id).at(-1))
+  check('it fell back once more, and its row says it stays on Opus for the night', noticesOf(id).at(-1) === FELL_AGAIN_WORDS, noticesOf(id).at(-1))
   fake.fableOutUntil = 0
   const reads2 = fake.usageReads
   await until('a fresh usage read', 90_000, () => fake.usageReads > reads2)

@@ -76,9 +76,10 @@ import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESS
 import { hisZone } from './zone'
 import { LimitResumer, RESUME_TICK_MS, type ResumerHost } from './limitResume'
 import { clockWords } from '@shared/etaWords'
-import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, noRoomLine, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
+import { FABLE_FALLBACK_MODEL, gaveUpWords, isFableModel, noRoomLine, RESUME_NIGHT_MS, resumedWords, resumeReason, roomReturnsWords, stopWhyOf } from '@shared/limitResume'
 import { backOnWords, decideReturn, fallWords, nextFall, type FableFall } from '@shared/fableReturn'
 import { seedFableFalls } from './fableReturn'
+import { afterLaunch } from './launchFacts'
 import { RESUMED_ON_OPUS_WORDS } from '@shared/limitStrip'
 import { DEFAULT_LIMIT_SETTINGS, type LimitSettings } from '@shared/contract-limits'
 import {
@@ -3608,7 +3609,13 @@ export class SessionRegistry {
    *  for a thread at rest that nothing holds: never one whose last turn failed or was stopped, which waits as it did. */
   startLimitResumer(everyMs?: number): void {
     // Once per computer: the threads the fallback moved before falls were recorded may go back too (fableReturn.ts).
-    seedFableFalls(this.store, Date.now())
+    // Off the launch path, once it has settled: its reads are the threads changed in the lookback alone.
+    afterLaunch(() => {
+      if (this.closed) return
+      const at = Date.now()
+      const seeded = seedFableFalls(this.store, at)
+      if (seeded.length) console.log(`[limits] ${seeded.length} thread(s) the Fable fallback moved may go back (${Date.now() - at} ms)`)
+    })
     this.resumer.start(everyMs)
     this.resumer.kick(0)
     this.limitStamps ??= setInterval(() => this.restampLimits(), everyMs ?? RESUME_TICK_MS)
@@ -3730,7 +3737,7 @@ export class SessionRegistry {
     const room = this.limits?.roomRead
       ? this.limits.roomRead(fable, this.pinOf(fable), fall.fellAt, { ask: true })
       : this.limits?.hasRoom?.('claude', fall.model, meta.account ?? null) === true || (this.limits?.roomElsewhere?.('claude', fall.model, meta.account ?? null) ?? null)
-    return decideReturn({ fall, on: true, provider: meta.provider, model: meta.model, room }, Date.now()) ? fall : null
+    return decideReturn({ fall, on: true, provider: meta.provider, model: meta.model, room }, this.limitClock()) ? fall : null
   }
 
   /** A Fable thread the fallback moves to `model` keeps the Fable it had, to go back to once Fable has room
@@ -3739,7 +3746,18 @@ export class SessionRegistry {
     const was = this.store.getSession(sessionId)
     if (!was || model !== FABLE_FALLBACK_MODEL || !isFableModel(was.provider, was.model)) return
     const resetsAt = this.folds.get(sessionId)?.failure?.limit?.resetsAt ?? null
-    this.store.putFableFall(sessionId, nextFall(this.store.fableFall(sessionId), was.model!, Date.now(), resetsAt))
+    this.store.putFableFall(sessionId, nextFall(this.store.fableFall(sessionId), was.model!, this.limitClock(), resetsAt))
+  }
+
+  /** A Fable stop of a thread that went back to Fable inside the night: its fall back to Opus 5.5 will be one after a
+   *  return (`nextFall`'s `again`), no resume of the night (fableReturn.ts). */
+  private fallsFree(sessionId: string, failure?: Failure): boolean {
+    const meta = this.store.getSession(sessionId)
+    const fall = meta && isFableModel(meta.provider, meta.model) ? this.store.fableFall(sessionId) : null
+    if (fall?.returnedAt == null || this.limitClock() - fall.returnedAt >= RESUME_NIGHT_MS) return false
+    // The failure the resumer is handed at the stop, before its row is written; the row's afterwards.
+    const window = (failure ?? this.folds.get(sessionId)?.failure)?.limit?.window
+    return typeof window === 'object' && window !== null && 'model' in window && /fable/i.test(window.model)
   }
 
   /** A Fable thread while Opus 5.5 has room the host can vouch for: it could go on as Opus now. */
@@ -3857,6 +3875,7 @@ export class SessionRegistry {
         }
       },
       mark: (id, resume) => this.markResume(id, resume),
+      free: (id, failure) => this.fallsFree(id, failure),
       resume: (rootId, ids, reason, made, fallback, claimed) => this.resumeStops(rootId, ids, reason, made, fallback, claimed),
       gaveUp: (id, why, made, sent) => {
         if (this.closed) return
@@ -3962,8 +3981,11 @@ export class SessionRegistry {
           continue
         }
         this.resumeAvoid.delete(id)
-        const words = resumedWords(moving.has(id) ? 'fallback' : (before.get(id)?.why ?? 'limit'), made(id))
+        // A fall after a return to Fable is no resume of the night: its charge is taken back, so a return never leaves a
+        // thread waiting where it would have gone on (fableReturn.ts).
         const fall = moving.has(id) ? this.store.fableFall(id) : null
+        if (fall?.again) this.store.forgiveLimitResume(rootId, id)
+        const words = resumedWords(moving.has(id) ? 'fallback' : (before.get(id)?.why ?? 'limit'), made(id))
         this.append(id, { type: 'notice', kind: 'limit', message: fall ? fallWords(words, fall) : words })
         this.limitReasons.delete(id)
       }
@@ -5710,15 +5732,16 @@ export class SessionRegistry {
     // A thread the fallback moved goes back to Fable at a turn's start, never inside one, when his word names no model.
     const named = opts.model !== undefined || opts.provider !== undefined
     const back = !named && !lend ? this.fableReturnOf(meta) : null
-    if (back) opts = { ...opts, model: back.model }
-    const modelBefore = meta.model
-    const switched = await this.applyRunSettings(sessionId, meta, opts)
+    // The return's model rides this turn's settings alone, never the message's options: an echo of it (queued, saved)
+    // would read as a model he named.
+    const switched = await this.applyRunSettings(sessionId, meta, back ? { ...opts, model: back.model } : opts)
     if (this.closed) return 'failed'
     meta = switched.meta
     if (back && meta.model === back.model) {
-      this.store.putFableFall(sessionId, { ...back, returnedAt: Date.now() })
+      this.store.putFableFall(sessionId, { ...back, returnedAt: this.limitClock() })
       this.append(sessionId, { type: 'notice', kind: 'limit', message: backOnWords(back.model) })
-    } else if (named && meta.model !== modelBefore) this.store.putFableFall(sessionId, null)
+    } else if (named) this.store.putFableFall(sessionId, null)
+    // A model named on purpose is his, the one it is on included: the fallback's own nudge never comes this way.
     // His turn goes on the harness the nudge booted: its model is the turn's, written below with his row, in one step.
     const taken = lend && meta.model !== lend ? { model: lend, from: meta.model } : null
     if (taken) meta = { ...meta, model: taken.model }
@@ -7904,6 +7927,8 @@ export class SessionRegistry {
     if (modelChanged && (rest.context1m ?? meta.context1m) && !keepsWiderWindow(meta.provider, model)) rest.context1m = false
     // Nothing moves (the card's continue already landed the model): no reboot owed.
     const moved = (Object.keys(rest) as (keyof typeof rest)[]).filter((k) => rest[k] !== undefined && meta[k] !== rest[k])
+    // A model he picks is his, the one it is on included: a thread the fallback moved goes back to Fable by itself no more.
+    if (model !== undefined) this.store.putFableFall(sessionId, null)
     if (!modelChanged && !moved.length) return
     // Speed alone rides the next turn on a harness that takes it per turn (`liveTune`): nothing reboots.
     const perTurn = !modelChanged && moved.every((k) => k === 'fast' || k === 'ultrafast') && BUILT_IN_DRIVERS[meta.provider]?.liveTune === true
@@ -7915,8 +7940,6 @@ export class SessionRegistry {
     // A model picked here keeps the thread's effort, except a mode rung the new model does not list (`persistent`).
     const effort = modelChanged && isModeRung(meta.reasoning) ? { reasoning: clampReasoning(meta.provider, model!, meta.reasoning) } : {}
     const next = this.store.updateSession(sessionId, modelChanged ? { ...rest, model, ...effort } : rest)
-    // A model he picks is his: a thread the fallback moved goes back to Fable by itself no more.
-    if (modelChanged) this.store.putFableFall(sessionId, null)
     if (next) this.notifyMeta(next)
     if (modelChanged) {
       this.expectAccount(sessionId, { fresh: true })

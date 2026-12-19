@@ -136,7 +136,7 @@ import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
 import { createReviewPins } from './reviewPins'
-import { claudeConfigDir, codexHomeDir, registerMoveModule } from './sessionMove'
+import { claudeConfigDir, codexHomeDir, registerMoveModule, tableMoveModule } from './sessionMove'
 import { limitMoveModule } from './limitMove'
 import { firstRulesMoveModule } from './firstRulesMove'
 import type { BrowserEndpoints } from '@shared/browserEndpoints'
@@ -1703,6 +1703,8 @@ export async function startServer(
   registerMoveModule(db, limitMoveModule())
   // The first message's rules his Stop left owed go with it too; an older host refuses by name (firstRulesMove.ts).
   registerMoveModule(db, firstRulesMoveModule())
+  // A thread the Fable fallback moved keeps the Fable it goes back to (fableReturn.ts); an older host refuses by name.
+  registerMoveModule(db, tableMoveModule('fable-return', 'fable_falls'))
   // Only a bound owner route may carry a protected thread. The box checks
   // both registrations again when it carries a move between two peers.
   const projectMoves = (id: string): boolean => {
