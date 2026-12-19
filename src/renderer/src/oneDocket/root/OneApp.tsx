@@ -17,7 +17,7 @@ const SettingsNav = settingsChunk.surface("SettingsNav");
 function SettingsColumn() {
   const section = useShell((s) => s.settingsSection);
   return (
-    <div className="col-start-1 row-start-2 row-end-4 flex min-h-0 w-[clamp(172px,33vw,288px)] flex-col border-r border-border bg-sidebar pt-2 text-[13px]">
+    <div className="col-start-1 row-start-2 row-end-3 flex min-h-0 w-[clamp(172px,33vw,288px)] flex-col border-r border-border bg-sidebar pt-2 text-[13px]">
       <SettingsNav section={section} onSelect={shell.selectSettingsSection} onClose={shell.closeSettings} />
     </div>
   );

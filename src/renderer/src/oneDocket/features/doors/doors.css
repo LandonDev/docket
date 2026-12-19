@@ -1,13 +1,8 @@
-/* Native controls are fallbacks until the matching slot mounts. The shared
-   ThreadMenu pairs two buttons. Panel stays by the pane it opens. */
+/* The status line holds the thread's menu (FootMenu); the shared ThreadMenu pairs two buttons and Panel stays by the
+   pane it opens. While the line holds the menu the pane's own strip shows none: one trigger on screen. */
 .one-thread-menu button[aria-label="Panel"],
-.one-window:has(.one-thread-cues) .app-shell [data-strip-region] :is([data-agents-cue], [data-computer-cue], [data-open-beside-button]) {
+.one-window:has(.one-status .one-thread-menu) .app-shell [data-strip-region] button[aria-label="Thread menu"] {
   display: none;
-}
-@media (min-width: 761px) {
-  .one-window:has(> .one-side:not([data-folded]) .one-thread-menu) .app-shell [data-strip-region] button[aria-label="Thread menu"] {
-    display: none;
-  }
 }
 
 /* LimitStrip owns the live count, held actions and account tips. Lay its

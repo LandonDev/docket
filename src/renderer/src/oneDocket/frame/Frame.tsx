@@ -1,9 +1,10 @@
 import { coverFrame, frameCovered, onCoverChange } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
-import { sumByTab, unreadByTab, workingByTab, type WorkspaceKey } from "../identity";
+import { unreadByTab, workingByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
 import { openAwayHistory } from "../features/awayHistory/door";
+import { allChatsMounted, openAllChats } from "../features/footer/door";
 import { shell, useShell } from "../../stores/shell";
 import { useVisitNav } from "../../hooks/useVisitNav";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -217,8 +218,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     const roots = activity && activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
     const working = workingByTab(identity, roots ? roots.values() : threads);
     const byKey = unreadByTab(identity, slots.overview && !(overview && fallbackVisit) && roots ? roots.values() : threads);
-    // The Overview button says the tabs' counts summed, as the page's Running does: threads at work, never rows.
-    return { working, byKey, running: sumByTab(working) };
+    return { working, byKey };
   }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
   const recents = useRailRecents();
   const candidates = useMemo(() => {
@@ -572,6 +572,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     }
     items.push({ kind: "sep" });
     if (slots.awayHistory) items.push({ kind: "item", id: "awayHistory", label: "Away history" });
+    if (allChatsMounted()) items.push({ kind: "item", id: "allChats", label: "All chats" });
     items.push(
       ...(["inbox", "notes", "masters", "computers", "settings"] as const)
         .filter((id) => id !== "masters" || !isWebMode())
@@ -586,6 +587,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const pick = (id: string) => {
     if (id.startsWith("view:")) openPage(id.slice(5));
     else if (id === "awayHistory") openAwayHistory();
+    else if (id === "allChats") openAllChats();
     else if (id === "workChats") navigate({ version: 2, kind: "chats", workspaceKey: "workChats" });
     else if (id === "loose" && active) navigate({ version: 2, kind: "chats", workspaceKey: active });
     else navigate(utility(id as Utility));
@@ -707,11 +709,6 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             >
               <Layers />
               <span className="one-name" data-label="Overview">Overview</span>
-              {counts.running > 0 && (
-                <span className="one-extra ms-2 font-normal text-muted-foreground">
-                  <span className="font-medium tabular-nums text-foreground">{counts.running}</span> running
-                </span>
-              )}
             </Button>
             <div className="one-wide">
               {slot(
@@ -770,31 +767,22 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
         )}
       </div>
       {!overview && route.kind !== "utility" && (
-        <div data-open={activityOpen || undefined} data-folded={!columnOpen || undefined} className="one-side relative col-start-1 row-start-2 row-end-4 flex min-h-0 flex-col">
+        <div data-open={activityOpen || undefined} data-folded={!columnOpen || undefined} className="one-side relative col-start-1 row-start-2 row-end-3 flex min-h-0 flex-col">
           {slot("favorites")}
           {slot("sidebar")}
-          <div
-            ref={activityOpen ? registerToastAnchor : undefined}
-            className="one-side-foot max-h-[40%] shrink-0 overflow-x-hidden overflow-y-auto overscroll-contain"
-          >
-            {slot("sideFoot")}
-          </div>
+          {/* The open drawer seats the toasts at its foot, over the status line. */}
+          <div ref={activityOpen ? registerToastAnchor : undefined} className="one-side-foot shrink-0" />
         </div>
       )}
       {/* A tab's Resources covers the pane, never the side column (features/resources/ResourcesPage.tsx). */}
       {!overview && route.kind !== "utility" && slot("resources")}
-      {!overview && route.kind === "thread" && (
-        <div className="col-start-2 row-start-3 flex min-w-0">
-          {slot("footer")}
-          {slot("chatPicker")}
-        </div>
-      )}
+      {slot("footer")}
       {visited && (
         <div
           ref={directory}
           tabIndex={-1}
           hidden={!overview}
-          className="z-10 col-span-full row-start-2 row-end-4 min-h-0 overflow-auto bg-background"
+          className="z-10 col-span-full row-start-2 row-end-3 min-h-0 overflow-auto bg-background"
           aria-label="Overview"
           role="region"
         >

@@ -174,7 +174,7 @@ it('uses the registered frame slots and live result and activity stores for an a
     draft: vi.fn()
   }
   render(<Frame actions={actions} backRef={{ current: null }} park={vi.fn()} activityOpen={false} setActivityOpen={vi.fn()} />)
-  await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
+  await waitFor(() => expect(document.querySelector('.one-status')).toBeTruthy(), { timeout: 4000 })
   const sidebar = await waitFor(() => {
     const column = screen.getByLabelText('Workspace activity')
     expect(within(column).getByText('Saved result')).toBeTruthy()
@@ -182,9 +182,9 @@ it('uses the registered frame slots and live result and activity stores for an a
   }, { timeout: 5000 })
   const percent = await within(sidebar).findByText(/\d+%/)
   const estimate = percent.textContent!.match(/\d+%/)![0]
-  // The button counts what the page lists first: the threads at work. Unread is the tabs' to say.
-  await waitFor(() => expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running$/))
-  // The button says the tabs' counts summed: the one tab's two threads at work.
+  // The status line counts what the page lists first: the threads at work. Unread is the tabs' to say.
+  await waitFor(() => expect(document.querySelector('.one-status')!.textContent).toMatch(/Working\s*2/))
+  // The line says the tabs' counts summed: the one tab's two threads at work.
   expect(within(screen.getByRole('navigation', { name: 'Workspaces' })).getAllByText('2').length).toBeGreaterThan(0)
   // The page's chunk may land after the button: a visit before it shows the plain list, and the next one the page.
   const button = () => screen.getByRole('button', { name: /Overview/ })
@@ -215,7 +215,7 @@ it('uses the registered frame slots and live result and activity stores for an a
   // Enter opens the thread whole, with the page's order behind it.
   fireEvent.keyDown(overview.getByRole('button', { name: 'Build tools' }), { key: 'Enter' })
   await waitFor(() => expect(thread.mock.calls[0]?.[0]).toBe('build'))
-  await screen.findByRole('navigation', { name: 'Open chats' }, { timeout: 4000 })
+  await waitFor(() => expect(document.querySelector('.one-status')).toBeTruthy(), { timeout: 4000 })
   const controls = within(await screen.findByRole('group', { name: 'Overview results' }))
   expect(controls.getByRole('status').textContent).toBe('3 of 3')
   fireEvent.click(controls.getByLabelText('Previous result'))

@@ -34,22 +34,13 @@ A loose thread with neither ID goes to `chats` or `workChats` by scope.
 A thread with a project ID waits for its workspace row. A workspace chat
 without a code project stays with its workspace.
 
-**New thread in** lists the current workspace first. For a job, that
-opens a draft without choosing a repo. The job’s code projects follow.
-Linked copies share one entry. A repo without a code project offers a
-loose draft there. Chats and Work Chats each open a draft in their own
-home. `features/footer/ScopeMenu.tsx` sets `~` or `WORK_CHATS` before it
-calls the start handler. A check marks the current choice.
+New thread at the head of the side column opens a draft in the tab in
+front: in Chats or Work Chats, in that home; in a job, with no repo, and
+the draft's own row picks one.
 
-The footer shows open chat titles. Left and Right cycle through them,
-including titles out of view. Home and End reach the first and last.
-Delete or Backspace hides a tab when another remains. If you close the
-active tab, the next takes its place, or the previous one at the end.
-A failed switch keeps the tab.
-
-`features/footer/chats.ts` keeps closed host and thread IDs in session
-storage. Reopening a thread restores its tab. Drafts, attachments and
-history stay with the underlying pane and thread. **All chats** opens
-search. Use ⇧⌘J on Mac or Ctrl+Shift+J on Windows and Linux. The
-unshifted shortcut stays with Terminal. Search starts in the current
-scope. **All** searches the available history across scopes.
+**All chats** finds any chat by title: ⇧⌘J on Mac or Ctrl+Shift+J on
+Windows and Linux, or Pages → All chats on a thread's route
+(features/footer/AllChats.tsx). The unshifted shortcut stays with
+Terminal. It starts in the current scope. **All** searches the available
+history across scopes. The status line has no chat tabs: the side column
+lists the threads.

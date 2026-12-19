@@ -28,7 +28,7 @@ import { shell } from "../../../stores/shell";
 import { resetClosed } from "./closed";
 import { workspaceLayout } from "../layout";
 import { Notices } from "./Notices";
-import { SideFoot } from "./SideFoot";
+import { StatusLine } from "../footer/StatusLine";
 import { navigationRows, withClear } from "./ThreadActions";
 import { doorKey } from "./shortcut";
 
@@ -164,7 +164,7 @@ it("announces resumed threads once across remounts without naming computers", as
   expect(toast).toHaveBeenCalledOnce();
 });
 
-it("uses the existing Away switch and keeps usage per provider", async () => {
+it("puts the existing Away switch and usage per provider on the status line", async () => {
   vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
   vi.spyOn(away, "startAway").mockImplementation(() => {});
   const toggle = vi.spyOn(away, "toggleAway").mockImplementation(() => {});
@@ -174,7 +174,7 @@ it("uses the existing Away switch and keeps usage per provider", async () => {
   const snapshot = emptyAccounts();
   snapshot.providers.claude.profiles = [{ name: "personal", email: "", createdAt: 1, active: true }];
   vi.spyOn(accounts, "useAccounts").mockReturnValue({ snapshot, loaded: true } as never);
-  render(<SideFoot ports={ports} />);
+  render(<StatusLine ports={ports} />);
   fireEvent.click(screen.getByRole("switch"));
   expect(toggle).toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: /Claude usage/ })).toBeNull();
@@ -209,7 +209,7 @@ it("draws a line for each model a thread runs now, on any computer, names no acc
     { environmentId: "local", sessions: [thread("a", {}), thread("b", {}), thread("idle", { status: "idle", account: "resting" })] },
     { environmentId: "far", sessions: [thread("c", { provider: "codex", model: "gpt-6.3-astra", account: "second" })] },
   ]);
-  const view = render(<SideFoot ports={ports} />);
+  const view = render(<StatusLine ports={ports} />);
   const lines = [...view.container.querySelectorAll("[data-line]")];
   expect(lines.map(line => line.getAttribute("data-line"))).toEqual(["GPT-6.3 Astra", "Fable 5.2"]);
   expect(view.container.querySelector("[data-running-usage]")!.textContent).not.toMatch(/first|second/);
@@ -246,7 +246,7 @@ it("opens another computer's usage when the one in front reports no account", as
     id: "c", title: "c", cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
     provider: "codex", model: "gpt-6.3-astra", status: "running", account: "second",
   } as never] }]);
-  render(<SideFoot ports={ports} />);
+  render(<StatusLine ports={ports} />);
   fireEvent.click(screen.getByRole("button", { name: "Usage: Codex GPT-6.3 Astra, 60% left, account second" }));
   expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("60% left");
 });
@@ -274,7 +274,7 @@ it("folds past three models to the tightest two and a count, and lists the folde
     id: "m" + at, title: model, cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
     provider, model, status: "running", account: model,
   }) as never) }]);
-  const view = render(<SideFoot ports={ports} />);
+  const view = render(<StatusLine ports={ports} />);
   const door = view.container.querySelector("[data-running-usage]")!;
   expect([...door.querySelectorAll("[data-line]")].map(line => line.getAttribute("data-line"))).toEqual(["Fable 5.2", "Opus 5.5"]);
   expect(door.querySelector("[data-more]")!.textContent).toBe("+3");

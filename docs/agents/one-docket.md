@@ -171,7 +171,7 @@ dropped the page memory. Every press then took the rail's landing rule.
 - A remembered file tab comes back only while it still shows a file or
   terminal of this workspace (`tabStands`): native tabs are reused.
 - Only the tab press recalls it (`select` in `frame/Frame.tsx`). Pages,
-  **Add**, the footer and search ask for the workspace's start. A thread
+  **Add**, the status line and search ask for the workspace's start. A thread
   opens through the thread route, so its parked tab comes back with its
   scroll and draft. A file tab comes back through `restorePlace`.
 - A thread that is archived, gone or on a computer out of reach opens the
@@ -274,8 +274,8 @@ project starts in its folder, as before.
 
 So a One Docket master makes no project of its own. It is filed in the
 repo's home project, and a Classic window or the phone lists it there.
-A folder of its own comes only when he asks: New folder… in the repo's
-row of the footer's menu.
+A folder of its own comes only when he asks: New folder… under Manage
+in the workspace tab's menu.
 
 `place` in features/project/start.ts applies the rule. A job's repo
 draft takes the home project's copy on the job's home computer and
@@ -284,9 +284,8 @@ computer's own root project by the same rule, and the repo's folder
 only where it has none. A job's own draft and a Work Chat get
 no project.
 
-The footer's **New thread in** lists the tab and, where the tab holds
-more than one place, each repo (features/footer/scopes.ts). No code
-project is a choice. The tick stands on the repo he is in.
+New thread at the head of the side column starts in the tab; the
+draft's own row picks the repo. No code project is a choice.
 
 ## One set of thread types
 
@@ -427,6 +426,46 @@ repo. Once the home confirms the link, the frame opens that repo through
 the rail under its project. A workspace route with `repoKey` requires a
 job key and a current membership.
 
+## The status line
+
+One line runs across the foot of the window on every route
+(features/footer/StatusLine.tsx, the `footer` slot): 32px and its hairline,
+44px at 760px and below or under a coarse pointer, every word 12px. It says
+three things with no press, from the stores Overview reads and through
+Overview's own rules, so the two never differ:
+
+- **Needs you N**: Overview's Needs you list (`needing`, with a master's
+  raised needs from `masterNeeds`). A press opens the first of them.
+- **Working N**: the threads at work, the tabs' counts summed
+  (`threadsAtWork`). A press opens Overview; on Overview it goes back.
+- **The master**: its title, its count, its percent and about-time, read
+  through activity/progress.tsx (`estimatedPercent`, `passPercent`,
+  `finishOf`, `FinishWords`; "No finish yet" with why in its tip). It names
+  the master whose batch holds the thread in front, else the first
+  Overview's Running lists (`lineMaster`, footer/line.ts). A press opens it.
+
+With nothing that needs him and nothing at work it says **Nothing
+running**. Until activity arrives it says nothing: no count is made up.
+Its right end holds usage, Away and the thread's menu, which the side
+column's foot held before; the foot is gone and usage shows once. The
+notice rows under the top bar keep limits and a computer out of reach:
+the line does not say them again. As the window narrows, Away's word and
+track go first (1100px), then at 760px every word: each fact keeps its
+mark and number, each model its mark and bar, and the master goes.
+
+Overview and the line ask for one dataset (`sharedDataset`,
+overview/model.ts): the second reader takes what the first made. On a
+thread's route the line seats the toasts when no pane has, and holds All
+chats (footer/AllChats.tsx: ⌘⇧J, or Pages → All chats through
+footer/door.ts).
+
+What the old bar did and where it went: the chat tabs are gone (the side
+column lists the threads, All chats finds any by title); **New thread in**
+is gone (New thread at the head of the side column, the draft's own row);
+Manage is in the workspace tab's menu; Agents, Computer and Open beside
+are back in the thread's own strip; the Overview button's "N running" is
+the line's Working.
+
 ## Where the controls went
 
 The numbers match the desktop control inventory. Use **Pages** on a
@@ -436,17 +475,17 @@ narrow window when a top bar shortcut drops out.
 | --- | --- |
 | Update, Watched, Sign in, Limits (4, 6–8) | Notice rows below the top bar. Stop ends screen viewing or control. Resume acts on the stopped threads the connection can reach. |
 | What’s New (3) | Pages → Docket → What’s New. Settings keeps Check for updates. |
-| Away and Usage (5, 9) | Foot of Activity. Away is all workspaces in one press; right-click it for the ones that are away. A tab's menu holds that workspace's own Away. Above Away, the foot lists each model a thread runs now, on any computer: the provider's mark, the model's short name, a bar, then the share left, or when room comes back once the model is limited or under a tenth. The bar is the tightest window that binds the model on the accounts its threads spend from, the model's own cap among them (`modelMeter`, src/shared/usageMeter.ts; `SCOPED_CAPS` there mirrors aliax-core's, held by a test). A provider's refusal of a whole account marks every model's line on that account limited. A line names no account; its tooltip does. It draws three lines at most, else the two tightest and a count, and a press opens the folded lines, then the meters that pool every account, under All accounts. With no thread at work the foot keeps the word Usage for that door. `FootUsage` (features/doors/SideFoot.tsx) owns the reads, so an accounts push redraws it alone; `ModelLine` and `useRunningLines` (features/doors/RunningUsage.tsx) are the part a bottom line can draw. Away history is under Pages → Docket, listed while its view is mounted. |
+| Away and Usage (5, 9) | The status line's right end (see [The status line](#the-status-line)). Away is all workspaces in one press; right-click it for the ones that are away. A tab's menu holds that workspace's own Away. Before Away the line draws each model a thread runs now, on any computer: the provider's mark, the model's short name, a bar, then the share left, or when room comes back once the model is limited or under a tenth. The bar is the tightest window that binds the model on the accounts its threads spend from, the model's own cap among them (`modelMeter`, src/shared/usageMeter.ts; `SCOPED_CAPS` there mirrors aliax-core's, held by a test). A provider's refusal of a whole account marks every model's line on that account limited. A line names no account; its tooltip does. It draws three lines at most, else the two tightest and a count, and a press opens the folded lines, then the meters that pool every account, under All accounts. With no thread at work the line keeps the word Usage for that door. `LineUsage` (features/footer/Usage.tsx) owns the reads, so an accounts push redraws it alone; `ModelLine`, `RunningUsage` and `useRunningLines` (features/doors/RunningUsage.tsx) draw the lines. Away history is under Pages → Docket, listed while its view is mounted. |
 | Settings and its section list (10, 61) | Settings in the wide top bar or Pages → Docket → Settings. The side column shows the same settings list and Back. |
 | Back and Forward (11, 68) | Leading edge of the top bar. Forward appears when the visit trail allows it. Native pages keep their own Back. |
 | Sidebar toggle and resize handles (12, 13) | Activity folds the desktop list. At 760 px and below it opens a drawer and leaves the saved fold alone. The column has a set width. |
 | Tab order, Hide and Show (17, 50) | Drag or open the tab menu. Press a tab to enter it. More workspaces holds overflow and hidden tabs. |
 | Link a repo and choose a sector (24, 25) | Add code in the job’s Pages or Add to a project on a repo. The link grants access. A sector label alone grants none. |
-| Projects and archived projects (28–30, 40) | **New thread in** in the footer lists the tab and its repos. A new thread takes the repo's [home project](#a-repos-home-project). Below the draft choices the menu names each repo: see [The repo's menu](#the-repos-menu). The existing project picker handles an empty folder choice. |
-| Rename and row actions (31, 32) | Double-click a thread title to rename it or use the context menu on the activity row or chat tab. Access controls which actions appear. |
-| Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the foot of Activity keeps the thread’s commands, including Move and Open on when available. The title bar takes over when the foot is out of view. |
+| Projects and archived projects (28–30, 40) | New thread at the head of the side column starts in the tab, and the draft's own row picks the repo. A new thread takes the repo's [home project](#a-repos-home-project). Manage in the workspace tab's menu names each repo: see [The repo's menu](#the-repos-menu). The existing project picker handles an empty folder choice. |
+| Rename and row actions (31, 32) | Double-click a thread title to rename it or use the context menu on the activity row. Access controls which actions appear. |
+| Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the status line's right end keeps the thread’s commands, including Move and Open on when available, on every route with a thread list; the pane's strip shows none while the line holds it. |
 | Drag a chip into a pane (34) | Drag the existing chip in the thread strip. |
-| Agents, Computer, Open beside (35, 47) | The footer shows live cues and the Work thread’s file picker. **Open beside** opens a file. |
+| Agents, Computer, Open beside (35, 47) | The thread's own strip above the composer shows the live cues and the Work thread’s file picker. **Open beside** opens a file. |
 | Plan and Changes (36, 62, 73) | Pages lists each repo once. Choose Plan or Changes under its name. Plan asks which folder only when the checkout's projects sit in more than one. |
 | Files, Go to file, Find in Files (37, 38) | Pages → repo → Files. The tree toolbar holds both searches. The active reachable checkout wins, then the saved computer order. |
 | Terminal (39) | Under the repo in Pages. The terminal needs a local checkout. The disabled control explains when it has none. |
@@ -460,8 +499,8 @@ narrow window when a top bar shortcut drops out.
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |
 | Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read sits at the foot of Pages. |
 | A workspace’s Mark all read and fleet switches (19, 20) | The tab’s menu, or Thread actions at the head of Activity. |
-| New thread, thread list and chat tabs (67, 69, 70) | New thread at the head of the side column, and in the top bar while that column is off screen. Select a row in Activity or return to an open chat in the footer. **All chats** searches history. |
-| Working (72) | Overview → Running. |
+| New thread, thread list and chat tabs (67, 69, 70) | New thread at the head of the side column, and in the top bar while that column is off screen. Select a row in Activity. **All chats** (⌘⇧J, or Pages → All chats on a thread's route) finds any chat by title. |
+| Working (72) | The status line's Working count, and Overview → Running. |
 | Window controls and development label (74, 76) | The frame reserves room for window controls. The development label belongs to development builds. |
 
 Use Command on Mac and Control elsewhere. **J** with that modifier keeps
@@ -471,9 +510,9 @@ dialogs and menus in charge of their own keys.
 
 ### The repo's menu
 
-The footer's menu no longer says project. The draft choices name each
-repo once; below them one row, Manage, holds the rest (`projectRows`,
-features/doors/Projects.tsx). In a tab of several repos Manage lists a
+The workspace tab's menu ends with one row, Manage, after a line
+(`projectRows`, features/doors/Projects.tsx, read in
+frame/WorkspaceRow.tsx as the menu opens). In a tab of several repos Manage lists a
 submenu a repo, then Folders and Earlier projects. In a tab of one repo
 the repo's rows stand in Manage itself, with no level of their own, and
 a lone row stands in the menu with no Manage at all.
@@ -646,12 +685,12 @@ a repo replaces its image, and a repo's Customize offers the image back:
 (the dialog's `plainSymbol`). The mark shows only where the
 project's name is written: the side column's project heading, a row
 under another project's heading beside its project word, Pages' Code
-rows, the footer's New thread in rows, and Overview's place line where it
+rows, and Overview's place line where it
 names a repo, in panels, briefs and rows (overview/Place.tsx). He chooses in three places, all opening the tab's own
 Customize dialog (`customizeIntent`, workspaceMenu/actions.ts): the
 heading's menu (right-click, the menu key or Shift+F10, `projectMenu`),
-the mark itself in Pages' Code rows, and Customize… under the repo's name
-in the footer's menu. A project this computer may change
+the mark itself in Pages' Code rows, and Customize… under the repo's
+name in the tab's menu. A project this computer may change
 nothing about opens no menu and offers no button.
 
 The arrow keys run through the column in the order it reads: the Needs
@@ -779,7 +818,7 @@ words and the bar is the percent's, so the two never read as one
 measure. At rest a master says the whole count alone
 ("57 threads") and draws no bar. Overview's master block says the same
 progress line, word for word (`Batch.tsx`). The host's percent and "Waiting on 3 of 5 threads" follow the
-same rule, so the footer, the board, the Masters page, the menu bar and
+same rule, so the status line, the board, the Masters page, the menu bar and
 the phone agree: the phone's Live Activity counts the pass too
 (`batchTally`, batch.ts), and the whole batch when no pass is on. This
 "pass" is a batch's; the board's **New pass** (`NewPassDialog`) is a
@@ -848,8 +887,8 @@ queued, or rests over its own landing or live subagents (`masterRunning`,
 `batchThreadStatus`, src/shared/mastersRules.ts). `projectActivity`
 writes that onto the row's `status`, so its word and mark, the tab's
 running count, the side column, Overview's Running view, its master
-block, panel and Peek all follow; the footer reads the same brief
-(`useFooterMasters`, footer/details.ts). Needs you still comes first. A
+block, panel and Peek all follow; All chats reads the same brief
+(`useMastersAtWork`, footer/details.ts). Needs you still comes first. A
 paused, failed or stopped child lifts nothing: the row says Watching.
 
 The side column hides finished threads until he asks: **Show finished
@@ -870,7 +909,7 @@ across workspaces. The field stays put as results change. Below 420px
 one picker replaces the filter buttons. Resting chats show the update
 time. The strip caps titles only when the whole set will not fit.
 [Chats outside workspaces](chats-outside-workspaces.md) explains the
-two chat homes, new drafts and closing a footer tab.
+two chat homes and new drafts.
 
 ### Clearing a Needs you
 
@@ -1081,8 +1120,8 @@ Each view's name carries one count. Needs you counts its rows. Running
 counts threads at work, the tabs' own counts summed
 (`threadsAtWork`, `sumByTab` over `workingByTab` in
 `identity/index.ts`), never the blocks on the page: one master with six
-threads at work reads "Running 6", its tab reads 6 and the top row's
-Overview button reads "6 running". The three come from one helper. The page has no other filter, no view picker, no search, no time
+threads at work reads "Running 6", its tab reads 6 and the status line
+reads "Working 6". The three come from one helper. The page has no other filter, no view picker, no search, no time
 range, no pager and no list of saved or finished threads. The table
 below says where each of those lives now.
 
@@ -1092,9 +1131,9 @@ below says where each of those lives now.
 | Finished threads | **Show N finished** in a tab's thread list. |
 | Waiting and queued threads | The tab's thread list, and a master's board. |
 | Saved results (Review later) | A thread's row in its tab lists each **Saved result**. Peek still saves one and lists a thread's saved results. |
-| Search across threads | The footer's Search and the app's search (Cmd+K). |
+| Search across threads | All chats (⌘⇧J, or Pages → All chats) and the app's search (Cmd+K). |
 | Timeline, Inspector, Catch-up | Gone. A thread's time is on its row, its panel and its master's board. |
-| The Overview button's unread count | Gone with the Unread view. The tabs carry unread. The button counts threads at work, the tabs' counts summed. |
+| The Overview button's counts | Gone. The tabs carry unread; the status line counts threads at work, the tabs' counts summed. |
 
 ### Running
 
@@ -1339,7 +1378,7 @@ glyphs as the tabs. **Project settings** opens the job’s settings.
 `useDirectory.ts` resolves the workspace and dispatches the choice.
 `ProjectCode.tsx` groups the repo actions. Work pages use the job’s
 home. **Beside thread** keeps a Work page and its chat together when
-there is room. It differs from the file picker in the thread footer.
+there is room. It differs from the file picker in the thread's strip.
 
 ## Add a feature
 
@@ -1350,8 +1389,8 @@ passes the shell’s `rail` and `titleActions`. Call those handlers in place.
 
 | Entry | Slots or store |
 | --- | --- |
-| `sidebar`, `doors` | `sidebar`, `notices`, `sideFoot` |
-| `footer`, `pages` | `footer`, `chatPicker`, `pages`, `favorites` |
+| `sidebar`, `doors` | `sidebar`, `notices` |
+| `footer`, `pages` | `footer` (the status line), `pages`, `favorites` |
 | `overview`, `returnControls`, `awayHistory`, `search` | Each supplies the slot with its own name. |
 | `activity`, `results` | Each exports `connect` and returns a store with `getSnapshot`, `subscribe` and `dispose`. |
 
@@ -1378,7 +1417,8 @@ outside the repository. For a code change, run the relevant tests with
   `oneDocket/root/OneApp.dom.test.tsx` and `lib/oneDocketFence.test.ts`
   under `src/renderer/src`.
 - The home project lives in `features/project/home.test.ts`, its use in
-  `features/project/start.dom.test.ts`, the menu in `features/footer/scopes.test.ts`.
+  `features/project/start.dom.test.ts`, Manage in `features/footer/scopes.test.ts`; the status line in
+  `features/footer/line.test.ts` and `features/footer/footer.dom.test.tsx`.
 - Thread types in a job live in `features/project/start.dom.test.ts`,
   `chrome/Composer.layout.dom.test.tsx` and `lib/tcserver/commands.test.ts`.
 - Grouping and navigation live in `identity/identity.test.ts`,

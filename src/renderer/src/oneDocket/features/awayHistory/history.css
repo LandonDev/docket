@@ -1,4 +1,4 @@
-.one-window[data-show-away] > :is(.app-shell, .one-side, [aria-label="Overview"], .row-start-3) {
+.one-window[data-show-away] > :is(.app-shell, .one-side, [aria-label="Overview"]) {
   visibility: hidden;
 }
 .away-result {

@@ -151,7 +151,7 @@ function HistoryView({ hidden, close, open, ports }: {
       aria-label="Away history"
       data-away-history={hidden ? undefined : ""}
       hidden={hidden}
-      className="z-20 col-span-full row-start-2 row-end-4 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
+      className="z-20 col-span-full row-start-2 row-end-3 flex min-h-0 min-w-0 flex-col bg-background text-[13px]"
     >
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button size="icon-sm" variant="ghost" aria-label="Back from Away history" onClick={close}>

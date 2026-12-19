@@ -31,34 +31,41 @@ export function ModelLine({ line, now }: { line: RunningLine; now: number }) {
   return (
     <span data-line={line.model} className="col-span-full grid grid-cols-subgrid items-center">
       <HarnessIcon harness={line.provider} className="size-4 text-muted-foreground" />
-      <span className="truncate text-[13px] text-foreground">{line.model}</span>
+      <span data-slot="line-name" className="truncate text-[13px] text-foreground">{line.model}</span>
       {/* The track is a wash of foreground, not the muted fill: it holds on the button's hovered and open ground, which muted matches in dark. */}
       <Progress aria-hidden className="[&_[data-slot=progress-track]]:bg-(--track)" value={Math.round(line.share * 100)} fill={warn ? "warning" : "muted"} />
-      <span className={warn ? "text-end text-xs whitespace-nowrap text-warning tabular-nums" : "text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums"}>{words}</span>
+      <span data-slot="line-words" className={warn ? "text-end text-xs whitespace-nowrap text-warning tabular-nums" : "text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums"}>{words}</span>
     </span>
   );
 }
 
+/** One model's columns on the status line: mark, name, a short bar, words. Each line keeps its own grid, so lines
+ *  stand side by side and every part keeps its place inside one. */
+export const INLINE_COLUMNS = "grid grid-cols-[1rem_auto_2.5rem_auto] items-center gap-x-1.5";
+
 /**
- * The foot's usage, without a press: a line per model at work, tightest
- * first. One button, so a press opens the full Usage view, where any folded
- * line is listed first. Its width is the column's, never its content's: the
- * side column sizes to its content.
+ * Usage on the status line, without a press: a line per model at work, tightest first, side by side. One button,
+ * so a press opens the full Usage view, where any folded line is listed first.
  */
 export function RunningUsage({ lines, now, ...trigger }: { lines: readonly RunningLine[]; now: number } & React.ComponentProps<"button">) {
   const { shown, folded } = foldLines(lines);
   const said = lines.map(line => lineSaid(line, now));
   return (
-    <Tip side="right" label={<span className="grid gap-0.5 text-start">{said.map(text => <span key={text}>{text}</span>)}</span>}>
+    <Tip side="top" label={<span className="grid gap-0.5 text-start">{said.map(text => <span key={text}>{text}</span>)}</span>}>
       <Button
         variant="ghost"
+        size="xs"
         data-running-usage
         aria-label={`Usage: ${said.join(". ")}`}
-        className={`${LINE_COLUMNS} h-auto w-full content-center justify-start rounded-md px-3 py-1.5 text-start font-normal [contain:inline-size] hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost`}
+        className="one-usage min-w-0 shrink gap-3 px-2 font-normal hover:bg-chrome-hover-ghost aria-expanded:bg-chrome-hover-ghost"
         {...trigger}
       >
-        {shown.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
-        {folded.length > 0 && <span data-more className="col-start-2 text-xs text-muted-foreground tabular-nums">+{folded.length}</span>}
+        {shown.map(line => (
+          <span key={`${line.provider}:${line.model}`} className={`one-usage-line ${INLINE_COLUMNS}`}>
+            <ModelLine line={line} now={now} />
+          </span>
+        ))}
+        {folded.length > 0 && <span data-more className="text-muted-foreground tabular-nums">+{folded.length}</span>}
       </Button>
     </Tip>
   );

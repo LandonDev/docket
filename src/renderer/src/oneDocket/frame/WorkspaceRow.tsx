@@ -15,6 +15,7 @@ import { moveItem } from "../../lib/reorder";
 import { NewWorkspace } from "../features/newWorkspace/NewWorkspace";
 import { hasWorkspaceActions, runWorkspaceAction, workspaceMenu, type Intent } from "../features/workspaceMenu/actions";
 import { WorkspaceDialog } from "../features/workspaceMenu/WorkspaceDialog";
+import { projectRows, useProjectSheet } from "../features/doors/Projects";
 import { AddToJobItem } from "../features/combine";
 import type { CodeKey, JobKey } from "../identity";
 import { RunningMark, runningLabel } from "../RunningMark";
@@ -289,6 +290,9 @@ export function WorkspaceRow({
   const railActions = ports.rail;
   const [creating, setCreating] = useState(false);
   const [intent, setIntent] = useState<Intent | null>(null);
+  // The tab's projects (Settings, Preamble, folders, earlier projects) under Manage, read as its menu opens.
+  const sheet = useProjectSheet(railActions);
+  const manage = useRef<ReturnType<typeof projectRows> | null>(null);
   const readOnly = !layout.confirmed || layout.follow;
   const all = source.map(row => ({ ...row, look: layout.look?.(row.key) }));
   const rows: Row[] = all.filter(row => !layout.hidden.has(row.key));
@@ -386,8 +390,10 @@ export function WorkspaceRow({
       label: row.label + " tab options", align: "start", open: open && index >= 0,
       rows: () => {
         const route = ports.getRoute?.();
-        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject, !readOnly,
-          route?.kind === "thread" ? route.thread.sessionId : undefined) : actions;
+        const thread = route?.kind === "thread" ? route.thread.sessionId : undefined;
+        const items = target ? workspaceMenu(target, ports.workspaceLinks, actions, !!railActions?.onRemoveProject, !readOnly, thread) : actions;
+        manage.current = target ? projectRows(ports.workspaceLinks.identity, target.key, thread, sheet.show) : null;
+        if (manage.current?.rows.length) items.push({ kind: "sep" }, ...manage.current.rows);
         return tab.fromMore ? [{ kind: "label", label: row.label }, ...items] : items;
       },
       finalFocus: optionOrigin,
@@ -396,6 +402,7 @@ export function WorkspaceRow({
       trigger: <Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left, top }} />,
       onPick(id) {
         if (index < 0) return;
+        if (id.startsWith("project:")) return manage.current?.pick(id);
         if (!["first", "left", "right", "last", "hide"].includes(id)) {
           if (target) {
             const route = ports.getRoute?.();
@@ -499,6 +506,7 @@ export function WorkspaceRow({
             if (tab?.job) setIntent({ action: "add-code", group: tab.job, tab, choosing: true });
           }} />
       )}
+      {sheet.dialog}
       {intent && railActions && (
         <WorkspaceDialog intent={intent} rail={railActions} model={ports.workspaceLinks} close={() => setIntent(null)}
           onAdded={(workspaceKey, repoKey) => setAdded({ workspaceKey, repoKey })} />

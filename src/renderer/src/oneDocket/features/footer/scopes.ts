@@ -1,7 +1,7 @@
-import type { CodeGroup, JobKey, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
+import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
 import type { WorkspaceMeta, ProjectMeta } from "../../../lib/tcserver/types";
 import { workspaceByPath } from "../../../lib/tcserver/workspaces";
-import type { Route, WorkspaceRef } from "../../ports";
+import type { WorkspaceRef } from "../../ports";
 import { ownerTab } from "../../identity";
 
 export type Owner = {
@@ -19,30 +19,16 @@ export type Scope = {
   place: string;
   choice: string;
 };
-export type Choice = {
-  jobKey?: JobKey;
-  key: string;
-  label: string;
-  description?: string;
-  /** The repo a choice starts in, inside a tab that holds several places. */
-  project?: CodeGroup;
-  route: Extract<Route, { kind: "chats" }>;
-};
 
-function home(work: boolean) {
+function home(work: boolean): Scope {
   const label = work ? "Work Chats" : "Chats";
   const key = work ? "workChats" : "chats";
-  return {
-    key, choice: key, label, place: label + " outside workspaces",
-    route: { version: 2, kind: "chats", workspaceKey: key },
-  } as const;
+  return { key, choice: key, label, place: label + " outside workspaces" };
 }
 
 const localKey = (env: string, id: string) => JSON.stringify([env, id]);
 
-/** All open panes in a tab share a strip. Only a new draft needs a
- * particular repo; its project is the repo's home project (project/home.ts),
- * and the shell still picks its copy. */
+/** Which tab a chat belongs to, for All chats: its place, by the tab's own rule (`ownerTab`). */
 export function scopeIndex(
   workspaces: readonly WorkspaceMeta[],
   projects: readonly ProjectMeta[],
@@ -51,7 +37,6 @@ export function scopeIndex(
   const global = home(false);
   const work = home(true);
   const filed = new Map(projects.map(p => [localKey(p.environmentId, p.id), p]));
-  const tabs = new Map<WorkspaceKey, WorkspaceTab>(identity.tabs.map(tab => [tab.key, tab]));
   function scopeOf(row: Owner): Scope | undefined {
     const host = row.environmentId;
     const project = row.projectId && filed.get(localKey(host, row.projectId));
@@ -69,25 +54,5 @@ export function scopeIndex(
     return { key: tab.key, choice: group.key, label: tab.label, place: tab.label + " workspace chats" };
   }
 
-  function choices(active: Scope, workOn: boolean): Choice[] {
-    const tab = tabs.get(active.key);
-    const result: Choice[] = [];
-    if (tab) {
-      result.push({
-        key: tab.key, label: tab.label,
-        route: { version: 2, kind: "chats", workspaceKey: tab.key },
-      });
-      // The tab, then each repo where the tab holds more than itself. No project is named:
-      // a repo's draft files itself.
-      if (tab.job || tab.code.length > 1) for (const code of tab.code) result.push({
-        key: code.key, jobKey: tab.job?.key, project: code, label: code.label,
-        route: { version: 2, kind: "chats", workspaceKey: code.key },
-      });
-    }
-    result.push(global);
-    if (workOn) result.push(work);
-    return result;
-  }
-
-  return { scopeOf, choices };
+  return { scopeOf };
 }

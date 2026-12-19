@@ -837,7 +837,7 @@ it("drops toolbar details before moving a whole inactive tab to the menu", () =>
   expect(more.textContent).toBe("+1");
   fireEvent.keyDown(active, { key: "End" });
   expect(document.activeElement).toBe(more);
-  expect(document.querySelector(".one-side")?.classList.contains("row-end-4")).toBe(true);
+  expect(document.querySelector(".one-side")?.classList.contains("row-end-3")).toBe(true);
 });
 
 it("moves only the empty Mac inset into the frame and preserves both native controls", () => {
