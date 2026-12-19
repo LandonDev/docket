@@ -22,7 +22,7 @@ export const RECIPE_NOT_HIM = 'forbidden: only the owner changes a kind of revie
  *   own window made and it checked by this same rule, as it carries every setting kept on the box (rulesSync
  *   `forward`), or the book he saved there before there was one copy (the seed). No thread reaches that link.
  */
-export function pressRefusal(principal: Principal, at: { desktop: boolean; peer: boolean }): string | null {
+export function recipePressRefusal(principal: Principal, at: { desktop: boolean; peer: boolean }): string | null {
   if (at.peer && principal.kind === 'remote') return principal.audience === 'client' && !principal.caps.includes('pending') ? null : RECIPE_NOT_HIM
   return needClearRefusal(principal, at) ? RECIPE_NOT_HIM : null
 }

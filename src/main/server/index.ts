@@ -297,7 +297,7 @@ import { readBriefFile } from './runPlan/tool'
 import type { PlanThread, RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
-import { bookRefusal, bookState, pressRefusal } from './reviews/recipes'
+import { bookRefusal, bookState, recipePressRefusal } from './reviews/recipes'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { htmlRenderRoot, readPage } from './htmlRender'
@@ -6855,7 +6855,7 @@ export async function startServer(
             break
           case 'reviewRecipes.set': {
             // His press alone, and a book that can run: a thread or a master reads recipes and names one (reviews/recipes.ts).
-            const refusal = pressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) ?? bookRefusal(req.params.book)
+            const refusal = recipePressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }) ?? bookRefusal(req.params.book)
             if (refusal) throw new Error(refusal)
             if (!(await rulesSync.forward(req.method, null, req.params.book))) registry.setReviewBook(req.params.book)
             sendFrame({ id: req.id, ok: true, result: null })
