@@ -152,7 +152,9 @@ export function batchThreads(item: Item): { shown: BatchThread[]; waiting: numbe
   const rows: BatchThread[] = []
   for (const child of item.children) {
     const { row } = child
-    const group = boardGroupOf(row, { wait: row.wait?.kind ?? null, blocked: row.needsYou, between: row.job?.between })
+    const own = boardGroupOf(row, { wait: row.wait?.kind ?? null, blocked: row.needsYou, between: row.job?.between })
+    // A master of its own at rest over a batch at work is at work, as one thread.
+    const group = own === 'landed' && child.working ? 'working' : own
     if (group === 'landed') continue
     rows.push({ key: child.key, ref: row.ref, title: row.title, group, item: child })
   }
@@ -169,8 +171,28 @@ export function batchThreads(item: Item): { shown: BatchThread[]; waiting: numbe
   return { shown, waiting: rows.length - shown.length }
 }
 
-/** A master drawn as its board: one whose batch has a thread out. A master at work alone is a thread like any other. */
-export const leads = (item: Item) => item.row.isMaster && item.children.length + item.pending.length > 0
+/** A master drawn as its board: one whose batch has a thread out, at work, waiting its turn or asking him. With
+ *  every thread at rest it is a thread at work like any other, with its own transcript and composer. */
+export function leads(item: Item) {
+  if (!item.row.isMaster) return false
+  const { shown, waiting } = batchThreads(item)
+  return shown.length + waiting > 0
+}
+
+/** How many of a master's threads at rest a block asks times for, beyond the pass now on. */
+export const WATCH_RESTED = 24
+
+/**
+ * The threads a master's block asks the host's times for: every thread of the pass now on, and the ones most
+ * lately at rest. A thread at rest between its build and its review or landing reads as at work only once its
+ * time says so (`job.between`, as its board groups it), and the pass may have closed over it when a sibling
+ * landed: so the block asks for the newest at rest too, a fixed few, never the batch's whole history.
+ */
+export function watched(master: Item): Item[] {
+  const pass = new Set(master.inPass)
+  const rested = master.children.filter((child) => !pass.has(child.key)).sort((a, b) => b.row.updatedAt - a.row.updatedAt)
+  return [...master.children.filter((child) => pass.has(child.key)), ...rested.slice(0, WATCH_RESTED)]
+}
 
 export type Place = { space: Space; masters: Item[]; threads: Item[] }
 

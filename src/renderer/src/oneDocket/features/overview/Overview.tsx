@@ -23,7 +23,7 @@ import { returnRow, type Identity, type Result } from '../returnControls/sequenc
 import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Batch } from './Batch'
-import { alone, batchThreads, dataset, flatten, livePanels, needing, running, views, type Item, type Need, type Place, type View } from './model'
+import { alone, batchThreads, dataset, flatten, livePanels, needing, running, views, watched, type Item, type Need, type Place, type View } from './model'
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { NeedRow } from './Need'
 import { Panel } from './Panel'
@@ -198,10 +198,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const explicit = peek.current && 'row' in peek.current ? peek.current : undefined
   const queued = peek.current && !('row' in peek.current) ? peek.current : undefined
   // A master's block groups its threads as its board does, by where each one's job stands (review, landing): it
-  // asks times for every thread of the pass, drawn or not, or one in review would never read as at work.
-  const pass = view === 'Running'
-    ? places.flatMap((place) => place.masters.flatMap((master) => master.children.filter((child) => master.inPass.includes(child.key))))
-    : []
+  // asks times for the threads of the pass and the newest at rest, drawn or not, or one in review would never
+  // read as at work.
+  const pass = view === 'Running' ? places.flatMap((place) => place.masters.flatMap(watched)) : []
   const wanted = new Map([...rows.map((row) => ('row' in row ? row.row.ref : row.ref)), ...pass.map((item) => item.row.ref)].map((r) => [threadKey(r), r]))
   const refs = visible ? [...wanted.values()].filter((r) => !provisional(r.host)) : []
   const refKeys = JSON.stringify(refs.map(threadKey).sort())

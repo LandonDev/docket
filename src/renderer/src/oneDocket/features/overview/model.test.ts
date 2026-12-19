@@ -4,7 +4,7 @@ import type { WorkspaceMeta, ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import type { ActivityRow } from '../activity/activity'
 import { threadKey } from '../../navigation/routes'
-import { batchThreads, dataset, leads, liveForecast, livePanels, needing, running } from './model'
+import { batchThreads, dataset, leads, liveForecast, livePanels, needing, running, watched, WATCH_RESTED } from './model'
 
 const now = 5_000_000
 const box = { host: 'server', environmentId: 'server', name: 'Studio Box', state: 'online', asOf: now } as const
@@ -306,4 +306,36 @@ it('keeps a master that needs him on Running while its batch works, and lists it
   expect(items[0]).toMatchObject({ state: 'Needs you', working: true })
   expect(running(items, spaces)[0].masters.map((i) => i.row.title)).toEqual(['Lead'])
   expect(needing(items, spaces).map((need) => need.item.row.title)).toEqual(['Lead'])
+})
+
+it('draws a master with every thread at rest as a thread at work, not as an empty board', () => {
+  const master = activity('Lead', { status: 'running', isMaster: true })
+  const rows = [master, activity('landed', { master: master.ref }), activity('older', { master: master.ref })]
+  const { items, spaces } = dataset({ version: 1, revision: 1, hosts: [box], rows }, identity, undefined, {}, 0)
+  expect(leads(items[0])).toBe(false)
+  const [place] = running(items, spaces)
+  expect([place.masters, place.threads.map((i) => i.row.title)]).toEqual([[], ['Lead']])
+  // With one thread queued it reads as its board again.
+  const queued = dataset({ version: 1, revision: 2, hosts: [box], rows: [...rows, activity('next', { master: master.ref, status: 'queued' })] }, identity, undefined, {}, 0)
+  expect(leads(queued.items[0])).toBe(true)
+})
+
+it('asks times for the threads of the pass and the newest at rest, so one between review rounds reads as at work', () => {
+  // The batch last landed at 5,000: a thread at rest before then is an earlier pass's, yet it may still be in review.
+  const master = activity('Lead', { status: 'running', isMaster: true, passFloor: 5_000 })
+  const member = (id: string, extra: Partial<ActivityRow>) => activity(id, { master: master.ref, ...extra })
+  const old = Array.from({ length: 30 }, (_, i) => member('old' + i, { updatedAt: 1_000 + i }))
+  const rows = [master, member('working', { status: 'running', createdAt: 6_000 }), member('landed', { updatedAt: 7_000 }), member('review', { updatedAt: 4_000 }), ...old]
+  const lead = () => dataset({ version: 1, revision: 1, hosts: [box], rows }, identity, undefined, {}, 0).items[0]
+  const asked = watched(lead()).map((i) => i.row.title)
+  expect(asked.slice(0, 3)).toEqual(['working', 'landed', 'review'])
+  // A fixed few of the rest, the newest first: never the batch's whole history.
+  expect(asked).toHaveLength(2 + WATCH_RESTED)
+  expect(asked).toContain('old29')
+  expect(asked).not.toContain('old0')
+  // Before its time is known the thread in review is at rest, and the block does not draw it.
+  expect(batchThreads(lead()).shown.map((t) => t.title)).toEqual(['working'])
+  // The host's time says its job is between review and landing: it reads as at work, as its board groups it.
+  rows[3] = member('review', { updatedAt: 4_000, forecast: due(30), job: { now: 'review', between: true } as ActivityRow['job'] })
+  expect(batchThreads(lead()).shown.map((t) => t.title).sort()).toEqual(['review', 'working'])
 })
