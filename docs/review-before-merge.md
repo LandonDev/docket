@@ -88,11 +88,14 @@ on who calls (`src/shared/gate.ts`):
 
 | Caller | Step | Where |
 | --- | --- | --- |
-| a batch child (a session with `masterId`) | `bun run typecheck` | the app's own checkout of the commit |
+| a batch child (a session with `masterId`) | `bun run typecheck`, and beside it `bun run guards` where the commit's package.json has a `guards` script | the app's own checkout of the commit |
 | a thread outside any batch | `bun scripts/gate.ts --tier commit --since <merge-base>` | the app's own checkout of the commit |
 
-A batch child runs typecheck alone so a break is named to its thread; the
-batch's own gate runs the whole commit tier once on the merged tree
+A batch child runs typecheck so a break is named to its thread, and the
+repo's guards beside it in the same turn of the queue, so a broken repo
+rule is named to its thread too and never reaches the project branch
+(docs/agents/review-before-merge.md "Guards at every landing"). The
+batch's own gate still runs the whole commit tier once on the merged tree
 (`batch_gate`, CLAUDE.md "Master threads"). A thread outside a batch keeps
 the commit tier it used to run itself, now serialized with every other gate
 on the host. The step never runs in the thread's worktree: it runs in a

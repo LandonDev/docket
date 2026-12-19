@@ -292,7 +292,8 @@ kept from them). Until 2026-12-06 they were hidden from a marked thread as well 
 his Work master could start code work but not run it as he runs code (.temp-code/reports/cBLK6nP7Af49.md §2.4, §4.2).
 
 - `merge_branch`: it lands its own branch through the review and the gate, as any code thread does. In a batch it
-  runs typecheck alone (mergeReview.ts `stepFor`), which is what lets it land in a repo that has no `scripts/gate.ts`.
+  runs typecheck (mergeReview.ts `stepFor`), and the repo's guards only where its package.json declares a `guards`
+  script, which is what lets it land in a repo that has no `scripts/gate.ts`.
 - `report_findings`, for the reviewer `merge_branch` starts: that reviewer is its own subagent, so marked too.
 - `plan_complete` on a planning thread: its build starts marked and in the same batch (planFlow.ts), with no press
   of his.

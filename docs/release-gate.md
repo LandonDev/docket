@@ -732,7 +732,14 @@ picks the 323 test files that read the tree by path, every
 the very change a guard exists for.
 
 The `guards` row (2026-11-23, the box, load about 13): the 28 files of
-`GUARD_TESTS`, 130 tests, in 10.6 s, beside the build.
+`GUARD_TESTS`, 130 tests, in 10.6 s, beside the build. It is also the
+repo's `guards` script (`bun run guards`: `bun scripts/gate.ts --tier commit
+--only guards`), which a batch thread's landing runs beside its typecheck
+(docs/agents/review-before-merge.md "Guards at every landing"). The row
+names its files (`files`): green, it passes only when vitest's report shows
+every one of them with a test passed (`judgeFiles`), since vitest exits
+green when a named file is missing. A red test row ends its tail with its
+failed tests from the report, each by file and name (`failedTests`).
 
 `bun run typecheck` (2026-11-23, the box) ran tsc for the main process, then
 the renderer, then the two Swift checks: 128 s and 74 s at load 36 to 39,

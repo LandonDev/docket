@@ -42,14 +42,16 @@ export function typecheckErrorCount(log: string): number {
   return (log.match(/error TS\d+/g) ?? []).length
 }
 
-/** The failed gate step named in its own log (`✗ vitest 12s failed`), else null. */
+/** The failed gate step named in its own log: its `✗ vitest 12s failed` line, else the first step its last line
+ *  names (`gate failed: vitest, build in 4m`), which a long tail of the step's output never pushes out of the lines
+ *  a row keeps; else null. */
 export function failedGateStep(log: string): string | null {
   const lines = log.split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = /✗ (\S+)/.exec(lines[i])
     if (m) return m[1]
   }
-  return null
+  return gateFailedSteps(log)[0] ?? null
 }
 
 /** Why a gate step failed, in a few words: the failed gate step ("at
@@ -100,6 +102,22 @@ function stepTail(lines: readonly string[], step: string): string[] {
   return lines.slice(start + 1, end < 0 ? undefined : end)
 }
 
+/** The line a red test row's tail lists its failed tests under (scripts/gate.ts `failedTests` writes it). */
+export const FAILED_TESTS_HEAD = "failed tests (vitest's report):"
+
+/** The failed tests a gate's log names from vitest's report, each "file > test name"; none when it lists none. */
+export function failedTestsOf(log: string): string[] {
+  const lines = log.split('\n').map((l) => l.replace(/\r/g, ''))
+  const start = lines.findIndex((l) => l.trim() === FAILED_TESTS_HEAD)
+  if (start < 0) return []
+  const out: string[] = []
+  for (const line of lines.slice(start + 1)) {
+    if (/^FAIL /.test(line)) out.push(line.slice(5).trim())
+    else if (!/^\s+\S/.test(line)) break
+  }
+  return out
+}
+
 const MAX_DETAIL = 160
 
 /** The gate's own lines, which say the step and its time, never the error:
@@ -124,7 +142,7 @@ export function gateFailureDetail(step: GateStep, log: string, firstError?: stri
     .replace(/\x1b\[[0-9;]*m/g, '')
     .split('\n')
     .map((l) => l.replace(/\r/g, ''))
-  const named = step === 'gate' ? (failedGateStep(log) ?? gateFailedSteps(log)[0] ?? null) : null
+  const named = step === 'gate' ? failedGateStep(log) : null
   const tail = named ? stepTail(lines, named) : []
   const line = (
     tail.find(isErrorLine) ??

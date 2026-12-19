@@ -48,11 +48,12 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { readMacScreen, readyMacScreen, SCREEN_SKIP_NOTE, type MacScreen } from './lib/macScreen'
 import { flakesInLog } from './lib/legRerun'
+import { FAILED_TESTS_HEAD } from '../src/shared/gate'
 import { COMPUTER_DUE_FILE, dueLine, markDue, parseDue, SCREEN_ROWS, settleDue, type ComputerDue, type RowVerdict } from '../src/shared/computerProofsDue'
 
 export type Tier = 'commit' | 'publish'
@@ -70,6 +71,9 @@ export interface Step {
   /** The step writes vitest's JSON report beside its log, and the report
    *  decides when the step's exit and its output disagree (judgeReport). */
   json?: boolean
+  /** The test files a `json` row must have run. Green, it passes only when its report shows each of them with a test
+   *  passed (unrunFiles): a rule file vitest never found, or one whose every test was skipped, held no rule. */
+  files?: readonly string[]
   /** What the step guards, for the report and the docs. */
   why: string
   /** True for the one step the tree hash may skip (see typecheckHash). */
@@ -312,7 +316,8 @@ export const STEPS: Step[] = [
     lane: 'guards',
     env: { NODE_ENV: 'test' },
     json: true,
-    why: 'the tests that hold a repo rule (GUARD_TESTS), beside the build; the whole suite is vitest, when asked'
+    files: GUARD_TESTS,
+    why: 'the tests that hold a repo rule (GUARD_TESTS), beside the build and, alone (`bun run guards`), beside a batch thread\'s typecheck at its landing; the whole suite is vitest, when asked'
   },
   {
     name: 'build',
@@ -1177,7 +1182,72 @@ export interface JsonReport {
   numPassedTests?: number
   numFailedTests?: number
   numFailedTestSuites?: number
-  testResults?: { name?: string; assertionResults?: { fullName?: string; status?: string }[] }[]
+  testResults?: { name?: string; status?: string; message?: string; assertionResults?: { fullName?: string; status?: string; failureMessages?: string[] }[] }[]
+}
+
+/** How many of them a tail names: with the lines after them, inside the 20 a landing's HELD answer quotes. */
+const FAILED_TESTS_MAX = 6
+
+const relTo = (repo: string, name: string): string => (name.startsWith(`${repo}/`) ? name.slice(repo.length + 1) : name)
+
+/**
+ * A red row's failed tests from vitest's report, each by its file and its name with the first line of what it
+ * threw, for the end of the row's tail: vitest's own output puts them above a diff and a code frame, which push the
+ * name out of the lines a landing quotes (merge_branch's HELD answer; src/shared/gate.ts `failedTestsOf` reads them
+ * back). A file that failed with no test (it would not load) is named by its own message. None when the report
+ * holds no failure.
+ */
+export function failedTests(report: JsonReport | null, repo: string): string[] {
+  const out: string[] = []
+  let more = 0
+  for (const f of report?.testResults ?? []) {
+    const file = relTo(repo, f.name ?? '')
+    const failed = (f.assertionResults ?? []).filter((a) => a.status === 'failed')
+    const rows = failed.length
+      ? failed.map((a) => ({ name: `${file} > ${a.fullName ?? ''}`, why: a.failureMessages?.[0] }))
+      : f.status === 'failed'
+        ? [{ name: file, why: f.message }]
+        : []
+    for (const row of rows) {
+      if (out.length >= FAILED_TESTS_MAX * 2) {
+        more++
+        continue
+      }
+      out.push(`FAIL ${row.name}`)
+      const why = (row.why ?? '').split('\n').find((l) => l.trim())?.trim()
+      out.push(`  ${why ? (why.length > 300 ? `${why.slice(0, 299)}…` : why) : 'no message'}`)
+    }
+  }
+  if (more) out.push(`and ${more} more`)
+  return out.length ? [FAILED_TESTS_HEAD, ...out] : []
+}
+
+/**
+ * The files of a row that names them (`files`) which its report does not show run: absent from it, or with no test
+ * passed (every one skipped). Null when there is no report to read.
+ */
+export function unrunFiles(files: readonly string[], report: JsonReport | null, repo: string): string[] | null {
+  if (!report?.testResults) return null
+  const ran = new Set(
+    report.testResults.filter((f) => (f.assertionResults ?? []).some((a) => a.status === 'passed')).map((f) => relTo(repo, f.name ?? ''))
+  )
+  return files.filter((f) => !ran.has(f))
+}
+
+/**
+ * A row that names its files, green: red when its report does not show every one of them run, and by name. A
+ * guard that could not run never passes for the rules it holds; a report that cannot be read proves nothing ran.
+ */
+export function judgeFiles(step: Pick<Step, 'name' | 'files'>, judged: { exitCode: number | null; tail: string }, report: JsonReport | null, repo: string): { exitCode: number | null; tail: string } {
+  if (judged.exitCode !== 0 || !step.files?.length) return judged
+  const unrun = unrunFiles(step.files, report, repo)
+  const note =
+    unrun === null
+      ? `Error: ${step.name} exited green but its report could not be read, so none of its ${step.files.length} files is known to have run: no pass`
+      : unrun.length
+        ? `Error: ${step.name} exited green, but ${unrun.length} of its ${step.files.length} files ran no test: ${unrun.slice(0, 6).join(', ')}${unrun.length > 6 ? `, and ${unrun.length - 6} more` : ''}. A rule file that did not run holds nothing: no pass`
+        : null
+  return note ? { exitCode: 1, tail: judged.tail.trim() ? `${judged.tail}\n${note}` : note } : judged
 }
 
 export function readJsonReport(file: string | null): JsonReport | null {
@@ -1303,9 +1373,19 @@ export function buildBarrier(steps: readonly Step[], dir: string): { file: strin
   return { file: join(dir, 'build.done'), after: steps.some((s) => s.name === 'bundle-size') ? 'bundle-size' : 'build' }
 }
 
+function realOf(dir: string): string {
+  try {
+    return realpathSync(dir)
+  } catch {
+    return dir
+  }
+}
+
 /** Spawns one step, streams its output to a log file (and stdout when verbose), keeps the tail. */
 export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean; tailLines?: number; env?: Record<string, string> }): RunOne {
   const tailLines = opts.tailLines ?? 60
+  // vitest names a file by its real path: the repo's, to tell a file's own path from it.
+  const realRepo = realOf(opts.repo)
   // A vitest row whose only fault is vitest's own RPC timeout runs once more (rerunVerdict); the second run's word stands.
   return async (step, signal) => {
     const first = await once(step, signal, false)
@@ -1374,7 +1454,10 @@ export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean
         signal.removeEventListener('abort', onAbort)
         if (partial) lines.push(partial)
         const tailText = lines.slice(-tailLines).join('\n')
-        const judged = judgeReport(code ?? (sig ? 1 : null), tailText, readJsonReport(jsonFile), printedSummary || VITEST_SUMMARY.test(tailText))
+        const report = readJsonReport(jsonFile)
+        const read = judgeReport(code ?? (sig ? 1 : null), tailText, report, printedSummary || VITEST_SUMMARY.test(tailText))
+        const named = read.exitCode === 0 ? [] : failedTests(report, realRepo)
+        const judged = judgeFiles(step, named.length ? { ...read, tail: [read.tail, ...named].join('\n') } : read, report, realRepo)
         resolvePromise({ result: { exitCode: judged.exitCode, tail: `${judged.tail}\n(full log: ${logFile})` }, exitCode: judged.exitCode, logFile, jsonFile })
       })
     })

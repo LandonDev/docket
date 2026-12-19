@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { landingWords } from '@shared/runWords'
 import { modelInfo, resolveModel, stepReasoning } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
-import { GATE_TEXT_TAIL, gateLine, logTail, type GateNotice, type GateStep, gateFailureDetail } from '@shared/gate'
+import { GATE_TEXT_TAIL, failedTestsOf, gateLine, logTail, type GateNotice, type GateStep, gateFailureDetail } from '@shared/gate'
 import {
   MERGE_BRANCH_TOOL_NAME,
   PROTOTYPE_NO_MERGE,
@@ -44,7 +44,7 @@ import {
   type MergeResult
 } from './mergeBranch'
 import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
-import { runGateStep } from './gateRun'
+import { declaresGuards, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
 import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
@@ -76,11 +76,16 @@ import type { SessionRegistry } from './sessions'
  *
  * The gate out of the children (shared/gate.ts): after the review and
  * before the fast-forward, the branch is gated on the host's one queue
- * (gateQueue.ts). A batch child (a session with `masterId`) runs typecheck
- * alone in its worktree, so a break is named to its thread and the batch's
- * end runs the whole commit tier once; a thread outside any batch runs the
- * commit tier itself, as its preamble used to tell it to, serialized the
- * same way. A red run holds the merge and lands a `gate` row.
+ * (gateQueue.ts). A batch child (a session with `masterId`) runs typecheck,
+ * so a break is named to its thread, and beside it, in the same turn of the
+ * queue, the repo's guards where the commit declares them (a `guards`
+ * script in its package.json, gateRun.ts `declaresGuards`: here the tests
+ * that hold a repo rule, GUARD_TESTS in scripts/gate.ts), so a rule two
+ * branches each keep alone and break together is caught on the tree as the
+ * landing would leave it, not at the batch's end; that end still runs the
+ * whole commit tier once. A thread outside any batch runs the commit tier
+ * itself, as its preamble used to tell it to, serialized the same way. A
+ * red run holds the merge and lands a `gate` row.
  *
  * What is judged is the commit that lands. The gate step and the rebase
  * run in a checkout the app keeps for itself (one per repo, pointed at the
@@ -158,6 +163,8 @@ export interface MergeReviewDeps {
   stubFile?: string | null
   /** the gate step runner (gateRun.ts) and the host's queue; tests pass their own */
   runGate?: typeof runGateStep
+  /** Does the checkout of the commit declare guards (a `guards` script)? Default: its package.json (gateRun.ts `declaresGuards`). */
+  declaresGuards?: (tree: string) => boolean
   queue?: GateQueue
   /** a merge landed: the batch records it (batch.ts) */
   onLanded?: (landed: Landed) => void
@@ -187,7 +194,10 @@ interface GateVerdict {
   ok: boolean
   line: string
   ms: number
-  log: string
+  /** a red run's lines for the HELD answer: the end of its log, and of each log where two steps failed */
+  quote: string
+  /** what ran, or of several what failed, in the landing's words: "typecheck", "gate", "guards", "typecheck and guards" */
+  what: string
   /** the step passed, but its checkout did not stay the commit while it ran (`treeMoved`): no pass, and no row */
   off?: string
 }
@@ -205,7 +215,7 @@ type Stage =
   | { at: 'start' }
   | { at: 'review'; by: string; since: number; maxMinutes: number }
   | { at: 'queue'; since: number; ahead: string[] }
-  | { at: 'gate'; step: GateStep; since: number }
+  | { at: 'gate'; step: GateStep; since: number; /** the repo's guards run beside the typecheck */ guards?: boolean }
   | { at: 'batch' }
   | { at: 'merge' }
 
@@ -396,6 +406,7 @@ export class MergeReviews {
   private readonly reviewerIds = new Set<string>()
 
   private readonly runGate: typeof runGateStep
+  private readonly declaresGuards: (tree: string) => boolean
   private readonly queue: GateQueue
   private readonly treesRoot: string
   /** the last of each repo's tree jobs (`oneAtATime`), by the repo's folder of trees */
@@ -410,6 +421,7 @@ export class MergeReviews {
     this.git = { ...defaultGit, ...(deps.git ?? {}) }
     this.now = deps.now ?? Date.now
     this.runGate = deps.runGate ?? runGateStep
+    this.declaresGuards = deps.declaresGuards ?? declaresGuards
     this.queue = deps.queue ?? gateQueue()
     this.treesRoot = deps.treesRoot ?? join(homedir(), '.temp-code', 'gates')
     // No review outlives the process that ran it (restore, below): a root of this app's own holds no review's checkout worth keeping.
@@ -1006,7 +1018,7 @@ export class MergeReviews {
         return `in the gate queue behind ${s.ahead.length} (${named}${s.ahead.length > 3 ? ', …' : ''})${so(s.since)}`
       }
       case 'gate':
-        return `running ${s.step === 'typecheck' ? 'typecheck' : 'the commit gate'}${so(s.since)}`
+        return `running ${s.step === 'typecheck' ? (s.guards ? 'typecheck and the guards' : 'typecheck') : 'the commit gate'}${so(s.since)}`
       case 'batch':
         return "waiting for the batch's word on when it merges"
       case 'merge':
@@ -1580,8 +1592,8 @@ ${bundle.diff}
         const gate = await this.gate(session, { branch: hold.branch, base }, step, tree, head, stop)
         open()
         const rebasedWords = `${hold.branch} is rebased onto ${hold.target} (${head.slice(0, 10)}), and nothing was merged.`
-        if (gate?.off) throw new MergeRefusal(`the checkout the ${stepName} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. ${rebasedWords} ${again}`)
-        if (!gate?.ok) throw new MergeRefusal(`the ${stepName} failed on ${hold.branch} once it was rebased onto ${hold.target}: ${gate?.line ?? 'it did not run'}. ${rebasedWords} Fix it on the branch and commit. ${again}`)
+        if (gate?.off) throw new MergeRefusal(`the checkout the ${gate.what} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. ${rebasedWords} ${again}`)
+        if (!gate?.ok) throw new MergeRefusal(`the ${gate?.what ?? stepName} failed on ${hold.branch} once it was rebased onto ${hold.target}: ${gate?.line ?? 'it did not run'}. ${rebasedWords} Fix it on the branch and commit. ${again}`)
         open()
         // Named before it merges: a merge cut short (a restart, a push refused) is tried again with this commit.
         opts.checked?.(head)
@@ -1754,7 +1766,7 @@ ${bundle.diff}
     const gate = landing.gate
     const gateText = gate.ok
       ? `${gate.line} in ${fmtMs(gate.ms)}${waited}.`
-      : `HELD: ${gate.line.toLowerCase()} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
+      : `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${gate.quote}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
     if (landing.kind === 'gate') {
       if (run.state === 'done') this.forget(run)
       return { ...notLanded(gateText), redGate: true }
@@ -1839,10 +1851,12 @@ ${bundle.diff}
     // The checkout took a while: the step runs the branch's own scripts as the app.
     barred = await bar()
     if (barred) return { kind: 'refused', why: barred, gate: null, rebased }
+    // The line says what runs: the guards are known only now, from the checkout of the commit.
+    if (flight.stage.at === 'gate' && this.guarded(step, tree)) this.stage(flight, { ...flight.stage, guards: true })
     const gate = await this.gate(session, run, step, tree, run.head, stop)
     if (!gate) return { kind: 'cancelled' }
     if (gate.off) {
-      return { kind: 'refused', why: `the checkout the ${stepName} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. Nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again.`, gate, rebased }
+      return { kind: 'refused', why: `the checkout the ${gate.what} ran in did not stay the commit while it ran (${gate.off}), so the run did not check what would land. Nothing was merged. Call ${MERGE_BRANCH_TOOL_NAME} again.`, gate, rebased }
     }
     if (!gate.ok) return { kind: 'gate', gate, rebased }
     moved = await this.movedSince(run)
@@ -1965,7 +1979,7 @@ ${bundle.diff}
 
   // ── the gate ─────────────────────────────────────────────────────────
 
-  /** The step a caller gets: typecheck alone for a batch child, the commit tier otherwise. */
+  /** The step a caller gets: typecheck for a batch child (the repo's guards run beside it, `guarded`), the commit tier otherwise. */
   static stepFor(session: Pick<SessionMeta, 'masterId'>): GateStep {
     return session.masterId ? 'typecheck' : 'gate'
   }
@@ -1981,28 +1995,59 @@ ${bundle.diff}
     return this.git.worktreeOf(run.cwd, run.branch)
   }
 
+  /** Does this landing run the repo's guards beside its step? A batch thread's (its step is the typecheck), in a
+   *  repo whose commit declares them; a thread outside a batch runs the commit tier, which holds the guards row. */
+  private guarded(step: GateStep, tree: string): boolean {
+    return step === 'typecheck' && this.declaresGuards(tree)
+  }
+
   /** Runs the branch's gate step in `cwd`, the app's own checkout of `sha`
    *  (the caller holds the landing lock), and lands its row once the checkout is read to still be that commit; the
-   *  caller words the text from the verdict. `stop` aborting ends the run: a run cut short is no verdict and lands no
-   *  row (null). */
+   *  caller words the text from the verdict. Where the commit declares guards, a batch thread's typecheck has them
+   *  beside it, both at once in this one turn of the queue (the gate runs the two rows side by side the same way):
+   *  both run to their end, so one answer names every break. Red guards land a row of their own (a `gate` row
+   *  that failed at guards: the gate's guards row is what ran); green, they are a line at the end of the typecheck
+   *  row's log, since "Gate passed" would say the whole gate ran. `stop` aborting ends the run: a run cut short is
+   *  no verdict and lands no row (null). */
   private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base'>, step: GateStep, cwd: string, sha: string, stop?: AbortSignal): Promise<GateVerdict | null> {
-    const result = await this.runGate({ cwd, step, branch: run.branch, since: step === 'gate' ? run.base : undefined, signal: stop ? AbortSignal.any([stop, this.closing.signal]) : this.closing.signal })
+    const signal = stop ? AbortSignal.any([stop, this.closing.signal]) : this.closing.signal
+    const steps: RunStep[] = this.guarded(step, cwd) ? [step, 'guards'] : [step]
+    const began = this.now()
+    const results = await Promise.all(steps.map((s) => this.runGate({ cwd, step: s, branch: run.branch, since: s === 'gate' ? run.base : undefined, signal })))
     if (stop?.aborted || this.closed) return null
+    // Side by side, the pair took as long as the clock says; alone, the step's own time is the row's.
+    const ms = results.length > 1 ? Math.max(this.now() - began, ...results.map((r) => r.ms)) : results[0].ms
+    const ran = steps.join(' and ')
+    const ok = results.every((r) => r.ok)
     // The checkout is the app's own and the lock is held, so nothing should have touched it while the step ran; it
     // is read once more all the same (its commit, its tracked files) before a pass is published. A pass on anything
     // else judged nothing: it lands no row, and the landing's refusal says why.
-    const off = result.ok ? await this.git.treeMoved(cwd, sha) : null
-    if (off) return { ok: false, off, line: '', ms: result.ms, log: result.log }
-    const notice: GateNotice = {
-      step,
-      branch: run.branch,
-      ok: result.ok,
-      log: result.log,
-      at: this.now(),
-      ...(result.ok ? {} : { detail: gateFailureDetail(step, result.log, result.firstError) })
+    const off = ok ? await this.git.treeMoved(cwd, sha) : null
+    if (off) return { ok: false, off, line: '', ms, quote: '', what: ran }
+    const guards = steps.indexOf('guards')
+    const notices = results.map((result, i): GateNotice => {
+      if (i === guards) return { step: 'gate', branch: run.branch, ok: result.ok, log: result.log, at: this.now(), ...(result.ok ? {} : { detail: `guards: ${guardsDetail(result)}` }) }
+      const as = steps[i] as GateStep
+      const beside = result.ok && guards >= 0 && results[guards].ok ? `\nguards passed in ${fmtMs(results[guards].ms)}` : ''
+      return { step: as, branch: run.branch, ok: result.ok, log: `${result.log}${beside}`, at: this.now(), ...(result.ok ? {} : { detail: gateFailureDetail(as, result.log, result.firstError) }) }
+    })
+    if (!this.closed)
+      for (const [i, notice] of notices.entries()) {
+        if (i === guards && notice.ok) continue
+        this.deps.registry.append(session.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
+      }
+    if (results.length === 1) return { ok, line: gateLine(notices[0]), ms, quote: logTail(results[0].log, GATE_TEXT_TAIL), what: ran }
+    if (ok) return { ok, line: `Typecheck and guards passed on ${run.branch}`, ms, quote: '', what: ran }
+    // What failed, each by its name and its own lines: a red guard by the test that failed, never only "the gate".
+    const red = results.map((result, i) => ({ result, step: steps[i], notice: notices[i] })).filter((r) => !r.result.ok)
+    const said = (r: (typeof red)[number]): string => (r.step === 'guards' ? guardsLine(run.branch, r.result) : gateLine(r.notice))
+    return {
+      ok,
+      line: red.map((r, i) => (i ? lowerFirst(said(r)) : said(r))).join('; '),
+      ms,
+      quote: red.map((r) => (red.length > 1 ? `${r.step}:\n` : '') + logTail(r.result.log, GATE_TEXT_TAIL)).join('\n\n'),
+      what: red.map((r) => r.step).join(' and ')
     }
-    if (!this.closed) this.deps.registry.append(session.id, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
-    return { ok: result.ok, line: gateLine(notice), ms: result.ms, log: result.log }
   }
 
   private heldText(run: ReviewRun): string {
@@ -2044,6 +2089,24 @@ ${bundle.diff}
     })
     return notice
   }
+}
+
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
+
+/** A red guards run in a landing's words: "Guards failed on feature: scripts/x.test.ts > the rule it holds, and 1
+ *  more". The tests are the ones the gate listed from vitest's report (`failedTestsOf`); a run that listed none (a
+ *  guard file that did not run, a tool that would not start) says the gate's own line for it (`gateFailureDetail`,
+ *  without the row's name said twice). */
+function guardsLine(branch: string, result: GateRunResult): string {
+  return `Guards failed on ${branch}: ${guardsDetail(result)}`
+}
+
+function guardsDetail(result: GateRunResult): string {
+  const tests = failedTestsOf(result.log)
+  if (tests.length) return `${tests[0]}${tests.length > 1 ? `, and ${tests.length - 1} more` : ''}`
+  const line = gateFailureDetail('gate', result.log, result.firstError).replace(/^guards: /, '')
+  // A run that printed nothing to name: said as that, never as a bare "failed".
+  return /^(?:guards )?failed$/.test(line) ? `the run printed no error (exit ${result.exitCode ?? 'by signal'})` : line
 }
 
 /** A landing row's one line: "Landing cancelled: feature into master". */

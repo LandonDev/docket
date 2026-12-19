@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine } from './gate'
+import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine, failedTests, unrunFiles, judgeFiles } from './gate'
+import { failedTestsOf } from '../src/shared/gate'
 import { SCREEN_ROWS } from '../src/shared/computerProofsDue'
 import { BENCH_TIMING } from './lib/computerBench'
 import { parseProofLine } from '../src/shared/releasePhases'
@@ -874,6 +875,134 @@ describe('the guards row', () => {
       .split('\n')
       .filter(Boolean)
     expect(tracked.filter((f) => !(GUARD_TESTS as readonly string[]).includes(f))).toEqual([])
+  })
+})
+
+describe('a guard that did not run, and a red one by name', () => {
+  const repo = '/work/repo'
+  const ran = (file: string, status = 'passed') => ({ name: `${repo}/${file}`, status: 'passed', assertionResults: [{ fullName: 'holds', status }] })
+
+  it('the guards row names its files, and the repo declares it as its `guards` script: what a landing runs', () => {
+    expect(STEPS.find((s) => s.name === 'guards')!.files).toBe(GUARD_TESTS)
+    expect(STEPS.filter((s) => s.files).map((s) => s.name)).toEqual(['guards'])
+    const scripts = (JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
+    expect(scripts.guards).toBe('bun scripts/gate.ts --tier commit --only guards')
+    expect(selectSteps({ tiers: new Set(['commit']), only: ['guards'] }).map((s) => s.name)).toEqual(['guards'])
+  })
+
+  it('unrunFiles: a file the report lacks, and one whose every test was skipped, did not run', () => {
+    const report = { success: true, testResults: [ran('a.test.ts'), ran('b.test.ts', 'skipped'), ran('extra.test.ts')] }
+    expect(unrunFiles(['a.test.ts'], report, repo)).toEqual([])
+    expect(unrunFiles(['a.test.ts', 'b.test.ts', 'c.test.ts'], report, repo)).toEqual(['b.test.ts', 'c.test.ts'])
+    // A file is its own path, never another's ending.
+    expect(unrunFiles(['test.ts'], report, repo)).toEqual(['test.ts'])
+    expect(unrunFiles(['a.test.ts'], null, repo)).toBeNull()
+    expect(unrunFiles(['a.test.ts'], { success: true }, repo)).toBeNull()
+  })
+
+  it('judgeFiles: green with every file run stays green; a file that did not run, or no report, is red and says which', () => {
+    const step = { name: 'guards', files: ['a.test.ts', 'b.test.ts'] }
+    const green = { exitCode: 0, tail: 'Test Files  2 passed (2)' }
+    expect(judgeFiles(step, green, { success: true, testResults: [ran('a.test.ts'), ran('b.test.ts')] }, repo)).toBe(green)
+    const one = judgeFiles(step, green, { success: true, testResults: [ran('a.test.ts')] }, repo)
+    expect(one.exitCode).toBe(1)
+    expect(one.tail).toBe('Test Files  2 passed (2)\nError: guards exited green, but 1 of its 2 files ran no test: b.test.ts. A rule file that did not run holds nothing: no pass')
+    const none = judgeFiles(step, { exitCode: 0, tail: '' }, null, repo)
+    expect(none).toEqual({ exitCode: 1, tail: 'Error: guards exited green but its report could not be read, so none of its 2 files is known to have run: no pass' })
+    // A red run is itself, and a row that names no files is not read.
+    const red = { exitCode: 1, tail: 'FAIL' }
+    expect(judgeFiles(step, red, null, repo)).toBe(red)
+    expect(judgeFiles({ name: 'vitest' }, green, null, repo)).toBe(green)
+    // Many: six by name, the rest counted.
+    const many = { name: 'guards', files: Array.from({ length: 9 }, (_, i) => `f${i}.test.ts`) }
+    expect(judgeFiles(many, green, { success: true, testResults: [] }, repo).tail).toContain('9 of its 9 files ran no test: f0.test.ts, f1.test.ts, f2.test.ts, f3.test.ts, f4.test.ts, f5.test.ts, and 3 more.')
+  })
+
+  it("failedTests: each failed test by its file and name with the first line of what it threw, a file that would not load by its own message", () => {
+    const report = {
+      success: false,
+      testResults: [
+        ran('fine.test.ts'),
+        {
+          name: `${repo}/scripts/claudeMdBudget.test.ts`,
+          status: 'failed',
+          assertionResults: [
+            { fullName: 'CLAUDE.md holds to its byte budget', status: 'failed', failureMessages: ['AssertionError: expected 40112 to be less than or equal to 40000\n    at scripts/claudeMdBudget.test.ts:12:3'] },
+            { fullName: 'CLAUDE.md names its docs', status: 'passed' }
+          ]
+        },
+        { name: `${repo}/scripts/broken.test.ts`, status: 'failed', message: "Error: Cannot find module './gone'\n    at x", assertionResults: [] }
+      ]
+    }
+    expect(failedTests(report, repo)).toEqual([
+      "failed tests (vitest's report):",
+      'FAIL scripts/claudeMdBudget.test.ts > CLAUDE.md holds to its byte budget',
+      '  AssertionError: expected 40112 to be less than or equal to 40000',
+      'FAIL scripts/broken.test.ts',
+      "  Error: Cannot find module './gone'"
+    ])
+    expect(failedTests({ success: true, testResults: [ran('fine.test.ts')] }, repo)).toEqual([])
+    expect(failedTests(null, repo)).toEqual([])
+    // Six by name, the rest counted.
+    const lots = { success: false, testResults: [{ name: `${repo}/x.test.ts`, status: 'failed', assertionResults: Array.from({ length: 11 }, (_, i) => ({ fullName: `t${i}`, status: 'failed', failureMessages: ['boom'] })) }] }
+    const lines = failedTests(lots, repo)
+    expect(lines).toHaveLength(1 + 12 + 1)
+    expect(lines.at(-1)).toBe('and 5 more')
+  })
+
+  it('spawnStep: a red row ends its tail with the failed tests, past a long diff; a green row whose file did not run is red', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tc-gate-guards-')))
+    try {
+      // A vitest stand-in: the report it is told to write, then output, then its exit.
+      const standIn = (report: object, out: string, code: number): string =>
+        [
+          "const out = process.argv.find((a) => a.startsWith('--outputFile=')).slice('--outputFile='.length)",
+          `require('fs').writeFileSync(out, JSON.stringify(${JSON.stringify(report)}))`,
+          `process.stdout.write(${JSON.stringify(out)}, () => process.exit(${code}))`
+        ].join('\n')
+      const row = (script: string): Step => ({ name: 'guards', tier: 'commit', cmd: process.execPath, args: ['-e', script, '--'], lane: 'guards', why: '', json: true, files: ['a.test.ts', 'b.test.ts'] })
+      const at = (file: string, status: string, extra: object = {}) => ({ name: join(dir, file), status: status === 'failed' ? 'failed' : 'passed', assertionResults: [{ fullName: 'the rule > holds', status, ...extra }] })
+      const run = spawnStep({ repo: dir, logDir: join(dir, 'logs'), verbose: false })
+      const signal = new AbortController().signal
+
+      // Red: vitest's FAIL line sits above a diff longer than the kept tail; the report's names come after it.
+      const diff = Array.from({ length: 80 }, (_, i) => `  - line ${i}`).join('\n')
+      const red = await run(
+        row(standIn({ success: false, numTotalTests: 2, numFailedTests: 1, testResults: [at('a.test.ts', 'passed'), at('b.test.ts', 'failed', { failureMessages: ['AssertionError: expected 110 to be less than or equal to 100'] })] }, ` FAIL  b.test.ts > the rule > holds\n${diff}\n Test Files  1 failed | 1 passed (2)\n`, 1)),
+        signal
+      )
+      expect(red.exitCode).toBe(1)
+      expect(red.tail).not.toContain(' FAIL  b.test.ts')
+      expect(red.tail.split('\n').slice(-4)).toEqual([
+        "failed tests (vitest's report):",
+        'FAIL b.test.ts > the rule > holds',
+        '  AssertionError: expected 110 to be less than or equal to 100',
+        `(full log: ${join(dir, 'logs', 'guards.log')})`
+      ])
+
+      // Green, every file run: green.
+      const green = await run(row(standIn({ success: true, numTotalTests: 2, numPassedTests: 2, testResults: [at('a.test.ts', 'passed'), at('b.test.ts', 'passed')] }, ' Test Files  2 passed (2)\n', 0)), signal)
+      expect(green.exitCode).toBe(0)
+
+      // Green, but b never ran (vitest found no such file and ran the rest): red, by name.
+      const silent = await run(row(standIn({ success: true, numTotalTests: 1, numPassedTests: 1, testResults: [at('a.test.ts', 'passed')] }, ' Test Files  1 passed (1)\n', 0)), signal)
+      expect(silent.exitCode).toBe(1)
+      expect(silent.tail).toContain('Error: guards exited green, but 1 of its 2 files ran no test: b.test.ts.')
+
+      // Green with no report at all (a tool that printed and left): red.
+      const blind = await run(row("process.stdout.write('ok\\n')"), signal)
+      expect(blind.exitCode).toBe(1)
+      expect(blind.tail).toContain('its report could not be read')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('the gate run on a red row prints what a landing reads back: the row, the failed tests, the last line', async () => {
+    const report: Report = { ok: false, ms: 41_000, results: [{ name: 'guards', outcome: 'failed', ms: 41_000, exitCode: 1, tail: ["failed tests (vitest's report):", 'FAIL scripts/claudeMdBudget.test.ts > CLAUDE.md holds to its byte budget', '  AssertionError: expected 40112 to be less than or equal to 40000'].join('\n') }] }
+    const printed = formatReport(report)
+    expect(failedTestsOf(printed)).toEqual(['scripts/claudeMdBudget.test.ts > CLAUDE.md holds to its byte budget'])
+    expect(printed.split('\n').at(-1)).toBe('gate failed: guards in 41s')
   })
 })
 

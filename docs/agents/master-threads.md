@@ -1470,8 +1470,10 @@ this is the short one.
 - **The gate out of the children** (src/main/server/{gateQueue,gateRun}.ts,
   src/shared/gate.ts, docs/review-before-merge.md): `merge_branch` gates
   the branch after the optional review and before the fast-forward: a
-  batch child runs `bun run typecheck` alone (a break is
-  named to its thread); a thread outside any batch runs `bun
+  batch child runs `bun run typecheck` (a break is
+  named to its thread) and, where the repo's package.json has a `guards` script, `bun run guards`
+  beside it in the same turn (the tests that hold a repo rule; a red one holds the landing by the
+  test's name: docs/agents/review-before-merge.md "Guards at every landing"); a thread outside any batch runs `bun
   scripts/gate.ts --tier commit --since <merge-base>`. Either runs in the
   app's own checkout of the commit, never the thread's worktree
   (docs/agents/review-before-merge.md), in its repo's line of the gate queue: one line per

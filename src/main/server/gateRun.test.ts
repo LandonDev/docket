@@ -2,12 +2,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { failedGateStep, gateFailureDetail, gateLine, gateReason, isErrorLine, typecheckErrorCount } from '@shared/gate'
-import { STOP_GRACE_MS, bunBinary, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
+import { failedGateStep, failedTestsOf, gateFailureDetail, gateLine, gateReason, isErrorLine, typecheckErrorCount } from '@shared/gate'
+import { STOP_GRACE_MS, bunBinary, declaresGuards, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
 
 describe('gateRun', () => {
   it('names each step\'s command', () => {
     expect(gateCommand({ step: 'typecheck' })).toEqual(['run', 'typecheck'])
+    // A landing's guards: the repo's own script of that name, as its typecheck is.
+    expect(gateCommand({ step: 'guards' })).toEqual(['run', 'guards'])
     expect(gateCommand({ step: 'gate', since: 'abc' })).toEqual(['scripts/gate.ts', '--tier', 'commit', '--since', 'abc'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt', push: true })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt', '--push'])
     expect(gateCommand({ step: 'release', notesFile: '/tmp/x/notes.txt' })).toEqual(['scripts/release.ts', '--notes-file', '/tmp/x/notes.txt'])
@@ -148,6 +150,65 @@ describe('gateRun', () => {
   })
 })
 
+describe('guards at a landing', () => {
+  it('a repo declares guards by a `guards` script in its package.json, and by nothing else', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-guards-declared-'))
+    const pkg = (v: unknown): void => writeFileSync(join(dir, 'package.json'), typeof v === 'string' ? v : JSON.stringify(v))
+    // No package.json: a repo of another kind.
+    expect(declaresGuards(dir)).toBe(false)
+    pkg({ scripts: { typecheck: 'tsc --noEmit', test: 'vitest' } })
+    expect(declaresGuards(dir)).toBe(false)
+    pkg({ scripts: { typecheck: 'tsc --noEmit', guards: 'bun scripts/gate.ts --tier commit --only guards' } })
+    expect(declaresGuards(dir)).toBe(true)
+    // An empty script, a script that is not text, no scripts, a file that will not parse: none declared.
+    pkg({ scripts: { guards: '  ' } })
+    expect(declaresGuards(dir)).toBe(false)
+    pkg({ scripts: { guards: true } })
+    expect(declaresGuards(dir)).toBe(false)
+    pkg({ name: 'x' })
+    expect(declaresGuards(dir)).toBe(false)
+    pkg('{ not json')
+    expect(declaresGuards(dir)).toBe(false)
+  })
+
+  it('this repo declares them: its guards script is the gate\'s guards row', () => {
+    expect(declaresGuards(join(__dirname, '..', '..', '..'))).toBe(true)
+  })
+
+  it('a stub rule decides a guards run by its own step, apart from the typecheck beside it', async () => {
+    const stub = JSON.stringify([{ step: 'guards', branch: 'feature', ok: false, log: 'FAIL scripts/x.test.ts > the rule' }])
+    const guards = await runGateStep({ cwd: '/nowhere', step: 'guards', branch: 'feature', stub })
+    expect(guards).toMatchObject({ ok: false, exitCode: 1, firstError: 'FAIL scripts/x.test.ts > the rule' })
+    expect((await runGateStep({ cwd: '/nowhere', step: 'typecheck', branch: 'feature', stub })).ok).toBe(true)
+    expect((await runGateStep({ cwd: '/nowhere', step: 'guards', branch: 'other', stub })).log).toBe('stub: guards passed on other')
+  })
+
+  it('guards that cannot start are red and say so: the runner never answers a pass for a tool that is not there', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-guards-missing-'))
+    // The repo declares guards and its script names a tool this machine lacks.
+    const bin = join(home, '.bun', 'bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho "error: script \\"guards\\" exited with code 127: no-such-tool: command not found" >&2\nexit 127\n')
+    chmodSync(join(bin, 'bun'), 0o755)
+    const ran = await runGateStep({ cwd: home, step: 'guards', branch: 'b', env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') } })
+    expect(ran).toMatchObject({ ok: false, exitCode: 127 })
+    expect(ran.log).toContain('no-such-tool: command not found')
+    expect(ran.firstError).toContain('exited with code 127')
+    // A folder that is not there: the step could not start at all.
+    const gone = await runGateStep({ cwd: join(home, 'gone'), step: 'guards', branch: 'b', env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') } })
+    expect(gone.ok).toBe(false)
+    expect(gone.log).toMatch(/could not start guards/)
+  })
+
+  it('failedTestsOf reads back the tests a gate log lists from vitest\'s report', () => {
+    const log = ['--- guards (last lines) ---', ' Test Files  2 failed | 50 passed (52)', "failed tests (vitest's report):", 'FAIL scripts/a.test.ts > one', '  AssertionError: expected 2 to be 1', 'FAIL scripts/b.test.ts > two > three', '  Error: nope', 'and 3 more', '(full log: /x/guards.log)', '--- end guards ---'].join('\n')
+    expect(failedTestsOf(log)).toEqual(['scripts/a.test.ts > one', 'scripts/b.test.ts > two > three'])
+    // A FAIL line of vitest's own, outside the list, is not one of them.
+    expect(failedTestsOf(' FAIL  scripts/a.test.ts > one\nAssertionError: x')).toEqual([])
+    expect(failedTestsOf('')).toEqual([])
+  })
+})
+
 describe('gate lines', () => {
   it('counts typecheck errors and names the failed gate step', () => {
     expect(typecheckErrorCount('x\nFound 3 errors in 2 files.')).toBe(3)
@@ -155,6 +216,9 @@ describe('gate lines', () => {
     expect(typecheckErrorCount('clean')).toBe(0)
     expect(failedGateStep('✓ typecheck 2s passed\n✗ vitest 40s failed')).toBe('vitest')
     expect(failedGateStep('✓ typecheck 2s')).toBeNull()
+    // The ✗ line pushed out of the kept lines by a long tail: the gate's last line still names the step.
+    expect(failedGateStep('  - a diff line\n--- end guards ---\n\ngate failed: guards, build in 41s')).toBe('guards')
+    expect(gateLine({ step: 'gate', branch: 'feature', ok: false, log: '--- end guards ---\ngate failed: guards in 41s', at: 1 })).toBe('Gate failed on feature, at guards')
   })
   it('says why a gate failed: the step, else the last line of the log', () => {
     expect(gateReason('✓ typecheck 2s passed\n✗ vitest 40s failed\n')).toBe('at vitest')

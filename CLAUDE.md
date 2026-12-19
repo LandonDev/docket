@@ -334,7 +334,7 @@ Read the file a task touches before changing that subject.
   run at the turn's end, a watch's too), ⌥⏎ compacts then sends
   (stopSteer.ts; box.md "Stop with a steer waiting").
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
-- **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
+- **Review before merge** — `merge_branch`: review, then typecheck and the repo's `guards` in the app's checkout of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; a line per repo (`lineOf`), a landing's place kept over a restart. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
   master's report fold, streaming reveal, worker markdown and file links, remote
   tail cache (`tailCache.ts`), a far jump's window (`openWindow`, LaterPager).

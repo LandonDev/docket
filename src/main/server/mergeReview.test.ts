@@ -8,7 +8,7 @@ import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { MergeRefusal, ShuttingDown, type MergeBundle } from './mergeBranch'
 import { GateQueue, lineOf } from './gateQueue'
-import type { GateRunOptions, GateRunResult } from './gateRun'
+import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
 import { MergeReviews, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
 import { settleSuppressed } from './orchestration'
 
@@ -870,6 +870,326 @@ describe('the gate before the merge', () => {
 
   it('subjectsOf reads the bundle log', () => {
     expect(subjectsOf('abc1234 first\nbody line\n\ndef5678 second\n')).toEqual(['first', 'second'])
+  })
+})
+
+/** A red guards run as scripts/gate.ts prints it: the row's tail, the failed tests from vitest's report, the gate's last line. */
+const RED_GUARDS = [
+  '16:02:11 gate: commit tier, 1 step: guards',
+  '16:02:52 ✗ guards 41s failed',
+  '--- guards (last lines) ---',
+  ' Test Files  1 failed | 51 passed (52)',
+  "failed tests (vitest's report):",
+  'FAIL scripts/claudeMdBudget.test.ts > CLAUDE.md > holds to its byte budget',
+  '  AssertionError: expected 40112 to be less than or equal to 40000',
+  '(full log: /trees/repo/.git/temp-code-gate/logs/guards.log)',
+  '--- end guards ---',
+  '',
+  'gate failed: guards in 41s'
+].join('\n')
+
+describe('the guards at a landing', () => {
+  const declared = { declaresGuards: () => true }
+
+  it("a batch thread in a repo that declares guards runs them beside its typecheck: the same checkout, the same turn of the queue, both at once", async () => {
+    const { git, calls } = fakeGit()
+    const order: string[] = []
+    const both = gate()
+    const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+      order.push(`start ${o.step}@${o.cwd}`)
+      // Neither ends until both have begun: they run side by side, not one after the other.
+      if (order.filter((l) => l.startsWith('start')).length === 2) both.open()
+      await both.closed
+      order.push(`end ${o.step}`)
+      return { ok: true, log: `stub ${o.step}`, ms: o.step === 'guards' ? 41_000 : 216_000, exitCode: 0 }
+    }
+    const queue = new GateQueue()
+    const turns: string[] = []
+    queue.onRun((run) => turns.push(run.label))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue, ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const text = await reviews.mergeBranch(child, {})
+    expect(order).toEqual(['start typecheck@/trees/repo/gate', 'start guards@/trees/repo/gate', 'end typecheck', 'end guards'])
+    // One turn of the queue held both and the merge: the landing did not queue twice.
+    expect(turns).toEqual(['land feature'])
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    // The pair took what the longer of the two took, not their sum.
+    expect(text).toContain('Typecheck and guards passed on feature in 3m 36s')
+    expect(text).toContain('Merged feature into master')
+    // Green, the guards are a line of the typecheck row: "Gate passed" would say the whole gate ran.
+    const rows = reg.notices(child.id, 'gate')
+    expect(rows.map((n) => n.message)).toEqual(['Typecheck passed on feature'])
+    expect(rows[0].gate).toMatchObject({ step: 'typecheck', ok: true, log: 'stub typecheck\nguards passed in 41s' })
+  })
+
+  it('a red guard holds the landing and names the test and its lines; fixed, the next call lands', async () => {
+    const { git, calls } = fakeGit()
+    let fixed = false
+    const { runs, runGate } = fakeGate((o) => (o.step === 'guards' && !fixed ? { ok: false, log: RED_GUARDS, exitCode: 1, ms: 41_000 } : {}))
+    const landed: Landed[] = []
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, onLanded: (l) => landed.push(l), ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const held = await reviews.mergeBranch(child, {})
+    expect(held).toMatch(/^HELD: guards failed on feature: scripts\/claudeMdBudget\.test\.ts > CLAUDE\.md > holds to its byte budget in 41s; the merge did not run\./)
+    expect(held).toContain('AssertionError: expected 40112 to be less than or equal to 40000')
+    expect(held).toContain('It ran on commit head000000 in a clean checkout')
+    expect(held).toContain('call merge_branch again')
+    expect(calls).toEqual([])
+    expect(landed).toEqual([])
+    // The typecheck passed and says so; the guards' row is the gate's, failed at its guards row, by the test's name.
+    const rows = reg.notices(child.id, 'gate')
+    expect(rows.map((n) => n.message)).toEqual(['Typecheck passed on feature', 'Gate failed on feature, at guards'])
+    expect(rows[1].gate).toMatchObject({ step: 'gate', ok: false, detail: 'guards: scripts/claudeMdBudget.test.ts > CLAUDE.md > holds to its byte budget' })
+    expect(rows[0].gate?.log).not.toContain('guards passed')
+
+    fixed = true
+    const text = await reviews.mergeBranch(child, {})
+    expect(text).toContain('Typecheck and guards passed on feature')
+    expect(text).toContain('Merged feature into master')
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(runs.map((r) => r.step)).toEqual(['typecheck', 'guards', 'typecheck', 'guards'])
+    expect(landed.map((l) => l.branch)).toEqual(['feature'])
+  })
+
+  it('a red typecheck and a red guard are both named in one answer, each with its own lines', async () => {
+    const { git, calls } = fakeGit()
+    const tsc = 'src/a.ts(3,1): error TS2322: wrong\nFound 1 error in 1 file.'
+    const { runGate } = fakeGate((o) => (o.step === 'guards' ? { ok: false, log: RED_GUARDS, exitCode: 1 } : { ok: false, log: tsc, exitCode: 1 }))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const held = await reviews.mergeBranch(child, {})
+    expect(held).toMatch(/^HELD: typecheck failed on feature, 1 error; guards failed on feature: scripts\/claudeMdBudget\.test\.ts > /)
+    expect(held).toContain('typecheck:\nsrc/a.ts(3,1): error TS2322: wrong')
+    expect(held).toContain('guards:\n')
+    expect(held).toContain('AssertionError: expected 40112')
+    expect(calls).toEqual([])
+    expect(reg.notices(child.id, 'gate').map((n) => n.message)).toEqual(['Typecheck failed on feature, 1 error', 'Gate failed on feature, at guards'])
+  })
+
+  it('guards that cannot run hold the landing and say so: a tool that would not start is never a pass', async () => {
+    const { git, calls } = fakeGit()
+    const { runGate } = fakeGate((o) => (o.step === 'guards' ? { ok: false, log: 'could not start guards: spawn bun ENOENT', exitCode: null } : {}))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const held = await reviews.mergeBranch(child, {})
+    expect(held).toMatch(/^HELD: guards failed on feature: could not start guards: spawn bun ENOENT/)
+    expect(calls).toEqual([])
+    // A guard file that did not run is red by name (scripts/gate.ts judgeFiles), and so is the landing.
+    const unrun = 'Error: guards exited green, but 1 of its 52 files ran no test: scripts/claudeMdBudget.test.ts. A rule file that did not run holds nothing: no pass'
+    const silent = fakeGate((o) => (o.step === 'guards' ? { ok: false, log: `--- guards (last lines) ---\n${unrun}\n--- end guards ---\n\ngate failed: guards in 40s`, exitCode: 1 } : {}))
+    const again = await new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: silent.runGate, ...declared }).mergeBranch(child, {})
+    expect(again).toMatch(/^HELD: guards failed on feature: Error: guards exited green, but 1 of its 52 files ran no test: scripts\/claudeMdBudget\.test\.ts/)
+    expect(calls).toEqual([])
+  })
+
+  it('a repo that declares no guards lands as before: typecheck alone, the same words, the same row', async () => {
+    const { git, calls } = fakeGit()
+    const { runs, runGate } = fakeGate()
+    // The default reads the checkout's package.json: a folder with none, or one with no `guards` script, declares none.
+    const dir = mkdtempSync(join(tmpdir(), 'tc-no-guards-'))
+    try {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { typecheck: 'tsc --noEmit' } }))
+      const plain = fakeGit({ treesDirOf: async () => dir })
+      const there = new MergeReviews({ registry: reg.registry, store: reg.store, git: plain.git, runGate })
+      mkdirSync(join(dir, 'gate'))
+      writeFileSync(join(dir, 'gate', 'package.json'), JSON.stringify({ scripts: { typecheck: 'tsc --noEmit' } }))
+      const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+      const text = await there.mergeBranch(child, {})
+      expect(runs).toEqual([{ cwd: join(dir, 'gate'), step: 'typecheck', branch: 'feature', since: undefined }])
+      expect(text).toContain('Typecheck passed on feature in 1s')
+      expect(text).not.toContain('guards')
+      expect(reg.notices(child.id, 'gate').map((n) => [n.message, n.gate?.log])).toEqual([['Typecheck passed on feature', 'stub typecheck']])
+      // The same folder with the script: the guards run.
+      writeFileSync(join(dir, 'gate', 'package.json'), JSON.stringify({ scripts: { typecheck: 'tsc --noEmit', guards: 'vitest run rules' } }))
+      const other = reg.add({ cwd: '/wt', masterId: 'master1' })
+      await there.mergeBranch(other, {})
+      expect(runs.slice(1).map((r) => r.step)).toEqual(['typecheck', 'guards'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    // No package.json at all (a Java repo): nothing to read, no guards.
+    const bare = fakeGate()
+    await new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: bare.runGate }).mergeBranch(reg.add({ cwd: '/wt', masterId: 'master1' }), {})
+    expect(bare.runs.map((r) => r.step)).toEqual(['typecheck'])
+    expect(calls).toHaveLength(1)
+  })
+
+  it('a thread outside any batch runs the commit tier, which holds the guards row: no second run of them', async () => {
+    const { git } = fakeGit()
+    const { runs, runGate } = fakeGate()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, ...declared })
+    const text = await reviews.mergeBranch(reg.add({ cwd: '/wt' }), {})
+    expect(runs.map((r) => r.step)).toEqual(['gate'])
+    expect(text).toContain('Gate passed on feature')
+  })
+
+  it('a reviewed project: the review first, then typecheck and guards at the point the typecheck ran; a red guard leaves the review standing', async () => {
+    const { git, calls } = fakeGit()
+    let fixed = false
+    const { runs, runGate } = fakeGate((o) => (o.step === 'guards' && !fixed ? { ok: false, log: RED_GUARDS, exitCode: 1 } : {}))
+    reg.setReview(ON)
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const p = reviews.mergeBranch(child, {})
+    await tick()
+    expect(runs).toEqual([])
+    reviews.reportFindings(reg.reviewer()!, { findings: [] })
+    expect(await p).toMatch(/^HELD: guards failed on feature/)
+    expect(runs.map((r) => r.step)).toEqual(['typecheck', 'guards'])
+    expect(calls).toEqual([])
+    const reviewers = [...reg.sessions.values()].filter((s) => s.agentType === 'reviewer').length
+    fixed = true
+    const text = await reviews.mergeBranch(child, {})
+    expect(text).toContain('Typecheck and guards passed on feature')
+    expect(calls).toHaveLength(1)
+    // The head that passed review is not reviewed again because its guards held it.
+    expect([...reg.sessions.values()].filter((s) => s.agentType === 'reviewer').length).toBe(reviewers)
+  })
+
+  it('a batch that lands all at once: the hold is made after typecheck and guards passed, and a red guard makes no hold', async () => {
+    const { git, calls } = fakeGit()
+    let fixed = false
+    const { runGate } = fakeGate((o) => (o.step === 'guards' && !fixed ? { ok: false, log: RED_GUARDS, exitCode: 1 } : {}))
+    const holds: (string | undefined)[] = []
+    const reviews = new MergeReviews({
+      registry: reg.registry,
+      store: reg.store,
+      git,
+      runGate,
+      ...declared,
+      hold: async (_s, h) => {
+        holds.push(h.head)
+        return `HELD for the batch's end: ${h.branch}`
+      }
+    })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    expect(await reviews.mergeBranch(child, {})).toMatch(/^HELD: guards failed on feature/)
+    expect(holds).toEqual([])
+    fixed = true
+    expect(await reviews.mergeBranch(child, {})).toContain("HELD for the batch's end: feature")
+    expect(holds).toEqual(['head0000000'])
+    expect(calls).toEqual([])
+  })
+
+  it("the line of a landing in flight says the guards run: a call a steer freed reads 'running typecheck and the guards'", async () => {
+    const { git } = fakeGit()
+    const running = gate()
+    const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+      await running.closed
+      return { ok: true, log: `stub ${o.step}`, ms: 5, exitCode: 0 }
+    }
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1', status: 'running' })
+    const p = reviews.mergeBranch(child, {})
+    await ticks()
+    reg.steer(child.id, 'how is it going?')
+    expect(await p).toContain('running typecheck and the guards')
+    running.open()
+    await ticks(8)
+  })
+
+  it('on a real repo, with a real guard run by the real runner: two branches each inside a shared budget alone, over it together; the second is held on the rebased tree, and lands once it is cut', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'tc-land-budget-')))
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
+    const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env }).trim()
+    try {
+      const repo = join(root, 'repo')
+      mkdirSync(join(repo, 'notes'), { recursive: true })
+      sh(repo, 'init', '-q', '-b', 'master')
+      sh(repo, 'config', 'user.name', 't')
+      sh(repo, 'config', 'user.email', 't@example.invalid')
+      // The repo's rule, as CLAUDE.md's byte budget is one: every file under notes/ together holds to 100 bytes. Its
+      // guards script runs it; its typecheck passes.
+      writeFileSync(
+        join(repo, 'budget.cjs'),
+        "const fs = require('fs')\nconst bytes = fs.readdirSync('notes').reduce((n, f) => n + fs.statSync('notes/' + f).size, 0)\nif (bytes > 100) { console.error('FAIL notes budget > holds to 100 bytes'); console.error('AssertionError: expected ' + bytes + ' to be less than or equal to 100'); process.exit(1) }\nconsole.log('notes: ' + bytes + ' of 100 bytes')\n"
+      )
+      writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'scratch', scripts: { typecheck: 'node -e 0', guards: 'node budget.cjs' } }))
+      writeFileSync(join(repo, 'notes', 'base.md'), 'x'.repeat(20))
+      sh(repo, 'add', '.')
+      sh(repo, 'commit', '-q', '-m', 'init')
+      const branchIn = (name: string, bytes: number): string => {
+        const wt = join(root, name)
+        sh(repo, 'worktree', 'add', '-q', '-b', name, wt, 'master')
+        writeFileSync(join(wt, 'notes', `${name}.md`), 'x'.repeat(bytes))
+        sh(wt, 'add', '.')
+        sh(wt, 'commit', '-q', '-m', `${name}: its notes`)
+        return wt
+      }
+      // Each adds 45 bytes to the 20 there: 65 alone, 110 together. Neither touches a file of the other's, so the rebase is clean.
+      const a = branchIn('feat-a', 45)
+      const b = branchIn('feat-b', 45)
+      // Each passes its own guard in its own worktree, as each thread's own run would.
+      const alone = (wt: string): string => execFileSync('node', ['budget.cjs'], { cwd: wt, encoding: 'utf8' }).trim()
+      expect(alone(a)).toBe('notes: 65 of 100 bytes')
+      expect(alone(b)).toBe('notes: 65 of 100 bytes')
+
+      // The real runner for both steps: `bun run typecheck` and `bun run guards` in the app's own checkout of the commit.
+      const ran: { step: string; cwd: string; ok: boolean }[] = []
+      const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+        const result = await runGateStep(o)
+        ran.push({ step: o.step, cwd: o.cwd, ok: result.ok })
+        return result
+      }
+      // The two run at once and end in either order: a landing's pair, read by step.
+      const pair = (n: number): [string, boolean][] => ran.slice(n * 2, n * 2 + 2).map((r): [string, boolean] => [r.step, r.ok]).sort((x, y) => y[0].localeCompare(x[0]))
+      const registry = { ...reg.registry, getProject: () => ({ id: 'p1', workspaceId: 'w1', name: 'p', mode: 'local' as const, branch: 'master', cwd: repo, archived: false, createdAt: 1 }) }
+      const reviews = new MergeReviews({ registry, store: reg.store, runGate, queue: new GateQueue(), treesRoot: join(root, 'trees') })
+      const threadA = reg.add({ cwd: a, masterId: 'master1' })
+      const threadB = reg.add({ cwd: b, masterId: 'master1' })
+
+      const landedA = await reviews.mergeBranch(threadA, { push: false })
+      expect(landedA).toContain('Typecheck and guards passed on feat-a')
+      expect(landedA).toContain('Merged feat-a into master')
+      const afterA = sh(repo, 'rev-parse', 'master')
+      const tree = ran[0].cwd
+      expect(tree.startsWith(join(root, 'trees'))).toBe(true)
+      expect(ran.map((r) => r.cwd)).toEqual([tree, tree])
+      expect(pair(0)).toEqual([['typecheck', true], ['guards', true]])
+
+      // b forked before a landed: its landing rebases it onto master first, and the guard reads the tree as master
+      // would be after it: both sets of notes, 110 bytes.
+      const heldB = await reviews.mergeBranch(threadB, { push: false })
+      expect(heldB).toMatch(/^HELD: guards failed on feat-b: /)
+      expect(heldB).toContain('AssertionError: expected 110 to be less than or equal to 100')
+      expect(heldB).toContain('the merge did not run')
+      expect(sh(repo, 'rev-parse', 'master')).toBe(afterA)
+      expect(pair(1)).toEqual([['typecheck', true], ['guards', false]])
+      // The branch was rebased onto master and still passes nothing alone now: its own worktree holds both.
+      expect(sh(b, 'log', '--format=%s')).toBe('feat-b: its notes\nfeat-a: its notes\ninit')
+
+      // Its thread cuts its notes to fit what is there now, commits, and calls again.
+      writeFileSync(join(b, 'notes', 'feat-b.md'), 'x'.repeat(30))
+      sh(b, 'commit', '-q', '-am', 'feat-b: shorter notes')
+      const landedB = await reviews.mergeBranch(threadB, { push: false })
+      expect(landedB).toContain('Typecheck and guards passed on feat-b')
+      expect(landedB).toContain('Merged feat-b into master')
+      expect(sh(repo, 'log', '--format=%s', 'master')).toBe('feat-b: shorter notes\nfeat-b: its notes\nfeat-a: its notes\ninit')
+      expect(pair(2)).toEqual([['typecheck', true], ['guards', true]])
+      expect(ran).toHaveLength(6)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('held for the batch\'s end and rebased there: the guards run on the rebased commit with the typecheck, and a red guard merges nothing', async () => {
+    const HELD = 'held0000000'
+    // The first pass rebases the held commit; a later one finds the branch at the commit that pass made.
+    let rebases = 0
+    const moved = fakeGit({
+      targetMoved: async (_cwd: string, a: string, b: string) => !(a === 'rebased0000' && b === 'master'),
+      rebaseOnto: async () => (rebases++ ? { head: 'rebased0000', base: 'base1111111', rebased: false } : { head: 'rebased0000', base: 'base1111111', rebased: true, from: HELD })
+    })
+    let fixed = false
+    const { runs, runGate } = fakeGate((o) => (o.step === 'guards' && !fixed ? { ok: false, log: RED_GUARDS, exitCode: 1 } : {}))
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git: moved.git, runGate, queue: new GateQueue(), ...declared })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const hold = { cwd: '/repo', branch: 'feature', target: 'master', push: true, head: HELD }
+    await expect(reviews.landHeld(child, hold)).rejects.toThrow(/the guards failed on feature once it was rebased onto master: Guards failed on feature: scripts\/claudeMdBudget\.test\.ts > CLAUDE\.md > holds to its byte budget\. feature is rebased onto master \(rebased000\), and nothing was merged\./)
+    expect(runs.map((r) => [r.step, r.cwd])).toEqual([['typecheck', '/trees/repo/gate'], ['guards', '/trees/repo/gate']])
+    expect(moved.calls).toEqual([])
+    fixed = true
+    expect(await reviews.landHeld(child, { ...hold, rebased: 'rebased0000' })).toMatchObject({ merged: true, rebased: true })
   })
 })
 

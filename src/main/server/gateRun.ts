@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { spawnLowered } from './childPriority'
@@ -12,7 +12,11 @@ import { killTree } from './procTree'
  * `typecheck` is `bun run typecheck` and `gate` is `bun scripts/gate.ts
  * --tier commit [--since <ref>]`, each in the folder its caller names: a
  * landing's, in the app's own checkout of the commit (mergeReview.ts
- * `land`); a batch's own gate, on the project checkout. `release` is
+ * `land`); a batch's own gate, on the project checkout. `guards` is
+ * `bun run guards`, the repo's own script of that name, run beside a batch
+ * thread's typecheck where the commit declares one (`declaresGuards`); it
+ * is the runner's step alone, never a notice's (its row is a `gate` row,
+ * so the phone's contract is as it was). `release` is
  * `bun scripts/release.ts --notes-file <tmp> --push` on the project
  * checkout, the notes written to a file under the host's tmp dir and removed
  * when the run ends (Linux refuses one argv string over 128 KiB: a batch of
@@ -27,9 +31,32 @@ import { killTree } from './procTree'
  * passes with a one-line log.
  */
 
+/** The package.json script a repo declares its rule tests under: what a batch thread's landing runs beside its
+ *  typecheck. This repo's is the gate's guards row (`bun scripts/gate.ts --tier commit --only guards`). */
+export const GUARDS_SCRIPT = 'guards'
+
+/** What the runner runs: a gate step, or a repo's guards script at a landing. */
+export type RunStep = GateStep | typeof GUARDS_SCRIPT
+
+/**
+ * Does the checkout declare guards? The same way a repo declares its typecheck: a script of that name in the
+ * package.json at its root, read in the checkout of the commit that would land (so a branch that adds or changes the
+ * script is judged by its own). A repo without one has no guards step, and its landing is as it was. A package.json
+ * that cannot be read declares nothing here: the typecheck beside it runs from the same file and fails by name.
+ */
+export function declaresGuards(cwd: string): boolean {
+  try {
+    const scripts = (JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as { scripts?: Record<string, unknown> }).scripts
+    const script = scripts?.[GUARDS_SCRIPT]
+    return typeof script === 'string' && script.trim() !== ''
+  } catch {
+    return false
+  }
+}
+
 export interface GateRunOptions {
   cwd: string
-  step: GateStep
+  step: RunStep
   /** the branch under test, for the row and the stub's match */
   branch: string
   /** `gate`: `--since <ref>`, the commit tier's path map decides the tiers */
@@ -67,7 +94,7 @@ export interface GateRunResult {
 }
 
 export interface GateStubRule {
-  step: GateStep
+  step: RunStep
   branch?: string
   ok: boolean
   log?: string
@@ -119,6 +146,8 @@ export function gateCommand(opts: Pick<GateRunOptions, 'step' | 'since' | 'push'
   switch (opts.step) {
     case 'typecheck':
       return ['run', 'typecheck']
+    case 'guards':
+      return ['run', GUARDS_SCRIPT]
     case 'gate':
       return ['scripts/gate.ts', '--tier', 'commit', ...(opts.since ? ['--since', opts.since] : [])]
     case 'release':

@@ -70,7 +70,8 @@
   errored. Proof: `bun run script:e2e-merge-review` (headless instance, a
   scratch repo with a bare origin, two real haiku threads, the stub file
   for one blocking finding then none; build first).
-  The gate before the fast-forward (typecheck alone for a batch child, the
+  The gate before the fast-forward (typecheck for a batch child, with the
+  repo's guards beside it, "Guards at every landing" below; the
   commit tier for a thread outside a batch, both on the host's `GateQueue`)
   is "Master threads" below: the review decides whether the branch may
   merge, the gate whether the tree is green, and a head that passed review
@@ -501,7 +502,8 @@ a sandbox or a second user would stop that, and neither is built.
   rebases from the held commit in the app's own checkout (`rebaseOnto`'s
   rule: the rebased tree is the one a plain merge of the checked commit
   gives), runs the landing's gate step on the rebased commit in a clean
-  checkout of it, and merges that commit; what merges is still a commit
+  checkout of it (its typecheck, and the repo's guards beside it), and
+  merges that commit; what merges is still a commit
   that was reviewed and typechecked. The batch is told the rebased commit
   the moment the branch moves to it (`landHeld`'s `rebased`), and told it
   again as checked once its step passes (`checked`): a pass cut short
@@ -534,6 +536,82 @@ a sandbox or a second user would stop that, and neither is built.
   GPT-6.1 Sol", never "3m 12s so far of at most 15 min"). The
   fold keeps the payload and gives each landing its own row
   (lib/tcserver/fold.ts). The phone shows the message as a plain line.
+
+## Guards at every landing
+
+A batch thread's landing used to check types and nothing else. The tests
+that hold a repo rule (`GUARD_TESTS` in scripts/gate.ts: the CLAUDE.md byte
+budget, the React Compiler ratchet, the entry graphs, the One Docket fence
+and the rest) first ran at the batch's end, on the merged tree, after
+siblings and other batches had landed. Measured over 13 days: the project
+branch sat broken for 22.6 hours in 29 spells, 16 of 30 failed batch ends
+were a guard, and each held every batch's release until someone fixed and
+landed again (.temp-code/reports/workflow-batch-flow.md, sections 3 and 5).
+
+- **What runs.** Where the commit declares guards, a batch thread's landing
+  runs them beside its typecheck: `bun run guards`, the repo's own script,
+  as `bun run typecheck` is its typecheck (gateRun.ts `gateCommand`). Here
+  the script is `bun scripts/gate.ts --tier commit --only guards`: the
+  gate's guards row and no other, with the gate's own rules for it (one
+  rerun when vitest's worker RPC alone timed out, `rerunVerdict`). The
+  whole test suite stays the building thread's job, and the batch's end
+  still runs the full commit tier.
+- **How a repo opts in.** By a `guards` script in the package.json at its
+  root (gateRun.ts `declaresGuards`), read in the app's checkout of the
+  commit that would land, so a branch that adds or changes the script is
+  judged by its own. A repo with no such script, or no package.json (a
+  Minecraft plugin), has no guards step: its landing runs, says and rows
+  exactly what it did before.
+- **Where and when.** In the same checkout as the typecheck (`treeAt`, "What
+  is judged is the commit that lands" above), at the same point, in the
+  same turn of the gate queue: the two start together and the landing waits
+  for both (`MergeReviews.gate`), so a landing never queues twice and the
+  guards add no wait beside a typecheck that takes longer. Both run to
+  their end, so one answer names every break. The checkout is read once
+  more after both (`treeMoved`) before a pass counts.
+- **The tree is the one the landing would leave.** The landing rebases the
+  branch onto the target under the lock before the step, so the guards
+  read the target as it would be after this landing. A budget two branches
+  each meet alone and break together (CLAUDE.md's 40,000 bytes, the bundle
+  size, the compiler ratchet's count) is caught at the second landing,
+  which is held; the project branch never holds the break. Proven on a real
+  repo with a real guard run by the real runner (mergeReview.test.ts "two
+  branches each inside a shared budget alone").
+- **A red guard holds the landing by name.** The answer opens "HELD: guards
+  failed on <branch>: <file> > <test>", quotes the end of the run, and says
+  to fix it on the branch and call again. The gate lists a red test row's
+  failed tests from vitest's JSON report at the end of the row's tail, each
+  with the first line of what it threw (scripts/gate.ts `failedTests`,
+  read back by src/shared/gate.ts `failedTestsOf`): vitest prints the name
+  above a diff and a code frame, which can push it out of the lines a
+  landing quotes. A red typecheck and a red guard are both named in the one
+  answer, each with its own lines.
+- **A guard that cannot run is red, never a pass.** A tool that will not
+  start answers "could not start guards" (gateRun.ts) or its own exit; the
+  runner never turns either into a pass. The guards row names its files
+  (`files` on the step) and, green, passes only when vitest's report shows
+  every one of them with a test passed (`judgeFiles`): vitest runs the
+  rest and exits green when a named file is missing or every test of one is
+  skipped, and a rule file that did not run holds nothing. A green exit
+  with no readable report is red for the same reason. This holds for the
+  row wherever it runs, the batch's end included.
+- **The rows.** No new notice kind and no new step (`GateStepSchema` is
+  the phone's contract). Red guards land a `gate` row, "Gate failed on
+  <branch>, at guards", its detail the failing test. Green, they are one
+  line at the end of the typecheck row's log ("guards passed in 41s"): a
+  row saying "Gate passed" would claim the whole gate ran. The line of a
+  landing in flight says "running typecheck and the guards".
+- **What is as it was.** A thread outside any batch runs the commit tier,
+  which holds the guards row already: no second run. A reviewed project
+  reviews first; a red guard leaves the passed review standing, as a red
+  typecheck does. A batch that lands all at once makes its hold only after
+  both passed, and its end runs both again on a commit it rebased
+  (`landHeld`). A marked thread's rules and a far batch thread's landing
+  are read where they were; the guards run where its typecheck runs, on
+  the host that lands it. Merge anyway runs neither.
+- **Cost.** Measured on the box, 2026-12-19: see "Measured" in
+  .temp-code/reports/r7-landing-guards-handoff.md. The row is one vitest
+  pool of four workers beside the two compilers of a typecheck.
 
 ## A review that failed to run holds the merge
 
