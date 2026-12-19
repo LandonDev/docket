@@ -691,10 +691,12 @@ release-N already here refuses both), pushes
 the branch and the tag in one atomic push, and takes its own bump and tag back
 when that push is refused. The release step then fails in those words; no
 round is taken for it. The call does not
-hold the child's turn through all that: a message from the master (or
-from him) makes it answer "NOT LANDED YET" at once, the landing runs on,
-and its outcome reaches the child as a `<merge-report>`
-(docs/agents/review-before-merge.md).
+hold the child's turn through all that: a landing that must wait in line,
+or a message from the master (or from him), makes it answer "NOT LANDED
+YET" at once, the landing runs on, and its outcome reaches the child as a
+`<merge-report>`. A conflict with the target answers at the call, and the
+landings waiting in one repo's line share one typecheck
+(docs/agents/review-before-merge.md "Landings that do not wait in line").
 
 Why typecheck per land and the commit tier once? A typecheck break is
 named to the thread that made it, which is the one that can fix it. The
