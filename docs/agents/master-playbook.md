@@ -169,3 +169,36 @@ His switch on the everywhere page (`floor`, `src/shared/playbook/floor.ts`). Abs
   rows read it, and the model table stops offering lower rungs. His saved rules are not rewritten.
 - a thread started with `app_start_thread` below it is raised, and the answer's `floor` says from what to what.
 Nothing is refused. A mode rung (`persistent`) is left as asked.
+
+## The ledger and the facts
+
+One append-only table per computer, `batch_ledger` (`src/main/server/playbook/ledger.ts`): one row per batch thread's
+job when it ends, written by the host from records it already keeps, with no model in the loop. The Run record of a
+batch reads the same table; this is its one writer.
+
+- **A row**: the thread's workspace key (`code:<linkId>` or `job:<sector>`, by `threadWorkspaceKey`; a repo linked to a
+  job counts under the job), type, first model and effort, when it started and ended, how it ended (landed, held,
+  given-up, stopped-by-him, report), its first landing (clean, held, failed, none, from its `review` and `gate`
+  notices), review rounds, minutes and kind (`eta_rounds`), whether a plan or a look came first, limit stops and
+  whether it ran again, a restart elsewhere, and the model he moved it to. Unique on `(env_id, session_id,
+  started_at)`; never updated, never dropped by age.
+- **Written**: 10 s after a root batch thread's job closes (`Jobs.onClosed`), so the landing's notices are in. Filled
+  once from everything the ETA tables hold (`playbook.ledger.filled`), then the last two days at each boot, in 25 ms
+  slices off the start path.
+- **What the host now keeps for it**: `sessions.born_model` and `born_reasoning`, set once by an insert trigger, so
+  `session.tune` never moves them; `his_changes`, one row when his own call (`isHisCall`: his window or his client
+  key) moves a batch thread's model. A model picked with a message is not recorded; a dropped computer is not.
+- **The facts** (`src/main/server/playbook/facts.ts`, pure): first landing by shape, model by kind of work, reviews,
+  how batches here end, what he changed, limits, time, size, each `{ id, text, cases, days }`. A fact needs eight
+  cases or it is not made, and none says "best" or "should". The type is `src/shared/playbook/facts.ts`.
+- **A master reads them** once, in its first message: `<before-here>` (`SessionRegistry.beforeHereOf`), at most eight
+  sentences and 1,280 bytes (`firstMessage.playbookFacts`), whole sentences dropped from the end; `''` for a workspace
+  with no past batches. Only a top master. The "Now" line (limits and computers now) is the caller's to give
+  (`factsFor`'s `now`); none is given yet.
+- **A card reads them** with `playbook.facts { sessionId }` (`read`): every fact of that master's workspace on this
+  computer.
+- Rows stay on the computer that ran the thread: a master on the box reads the box's. Sending other computers' rows
+  to the box is slice 9.
+- Proof: `bun scripts/playbook-ledger-proof.ts --fresh` fills a copy of the box's database and prints counts per
+  workspace key; `scripts/playbook-ways-proof.ts` shows a new master and a batch thread reading a line of his on a
+  copy. Both print counts and booleans only.
