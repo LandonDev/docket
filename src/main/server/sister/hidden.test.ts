@@ -100,7 +100,7 @@ describe('the sister is hidden', () => {
     expect(registry.list({ archived: undefined }).map((s) => s.id)).not.toContain(id)
     expect(registry.list({ sisters: true }).map((s) => s.id)).toContain(id)
     expect(store.sessionsOfWorkspace(master.workspaceId!).map((s) => s.id)).not.toContain(id)
-    expect(appListThreads(registry, master).map((t) => t.threadId)).not.toContain(id)
+    expect(appListThreads(registry, master, true).map((t) => t.threadId)).not.toContain(id)
   })
 
   it('reaches no meta or row listener but her own', async () => {
@@ -130,6 +130,15 @@ describe('the sister is hidden', () => {
     expect(hits.hits.map((h) => h.sessionId)).not.toContain(id)
     expect(await appReadThread(registry, id, master)).toBeNull()
     expect(await appReadThread(registry, id)).toBeNull()
+  })
+
+  it('names the board as a source of every answer: it went ahead of every question', async () => {
+    const master = await masterThread()
+    const id = await ask(master)
+    emits.get(id)!({ type: 'assistant-text', text: 'It is on review.', delta: false })
+    emits.get(id)!({ type: 'turn-complete' } as AgentEvent)
+    await settle()
+    expect(sisters.view(master.id).exchanges.at(-1)!.sources[0]).toEqual({ kind: 'board', id: master.id, name: 'the board', changedAt: null })
   })
 
   it('holds no running slot', async () => {

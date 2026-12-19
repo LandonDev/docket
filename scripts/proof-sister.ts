@@ -156,6 +156,18 @@ const waitFor = (id: string, pred: (e: AgentEvent, row: EventRow) => boolean, af
   })
 const evidence: Record<string, unknown>[] = []
 let sisterId: string | null = null
+// Her first request, as the harness reports its context after a turn that reads nothing: her prompt, her tools,
+// the harness's framing, the lead block and these words, with the reply's few tokens.
+{
+  await sisters.open(master.id, 'Reply with the word ok and nothing else. Read nothing.', { kind: 'owner' })
+  sisterId = store.sisterFor(master.id)
+  await waitFor(sisterId!, (e) => e.type === 'turn-complete' || (e.type === 'status' && (e.status === 'error' || e.status === 'idle')), 0)
+  await new Promise((r) => setTimeout(r, 500))
+  const ctx = registry.get(sisterId!)?.context ?? null
+  const reads = registry.eventsAfter(sisterId!, 0).filter((r) => r.event.type === 'tool-call').length
+  console.log(`FIRST request: ${ctx ? `${ctx.tokens} tokens of ${ctx.window ?? "?"}` : 'no context reading'}, reads ${reads}`)
+  evidence.push({ question: 'first request', context: ctx, reads })
+}
 for (const question of questions) {
   const from = sisterId ? store.lastSeq(sisterId) : 0
   const asked = Date.now()
@@ -171,28 +183,33 @@ for (const question of questions) {
   const ex = view.exchanges.at(-1)!
   const row = { question, firstWordMs: first.ts - asked, totalMs: end.ts - asked, tools: [...new Set(tools)], usage, sources: ex.sources.map((s) => s.kind), answer: ex.answer, state: ex.state }
   evidence.push(row)
-  console.log(`ASK   q${evidence.length}: first word ${(row.firstWordMs / 1000).toFixed(1)} s, done ${(row.totalMs / 1000).toFixed(1)} s, tools [${row.tools.map((t) => t.replace('mcp__sister__', '')).join(', ')}], sources ${row.sources.length}, ${ex.answer.length} chars, ${ex.state}`)
-  check(`q${evidence.length} answered`, ex.state === 'done' && ex.answer.length > 0)
-  check(`q${evidence.length} used no tool but hers`, tools.every((t) => t.startsWith('mcp__sister__') || t === 'ToolSearch'), tools.join(','))
-  if (evidence.length === 1) {
+  console.log(`ASK   q${evidence.length - 1}: first word ${(row.firstWordMs / 1000).toFixed(1)} s, done ${(row.totalMs / 1000).toFixed(1)} s, tools [${row.tools.map((t) => t.replace('mcp__sister__', '')).join(', ')}], sources ${row.sources.length}, ${ex.answer.length} chars, ${ex.state}`)
+  check(`q${evidence.length - 1} answered`, ex.state === 'done' && ex.answer.length > 0)
+  check(`q${evidence.length - 1} used no tool but hers`, tools.every((t) => t.startsWith('mcp__sister__') || t === 'ToolSearch'), tools.join(','))
+  if (evidence.length === 2) {
     const pid = registry.harnessPid(id)
     const cmd = pid ? readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0') : []
-    const flag = (name: string): string | null => (cmd.includes(name) ? (cmd[cmd.indexOf(name) + 1] ?? '') : null)
+    // The SDK passes `--name=value`; an in-process server rides the SDK's own channel, never `--mcp-config`.
+    const flag = (name: string): string | null => {
+      const eq = cmd.find((a) => a.startsWith(`${name}=`))
+      return eq !== undefined ? eq.slice(name.length + 1) : cmd.includes(name) ? (cmd[cmd.indexOf(name) + 1] ?? '') : null
+    }
     writeFileSync(join(dir, 'cmdline.json'), JSON.stringify(cmd, null, 2))
     check('her process runs with tool search alone', flag('--tools') === 'ToolSearch', String(flag('--tools')))
     check('no setting source', flag('--setting-sources') === '', JSON.stringify(flag('--setting-sources')))
     check('strict MCP config', cmd.includes('--strict-mcp-config'))
-    const mcp = flag('--mcp-config')
-    check('one server, hers', !!mcp && Object.keys((JSON.parse(mcp) as { mcpServers: object }).mcpServers).join() === 'sister', mcp ?? 'none')
+    check('no MCP server from a file', flag('--mcp-config') === null, String(flag('--mcp-config')))
+    check('only her reads allowed', (flag('--allowedTools') ?? '').split(',').every((t) => t.startsWith('mcp__sister__')), String(flag('--allowedTools')))
+    check('permission mode default', flag('--permission-mode') === 'default')
   }
 }
 
 // ── nothing moved, nothing shows her ──
 check('the master, its rows, facts, batch and timeline are byte-equal', snapshot() === before)
 check('no list holds her', !registry.list().some((s) => s.id === sisterId) && !registry.list({ archived: undefined }).some((s) => s.id === sisterId))
-check('no thread list holds her', !appListThreads(registry, master).some((t) => t.threadId === sisterId))
+check('no thread list holds her', !appListThreads(registry, master, true).some((t) => t.threadId === sisterId))
 check('no thread may read her', (await appReadThread(registry, sisterId!, master)) === null)
-const words = (evidence[0]!.answer as string).split(/\s+/).find((w) => w.length > 6) ?? 'landed'
+const words = (evidence[1]!.answer as string).split(/\s+/).find((w) => w.length > 6) ?? 'landed'
 check('no search finds her', !(await store.searchEvents({ query: words })).hits.some((h) => h.sessionId === sisterId))
 
 writeFileSync(join(dir, 'evidence.json'), JSON.stringify({ masterId: master.id, model, sisterId, evidence }, null, 2), { mode: 0o600 })

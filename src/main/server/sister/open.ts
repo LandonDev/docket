@@ -121,7 +121,12 @@ export class Sisters {
   private fold(sessionId: string, before?: number): SisterExchange[] {
     const { registry } = this.deps
     const rows = registry.events(sessionId, { ...(before !== undefined ? { beforeSeq: before } : {}), tail: SISTER_FOLD_ROWS })
-    return foldExchanges(rows, registry.get(sessionId)?.status ?? null, (id) => (registry.sisterOf(id) ? null : (registry.get(id)?.title ?? null)))
+    const exchanges = foldExchanges(rows, registry.get(sessionId)?.status ?? null, (id) => (registry.sisterOf(id) ? null : (registry.get(id)?.title ?? null)))
+    // Every question went to her with the board ahead of it (`<batch-now>`): the board is a source of every answer.
+    const masterId = registry.sisterOf(sessionId)
+    if (!masterId) return exchanges
+    const board = { kind: 'board' as const, id: masterId, name: 'the board', changedAt: null }
+    return exchanges.map((e) => (e.sources.some((s) => s.kind === 'board') ? e : { ...e, sources: [board, ...e.sources] }))
   }
 
   /** The master as a master, or why it has no sister here. */

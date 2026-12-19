@@ -53,6 +53,6 @@ describe('sisterClaudeOptions', () => {
     expect(deny(await sisterHook({}))).toBe('deny')
     expect(deny(await sisterHook({ tool_name: 'mcp__sister__batch_now' }))).toBeUndefined()
     const verdict = await o.canUseTool!('Bash', {}, { signal: new AbortController().signal, toolUseID: 'x' } as never)
-    expect(verdict.behavior).toBe('deny')
+    expect(verdict?.behavior).toBe('deny')
   })
 })

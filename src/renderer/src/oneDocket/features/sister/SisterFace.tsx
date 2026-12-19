@@ -89,7 +89,7 @@ function Exchange({ exchange: e, masterId, onTold }: { exchange: SisterExchange;
     <li className="flex flex-col gap-3" data-exchange={e.id}>
       <div className="flex flex-col gap-0.5">
         <p className="text-[14px]/[22px] font-medium text-pretty text-foreground">{e.question}</p>
-        <p className="text-[12px]/[16px] text-muted-foreground tabular-nums">{clockTime(e.askedAt)}</p>
+        <p className="text-xs text-muted-foreground tabular-nums">{clockTime(e.askedAt)}</p>
       </div>
       {e.answer ? (
         <AgentMarkdown text={sisterMarkdown(e.answer)} streaming={e.state === "answering"} />
@@ -143,12 +143,12 @@ function Sources({ exchange: e }: { exchange: SisterExchange }) {
     if (s.kind === "thread" && !s.id.includes(":")) workOpenPort.get()?.(s.id);
   };
   return (
-    <div className="flex flex-wrap items-baseline gap-x-1 text-[12px]/[16px] text-muted-foreground" data-sources>
+    <div className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground" data-sources>
       <span className="shrink-0">{e.unknown ? "Looked in" : "From"}</span>
       {e.sources.map((s, i) => (
         <span key={`${s.kind}:${s.id}`} className="inline-flex items-baseline">
           {s.kind === "thread" ? (
-            <Button variant="link" size="xs" className="h-auto p-0 text-[12px]/[16px] text-muted-foreground hover:text-foreground" onClick={() => open(s)}>
+            <Button variant="link" size="xs" className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => open(s)}>
               {s.name}
             </Button>
           ) : (
@@ -169,7 +169,7 @@ function Field({ view, masterId, environmentId, busy }: { view: SisterView; mast
   if (view.refusal)
     return (
       <div className="shrink-0 px-4 pb-3">
-        <p className="mx-auto max-w-[768px] text-[12px]/[16px] text-muted-foreground">{view.refusal}</p>
+        <p className="mx-auto max-w-[768px] text-xs text-muted-foreground">{view.refusal}</p>
       </div>
     );
   const send = async () => {
@@ -196,7 +196,7 @@ function Field({ view, masterId, environmentId, busy }: { view: SisterView; mast
     <div className="shrink-0 px-4 pb-3">
       <div className="mx-auto flex max-w-[768px] flex-col gap-1">
         {failure ? (
-          <p className="text-[12px]/[16px] text-destructive" role="alert">
+          <p className="text-xs text-destructive" role="alert">
             {failure}
           </p>
         ) : null}
@@ -220,7 +220,7 @@ function Field({ view, masterId, environmentId, busy }: { view: SisterView; mast
             </Button>
           )}
         </div>
-        <div className="flex h-6 items-center justify-between gap-2 px-1.5 text-[12px] text-muted-foreground">
+        <div className="flex h-6 items-center justify-between gap-2 px-1.5 text-xs text-muted-foreground">
           <span className="flex shrink-0 items-center gap-1.5">
             <Lock className="size-3.5 shrink-0" />
             <span>Answers only</span>
@@ -245,7 +245,7 @@ function ModelPick({ view, masterId, environmentId }: { view: SisterView; master
       size="sm"
       value={value}
       options={options}
-      className="h-6 min-w-0 max-w-[16rem] shrink border-0 bg-transparent px-1.5 text-[12px] text-muted-foreground shadow-none"
+      className="h-6 min-w-0 max-w-[16rem] shrink border-0 bg-transparent px-1.5 text-xs text-muted-foreground shadow-none"
       onChange={(next) => {
         const was = pick;
         const chosen: SisterPick = next === SAME ? { same: true } : { same: false, model: next };
