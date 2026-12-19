@@ -74,7 +74,7 @@ describe('batchContext', () => {
     const block = await blockFor(reader, [master, reader, ...[...mates].reverse()])
     expect(named(block)).toEqual(['m1', 't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'])
     expect(BATCH_INDEX_MAX).toBe(8)
-    expect(lines(block).at(-2)).toBe('    · …and 4 more — app_list_threads lists them')
+    expect(lines(block).at(-2)).toBe('    · …and 4 more')
   })
 
   it('leaves out the reader itself, every subagent, and the threads of another batch', async () => {
@@ -149,7 +149,7 @@ describe('batchContext', () => {
       const block = await blockFor(reader, all)
       expect(named(block)).toEqual(['jm', 'j1'])
       expect(block).not.toContain('secret')
-      expect(lines(block).at(-2)).toBe('    · …and 1 more — app_list_threads lists them')
+      expect(lines(block).at(-2)).toBe('    · …and 1 more')
     })
 
     it('a job’s batch in a linked repo: the job’s Work threads and its marked threads, no plain thread and no other job’s', async () => {
@@ -166,7 +166,7 @@ describe('batchContext', () => {
       expect(named(block)).toEqual(['jm', 'j1', 'c1'])
       expect(block).not.toContain('Other job')
       expect(block).not.toContain('A plain thread')
-      expect(lines(block).at(-2)).toBe('    · …and 2 more — app_list_threads lists them')
+      expect(lines(block).at(-2)).toBe('    · …and 2 more')
     })
 
     it('a plain code thread: never a job thread’s title, linked workspace or not, nor its master’s', async () => {
@@ -183,7 +183,7 @@ describe('batchContext', () => {
         expect(lines(block)[1]).toBe("You are one thread of a master's batch.")
         expect(named(block)).toEqual(['c2'])
         expect(block).not.toMatch(/Payroll|Job master|\bjm\b|\bj1\b|\bc1\b/)
-        expect(lines(block).at(-2)).toBe('    · …and 2 more — app_list_threads lists them')
+        expect(lines(block).at(-2)).toBe('    · …and 2 more')
       }
     })
 
@@ -191,11 +191,29 @@ describe('batchContext', () => {
       const master = work('jm', { isMaster: true })
       const reader = thread('c0', { projectId: 'p-plain', masterId: 'jm' })
       const all = [master, reader, work('j1', { masterId: 'jm' }), work('j2', { masterId: 'jm' })]
-      expect(lines(await blockFor(reader, all)).slice(2, 4)).toEqual(['Other threads of this batch on this computer:', '    · 2 threads — app_list_threads lists them'])
+      expect(lines(await blockFor(reader, all)).slice(2, 3)).toEqual(['This batch has 2 other threads on this computer.'])
       const plainMaster = code('m1', { isMaster: true })
       const one = code('t1', { masterId: 'm1' })
       const failing = await batchContext({ reader: code('t0', { masterId: 'm1' }), master: plainMaster, masterHost: null, threads: [plainMaster, one], reach: () => Promise.reject(new Error('link down')) })
-      expect(lines(failing)).toEqual(['<batch-context>', "You are one thread of a master's batch.", 'Other threads of this batch on this computer:', '    · 1 thread — app_list_threads lists them', '</batch-context>'])
+      expect(lines(failing)).toEqual(['<batch-context>', "You are one thread of a master's batch.", 'This batch has 1 other thread on this computer.', '</batch-context>'])
+    })
+
+    it('a code batch that holds a job thread, after the link is cut: each side counts the other and names nothing', async () => {
+      const master = thread('m1', { projectId: 'p-linked', isMaster: true, title: 'Ship the site' })
+      const plain = thread('c1', { projectId: 'p-linked', masterId: 'm1', title: 'Fix the footer' })
+      const job = work('j1', { masterId: 'm1', title: 'Draft the flyer' })
+      const all = [master, plain, job]
+      // While the link stands the job thread reads the code side whole, and the code thread counts the job thread.
+      expect(named(await blockFor(job, all))).toEqual(['m1', 'c1'])
+      expect(named(await blockFor(plain, all))).toEqual(['m1'])
+      const cut: ScopeFacts = { ...factsOf(all), links: () => [] }
+      const after = (reader: SessionMeta): Promise<string | null> =>
+        batchContext({ reader, master, masterHost: null, threads: all, reach: (s) => reach(cut, { session: reader }, s) })
+      expect(lines(await after(job))).toEqual(['<batch-context>', "You are one thread of a master's batch.", 'This batch has 1 other thread on this computer.', '</batch-context>'])
+      const code = await after(plain)
+      expect(named(code)).toEqual(['m1'])
+      expect(lines(code).at(-2)).toBe('This batch has 1 other thread on this computer.')
+      expect(code).not.toMatch(/Draft the flyer|j1/)
     })
 
     it('asks the reach of the master and the eight newest alone', async () => {
@@ -220,6 +238,17 @@ describe('batchContext', () => {
     expect(block).not.toMatch(/\/w\/|\.md|threads\//)
   })
 
+  it('cuts a title by code point, and keeps it inside its quotes', async () => {
+    const master = code('m1', { isMaster: true, title: 'Ship "the guide" now' })
+    const reader = code('t0', { masterId: 'm1' })
+    const mate = code('t1', { masterId: 'm1', title: '🧵'.repeat(80) })
+    const block = (await blockFor(reader, [master, reader, mate]))!
+    expect(lines(block)[1]).toBe(`You are one thread of the batch of master "Ship 'the guide' now" (m1).`)
+    expect(lines(block)[4]).toContain(`"${'🧵'.repeat(59)}…"`)
+    // No half of a pair is left by the cut.
+    expect(block).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
+  })
+
   it('counts a thread whose reach has not answered in time, and waits no longer', async () => {
     const master = code('m1', { isMaster: true })
     const reader = code('t0', { masterId: 'm1' })
@@ -229,7 +258,7 @@ describe('batchContext', () => {
     await vi.advanceTimersByTimeAsync(BATCH_REACH_WAIT_MS)
     const block = await pending
     expect(named(block)).toEqual(['m1', 't2'])
-    expect(lines(block).at(-2)).toBe('    · …and 1 more — app_list_threads lists them')
+    expect(lines(block).at(-2)).toBe('    · …and 1 more')
   })
 
   it('stays under its byte budget whatever the titles hold, counting the rows it drops', async () => {
@@ -248,6 +277,6 @@ describe('batchContext', () => {
     const rows = named(block).length - 1
     expect(rows).toBeGreaterThan(0)
     expect(rows).toBeLessThan(8)
-    expect(lines(block).at(-2)).toBe(`    · …and ${30 - rows} more — app_list_threads lists them`)
+    expect(lines(block).at(-2)).toBe(`    · …and ${30 - rows} more`)
   })
 })

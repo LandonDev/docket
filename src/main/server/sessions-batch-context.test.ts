@@ -187,7 +187,7 @@ describe('a job master’s batch', () => {
     ;(registry as unknown as { notifyMeta: (m: SessionMeta) => void }).notifyMeta(stamped)
     await registry.send(plain.id, 'hello')
     expect(batchOf(plain.id)).toBe(
-      ['<batch-context>', "You are one thread of a master's batch.", 'Other threads of this batch on this computer:', '    · 2 threads — app_list_threads lists them', '</batch-context>'].join('\n')
+      ['<batch-context>', "You are one thread of a master's batch.", 'This batch has 2 other threads on this computer.', '</batch-context>'].join('\n')
     )
     expect(first(plain.id)).not.toMatch(/Run the flyers|Draft the flyer|Check the dates/)
   })

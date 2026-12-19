@@ -34,10 +34,11 @@ export interface BatchFacts {
   waitMs?: number
 }
 
-/** A title on one line, inside the block: no line break, no tag of its own, a bounded length. */
+/** A title on one line, inside the block and inside its quotes: no line break, no tag of its own, no double quote,
+ *  a bounded length counted in code points, so a cut never leaves half of a pair. */
 const titleOf = (s: SessionMeta): string => {
-  const t = s.title.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim()
-  return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1)}…` : t
+  const t = [...s.title.replace(/[<>]/g, '').replace(/"/g, "'").replace(/\s+/g, ' ').trim()]
+  return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1).join('')}…` : t.join('')
 }
 
 /** The other root threads of the reader's batch, newest first: never the reader, never a subagent. */
@@ -70,13 +71,12 @@ export async function batchContext(f: BatchFacts): Promise<string | null> {
     .map((s) => `    · ${s.isMaster ? 'master' : (s.threadType ?? 'thread')}: "${titleOf(s)}" (${s.status}, updated ${ago(s.updatedAt)}) — app_read_thread ${s.id}`)
   const block = (named: readonly string[]): string => {
     const rest = mates.length - named.length
+    // A counted thread gets no pointer: no tool lists a batch, and a reader may not open every thread it counts.
     const list = !mates.length
       ? ['No other threads of this batch on this computer yet.']
-      : [
-          named.length ? 'Other threads of this batch on this computer, newest first:' : 'Other threads of this batch on this computer:',
-          ...named,
-          ...(rest ? [`    · ${named.length ? `…and ${rest} more` : `${rest} ${rest === 1 ? 'thread' : 'threads'}`} — app_list_threads lists them`] : [])
-        ]
+      : named.length
+        ? ['Other threads of this batch on this computer, newest first:', ...named, ...(rest ? [`    · …and ${rest} more`] : [])]
+        : [`This batch has ${rest} other ${rest === 1 ? 'thread' : 'threads'} on this computer.`]
     return ['<batch-context>', ...head, ...list, '</batch-context>'].join('\n')
   }
   // The budget holds whatever the titles are made of: the oldest named rows give way and are counted.
