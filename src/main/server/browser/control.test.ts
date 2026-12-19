@@ -19,11 +19,12 @@ describe('who drives a page (T3 Code\'s SessionControl)', () => {
     const c = new SessionControl('t1')
     let release!: () => void
     const first = c.agent('t1', () => new Promise<string>((r) => (release = () => r('first'))))
-    const second = c.agent('t1', async () => 'second')
+    const second = c.agent('t1', async () => 'second').catch((e: unknown) => e)
+    await new Promise((r) => setTimeout(r, 0))
     const taking = c.take('w')
     release()
     expect(await first).toBe('first')
-    await expect(second).rejects.toBeInstanceOf(BrowserControlInterrupted)
+    expect(await second).toBeInstanceOf(BrowserControlInterrupted)
     await taking
     expect(c.controller).toBe('w')
   })

@@ -133,6 +133,7 @@ function PageSurface({ page }: { page: BrowserPage }) {
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof MutationObserver === "undefined") return;
+    let was = false;
     const check = (): void => {
       const r = el.getBoundingClientRect();
       const over = [...document.querySelectorAll<HTMLElement>(LAYERS)].some((l) => {
@@ -140,11 +141,12 @@ function PageSurface({ page }: { page: BrowserPage }) {
         const o = l.getBoundingClientRect();
         return o.width > 0 && o.height > 0 && o.left < r.right && o.right > r.left && o.top < r.bottom && o.bottom > r.top;
       });
-      setCovered((was) => {
-        if (over && !was) void bridge()?.freeze(id).then((url) => setStill(url));
-        if (!over && was) setStill(null);
-        return over;
-      });
+      if (over === was) return;
+      was = over;
+      setCovered(over);
+      // no still (the page has not painted): the page steps aside all the same, so the layer is never under it
+      if (over) void bridge()?.freeze(id).then((url) => (!was ? undefined : url ? setStill(url) : void bridge()?.hide(id)));
+      else setStill(null);
     };
     const mo = new MutationObserver(check);
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-open", "data-closed", "style"] });
