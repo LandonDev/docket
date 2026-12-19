@@ -52,7 +52,7 @@ export type WorkspaceProject = {
   lifeosProjectId: string | null
   homeLinkId: string | null
   branch: string | null
-  state: 'active' | 'done' | 'archived'
+  state: 'active' | 'done' | 'archived' | 'earlier'
   steps: unknown[]
   rules: string
   updatedAt: number
