@@ -208,9 +208,10 @@ import {
   systemPromptMechanics,
   threadPreamble
 } from './threads'
+import { batchContext } from './batchContext'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
-import { askFarRule, batchMembershipOf, chatPinsItself, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
+import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
 import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
@@ -5814,6 +5815,20 @@ export class SessionRegistry {
           : ''
         out = `<thread-instructions>\n${note}${preamble}\n</thread-instructions>\n\n${out}`
       }
+      // A batch thread opens knowing its batch (batchContext.ts): the batch-mates this computer holds, named only
+      // where this thread reads them whole, and one pointer to its master's notes. Whatever window started it.
+      const masterId = first && !meta.parentId ? meta.masterId : null
+      if (masterId) {
+        const master = this.store.getSession(masterId) ?? null
+        const batch = await batchContext({
+          reader: meta,
+          master,
+          masterHost: master ? null : farMasterHost(meta, (id) => this.store.getSession(id) ?? null),
+          threads: this.indexOf().byMaster.get(masterId) ?? [],
+          reach: (s) => this.reachOf(meta, s)
+        })
+        if (batch) out = `${batch}\n\n${out}`
+      }
       // Shared context (M8): root project threads open knowing the project —
       // the journal, the sibling transcripts, the journal-append contract.
       if (first && !meta.parentId && meta.projectId) {
@@ -5824,7 +5839,8 @@ export class SessionRegistry {
             meta,
             project,
             ws?.name ?? null,
-            this.store.sessionsOfProject(meta.projectId),
+            // The batch block above speaks for the master and the batch's threads: the list holds neither.
+            this.store.sessionsOfProject(meta.projectId).filter((s) => !masterId || (s.id !== masterId && (s.parentId || s.masterId !== masterId))),
             this.sharedReportsRootFor(meta),
             (id) => {
               const s = this.store.getSession(id)

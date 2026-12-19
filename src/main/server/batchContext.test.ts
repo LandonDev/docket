@@ -3,7 +3,7 @@ import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import { PROMPT_BUDGET } from '@shared/promptBudget'
-import { BATCH_INDEX_MAX, batchContext, batchMates } from './batchContext'
+import { BATCH_INDEX_MAX, BATCH_REACH_WAIT_MS, batchContext, batchMates } from './batchContext'
 import { reach, type Reach, type ScopeFacts } from './work/scope'
 
 /**
@@ -218,6 +218,18 @@ describe('batchContext', () => {
     expect(block.match(/<\/?[a-z-]+>/g)).toEqual(['<batch-context>', '</batch-context>'])
     expect(lines(block)[4]).toContain(`"${'long '.repeat(40).slice(0, 59)}…"`)
     expect(block).not.toMatch(/\/w\/|\.md|threads\//)
+  })
+
+  it('counts a thread whose reach has not answered in time, and waits no longer', async () => {
+    const master = code('m1', { isMaster: true })
+    const reader = code('t0', { masterId: 'm1' })
+    const slow = code('t1', { masterId: 'm1' })
+    const quick = code('t2', { masterId: 'm1' })
+    const pending = batchContext({ reader, master, masterHost: null, threads: [slow, quick], reach: (s) => (s.id === 't1' ? new Promise<Reach>(() => {}) : 'words') })
+    await vi.advanceTimersByTimeAsync(BATCH_REACH_WAIT_MS)
+    const block = await pending
+    expect(named(block)).toEqual(['m1', 't2'])
+    expect(lines(block).at(-2)).toBe('    · …and 1 more — app_list_threads lists them')
   })
 
   it('stays under its byte budget whatever the titles hold, counting the rows it drops', async () => {

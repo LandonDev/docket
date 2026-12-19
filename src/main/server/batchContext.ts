@@ -15,6 +15,8 @@ import type { Reach } from './work/scope'
 /** The rows the block names at most, as the project block's list does. */
 export const BATCH_INDEX_MAX = 8
 const TITLE_MAX = 60
+/** How long a first message waits on the reach rule for its batch block; what has not answered by then is counted. */
+export const BATCH_REACH_WAIT_MS = 3_000
 const bytes = (s: string): number => Buffer.byteLength(s, 'utf8')
 
 export interface BatchFacts {
@@ -27,8 +29,9 @@ export interface BatchFacts {
   /** The threads this computer holds; the block keeps the roots of the reader's batch. */
   threads: readonly SessionMeta[]
   /** What the reader's model may have of a thread here. Asked of the master and the rows the block may name alone;
-   *  an answer that fails counts as the state. */
+   *  an answer that fails, or comes after `waitMs`, counts as the state. */
   reach: (thread: SessionMeta) => Reach | Promise<Reach>
+  waitMs?: number
 }
 
 /** A title on one line, inside the block: no line break, no tag of its own, a bounded length. */
@@ -47,10 +50,13 @@ export function batchMates(reader: SessionMeta, threads: readonly SessionMeta[])
 export async function batchContext(f: BatchFacts): Promise<string | null> {
   const { reader, master } = f
   if (reader.parentId || !reader.masterId) return null
-  const full = async (s: SessionMeta): Promise<boolean> => (await Promise.resolve().then(() => f.reach(s)).catch(() => 'state' as const)) === 'words'
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<'state'>((resolve) => (timer = setTimeout(() => resolve('state'), f.waitMs ?? BATCH_REACH_WAIT_MS)))
+  const full = async (s: SessionMeta): Promise<boolean> =>
+    (await Promise.race([Promise.resolve().then(() => f.reach(s)).catch(() => 'state' as const), late])) === 'words'
   const mates = batchMates(reader, f.threads)
   const newest = mates.slice(0, BATCH_INDEX_MAX)
-  const [readsMaster, ...reads] = await Promise.all([master ? full(master) : false, ...newest.map(full)])
+  const [readsMaster, ...reads] = await Promise.all([master ? full(master) : false, ...newest.map(full)]).finally(() => clearTimeout(timer))
   const far = !master && f.masterHost ? `${f.masterHost}:${reader.masterId}` : null
   const head = master
     ? readsMaster

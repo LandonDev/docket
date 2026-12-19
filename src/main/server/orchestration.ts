@@ -594,6 +594,19 @@ export function setBatchOwnerLookup(lookup: ((sessionId: string) => string | nul
   ownerLookup = lookup
 }
 
+/** The host that holds a batch thread's master when this one holds no row of it: the thread's own owner mark (that
+ *  host started it here), else the mark its starter's membership came through (a far batch's thread started it here).
+ *  Null when nobody recorded one. */
+export function farMasterHost(
+  thread: Pick<SessionMeta, 'id' | 'masterId' | 'startedBy'>,
+  lookup: (id: string) => (Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId'> & { archived?: boolean }) | null = (id) => registry?.get(id) ?? null
+): string | null {
+  const own = ownerLookup?.(thread.id)
+  if (own) return own
+  const from = thread.startedBy ? batchMembershipFrom(lookup(thread.startedBy), lookup) : null
+  return from && from.masterId === thread.masterId ? (from.owner ?? null) : null
+}
+
 /** Whether a master's row, read on the host that holds it, runs no batch any more: archived, or no longer a master.
  *  No row (a master on another host, or one deleted) says nothing here. */
 export function batchGone(master: (Pick<SessionMeta, 'isMaster'> & { archived?: boolean }) | null | undefined): boolean {
