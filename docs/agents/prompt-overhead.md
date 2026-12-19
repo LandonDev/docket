@@ -295,6 +295,17 @@ the words `threadPreamble` builds. `script:measure-first-request` was not run be
 tree and a live request per model, and this change adds bytes to the first user message alone, which the test
 counts exactly.
 
+**The batch block** (2026-12-19, docs/agents/master-threads.md). A root thread with a master opens with
+`<batch-context>` after the project block: 258 bytes for a batch's first thread, 595 with the master and three
+batch-mates named, 1,586 at its fullest (a far master, eight rows, titles cut at 60 characters), under
+`firstMessage.batchContext` (1,792); src/main/server/promptBudget.test.ts measures the fullest. The project block
+loses a row for each batch-mate and for the master, so a full batch's first message grows by less than the block.
+A thread with no master pays nothing: `script:measure-first-request` on the box, before (e91492b7b) and after, has
+"The first message" at 5,894 bytes for claude-fable-5-2 and 6,021 for claude-opus-5-5 both times. The whole
+request read 178,690 then 162,309 bytes, and 174,455 then 158,398: the 16 KB between is the CLI's own reminder of
+the checkout's recent commits (18,056 then 2,006 bytes), no part of what the host sends. The Codex lane saw no
+first request on either tree.
+
 **Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
 moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
 know before it touches the subject, and the link: about 150 bytes for a new subject, at most a five-word gloss per
