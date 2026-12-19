@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAntigravityHost } from '@shared/antigravity'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_HOME, WORK_SETTING_KEY } from '@shared/work'
+import { projectPlanPathFor } from '@shared/projectPlan'
 import { configureAddonScope, visibleAddons, workspaceIdOf } from '../addons/scope'
 import { appListThreads, appReadThread, appStartThread, setAppCrossHost, setAppSkillTools, setAppToolsRegistry, WORK_PLAN_STAYS, WORK_SKILL_REFUSAL, workSkillRefusal } from '../apptools'
 import { skillWrite } from '../skills/tools'
@@ -167,11 +168,14 @@ describe('with the Work switch on', () => {
     expect(store.getSession(chat.id)?.scope).toBe('work')
   })
 
-  it('makes a Work plan or build, refuses a project plan, and one on a harness with no fence', async () => {
+  it('makes a Work thread of every type a new thread may take, refuses the retired one, and one on a harness with no fence', async () => {
     const purdue = await workWorkspace('purdue')
     expect(await registry.create({ threadType: 'implementation', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'implementation' })
     expect(await registry.create({ threadType: 'planning', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'planning' })
-    await expect(registry.create({ threadType: 'project-plan', workspaceId: purdue.id })).rejects.toThrow(/a chat, a research, a planning or an implementation thread/)
+    // a project plan of the job and a prototype of its things: Work threads in the job's own folder, their file there
+    expect(await registry.create({ threadType: 'project-plan', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'project-plan', workspaceId: purdue.id, cwd: purdue.path, planPath: projectPlanPathFor(purdue.path) })
+    expect(await registry.create({ threadType: 'prototype', workspaceId: purdue.id })).toMatchObject({ scope: 'work', threadType: 'prototype', workspaceId: purdue.id, cwd: purdue.path })
+    await expect(registry.create({ threadType: 'orchestration', workspaceId: purdue.id })).rejects.toThrow(/a chat, a research, a planning, a project-plan, an implementation or a prototype thread/)
     await expect(registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'cursor', model: 'composer-2.5' })).rejects.toThrow(/not offered for Work/)
     // Codex and Muse are offered: the bridge answers only as its own thread (docs/agents/app-bridge.md), and each harness is fenced
     expect(await registry.create({ threadType: 'chat', workspaceId: purdue.id, provider: 'codex', model: 'gpt-6.1-sol' })).toMatchObject({ scope: 'work', provider: 'codex' })
@@ -186,7 +190,12 @@ describe('with the Work switch on', () => {
     }
     // nor does a Work thread become one later
     const thread = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
-    await expect(registry.retype(thread.id, 'project-plan')).rejects.toThrow(WorkRefused)
+    await expect(registry.retype(thread.id, 'orchestration')).rejects.toThrow(WorkRefused)
+    // a retype keeps the row's scope, workspace and folder, whatever the type
+    for (const threadType of ['project-plan', 'prototype', 'implementation', 'chat'] as const) {
+      await registry.retype(thread.id, threadType)
+      expect(registry.get(thread.id)).toMatchObject({ threadType, scope: 'work', workspaceId: purdue.id, cwd: purdue.path })
+    }
     await registry.retype(thread.id, 'planning')
     expect(registry.get(thread.id)).toMatchObject({ threadType: 'planning', scope: 'work' })
     await registry.retype(thread.id, 'research')
@@ -303,7 +312,6 @@ describe('with the Work switch on', () => {
       const before = registry.list().length
       expect(await start({ projectId })).toMatch(/^refused: project "main" is outside this Work thread's workspace/)
       expect(await start({ projectId: cosmicProject.id })).toMatch(/^refused: project "budget" is outside/)
-      expect(await start({ threadType: 'project-plan' })).toMatch(/^refused: a Work thread is a chat, a research, a planning or an implementation thread/)
       expect(await start({ provider: 'cursor', model: 'auto' })).toMatch(/not offered for Work/)
       expect(registry.list()).toHaveLength(before)
       const started = (await start({})) as { threadId: string }

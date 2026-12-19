@@ -198,7 +198,11 @@ describe('code → Work across a link', () => {
     const into = (await start(codeThread.id, { workspaceId: job.id, threadType: 'research' })) as { threadId: string }
     const made = registry.get(into.threadId)!
     expect(made).toMatchObject({ scope: 'work', workspaceId: job.id, threadType: 'research', linkFrom: { host: HERE, workspaceId: code.id, by: 'thread' } })
-    expect(await start(codeThread.id, { workspaceId: job.id, threadType: 'project-plan' })).toMatch(/^refused: a Work thread is a chat, a research, a planning or an implementation thread/)
+    // any type a new thread may take, and each stamped the same
+    for (const threadType of ['project-plan', 'prototype'] as const) {
+      const typed = (await start(codeThread.id, { workspaceId: job.id, threadType })) as { threadId: string }
+      expect(registry.get(typed.threadId), threadType).toMatchObject({ scope: 'work', workspaceId: job.id, threadType, linkFrom: made.linkFrom })
+    }
   })
 
   it('a code thread naming an unlinked job, or a job\'s project, is refused', async () => {

@@ -263,6 +263,32 @@ describe('Claude: the driver\'s spawn', () => {
     }
   })
 
+  // A window may send any type (stale, or not his): the type picks the thread's words and its own app tools, and nothing of the fence.
+  it('the type a Work thread takes moves none of the fence: the same servers, allowed and denied tools and Work tools for every type', async () => {
+    const toolsOf = (options: Options, server: string): string[] =>
+      Object.keys((options.mcpServers?.[server] as unknown as { instance?: { _registeredTools?: Record<string, unknown> } } | undefined)?.instance?._registeredTools ?? {}).sort()
+    const facts = (options: Options) => ({
+      fence: fenceOf(options),
+      servers: Object.keys(options.mcpServers ?? {}).sort(),
+      allowed: [...(options.allowedTools ?? [])].sort(),
+      denied: [...(options.disallowedTools ?? [])].sort(),
+      mode: options.permissionMode,
+      work: toolsOf(options, 'work'),
+      orchestrator: toolsOf(options, 'orchestrator')
+    })
+    const chat = await spawnOptions({ id: 'wt-chat', scope: 'work', threadType: 'chat' })
+    expect(facts(chat).fence).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: [...WORK_DENIED_TOOLS], hooks: 5, standing: true })
+    // The app tools a type adds are its own deliverable's, each acting on the thread's own folder or starting a thread by the scope rule.
+    const own: Record<string, string[]> = { research: [], planning: ['plan_complete'], 'project-plan': ['plan_complete'], implementation: [], prototype: ['build_look', 'pin_look'] }
+    for (const threadType of ['research', 'planning', 'project-plan', 'implementation', 'prototype'] as const) {
+      const options = await spawnOptions({ id: `wt-${threadType}`, scope: 'work', threadType })
+      expect(facts(options), threadType).toEqual(facts(chat))
+      const app = toolsOf(options, 'app')
+      expect(app.filter((tool) => !toolsOf(chat, 'app').includes(tool)), threadType).toEqual(own[threadType])
+      expect(toolsOf(chat, 'app').filter((tool) => !app.includes(tool)), threadType).toEqual([])
+    }
+  })
+
   it('a thread a pillar narrowed (a mail chat) is also denied its shell, file writes and web, by flag and by the fence; another Work thread is not', async () => {
     const narrowed = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch']
     const pillar = { id: 'mail', ensure: () => {}, harnessDenied: (id: string) => (id === 'wf-mail' ? narrowed : []) } as never

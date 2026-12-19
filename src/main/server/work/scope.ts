@@ -156,13 +156,17 @@ export class WorkRefused extends Error {
 
 export const WORK_OFF = 'Work is off on this host'
 /**
- * The types a Work thread may take, root or started: a chat (a master is one with the pin), a research thread, and a
- * plan and its build, which a long job hands its parts to. A project plan is code's, and so is a prototype: when that
- * type lands (lane C3) it is not a Work type, because a look is built from a codebase's own components.
+ * The types a Work thread may take, root or started: every type a new thread may take. A chat (a master is one with
+ * the pin), a research thread, a plan and its build, a project plan of the whole job, and a prototype whose looks are
+ * pages and pictures in the job's folder. The type picks the thread's instructions and its own app tools
+ * (plan_complete, pin_look); it never picks the scope, the fence, the Work tools or a grant: `scopeAtBirth` settles
+ * those from the workspace, the parent and the starter before it reads the type (docs/agents/work-scope.md "Types").
+ * Orchestration is retired for every thread, so no Work thread is one.
  */
-export const WORK_THREAD_TYPES: readonly ThreadType[] = ['chat', 'research', 'planning', 'implementation']
+export const WORK_THREAD_TYPES: readonly ThreadType[] = ['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype']
 /** The refusal for any other type, in the words a model reads. */
-export const notWorkTypeWords = (type: string): string => `refused: a Work thread is a chat, a research, a planning or an implementation thread, not ${type}.`
+export const notWorkTypeWords = (type: string): string =>
+  `refused: a Work thread is a chat, a research, a planning, a project-plan, an implementation or a prototype thread, not ${type}.`
 
 /**
  * The harnesses a Work thread may run on. One is offered only when every
@@ -722,7 +726,7 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     return null
   }
   if (!input.enabled) throw new WorkRefused(WORK_OFF)
-  // A subagent has no type of its own; a root is one of WORK_THREAD_TYPES.
+  // A subagent has no type of its own; a root is one of WORK_THREAD_TYPES. Read last: the scope above never turned on it.
   if (!asked.parentId && !(asked.threadType && WORK_THREAD_TYPES.includes(asked.threadType)))
     throw new WorkRefused(notWorkTypeWords(asked.threadType ? `"${asked.threadType}"` : 'an untyped one'))
   return { scope: 'work', workspace, from, ...(linkFrom ? { linkFrom } : {}) }

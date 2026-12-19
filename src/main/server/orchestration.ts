@@ -2110,6 +2110,14 @@ independent review, a second opinion — and supervise what you spawn.`
 /** Mechanics for prototype threads (docs/agents/prototype-threads.md): the
  *  looks are the work, and a subagent builds one look at most. */
 export function prototypeSpawnPrompt(session: SessionMeta): string {
+  // A job's prototype has no repo: its looks are pages and pictures in its own folder.
+  if (sessionScopeOf(session) === 'work')
+    return `${mechanicsFor(session)}
+
+This is a PROTOTYPE thread: its deliverable is looks pinned with pin_look.
+Make the looks yourself by default; spawn one implementer per look when
+several can be made at once (give each a file of its own in this thread's
+folder), and supervise what you spawn.`
   return `${mechanicsFor(session)}
 
 This is a PROTOTYPE thread: its deliverable is looks pinned with pin_look,
@@ -2146,6 +2154,19 @@ plan as their reports land.`
 /** Mechanics for project-plan threads: explorers survey the project in
  *  parallel; nothing is built and nothing is started from here. */
 export function projectPlanSpawnPrompt(session: SessionMeta): string {
+  // A job's project plan surveys its mail, documents and files, never a codebase.
+  if (sessionScopeOf(session) === 'work')
+    return `${mechanicsFor(session)}
+
+This is a PROJECT PLAN thread: your deliverable is the plan document of
+the whole job (Goals, Current state, Milestones, Risks, Open questions),
+and subagents exist to survey the job for it. Spawn explorers to read its
+mail, its documents and the open work in parallel — one per area, each
+with a self-contained brief — or a reviewer for an independent read on a
+milestone split. Never implementers: nothing gets made from this thread,
+no subagent writes anything beyond notes, and no thread of any type is
+started from here. Fold what they find into the plan as their reports
+land.`
   return `${mechanicsFor(session)}
 
 This is a PROJECT PLAN thread: your deliverable is the project plan

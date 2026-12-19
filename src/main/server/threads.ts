@@ -181,8 +181,8 @@ Handoffs: when the user says to go ahead and names a thread type (plan / impleme
 When the user says to go ahead with more than a small fix and names no thread type (and you did not just name research), ask exactly one question — which thread type — and start it on their answer. That is the only handoff question allowed.
 Confirm only destructive or outward-facing actions: prod changes, deletes, sending things.`
 
-/** A Work chat's handoffs: research, a fresh chat, a plan of the job or a thread that does it (WORK_THREAD_TYPES). */
-const workChatHandoffs = (id: string): string => `Handoffs: when the user says to go ahead with research, start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research. When the user asks for a fresh chat, a plan of the job or a thread that does it, start one the same way (threadType 'chat' / 'planning' / 'implementation').
+/** A Work chat's handoffs: research, a fresh chat, a plan of the job, a thread that does it or looks to pick from (WORK_THREAD_TYPES). */
+const workChatHandoffs = (id: string): string => `Handoffs: when the user says to go ahead with research, start a research thread NOW with app_start_thread (threadType 'research'; research runs on claude) with seedThreadIds: ["${id}"] so it starts from this conversation — no confirmation, no summary of what you are about to do. A "go" right after you said the ask is a research job names research. When the user asks for a fresh chat, a plan of the job, a thread that does it or looks to pick from, start one the same way (threadType 'chat' / 'planning' / 'implementation' / 'prototype').
 Confirm only destructive or outward-facing actions: deletes, sending things.`
 
 /** A Work plan: the steps of a job and what each needs from the user; plan_complete starts its build as in code (planFlow.ts). */
@@ -199,6 +199,44 @@ ${app}`
 const workBuild = (session: SessionMeta, opening: string, questions: string, app: string): string => `${session.planPath ? opening : WORK_BUILD_OPENING(questions)}
 Every send, post, share, publish or delete still goes through the hold, as in any Work thread: make it with your tools and carry on; it runs when the user presses. Finished work is the job's files, documents and held acts.
 ${buildListRules(session)}
+${spawnNote(session)}
+${app}`
+
+/**
+ * A Work project plan: the whole job's goals and milestones, in the sections a code project plan keeps (the plan's
+ * parser and its options card read them, shared/projectPlan.ts). Nothing lands in a job, so the app ticks no
+ * milestone: he ticks it in the plan, or tells the thread.
+ */
+const workProjectPlan = (session: SessionMeta, questions: string, app: string): string => `You are running a PROJECT PLAN thread for a job — survey the WHOLE job and write the plan it works from for a long time: not one task, the whole line of work. Your deliverable is the plan document, never the work itself.
+Work in this order: read the job's own material FIRST (its mail, documents, the files in its folder, the threads before this one) — spawn explorers for the parts you cannot read yourself in one pass, one per area, and fold what they find in; then, BEFORE writing a draft, ask the user the decisions that shape the plan (goals and their priority, what is in and out, the order of milestones — options with trade-offs, a recommended one marked); only then write the plan around their answers.
+${questions}
+Write the plan to ${session.planPath} (create parent directories) as soon as you have a first draft and keep it updated with Edit as the discussion evolves — it is rendered live to the user. Keep EXACTLY these sections, in this order, each a \`##\` heading:
+## Goals — what the job is for, in priority order.
+## Current state — what exists today and how far along it is, with file paths.
+## Milestones — one \`###\` heading per milestone, numbered and unticked: \`### [ ] 1. <title>\`, followed by three lines \`- Scope: …\` (with what it needs from the user: a decision, a sign-in, a file, a press on a held send), \`- Dependencies: …\` (milestone numbers, or none) and \`- Done when: …\` (a condition someone can check). Each milestone is the size of ONE thread's work; order them so dependencies come first. Tick a milestone only when the user tells you it is done: he ticks it in the plan, and a job has nothing to land for the app to tick it by.
+## Risks — what could sink the plan and what the plan does about it.
+## Open questions — what is still undecided, and who decides.
+When the plan is complete and every decision is settled, call plan_complete once (it marks the document complete) and STOP — do not ask what to do next, and never start a thread from here: the user picks the next milestone from the options the plan shows. A later message in this thread revises the plan: edit the document in place, keep the ticks that are there, and call plan_complete again when the revision is settled.
+NEVER shell out to another AI CLI (\`claude\`, \`claude -p\`, \`codex exec\`, \`cursor-agent\`) for anything — read with your own tools and your explorers.
+${app}`
+
+/** Where a job's prototype finds what its looks are built from: the workspace's setting, else the job's own brand and templates. */
+const workDesignNote = (designSystem?: DesignSystem | null): string =>
+  designSystem
+    ? designSystemWords(designSystem)
+    : "find what this job's things are made from before you draw anything: a brand guide, a template (a deck, a document, a form) or earlier work of the same kind in its folder and its documents, and any add-on that serves a component library."
+
+/**
+ * A Work prototype: looks of one thing of the job (a page, a slide, a document, a form), each a page or a picture in
+ * the thread's folder. No repo, so no branch, worktree or dev server; nothing is sent, and the pick starts a Work build.
+ */
+const workPrototype = (session: SessionMeta, designSystem: DesignSystem | null, questions: string, app: string): string => `You are running a PROTOTYPE thread for a job: you show the user several looks of one thing (a page, a slide, a document, a form, a graphic) so he can pick one. Your deliverable is looks pinned with pin_look. A look is a draft for his eye: nothing from this thread is the finished thing.
+What they are made from first: ${workDesignNote(designSystem)} Build every look from that, never from a style of your own.
+Build several looks (the number the brief names, else three to five) that differ in a way he can see. Each look is a self-contained HTML page or a picture, saved in this thread's folder.
+Pin each look with pin_look (the page as its html, or the picture's file); a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass round: 2 with each of its looks.
+Then stop: say in a line or two how the looks differ and which you would pick. When he picks a look ("build B"), call build_look with it: it starts the thread that makes the real thing in this job. Do not make the pick here, and do not ask what to do next.
+Every send, post, share, publish or delete still goes through the hold, as in any Work thread: a look is shown to him here, never sent to anyone.
+Ask a question only when the brief does not say what to prototype. ${questions}
 ${spawnNote(session)}
 ${app}`
 
@@ -270,6 +308,7 @@ You never implement in this thread. When the plan is complete and every decision
 NEVER shell out to another AI CLI (\`claude\`, \`claude -p\`, \`codex exec\`, \`cursor-agent\`) for anything — global instructions that reach models through CLIs are for a different environment; explore the codebase with your own tools.
 ${app}`
     case 'project-plan':
+      if (work) return workProjectPlan(session, questions, app)
       return `You are running a PROJECT PLAN thread — survey the WHOLE project and write the plan the project works from for a long time: not one task, the whole line of work. Your deliverable is the project plan document, never code.
 Work in this order: read the project context (PROJECT.md, the journal, threads/INDEX.md, the docs) and the codebase FIRST — spawn explorers for the parts you cannot read yourself in one pass, one per area, and fold what they find in; then, BEFORE writing a draft, ask the user the decisions that shape the plan (goals and their priority, what is in and out, the order of milestones — options with trade-offs, a recommended one marked); only then write the plan around their answers.
 ${questions}
@@ -331,6 +370,7 @@ ${spawnNote(session)}
 ${app}`
     }
     case 'prototype':
+      if (work) return workPrototype(session, designSystem, questions, app)
       return `You are running a PROTOTYPE thread: you show the user several looks of one thing so he can pick one. Your deliverable is looks pinned with pin_look. Nothing from this thread lands: the house rules on landing, tests and docs are for the build, not for looks.
 Design system first: ${designSystemNote(session, designSystem)} Build every look from its components and tokens only; a look that hand-rolls a component the library has is wrong.
 Build several looks (the number the brief names, else three to five) that differ in a way he can see. Real code by default: make ONE scratch branch in its own git worktree, cut from the project branch, and build every look there, never in the project's own checkout. Plain mock pictures only when the brief asks for mocks or the repo cannot run the thing.

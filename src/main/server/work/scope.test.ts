@@ -64,6 +64,9 @@ const stamp = (asked: StampInput['asked'], at: { project?: string; workspace?: s
     enabled
   })
 
+/** Every type a new thread may take (the window's STARTABLE_THREAD_TYPES). */
+const TYPES = ['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype'] as const
+
 describe('what makes a thread a Work thread', () => {
   it('a code create is not stamped, switch on or off', () => {
     for (const enabled of [true, false]) {
@@ -99,12 +102,56 @@ describe('what makes a thread a Work thread', () => {
     expect(() => stamp({ parentId: 'work-purdue' }, {}, false)).toThrow(WORK_OFF)
   })
 
-  it('a root Work thread is a chat, a research, a planning or an implementation thread; a subagent has no type', () => {
-    for (const threadType of ['chat', 'research', 'planning', 'implementation'] as const) expect(stamp({ scope: 'work', workspaceId: null, threadType })).toMatchObject({ scope: 'work' })
-    for (const threadType of ['project-plan', 'orchestration', null] as const) expect(() => stamp({ scope: 'work', workspaceId: null, threadType })).toThrow(/a chat, a research, a planning or an implementation thread/)
+  it('a root Work thread is any type a new thread may take; a subagent has no type', () => {
+    for (const threadType of TYPES) expect(stamp({ scope: 'work', workspaceId: null, threadType })).toMatchObject({ scope: 'work' })
+    for (const threadType of ['orchestration', null] as const) expect(() => stamp({ scope: 'work', workspaceId: null, threadType })).toThrow(/a chat, a research, a planning, a project-plan, an implementation or a prototype thread/)
     // started by a Work thread too: a plan or a build a Work chat starts stays in its workspace
     expect(stamp({ startedBy: 'work-purdue', threadType: 'planning' })).toMatchObject({ scope: 'work', workspace: purdue })
     expect(stamp({ parentId: 'work-chat', threadType: null })).toMatchObject({ scope: 'work' })
+  })
+
+  // A window, stale or hostile, may send any type: it picks the thread's instructions, never where the thread stands.
+  it('the type picked never moves the stamp: the same scope, workspace, starter and link for every type, on every way in', () => {
+    const ways: [StampInput['asked'], { project?: string; workspace?: string }][] = [
+      [{ workspaceId: 'purdue' }, { workspace: 'purdue' }],
+      [{}, { workspace: 'purdue' }],
+      [{ scope: 'work' }, { project: 'p-purdue' }],
+      [{ scope: 'work', workspaceId: null }, {}],
+      [{ startedBy: 'work-purdue' }, {}],
+      [{ startedBy: 'work-chat' }, {}],
+      // a code create stays code, and a type is no way into a job from one
+      [{ workspaceId: 'repo' }, { workspace: 'repo' }],
+      [{}, {}],
+      [{ parentId: 'code' }, { project: 'p-repo' }]
+    ]
+    for (const [asked, at] of ways) {
+      const chat = stamp({ ...asked, threadType: 'chat' }, at)
+      for (const threadType of TYPES) expect(stamp({ ...asked, threadType }, at), `${JSON.stringify(asked)} as ${threadType}`).toEqual(chat)
+    }
+  })
+
+  it('no type is a way round a refusal: what a chat is refused, every type is refused in the same words', () => {
+    const refused: [StampInput['asked'], { project?: string; workspace?: string }, boolean][] = [
+      [{ workspaceId: 'purdue', scope: 'code' }, { workspace: 'purdue' }, true],
+      [{ scope: 'work', workspaceId: 'repo' }, { workspace: 'repo' }, true],
+      [{ startedBy: 'work-purdue', scope: 'code' }, {}, true],
+      [{ startedBy: 'work-purdue', workspaceId: 'cosmic' }, { workspace: 'cosmic' }, true],
+      [{ startedBy: 'orphan' }, {}, true],
+      [{ workspaceId: 'purdue' }, { workspace: 'purdue' }, false]
+    ]
+    const words = (run: () => unknown): string => {
+      try {
+        run()
+      } catch (err) {
+        return err instanceof WorkRefused ? err.message : `threw ${String(err)}`
+      }
+      return 'made'
+    }
+    for (const [asked, at, enabled] of refused) {
+      const chat = words(() => stamp({ ...asked, threadType: 'chat' }, at, enabled))
+      expect(chat, JSON.stringify(asked)).not.toBe('made')
+      for (const threadType of TYPES) expect(words(() => stamp({ ...asked, threadType }, at, enabled)), `${JSON.stringify(asked)} as ${threadType}`).toBe(chat)
+    }
   })
 })
 

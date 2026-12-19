@@ -160,9 +160,22 @@ describe('a Work thread starts a master', () => {
     expect(far).not.toHaveBeenCalled()
   })
 
-  it('names only the types a Work thread starts', async () => {
-    const { workThread } = await setup()
-    expect(await start(workThread.id, { threadType: 'project-plan' })).toBe('refused: a Work thread is a chat, a research, a planning or an implementation thread, not "project-plan".')
+  it('a Work master in a job with no repo starts every type, each a Work thread of its job in its batch, and none lands', async () => {
+    const job = await registry.createWorkspace(folder('Work/solo'), 'Solo', { kind: 'work', sector: 'cosmic' })
+    const master = await registry.create({ threadType: 'chat', workspaceId: job.id, master: true })
+    expect(master).toMatchObject({ scope: 'work', isMaster: true, workspaceId: job.id, projectId: null, cwd: job.path })
+    for (const threadType of ['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype'] as const) {
+      const child = await made(master.id, { master: false, threadType })
+      expect(child, threadType).toMatchObject({ scope: 'work', threadType, workspaceId: job.id, projectId: null, cwd: job.path, masterId: master.id, startedBy: master.id })
+      expect(spawned.get(child.id), threadType).toMatchObject({ scope: 'work' })
+      // nothing of a job lands: no merge tool on any type, the master included
+      expect(toolNames(child), threadType).not.toContain('merge_branch')
+      expect(toolNames(child), threadType).not.toContain('batch_gate')
+    }
+    expect(toolNames(registry.get(master.id)!)).toEqual(expect.arrayContaining(['batch_rules', 'app_start_thread']))
+    expect(toolNames(registry.get(master.id)!)).not.toContain('merge_branch')
+    // the retired type is an implementation thread here as everywhere
+    expect(await made(master.id, { master: false, threadType: 'orchestration' })).toMatchObject({ scope: 'work', threadType: 'implementation' })
   })
 })
 
