@@ -357,3 +357,14 @@ it('keeps a picked batch thread’s row to its name while its panel says the res
   expect(chip().textContent).toBe('Build')
   expect(document.querySelector('.ov-panels[data-live] .ov-tile')!.textContent).toContain('Working on Build')
 })
+
+it('says what a master needs on its Needs you row, never why its batch has no finish', () => {
+  const held = { title: 'Build', more: 0, why: 'no-time' } as const
+  const asking = running('Lead', { isMaster: true, atWork: 0, status: 'waiting', needsYou: true, heldBy: held,
+    latestStep: 'Nothing new starts until you say go.', clear: [{ ref: ref('Lead'), own: 'waiting' }] })
+  setup([asking, running('Build', { master: asking.ref })])
+  fireEvent.click(tab('Needs you'))
+  const words = document.querySelector('.ov-need-words')!.textContent
+  expect(words).toBe('Nothing new starts until you say go.')
+  expect(words).not.toContain('No finish yet')
+})

@@ -57,7 +57,8 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   const { row } = item
   const id = useId()
   const title = row.title || 'Untitled thread'
-  const lines = facts(item, words)
+  // What it needs, never why its batch has no finish: that is its block's progress line to say.
+  const lines = facts(row.heldBy ? { ...item, row: { ...row, heldBy: null } } : item, words)
   const targets = clearTargets(item, false)
   const clear = useClearable()(targets)
   const fix = useFix(need)
