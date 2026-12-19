@@ -16,6 +16,7 @@ import { useSortable } from "../../../hooks/useSortable";
 import { cn } from "../../../lib/cn";
 import { altOnly, bareKey } from "../../../lib/keys";
 import { limitedUntil, limitedWords, seatName } from "../../../lib/reviewBook";
+import { seatLabel } from "@server/shared/reviewRecipe";
 import { reviewerModelOptions } from "../../../lib/reviewScope";
 import { HARNESS_LABEL, type HarnessId } from "../../../lib/session";
 import { EFFORT_LABELS, type Reasoning } from "../../../lib/tcserver/defaults";
@@ -108,13 +109,23 @@ function Body({ book, start, fresh, environmentId, readOnly, onSave, onClose, pe
         if (!readOnly && changed && !problem && !pending) void write(next);
       }}
     >
-      <ModalBody className="gap-0">
+      <ModalBody className="gap-6">
         <PageSection>
           <PageRow title="Name">
             <Input aria-label="Name" value={draft.name} disabled={held} maxLength={40} autoFocus={fresh} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="w-48" />
           </PageRow>
         </PageSection>
         <PageSection title="Reviewers">
+          {/* The scores' column is named once, over its own edge; the switch and Remove keep their places beside it. */}
+          {draft.scored && seats.length ? (
+            <div aria-hidden className="-mx-2 -mt-1 flex items-center gap-3 px-2 text-xs text-muted-foreground">
+              <span className="w-4 shrink-0" />
+              <span className="flex-1" />
+              <span className="w-16 shrink-0">Passes at</span>
+              <span className="w-8 shrink-0" />
+              {readOnly ? null : <span className="size-6 shrink-0" />}
+            </div>
+          ) : null}
           <ol aria-label="Reviewers" className="-mx-2 flex flex-col">
             {seats.map(({ seat, key, i }) => {
               const name = seatName(seat, environmentId);
@@ -269,7 +280,7 @@ function AddReviewer({ recipe, environmentId, disabled, onAdd }: { recipe: Saved
 }
 
 /** A kind's reviewers in one line, for its row: "Opus 9, Astra 8"; a reviewer that is off is left out. */
-export function seatsLine(recipe: SavedRecipe, environmentId: string): string {
-  const on = onSeats(recipe).map((s) => `${seatName(s, environmentId).replace(/ [\d.]+$/, "")}${recipe.scored && s.passAt !== null ? ` ${s.passAt}` : ""}`);
+export function seatsLine(recipe: SavedRecipe): string {
+  const on = onSeats(recipe).map((s) => `${seatLabel(s.model)}${recipe.scored && s.passAt !== null ? ` ${s.passAt}` : ""}`);
   return [on.join(", "), recipe.all ? "all pass" : null].filter(Boolean).join("; ");
 }
