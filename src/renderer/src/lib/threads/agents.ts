@@ -12,6 +12,7 @@ import { detailText, legacyDetail, plainStatus } from "@shared/statusWords";
 import { olderWatchLine } from "@shared/runWords";
 import { GROUP_LABEL, GROUP_ORDER, groupOf, type MasterGroupId } from "../threadGroups";
 import { askWords, waitingUnder } from "./askNeed";
+import { outboxWriters, watchOutboxWriters, workSwitch, type OutboxWriter } from "../workSwitch";
 
 /**
  * Fleet selectors: which children a thread has, how they rank, the status
@@ -596,4 +597,33 @@ export function useAskNeed(rootId: string | null): AskNeed | null {
     if (!same) cache.current = words ? { words, ids: askers.map((m) => m.id) } : null;
     return cache.current;
   });
+}
+
+/**
+ * Whether a waiting send is this thread's to answer: its Outbox is the thread's computer's, and its writer is the
+ * thread or an agent under it at any depth, as the host's record groups them under the root. The gate, the line and
+ * the row (One Docket's `withHeldSends`) keep this one rule.
+ */
+export function writtenUnder(writer: OutboxWriter, rootId: string, environmentId: string | null | undefined, ancestorsOf: (id: string) => string[] = (id) => sessionStore.ancestorsOf(id)): boolean {
+  return (!environmentId || writer.environmentId === environmentId) && ancestorsOf(writer.sessionId).includes(rootId);
+}
+
+/** True while the thread's tree holds a send that waits on him, learnt from the main bundle alone: the strip loads Work's line only then. */
+export function useHoldsSend(rootId: string | null, environmentId?: string | null): boolean {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offWriters = workSwitch.subscribe(listener);
+      const offMetas = sessionStore.onMetaChange((changes) => {
+        if (rootId && changes.affected.has(rootId)) listener();
+      });
+      const offWatch = rootId ? watchOutboxWriters() : null;
+      return () => {
+        offWriters();
+        offMetas();
+        offWatch?.();
+      };
+    },
+    [rootId],
+  );
+  return useSyncExternalStore(subscribe, () => !!rootId && outboxWriters().some((writer) => writtenUnder(writer, rootId, environmentId)));
 }

@@ -347,7 +347,11 @@ A thread whose sends wait in the Outbox reads Needs you, master or not
 items). A send an agent wrote counts for every thread above it, as the
 host's head lists it (`rootOf`, work/threads/record.ts), so the row he
 opens is the row that says it; an agent whose meta the window has not
-loaded has no row to carry it up. The row says what waits after the
+loaded has no row to carry it up. A send counts only on the computer
+whose Outbox lists it, the rule the open thread's line keeps
+(`writtenUnder`, lib/threads/agents.ts), so no row says a need its
+thread stays silent on: a row on another computer with the same session
+id is not followed. The row says what waits after the
 mark, in the host's words (`sendWords`, src/shared/work/threadRecord.ts:
 "2 mails to send", "3 items to approve", "Couldn't send" once one
 failed), carried as `heldNeed`; the last task falls to the row's second

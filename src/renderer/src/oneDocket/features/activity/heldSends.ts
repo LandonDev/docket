@@ -1,7 +1,7 @@
 import { needsHim } from '@shared/work/outboxCount'
 import { sendWords } from '@shared/work/threadRecord'
 import type { HostItem } from '../../../work/outbox/store'
-import { threadWorkspace, type WorkspaceIdentity } from '../../identity'
+import type { WorkspaceIdentity } from '../../identity'
 import { threadKey } from '../../navigation/routes'
 import type { ActivitySnapshot } from './activity'
 
@@ -12,32 +12,19 @@ export function registerWaiting(read: () => readonly HostItem[]) {
   readWaiting = read
 }
 
-// Match against all writers before a workspace filter can hide a duplicate ID.
+// A send counts for its writer's row on the computer whose Outbox lists it, and for no row of another
+// computer: the line above the composer keeps the same rule (`writtenUnder`), so a row never says a
+// need its open thread cannot show.
 export function withHeldSends(
   activity: ActivitySnapshot,
   identity: WorkspaceIdentity | undefined,
   waiting: readonly HostItem[] = readWaiting()
 ) {
-  // Older sends can lack a sector. Only follow the writer across
-  // computers when the session ID identifies a single thread.
-  const writers = new Map<string, string | null>()
-  function remember(key: string, writer: string) {
-    writers.set(key, !writers.has(key) || writers.get(key) === writer ? writer : null)
-  }
-  if (waiting.length) for (const row of activity.rows) {
-    const writer = threadKey(row.ref)
-    const project = identity && threadWorkspace(identity, row)
-    remember(JSON.stringify([null, row.ref.sessionId]), writer)
-    if (project) remember(JSON.stringify([project, row.ref.sessionId]), writer)
-  }
   const held = new Map<string, number>()
   const items = new Map<string, HostItem[]>()
   for (const item of waiting) {
     if (!item.sessionId || !needsHim(item)) continue
-    const host = identity?.wireHost(item.environmentId) ?? item.environmentId
-    const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
-    const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
-    const key = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
+    const key = threadKey({ host: identity?.wireHost(item.environmentId) ?? item.environmentId, sessionId: item.sessionId })
     held.set(key, (held.get(key) ?? 0) + 1)
     items.set(key, [...(items.get(key) ?? []), item])
   }

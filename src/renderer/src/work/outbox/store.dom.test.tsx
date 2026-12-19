@@ -53,7 +53,7 @@ vi.mock("../../lib/connection", async (original) => {
   };
 });
 
-const { setWorkOn, useOutboxWaiting, workSwitch } = await import("../../lib/workSwitch");
+const { outboxWriters, setWorkOn, useOutboxWaiting, watchOutboxWriters, workSwitch } = await import("../../lib/workSwitch");
 const store = await import("./store");
 const { useResults, resetResults } = await import("./results");
 
@@ -117,6 +117,37 @@ describe("a push", () => {
     expect(world.calls).toEqual([]);
     expect(count.result.current).toBe(7);
     count.unmount();
+  });
+
+  it("names who wrote what waits on him, by computer, and follows a push while a thread on screen reads them", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    expect(outboxWriters()).toEqual([]);
+    const off = watchOutboxWriters();
+    world.items = [item("a", { sessionId: "chat", updatedAt: 2 }), item("b"), item("c", { sessionId: "kid", updatedAt: 2 })];
+    act(() => {
+      for (const push of world.pushes) push({ push: "work.outbox", waiting: 3, failed: 0 });
+    });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+    expect(methods()).toContain("list:waiting");
+    expect(outboxWriters()).toEqual([
+      { environmentId: "box", sessionId: "chat" },
+      { environmentId: "box", sessionId: "kid" },
+    ]);
+    off();
+  });
+
+  it("reads what a push left stale when the first thread comes to read the writers", async () => {
+    world.items = [item("a", { sessionId: "chat", updatedAt: 2 })];
+    act(() => {
+      for (const push of world.pushes) push({ push: "work.outbox", waiting: 1, failed: 0 });
+    });
+    await settle();
+    expect(world.calls).toEqual([]);
+    expect(outboxWriters()).toEqual([]);
+    const off = watchOutboxWriters();
+    await settle();
+    expect(outboxWriters()).toEqual([{ environmentId: "box", sessionId: "chat" }]);
+    off();
   });
 
   it("keeps a row's object while its updatedAt stands: only the changed one is new", async () => {

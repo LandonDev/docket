@@ -5,13 +5,15 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  waiting: 1,
+  holds: true,
   ask: null as { words: string; ids: string[] } | null,
   detail: null as ((id: string) => void) | null,
   openChild: vi.fn(),
 }));
-vi.mock("../../lib/workSwitch", () => ({ useOutboxWaiting: () => h.waiting }));
-vi.mock("../../lib/threads/agents", () => ({ useAskNeed: (id: string | null) => (id ? h.ask : null) }));
+vi.mock("../../lib/threads/agents", () => ({
+  useAskNeed: (id: string | null) => (id ? h.ask : null),
+  useHoldsSend: (id: string | null, environmentId?: string | null) => !!id && environmentId === "box" && h.holds,
+}));
 vi.mock("../../lib/subagentPort", () => ({ subagentPort: { openChild: h.openChild } }));
 vi.mock("../agentDetailContext", () => ({ useOpenAgentDetail: () => h.detail }));
 vi.mock("../chunks", () => ({
@@ -33,7 +35,7 @@ import { WorkingStrip } from "./WorkingStrip";
 
 afterEach(() => {
   cleanup();
-  h.waiting = 1;
+  h.holds = true;
   h.ask = null;
   h.detail = null;
   h.openChild.mockClear();
@@ -73,11 +75,11 @@ describe("WorkingStrip: what the thread needs from him", () => {
     expect(need()!.closest(".group\\/turn")).not.toBeNull();
   });
 
-  it("asks for a code thread's sends too, and asks nothing while the Outbox waits on nothing", () => {
+  it("asks for a code thread's sends too, and loads nothing of Work for a thread whose tree holds no send", () => {
     strip({ status: "idle", scope: undefined });
     expect(need()).not.toBeNull();
     cleanup();
-    h.waiting = 0;
+    h.holds = false;
     strip({ status: "idle" });
     expect(need()).toBeNull();
     expect(screen.queryByTestId("sheet")).toBeNull();
@@ -116,7 +118,7 @@ describe("WorkingStrip: an agent that waits on him", () => {
   });
 
   it("is said with no send in the Outbox", () => {
-    h.waiting = 0;
+    h.holds = false;
     h.ask = { words: "An agent needs approval", ids: ["kid"] };
     strip({ status: "idle" });
     expect(need()?.textContent).toBe("An agent needs approvalOpen");

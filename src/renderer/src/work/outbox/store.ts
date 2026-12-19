@@ -2,8 +2,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { dropProgress, noteProgress } from "./progress";
 import type { Decision, DecisionResult, GrantOffer, OutboxGrant, OutboxItem, WorkResult } from "@shared/contract-work-outbox";
 import type { HeldRef } from "@shared/work";
+import { needsHim } from "@shared/work/outboxCount";
 import { isConnectionFailure, registry } from "../../lib/connection";
-import { setOutboxFailed, setOutboxWaiting, workSwitch } from "../../lib/workSwitch";
+import { onOutboxWritersWanted, outboxWritersWatched, setOutboxFailed, setOutboxWaiting, setOutboxWriters, workSwitch, type OutboxWriter } from "../../lib/workSwitch";
 import { applyResult, loadResults as reloadResultsOf, reloadResults, resetResults, resultsHeld, seedResults } from "./results";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { itemFailWords } from "./failWords";
@@ -86,17 +87,20 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-/** The rail's count and failed mark, from each host with Work on. The lists' readers are not told: no list moved. */
+/** The rail's count and failed mark, and who wrote what waits on him, from each host with Work on. The lists' readers are not told: no list moved. */
 function recount(): void {
   let count = 0;
   let failed = 0;
+  const writers: OutboxWriter[] = [];
   for (const [id, state] of hosts)
     if (workSwitch.hosts().has(id)) {
       count += state.count;
       failed += state.failed;
+      for (const item of state.waiting) if (item.sessionId && needsHim(item)) writers.push({ environmentId: id, sessionId: item.sessionId });
     }
   setOutboxWaiting(count);
   setOutboxFailed(failed);
+  setOutboxWriters(writers);
 }
 
 function view(): OutboxView {
@@ -754,9 +758,10 @@ registry.onLink((link, event) => {
         hosts.set(link.environmentId, { ...state, count: push.waiting, failed: push.failed ?? state.failed });
         recount();
       }
-      // Something moved: a reader that shows the lists reads them again, once for every push within JOIN_MS; with none
-      // the count is enough, and a mount reads what is stale.
-      if (listeners.size > 0) loadSoon(link.environmentId);
+      // Something moved: a reader that shows the lists reads them again, once for every push within JOIN_MS, and so
+      // does a thread on screen, which reads who wrote what waits; with none the count is enough, and a mount reads
+      // what is stale.
+      if (listeners.size > 0 || outboxWritersWatched()) loadSoon(link.environmentId);
       else if (hosts.has(link.environmentId)) hosts.set(link.environmentId, { ...hosts.get(link.environmentId)!, readAt: 0 });
     } else if (push.push === "work.outbox.auto") {
       markAutoRead(link.environmentId, "ok");
@@ -785,6 +790,9 @@ workSwitch.subscribe(() => {
   onBefore = new Set(now);
   changed();
 });
+
+// The first thread on screen after a quiet spell reads what a push left stale, as a mount does.
+onOutboxWritersWanted(() => void loadOutbox({ ifStale: true }));
 
 // The chunk loads after the links opened: count what already waits. A throw here would fail every chunk that imports this one.
 for (const id of workSwitch.hosts()) if (registry.holds(id)) void loadHost(id);

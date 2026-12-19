@@ -14,8 +14,7 @@ import { DUR } from "../../lib/ease";
 import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { subagentPort } from "../../lib/subagentPort";
-import { useAskNeed } from "../../lib/threads/agents";
-import { useOutboxWaiting } from "../../lib/workSwitch";
+import { useAskNeed, useHoldsSend } from "../../lib/threads/agents";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
 import { threadFinishChunk, workHeadChunk } from "../chunks";
@@ -29,7 +28,8 @@ const StripFinish = threadFinishChunk.surface("StripFinish", null, () => null);
 /** The same place once a batch thread is at rest: when it finished against what was first said (ThreadFinish.tsx `StripPast`). */
 const StripPast = threadFinishChunk.surface("StripPast", null, () => null);
 /** The waiting sends of a thread's tree, named with their one press (transcript/HeldNeed.tsx); it rides the head's chunk,
- *  asked for only while the Outbox holds something for him. */
+ *  asked for only while this thread's tree holds one (`useHoldsSend`, read in the main bundle), so a thread that holds
+ *  none loads nothing of Work. */
 const HeldNeed = workHeadChunk.surface("HeldNeed", null, () => null);
 /** The sheet that press opens, held by the strip so a turn starting or ending under it leaves it open. */
 const HeldNeedSheet = workHeadChunk.surface("HeldNeedSheet", null, () => null);
@@ -198,9 +198,9 @@ export const WorkingStrip = memo(function WorkingStrip({
   // worked. Asked of its host only then, and only for a thread of a batch (a subagent's time is its thread's).
   const rested = !view && shown && !session.parentId && !!session.masterId && !session.busy && (status === "idle" || status === "done");
   // What the thread waits on him for, said in the slot whatever it holds: an agent's ask first, else its tree's
-  // waiting sends. A code thread may hold an act too, so the Outbox's count is the gate, never the thread's scope.
+  // waiting sends. A code thread may hold an act too, so the gate is whether its tree wrote a waiting item, never its scope.
   const ask = useAskNeed(shown ? session.id : null);
-  const sends = useOutboxWaiting() > 0 && shown;
+  const sends = useHoldsSend(shown ? session.id : null, session.environmentId);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const openDetail = useOpenAgentDetail();
   const need = (turn: boolean): ReactNode =>

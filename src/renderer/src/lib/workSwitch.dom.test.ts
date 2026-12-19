@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerPush } from "./tcserver/types";
 import type { Link } from "./connection/link";
-import { openWorkView, setKeptFrames, setLifeosProjects, setWorkOn, workColumnPort, workHome, workSwitch } from "./workSwitch";
+import { openWorkView, outboxWriters, setKeptFrames, setLifeosProjects, setOutboxWriters, setWorkOn, workColumnPort, workHome, workSwitch } from "./workSwitch";
 import { setWorkHome } from "../work/shell/actions";
 
 /** A host's link: answers `work.get` with `enabled`, and hands its push and open listeners to the test. */
@@ -178,5 +178,22 @@ describe("kept frames", () => {
     setKeptFrames(false);
     expect(heard).toHaveBeenCalledTimes(2);
     off();
+  });
+});
+
+describe("the writers of what waits on him", () => {
+  it("tells its readers when the list changes, and stays quiet when the same list is set again", () => {
+    const heard = vi.fn();
+    const off = workSwitch.subscribe(heard);
+    setOutboxWriters([{ environmentId: "env_box", sessionId: "chat" }]);
+    expect(outboxWriters()).toEqual([{ environmentId: "env_box", sessionId: "chat" }]);
+    expect(heard).toHaveBeenCalledTimes(1);
+    setOutboxWriters([{ environmentId: "env_box", sessionId: "chat" }]);
+    expect(heard).toHaveBeenCalledTimes(1);
+    setOutboxWriters([{ environmentId: "env_mac", sessionId: "chat" }]);
+    expect(heard).toHaveBeenCalledTimes(2);
+    off();
+    workSwitch.reset();
+    expect(outboxWriters()).toEqual([]);
   });
 });

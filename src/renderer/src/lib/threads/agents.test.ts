@@ -20,6 +20,7 @@ import {
   sortAgents,
   taskTitle,
   TONE_CLASS,
+  writtenUnder,
 } from "./agents";
 import { STATUS_WORD, statusToneClass } from "../../components/ui/status";
 import { findModel, resetHarnessModelOverlays, setHarnessModels } from "../models";
@@ -551,5 +552,33 @@ describe("the live-agents cue", () => {
     expect(agentsCue(counts, false)).toMatchObject({ marks: ["muse"], more: 0, line: "Agents: 2 working on Muse Code and Meta" });
     const five = { working: 6, waiting: 0, queued: 0, providers: ["claude", "codex", "muse", "cursor", "meta", "grok"] as const };
     expect(agentsCue(five, false)).toMatchObject({ marks: ["claude", "codex", "muse", "cursor"], more: 1 });
+  });
+});
+
+describe("writtenUnder: whose tree a waiting send belongs to", () => {
+  // agent → kid → chat, and a thread of its own.
+  const parents: Record<string, string | undefined> = { agent: "kid", kid: "chat" };
+  const ancestorsOf = (id: string): string[] => {
+    const out: string[] = [];
+    for (let at: string | undefined = id; at; at = parents[at]) out.push(at);
+    return out;
+  };
+  const by = (sessionId: string, environmentId = "box") => ({ environmentId, sessionId });
+
+  it("is the thread's own item, and an agent's at any depth", () => {
+    expect(writtenUnder(by("chat"), "chat", "box", ancestorsOf)).toBe(true);
+    expect(writtenUnder(by("kid"), "chat", "box", ancestorsOf)).toBe(true);
+    expect(writtenUnder(by("agent"), "chat", "box", ancestorsOf)).toBe(true);
+    expect(writtenUnder(by("agent"), "kid", "box", ancestorsOf)).toBe(true);
+  });
+
+  it("is never a parent's item, nor another thread's", () => {
+    expect(writtenUnder(by("chat"), "kid", "box", ancestorsOf)).toBe(false);
+    expect(writtenUnder(by("other"), "chat", "box", ancestorsOf)).toBe(false);
+  });
+
+  it("is never an item another computer's Outbox lists, though the session id is the thread's", () => {
+    expect(writtenUnder(by("chat", "mac"), "chat", "box", ancestorsOf)).toBe(false);
+    expect(writtenUnder(by("kid", "mac"), "chat", "box", ancestorsOf)).toBe(false);
   });
 });

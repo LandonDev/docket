@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/button";
 import { Sheet, SheetClose, SheetContent } from "../../components/ui/sheet";
 import { useEnvironments } from "../../lib/connection";
 import { sessionStore } from "../../lib/tcserver/store";
+import { writtenUnder } from "../../lib/threads/agents";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { shell } from "../../stores/shell";
 import { HeldDetail, rememberOutboxTab } from "../../work/outbox/OutboxView";
@@ -57,7 +58,7 @@ export function HeldItemSheet({ item, onClose }: { item: HostItem | null; onClos
  */
 function useTreeSends(sessionId: string, environmentId: string | null | undefined): HostItem[] {
   const waiting = useOutbox().waiting;
-  const pick = (): HostItem[] => waiting.filter((item) => (!environmentId || item.environmentId === environmentId) && needsHim(item) && !!item.sessionId && sessionStore.ancestorsOf(item.sessionId).includes(sessionId));
+  const pick = (): HostItem[] => waiting.filter((item) => needsHim(item) && !!item.sessionId && writtenUnder({ environmentId: item.environmentId, sessionId: item.sessionId }, sessionId, environmentId));
   const subscribe = useCallback(
     (listener: () => void) =>
       sessionStore.onMetaChange((changes) => {

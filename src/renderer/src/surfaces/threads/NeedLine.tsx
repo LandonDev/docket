@@ -1,8 +1,9 @@
 // The one thing a thread waits on him for, said in the slot above its composer (docs/DESIGN.md "A thread's head").
 import { Outbox } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
-import { StatusMark } from "../../components/ui/status";
+import { StatusMark, statusToneClass } from "../../components/ui/status";
 import { TruncateTip } from "../../components/tip";
+import { cn } from "../../lib/cn";
 
 /** Whose wait it is: an agent of the thread asks him, a send failed, or sends wait for his press. */
 export type NeedTone = "asks" | "failed" | "held";
@@ -10,9 +11,9 @@ export type NeedTone = "asks" | "failed" | "held";
 /**
  * A need with its one press. With the slot empty it is the slot's whole row: the glyph on the `+` axis, the words,
  * and Open at the row's end. While a turn's row holds the slot (`turn`) it is one quiet button before the turn's own
- * actions, the words its label, so the need stays in reach and nothing moves. An agent's ask is amber and a failed
- * send red, as their states are everywhere; sends that only wait for him are muted, since the row already says
- * Needs you and nothing here went wrong.
+ * actions, the words its label, so the need stays in reach and nothing moves; cut words keep a tip. An agent's ask
+ * is amber and a failed send red, as their states are everywhere; sends that only wait for him are muted in both
+ * forms, since the row already says Needs you, nothing here went wrong, and Stop stays the row's strongest word.
  */
 export function NeedLine({
   tone,
@@ -34,17 +35,11 @@ export function NeedLine({
   const state = tone === "failed" ? "failed" : "waiting";
   if (turn)
     return (
-      <Button data-need={tone} variant="ghost" size="xs" className="min-w-0 shrink" aria-label={label} onClick={onOpen}>
-        {tone === "held" ? (
-          <>
-            <Outbox className="shrink-0 text-muted-foreground" />
-            <TruncateTip text={words}>
-              <span className="min-w-0 truncate">{words}</span>
-            </TruncateTip>
-          </>
-        ) : (
-          <StatusMark state={state} word={words} className="gap-1" />
-        )}
+      <Button data-need={tone} variant="ghost" size="xs" className={cn("min-w-0 shrink", tone === "held" ? "text-muted-foreground" : statusToneClass(state))} aria-label={label} onClick={onOpen}>
+        {tone === "held" ? <Outbox className="shrink-0" /> : <StatusMark state={state} word={false} className="shrink-0" />}
+        <TruncateTip text={words}>
+          <span className="min-w-0 truncate">{words}</span>
+        </TruncateTip>
       </Button>
     );
   return (

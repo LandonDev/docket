@@ -1060,7 +1060,11 @@ this is the short one.
   the slot above the composer names them with Open, at rest and beside
   Stop while a turn runs (surfaces/threads/NeedLine.tsx, drawn by
   WorkingStrip.tsx; `useAskNeed`, lib/threads/agents.ts; `HeldNeed`,
-  surfaces/transcript/HeldNeed.tsx; one-docket.md). A master shows the
+  surfaces/transcript/HeldNeed.tsx; one-docket.md). The strip asks for
+  a send only when one of the thread's tree waits on its computer
+  (`useHoldsSend`), read from the writers the Outbox store sets beside
+  its count (`setOutboxWriters`, lib/workSwitch.ts), so a code thread
+  with no send loads nothing of Work. A master shows the
   same line; its board's Needs you does not count sends (one-docket.md
   says why).
 - **A message to a live thread goes straight in.** To a watching master it
