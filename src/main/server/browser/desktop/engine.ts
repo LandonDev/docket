@@ -5,14 +5,14 @@ import { session, WebContentsView, type BrowserWindow, type Rectangle, type WebC
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
 import { BROWSER_VIEW, type BrowserPage, type BrowserPageDriver } from '@shared/browserPane'
 import { adoptLookView, lookServersOf, lookViewGrant, LOOK_OFF_FEATURES, setLookScheme, type LookScheme } from '../../../lookLive'
-import { forwardedKey } from '../../../officeLive'
 import { IndexBook } from '../../work/browser/box/ax'
 import { BrowserControlInterrupted, SessionControl } from '../control'
-import { maskValues } from '../mask'
+import { capSecrets, maskValues } from '../mask'
+import { agentPressRefusal, leaveKey, windowKey } from '../ownKeys'
 import { PageBook, type PageEntry } from '../pageBook'
 import { runStep, type Step } from '../reader/act'
 import { debuggerLink, ReaderRefusal, type CdpLink } from '../reader/link'
-import { readPage, type PageRead } from '../reader/read'
+import { cutTitle, readPage, type PageRead } from '../reader/read'
 import { settle } from '../reader/settle'
 import { BROWSER_WORDS } from '../words'
 
@@ -23,6 +23,8 @@ const ACT_SETTLE = { minMs: 0, quietMs: 120, maxMs: 1_500 }
 /** The first read after an open waits for the page to load, at most this long. */
 const OPEN_SETTLE = { minMs: 0, quietMs: 150, maxMs: 8_000 }
 const SWEEP_MS = 30_000
+/** A pointer event this soon after an agent's act may be the act's own, arriving late: never his press. */
+const ACT_TRAIL_MS = 300
 const TIMINGS_MAX_BYTES = 2_000_000
 /** A still that has not come in this long is not coming. */
 const FREEZE_MAX_MS = 1_000
@@ -42,6 +44,8 @@ interface Live {
   /** the window showing it */
   window: BrowserWindow | null
   acting: boolean
+  /** when the last agent act on it ended: an input event that trails it is not his */
+  actedAt: number
   /** the page's fenced origin: the listener's literal loopback address and port (`http://127.0.0.1:5173`) */
   origin: string
 }
@@ -78,7 +82,8 @@ const pathOf = (path: string | undefined): string => (!path ? '/' : path.startsW
 const hostOf = (url: string): string => {
   try {
     const u = new URL(url)
-    return `${u.host}${u.pathname === '/' ? '' : u.pathname}`
+    // a page's own path, cut: it cannot make a header long
+    return `${u.host}${u.pathname === '/' ? '' : u.pathname}`.slice(0, 200)
   } catch {
     return url
   }
@@ -137,6 +142,8 @@ export class DesktopBrowser extends EventEmitter {
   async open(threadId: string, port: number, path = '/'): Promise<PageEntry | string> {
     const why = this.refusal()
     if (why) return why
+    const { perThread } = this.book.max
+    if (this.book.of(threadId).length >= perThread) return BROWSER_WORDS.tooManyOfYours(perThread)
     const entry = this.book.add(threadId, `http://localhost:${port}${pathOf(path)}`, port)
     const live = await this.attach(entry)
     if (typeof live === 'string') {
@@ -152,12 +159,21 @@ export class DesktopBrowser extends EventEmitter {
   private async attach(entry: PageEntry): Promise<Live | string> {
     const grant = await lookViewGrant(entry.url, entry.threadId)
     if (typeof grant === 'string') return BROWSER_WORDS.noSuchServer(entry.port)
+    // The ceiling holds as a page opens, not at the next sweep: the least recently used page no window shows sleeps
+    // first, and with every awake page on screen the open is refused.
+    while (this.live.size >= this.book.max.pages) {
+      const spare = this.book.spare(entry.id, (id) => this.live.has(id))
+      if (!spare) return BROWSER_WORDS.tooMany(this.book.max.pages)
+      this.drop(spare.id, 'asleep')
+    }
     const view = new WebContentsView({
       webPreferences: {
         session: session.fromPartition(grant.partition, { cache: false }),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        // Only so the look session's own preload runs in every frame of the page (it refuses dropped files there, as
+        // `hardenLookAttach` has it); sandboxed and isolated, with no Node, it brings nothing a page can reach.
         nodeIntegrationInSubFrames: true,
         nodeIntegrationInWorker: false,
         webSecurity: true,
@@ -178,7 +194,7 @@ export class DesktopBrowser extends EventEmitter {
     let book = this.books.get(entry.id)
     if (!book) this.books.set(entry.id, (book = new IndexBook()))
     book.forget(`${entry.id}:`)
-    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book, control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false, origin: new URL(grant.src).origin }
+    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book, control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false, actedAt: 0, origin: new URL(grant.src).origin }
     this.live.set(entry.id, live)
     this.watch(entry, live, wc)
     entry.state = 'loading'
@@ -230,7 +246,7 @@ export class DesktopBrowser extends EventEmitter {
       this.changed(entry.threadId)
     })
     wc.on('page-title-updated', (_e, title) => {
-      entry.title = title
+      entry.title = cutTitle(title)
       this.changed(entry.threadId)
     })
     wc.on('did-start-loading', () => {
@@ -257,20 +273,28 @@ export class DesktopBrowser extends EventEmitter {
     wc.on('focus', () => this.emit('focus', entry.id, true))
     wc.on('blur', () => this.emit('focus', entry.id, false))
     wc.on('before-input-event', (event, input) => {
+      // An agent's key is the page's alone. Electron runs this for the debugger's keys too, so while an act runs nothing
+      // is stopped, nothing is played to his window and the keyboard goes nowhere; a press of his own chords is refused
+      // before it is ever sent (`agentPressRefusal`).
+      if (live.acting) return
       const win = live.window
       if (!win || win.isDestroyed()) return
       // ⌃⌥ alone gives the keyboard back to Docket (DESIGN.md "Live browser")
-      if (input.type === 'keyDown' && input.control && input.alt && (input.key === 'Control' || input.key === 'Alt')) {
+      if (leaveKey(input)) {
         event.preventDefault()
         win.webContents.focus()
         return
       }
-      const mod = process.platform === 'darwin' ? input.meta && !input.control : input.control && !input.meta
-      const address = input.type === 'keyDown' && mod && !input.alt && !input.shift && (input.code === 'KeyL' || input.key.toLowerCase() === 'l')
-      if (address || forwardedKey(input, process.platform, false)) {
+      if (windowKey(input, process.platform)) {
         event.preventDefault()
         win.webContents.send(BROWSER_VIEW.key, { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt })
       }
+    })
+    // His press on the page is how he takes it over: a real pointer press the browser itself dispatched. A page taking
+    // focus is no press (a script can ask for focus), and neither is an agent's own click, or one trailing its act.
+    wc.on('before-mouse-event', (_event, mouse) => {
+      if (mouse.type !== 'mouseDown' || live.acting || performance.now() - live.actedAt < ACT_TRAIL_MS) return
+      this.emit('press', entry.id)
     })
     // the fence closes the contents when its listener goes or its grant is withdrawn
     wc.once('destroyed', () => {
@@ -435,11 +459,6 @@ export class DesktopBrowser extends EventEmitter {
     this.emit('handedBack', entry.threadId, id)
   }
 
-  /** Whether an agent act runs on the page now (a focus it caused is not his click). */
-  acting(id: string): boolean {
-    return this.live.get(id)?.acting ?? false
-  }
-
   // ── the thread's side ────────────────────────────────────────────────
 
   private async withPage(threadId: string, pageId: string | undefined, tool: string, run: (entry: PageEntry, live: Live, t: Timing) => Promise<string>): Promise<BrowserAnswer> {
@@ -482,7 +501,8 @@ export class DesktopBrowser extends EventEmitter {
     const r0 = performance.now()
     const read = await readPage(live.link, '', live.oopifs, live.book, { page: entry.id, label: this.header(entry, live), others: this.others(entry), ...o })
     t.readMs += Math.round(performance.now() - r0)
-    live.secrets = [...new Set([...live.secrets, ...read.secrets])]
+    // kept across a navigation, so a value the next page echoes stays hidden; capped, so a page cannot make it large
+    live.secrets = capSecrets([...live.secrets, ...read.secrets])
     entry.title = read.title || entry.title
     return read
   }
@@ -535,7 +555,7 @@ export class DesktopBrowser extends EventEmitter {
       live.notes = live.notes.filter((n) => n !== BROWSER_WORDS.navigated)
       const read = await this.read(e, live, t, {})
       live.last = read.text
-      return `${this.notes(live)}${read.text}${this.tail(read)}`
+      return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${read.text}${this.tail(read)}`
     })
     answer.timing.engineMs += Math.round(performance.now() - started) - answer.timing.engineMs - answer.timing.queueMs - answer.timing.settleMs - answer.timing.readMs
     return answer
@@ -547,7 +567,7 @@ export class DesktopBrowser extends EventEmitter {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       const read = await this.read(entry, live, t, { ...(args.ref !== undefined ? { root: args.ref } : {}), ...(args.full ? { full: true } : {}) })
       if (args.ref === undefined) live.last = read.text
-      return `${this.notes(live)}${read.text}${this.tail(read)}`
+      return `${this.notes(live)}${BROWSER_WORDS.untrusted}\n${read.text}${this.tail(read)}`
     })
   }
 
@@ -557,6 +577,8 @@ export class DesktopBrowser extends EventEmitter {
       if (entry.state === 'failed') return `${BROWSER_WORDS.refused}: ${entry.failure}`
       const lines: string[] = []
       const history = live.view.webContents.navigationHistory
+      // Where his keyboard is before the act: an act never moves it (below).
+      const his = live.window && !live.window.isDestroyed() && live.window.webContents.isFocused() ? live.window : null
       live.acting = true
       try {
         const page = {
@@ -565,6 +587,7 @@ export class DesktopBrowser extends EventEmitter {
           oopifs: live.oopifs,
           book: live.book,
           page: entry.id,
+          pressRefusal: (combo: string) => agentPressRefusal(combo, process.platform),
           history: { back: () => (history.canGoBack() ? (history.goBack(), true) : false), forward: () => (history.canGoForward() ? (history.goForward(), true) : false), reload: () => live.view.webContents.reload() },
           pointer: (x: number, y: number, verb: string, ref?: number) => this.emit('pointer', entry.id, { x, y, label: [verb, ref === undefined ? '' : nameOf(live.last, ref)].filter(Boolean).join(' ') })
         }
@@ -580,13 +603,17 @@ export class DesktopBrowser extends EventEmitter {
         }
       } finally {
         live.acting = false
+        live.actedAt = performance.now()
+        // If the act's keys drew the keyboard into the page, it goes back to where he was typing: unless he took the
+        // page meanwhile, nothing he types lands in a page the thread reads.
+        if (his && !his.isDestroyed() && !live.control.controller && !live.view.webContents.isDestroyed() && live.view.webContents.isFocused()) his.webContents.focus()
       }
       await this.settled(entry, live, t, ACT_SETTLE)
       const navigated = live.notes.includes(BROWSER_WORDS.navigated)
       const read = await this.read(entry, live, t, {})
       const diff = diffObservation(live.last, read.text, { navigated })
       live.last = read.text
-      return `${lines.join('\n')}\n${this.notes(live)}${diff.text}${diff.kind === 'full' ? this.tail(read) : ''}`
+      return `${lines.join('\n')}\n${this.notes(live)}${BROWSER_WORDS.untrusted}\n${diff.text}${diff.kind === 'full' ? this.tail(read) : ''}`
     })
   }
 
@@ -599,8 +626,9 @@ export class DesktopBrowser extends EventEmitter {
       if (p) this.close(p.id)
     }
     const pages = this.book.of(threadId)
+    // each title is its page's own words, quoted and cut
     const text = pages.length
-      ? pages.map((p) => `${p.id} ${JSON.stringify(p.title)} · ${hostOf(p.url)} · ${p.state === 'failed' ? (p.failure ?? 'failed') : p.state}${this.live.get(p.id)?.control.controller ? ' · he drives' : ''}`).join('\n')
+      ? `${BROWSER_WORDS.untrusted}\n` + pages.map((p) => `${p.id} ${JSON.stringify(p.title)} · ${hostOf(p.url)} · ${p.state === 'failed' ? (p.failure ?? 'failed') : p.state}${this.live.get(p.id)?.control.controller ? ' · he drives' : ''}`).join('\n')
       : BROWSER_WORDS.noPage
     return { text, timing: { tool: 'browser_pages', queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: Buffer.byteLength(text) } }
   }

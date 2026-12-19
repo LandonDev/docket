@@ -29,6 +29,8 @@ export interface PageEntry {
 /** His settings' defaults (`browser.maxPages`); a page he is looking at is never dropped. */
 export const PAGE_LIMITS = {
   maxPages: 8,
+  /** a thread's pages, awake or asleep: past this an open is refused until it closes one */
+  maxPerThread: 16,
   /** hidden and unused this long: dropped to its address, opened again on the next read or show */
   sleepMs: 10 * 60_000,
   /** unused and unseen this long: closed */
@@ -97,6 +99,22 @@ export class PageBook {
       return p?.threadId === threadId ? p : undefined
     }
     return this.of(threadId).sort((a, b) => b.lastUse - a.lastUse)[0]
+  }
+
+  /** How many pages hold a live view now. */
+  awake(): number {
+    return [...this.pages.values()].filter((p) => p.state !== 'asleep').length
+  }
+
+  /** The page to put to sleep for room: the least recently used one that holds a view (`held`) and no window shows, never `except`. */
+  spare(except: string, held: (id: string) => boolean): PageEntry | undefined {
+    return [...this.pages.values()]
+      .filter((p) => p.id !== except && !p.shown && held(p.id))
+      .sort((a, b) => Math.max(a.lastUse, a.hiddenAt) - Math.max(b.lastUse, b.hiddenAt))[0]
+  }
+
+  get max(): { pages: number; perThread: number } {
+    return { pages: this.limits.maxPages, perThread: this.limits.maxPerThread }
   }
 
   /**

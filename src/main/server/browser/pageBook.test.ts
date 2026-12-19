@@ -5,7 +5,7 @@ const at = (): { now: () => number; go: (ms: number) => void } => {
   let t = 0
   return { now: () => t, go: (ms) => void (t += ms) }
 }
-const LIMITS = { maxPages: 3, sleepMs: 10_000, closeMs: 60_000 }
+const LIMITS = { maxPages: 3, maxPerThread: 4, sleepMs: 10_000, closeMs: 60_000 }
 
 describe('the page book', () => {
   it('numbers pages once and picks the one a thread used last, never another thread\'s', () => {
@@ -40,6 +40,19 @@ describe('the page book', () => {
     expect(book.sweep()).toEqual({ sleep: [], close: [] })
     clock.go(50_000)
     expect(book.sweep()).toEqual({ sleep: [], close: ['p1'] })
+  })
+
+  it('names the page to sleep for room as one opens: the least recently used that holds a view and is not on screen', () => {
+    const clock = at()
+    const book = new PageBook(clock.now, LIMITS)
+    for (let i = 0; i < 3; i++) {
+      book.add('t1', 'u', i + 1)
+      clock.go(10)
+    }
+    book.setShown('p1', true)
+    expect(book.spare('p3', () => true)?.id).toBe('p2')
+    expect(book.spare('p3', (id) => id !== 'p2')).toBeUndefined()
+    expect(book.max).toEqual({ pages: 3, perThread: 4 })
   })
 
   it('over the ceiling, sleeps the least recently used hidden pages until it holds', () => {

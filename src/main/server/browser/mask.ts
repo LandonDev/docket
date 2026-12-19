@@ -23,6 +23,17 @@ export function dottedPattern(values: readonly string[]): RegExp | undefined {
   return sources.length ? new RegExp(sources.join('|'), 'gu') : undefined
 }
 
+/** What a page can make main hold and match on: at most this many password values, each cut to this length. */
+export const SECRETS_MAX = 16
+export const SECRET_MAX_CHARS = 256
+
+/** The values kept for a page, newest last: each once, cut to size, the oldest let go past the cap. A page with a
+ *  thousand password fields, or one a megabyte long, costs main no more than sixteen short ones. */
+export function capSecrets(values: readonly string[]): string[] {
+  const cut = values.filter((v) => v.length > 0).map((v) => v.slice(0, SECRET_MAX_CHARS))
+  return [...new Set(cut.reverse())].slice(0, SECRETS_MAX).reverse()
+}
+
 /** The text with every password value of the page dotted out: applied to every answer before it is cut to size. */
 export function maskValues(text: string, values: readonly string[]): string {
   const dotted = dottedPattern(values)

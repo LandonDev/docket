@@ -11,6 +11,8 @@ import { browserStore } from "./store";
 export function bindBrowserPane(): () => void {
   const b = typeof window === "undefined" ? undefined : window.tcBrowser;
   if (!b) return () => {};
+  // First: main offers no page and no tool until a One Docket window has said its pane is here.
+  void b.bind();
   browserPanePort.Seat = BrowserSeat;
   // Where pages cannot open (an instance with a DevTools port), a port's Open stays the system browser's.
   void b.state("none").then((s) => s && browserStore.setServers("none", [], s.refusal));

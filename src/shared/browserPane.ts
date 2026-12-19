@@ -34,6 +34,8 @@ export interface BrowserPointer {
 
 /** What the window asks of main: one channel each, every one answered only to the window's own top frame. */
 export const BROWSER_VIEW = {
+  /** a One Docket window says its pane is bound: until one does, this launch has no browser (the old layout never does) */
+  bind: 'browser-view:bind',
   /** whether pages open here, and the thread's pages and servers */
   state: 'browser-view:state',
   /** open a page on one of the thread's servers (his press) */

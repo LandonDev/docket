@@ -422,6 +422,8 @@ export type LiveLookApi = typeof look
  * the rectangle the pane reports. Every channel answers this page's own top frame alone.
  */
 const browser = {
+  /** One Docket's pane is bound in this window: from here on this launch has a browser. */
+  bind: (): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.bind),
   state: (threadId: string): Promise<BrowserViewState> => ipcRenderer.invoke(BROWSER_VIEW.state, threadId),
   open: (threadId: string, port: number, path?: string): Promise<{ ok: true; pageId: string } | { ok: false; error: string }> => ipcRenderer.invoke(BROWSER_VIEW.open, threadId, port, path),
   show: (pageId: string, bounds: BrowserBounds): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.show, pageId, bounds),
