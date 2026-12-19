@@ -205,7 +205,7 @@ export function Pages({ ports }: { ports: FramePorts }) {
                   )}
                   {index === 0 && code && !unavailable && job && links && (
                     <ProjectCode model={links} job={job} items={repos} unavailable={model.unavailable} stars={stars} visit={visit}
-                      showAdd={showAdd} onAdded={addedRepo} />
+                      showAdd={showAdd} onAdded={addedRepo} rail={ports.rail} />
                   )}
                 </Fragment>
               ),

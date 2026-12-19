@@ -26,6 +26,7 @@ export type Chat = {
 
 export type FooterPorts = Pick<FramePorts, "navigate" | "openThread" | "identity" | "rail"> & {
   current?: ThreadRef;
+  links(): FramePorts["workspaceLinks"];
 };
 
 // Frame recreates its ports on every navigation step. Keep the controls stable
@@ -45,6 +46,7 @@ export function useFooterPorts(ports: FramePorts): FooterPorts {
       rail,
       current: host && sessionId ? { host, sessionId } : undefined,
       identity,
+      links: () => latest.current.workspaceLinks,
       navigate: (...args) => latest.current.navigate(...args),
       openThread: (...args) => latest.current.openThread(...args),
     }),

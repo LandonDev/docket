@@ -2,7 +2,7 @@ import { activityRoots, section as sidebarSection, finished, type Item as Activi
 import { modelLabel } from '../../../lib/threads/agents'
 import { threadKey } from '../../navigation/routes'
 import type { WorkspaceRef } from '../../ports'
-import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
+import { threadWorkspace, type CodeGroup, type WorkspaceIdentity, type WorkspaceKey } from '../../identity'
 import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import { visibleByDefault } from '../activity/membership'
@@ -25,6 +25,8 @@ export type Item = {
   host?: Pick<ActivityHost, 'state'>
   space: Space
   repo?: string
+  /** The repo's group when the thread sits in a tab of another name: its mark goes with its name. */
+  mark?: CodeGroup
   held?: number
   project?: string
   master?: string
@@ -80,7 +82,8 @@ export function dataset(
     const space = master?.space ?? spaceOf(row)!
     spaces.set(space.key, space)
     const native = row.workspace && identity?.groupFor(row.workspace)
-    const repo = native?.kind === 'code' && native.key !== space.key ? native.label : undefined
+    const mark = native?.kind === 'code' && native.key !== space.key ? native : undefined
+    const repo = mark?.label
     const project = row.project && labels.get(JSON.stringify([row.environmentId, row.project.workspaceId, row.project.projectId]))
     const group = sidebarSection(source)
     const item: Item = {
@@ -94,6 +97,7 @@ export function dataset(
       pending,
       space,
       repo,
+      mark,
       held: held.get(key),
       host: hosts.get(row.ref.host),
       master: master?.row.title,

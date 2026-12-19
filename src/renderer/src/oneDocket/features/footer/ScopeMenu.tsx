@@ -12,6 +12,11 @@ import type { FramePorts } from "../../ports";
 import { useFooterPorts, type FooterPorts, useChatScope } from "./chats";
 import { projectRows, useProjectSheet } from "../doors/Projects";
 import type { Choice } from "./scopes";
+import { projectMarkIcon } from "../layout/ProjectMark";
+import { customizeIntent, type Intent } from "../workspaceMenu/actions";
+import { WorkspaceDialog } from "../workspaceMenu/WorkspaceDialog";
+
+const NO_ADD = () => {};
 
 export function ScopeMenu({ ports }: { ports: FramePorts }) {
   const footer = useFooterPorts(ports);
@@ -57,6 +62,7 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
   const work = useWorkHosts();
   const { show, dialog } = useProjectSheet(ports.rail);
   const [manage, setManage] = useState<ReturnType<typeof projectRows> | null>(null);
+  const [intent, setIntent] = useState<Intent | null>(null);
   if (!scope || !current || !row || row.archived || statuses.get(row.environmentId)?.transport === "unauthorized") return null;
   if (row.scope === "work" && !work.has(row.environmentId)) return null;
   const options = choices(scope, work.size > 0);
@@ -75,10 +81,16 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
           </Button>
         }
         onOpenChange={open => {
-          if (open && ports.rail) setManage(projectRows(ports.identity, scope.key, current.sessionId, show));
+          if (open && ports.rail) setManage(projectRows(ports.identity, scope.key, current.sessionId, show, (tab, code) => {
+            const next = customizeIntent(tab, code);
+            return next && (() => setIntent(next));
+          }));
         }}
         rows={[
-          ...options.map(({ key, label, description }) => ({ kind: "item" as const, id: key, label, description, checked: key === scope.choice })),
+          ...options.map(({ key, label, description, project }) => ({
+            kind: "item" as const, id: key, label, description, checked: key === scope.choice,
+            icon: project && projectMarkIcon(project),
+          })),
           ...(manage?.rows.length ? [{ kind: "sep" as const }, ...manage.rows] : []),
         ]}
         onPick={(id) => {
@@ -88,6 +100,9 @@ const Menu = memo(function Menu({ ports }: { ports: FooterPorts }) {
         }}
       />
       {dialog}
+      {intent && ports.rail && (
+        <WorkspaceDialog intent={intent} rail={ports.rail} model={ports.links()} onAdded={NO_ADD} close={() => setIntent(null)} />
+      )}
     </div>
   );
 });

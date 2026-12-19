@@ -106,7 +106,30 @@ it("keeps code project actions linked, separates the archive and skips unlinked 
     if (settings.kind !== "item") throw Error("Missing settings");
     pick(settings.id);
     expect(show).toHaveBeenLastCalledWith({ kind: "settings", project, workspace: workspaces[0] });
+    // Each repo's colour is one row away, where this window may change it.
+    expect(JSON.stringify(rows)).not.toContain("Customize");
+    const open = vi.fn();
+    const asked = vi.fn(() => open);
+    const withLook = projectRows(identity, key, undefined, show, asked);
+    const tab = identity.tabs.find(t => t.key === key)!;
+    expect(asked.mock.calls).toEqual(tab.code.map(code => [tab, code]));
+    const [actions] = withLook.rows;
+    if (actions.kind !== "sub" || actions.items[0].kind !== "sub") throw Error("Missing actions");
+    const customize = actions.items[0].items.find(r => r.kind === "item" && r.label === "Customize…");
+    if (customize?.kind !== "item") throw Error("Missing Customize");
+    withLook.pick(customize.id);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(projectRows(identity, key, undefined, show, () => null).rows)).not.toContain("Customize");
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+it("names the repo on a choice inside a tab of several projects, and on no other", () => {
+  const rows = choices(scopeOf(filed)!, true);
+  expect(rows.map(row => row.project?.key)).toEqual([undefined, identity.tabs[0].code[0].key, undefined, undefined]);
+  const alone = workspaceIdentity({ primary: "mac", box: "box", ownOrder: [], workOn: new Set(), reachable: new Set(["mac"]),
+    workspaces: workspaces.slice(0, 2), links: [] });
+  const solo = scopeIndex(workspaces.slice(0, 2), projects, alone);
+  expect(solo.choices(solo.scopeOf(filed)!, false).every(row => !row.project)).toBe(true);
 });

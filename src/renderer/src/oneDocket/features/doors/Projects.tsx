@@ -14,7 +14,7 @@ import { batchActionOfMenuId, batchCounts, batchMenuId, batchMenuRows } from "..
 import { selectionFor } from "../../../lib/threadBatchSelection";
 import { batchHome, dormantByType, dormantThreads, dormantExclusions, railMasters } from "../../../lib/threadStripModel";
 import { dialogsChunk } from "../../../surfaces/chunks";
-import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
+import type { CodeGroup, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
 import type { RailActions } from "../../ports";
 
 const NewProject = dialogsChunk.surface("NewProjectDialog");
@@ -34,7 +34,9 @@ function dormant(scope: BatchScope & { kind: "projects" }, active?: string) {
 
 // As in the draft list, collapse linked checkouts and linked projects separately.
 // Read only when the menu opens. The confirmation rereads its selection.
-export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, active: string | undefined, show: (sheet: Sheet) => void) {
+export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, active: string | undefined, show: (sheet: Sheet) => void,
+  /** Opens Customize for a repo's colour and image; null where this window may not change them. */
+  customize?: (tab: WorkspaceTab, code: CodeGroup) => (() => void) | null) {
   const picks = new Map<string, () => void>();
   const items: MenuRow[] = [];
   const archived: MenuRow[] = [];
@@ -50,6 +52,8 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
     const copies = code.copies.filter(w => registry.link(w.environmentId)?.connected);
     const repo = copies.find(w => linkMay(w.environmentId, "project.create"));
     if (repo) create.push(action(code.label, () => show({ kind: "new", workspace: repo })));
+    const look = tab && tab.key !== code.key ? customize?.(tab, code) : null;
+    let offered = false;
     const seen = new Set<string>();
     for (const project of projects) {
       const workspace = copies.find(w => w.environmentId === project.environmentId && w.id === project.workspaceId);
@@ -67,6 +71,8 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
       };
       if (!project.archived) {
         rows.push(action("Project settings", () => sheet("settings")), action("Preamble…", () => sheet("preamble")));
+        if (look) rows.push(action("Customize…", look));
+        offered ||= !!look;
         const scope = { kind: "projects", ids: home.copies.map(p => p.id), name: project.name } as const;
         for (const row of batchMenuRows(batchCounts(sessionStore.metas(), selectionFor(scope)))) {
           if (row.kind !== "item" || row.id === batchMenuId("archiveDone")) continue;
@@ -92,6 +98,8 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
         kind: "sub", id: "manage:" + id, label: project.name, items: tidy(rows),
       });
     }
+    // A repo with no project of its own still has a colour to choose.
+    if (look && !offered) items.push({ kind: "sub", id: "manage:" + code.key, label: code.label, items: [action("Customize…", look)] });
   }
   const rows: MenuRow[] = [];
   if (items.length) rows.push({ kind: "sub", id: "manage", label: "Project actions", items });

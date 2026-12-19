@@ -23,6 +23,7 @@ import { projectStore } from "../../../stores/project";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";
 import { threadWorkspace, type WorkspaceGroup, type WorkspaceIdentity, type WorkspaceTab } from "../../identity";
 import type { WorkspaceLinks } from "../combine";
+import { workspaceLayout } from "../layout";
 
 export const nativeRow = (group: WorkspaceGroup) => group.kind === "job" ? group.home : group.leader;
 const localCopy = (group: WorkspaceGroup) => !isWebMode() && group.kind === "code"
@@ -95,45 +96,69 @@ export type DialogAction = "rename" | "customize" | "delete" | "detach" | "add-c
 /** `choosing`: Add code opens on the folder dialog. */
 export type Intent = { action: DialogAction; group: WorkspaceGroup; tab: WorkspaceTab; choosing?: boolean };
 
+type Place = "tab" | "nested" | "heading";
+
+// One list of verbs per project. A tab adds what belongs to the whole
+// workspace; a project heading in the side column keeps to the project.
+function verbs(tab: WorkspaceTab, model: WorkspaceLinks, group: WorkspaceGroup, place: Place, order: MenuRow[], canCustomize: boolean, active?: string): MenuRow[] {
+  const nested = place === "nested";
+  const { edit, operate, held, batchHeld } = access(group);
+  const rows: MenuRow[] = [];
+  if (edit && ownsName(group)) rows.push(...heldRows([
+    { kind: "item", id: "rename", label: "Rename…", icon: Pencil },
+  ], held));
+  if (canCustomize && edit) rows.push(...heldRows([
+    { kind: "item", id: "customize", label: "Customize…", icon: Palette },
+  ], held));
+  // The workspace's own settings sit together: its look, its light or dark, its Away.
+  if (place === "tab") rows.push(...schemeRows(tab.key), ...awayRows(tab.key));
+  if (localCopy(group)) rows.push({ kind: "item", id: "reveal", label: revealLabel, icon: FolderOpen });
+  if (place === "tab" && order.length) rows.push({ kind: "sep" }, ...order);
+  if (operate && place !== "heading") {
+    const counts = batchCounts(sessionStore.metas(), selectionFor(scopeOf(group)));
+    rows.push({ kind: "sep" }, ...heldRows([
+      { kind: "item", id: "read", label: "Mark all read", icon: ListChecks },
+      ...batchMenuRows(counts),
+      { kind: "item", id: "dormant", label: "Archive dormant threads…", icon: Archive,
+        disabled: !dormantRoots(model.identity, tab, nested ? group : undefined, active).length },
+    ], batchHeld));
+  }
+  if (nested && tab.job) {
+    const state = model.state(tab.job);
+    if (state !== "readonly") rows.push({ kind: "sep" }, {
+      kind: "item", id: "detach", label: "Remove from " + tab.label + "…", icon: Ungroup,
+      disabled: state !== "ready", reason: state === "ready" ? undefined : "Project links are unavailable.",
+    });
+  }
+  return rows;
+}
+
+const nestedRows = (rows: MenuRow[], code: WorkspaceGroup) =>
+  rows.map(item => item.kind === "item" ? { ...item, id: item.id + "/" + code.key } : item);
+
+/** Customize for one project, or null where this window may not change its look. */
+export function customizeIntent(tab: WorkspaceTab, group: WorkspaceGroup): Intent | null {
+  const layout = workspaceLayout.getSnapshot();
+  const { edit, held } = access(group);
+  return layout.confirmed && !layout.follow && edit && !held ? { action: "customize", group, tab } : null;
+}
+
+/** A project heading's menu in the side column: the same rows the tab's
+ *  menu gives that project, picked through `runWorkspaceAction`. The job's
+ *  own heading keeps to its name, look and folder; the tab holds the rest. */
+export function projectMenu(tab: WorkspaceTab, group: WorkspaceGroup, model: WorkspaceLinks, canCustomize: boolean, active?: string) {
+  // The tab's own group answers a bare id; any other repo is named in it, as in the tab's menu.
+  if (group === (tab.job ?? tab.code[0]) || group.kind !== "code") return verbs(tab, model, group, "heading", [], canCustomize, active);
+  return nestedRows(verbs(tab, model, group, tab.job ? "nested" : "heading", [], canCustomize, active), group);
+}
+
 export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: MenuRow[], canRemove: boolean, canCustomize = true, active?: string) {
   const main = tab.job ?? tab.code[0];
-  function verbs(group: WorkspaceGroup, nested: boolean): MenuRow[] {
-    const { edit, operate, held, batchHeld } = access(group);
-    const rows: MenuRow[] = [];
-    if (edit && ownsName(group)) rows.push(...heldRows([
-      { kind: "item", id: "rename", label: "Rename…", icon: Pencil },
-    ], held));
-    if (canCustomize && edit) rows.push(...heldRows([
-      { kind: "item", id: "customize", label: "Customize…", icon: Palette },
-    ], held));
-    // The workspace's own settings sit together: its look, its light or dark, its Away.
-    if (!nested) rows.push(...schemeRows(tab.key), ...awayRows(tab.key));
-    if (localCopy(group)) rows.push({ kind: "item", id: "reveal", label: revealLabel, icon: FolderOpen });
-    if (!nested && order.length) rows.push({ kind: "sep" }, ...order);
-    if (operate) {
-      const counts = batchCounts(sessionStore.metas(), selectionFor(scopeOf(group)));
-      rows.push({ kind: "sep" }, ...heldRows([
-        { kind: "item", id: "read", label: "Mark all read", icon: ListChecks },
-        ...batchMenuRows(counts),
-        { kind: "item", id: "dormant", label: "Archive dormant threads…", icon: Archive,
-          disabled: !dormantRoots(model.identity, tab, nested ? group : undefined, active).length },
-      ], batchHeld));
-    }
-    if (nested && tab.job) {
-      const state = model.state(tab.job);
-      if (state !== "readonly") rows.push({ kind: "sep" }, {
-        kind: "item", id: "detach", label: "Remove from " + tab.label + "…", icon: Ungroup,
-        disabled: state !== "ready", reason: state === "ready" ? undefined : "Project links are unavailable.",
-      });
-    }
-    return rows;
-  }
-
-  const rows = verbs(main, false);
+  const rows = verbs(tab, model, main, "tab", order, canCustomize, active);
   if (tab.job && (tab.code.length || model.state(tab.job) !== "readonly")) {
     rows.push({ kind: "sep" }, { kind: "label", label: "Code" });
     for (const code of tab.code) {
-      const items = verbs(code, true).map(item => item.kind === "item" ? { ...item, id: item.id + "/" + code.key } : item);
+      const items = nestedRows(verbs(tab, model, code, "nested", order, canCustomize, active), code);
       rows.push({ kind: "sub", label: code.label, icon: Folder, id: code.key, items, disabled: !items.length,
         reason: items.length ? undefined : "Read only" });
     }

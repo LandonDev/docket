@@ -3,6 +3,7 @@ import { registry } from "../../lib/connection";
 import { loadTabGroupColors, loadTabGroupCustomColors, loadTabGroupMascots } from "../../lib/tabGroups";
 import { PROJECT_MASCOTS } from "../../lib/projectMascots";
 import { workspaceLayout, type Look } from "../features/layout";
+import { projectTabs } from "../features/layout/projectTabs";
 import type { WorkspaceIdentity, WorkspaceKey } from "../identity";
 
 // Import explicit choices only. A job can appear after its repos, so
@@ -25,6 +26,8 @@ function legacyLooks(identity: WorkspaceIdentity) {
 
 export function useWorkspaceLayout(identity: WorkspaceIdentity, loaded: boolean) {
   const layout = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot);
+  // Before paint: a project's mark reads its tab's other projects from here.
+  useLayoutEffect(() => projectTabs.set(identity), [identity]);
   useEffect(() => {
     let stop: (() => void) | undefined;
     const unsubscribe = registry.onLink((link, event) => {

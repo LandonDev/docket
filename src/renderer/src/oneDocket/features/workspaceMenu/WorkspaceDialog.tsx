@@ -7,7 +7,7 @@ import type { WorkspaceMeta } from "../../../lib/tcserver/types";
 import { projectMascot } from "../../../lib/projectMascots";
 import { notifyTabGroupLabelsChanged, saveTabGroupLabel } from "../../../lib/tabGroups";
 import { workspaceLayout } from "../layout";
-import { tabAppearance } from "../layout/appearance";
+import { projectAppearance } from "../layout/appearance";
 import { renameWorkspace } from "../../../lib/tcserver/projects";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";
 import type { OnRepoAdded, WorkspaceLinks } from "../combine";
@@ -70,13 +70,14 @@ export function WorkspaceDialog({ intent, model, rail, onAdded, close }: {
   return <Customize intent={intent} row={row} renamed={renamed} close={close} />;
 }
 
-function Customize({ intent: { group }, row, renamed, close }: {
+function Customize({ intent: { group, tab }, row, renamed, close }: {
   intent: Intent; row: WorkspaceMeta; renamed(): void; close(): void;
 }) {
   const key = group.key;
   // Compare against what the dialog opened with, so a simultaneous edit
   // on another computer survives Save when this field wasn't touched.
-  const [initial] = useState(() => tabAppearance(key, key, workspaceLayout.getSnapshot().look?.(key)));
+  // The colour and logo the project's mark shows, a derived default included.
+  const [initial] = useState(() => projectAppearance(group, workspaceLayout.getSnapshot(), tab));
   const look = initial.glyph;
   return (
     <CustomizeGroupDialog environmentId={row.environmentId} groupId={key} label={group.label} showName={ownsName(group)}

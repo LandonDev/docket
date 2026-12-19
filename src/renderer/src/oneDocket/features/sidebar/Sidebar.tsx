@@ -27,11 +27,21 @@ import { scope, section as stateOf, type Item } from "./scope";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
+import { Button } from "../../../components/ui/button";
+import { RowsMenu } from "../../../chrome/menuRows";
+import { workspaceLayout } from "../layout";
+import { ProjectMark } from "../layout/ProjectMark";
+import { projectMenu, runWorkspaceAction, type Intent } from "../workspaceMenu/actions";
+import { WorkspaceDialog } from "../workspaceMenu/WorkspaceDialog";
+import type { WorkspaceGroup } from "../../identity";
 import "./sidebar.css";
 
 const PAGE_SIZE = 40;
 const absent = () => undefined;
 const noop = () => absent;
+// A project heading's menu never adds a repo: that stays with the tab.
+const NO_ADD = () => {};
+
 function useSnapshot<T>(store: Store<T> | null) {
   return useSyncExternalStore(store?.subscribe ?? noop, store?.getSnapshot ?? absent);
 }
@@ -185,6 +195,27 @@ function List({
   function all(items: Item[]): Item[] {
     return items.flatMap(item => [item, ...all(item.children)]);
   }
+  const tab = ports.identity.tabs.find(each => each.key === workspace);
+  // A project heading's menu opens as a tab's does: right-click, the menu key or Shift+F10.
+  const [menu, setMenu] = useState<{ group: WorkspaceGroup; left: number; top: number; open: boolean } | null>(null);
+  const [intent, setIntent] = useState<Intent | null>(null);
+  const menuOrigin = useRef<HTMLElement | null>(null);
+  const current = () => {
+    const route = ports.getRoute();
+    return route.kind === "thread" ? route.thread.sessionId : undefined;
+  };
+  const rowsOf = (group: WorkspaceGroup) => {
+    const layout = workspaceLayout.getSnapshot();
+    return tab ? projectMenu(tab, group, ports.workspaceLinks, layout.confirmed && !layout.follow, current()) : [];
+  };
+  function options(group: WorkspaceGroup, origin: HTMLElement) {
+    // A project this computer may change nothing about opens no empty menu.
+    if (!rowsOf(group).length) return;
+    const { left, bottom } = origin.getBoundingClientRect();
+    menuOrigin.current = origin;
+    setMenu({ group, left, top: bottom, open: true });
+  }
+  const projectRows = () => menu ? rowsOf(menu.group) : [];
   for (const [name, roots] of groups) {
     const folded = nested ? folds[name] : searchFolds[name];
     const candidates = nested ? roots : all(roots);
@@ -199,6 +230,7 @@ function List({
     const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
     if (!items.length && (!home || term)) continue;
     const title = projects?.get(name) ?? name;
+    const project = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     const limit = limits[name] ?? PAGE_SIZE;
     // Keep a deep selection visible without subscribing to every page above it.
     const current = selected && items.length > limit
@@ -212,7 +244,18 @@ function List({
           aria-expanded={home ? undefined : !folded}
           aria-label={home && !items.length ? "Open " + title : undefined}
           onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
+          onContextMenu={project && (event => {
+            event.preventDefault();
+            event.stopPropagation();
+            options(project, event.currentTarget);
+          })}
+          onKeyDown={project && (event => {
+            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+            event.preventDefault();
+            options(project, event.currentTarget);
+          })}
         >
+          {project && <ProjectMark group={project} />}
           {items.length ? (
             <>
               <span className="truncate font-semibold">{title}</span>
@@ -282,6 +325,22 @@ function List({
           </div>
         </div>
       </ThreadActions>
+      {menu && tab && (
+        <RowsMenu
+          label={menu.group.label + " project options"}
+          align="start"
+          open={menu.open}
+          rows={projectRows}
+          finalFocus={menuOrigin}
+          onOpenChange={open => setMenu({ ...menu, open })}
+          // A separate anchor leaves the heading's own press and arrow keys intact.
+          trigger={<Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left: menu.left, top: menu.top }} />}
+          onPick={id => runWorkspaceAction(id, tab, ports.identity, setIntent, current())}
+        />
+      )}
+      {intent && ports.rail && (
+        <WorkspaceDialog intent={intent} rail={ports.rail} model={ports.workspaceLinks} onAdded={NO_ADD} close={() => setIntent(null)} />
+      )}
     </aside>
   );
 }

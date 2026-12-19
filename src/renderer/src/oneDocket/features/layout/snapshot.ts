@@ -3,7 +3,8 @@ import { moveSavedOrder, moveSavedState, type WorkspaceKey } from "../../identit
 
 export type KeyMoves = ReadonlyMap<WorkspaceKey, WorkspaceKey>;
 
-export type Look = { color?: number | string | null; mascot?: string | null };
+/** `classic`: the colour came from Classic by import, not from a choice made here. */
+export type Look = { color?: number | string | null; mascot?: string | null; classic?: boolean };
 
 export interface LayoutSnapshot {
   readonly order: readonly WorkspaceKey[];
@@ -52,7 +53,7 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
     closed: record.notices && Object.fromEntries(Object.entries(record.notices).map(([id, closed]) => [id, closed.value])),
     look(key) {
       const row = entries.get(moves.get(key) ?? key);
-      return { color: row?.color?.value, mascot: row?.mascot?.value };
+      return { color: row?.color?.value, mascot: row?.mascot?.value, classic: row?.color?.at === 1 || undefined };
     },
     favorites(key, defaults = []) {
       const flags = entries.get(moves.get(key) ?? key)?.favorites ?? {};

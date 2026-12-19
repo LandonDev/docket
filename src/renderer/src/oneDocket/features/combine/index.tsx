@@ -3,22 +3,37 @@ import { Bones } from "../../../components/bones";
 import { ConfirmDialog } from "../../../chrome/ConfirmDialog";
 import { Folder, Plus } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow, type RowsMenuProps } from "../../../chrome/menuRows";
-import { TruncateTip } from "../../../components/tip";
+import { Tip, TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import type { CodeGroup, CodeKey, JobKey } from "../../identity";
 import { AddDialog, LinkStatus, readOnlyDescription, type OnRepoAdded } from "./AddDialog";
 import type { WorkspaceLinks } from "./useWorkspaceLinks";
+import { ProjectMark } from "../layout/ProjectMark";
 
 export type { OnRepoAdded } from "./AddDialog";
 export { useWorkspaceLinks, type WorkspaceLinks } from "./useWorkspaceLinks";
 
-function RepoRow({ label, onRemove, grouped }: { label: string; onRemove?: () => void; grouped?: boolean }) {
+function RepoRow({ label, onRemove, grouped, repo, customize }: {
+  label: string; onRemove?: () => void; grouped?: boolean; repo?: CodeGroup; customize?: (() => void) | null;
+}) {
+  // The mark is the way in to its own colour, where this window may change it.
+  const mark = !repo ? null : customize ? (
+    <Tip label="Customize…">
+      <Button size="icon-xs" variant="ghost" className="-m-[3px] pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        aria-label={`Customize ${label}`} onClick={customize}>
+        <ProjectMark group={repo} size="sm" />
+      </Button>
+    </Tip>
+  ) : <ProjectMark group={repo} size="sm" />;
   return (
     <div className="flex min-h-7 items-center gap-2 ps-1 text-[13px]">
       {grouped ? (
-        <TruncateTip text={label}><h4 className="min-w-0 flex-1 truncate text-[13px] font-medium">{label}</h4></TruncateTip>
+        <>
+          {mark}
+          <TruncateTip text={label}><h4 className="min-w-0 flex-1 truncate text-[13px] font-medium">{label}</h4></TruncateTip>
+        </>
       ) : <>
-        <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+        {mark ?? <Folder className="size-3.5 shrink-0 text-muted-foreground" />}
         <TruncateTip text={label}><span className="min-w-0 flex-1 truncate">{label}</span></TruncateTip>
       </>}
       {onRemove && (
@@ -30,11 +45,13 @@ function RepoRow({ label, onRemove, grouped }: { label: string; onRemove?: () =>
 }
 
 /** Mount inside the Pages directory, beside its other sections. */
-export function CodeSection({ model, jobKey, onAdded, row, showAdd = true }: {
+export function CodeSection({ model, jobKey, onAdded, row, showAdd = true, customize }: {
   model: WorkspaceLinks; jobKey: JobKey; onAdded: OnRepoAdded;
   /** Pages supplies the destinations under each repo. A filtered row returns null. */
   row?(repo: CodeGroup): ReactNode;
   showAdd?: boolean;
+  /** Opens Customize for a repo; null where this window may not change it. */
+  customize?(repo: CodeGroup): (() => void) | null;
 }) {
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<CodeKey | null>(null);
@@ -62,7 +79,7 @@ export function CodeSection({ model, jobKey, onAdded, row, showAdd = true }: {
               if (content === null) return null;
               return (
                 <li key={repo.key} className={row && "mb-2 last:mb-0"}>
-                  <RepoRow grouped={!!row} label={repo.label} onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
+                  <RepoRow grouped={!!row} repo={repo} label={repo.label} customize={customize?.(repo)} onRemove={state === "ready" ? () => setRemoving(repo.key) : undefined} />
                   {content}
                 </li>
               );

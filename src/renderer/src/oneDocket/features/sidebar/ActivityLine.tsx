@@ -15,6 +15,7 @@ import { causeWords } from "../../../surfaces/threads/master/boardModel";
 import { tallyRender } from "../../../lib/devRenders";
 import { sameData } from "../../../lib/keptValue";
 import type { ActivityHost } from "../activity/activity";
+import { ProjectMark } from "../layout/ProjectMark";
 import { finished, type Item } from "./scope";
 
 function Counts({ item }: { item: Item }) {
@@ -155,6 +156,7 @@ export const ActivityLine = memo(function ActivityLine({
             )}
             {(item.project || showHost) && (
               <span className="local-pair">
+                {item.mark && <ProjectMark group={item.mark} size="sm" />}
                 {item.project && (
                   <TruncateTip text={item.project}>
                     <span className="truncate text-foreground">{item.project}</span>

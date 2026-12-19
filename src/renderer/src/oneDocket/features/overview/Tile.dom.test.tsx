@@ -114,3 +114,13 @@ it('puts the workspace glyph, its name and the project in the same place line of
   expect(view.container.querySelector('.ov-space')?.textContent).toBe('Garden')
   view.unmount()
 })
+
+it('puts a repo’s mark before the project word of the place line and none on a thread of the tab’s own project', () => {
+  const mark = { kind: 'code', key: 'code:wl_a', label: 'Site', copies: [], leader: { id: 'a' } } as unknown as Item['mark']
+  const view = render(<Tile {...props} item={{ ...item('Build'), project: 'Site', mark }} />)
+  const place = view.container.querySelector('.ov-place')!
+  expect(place.querySelector<HTMLElement>('[data-project-mark]')?.dataset.projectMark).toBe('code:wl_a')
+  expect(place.querySelector('.ov-project')?.previousElementSibling?.matches('[data-project-mark]')).toBe(true)
+  view.rerender(<Tile {...props} item={item('Build')} />)
+  expect(view.container.querySelector('[data-project-mark]')).toBeNull()
+})

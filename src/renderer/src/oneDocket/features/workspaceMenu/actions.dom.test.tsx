@@ -20,7 +20,7 @@ import { workspaceLayout } from "../layout";
 import { projectStore } from "../../../stores/project";
 import { workspaceIdentity } from "../../identity";
 import { WorkspaceDialog } from "./WorkspaceDialog";
-import { removeWorkspace, runWorkspaceAction, workspaceMenu } from "./actions";
+import { customizeIntent, projectMenu, removeWorkspace, runWorkspaceAction, workspaceMenu } from "./actions";
 
 const base = { git: true, createdAt: 1, environmentId: "box" };
 const job = { ...base, kind: "work", name: "Shop", sector: "shop", path: "/shop", id: "j" };
@@ -198,6 +198,17 @@ it("leaves Customize out when this window follows or is waiting for confirmation
   expect(JSON.stringify(workspaceMenu(tab, model, [], true, false))).not.toContain("Customize");
 });
 
+it("opens Customize for a project only where this window may change its look", () => {
+  const snapshot = workspaceLayout.getSnapshot();
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...snapshot, follow: false, confirmed: true });
+  expect(customizeIntent(tab, tab.code[0])).toEqual({ action: "customize", group: tab.code[0], tab });
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...snapshot, follow: true, confirmed: true });
+  expect(customizeIntent(tab, tab.code[0])).toBeNull();
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...snapshot, follow: false, confirmed: false });
+  expect(customizeIntent(tab, tab.code[0])).toBeNull();
+  vi.restoreAllMocks();
+});
+
 function hydrateFolder() {
   const project = { id: "p", workspaceId: folder.id, name: "Branch", cwd: "/branch", mode: "worktree", branch: null, createdAt: 1, archived: false };
   const hosts = [{ environmentId: "box", workspaces: [folder], projects: [project], sessions: [
@@ -319,4 +330,23 @@ it("keeps the workspace's own settings together: Customize, Appearance, then Awa
   vi.mocked(scheme.schemeRows).mockReturnValue([]);
   const bare = menu().map(row => ("id" in row ? row.id : row.kind));
   expect(bare.slice(bare.indexOf("customize"), bare.indexOf("customize") + 2)).toEqual(["customize", "away"]);
+});
+
+it("gives a project heading its own rows and opens Customize for that project", () => {
+  const ids = (group: typeof tab.job | (typeof tab.code)[number]) =>
+    projectMenu(tab, group!, model, true).flatMap(row => row.kind === "item" ? [row.id] : []);
+  // The job's heading keeps to its own name, look and folder; the tab's menu holds the rest.
+  expect(ids(tab.job)).toEqual(["customize"]);
+  expect(ids(tab.code[0])).toEqual(expect.arrayContaining([nested("customize"), nested("read"), nested("detach")]));
+  expect(projectMenu(tab, tab.code[0], model, false)).not.toContainEqual(expect.objectContaining({ id: nested("customize") }));
+  // A repo that is not the tab's own group is always named in the id, with or without a job.
+  const second = { ...standalone, key: "code:box:other" as const };
+  const pair = { ...folderTab, code: [standalone, second] };
+  expect(projectMenu(pair, standalone, model, true)).toContainEqual(expect.objectContaining({ id: "customize" }));
+  expect(projectMenu(pair, second, model, true)).toContainEqual(expect.objectContaining({ id: "customize/" + second.key }));
+  const open = vi.fn();
+  runWorkspaceAction(nested("customize"), tab, identity, open);
+  runWorkspaceAction("customize/" + second.key, pair, identity, open);
+  expect(open.mock.calls.map(([intent]) => [intent.action, intent.group.key])).toEqual([
+    ["customize", tab.code[0].key], ["customize", second.key]]);
 });

@@ -191,7 +191,7 @@
   min-width: 0;
 }
 /* Under a workspace's heading the icon column stays free for the project's glyph. */
-.ov-space[data-grouped] {
+.ov-space[data-grouped]:not(:has([data-project-mark])) {
   margin-left: 24px;
 }
 .ov-detail {
@@ -293,7 +293,7 @@
     grid-template-columns: 16px minmax(0, 1fr);
     row-gap: 4px;
   }
-  .ov[data-view='Inspector'] .ov-space > [aria-hidden='true']:not(svg) {
+  .ov[data-view='Inspector'] .ov-space > [aria-hidden='true']:not(svg, [data-project-mark]) {
     display: none;
   }
   .ov[data-view='Inspector'] .ov-project {

@@ -148,7 +148,9 @@ export function Thread({
           </span>
         ) : step && (
           <TruncateTip text={step}>
-            <span className="ov-detail">{step}</span>
+            <span className="ov-detail">
+              {step}
+            </span>
           </TruncateTip>
         )}
         {view === 'Timeline' && <Axis item={item} scale={scale} now={now} />}

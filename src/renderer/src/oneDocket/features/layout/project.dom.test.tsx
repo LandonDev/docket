@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { clearTabGroupSettings, saveTabGroupColor, saveTabGroupMascot, resolveTabGroupColor, TAB_GROUP_COLORS } from "../../../lib/tabGroups";
+import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import type { WorkspaceIcon } from "../../../lib/tcserver/types";
+import { workspaceIdentity } from "../../identity";
+import { projectAppearance } from "./appearance";
+import { colourFamily } from "./projectColours";
+import { projectIcon } from "./projectIcon";
+import { ProjectMark, projectMarkIcon } from "./ProjectMark";
+import { projectTabs } from "./projectTabs";
+import { CodeSection } from "../combine";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  workspaceStore.reset();
+  for (const id of ["c", "m"]) clearTabGroupSettings(id);
+  localStorage.clear();
+});
+
+const base = { git: true, createdAt: 1, path: "/cart", name: "Cart", linkId: "wl_cart" };
+const copies = [{ ...base, environmentId: "box", id: "c" }, { ...base, environmentId: "mac", id: "m" }];
+const job = { git: false, createdAt: 1, environmentId: "box", kind: "work", name: "Shop", sector: "shop", path: "/shop", id: "j" };
+const identity = workspaceIdentity({ workspaces: [job, ...copies], primary: "mac", box: "box", ownOrder: [],
+  workOn: new Set(["box"]), reachable: new Set(["box", "mac"]),
+  links: [{ id: "pair", madeAt: 1, workHost: "box", workWorkspaceId: "j", workSector: "shop", workName: "Shop",
+    codeHost: "box", codeWorkspaceId: "c", codeLinkId: "wl_cart", codeName: "Cart" }] });
+const tab = identity.tabs[0];
+const repo = tab.code[0];
+const png = "data:image/png;base64,AAAA";
+
+const looks = (rows: Record<string, { color?: number | string | null; mascot?: string | null; classic?: boolean }>) =>
+  ({ look: (key: string) => rows[key] });
+const eleven = { key: "job:shop", job: { key: "job:shop", copies: [] },
+  code: Array.from({ length: 11 }, (_, at) => ({ key: `code:wl_${at}`, copies: [{ id: `w${at}` }] })) };
+const colours = (tab: typeof eleven, layout?: Parameters<typeof projectAppearance>[1]) =>
+  tab.code.map(each => projectAppearance(each, layout, tab).glyph.color);
+
+it("gives a project the colour he chose, else its Classic one, else one from its key", () => {
+  expect(projectAppearance(repo).glyph.color).toBe(resolveTabGroupColor(repo.key, {}, {}));
+  saveTabGroupColor("m", 3);
+  saveTabGroupMascot("m", "owl");
+  expect(projectAppearance(repo)).toMatchObject({ colorIndex: 3, glyph: { color: TAB_GROUP_COLORS[3], mascotName: "owl" } });
+  expect(projectAppearance(repo, looks({ [repo.key]: { color: "#123456", mascot: null } }))).toMatchObject({
+    colorIndex: null, customColor: "#123456", glyph: { mascotName: null },
+  });
+});
+
+it("tells eleven projects of one tab apart with no choice made, the same way each time", () => {
+  const first = colours(eleven);
+  expect(new Set(first).size).toBe(11);
+  expect(new Set(first.map(colourFamily)).size).toBeLessThan(11);
+  // Near hues count as one until every family is held.
+  expect(new Set(first.slice(0, 6).map(colourFamily)).size).toBe(6);
+  // The job keeps the tab's colour, and no repo before the families run out sits beside it.
+  const home = projectAppearance(eleven.job, undefined, eleven).glyph.color;
+  expect(home).toBe(resolveTabGroupColor(eleven.key, {}, {}));
+  expect(first.slice(0, 5).map(colourFamily)).not.toContain(colourFamily(home));
+  // A twelfth repo linked later moves no colour already given.
+  const more = { ...eleven, code: [...eleven.code, { key: "code:wl_new", copies: [] }] };
+  expect(colours(more).slice(0, 11)).toEqual(first);
+  // Past the list, the least used colour comes round again.
+  const many = { ...eleven, code: Array.from({ length: 14 }, (_, at) => ({ key: `code:wl_${at}`, copies: [] })) };
+  const counts = new Map<string, number>();
+  for (const color of colours(many)) counts.set(color, (counts.get(color) ?? 0) + 1);
+  expect(Math.max(...counts.values())).toBe(2);
+});
+
+it("lets his own choice repeat a colour, and keeps a Classic colour only while no earlier project holds its like", () => {
+  const second = TAB_GROUP_COLORS[2];
+  // He chose the first repo's colour for the third: it takes it, the first takes
+  // the colour the third had, and no other project's colour moves.
+  const plain = colours(eleven);
+  const first = plain[0];
+  const chosen = colours(eleven, looks({ "code:wl_2": { color: TAB_GROUP_COLORS.indexOf(first) } }));
+  expect(chosen[2]).toBe(first);
+  expect(chosen[0]).toBe(plain[2]);
+  expect(new Set(chosen).size).toBe(11);
+  expect(chosen.filter((color, at) => color !== plain[at]).length).toBe(2);
+  // Two he chose alike stay alike.
+  const alike = colours(eleven, looks({ "code:wl_2": { color: 2 }, "code:wl_5": { color: 2 } }));
+  expect([alike[2], alike[5]]).toEqual([second, second]);
+  // Four repos all red in Classic: the first keeps it, the rest take free colours.
+  for (const at of [0, 1, 2, 3]) saveTabGroupColor(`w${at}`, 2);
+  const classic = colours(eleven);
+  for (const at of [0, 1, 2, 3]) clearTabGroupSettings(`w${at}`);
+  expect(classic[0]).toBe(second);
+  expect(new Set(classic).size).toBe(11);
+  // A Classic colour the layout imported counts the same as one read here.
+  const imported = Object.fromEntries([0, 1, 2, 3].map(at => [`code:wl_${at}`, { color: 2, classic: true }]));
+  expect(colours(eleven, looks(imported))).toEqual(classic);
+});
+
+it("reads a repo's image from any copy and asks one copy at a time, only in reach", () => {
+  const list = [{ id: "c" }, { id: "m" }, { id: "c" }];
+  const none: WorkspaceIcon = { dataUrl: null, host: null };
+  const hub: WorkspaceIcon = { dataUrl: null, host: "github" };
+  const got: WorkspaceIcon = { dataUrl: png, host: "github" };
+  const all = () => true;
+  expect(projectIcon(list, new Map(), all)).toEqual({ icon: undefined, ask: "c" });
+  expect(projectIcon(list, new Map(), id => id === "m")).toEqual({ icon: undefined, ask: "m" });
+  expect(projectIcon(list, new Map(), () => false)).toEqual({ icon: undefined });
+  // A copy with no checkout answers nothing; the next copy is asked and its image shown.
+  expect(projectIcon(list, new Map([["c", hub]]), all)).toEqual({ icon: hub, ask: "m" });
+  expect(projectIcon(list, new Map([["c", none], ["m", got]]), all)).toEqual({ icon: got });
+  expect(projectIcon(list, new Map([["c", got]]), all)).toEqual({ icon: got });
+  // Every copy answered and none has an image: nothing more is asked.
+  expect(projectIcon(list, new Map([["c", none], ["m", hub]]), all)).toEqual({ icon: hub });
+});
+
+it("fills a tile with the project's colour, the repo's image or the job's glyph inside, with no ask for a job", () => {
+  workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, copies[0]], projects: [] }]);
+  vi.spyOn(workspaceStore, "linkOfWorkspace").mockReturnValue({} as never);
+  const cache = new Map<string, WorkspaceIcon>();
+  const ask = vi.spyOn(workspaceStore, "icon").mockImplementation(id => cache.get(id));
+  const view = render(<><ProjectMark group={repo} /><ProjectMark group={tab.job!} size="sm" /></>);
+  const [code, home] = [...view.container.querySelectorAll<HTMLElement>("[data-project-mark]")];
+  expect(code.dataset.projectMark).toBe(repo.key);
+  expect(code.style.backgroundColor).not.toBe("");
+  expect(code.querySelector("img")).toBeNull();
+  expect(ask.mock.calls.map(([id]) => id)).toEqual([repo.leader.id]);
+  expect(home.querySelector("svg")).not.toBeNull();
+  // His choice of a glyph for the repo replaces its image, and asks for none.
+  saveTabGroupMascot(repo.leader.id, "owl");
+  ask.mockClear();
+  act(() => view.rerender(<ProjectMark group={repo} />));
+  expect(ask).not.toHaveBeenCalled();
+  // One component per project, so a menu that draws again keeps its glyph mounted.
+  expect(projectMarkIcon(repo)).toBe(projectMarkIcon(repo));
+  expect(projectMarkIcon(repo)).not.toBe(projectMarkIcon(tab.job!));
+});
+
+it("names each project's tab: a job's own, and a repo's eldest", () => {
+  projectTabs.set(identity);
+  expect(projectTabs.of(tab.job!)).toBe(tab);
+  expect(projectTabs.of(repo)).toBe(tab);
+  const heard = vi.fn();
+  const stop = projectTabs.subscribe(heard);
+  const younger = { ...tab, key: "job:later" as typeof tab.key };
+  projectTabs.set({ tabs: [younger, tab], tabsFor: () => [tab, younger] });
+  expect(projectTabs.of(repo)).toBe(tab);
+  expect(heard).toHaveBeenCalledTimes(1);
+  stop();
+  projectTabs.set({ tabs: [], tabsFor: () => [] });
+  expect(projectTabs.of(repo)).toBeUndefined();
+});
+
+it("makes the mark in a job's Code list the way to its colour, only where the window may change it", () => {
+  const model = { identity, links: [], retry: vi.fn(), state: () => "ready" as const, remove: vi.fn(), add: vi.fn() };
+  const open = vi.fn();
+  const { rerender } = render(<CodeSection model={model} jobKey={tab.job!.key} onAdded={vi.fn()} customize={() => open} />);
+  const button = screen.getByRole("button", { name: "Customize Cart" });
+  expect(button.querySelector("[data-project-mark]")).toBeTruthy();
+  fireEvent.click(button);
+  expect(open).toHaveBeenCalledTimes(1);
+  rerender(<CodeSection model={model} jobKey={tab.job!.key} onAdded={vi.fn()} customize={() => null} />);
+  expect(screen.queryByRole("button", { name: "Customize Cart" })).toBeNull();
+  expect(document.querySelector("[data-project-mark]")).toBeTruthy();
+});

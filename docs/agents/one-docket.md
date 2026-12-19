@@ -424,6 +424,41 @@ section's. A project with nothing to show takes no room. Folding and the
 40 row page work one project at a time. Folds last as long as the window.
 Chats lists are unchanged.
 
+Each project has a colour and an image of its own (`ProjectMark`,
+`features/layout/ProjectMark.tsx`): a small filled tile in its colour
+with the repo's image set inside it, else its glyph cut out of the tile.
+The job's mark is its mascot or logo. The colour is the `color` of the
+project's own layout entry (`code:<linkId>` for a repo, the job's key
+for the job), so it syncs and follows a key move as a tab's look does,
+with no field of its own. A colour he chose always wins and may repeat. It moves no other
+project's colour, save one whose colour it takes: that project takes the
+colour the chosen one would have had.
+With no choice, the projects of a tab take theirs in the tab's order,
+which is the link order, so every computer derives the same ones and a
+new thread reshuffles nothing (`projectColours`,
+features/layout/projectColours.ts): a project keeps the colour its
+Classic repo had unless an earlier project of the tab holds that colour
+or one near it, else it takes the first of twelve defaults
+(`PROJECT_DEFAULTS`) whose hue family is free, and only a tab with more
+projects than families repeats one. The tab's own project keeps the
+tab's colour. A repo in two tabs takes its colour from the eldest
+(`projectTabs`, set by `useWorkspaceLayout`). `projectAppearance`
+(appearance.ts) is the one resolver, and Customize opens on what it
+answers. The image comes from the cache the classic rail fills
+(`workspaceStore.icon`): `projectIcon` takes the first copy that holds
+one and asks one copy at a time, only on computers in reach, so a
+computer without the checkout shows what another knows. A glyph he
+picked for a repo replaces its image. The mark shows only where the
+project's name is written: the side column's project heading, a row
+under another project's heading beside its project word, Pages' Code
+rows, the footer's New thread in rows, and Overview's tile place line
+and row detail. He chooses in three places, all opening the tab's own
+Customize dialog (`customizeIntent`, workspaceMenu/actions.ts): the
+heading's menu (right-click, the menu key or Shift+F10, `projectMenu`),
+the mark itself in Pages' Code rows, and Customize… under each project
+in the footer's Project actions. A project this computer may change
+nothing about opens no menu and offers no button.
+
 With no Needs you heading, a folded batch or project must still say when
 a thread inside needs him. The master's row carries the Needs you mark
 while its batch is folded (`needs` on `ActivityLine`), and a folded

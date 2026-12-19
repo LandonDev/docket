@@ -424,7 +424,7 @@ it("carries looks once, keeps a peer edit and a reset, and follows a link across
   await flush();
   store.importLooks(legacy);
   store.moveKeys(new Map([[wire, linked]]));
-  expect(store.getSnapshot().look?.(linked)).toEqual({ color: 3, mascot: "ghost" });
+  expect(store.getSnapshot().look?.(linked)).toEqual({ color: 3, mascot: "ghost", classic: true });
   store.setLook(linked, { color: null });
   store.importLooks(legacy);
   await flush();

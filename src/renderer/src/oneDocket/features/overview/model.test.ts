@@ -173,3 +173,9 @@ it('keeps an unread result in Active until its master arrives or the reader sees
   expect(batch.map(item => item.row)).toEqual([master])
   expect(batch[0].children[0].orphanResult).toBe(false)
 })
+
+it('carries the repo of a thread in a job tab for its mark, and none for the tab’s own group', () => {
+  const mail = activity('mail', { workspace: linked, scope: 'work' })
+  const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [run, mail] }, identity, undefined, {}, 0, projects)
+  expect(items.map((i) => [i.repo, i.mark?.key])).toEqual([['Research', 'code:wl_shared'], [undefined, undefined]])
+})

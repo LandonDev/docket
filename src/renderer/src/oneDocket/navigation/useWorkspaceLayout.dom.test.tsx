@@ -67,7 +67,8 @@ it("carries a native mascot and the newer tab colour only on an owner's first wr
   act(() => push({ push: "workspaceLayout", follow: true, workspaceLayout: {} }));
   expect(look()).toEqual({});
   act(() => push({ push: "workspaceLayout", follow: false, workspaceLayout: {} }));
-  expect(look()).toEqual({ color: "#abc123", mascot: "cat" });
+  // An imported Classic colour is marked as one: it is not his choice in One Docket.
+  expect(look()).toEqual({ color: "#abc123", mascot: "cat", classic: true });
   view.unmount();
   localStorage.clear();
 });

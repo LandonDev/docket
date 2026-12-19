@@ -3,7 +3,7 @@ import { withHeldSends } from "../activity/heldSends";
 import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
 import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
-import type { WorkspaceIdentity, WorkspaceKey } from "../../identity";
+import type { WorkspaceGroup, WorkspaceIdentity, WorkspaceKey } from "../../identity";
 import { threadWorkspace } from "../../identity";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
@@ -14,6 +14,8 @@ export type Section = (typeof sections)[number];
 export type Item = {
   row: ActivityRow;
   project?: string;
+  /** The row's own project, when it runs in another project than its heading's. */
+  mark?: WorkspaceGroup;
   pins: number[];
   unread: boolean;
   unseen: boolean;
@@ -90,11 +92,12 @@ export function scope(
     const group = item.row.workspace && identity?.groupFor(item.row.workspace);
     return group && projects?.has(group.key) ? group.key : members[0].key;
   };
-  function label(item: Item, under = tab?.label) {
+  function label(item: Item, under = tab?.label, heading?: string) {
     const group = item.row.workspace && identity?.groupFor(item.row.workspace);
     const name = item.row.projectName || group?.label;
     item.project = name === under ? undefined : name;
-    for (const child of item.children) label(child, under);
+    item.mark = item.project && heading && group && group.key !== heading && projects?.has(group.key) ? group : undefined;
+    for (const child of item.children) label(child, under, heading);
   }
   const groups = new Map<string, Item[]>();
   const state = new Map<Item, Section | "Recent">();
@@ -107,7 +110,7 @@ export function scope(
   for (const root of roots.values()) {
     const status = section(root) ?? "Recent";
     const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects ? home(root) : status;
-    label(root, projects?.get(name) ?? tab?.label);
+    label(root, projects?.get(name) ?? tab?.label, projects && name);
     state.set(root, status);
     if (!groups.has(name)) groups.set(name, []);
     groups.get(name)!.push(root);

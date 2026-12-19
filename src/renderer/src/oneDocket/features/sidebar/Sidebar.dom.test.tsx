@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { unreadByTab, workspaceIdentity } from "../../identity";
+import { workspaceLayout } from "../layout";
+import { registry } from "../../../lib/connection";
+import * as linkAccess from "../../../lib/linkMay";
 import * as native from "../../../lib/native";
 import { devRenders } from "../../../lib/devRenders";
 import { dayTime } from "../../../lib/duration";
@@ -645,6 +648,10 @@ it("keeps a master's threads under it and names the other project they run in", 
   expect(titles()).toEqual(["Batch", "Far child", "Near child"]);
   expect(screen.getAllByText("WEB")).toHaveLength(1);
   expect(screen.getAllByText("API")).toHaveLength(1);
+  // The row in another project carries that project's mark beside its name; the one at home carries none.
+  const rowMarks = [...document.querySelectorAll<HTMLElement>(".local-thread [data-project-mark]")];
+  expect(rowMarks.map(mark => mark.dataset.projectMark)).toEqual(["code:box:web"]);
+  expect(rowMarks[0].parentElement?.textContent).toContain("WEB");
   // A search lists the matching child flat, still under its master's project.
   fireEvent.change(screen.getByLabelText("Filter activity by title"), { target: { value: "far" } });
   expect(heads()).toEqual(["API1 of 3"]);
@@ -718,4 +725,43 @@ it("files a thread whose workspace is not one of the tab's projects under the jo
   expect(heads()).toEqual(["Lab1", "DOCS1"]);
   expect(scope("job:lab", model, snap, undefined, {}, 0, true).groups.get("job:lab")?.[0].unread).toBe(false);
   expect(document.querySelector("section:last-child .local-title")?.className).toContain("font-semibold");
+});
+
+it("marks each project heading with its own mark and opens that project's menu from it", async () => {
+  const { model, at, show } = linked();
+  const made = setup([row("Api build", at("api")), row("Mail", { ...at("job"), scope: "work" })]);
+  const workspaceLinks = { identity: model, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  void show;
+  // The layout this computer may write: each heading offers Customize.
+  const layout = vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...workspaceLayout.getSnapshot(), follow: false, confirmed: true });
+  render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
+  const marks = [...document.querySelectorAll<HTMLElement>(".local-section [data-project-mark]")];
+  expect(marks.map(mark => mark.dataset.projectMark)).toEqual(["job:lab", "code:box:api"]);
+  // Two projects of one tab never share a colour by default.
+  expect(marks[0].style.backgroundColor).toBeTruthy();
+  expect(marks[0].style.backgroundColor).not.toBe(marks[1].style.backgroundColor);
+  expect(document.querySelectorAll(".local-thread [data-project-mark]")).toHaveLength(0);
+  const heading = marks[1].closest<HTMLElement>(".local-section")!;
+  fireEvent.contextMenu(heading);
+  expect(await screen.findByRole("menu", { name: "API project options" })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.keyDown(marks[0].closest(".local-section")!, { key: "F10", shiftKey: true });
+  expect(await screen.findByRole("menu", { name: "Lab project options" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Customize…" })).toBeTruthy();
+  layout.mockRestore();
+});
+
+it("opens no empty menu from the heading of a project this computer may not change", () => {
+  const { model, at } = linked();
+  const made = setup([row("Api build", at("api"))]);
+  const workspaceLinks = { identity: model, links: [], state: () => "readonly" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  const holds = vi.spyOn(registry, "holds").mockReturnValue(true);
+  const may = vi.spyOn(linkAccess, "linkMay").mockReturnValue(false);
+  render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
+  fireEvent.contextMenu(document.querySelector(".local-section [data-project-mark]")!.closest(".local-section")!);
+  expect(screen.queryByRole("menu")).toBeNull();
+  holds.mockRestore();
+  may.mockRestore();
 });

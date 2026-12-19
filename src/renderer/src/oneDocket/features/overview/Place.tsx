@@ -5,6 +5,7 @@ import { TruncateTip } from '../../../components/tip'
 import type { Row } from '../../frame/rows'
 import { workspaceLayout } from '../layout'
 import { tabAppearance } from '../layout/appearance'
+import { ProjectMark } from '../layout/ProjectMark'
 import type { Item } from './model'
 
 /** Each workspace's tab row, by its key: where the tab bar reads a look from. */
@@ -42,8 +43,9 @@ export function Place({ item, grouped = false }: { item: Item; grouped?: boolean
       {project && (
         <>
           {!grouped && <span aria-hidden>/</span>}
-          {/* The project's own glyph goes here, before its name: under a
-              workspace heading it takes the empty icon column. */}
+          {/* A repo's mark goes before its name: under a workspace heading
+              it takes the empty icon column. */}
+          {item.mark && <ProjectMark group={item.mark} size="sm" className="-mx-px" />}
           <TruncateTip text={project}>
             <span className="ov-project truncate">{project}</span>
           </TruncateTip>

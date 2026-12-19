@@ -114,3 +114,18 @@ it('names the workspace then the project under the title, and the project alone 
   expect(row.querySelector('.ov-detail')?.textContent).toBe('Ship it')
   view.unmount()
 })
+
+it('puts a repo’s mark before the project word of the place line, and none on a thread of the tab’s own project', () => {
+  const mark = { kind: 'code', key: 'code:wl_a', label: 'Garden', copies: [], leader: { id: 'a' } } as unknown as Item['mark']
+  const item = {
+    key: 'work', state: 'Finished', pins: [], space: { name: 'Home' }, host: { state: 'online' }, project: 'Garden', mark,
+    row: { status: 'done', title: 'Check work' }
+  } as unknown as Item
+  const props = { now: 0, scale: 60, active: false, visible: true, open: vi.fn(), preview: vi.fn() }
+  const view = render(<Thread item={item} view="Workspaces" {...props} />)
+  const word = view.container.querySelector('.ov-space .ov-project')!
+  expect(word.previousElementSibling?.matches('[data-project-mark]')).toBe(true)
+  view.rerender(<Thread item={{ ...item, mark: undefined }} view="Workspaces" {...props} />)
+  expect(view.container.querySelector('[data-project-mark]')).toBeNull()
+  view.unmount()
+})
