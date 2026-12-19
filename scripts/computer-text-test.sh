@@ -1,6 +1,6 @@
 #!/bin/sh
 # The pure targets off the Mac (the box's Linux toolchain): a scratch package
-# of ComputerProtocol, ComputerServiceKit, AXText and their tests, its
+# of ComputerProtocol, ComputerServiceKit, AXText, AimKit and their tests, its
 # directories linked back into this checkout, so the tests read the fixtures in
 # place and TC_AX_GOLDEN=update rewrites them there; and Input's Foundation-only
 # files ($INPUT_PURE) with their suites ($INPUT_PURE_TESTS) as InputPure, linked
@@ -14,7 +14,7 @@ work=${TC_TEXT_TEST_DIR:-/tmp/tc-computer-text-$(id -u)}
 pkg="$work/native/tc-computer"
 mkdir -p "$pkg/Sources" "$pkg/Tests"
 ln -sfn "$root/src" "$work/src"
-for d in Sources/ComputerProtocol Sources/ComputerServiceKit Sources/AXText Sources/ComputerCore Tests/ComputerProtocolTests Tests/ComputerServiceKitTests Tests/AXTextTests; do
+for d in Sources/ComputerProtocol Sources/ComputerServiceKit Sources/AXText Sources/ComputerCore Sources/AimKit Tests/ComputerProtocolTests Tests/ComputerServiceKitTests Tests/AXTextTests Tests/AimKitTests; do
   ln -sfn "$root/native/tc-computer/$d" "$pkg/$d"
 done
 INPUT_PURE="Evidence.swift InputTiming.swift InputClock.swift KeyCombo.swift KeyCodes.swift KeyLayout.swift Geometry.swift TextMatch.swift
@@ -39,10 +39,12 @@ let package = Package(
         .target(name: "AXText", dependencies: ["ComputerProtocol"]),
         .target(name: "ComputerCore", dependencies: ["ComputerProtocol"]),
         .target(name: "InputPure", dependencies: ["ComputerCore", "ComputerProtocol"]),
+        .target(name: "AimKit", dependencies: ["ComputerProtocol", "AXText"]),
         .testTarget(name: "ComputerProtocolTests", dependencies: ["ComputerProtocol"]),
         .testTarget(name: "ComputerServiceKitTests", dependencies: ["ComputerServiceKit", "ComputerProtocol"]),
         .testTarget(name: "AXTextTests", dependencies: ["AXText"], exclude: ["QuoteVectors.json", "Fixtures"]),
-        .testTarget(name: "InputPureTests", dependencies: ["InputPure", "ComputerCore", "ComputerProtocol"])
+        .testTarget(name: "InputPureTests", dependencies: ["InputPure", "ComputerCore", "ComputerProtocol"]),
+        .testTarget(name: "AimKitTests", dependencies: ["AimKit", "AXText", "ComputerProtocol"])
     ]
 )
 EOF

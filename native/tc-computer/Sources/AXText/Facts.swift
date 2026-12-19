@@ -263,3 +263,10 @@ public enum Facts {
         return s
     }
 }
+
+/// The one secure-field rule of capture (docs/computer-protocol.md §32.6): whether an element of this role and
+/// subrole may be named at all. A secure text field may not: a mark on one says "a password field" and nothing
+/// else, and no value of any field is ever read. The reader keeps its own `password` role word beside it.
+public func mayName(role: String?, subrole: String?) -> Bool {
+    role != "AXSecureTextField" && subrole != "AXSecureTextField"
+}

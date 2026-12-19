@@ -3377,6 +3377,67 @@ A failed step's answer carries the tier it was trying (`StepFailedSchema.tier`, 
 
 **Unproven live.** The Swift parts build and their unit tests pass on the Mac; none of this ran against Device Hub, Aside or a real slow app. The night proofs and the next month's journal are the measure.
 
+## 32. Capture's aim: `tc-computer aim`
+
+Capture grows the appshot (resources/native/appshot-helper.swift, src/main/appshots.ts) into a point-and-mark tool: he presses ⌘ twice anywhere, the screen holds still, and he clicks things or drags areas to mark them. The aim runs native, in one long-lived process, with no hop to Electron in the hover loop. Its rules are the `AimKit` target (Foundation only, tested on the box and the Mac); its live parts are the `Aim` target; `aim-measure` is S0's harness, never shipped. The old helper stays until slice S2 shows parity.
+
+### 32.1 The process
+
+`tc-computer aim [--out <dir>] [--no-watch] [--on-double aim|shot]` reads JSON lines on stdin and writes them on stdout (§32.7). It runs an `NSApplication` (accessory: no Dock icon) because global monitors deliver only inside one, ends at end of file on stdin, and leaves on its own when its parent dies (`getppid() == 1`, checked every 5 s). `--no-watch` keeps a dev copy deaf to the double ⌘, as `TEMP_CODE_APPSHOTS` does today. `--on-double shot` keeps today's instant shot: a double ⌘ takes the window under the pointer at once. Pictures go under `--out` as `aim-<pid>-<n>.jpg`, crops as `aim-<pid>-<n>-<mark>.jpg`.
+
+Without Accessibility the double ⌘ is deaf, nothing is named and `begin` answers `refused {why: "accessibility"}`. Without Screen Recording there is no picture of another app and no freeze: `begin` answers `refused {why: "screen-recording"}`. The process never asks for a grant and nothing in it presses Allow.
+
+### 32.2 The panels and the freeze
+
+One borderless, non-activating panel per display is made when the process starts and kept hidden (`Overlay`). It sits at the screen saver level on every Space and beside full-screen apps, ignores the mouse, so an app's own hit test still answers under it, and has `sharingType = .none`. A display change rebuilds them.
+
+At the key press the process reads the window list (well under 1 ms here), shows the panels with the window outline, and shoots every display in parallel through ScreenCaptureKit (`Shots`), leaving out its own app and every refused app (§32.6) by `SCContentFilter(display:excludingApplications:exceptingWindows:)`. When a display's shot is ready its panel shows it, so the screen holds still: what he marks is what is sent. The shareable-content list costs tens of ms, so it is kept and refreshed in the background; it is read afresh first whenever a refused app with a window on screen is one the kept list does not name.
+
+### 32.3 Hover
+
+The window under the pointer is the first row of the window list taken at the key press, front to back, on the normal layer, not see-through, holding the point and not of this process (`WindowPick.under`). A refused app's window is picked like any other and then shows no outline, so nothing behind it can be marked through it. The element comes from that app on a serial queue off the main actor (`PointHit.element`, with §24.3's walk by frames when the app's hit test lands elsewhere), each message capped at 150 ms; the newest point wins and a silent app keeps its window outline. A Chromium or Electron app is asked once per process for its tree (`AXManualAccessibility`). The outline is the element's frame inside its window, else the window's; Shift held shows the window's.
+
+Docket's own windows are never hit tested: their pids come in `pids`, and the engine writes `ask {id, windowId, x, y}`; an `answer` gives the rect and the words. With no answer the window outline stands.
+
+### 32.4 Marks and the tap
+
+While aiming an active session event tap, head-inserted on a thread of its own (`AimTap`), takes the mouse and four keys; it is off between aims, so no event waits on this process then. `TapRule.decide` rules each event:
+
+| Event | Not aiming | Aiming, no sheet | Aiming, sheet open |
+|---|---|---|---|
+| mouse moved | pass | pass | pass |
+| any button or scroll | pass | take | pass inside the sheet's frame, else take |
+| Esc, Return, Enter | pass | take | pass |
+| Shift, ⌘ (flags) | pass | take | pass |
+| other keys | pass | pass | pass |
+| the up of a key whose down it took | take | take | take |
+
+A click takes the outlined thing; a press that moves past 4 pt on either axis is a drag and takes an area (`Gesture`). Each further click or drag adds a mark, numbered in the order made; a click on a mark's number removes it and the later ones move up (`MarkBook`). Marks are blue while aiming and ink with a white ring once placed. Esc cancels. Return, `end {send: true}` or a second double ⌘ finishes: with no mark it takes the window under the pointer whole (§32.5). If the window moved since the freeze, a thing becomes an area of what was drawn (`Drift`).
+
+### 32.5 The picture
+
+All marks in one window: that window. Marks in several windows, or an area across windows: the displays they touch (`PictureRule.extent`). The picture comes from the frozen shots, its long edge cut to 1,600 px, each mark drawn as a numbered outline outside its rect, as a JPEG (`Picture`). A mark under a quarter of the picture also gets a clean crop at full size, its mark and 8 pt around it, six at most. In `done` each mark's rect is given as fractions of the picture.
+
+A mark's `what` is one line a person reads: `button "Book a mooring"`; `a password field`; with nothing known, `area 240 × 96 at 1136, 318 · picture only` (`WhatLine`). A fact not known is left out, never guessed. `where` reads the app, the window's title and the names of up to three things the element sits in, outward, and the page's URL when it is in a web area. DOM ids and classes come as `domId` and `classes` when the app gives them.
+
+With no mark the take equals today's appshot: the window alone through `SCContentFilter(desktopIndependentWindow:)`, its long edge cut to 1,600 px, and the window's text as the helper collects it (`WindowText`, its one change the secure-field rule of §32.6), in `done`'s `window`.
+
+### 32.6 What is never read or taken
+
+A typed value is never read: the engine asks for no `AXValue`. `mayName(role:subrole:)` (AXText/Facts.swift) is the one secure-field rule: a secure text field's mark says `a password field` and carries no name, path, DOM id or classes. `Refused` (AimKit/Refused.swift) lists the apps capture never takes: `REFUSED_ACT_BUNDLES` of src/main/server/computer/policy.ts (the system's password and Touch ID prompts), Apple's Passwords and Keychain Access, every `com.1password.` and `com.agilebits.` bundle, and the common password managers; scripts/aimRefused.test.ts keeps the policy's list inside it. Their windows cannot be marked and are left out of every display picture.
+
+### 32.7 The wire
+
+Each line is one JSON object with a `type`, keys sorted (ComputerProtocol/AimWire.swift).
+
+Out: `ready {accessibility, screenRecording, displays}` · `started {t0, via, outlinedMs?}`, `t0` the key event's own time in seconds since boot, `via` `double-command` or `begin` · `ask {id, windowId, x, y}` · `mark {mark}` once a mark is placed and again when its facts arrive, the mark being `{n, kind, frame, what, where?, source, app?, bundle?, window?, role?, name?, url?, domId?, classes?}` in global points · `unmark {n, moved}` · `done {picture {path, width, height, of}, crops [{n, path, width, height}], marks, window?, timings {outlinedMs, elementMs, frozenMs}}` · `cancelled` · `refused {why}`, one of `accessibility`, `screen-recording`, `app`, `no-window`, `window-gone`, `picture`.
+
+In: `begin` · `answer {id, frame?, what?, where?, source?}` · `panel {frame?}`, the note sheet's frame (nil clears it) · `end {send}` · `pids {pids}`.
+
+### 32.8 Time
+
+Stamped from the key event's own time. S0's numbers on the Mac mini (one 1920×1080 pt display at 1x) are in docs/agents/capture-aim-handoff.md: the window outline p95 under 11 ms, the element under 22 ms, the frozen screen under 60 ms, against budgets of 50, 120 and 150 ms.
+
 ## The unattended proof modes
 
 Proofs build wire coordinates through `intPoint` in

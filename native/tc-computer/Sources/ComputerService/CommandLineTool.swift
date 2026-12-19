@@ -1,3 +1,4 @@
+import Aim
 import AppKit
 import ApplicationServices
 import ComputerProtocol
@@ -5,10 +6,10 @@ import struct ComputerProtocol.WindowRef
 import ComputerServiceKit
 import Foundation
 
-/// `tc-computer serve | permissions [--prompt] | version | hold-lock clipboard|session <ms>` (shell §12.3).
+/// `tc-computer serve | permissions [--prompt] | version | hold-lock clipboard|session <ms> | aim …` (shell §12.3, §32).
 /// The one-shot commands write their one JSON line to stdout through the writer `serve` uses.
 public enum CommandLineTool {
-    public static let usage = "usage: tc-computer serve | permissions [--prompt] | version | hold-lock clipboard|session <ms>"
+    public static let usage = "usage: tc-computer serve | permissions [--prompt] | version | hold-lock clipboard|session <ms> | \(AimRun.usage)"
 
     /// The service the process serves; kept for the process's life.
     nonisolated(unsafe) static var service: ComputerService?
@@ -35,6 +36,9 @@ public enum CommandLineTool {
             let build = BuildInfo.read(stampBeside: executable)
             emit(VersionLine(version: build.version, build: build.build, protocol: computerProtocol))
             exit(0)
+        case "aim":
+            guard let options = AimRun.options(Array(arguments.dropFirst())) else { break }
+            AimRun.run(options) { line in try? FileDescriptorSink(fd: STDOUT_FILENO).write(line) }
         case "hold-lock" where arguments.count == 3:
             guard let name = MacLockName(rawValue: arguments[1]), let ms = Int(arguments[2]), ms >= 0 else { break }
             holdLock(name, ms: ms)

@@ -113,3 +113,27 @@ enum AXHit {
         return "\(role) \"\(quoted)\""
     }
 }
+
+/// Capture's door to the hit route (§32.3): the element at a point in a window, with whether the walk by
+/// frames answered because the app's own hit test landed elsewhere. `cap` bounds each message to the app.
+public enum PointHit {
+    public struct Hit {
+        public let element: AXUIElement?
+        public let walked: Bool
+    }
+
+    public static func element(at p: ScreenPoint, pid: pid_t, window: AXUIElement, cap: Double) -> Hit {
+        let app = AXUIElementCreateApplication(pid)
+        AX.setTimeout(app, seconds: cap)
+        var out: AXUIElement?
+        if AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &out) == .success, let e = out {
+            AX.setTimeout(e, seconds: cap)
+            if AXHit.inWindow(e, window) { return Hit(element: e, walked: false) }
+        }
+        let walked = walkHit(root: window, point: p, children: { e in
+            AX.setTimeout(e, seconds: cap)
+            return AX.elements(e, "AXChildren")
+        }, frame: { AX.frame($0) })
+        return Hit(element: walked, walked: true)
+    }
+}
