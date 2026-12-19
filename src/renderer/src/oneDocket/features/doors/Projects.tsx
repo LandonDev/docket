@@ -38,8 +38,8 @@ const SETTINGS = ["project.setAccounts", "project.setStartOn", "plans.set", "tur
 
 /**
  * The footer menu's rows under the draft choices, read when the menu opens: a submenu a repo, then
- * Folders and Earlier projects. A repo's own rows act on its home project, the one a new thread is
- * filed in. Linked checkouts and linked projects collapse separately, as in the draft list. Each
+ * Folders and Earlier projects where there are any. A repo's own rows act on its home project, the
+ * one a new thread is filed in, and New folder… is asked of the repo. Linked checkouts and linked projects collapse separately, as in the draft list. Each
  * row is offered only where this window may do it, so a window that may change nothing gets none.
  */
 export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, active: string | undefined, show: (sheet: Sheet) => void,
@@ -113,6 +113,8 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
 
     const repo = main ? doors(main, at(main)!) : [];
     if (look) repo.push(action("Customize…", look));
+    const place = copies.find(w => linkMay(w.environmentId, "project.create"));
+    if (place) repo.push(action("New folder…", () => show({ kind: "new", workspace: place })));
     repo.push({ kind: "sep" }, ...threads({ kind: "projects", ids: roots.map(p => p.id), name: code.label }, roots.map(p => p.environmentId)));
     if (tidy(repo).length) repos.push({ kind: "sub", id: "repo:" + code.key, label: code.label, items: tidy(repo) });
 
@@ -125,28 +127,28 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
       const name = folderName(p.cwd);
       return entry(p, at(p)!, root ? p.name : name, !root && names.indexOf(name) !== names.lastIndexOf(name)) ?? [];
     });
-    const shelf = (id: string, live: MenuRow[], archived: MenuRow[], extra: MenuRow[] = []) => tidy([
-      ...live, { kind: "sep" }, ...extra,
+    const shelf = (id: string, live: MenuRow[], archived: MenuRow[]) => tidy([
+      ...live, { kind: "sep" },
       ...(archived.length ? [{ kind: "sub" as const, id: `${id}:${code.key}`, label: "Archived", items: archived }] : []),
     ]);
-    const place = copies.find(w => linkMay(w.environmentId, "project.create"));
     shelves.push({
       label: code.label,
-      folders: shelf("folders", fold(false, false), fold(false, true), place ? [action("New folder…", () => show({ kind: "new", workspace: place }))] : []),
+      folders: shelf("folders", fold(false, false), fold(false, true)),
       earlier: shelf("earlier", fold(true, false), fold(true, true)),
     });
   }
   // One repo needs no heading; several name theirs.
   const group = (pick: (shelf: typeof shelves[number]) => MenuRow[]) => {
     const filled = shelves.filter(shelf => pick(shelf).length);
-    return filled.flatMap(shelf => filled.length > 1 ? [{ kind: "label" as const, label: shelf.label }, ...pick(shelf)] : pick(shelf));
+    // Several repos: each under its name, a line between them.
+    return filled.flatMap((shelf, i) => filled.length > 1
+      ? [...(i ? [{ kind: "sep" as const }] : []), { kind: "label" as const, label: shelf.label }, ...pick(shelf)]
+      : pick(shelf));
   };
   const folders = group(shelf => shelf.folders);
   const earlier = group(shelf => shelf.earlier);
   const rows: MenuRow[] = [...repos];
-  // With no folder yet, the one row stands in the submenu's place.
-  if (folders.length === 1 && folders[0].kind === "item") rows.push(folders[0]);
-  else if (folders.length) rows.push({ kind: "sub", id: "folders", label: "Folders", items: folders });
+  if (folders.length) rows.push({ kind: "sub", id: "folders", label: "Folders", items: folders });
   if (earlier.length) rows.push({ kind: "sub", id: "earlier", label: "Earlier projects", items: earlier });
   return { rows, pick: (id: string) => picks.get(id)?.() };
 }

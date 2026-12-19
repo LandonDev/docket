@@ -337,12 +337,12 @@ const press = (menu: { pick(id: string): void }, rows: readonly MenuRow[], label
 
 it("gives a repo of one root project one submenu by the repo's name, with nothing that removes it", () => {
   const menu = repoMenu([{ id: "a", name: "Alpha" }]);
-  expect(labels(menu.rows)).toEqual(["Source", "New folder…"]);
-  expect(labels(under(menu.rows, "Source"))).toEqual(["Settings", "Preamble…", "-", "Pause all…", "Resume all", "Stop all…"]);
+  expect(labels(menu.rows)).toEqual(["Source"]);
+  expect(labels(under(menu.rows, "Source"))).toEqual(["Settings", "Preamble…", "New folder…", "-", "Pause all…", "Resume all", "Stop all…"]);
   expect(JSON.stringify(menu.rows)).not.toMatch(/Alpha|Archive|Delete|Project/);
   press(menu, under(menu.rows, "Source"), "Settings");
   expect(menu.show.mock.calls[0][0]).toMatchObject({ kind: "settings", project: { id: "a" }, workspace: menu.repo });
-  press(menu, menu.rows, "New folder…");
+  press(menu, under(menu.rows, "Source"), "New folder…");
   expect(menu.show).toHaveBeenLastCalledWith({ kind: "new", workspace: menu.repo });
 });
 
@@ -352,7 +352,7 @@ it("opens the home project from the repo and lists the other root projects, live
     { id: "z", name: "Old", archived: true },
   ];
   const menu = repoMenu(projects);
-  expect(labels(menu.rows)).toEqual(["Source", "New folder…", "Earlier projects"]);
+  expect(labels(menu.rows)).toEqual(["Source", "Earlier projects"]);
   // No thread says otherwise: the oldest is home, and it is not listed again.
   press(menu, under(menu.rows, "Source"), "Preamble…");
   expect(menu.show.mock.calls[0][0]).toMatchObject({ kind: "preamble", project: { id: "a" } });
@@ -380,9 +380,9 @@ it("lists worktree folders by folder name under Folders, the archived ones in th
   ]);
   expect(labels(menu.rows)).toEqual(["Source", "Folders"]);
   const folders = under(menu.rows, "Folders");
-  expect(labels(folders)).toEqual(["parser", "site", "same", "same", "-", "New folder…", "Archived"]);
+  expect(labels(folders)).toEqual(["parser", "site", "same", "same", "-", "Archived"]);
   // Two folders of one name show whose they are; the others say nothing twice.
-  expect(folders.map(r => r.kind === "sub" && r.trailing)).toEqual([undefined, undefined, "First", "Second", false, false, undefined]);
+  expect(folders.map(r => r.kind === "sub" && r.trailing)).toEqual([undefined, undefined, "First", "Second", false, undefined]);
   expect(labels(under(menu.rows, "Folders", "parser"))).toEqual(["Settings", "Preamble…", "-", "Pause all…", "Resume all", "Stop all…", "-", "Archive", "Delete…"]);
   expect(labels(under(menu.rows, "Folders", "Archived"))).toEqual(["gone"]);
   // A worktree folder's archive asks first, in the shared dialog.
@@ -395,6 +395,28 @@ it("gives a window that may change nothing no rows, and one that may only operat
   expect(repoMenu(projects, { caps: ["read"] }).rows).toEqual([]);
   const menu = repoMenu(projects, { caps: ["read", "operate"] });
   expect(labels(menu.rows)).toEqual(["Source", "Folders", "Earlier projects"]);
-  expect(labels(under(menu.rows, "Source"))).toEqual(["Pause all…", "Resume all", "Stop all…"]);
+  expect(labels(under(menu.rows, "Source"))).toEqual(["New folder…", "-", "Pause all…", "Resume all", "Stop all…"]);
   expect(labels(under(menu.rows, "Folders", "f"))).toEqual(["Pause all…", "Resume all", "Stop all…", "-", "Archive", "Delete…"]);
+});
+
+it("names each repo's folders and earlier projects in a tab of several repos, a line between them", () => {
+  const repos = [
+    { environmentId: "box", name: "Source", id: "r", path: "/src" }, { environmentId: "box", name: "Site", id: "s", path: "/site" },
+    { environmentId: "mac", name: "Lab", id: "w", path: "/lab", kind: "work" },
+  ] as WorkspaceMeta[];
+  const link = { madeAt: 1, workHost: "mac", workWorkspaceId: "w", workSector: null, workName: "Lab", codeHost: "box", codeLinkId: null };
+  const identity = workspaceIdentity({
+    primary: "mac", box: "box", ownOrder: [], workOn: new Set(["mac"]), reachable: new Set(["mac", "box"]), workspaces: repos,
+    links: [{ ...link, id: "l1", codeWorkspaceId: "r", codeName: "Source" }, { ...link, id: "l2", codeWorkspaceId: "s", codeName: "Site" }],
+  });
+  const at = (id: string, workspaceId: string, cwd: string, createdAt = 1) =>
+    ({ environmentId: "box", id, name: id, workspaceId, cwd, mode: "local", linkId: null, createdAt }) as ProjectMeta;
+  const projects = [at("a", "r", "/src"), at("b", "r", "/src", 2), at("f", "r", "/trees/f"), at("c", "s", "/site"), at("d", "s", "/site", 2), at("g", "s", "/trees/g")];
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces: repos, projects });
+  vi.spyOn(registry, "link").mockReturnValue({ connected: true } as ReturnType<typeof registry.link>);
+  vi.spyOn(sessionStore, "metas").mockReturnValue([]);
+  const { rows } = projectRows(identity, identity.tabs.find(t => t.code.length === 2)!.key, undefined, vi.fn());
+  expect(labels(rows)).toEqual(["Source", "Site", "Folders", "Earlier projects"]);
+  expect(labels(under(rows, "Folders"))).toEqual(["Source", "f", "-", "Site", "g"]);
+  expect(labels(under(rows, "Earlier projects"))).toEqual(["Source", "b", "-", "Site", "d"]);
 });

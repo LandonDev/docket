@@ -272,8 +272,8 @@ project starts in its folder, as before.
 
 So a One Docket master makes no project of its own. It is filed in the
 repo's home project, and a Classic window or the phone lists it there.
-A folder of its own comes only when he asks: New folder… under the
-footer's draft choices.
+A folder of its own comes only when he asks: New folder… in the repo's
+row of the footer's menu.
 
 `place` in features/project/start.ts applies the rule. A job's repo
 draft takes the home project's copy on the job's home computer and
@@ -452,12 +452,12 @@ features/doors/Projects.tsx):
 
 | Row | What it holds |
 | --- | --- |
-| The repo's name | Settings and Preamble… of the repo's home project, Customize…, then Pause all…, Resume all, Stop all… and Archive dormant threads… over every project at the repo's own folder. The home project has no Archive or Delete here. |
-| Folders | Each project in a folder of its own, by the folder's name, with the same rows and Archive and Delete…. Two folders of one name show the project's name at the row's end. New folder… opens the New project dialog. Archived holds the archived folders, with Restore. With no folder, New folder… stands alone in this row's place. |
+| The repo's name | Settings and Preamble… of the repo's home project, Customize…, New folder… (the New project dialog), then Pause all…, Resume all, Stop all… and Archive dormant threads… over every project at the repo's own folder. The home project has no Archive or Delete here. |
+| Folders | Each project in a folder of its own, by the folder's name, with the same rows and Archive and Delete…. Two folders of one name show the project's name at the row's end. Archived holds the archived folders, with Restore. A tab with no folder has no such row. |
 | Earlier projects | The other projects at the repo's own folder, by their names, with their own rows; Archived holds the archived ones. Nothing merges them: each keeps its threads, settings and preamble, and Classic and the phone list them as before. |
 
 A tab of several repos heads the rows inside Folders and Earlier
-projects with the repo's name. The dialogs are Classic's and keep its
+projects with the repo's name, a line between repos. The dialogs are Classic's and keep its
 words. Each row needs the key's right to its act (`linkMay`): a window
 that may change nothing gets no rows.
 
