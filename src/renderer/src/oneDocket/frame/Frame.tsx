@@ -536,7 +536,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     const tab = identity.tabs.find((entry) => entry.key === row.key);
     const last = tab && lastPlace(identity, tab);
     if (last?.thread) return navigate({ version: 2, kind: "thread", thread: last.thread, workspaceKey: row.key, target: last.target }, "push", start);
-    const place = last?.tabId && tabStands(identity, tab, last.tabId) ? ({ kind: "tab", tabId: last.tabId } as const) : null;
+    const place = tab && last?.tabId && tabStands(identity, tab, last.tabId) ? ({ kind: "tab", tabId: last.tabId } as const) : null;
     if (!place || !placeAlive(place)) return navigate(start);
     pending.current = null;
     cancelLookup();
