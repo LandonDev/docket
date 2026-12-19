@@ -79,7 +79,7 @@ the hub's and phone's keys stripped. The numbers are in prompt-overhead.md "A ma
 
 ## Tests
 
-src/shared/playbook/playbook.test.ts (the list equals the table; a job's chapter only for a job; the core and each
+src/main/server/playbook.test.ts (the list equals the table; a job's chapter only for a job; the core and each
 chapter within budget; every tool a master is listed is named in `tools`; the answers; the rules a master must
 hear, real threads before `spawn_agent`); promptBudget.test.ts (`claude.appTools.master`, `firstMessage.codex.master`,
 `playbook.core`, `playbook.chapter`); app-bridge.test.ts (the bridge's copy); orchestration.test.ts (the block
