@@ -11,6 +11,7 @@ import { sessionStore } from '../../../lib/tcserver/store'
 import { HeadCells } from '../../../surfaces/threads/master/boardTimes'
 import { selectActivity, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
 import { ActivityLine } from '../sidebar/ActivityLine'
+import { CLEAR_NO_REACH } from '../clearNeed'
 import { activityRoots } from '../sidebar/scope'
 import { Batch } from './Batch'
 import { dataset, needing, type Item } from './model'
@@ -182,14 +183,15 @@ it('says a waiting master with no finish as the side column’s card does: what 
 })
 
 it('draws Clear off with why, on the master’s own need and on a thread’s row, where this window may not clear', () => {
-  // No link to the threads’ computer, which is online: this window’s key is what may not clear.
+  // No link to the threads’ computer: the shared control says so (features/clearNeed.tsx).
   const data = items({ status: 'waiting', needsYou: true, clear: [{ ref: ref('Lead'), own: 'waiting' }] })
   const lead = data.items[0]
   const { block } = mount(lead, { own: needing(data.items, data.spaces).find((need) => need.item.key === lead.key)! })
   for (const name of ['Lead', 'Asks']) {
     const clear = within(block).getByRole('button', { name: 'Clear Needs you for ' + name }) as HTMLButtonElement
-    expect(clear.disabled).toBe(true)
-    expect(clear.getAttribute('aria-description')).toBe('This window may not clear it. Clear it from a computer that manages this one.')
+    expect(clear.getAttribute('aria-disabled')).toBe('true')
+    expect(clear.disabled).toBe(false)
+    expect(clear.getAttribute('aria-description')).toBe(CLEAR_NO_REACH)
   }
   // A thread with no need has no Clear, on or off.
   expect(within(block).queryByRole('button', { name: 'Clear Needs you for Slow' })).toBeNull()

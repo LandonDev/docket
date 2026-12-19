@@ -8,10 +8,9 @@ import { linkMay } from '../../../lib/linkMayCore'
 import { actionFailed } from '../../../lib/threadActionToast'
 import { rowVerb, useBusy } from '../../../surfaces/threads/master/MasterRow'
 import type { ThreadRef } from '../../ports'
-import { clearTargets } from '../clearNeed'
-import { Clear } from './Clear'
+import { ClearNeed, clearTargets } from '../clearNeed'
 import { facts } from './facts'
-import { reachable, type Need } from './model'
+import type { Need } from './model'
 import { owner } from './owner'
 import { Place } from './Place'
 import { previewKeyDown, Title } from './Thread'
@@ -33,7 +32,7 @@ function useFix(need: Need) {
  * words and drops the mark's word; Failed, Stopped and the rest keep theirs. A press on the row opens the
  * thread, where its question or its held item is; a held thread's way on is a press here. Clear puts away the
  * row's own need and performs nothing; where this window may not clear, it is drawn off with the reason in its
- * tip (Clear.tsx).
+ * tip (features/clearNeed.tsx).
  */
 export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   need: Need
@@ -50,6 +49,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   const mark = lines.shown ?? { state: 'waiting' as const }
   // "Needs you" is the view's name: the mark and what it needs say the rest.
   const plain = mark.state === 'waiting' && !mark.word && !!lines.reason
+  const targets = clearTargets(item, false)
   return (
     <div className="ov-need" data-thread-row="">
       <ItemButton
@@ -80,7 +80,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
             {asks ? 'Answer' : 'Open'}
           </Button>
         )}
-        <Clear words targets={clearTargets(item, false)} title={title} online={reachable(item)} />
+        {targets.length > 0 && <ClearNeed words targets={targets} title={title} />}
         <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
           <PanelRight />
         </Button>

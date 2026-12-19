@@ -12,6 +12,7 @@ import * as commands from '../../../lib/tcserver/commands'
 import { sessionStore } from '../../../lib/tcserver/store'
 import type { FramePorts, ThreadRef } from '../../ports'
 import type { ActivityRow } from '../activity/activity'
+import { CLEAR_NO_REACH } from '../clearNeed'
 import entry from './entry'
 import { views } from './model'
 import { overviewPosition } from './navigation'
@@ -342,9 +343,10 @@ it('draws Clear off, with why in its tip, where this window may not clear, and k
   fireEvent.click(tab('Needs you'))
   const row = document.querySelector<HTMLElement>('.ov-need')!
   const clear = within(row).getByRole('button', { name: 'Clear Needs you for Question' }) as HTMLButtonElement
-  expect(clear.disabled).toBe(true)
-  // The computer is online, so the reason is this window's, never the computer's "offline".
-  expect(clear.getAttribute('aria-description')).toBe('This window may not clear it. Clear it from a computer that manages this one.')
+  expect(clear.getAttribute('aria-disabled')).toBe('true')
+  expect(clear.disabled).toBe(false)
+  // No link, so the reason is this window's reach, never the computer's "offline".
+  expect(clear.getAttribute('aria-description')).toBe(CLEAR_NO_REACH)
   // It stands where the live control stands: after the act, before the preview.
   const acts = [...row.querySelectorAll('.ov-acts button')].map((button) => button.getAttribute('aria-label'))
   expect(acts).toEqual(['Answer Question', 'Clear Needs you for Question', 'Preview Question'])

@@ -1053,8 +1053,9 @@ is one flat surface under a hairline, with no box inside it:
   whole in its tip), the step under it, the thread's own percent and
   time, and the repo it runs in with its mark where that is another than
   the master's. A thread that needs him comes first and says what it
-  needs; Clear is on that row, drawn off with why where this window may
-  not clear (`Clear.tsx`). The rest hold the order their runs began
+  needs; Clear is on that row, the app's one control (`ClearNeed`,
+  features/clearNeed.tsx), drawn off with why where this window may not
+  clear. The rest hold the order their runs began
   in, never the order of their finish times, so no row moves when a
   finish does. The rows fit as many columns as hold 400px each: three at
   1440, two at 864. A thread he picked keeps its name alone on its row,

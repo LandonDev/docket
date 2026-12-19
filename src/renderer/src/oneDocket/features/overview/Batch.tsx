@@ -11,10 +11,9 @@ import { causeWords } from '../../../surfaces/threads/master/boardModel'
 import { StatusWords } from '../../../surfaces/threads/master/boardParts'
 import type { ThreadRef } from '../../ports'
 import { estimatedPercent, finishOf, FinishWords, passPercent } from '../activity/progress'
-import { clearTargets } from '../clearNeed'
+import { ClearNeed, clearTargets } from '../clearNeed'
 import { PendingStatus } from '../PendingStatus'
 import { MasterBar } from './Bar'
-import { Clear } from './Clear'
 import { facts, timingStatus } from './facts'
 import { batchThreads, reachable, type BatchThread, type Item, type Need } from './model'
 import { Place } from './Place'
@@ -88,7 +87,7 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
       </ItemButton>
       {item && targets.length > 0 && (
         <span className={'ov-chip-clear ' + reveal('row', { row: true, overlay: true })}>
-          <Clear targets={targets} title={title || 'Untitled thread'} online={reachable(item)} />
+          <ClearNeed targets={targets} title={title || 'Untitled thread'} />
         </span>
       )}
     </div>
@@ -103,7 +102,7 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
  * (`passPercent`, `finishOf`, `FinishWords`). The bar is drawn only with a percent, from that one number; a
  * batch with no finish says "No finish yet" with why in its tip. A thread that waits on him says so on its own
  * row, once; the head says a need only when it is the master's own (`own`). Clear stands beside each need, drawn
- * off with why where this window may not clear (Clear.tsx). The threads that wait their turn
+ * off with why where this window may not clear (features/clearNeed.tsx). The threads that wait their turn
  * and the ones at rest are the board's alone. One surface: no box in it.
  */
 export const Batch = memo(function Batch({
@@ -146,6 +145,7 @@ export const Batch = memo(function Batch({
   const status = said || [line, posted].find((words) => words && words !== title) || undefined
   const { shown } = batchThreads(item)
   const there = reachable(item)
+  const needs = own ? clearTargets(item, false) : []
   const percent = passPercent(estimatedPercent(row, there), item.pass)
   const finish = finishOf(row, there, now)
   // The one word for a computer out of reach or a run gone quiet stands where the time would.
@@ -182,7 +182,7 @@ export const Batch = memo(function Batch({
           </div>
         </div>
         <div className="ov-acts">
-          {own && <Clear targets={clearTargets(item, false)} title={title} online={there} />}
+          {needs.length > 0 && <ClearNeed targets={needs} title={title} />}
           <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
             <PanelRight />
           </Button>
