@@ -147,6 +147,14 @@ this is the short one.
   `session.setMaster` stays his. Proof: `bun run script:e2e-master-start`
   (a Work thread asked in words starts a master, which starts one thread and
   reads its answer); tests in work/links/masterStart.test.ts.
+- **Where a One Docket master is filed.** A master started in a repo in
+  One Docket names no project and makes none: it takes the repo's home
+  project (the project of the thread he stands in, else the one holding
+  his newest own thread, else the oldest root project;
+  oneDocket/features/project/home.ts,
+  [one-docket.md](one-docket.md#a-repos-home-project)). Its batch, its
+  project block and its place in Classic and on the phone are that
+  project's. A successor started from it stays in the same project.
 - **A successor master.** "New master from this…" (thread menu, rail row,
   tab; master/NewMasterDialog.tsx) and `app_start_thread { master: true,
   from }` start the next master for the same work (masterSuccessor.ts):

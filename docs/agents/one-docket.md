@@ -246,6 +246,41 @@ the thread’s branch and requires review for each new diff. The
 [project thread rules](workspace-links.md#project-threads) explain the
 limits of these checks on a full-access shell.
 
+## A repo's home project
+
+A new thread or master never asks which project. A repo draft with no
+project takes the repo's home project (`homeProject`,
+features/project/home.ts), by the first of three steps that answers:
+
+1. The project of the thread he stands in, when it is a root project of
+   this repo.
+2. Else the root project holding the newest thread he started himself: a
+   master, or a thread with no master. A batch thread and a subagent
+   never count.
+3. Else the oldest root project.
+
+A root project is unarchived, `mode: 'local'`, and at the repo's own
+folder. A worktree project or one in a subfolder is never home. Copies
+of a linked project are one project (`linkId`), so every computer names
+the same home; `chooseCopy` still picks the computer, as it does for a
+draft that names its project. A draft already filed in a project keeps
+it. A repo with no root project starts in its folder, as before.
+
+So a One Docket master makes no project of its own. It is filed in the
+repo's home project, and a Classic window or the phone lists it there.
+A folder of its own comes only when he asks: New project… under the
+footer's draft choices.
+
+`place` in features/project/start.ts applies the rule. A job's repo
+draft takes the home project's copy on the job's home computer and
+keeps the job's mark (`origin`); with no copy there it starts in the
+repo's folder on that computer. A job's own draft and a Work Chat get
+no project.
+
+The footer's **New thread in** lists the tab and, where the tab holds
+more than one place, each repo (features/footer/scopes.ts). No code
+project is a choice. The tick stands on the repo he is in.
+
 ## One set of thread types
 
 A new thread has the same type choices in every workspace: Chat, Master,
@@ -378,7 +413,7 @@ narrow window when a top bar shortcut drops out.
 | Sidebar toggle and resize handles (12, 13) | Activity folds the desktop list. At 760 px and below it opens a drawer and leaves the saved fold alone. The column has a set width. |
 | Tab order, Hide and Show (17, 50) | Drag or open the tab menu. Press a tab to enter it. More workspaces holds overflow and hidden tabs. |
 | Link a repo and choose a sector (24, 25) | Add code in the job’s Pages or Add to a project on a repo. The link grants access. A sector label alone grants none. |
-| Projects and archived projects (28–30, 40) | **New thread in** in the footer. Look below the draft choices for project actions and archived projects when available. The existing project picker handles an empty folder choice. |
+| Projects and archived projects (28–30, 40) | **New thread in** in the footer lists the tab and its repos. A new thread takes the repo's [home project](#a-repos-home-project). Look below the draft choices for New project…, project actions and archived projects when available. The existing project picker handles an empty folder choice. |
 | Rename and row actions (31, 32) | Double-click a thread title to rename it or use the context menu on the activity row or chat tab. Access controls which actions appear. |
 | Thread menu, Recent and Archived threads (33, 45, 71) | The menu at the foot of Activity keeps the thread’s commands, including Move and Open on when available. The title bar takes over when the foot is out of view. |
 | Drag a chip into a pane (34) | Drag the existing chip in the thread strip. |
@@ -831,6 +866,8 @@ outside the repository. For a code change, run the relevant tests with
 - Startup and isolation live in `root/choice.dom.test.ts`,
   `oneDocket/root/OneApp.dom.test.tsx` and `lib/oneDocketFence.test.ts`
   under `src/renderer/src`.
+- The home project lives in `features/project/home.test.ts`, its use in
+  `features/project/start.dom.test.ts`, the menu in `features/footer/scopes.test.ts`.
 - Thread types in a job live in `features/project/start.dom.test.ts`,
   `chrome/Composer.layout.dom.test.tsx` and `lib/tcserver/commands.test.ts`.
 - Grouping and navigation live in `identity/identity.test.ts`,
