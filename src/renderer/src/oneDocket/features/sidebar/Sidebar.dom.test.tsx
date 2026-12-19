@@ -272,9 +272,8 @@ it("drops only a finished checklist, and a done master says its count with no fo
   saveFinished("sidebar", "code:box:w", true);
   render(<Sidebar ports={ports} />);
   expect(screen.queryByText("7 of 7 tasks")).toBeNull();
-  expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
-  // A list left short at rest keeps its count and loses the bar: a bar is work under way.
-  expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeNull();
+  // A list left short at rest keeps its count and has no bar: a bar is an estimate of work under way.
+  expect(screen.getByText("8/9 tasks").closest(".local-meter")?.querySelector(".local-progress")).toBeNull();
   // The master is over: its count stands on its one line, and nothing unfolds. Its board holds its threads.
   const count = screen.getByText("1 thread");
   expect(count.closest(".local-heading")).toBeTruthy();
@@ -293,8 +292,11 @@ it("renders both models on one host and separates a closed checklist from a fini
   });
   const { ports, snap } = setup([task, row("Plan", { provider: "claude", model: "claude-opus-5-5" })]);
   const view = render(<Sidebar ports={{ ...ports, results: null }} />);
-  for (const text of ["Check status", "4 of 4 tasks", "Finishing", "93%", "Opus 5.5", /Astra/])
+  for (const text of ["Check status", "4/4 tasks", "93%", "Opus 5.5", /Astra/])
     expect(screen.getByText(text)).toBeTruthy();
+  // One line under the name, the newest step. Its task and its stage are the tip's.
+  expect(screen.queryByText("Finishing")).toBeNull();
+  expect(screen.getByText("Check status").getAttribute("aria-description")).toBe("Run checks\nFinishing");
   expect(view.container.querySelectorAll("[data-type-glyph]")).toHaveLength(2);
   const offline = { ...snap, hosts: [{ ...snap.hosts[0], name: "The box", state: "offline" }] };
   view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => offline } }} />);
@@ -302,9 +304,9 @@ it("renders both models on one host and separates a closed checklist from a fini
   expect(screen.queryByText("Offline")).toBeNull();
   expect(screen.getByText("The box is offline")).toBeTruthy();
   expect(view.container.querySelectorAll(".local-entry[data-offline]")).toHaveLength(2);
-  expect(screen.getByText("4 of 4 tasks")).toBeTruthy();
+  expect(screen.getByText("4/4 tasks")).toBeTruthy();
 });
-it("says a job's stage on its line and a weak forecast as a range", () => {
+it("says a job's stage on its line and a weak forecast as one time, with its range in the tip", () => {
   const at = new Date(2026, 11, 7, 15, 40).getTime();
   vi.spyOn(Date, "now").mockReturnValue(at - 40 * 60000);
   const time = (low: number, high: number) => ({ at, low: at + low * 60000, high: at + high * 60000, asOf: at }) as ActivityRow["forecast"];
@@ -315,8 +317,10 @@ it("says a job's stage on its line and a weak forecast as a range", () => {
   ]);
   render(<Sidebar ports={{ ...ports, results: null }} />);
   expect(screen.getAllByText("In review")).toHaveLength(1);
-  expect(screen.getByText("3:30 to 4:10 PM")).toBeTruthy();
-  expect(screen.getAllByText("~3:40 PM")).toHaveLength(2);
+  expect(screen.queryByText("3:30 to 4:10 PM")).toBeNull();
+  const times = screen.getAllByText("~3:40 PM");
+  expect(times).toHaveLength(3);
+  expect(times.map(time => time.getAttribute("aria-description"))).toEqual([null, "3:30 to 4:10 PM", null]);
   vi.restoreAllMocks();
 });
 it("names only the offline row when chats span computers", () => {
@@ -691,7 +695,8 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
     expect(card(title).textContent, title).toMatch(/Astra/);
   }
   expect(card("Build").textContent).toContain("Run checks");
-  expect(screen.getByText("3 of 5 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
+  // Its checklist is words on its progress line. With no estimate there is no bar to read another number.
+  expect(screen.getByText("3/5 tasks").closest(".local-meter")?.querySelector(".local-progress")).toBeNull();
   // What needs him stands in the group at the top, with what it needs.
   expect(card("Ask").closest("section")?.hasAttribute("data-needs")).toBe(true);
   expect(card("Ask").textContent).toContain("Approve Bash");
@@ -1362,8 +1367,9 @@ it("fills a bar by the percent the card prints, for a master's pass of unequal t
   expect(line.closest(".local-entry")?.querySelectorAll(".local-progress")).toHaveLength(1);
   expect(line.closest(".local-entry")?.textContent?.match(/37%/g)).toHaveLength(1);
   // A thread's bar reads the same number: one task of five done, an estimate of 64.
-  const tasks = screen.getByText("1 of 5 tasks").parentElement!;
+  const tasks = screen.getByText("1/5 tasks").closest<HTMLElement>(".local-meter")!;
   expect(tasks.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("64%");
+  expect(tasks.textContent).toMatch(/^1\/5 tasksEstimated progress 64%Estimated finish ~\d+:\d{2}/);
   expect(tasks.closest(".local-entry")?.textContent).toContain("64%");
 });
 
@@ -1423,4 +1429,48 @@ it("names a row in the group by a mark and name that go together: a repo's, or a
   expect(place("Filed")).toEqual([null, "Pine"]);
   expect(place("Loose")).toEqual(["job:lab", "Lab"]);
   expect(place("Code")).toEqual(["code:box:api", "API"]);
+});
+
+it("holds a card at work to its name, one status line and one progress line", () => {
+  const at = new Date(2026, 11, 7, 15, 40).getTime();
+  vi.spyOn(Date, "now").mockReturnValue(at - 40 * 60000);
+  const forecast = { at, low: at - 10 * 60000, high: at + 30 * 60000, asOf: at } as ActivityRow["forecast"];
+  const master = row("Release", {
+    isMaster: true, passFloor: 1_000, latestStep: "Land running", activeSince: at - 60 * 60000,
+    heldBy: { why: "estimate", title: "How the app is used on his Mac", more: 0 } as ActivityRow["heldBy"],
+  });
+  const under = (id: string, partial: Partial<ActivityRow> = {}) => row(id, { master: master.ref, housed: true, createdAt: 2_000, ...partial });
+  const { ports } = setup([
+    master, under("Landed", { status: "done", updatedAt: 2_500 }), under("Out"),
+    row("Fix", {
+      latestStep: "Waiting on the rebuild", currentTask: "Rebuild the app", job: { now: "fixes", weak: true } as ActivityRow["job"],
+      activeSince: at - 45 * 60000, done: 7, total: 9, forecast, estimatedPercent: 61,
+    }),
+    row("Plain", { latestStep: "Reading the brief", activeSince: at - 42 * 60000 }),
+  ]);
+  render(<Sidebar ports={ports} />);
+  const card = (title: string) => screen.getByText(title).closest<HTMLElement>(".local-entry")!;
+  const lines = (title: string) => [...card(title).querySelectorAll(".local-details > *")].map(el => el.className.split(" ")[0]);
+  // A thread: its newest step alone, then the bar over the tasks done, the percent and one time.
+  expect(lines("Fix")).toEqual(["truncate", "local-meter"]);
+  expect(screen.getByText("Waiting on the rebuild").getAttribute("aria-description")).toBe("Rebuild the app\nFixing");
+  const meter = card("Fix").querySelector<HTMLElement>(".local-meter")!;
+  expect(meter.textContent).toBe("7/9 tasks" + "Estimated progress 61%" + "Estimated finish ~3:40 PM");
+  expect(meter.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("61%");
+  // The range a weak forecast gives is the tip's: the line says one time.
+  expect(screen.getByText("~3:40 PM").getAttribute("aria-description")).toBe("3:30 to 4:10 PM");
+  expect(card("Fix").textContent).not.toMatch(/ to |\d+m/);
+  // With no checklist the time spent takes the count's place; with no estimate there is no bar.
+  expect(lines("Plain")).toEqual(["truncate", "local-meter"]);
+  expect(card("Plain").querySelector(".local-meter")?.textContent).toBe("2m");
+  expect(card("Plain").querySelector(".local-progress")).toBeNull();
+  // A master: one status line, then its progress line. The batch has no finish while a thread has no
+  // estimate: three words say so where the time would be, and which thread is the tip's.
+  expect(lines("Release")).toEqual(["truncate"]);
+  const line = screen.getByLabelText("Threads in Release");
+  expect(line.textContent).toBe("1/2 threads" + "No finish yet");
+  expect(screen.getByText("No finish yet").getAttribute("aria-description")).toBe("No finish yet: How the app is used on his Mac has no estimate");
+  expect(card("Release").textContent).not.toContain("has no estimate");
+  expect(card("Release").textContent).not.toMatch(/\d+m/);
+  for (const title of ["Fix", "Plain", "Release"]) expect(card(title).querySelectorAll('[data-state="working"]'), title).toHaveLength(1);
 });

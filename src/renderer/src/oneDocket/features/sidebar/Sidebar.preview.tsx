@@ -77,7 +77,7 @@ function eleven(now: number, row: Row): ActivityRow[] {
     child("Pick the title font", { status: "waiting", busySince: now - 30 * MINUTE, latestStep: "Serif or sans for the chapter titles?" }),
     ...["Review the captions", "Check the map links", "Set the page order"].map((title, index) => child(title, running(now, 38 - index, "Reading chapter " + (index + 2)))),
     ...["Old index", "Old glossary", "Old credits", "Old captions", "Old spine"].map((title, index) => child(title, { createdAt: now - 1600 * MINUTE, updatedAt: now - (1400 + index) * MINUTE })),
-    row("Redraw the ridge trail map", { ...at("Maps"), ...running(now, 17, "Tracing the switchbacks above the lake"), forecast: { at: now + 600000 } as ActivityRow["forecast"], estimatedPercent: 64 }),
+    row("Redraw the ridge trail map", { ...at("Maps"), ...running(now, 17, "Tracing the switchbacks above the lake"), forecast: { at: now + 600000 } as ActivityRow["forecast"], estimatedPercent: 64, done: 3, total: 5 }),
     row("Sort the stock list", { ...at("Shop"), ...running(now, 9, "Matching the ledger to the shelves") }),
     row("Price the gift cards", { ...at("Shop"), ...running(now, 3, "Reading last year's prices") }),
     row("Find the ferry timetable", { ...at("Ferry"), ...running(now, 4, "Reading the harbour's notice") }),
@@ -115,7 +115,11 @@ function masters(now: number, row: Row): ActivityRow[] {
       row(title + " " + (index + 1), { master: master.ref, housed: true, updatedAt: master.updatedAt, ...(index === 0 && master.status === "running" ? running(now, 12, "Reading chapter two") : {}) }))];
   };
   return [
-    ...made("Publish the spring atlas", 4, { ...running(now, 42, "Waiting on one thread"), createdAt: now - 500 * MINUTE }),
+    // Its batch has no finish while a thread of it has no estimate: the progress line says so in three words.
+    ...made("Publish the spring atlas", 4, {
+      ...running(now, 42, "Waiting on one thread"), createdAt: now - 500 * MINUTE,
+      heldBy: { why: "estimate", title: "Publish the spring atlas 1", more: 0 } as ActivityRow["heldBy"],
+    }),
     ...made("Winter corrections", 12, atRest(now, 95, "All twelve corrections landed and the reprint is ordered")),
     ...made("Index rebuild", 65, atRest(now, 700, "Index rebuilt; 3 entries left for review")),
     ...made("Photo credits sweep", 8, { ...atRest(now, 1300, "Credits sorted by chapter"), readAt: now - 1400 * MINUTE }),

@@ -231,6 +231,14 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
+/* A row's progress line: the bar across, its words under it. */
+.local-meter {
+  display: grid;
+  gap: 4px;
+}
+.local-meter .local-progress {
+  flex: none;
+}
 .local-progress {
   height: 4px;
   flex: 1;

@@ -42,20 +42,11 @@ function Bar({ percent }: { percent: number | null }) {
   );
 }
 
-/** A thread's checklist in words, with its bar while the work is under way. */
-function Counts({ item, percent }: { item: Item; percent: number | null }) {
+/** A thread's checklist in words: "7/9 tasks", as a master says "2/4 threads". None once the whole list is done. */
+function tasksOf(item: Item): string | null {
   const { total, done } = item.row;
-  const rested = finished(item);
-  if (item.row.isMaster || total == null || total <= 0 || done == null || (done === total && rested)) return null;
-  // A bar is work under way: a thread that rested short of its list keeps the count alone.
-  return (
-    <span className="local-pair">
-      {!rested && <Bar percent={percent} />}
-      <span>
-        {done} of {total} {total === 1 ? "task" : "tasks"}
-      </span>
-    </span>
-  );
+  if (item.row.isMaster || total == null || total <= 0 || done == null || (done === total && finished(item))) return null;
+  return done + "/" + total + (total === 1 ? " task" : " tasks");
 }
 
 export function isOffline(host?: ActivityHost) {
@@ -117,9 +108,15 @@ export const ActivityLine = memo(function ActivityLine({
   const detail = [row.latestStep, row.currentTask].find(
     (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
   );
-  const lines = new Set([detail, status]);
-  lines.delete(title);
-  lines.delete(section);
+  // A card at work says one thing under its name: what holds it (a limit, a stall), else its newest step, else
+  // where its job stands. The rest is in the line's tip, and a batch's missing finish is beside its percent.
+  const held = row.heldBy ? status : null;
+  const said = [wait || (row.stalled ? "Stalled" : null), detail, held ? null : status].filter(
+    (line): line is string => !!line && line !== title && line !== section,
+  );
+  const line = said[0];
+  const task = line === detail && row.currentTask && row.currentTask !== detail ? row.currentTask : undefined;
+  const rest = [task, ...said.slice(1)].filter((each) => each && each !== line);
   const done = finished(item);
   const quiet = dormant(item);
   // A dormant row is its name and when it rested: no step, no model, no clock.
@@ -136,20 +133,29 @@ export const ActivityLine = memo(function ActivityLine({
   const ended = ran && detail && Date.now() - row.updatedAt < RECENT ? detail : null;
   // The percent and the about-time, from the one number the bar reads: on a thread's timer line, on a master's
   // progress line.
-  const finish = eta && (
-    <span className="ml-auto inline-flex gap-1">
+  const tasks = tasksOf(item);
+  const range = eta ? weakRange(eta, row.job?.weak, Date.now()) : null;
+  const finish = eta ? (
+    <span className="ml-auto inline-flex shrink-0 gap-1">
       {percent != null && (
         <strong className="text-foreground">
           <span className="sr-only">Estimated progress </span>
           {percent}%
         </strong>
       )}
-      <span>
-        <span className="sr-only">Estimated finish </span>
-        {weakRange(eta, row.job?.weak, Date.now()) || `~${dueClock(eta.at, Date.now())}`}
-      </span>
+      {/* One time on the line. A weak forecast's range is the tip's. */}
+      <Tip label={range} disabled={!range}>
+        <span aria-description={range || undefined}>
+          <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, Date.now())}
+        </span>
+      </Tip>
     </span>
-  );
+  ) : held && !offline ? (
+    // The batch has no finish while a thread of it has no estimate: said short here, which thread in the tip.
+    <Tip label={held}>
+      <span className="ml-auto shrink-0" aria-description={held}>No finish yet</span>
+    </Tip>
+  ) : null;
   // Beside a count the line has room for the day alone.
   const finishTime = done && <span className={cn("shrink-0 tabular-nums", !quiet && (!showHost || ticking) && "ml-auto")}>{(ran && !ended ? dayShort : dayTime)(row.updatedAt)}</span>;
   if (editing && rename) return (
@@ -206,17 +212,13 @@ export const ActivityLine = memo(function ActivityLine({
                 {status && detail && detail !== status && <span className="line-clamp-2">{detail}</span>}
               </>
             ) : quiet ? null : (
-              [...lines].map((line) => {
-                if (!line) return null;
-                const task = line === detail && row.currentTask && row.currentTask !== detail ? row.currentTask : undefined;
-                return (
-                  <Tip key={line} label={task ? [task, line].join("\n") : line}>
-                    <span className="line-clamp-2" aria-description={task}>
-                      {line}
-                    </span>
-                  </Tip>
-                );
-              })
+              line && (
+                <Tip label={[line, ...rest].join("\n")}>
+                  <span className="truncate" aria-description={rest.join("\n") || undefined}>
+                    {line}
+                  </span>
+                </Tip>
+              )
             )}
             {ended && (
               <span className="local-pair">
@@ -227,13 +229,17 @@ export const ActivityLine = memo(function ActivityLine({
               </span>
             )}
             {quiet && showHost && offline && <span>Offline</span>}
-            {working && !ticking && !eta && !batch && <span className="local-pair"><RunningMark />Working</span>}
-            {(ticking || (eta && !batch)) && (
-              <span className="local-pair flex-wrap">
-                {working && <RunningMark />}
-                <Elapsed row={row} />
-                {finishTime}
-                {!batch && finish}
+            {!batch && (working || ticking || finish || tasks) && (
+              // One progress line: the bar across, and under it the working mark, the tasks done or the time
+              // spent, then the percent and the about-time.
+              <span className="local-meter">
+                {percent != null && <Bar percent={percent} />}
+                <span className="local-pair">
+                  {working && <RunningMark />}
+                  {tasks ? <span>{tasks}</span> : ticking ? <Elapsed row={row} /> : working ? <span>Working</span> : null}
+                  {ticking && finishTime}
+                  {finish}
+                </span>
               </span>
             )}
             {under && (
@@ -261,7 +267,6 @@ export const ActivityLine = memo(function ActivityLine({
                 {!ticking && finishTime}
               </span>
             )}
-            {!batch && !ran && <Counts item={item} percent={percent} />}
           </span>
         </ItemButton>
         {batch && pass && (
@@ -269,7 +274,7 @@ export const ActivityLine = memo(function ActivityLine({
           <ItemButton className="local-batch" aria-label={`Threads in ${title}`} aria-expanded={expanded} onClick={() => toggle(item)}>
             {pass.total > 0 && <Bar percent={percent} />}
             <span className="local-pair">
-              {working && !ticking && <RunningMark />}
+              {working && <RunningMark />}
               <span>{passCount(pass)}</span>
               {finish}
               <ChevronRight className={cn(DISCLOSURE_CHEVRON, !finish && "ml-auto", expanded && "rotate-90")} />
