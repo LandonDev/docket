@@ -69,13 +69,14 @@ export const CONTRACT_VERSION = 1
  *  `resume.push`: a dial that names the shown thread gets its page pushed after hello (shared/resumeAsk.ts).
  *  `away.history`: read saved Away notices and opt in to quiet reports.
  *  `reviewPins`: save individual results and watch for changes.
+ *  `reviews`: it keeps reviews the host runs (`reviews.list`, `reviews.get`, the `reviews-changed` push; docs/agents/reviews.md).
  *  `eta.jobs`: thread forecasts include stages and time between turns.
  *  `eta.summaries`: a single read of expected times for visible activity rows.
  *  `effort.persistent`: it knows the `persistent` effort (catalog.ts MODE_RUNGS); a host without it refuses a frame
  *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE).
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'away.history', 'watch.own'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'away.history', 'watch.own'] as const
 export const SECTOR_DIRECTORY_FEATURE = 'lifeos.sectors.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
@@ -115,6 +116,9 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.planThreads': 'local',
   'app.mergeBranch': 'local',
   'app.reportFindings': 'local',
+  'app.reviewRequest': 'local',
+  'app.reportReview': 'local',
+  'app.reviewRead': 'local',
   'app.batchGate': 'local',
   'app.deployWatch': 'local',
   'app.batchRules': 'local',
@@ -443,6 +447,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'session.setMaster': 'operate',
   'session.successorPlan': 'read',
   'reviewPins.list': 'read',
+  'reviews.list': 'read',
+  'reviews.get': 'read',
   'reviewPins.set': 'operate',
   // The person's read marks: a read key watches without moving them.
   'session.markRead': 'operate',

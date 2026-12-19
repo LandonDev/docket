@@ -31,6 +31,7 @@ import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf } from '../work/narrowing'
+import { isReviewSeat } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
 import { userServersHeldBack } from '../userServers'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, parseShotLine } from '@shared/computer/tools'
@@ -264,6 +265,9 @@ export function codexNarrowing(denied: readonly string[]): { sandbox: 'read-only
     webSearch: denied.includes('WebSearch') || denied.includes('WebFetch') ? 'disabled' : null
   }
 }
+
+/** A review seat's thread params (reviews/engine.ts): read-only, never asking, no web. */
+export const REVIEW_SEAT_NARROWING = { sandbox: 'read-only', approvalPolicy: 'never', features: {}, webSearch: 'disabled' } as const satisfies NonNullable<ReturnType<typeof codexNarrowing>>
 
 /** Why a Work thread cannot run on Codex here, or null: a system config no home outranks, or no place for the Work home. */
 export function codexWorkRefusal(exists: (path: string) => boolean = existsSync): string | null {
@@ -821,9 +825,11 @@ export const codexDriver: HarnessDriver = {
     // A Work thread runs under its own home (the fence above), or not at all.
     // A marked code thread runs inside the same fence (fencedSession, docs/agents/workspace-links.md).
     const work = fencedSession(session)
-    const workRefusal = work ? codexWorkRefusal() : null
+    // A review seat (reviews/engine.ts) runs under the same clean home as a Work thread: none of his config or servers.
+    const seat = isReviewSeat(session.id)
+    const workRefusal = work || seat ? codexWorkRefusal() : null
     if (workRefusal) throw new Error(workRefusal)
-    const workHome = work ? codexWorkHome()! : null
+    const workHome = work || seat ? codexWorkHome()! : null
     const env: NodeJS.ProcessEnv = { ...(await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}) }
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
     if (workHome) delete env.CODEX_SQLITE_HOME
@@ -1667,7 +1673,8 @@ export const codexDriver: HarnessDriver = {
         if (workHome) ensureCodexWorkHome(workHome)
         const workConfig = work ? codexWorkThreadConfig(session.cwd) : null
         // Read at every start, warm process or cold: thread params are this thread's own.
-        const narrow = work ? codexNarrowing(harnessDeniedOf(session.id)) : null
+        // A review seat reads: the read-only sandbox, which has no network, no escalation, no web search.
+        const narrow = seat ? REVIEW_SEAT_NARROWING : work ? codexNarrowing(harnessDeniedOf(session.id)) : null
         // His own servers this thread is not to start (userServers.ts), turned off in the thread's config, which is
         // read over his config.toml. A fenced thread's home holds none of his.
         const held = work ? [] : userServersHeldBack('codex', session)

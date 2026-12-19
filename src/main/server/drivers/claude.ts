@@ -54,6 +54,7 @@ import { confirmFarDesktop, mayUseFarDesktop } from '../work/scope'
 import { fencedSession } from '@shared/work/ids'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
+import { isReviewSeat } from '../reviews/seats'
 import { expandSlashRefs } from '../slash'
 import { claudeExecutable, resolveClaude, threadCaps, withoutHostKeys } from './binaries'
 import { clampReasoning, isMetaModel, isModeRung, type ProviderId, type Reasoning } from '@shared/catalog'
@@ -764,6 +765,37 @@ export function fenceWorkOptions(
   const prompt = options.systemPrompt
   if (prompt && typeof prompt === 'object' && !Array.isArray(prompt) && 'preset' in prompt) options.systemPrompt = { ...prompt, append: prompt.append ? `${prompt.append}\n\n${WORK_STANDING_RULE}` : WORK_STANDING_RULE }
   else if (prompt === undefined) options.systemPrompt = { type: 'preset', preset: 'claude_code', append: WORK_STANDING_RULE }
+  return options
+}
+
+/** What a review seat may call (reviews/engine.ts): reading, its own list, and its report. An allow-list, so a
+ *  built-in a CLI adds later is refused until named here. */
+export const REVIEW_SEAT_ALLOWED: readonly string[] = ['Read', 'Grep', 'Glob', 'LS', 'Bash', 'ToolSearch', 'TodoWrite', 'mcp__app__report_review']
+/** What a review seat is denied outright, besides the hook's allow-list: every write, every agent, the web. */
+export const REVIEW_SEAT_DENIED: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Task', 'Agent', 'WebFetch', 'WebSearch', 'Workflow', 'DesignSync', 'Skill', 'SlashCommand']
+
+/**
+ * The fence around a review seat (docs/agents/reviews.md "Safety"): its only server is the app's, which lists
+ * `report_review` alone (apptools.ts reviewSeatMcp); none of his servers, settings, plugins or connectors; every
+ * write and agent tool denied, and a PreToolUse hook, first, that refuses any tool not on REVIEW_SEAT_ALLOWED. Its
+ * shell stays for git's read commands, held by rule and by its own checkout of the commit.
+ */
+export function fenceReviewSeat(options: Options, seat: boolean): Options {
+  if (!seat) return options
+  const app = options.mcpServers?.app
+  options.mcpServers = app ? { app } : {}
+  options.strictMcpConfig = true
+  options.settingSources = []
+  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
+  options.allowedTools = [...REVIEW_SEAT_ALLOWED]
+  options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...REVIEW_SEAT_DENIED])]
+  delete options.extraArgs
+  const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
+    const toolName = (hookInput as { tool_name?: unknown }).tool_name
+    if (typeof toolName === 'string' && REVIEW_SEAT_ALLOWED.includes(toolName)) return { continue: true }
+    return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${String(toolName)} is not available to a reviewer: read, then call report_review.` } }
+  }
+  options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
   return options
 }
 
@@ -2220,6 +2252,9 @@ export const claudeDriver: HarnessDriver = {
     const sisterMaster = sisterHooks.current?.masterOf(session.id) ?? null
     if (sisterMaster) releaseAppTools(options.mcpServers?.app)
     if (sisterMaster) sisterClaudeOptions(options, sisterHooks.current!.server(session.id, sisterMaster), sisterHooks.current!.prompt(sisterMaster))
+    // A review seat, last of all: its fence takes away whatever the thread's kind gave (reviews/engine.ts).
+    const reviewSeat = isReviewSeat(session.id)
+    fenceReviewSeat(options, reviewSeat)
     // Every CLI spawn goes through the warm pool (claudeWarm.ts): a fresh
     // thread whose traffic our own gateway routes (the owner's, or no shim)
     // adopts the warm process of the SDK's exact spec when one waits, and
@@ -2231,7 +2266,7 @@ export const claudeDriver: HarnessDriver = {
     let cli: ChildProcess | null = null
     const own = gw?.url('claude')
     // A Work thread spawns cold: a process kept warm since an earlier start read the Work root before this one put it back.
-    const warmable = !sisterMaster && !fencedSession(session) && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
+    const warmable = !sisterMaster && !fencedSession(session) && !reviewSeat && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
     options.spawnClaudeCodeProcess = (spawnOpts) => {
       state.mcpStartedAt = performance.now()
       const spawned = spawnOrAdoptClaude(
