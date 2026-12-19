@@ -911,10 +911,12 @@ export const isCapability = (value: string): value is Capability =>
 
 /** Who a socket or request belongs to. The loopback socket is `local` and
  *  gets everything (`thread`: the thread whose shell opened it, named by
- *  tc-local, so what it writes is stamped that thread's, never his); a
- *  remote caller carries the key row it resolved to. */
+ *  tc-local, so what it writes is stamped that thread's, never his;
+ *  `ownWindow`: the socket said this boot's window secret, windowProof.ts,
+ *  which only the app's own window can know); a remote caller carries the
+ *  key row it resolved to. */
 export type Principal =
-  | { kind: 'local'; thread?: string }
+  | { kind: 'local'; thread?: string; ownWindow?: true }
   | {
       kind: 'remote'
       keyId: string

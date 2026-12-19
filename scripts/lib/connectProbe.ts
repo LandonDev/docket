@@ -140,6 +140,8 @@ export type Timed = { ms: number; frame: Frame | null }
 export interface ProbeClient {
   /** One request; `frame` is null when no answer came within `capMs` (`ms` is then the cap). */
   request(method: string, params: unknown, capMs: number): Promise<Timed>
+  /** A word that is no request (a `#` frame: src/shared/answerParts.ts, windowProof.ts), sent as it is. */
+  say(text: string): void
   close(): void
 }
 
@@ -214,6 +216,7 @@ export async function openClient(url: string, capMs = 10_000, options: ClientOpt
         }
       })
     },
+    say: (text) => ws.send(text),
     close
   }
 }

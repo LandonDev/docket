@@ -1,5 +1,6 @@
-import { attention as nativeAttention, bindServer, getServerPort, isWebMode } from "../native";
+import { attention as nativeAttention, bindServer, getServerPort, getWindowSecret, isWebMode } from "../native";
 import { webSocketUrl } from "../nativeWeb";
+import { setWindowProof } from "../connection/transport";
 import {
   LOCAL_ENVIRONMENT_ID,
   WEB_ENVIRONMENT_ID,
@@ -97,8 +98,13 @@ export function initServerLink(): void {
     return;
   }
   startFarHosts();
-  getServerPort().then(
-    (port) => registry.add(localEnvironment(port)),
+  // The secret is asked beside the port and answers first (a boot channel), so it adds no wait.
+  Promise.all([getServerPort(), getWindowSecret()]).then(
+    ([port, secret]) => {
+      const local = localEnvironment(port);
+      setWindowProof(local.routes[0]!.url, secret);
+      registry.add(local);
+    },
     (e) => console.error(`${TAG} no server port:`, e),
   );
 }

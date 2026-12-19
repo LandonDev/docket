@@ -269,7 +269,7 @@ import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
-import { needClearRefusal } from './needClear'
+import { markOwnWindow, needClearRefusal } from './needClear'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -500,6 +500,7 @@ import { closeAllLiveWatchers, onLiveEdit } from './livediff'
 import { AnswerParts, carriesBytes, eventsWindowMs, frameJson, profileFor, PushCoalescer, SocketBudget, remoteDeflateOptions, serveResume, sessionEvents, sessionPage } from './wire'
 import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
+import { readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { HostFactsCollector } from './hostFacts'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
@@ -693,6 +694,8 @@ export async function startServer(
     remotePort?: number
     /** This host has a desktop of its own (video/access.ts `mayWatch`). Absent: a Mac or a PC that is not headless, never a Linux host (`personsDesktop`). A test says which. */
     desktop?: boolean
+    /** This boot's secret for the app's own windows (src/main/windowSecret.ts), from the main process's memory alone. Absent: no local socket is his window (a headless host). */
+    windowSecret?: string
     revealWindow?: RevealWindow
     /** The tempcode-asset:// handler, so `/asset/*` on the fixed port can mirror logos, media and agent pages. */
     assets?: (request: Request) => Promise<Response>
@@ -4994,11 +4997,16 @@ export async function startServer(
       let raw: unknown
       const message = String(data)
       // A window's word on its parts (src/shared/answerParts.ts): `#parts` turns them on, `#ack <chars>` paces them.
+      // `#window <secret>` is the app's own window saying so (src/shared/windowProof.ts).
       if (message.charCodeAt(0) === 35) {
         if (message === PARTS_HELLO) parts.enable()
         else {
           const held = readAck(message)
           if (held !== null) parts.ack(held)
+          else {
+            const said = readWindow(message)
+            if (said !== null) markOwnWindow(principal, LOCAL_PRINCIPAL, said, options.windowSecret)
+          }
         }
         return
       }
@@ -7754,7 +7762,8 @@ export async function startServer(
     const wss = profile === 'remote' ? wssRemote : wssLocal
     // A thread's shell names itself (tc-local's ?thread=): what it writes is the thread's (userTextBy.ts).
     const thread = localThreadOf(url, (id) => !!registry.get(id))
-    const principal: Principal = thread ? { kind: 'local', thread } : LOCAL_PRINCIPAL
+    // Each socket gets a principal of its own, so the window's mark (needClear.ts `markOwnWindow`) sits on one socket alone.
+    const principal: Principal = thread ? { kind: 'local', thread } : { kind: 'local' }
     wss.handleUpgrade(req, socket, head, (ws) => attach(ws, principal, profile))
   })
 

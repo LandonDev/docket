@@ -8,6 +8,10 @@ import type { Capability } from '@shared/capabilities'
 import type { SessionMeta } from '@shared/events'
 import type { RunningServer } from './index'
 import { NEED_CLEAR_NOT_HIM } from './needClear'
+import { windowText } from '@shared/windowProof'
+
+/** What the main process would hand its own window over IPC; no socket learns it from the server. */
+const SECRET = 'this-boot-window-secret'
 
 let server: RunningServer
 let root: string
@@ -26,7 +30,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'out', 'renderer', 'index.html'), '<!doctype html>')
   const { startServer } = await import('./index')
   // His desktop, and Work never loaded: the call is the code host's own.
-  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: true, workAfter: new Promise<void>(() => {}) })
+  server = await startServer(join(root, 'app.db'), { claimShim: false, remotePort: 0, appPath: root, desktop: true, windowSecret: SECRET, workAfter: new Promise<void>(() => {}) })
 }, 60_000)
 
 afterAll(async () => {
@@ -62,6 +66,7 @@ it('lets his window clear a need and take it back, and refuses a thread and a ke
   }
   try {
     const window = await openClient(localUrl(server), 10000, { hello: true })
+    window.say(windowText(SECRET))
     const shell = await openClient(`${localUrl(server)}/?thread=${thread.id}`, 10000, { hello: true })
     clients.push(window, shell)
     const phone = await remote(['read', 'operate', 'approve'])
@@ -69,6 +74,9 @@ it('lets his window clear a need and take it back, and refuses a thread and a ke
 
     // Nothing that can raise a need may hide one. A key of the MCP facade never gets this far: it cannot hold
     // approve or open this socket (remote/auth.ts); needClear.test.ts holds the audience check itself.
+    expect(await refused(shell)).toContain(NEED_CLEAR_NOT_HIM)
+    // A thread's shell that learned the word all the same is still the thread: its socket named it.
+    shell.say(windowText(SECRET))
     expect(await refused(shell)).toContain(NEED_CLEAR_NOT_HIM)
     expect(await refused(operator)).toContain('forbidden')
     expect(server.registry.get(thread.id)?.clearedNeed).toBeUndefined()
@@ -95,6 +103,58 @@ it('lets his window clear a need and take it back, and refuses a thread and a ke
     server.store.updateSession(thread.id, { status: 'running' })
     server.store.updateSession(thread.id, { status: 'waiting' })
     expect(server.registry.get(thread.id)?.clearedNeed).toEqual({ at: expect.any(Number), sends: ['item-1'] })
+  } finally {
+    for (const c of clients) c.close()
+  }
+}, 30_000)
+
+it('takes the local socket for his window only once it says this boot secret', async () => {
+  const thread = await server.registry.create({ cwd: root }, { eager: false })
+  server.store.updateSession(thread.id, { status: 'waiting' })
+  const press = { items: [{ sessionId: thread.id, own: 'waiting' }] }
+  const clients: ProbeClient[] = []
+  const open = async (path = ''): Promise<ProbeClient> => {
+    const c = await openClient(`${localUrl(server)}${path}`, 10000, { hello: true })
+    clients.push(c)
+    return c
+  }
+  const clear = async (c: ProbeClient): Promise<{ ok?: boolean; error?: unknown }> =>
+    (await c.request('session.clearNeed', press, 5000)).frame as { ok?: boolean; error?: unknown }
+  try {
+    // Any process on the machine can open the port: bare, or with a thread name the host does not know.
+    for (const path of ['', '/?thread=not-a-thread', '/?window=1']) {
+      const anyone = await open(path)
+      const answer = await clear(anyone)
+      expect(answer.ok, path).toBe(false)
+      expect(String(answer.error)).toContain(NEED_CLEAR_NOT_HIM)
+    }
+    expect(server.registry.get(thread.id)?.clearedNeed).toBeUndefined()
+
+    // A wrong word is refused, and the socket goes on serving every other call as before.
+    const guesser = await open()
+    for (const word of ['', 'guess', SECRET.slice(0, -1), `${SECRET} `, SECRET.toUpperCase()]) {
+      guesser.say(windowText(word))
+      expect(String((await clear(guesser)).error), word).toContain(NEED_CLEAR_NOT_HIM)
+    }
+    guesser.say('#window')
+    guesser.say('#no-such-word')
+    expect((await guesser.request('session.list', undefined, 5000)).frame).toMatchObject({ ok: true })
+    expect(server.registry.get(thread.id)?.clearedNeed).toBeUndefined()
+
+    // The right word marks that socket alone: the next bare socket is still anyone's.
+    const window = await open()
+    window.say(windowText(SECRET))
+    expect(await clear(window)).toMatchObject({ ok: true })
+    expect(server.registry.get(thread.id)?.clearedNeed).toMatchObject({ own: 'waiting' })
+    expect(String((await clear(await open())).error)).toContain(NEED_CLEAR_NOT_HIM)
+
+    // A new socket of the same window (a reconnect) says it again.
+    expect((await window.request('session.clearNeed', { ...press, undo: true }, 5000)).frame).toMatchObject({ ok: true })
+    window.close()
+    const again = await open()
+    expect(String((await clear(again)).error)).toContain(NEED_CLEAR_NOT_HIM)
+    again.say(windowText(SECRET))
+    expect(await clear(again)).toMatchObject({ ok: true })
   } finally {
     for (const c of clients) c.close()
   }

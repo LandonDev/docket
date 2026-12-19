@@ -54,6 +54,7 @@ import { registerRevealWindow } from './revealWindow'
 import { APP_NAME } from '../shared/appName'
 import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath } from './launchSnapshot'
 import { LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
+import { windowSecret } from './windowSecret'
 import type { LaunchRow } from '../shared/launchSnapshot'
 
 /**
@@ -131,6 +132,8 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
   if (process.platform === 'darwin') powerMonitor.on('shutdown', () => keeper?.leaving('shutdown'))
   return startServer(hooks.dbPath, {
     prodData,
+    // What the app's own window says on the local socket to be known as his (windowSecret.ts); a headless host has no window.
+    windowSecret: headless ? undefined : windowSecret,
     // An isolated instance on the installed app's vault never removes an add-on's grant from it (addonGrants.ts).
     borrowedVault: borrowsVault({ isolated: !!process.env.TEMP_CODE_USER_DATA, prodData, vault: ALIAX_DATA_DIR, shared: SHARED_ALIAX_DATA_DIR }),
     // Counted from the code that runs, never app.getAppPath(): under a code-only update that is the

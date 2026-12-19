@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConnectionLostError, TimeoutError, Transport, requestTimeoutMs, type SocketLike } from "./transport";
+import { ConnectionLostError, TimeoutError, Transport, requestTimeoutMs, setWindowProof, type SocketLike } from "./transport";
 import { frameRing } from "./frameRing";
 import type { CloseReason } from "./types";
 
@@ -352,5 +352,33 @@ describe("Transport: the resume its URL asked for", () => {
     vi.advanceTimersByTime(500);
     expect(await c).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("the window's word on its own computer's socket", () => {
+  afterEach(() => setWindowProof("", null));
+  const helloOn = async (url: string) => {
+    const t = make(url);
+    const p = t.open();
+    const ws = FakeSocket.instances[FakeSocket.instances.length - 1];
+    expect(ws.sent).toEqual([]);
+    ws.receive(HELLO);
+    await p;
+    return ws;
+  };
+
+  it("says the secret after the hello on that address alone, and on each new socket", async () => {
+    setWindowProof("ws://127.0.0.1:4000", "s3cret");
+    expect((await helloOn("ws://127.0.0.1:4000")).sent).toEqual(["#window s3cret"]);
+    // A reconnect is a new socket: it says it again.
+    expect((await helloOn("ws://127.0.0.1:4000")).sent).toEqual(["#window s3cret"]);
+    // No other host hears it: another port, another computer, a URL that only starts the same.
+    for (const url of ["ws://127.0.0.1:4001", "wss://box.example/ws?ticket=abc", "ws://127.0.0.1:4000/?thread=t1", "ws://127.0.0.1:40000"])
+      expect((await helloOn(url)).sent, url).toEqual([]);
+  });
+
+  it("says nothing when the main process gave no secret", async () => {
+    setWindowProof("ws://127.0.0.1:4000", null);
+    expect((await helloOn("ws://127.0.0.1:4000")).sent).toEqual([]);
   });
 });

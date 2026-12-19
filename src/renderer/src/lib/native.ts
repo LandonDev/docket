@@ -421,6 +421,14 @@ export function getServerPort(): Promise<number> {
   return portAsk;
 }
 
+/** This boot's secret for the window's own socket (src/shared/windowProof.ts), asked beside the port and never
+ *  kept outside memory. Null from a preload or a main process that has none (an older half of a code-only update):
+ *  the socket opens as before and the host refuses only what asks for the window. */
+export function getWindowSecret(): Promise<string | null> {
+  const ask = (api() as Partial<ReturnType<typeof api>>).getWindowSecret;
+  return ask ? ask().catch(() => null) : Promise.resolve(null);
+}
+
 /** This machine's server is up: its port has answered. At /ui there is no such wait. */
 export function whenServerPort(): Promise<void> {
   if (isWebMode()) return Promise.resolve();

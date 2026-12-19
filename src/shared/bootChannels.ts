@@ -12,12 +12,16 @@ export const LAUNCH_FIRST_PAINT = 'launch:first-paint'
 /** A window saved its layout: the launch snapshot is written again a little later (serverMain.ts). */
 export const LAUNCH_SNAPSHOT_TOUCH = 'launch-snapshot:touch'
 
+/** This boot's secret for the window's own socket (src/shared/windowProof.ts): asked beside the server's port. */
+export const WINDOW_SECRET = 'window-secret'
+
 export const BOOT_CHANNELS: ReadonlySet<string> = new Set([
   BOOT_HANDLERS,
   LAUNCH_SNAPSHOT_READ,
   LAUNCH_FIRST_PAINT,
   'launch-mirror:read',
   'server-port',
+  WINDOW_SECRET,
   // windows.ts registerWindows
   'window:minimize',
   'window:fullScreen',

@@ -6,7 +6,7 @@ import { electronAPI } from '@electron-toolkit/preload'
 import { logoAssetUrl } from '../shared/assets'
 import type { LaunchMirrorSnapshot, MirrorWrite } from '../shared/launchMirror'
 import type { LaunchSnapshot } from '../shared/launchSnapshot'
-import { LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
+import { LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, LAUNCH_SNAPSHOT_TOUCH, WINDOW_SECRET } from '../shared/bootChannels'
 import { aliaxApi } from './aliax'
 import type { RevealNavigation } from '@shared/contract-work-reveal'
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from '../shared/editor'
@@ -100,6 +100,8 @@ const api = {
   /** This machine's `process.platform`, for its host glyph before the local hello. */
   platform: process.platform as string,
   getServerPort: (): Promise<number | null> => ipcRenderer.invoke('server-port'),
+  /** This boot's secret for the window's socket to that port (src/shared/windowProof.ts); null from a main that has none. */
+  getWindowSecret: (): Promise<string | null> => ipcRenderer.invoke(WINDOW_SECRET).then((secret) => (typeof secret === 'string' ? secret : null), () => null),
   /** Print… (src/main/printOut.ts): a PDF's bytes to the system's print dialog (macOS) or this computer's own PDF viewer. */
   printPdf: (name: string, bytes: Uint8Array): Promise<{ ok: true; via: 'dialog' | 'viewer'; refused?: true } | { ok: false; error: string }> => ipcRenderer.invoke('print:pdf', name, bytes),
   /** The capture key (src/main/capture.ts): the one set, the default, and whether it is held; `set(null)` turns it off. */

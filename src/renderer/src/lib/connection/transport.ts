@@ -2,6 +2,7 @@ import type { ServerFrame, ServerPush } from "@server/shared/contract";
 import type { EventsPage, WireProfile } from "@server/shared/wire";
 import { resumeAskOf, type ResumeAsk } from "@server/shared/resumeAsk";
 import { PARTS_HELLO, ackText, readPart } from "@server/shared/answerParts";
+import { windowText } from "@server/shared/windowProof";
 import { kindsOf } from "@server/shared/computerKind";
 import { frameRing } from "./frameRing";
 import type { CloseReason, Hello } from "./types";
@@ -142,6 +143,13 @@ export type TransportOptions = {
   socket?: SocketFactory;
   helloTimeoutMs?: number;
 };
+
+/** What this window says to be known as his window, and the one address it says it to: this computer's own server
+ *  (src/shared/windowProof.ts). Held in memory alone. A socket to any other address never hears it. */
+let windowProof: { url: string; secret: string } | null = null;
+export function setWindowProof(url: string, secret: string | null): void {
+  windowProof = secret ? { url, secret } : null;
+}
 
 const defaultSocket: SocketFactory = (url) => new WebSocket(url) as unknown as SocketLike;
 
@@ -378,6 +386,8 @@ export class Transport {
         this.clearHelloTimer();
         // Big content answers in parts, so the shown thread's rows never wait behind a whole one.
         if (this.profile === "remote" && frame.features?.includes("answer.parts")) this.ws?.send(PARTS_HELLO);
+        // Every socket to this computer's own server says so anew, a reconnect's too.
+        if (windowProof && this.url === windowProof.url) this.ws?.send(windowText(windowProof.secret));
         const waiters = this.helloWaiters;
         this.helloWaiters = [];
         for (const w of waiters) w.resolve(this.hello);

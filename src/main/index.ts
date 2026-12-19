@@ -33,7 +33,8 @@ import { APP_USER_MODEL_ID, localUserData } from './windowFrame'
 import { APP_NAME } from '../shared/appName'
 import { readLaunchSnapshot } from './launchSnapshot'
 import type { LaunchSnapshot } from '../shared/launchSnapshot'
-import { BOOT_HANDLERS, LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ } from '../shared/bootChannels'
+import { BOOT_HANDLERS, LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, WINDOW_SECRET } from '../shared/bootChannels'
+import { windowSecretFor } from './windowSecret'
 
 /**
  * Main's boot shell (docs/agents/launch-code-caches.md "The boot shell"): the walls, the schemes, the window's own
@@ -305,6 +306,8 @@ function prepare(): void {
   ipcMain.handle(LAUNCH_SNAPSHOT_READ, () => (server ? null : launch))
   // The port answers once the server is up: a window made before it waits, and asks once (lib/tcserver/link.ts).
   ipcMain.handle('server-port', async () => (await serverUp.promise).port)
+  // What a window says on that socket to be known as his window (windowSecret.ts): to its own page alone.
+  ipcMain.handle(WINDOW_SECRET, (event) => windowSecretFor(event))
   // The launch mirror (src/main/server/launchMirror.ts): the renderer paints the rail from it before any socket
   // is up. While the server boots, the snapshot's or the boot's own read-only read answers (bootMirror.ts); after,
   // the server's.
