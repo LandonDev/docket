@@ -136,7 +136,8 @@ env -u ELECTRON_RUN_AS_NODE \
   [briefs](docs/agents/etas-briefs.md), [forecast](docs/agents/etas-forecast.md) —
   expected time and percent (src/main/server/eta/).
 - [Away](docs/agents/away-from-computer.md) — by host and workspace; decisions shown inline.
-- **Add-ons** — MCP servers every harness reaches through `app`, grants in aliax-core.
+- **Add-ons** — MCP servers every harness reaches through `app`, grants in aliax-core;
+  he grants a server per job home.
   [add-ons.md](docs/agents/add-ons.md)
 - **Skills** — one store, materialized per host and provider; a skill named in a
   message goes as a pointer to its file, never its body.

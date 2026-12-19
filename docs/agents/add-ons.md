@@ -240,3 +240,27 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   the codex first-turn medians with and without add-ons.
   Their process scans use scripts/lib/procScan.ts: macOS allows 64 MiB
   of output and scan failures never log captured process environments.
+
+## Workspace servers
+
+In One Docket open Pages → Project settings → Servers. The switch grants
+a global add-on to this job. Open the server to see or change its tools.
+The owner can also review suggestions from the last 60 days. Save rules
+changes the tools on this home for every Work workspace that uses the
+server. A disabled server must first be enabled in Add-ons. LifeOS uses
+the workspace’s managed sector key and has no switch here.
+
+The Outbox handles `work.addons.list`, `work.addons.grant`,
+`work.addons.revoke` and `work.addons.propose` on the job’s home.
+All four require admin and `mustBePerson`. The host checks the sector,
+workspace ID and server spec. A switch never changes `addons.for_work`.
+A server already available to every job or owned by the workspace shows
+its scope in place of an editable grant. A workspace row still shadows
+a global namesake. Remove the name clash before granting the global row.
+
+Stand-ins use the authenticated job-home route. A stand-in needs the
+same synced server and its own working connection. It reads tool names,
+digests and rules from home at launch and again at dispatch. A missing
+home, changed definition or lost grant stops the call. The add-on’s
+credentials stay on the host that executes the call. See
+[the approval path](work-outbox.md#add-on-tools-the-rule-he-sets).

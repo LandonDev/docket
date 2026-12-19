@@ -438,3 +438,12 @@ built-in, no CLAUDE.md, memory, skills or settings (`settingSources: []`), and a
 (`firstMessage.sisterNow`), all held by src/main/server/promptBudget.test.ts. On the wire, on his data: 11,352 tokens
 for her first request (scripts/proof-sister.ts; .temp-code/reports/r7-sister-handoff.md).
 
+## Workspace grant overhead
+
+`bun run script:measure-first-request --workspace-grants` runs offline.
+It measures the part the grant changes using 140 stand-in tools with large
+descriptions. Claude registers the tools for search. Their names cost 4,649
+bytes. The bridge adds only `addon_find` and `addon_call`, 907 bytes.
+The Work list with Mac tools went from 34,214 to 35,121 bytes, and a
+master’s from 41,405 to 42,312. The prompt budget test checks the extra
+bytes and the full bridge caps. These figures do not measure model tokens.

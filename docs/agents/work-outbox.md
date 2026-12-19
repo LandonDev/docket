@@ -2086,3 +2086,25 @@ send is.
   no key of a thread reads a code mail
   ([work-lifeos.md](work-lifeos.md) "The code mail of a guest link").
 
+
+## Grants for one workspace
+
+The home keeps `work_addon_grants` by sector and add-on ID. Each row also
+records the workspace ID, spec digest and time. A new server at the same
+name or a new job in the same sector needs its own grant. Deleting the
+workspace drops its grants. The grant carries no tool rules. The existing
+`work_outbox_tool_rules` still apply per add-on on that home.
+
+For a workspace grant, Held sets `waits` on the act. Neither Away, a
+matching Outbox grant nor automatic approval can release it. The send
+checks access, the server and the tool again. Off stops a pending send.
+The owner can still set Runs, including on writes. Treat any text read
+by the thread as a possible trigger for such a tool. These checks cover
+the app’s tools. They do not restrict shell commands or network access.
+
+`workspaceServers.ts` counts distinct tool calls in hot and cold events
+over the last 60 days on this home. It includes the job and its linked
+local repos, skips partial calls and returns counts alone with the proposed
+rules. It uses read hints, explicit development write names and a list of
+live operations that must stay Held in suggestions. It never infers that
+a frequent write is safe. Suggestions leave the stored rules alone.

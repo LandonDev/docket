@@ -636,3 +636,9 @@ add-on (the host has the method, no client calls it); whether Publish belongs in
 read-only Sectors list should come back anywhere. Not built: Input Dissolve on key fields; a switch per computer for
 sending agent settings (Sync has one for all); the digest's four unshown groups on Digest; "Add a job…" in the list;
 a notice setting for code threads; the phone's End Show confirm; a press that turns the Windows VM's live resize off.
+
+### Servers in One Docket
+
+`PROJECT_SERVERS` in the settings map belongs to Pages → Project settings.
+The One Docket sheet renders it directly. Classic search has no route to
+this sheet. See [workspace servers](add-ons.md#workspace-servers).

@@ -937,6 +937,7 @@ live in `db.ts` and `addonStore.ts`; nobody else appends to `db.ts`'s list.
 | `projects.lifeos_project_id` | the LifeOS project it mirrors | `insertProject`, `setProjectLifeosId`; `ProjectMeta.lifeosProjectId` |
 | `addons.role` | `'lifeos'` on the row TempCode makes for LifeOS | `AddonStore.workMarks`, `setWorkMarks` |
 | `addons.for_work` (0 default) | a global add-on allowed in Work threads | the same |
+| `work_addon_grants` | global servers the owner grants one job | job home, read again on each stand-in call |
 
 - The wire fields are optional and **ride only a row that has them**: a code
   workspace has no `kind`, a code thread no `scope`. So a code row's meta is
