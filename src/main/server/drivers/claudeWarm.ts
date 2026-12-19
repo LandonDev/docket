@@ -1,4 +1,4 @@
-import { THREAD_MARK } from '@shared/bashMarks'
+import { OWNER_MARK } from '@shared/bashMarks'
 import { noteWarmAdopted } from '../running/marks'
 import type { ChildProcess } from 'node:child_process'
 import { spawnLowered } from '../childPriority'
@@ -28,7 +28,7 @@ import { WarmPool, type WarmSpec } from './warm'
  */
 
 /** The env key a thread's scope rides in; rebound at adoption, left out of the shape. */
-export const CLAUDE_REBIND = ['ANTHROPIC_BASE_URL', THREAD_MARK]
+export const CLAUDE_REBIND = ['ANTHROPIC_BASE_URL', OWNER_MARK]
 
 const STDERR_LINES = 40
 
@@ -133,7 +133,7 @@ export const claudeWarm = new WarmPool<ChildProcess>({
   spawn: async (id, spec, onExit) => {
     const url = gateway()?.warmClaudeUrl(id)
     if (!url) throw new Error('the gateway is not running')
-    const proc = spawnClaude({ ...spec, env: claudeWarm.envFor(spec, { ANTHROPIC_BASE_URL: url, [THREAD_MARK]: `warm:${id}` }) }, undefined, `warm ${id}`)
+    const proc = spawnClaude({ ...spec, env: claudeWarm.envFor(spec, { ANTHROPIC_BASE_URL: url, [OWNER_MARK]: `warm:${id}` }) }, undefined, `warm ${id}`)
     warmGenerations.set(proc, claudeGenerationOfRoot(spec.env.CLAUDE_CONFIG_DIR))
     proc.once('exit', () => {
       gateway()?.releaseWarm(id)

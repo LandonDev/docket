@@ -14,7 +14,8 @@ import {
   type RunningScope,
   type RunningThing
 } from '@shared/running'
-import { agentWords, groupWords, programOf, vmName, windowName } from '@shared/runningWords'
+import { shownCommand } from '@shared/commandScrub'
+import { agentWords, groupWords, vmName, windowName } from '@shared/runningWords'
 import type { LoadSnapshot } from '../load/sampler'
 import { cpuBetween } from '../load/rollup'
 import { groupKind, groupsOf, isHelperGroup, isToolGroup, looseKind, procKey, type LoadProc, type ProcGroup } from './things'
@@ -182,12 +183,13 @@ export function thingsOf(input: BookInput): { things: RunningThing[]; docket: Ru
     } else if (members.some((p) => WINDOW.test(p.args))) {
       kind = 'window'
       name = windowName(args)
-    } else name = words.name ?? tie?.task.label ?? (words.head || programOf(heaviest[0].args))
+    } else name = words.name ?? tie?.task.label ?? (words.head || shownCommand(heaviest[0].args, 0) || 'A command')
     const said = tie?.task.label && tie.task.label !== name ? tie.task.label : undefined
     const callId = tie?.task.callId ?? ledger?.callId ?? input.callOf(group.top.pid) ?? undefined
     const callSure = tie ? tie.sure : ledger ? ledger.callSure : callId !== undefined
     things.push({
-      id: `p:${procKey(group.top)}`,
+      // A group is a thread's processes under one top: two threads' marked jobs under one parent are two things.
+      id: `p:${procKey(group.top)}/${group.thread}`,
       kind,
       name,
       ...(said ? { said } : {}),
@@ -232,7 +234,7 @@ export function thingsOf(input: BookInput): { things: RunningThing[]; docket: Ru
     else map.set(key, [p])
   }
   for (const p of placed) {
-    if (p.at === 'other') push(others, programOf(p.proc.args), p.proc)
+    if (p.at === 'other') push(others, shownCommand(p.proc.args, 0) || 'A program', p.proc)
     else if (p.at === 'loose') {
       const loose = looseKind(p.proc, p.chain)
       if (loose.kind === 'vm') push(vms, vmName(loose.vm.args), p.proc)
@@ -340,16 +342,30 @@ export interface GuardEnd {
   at: number
 }
 
+/** How long the guard's word on a process is kept while that process lives on (it may handle SIGTERM; a cap kill waits). */
+export const GUARD_END_KEEP_MS = 5 * 60_000
+
+/** What one look made, shared by every read of that look whatever its scope. */
+interface Built {
+  snapshot: BookInput['snapshot']
+  things: RunningThing[]
+  ended: RunningThing[]
+  docket: RunningLine[]
+  others: RunningLine[]
+}
+
 export class RunningBook {
   private readonly kept = new Map<string, Kept>()
   /** Things that ended badly, kept ENDED_KEEP_MS, by id. */
   private readonly ended = new Map<string, RunningThing>()
-  /** What each running thing was at the last read, to say a swept one's name. */
+  /** What each running thing was at the last look, to say a swept one's name. */
   private last = new Map<string, RunningThing>()
-  /** The guard's ends since the last read, by pid. */
+  /** The guard's word on each process it ended, by pid, until that process's thing goes, the process is gone, or GUARD_END_KEEP_MS. */
   private readonly guardEnds = new Map<number, GuardEnd>()
-  /** Ended tasks already looked at, by thread and task, so a tail is read once. */
-  private readonly seenEnds = new Set<string>()
+  /** Ended tasks already looked at, by thread and task, with when each ended: a tail is read once, and forgotten past keeping. */
+  private readonly seenEnds = new Map<string, number>()
+  /** The build of the latest look, by the look's clock: reads that come together share it. */
+  private building: { clock: number; built: Promise<Built> } | null = null
 
   constructor(private readonly deps: BookDeps) {}
 
@@ -359,15 +375,27 @@ export class RunningBook {
   }
 
   async read(scope: RunningScope = { host: true }): Promise<RunningReport> {
-    const now = (this.deps.now ?? Date.now)()
     const snapshot = await this.deps.snapshot()
+    const clock = snapshot.look.clock
+    if (this.building?.clock !== clock) {
+      const built = this.build(snapshot)
+      this.building = { clock, built }
+      // A build that failed is not kept: the next read tries again.
+      built.catch(() => {
+        if (this.building?.built === built) this.building = null
+      })
+    }
+    return this.report(await this.building.built, scope)
+  }
+
+  /** One look's things, with what lasts between looks brought up to date: each thing's worst, the ended ones. */
+  private async build(snapshot: BookInput['snapshot']): Promise<Built> {
+    const now = (this.deps.now ?? Date.now)()
     const input = { snapshot, ...(await this.deps.facts(snapshot)) }
     // A table that failed says nothing of processes: only hosted things are listed then.
     const tableOk = snapshot.look.procsOk
     const made = thingsOf(tableOk ? input : { ...input, snapshot: { ...snapshot, look: { ...snapshot.look, procs: [] } } })
     const { things } = made
-    const docket = tableOk ? made.docket : []
-    const others = tableOk ? made.others : []
     const live = new Map(things.map((t) => [t.id, t]))
 
     for (const thing of things) {
@@ -377,24 +405,35 @@ export class RunningBook {
       this.kept.set(thing.id, kept)
       thing.peak = kept.peak
     }
-    // A thing the guard ended since the last read leaves with its reason; any other that went leaves quietly.
-    for (const [id, was] of this.last) {
-      if (live.has(id) || !tableOk) continue
-      const pid = Number(/^p:(\d+)/.exec(id)?.[1])
-      const end = this.guardEnds.get(pid)
-      if (end) this.end(was, end.at, end.why === 'cap' ? 'capped' : 'swept', { kind: end.why === 'cap' ? 'memory-cap' : 'lost-parent' })
+    if (tableOk) {
+      // A thing the guard ended leaves with its reason; any other that went leaves quietly.
+      for (const [id, was] of this.last) {
+        if (live.has(id)) continue
+        const pid = Number(/^p:(\d+)/.exec(id)?.[1])
+        const end = this.guardEnds.get(pid)
+        if (!end) continue
+        this.end(was, end.at, end.why === 'cap' ? 'capped' : 'swept', { kind: end.why === 'cap' ? 'memory-cap' : 'lost-parent' })
+        this.guardEnds.delete(pid)
+      }
+      // The guard's word is kept while its process lives (a read can come between the SIGTERM and the exit).
+      const present = new Set(snapshot.look.procs.map((p) => p.pid))
+      for (const [pid, end] of this.guardEnds) if (!present.has(pid) || now - end.at > GUARD_END_KEEP_MS) this.guardEnds.delete(pid)
+      for (const id of this.kept.keys()) if (!live.has(id)) this.kept.delete(id)
+      this.last = live
     }
-    this.guardEnds.clear()
-    for (const id of this.kept.keys()) if (!live.has(id)) this.kept.delete(id)
     await this.failedTasks(input, things, now)
     // A thread that starts a thing of the same name again, or 30 minutes, clears an ended one.
     for (const [id, thing] of this.ended) {
       const again = things.some((t) => t.threadId === thing.threadId && t.name === thing.name)
       if (again || now - (thing.ended?.at ?? 0) > ENDED_KEEP_MS) this.ended.delete(id)
     }
-    this.last = live
+    return { snapshot, things, ended: [...this.ended.values()], docket: tableOk ? made.docket : [], others: tableOk ? made.others : [] }
+  }
 
-    const all = [...things, ...this.ended.values()].filter((t) => inScope(t, scope, this.deps.ancestors))
+  /** A build as one scope sees it. */
+  private report(built: Built, scope: RunningScope): RunningReport {
+    const { snapshot, things } = built
+    const all = [...things, ...built.ended].filter((t) => inScope(t, scope, this.deps.ancestors))
     const { answer } = snapshot
     const whole = memoryWhole(answer)
     const running = all.filter((t) => t.state !== 'ended')
@@ -428,8 +467,8 @@ export class RunningBook {
         things: running.filter((t) => t.kind !== 'agent').length,
         threads: new Set(running.map((t) => t.threadId)).size
       },
-      docket: hostScope ? docket : [],
-      others: hostScope ? others : []
+      docket: hostScope ? built.docket : [],
+      others: hostScope ? built.others : []
     }
   }
 
@@ -444,18 +483,20 @@ export class RunningBook {
     })
   }
 
-  /** A task the agent app says failed keeps a row, with why when its output says: a taken port names who holds it now. */
+  /** A task the agent app says failed keeps a row, with why when its output says: a taken port names who held it then. */
   private async failedTasks(input: BookInput, things: readonly RunningThing[], now: number): Promise<void> {
+    for (const [key, endedAt] of this.seenEnds) if (now - endedAt > ENDED_KEEP_MS) this.seenEnds.delete(key)
     for (const threadId of input.taskThreads) {
       for (const task of input.tasks(threadId).ended) {
         const key = `${threadId}\0${task.id}`
         if (task.outcome !== 'failed' || this.seenEnds.has(key) || now - task.endedAt > ENDED_KEEP_MS) continue
-        this.seenEnds.add(key)
+        this.seenEnds.set(key, task.endedAt)
         const was = [...this.last.values()].find((t) => t.threadId === threadId && t.taskId === task.id)
         const tail = await this.deps.tailOf(threadId, task.id).catch(() => null)
         let reason = tail ? endReason(tail.slice(-4096)) : null
         if (reason?.kind === 'port-taken' && reason.port !== undefined) {
-          const holder = things.find((t) => t.state === 'running' && t.detail.port === reason!.port)
+          // Only a thing that held the port when the task ended took it; one begun since is a retry, often the thread's own.
+          const holder = things.find((t) => t.state === 'running' && t.detail.port === reason!.port && t.since <= task.endedAt)
           if (holder) reason = { ...reason, heldBy: { name: holder.name, threadId: holder.threadId, threadTitle: holder.threadTitle } }
         }
         const thing: RunningThing = was ?? {
@@ -477,8 +518,6 @@ export class RunningBook {
         this.end(thing, task.endedAt, 'failed', reason ?? undefined)
       }
     }
-    // Forget a looked-at end once it is past keeping.
-    if (this.seenEnds.size > 2_000) this.seenEnds.clear()
   }
 }
 

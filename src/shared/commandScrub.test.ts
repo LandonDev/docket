@@ -36,6 +36,12 @@ describe('what of a command line may leave the host', () => {
     expect(shownCommand('node app.js sk-ant-api03-AbCdEf0123456789xyzQ')).toBe('node app.js')
     expect(shownCommand('cat /tmp/keys/AbCdEf0123456789xyzQwErTy')).toBe('cat')
     expect(shownCommand('mail someone@example.com')).toBe('mail')
+    // A 16-character hex key, an upper-case one, and a long secret with no digit.
+    expect(shownCommand('tool deadbeef12345678 sync')).toBe('tool sync')
+    expect(shownCommand('tool DEADBEEFCAFE0001')).toBe('tool')
+    expect(shownCommand('tool abcdefghijklmnopqrstuvwxyzABCDEFGH')).toBe('tool')
+    // A program whose own file name is a key.
+    expect(shownCommand('/tmp/deadbeefcafebabe1234 --serve', 0)).toBe('')
   })
 
   it('cuts shell text: quotes, pipes, variables', () => {

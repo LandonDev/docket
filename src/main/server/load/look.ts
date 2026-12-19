@@ -152,17 +152,33 @@ export function psTimeMs(text: string): number | null {
   return Math.round((((days * 24 + hours) * 60 + minutes) * 60 + seconds + fraction) * 1000)
 }
 
-/** The Mac's one `ps` format for the load list and the book: its group, its CPU time and how long it has run. */
-export const MAC_PS_FORMAT = 'pid=,ppid=,pgid=,rss=,time=,etime=,args='
+/**
+ * The Mac's one `ps` format for the load list and the book: its group, its CPU time and when it began. `lstart` is
+ * the start to the second, the same at every look, so with the pid it tells a process from a later one given the same
+ * pid (`procKey`). Run with LC_ALL=C, so its words are English (`MAC_PS_ENV`).
+ */
+export const MAC_PS_FORMAT = 'pid=,ppid=,pgid=,rss=,time=,lstart=,args='
+export const MAC_PS_ENV = { LC_ALL: 'C' }
 
-/** `ps -o pid=,ppid=,pgid=,rss=,time=,etime=,args=` → rows, each begun `etime` before `now`. */
-export function parseLoadPs(text: string, now: number): Omit<LoadProc, 'own'>[] {
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** `ps`'s `lstart` ("Fri Dec 19 17:30:01 2026", local time) in epoch ms; null for one it cannot read. */
+export function psStartMs(text: string): number | null {
+  const m = /^\w{3} (\w{3}) +(\d{1,2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(text.trim())
+  const month = m ? MONTHS.indexOf(m[1]) : -1
+  if (!m || month < 0) return null
+  return new Date(Number(m[6]), month, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])).getTime()
+}
+
+/** `ps -o pid=,ppid=,pgid=,rss=,time=,lstart=,args=` → rows. */
+export function parseLoadPs(text: string): Omit<LoadProc, 'own'>[] {
   const out: Omit<LoadProc, 'own'>[] = []
   for (const line of text.split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line)
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4})\s+(.*)$/.exec(line)
     if (!m) continue
-    const up = psTimeMs(m[6])
-    out.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), rssKb: Number(m[4]), cpuMs: psTimeMs(m[5]), start: null, ...(up === null ? {} : { since: now - up }), args: m[7].trim() })
+    const since = psStartMs(m[6])
+    // The start in whole seconds is the identity; a reused pid begins at another second.
+    out.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), rssKb: Number(m[4]), cpuMs: psTimeMs(m[5]), start: since === null ? null : since / 1000, ...(since === null ? {} : { since }), args: m[7].trim() })
   }
   return out
 }

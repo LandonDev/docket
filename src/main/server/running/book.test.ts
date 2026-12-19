@@ -160,12 +160,15 @@ describe('the things of a host, from one look', () => {
 })
 
 describe('the book over time', () => {
-  const book = (over: { snapshots: BookInput[]; tails?: Record<string, string> }) => {
+  /** A book over a run of looks, each with its own clock; a read past the last reads the last again (the same look). */
+  const book = (over: { snapshots: BookInput[]; tails?: Record<string, string>; facts?: { calls: number } }) => {
     let at = 0
+    const looks = over.snapshots.map((input, i) => ({ ...input, snapshot: { ...input.snapshot, look: { ...input.snapshot.look, clock: 1000 + i } } }))
     return new RunningBook({
-      snapshot: async () => over.snapshots[Math.min(at, over.snapshots.length - 1)].snapshot,
-      facts: async () => {
-        const { snapshot: _, ...rest } = over.snapshots[Math.min(at++, over.snapshots.length - 1)]
+      snapshot: async () => looks[Math.min(at++, looks.length - 1)].snapshot,
+      facts: async (snapshot) => {
+        if (over.facts) over.facts.calls++
+        const { snapshot: _, ...rest } = looks[snapshot.look.clock - 1000]
         return rest
       },
       host: () => ({ id: 'env_box', name: 'Box', platform: 'linux' }),
@@ -188,6 +191,43 @@ describe('the book over time', () => {
     const b = book({ snapshots: [input()] })
     expect((await b.read({ batch: 'master' })).things.every((t) => t.masterId === 'master')).toBe(true)
     expect((await b.read()).docket.length).toBeGreaterThan(0)
+  })
+
+  it('shares one build between reads of one look, whatever their scope', async () => {
+    const facts = { calls: 0 }
+    const b = book({ snapshots: [input()], facts })
+    const [host, thread] = await Promise.all([b.read(), b.read({ thread: 'build' })])
+    expect(facts.calls).toBe(1)
+    expect(host.things.length).toBeGreaterThan(thread.things.length)
+  })
+
+  it('keeps the guard’s word until the process goes, when a read comes between the SIGTERM and the exit', async () => {
+    const gone = BOX.filter((p) => p.pid !== 300)
+    const b = book({ snapshots: [input(), input(), input({}, gone)] })
+    await b.read()
+    b.guardEnded({ pid: 300, threadId: 'shop', why: 'orphan', args: 'java', at: NOW })
+    // Still alive at this read: it handles SIGTERM.
+    expect((await b.read()).things.filter((t) => t.state === 'ended')).toEqual([])
+    const ended = (await b.read()).things.filter((t) => t.state === 'ended')
+    expect(ended.map((t) => [t.name, t.ended?.how])).toEqual([['Java build', 'swept']])
+  })
+
+  it('gives two threads’ jobs under one parent two ids', () => {
+    const shared = [proc(1, 0, '/srv/docket/electron /srv/app --headless'), proc(50, 1, 'bash /x/keeper.sh'), proc(51, 50, 'bun run build'), proc(52, 50, 'bun run test')]
+    const base = input({}, shared)
+    const made = thingsOf({ ...base, snapshot: { ...base.snapshot, harness: new Map(), marked: new Map([[51, 'build'], [52, 'shop']]) } })
+    const ids = made.things.map((t) => t.id)
+    expect(ids).toHaveLength(2)
+    expect(new Set(ids).size).toBe(2)
+  })
+
+  it("names no holder for a port a thread's retry took after the end", async () => {
+    const failed: EndedTask = { id: 'bt3', label: 'Start the dev server', kind: 'shell', startedAt: NOW - 11 * 60_000, endedAt: NOW - 10 * 60_000, outcome: 'failed' }
+    // The dev server on 5173 began 5 minutes ago, after the failed start: the retry, not who took the port.
+    const retried = BOX.map((p) => (p.pid === 120 || p.pid === 121 ? { ...p, since: NOW - 5 * 60_000 } : p))
+    const snap = input({ tasks: (id) => ({ live: id === 'build' ? [BUILD_TASK] : [], ended: id === 'build' ? [failed] : [] }) }, retried)
+    const report = await book({ snapshots: [snap], tails: { bt3: 'Error: listen EADDRINUSE: address already in use :::5173' } }).read({ thread: 'build' })
+    expect(report.things.find((t) => t.state === 'ended')?.ended?.reason).toEqual({ kind: 'port-taken', port: 5173 })
   })
 
   it('keeps a thing the guard swept, with its reason, and lets one that went by itself leave quietly', async () => {

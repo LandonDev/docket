@@ -1,4 +1,4 @@
-import { THREAD_MARK } from '@shared/bashMarks'
+import { OWNER_MARK } from '@shared/bashMarks'
 import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import type {
@@ -2076,8 +2076,8 @@ export const claudeDriver: HarnessDriver = {
         CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
         ENABLE_TOOL_SEARCH: 'true',
         ...guardInstanceEnv(),
-        // The thread's mark, as every other harness carries it: a job that outlives its shell stays this thread's.
-        [THREAD_MARK]: session.id,
+        // Whose its processes are, for the book alone (bashMarks.ts OWNER_MARK): a job that outlives its shell stays this thread's.
+        [OWNER_MARK]: session.id,
         ...(endpoint ? { ANTHROPIC_BASE_URL: endpoint } : {}),
         ...claudeSkillEnv(session, skillRoot, endpoint),
         ...metaClaudeEnv(session)

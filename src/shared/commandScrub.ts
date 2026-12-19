@@ -29,8 +29,12 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 /** A flag whose next word is its value and may be a secret, even with an `=` elsewhere: any short flag, and a long one named for one. */
 const TAKES_SECRET = /^-[A-Za-z]$|^--?[\w-]*(?:token|key|secret|pass|pwd|auth|cred|bearer|header|cookie|user|login)[\w-]*$/i
 const JWT = /eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/
-/** Twenty or more characters a key is made of, with a digit among them: a word of a path or a package is letters. */
-const KEY_LIKE = /(?=[A-Za-z0-9_+=-]*\d)[A-Za-z0-9_+=-]{20,}/
+/**
+ * What a key looks like: twenty or more key characters with a digit among them, a run of twelve or more hex digits
+ * (a 16-character hex key, a hash), or thirty-two or more key characters with no digit at all. A word of a path or a
+ * package is shorter, or has a dot or a slash.
+ */
+const KEY_LIKE = /(?=[A-Za-z0-9_+=-]*\d)[A-Za-z0-9_+=-]{20,}|[0-9a-f]{12,}|[0-9A-F]{12,}|[A-Za-z_+=-]{32,}/
 const URL = /^[a-z][a-z0-9+.-]*:\/\//i
 const EMAIL = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'])

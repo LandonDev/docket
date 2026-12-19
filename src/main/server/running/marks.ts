@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { OWNER_MARK } from '@shared/bashMarks'
 import { markersOf } from '../processGuard'
 
 /**
@@ -28,7 +29,12 @@ export function threadOfMark(mark: string | null | undefined): string | null {
  * never an error carrying what was read.
  */
 export async function linuxMarks(pid: number): Promise<{ threadId: string | null; callId: string | null }> {
-  const environ = await readFile(`/proc/${pid}/environ`, 'utf8').catch(() => null)
+  return marksOfEnviron(await readFile(`/proc/${pid}/environ`, 'utf8').catch(() => null))
+}
+
+/** The book's marks of an environment: the guard's thread mark first, else the book's own owner mark (OWNER_MARK). */
+export function marksOfEnviron(environ: string | null): { threadId: string | null; callId: string | null } {
   const { threadId, callId } = markersOf(environ)
-  return { threadId: threadOfMark(threadId), callId }
+  const owner = environ?.split('\0').find((entry) => entry.startsWith(`${OWNER_MARK}=`))?.slice(OWNER_MARK.length + 1) || null
+  return { threadId: threadOfMark(threadId) ?? threadOfMark(owner), callId }
 }

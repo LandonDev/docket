@@ -5,7 +5,7 @@ import { linuxMarks } from '../running/marks'
 import { TICK_MS, bootTimeMs, cgroupTreePids, readProcTable } from '../procScan'
 import { scanWinProcesses } from '../procTree'
 import { execFileOffBudget } from '../spawnBudget'
-import { MAC_PS_FORMAT, lookAt, parseLoadPs, unitOf, type LookIo } from './look'
+import { MAC_PS_ENV, MAC_PS_FORMAT, lookAt, parseLoadPs, unitOf, type LookIo } from './look'
 import type { LoadProc } from './rollup'
 import { HostLoadSampler, WIN_TABLE_MS } from './sampler'
 
@@ -63,10 +63,10 @@ function tableOf(platform: NodeJS.Platform): () => Promise<Row[]> {
   }
   const who = uid === undefined ? ['-A'] : ['-u', String(uid)]
   return async () => {
-    const rows = await execFileOffBudget('ps', ['-ww', ...who, '-o', MAC_PS_FORMAT], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024 }).then(
-      ({ stdout }) => parseLoadPs(stdout, Date.now()),
+    const rows = await execFileOffBudget('ps', ['-ww', ...who, '-o', MAC_PS_FORMAT], { timeout: 5_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, ...MAC_PS_ENV } }).then(
+      ({ stdout }) => parseLoadPs(stdout),
       // `ps` exits 1 when a pid went mid-listing: what it printed is still good.
-      (err: { stdout?: string }) => parseLoadPs(err.stdout ?? '', Date.now())
+      (err: { stdout?: string }) => parseLoadPs(err.stdout ?? '')
     )
     if (rows.length === 0) throw new Error('ps printed no process')
     return rows

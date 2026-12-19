@@ -49,6 +49,10 @@ interface World {
   harness: Set<number>
   background: Map<string, Set<string>>
   cap: number
+  /** What the guard told the book it ended. */
+  ended: string[]
+  /** Pids whose kill fails though they are listed (gone between the scan and the signal). */
+  refuse: Set<number>
   guard: ProcessGuard
 }
 
@@ -62,13 +66,15 @@ function world(rows: GuardProc[], environs: Record<number, string>, over: { ledg
     ledger: new Set(over.ledger ?? []),
     harness: new Set(over.harness ?? []),
     background: new Map<string, Set<string>>(),
-    cap: over.cap ?? DEFAULT_CALL_CAP_BYTES
+    cap: over.cap ?? DEFAULT_CALL_CAP_BYTES,
+    ended: [] as string[],
+    refuse: new Set<number>()
   } as World
   w.guard = new ProcessGuard({
     scan: async () => w.rows.map((r) => ({ ...r })),
     environ: async (pid) => w.environs.get(pid) ?? null,
     kill: (pid, signal) => {
-      const there = pid < 0 ? w.rows.some((r) => r.pgid === -pid) : w.rows.some((r) => r.pid === pid)
+      const there = !w.refuse.has(pid) && (pid < 0 ? w.rows.some((r) => r.pgid === -pid) : w.rows.some((r) => r.pid === pid))
       if (there) w.kills.push(`${signal} ${pid}`)
       return there
     },
@@ -77,6 +83,7 @@ function world(rows: GuardProc[], environs: Record<number, string>, over: { ledg
     harnessPids: () => w.harness,
     threadOfHarness: (pid) => (pid === 77 ? 'tOf77' : null),
     capBytes: () => w.cap,
+    ended: (end) => w.ended.push(`${end.why} ${end.pid} ${end.threadId}`),
     ...(over.instance ? { instance: over.instance } : {}),
     now: () => w.clock.now,
     log: (l) => w.log.push(l),
@@ -179,6 +186,33 @@ describe('the orphan sweep', () => {
     const unscoped = world(rows(), environs)
     await sweep(unscoped)
     expect(unscoped.kills).toEqual(['SIGTERM 5000', 'SIGTERM 5001', 'SIGTERM 5002'])
+  })
+
+  it("the book's owner mark moves no sweep: a Cursor orphan, another instance's, a warm Claude's MCP server all stay", async () => {
+    // The prod instance, which also sweeps a marked orphan with no instance mark: the widest the sweep goes.
+    const prod: GuardInstance = { id: 'inst-prod', sweepsUnmarked: true }
+    const rows = () => [
+      proc(7000, 1, 7000, 'node cursor-watcher.js'),
+      proc(7001, 1, 7001, 'node cursor-dev-server.js'),
+      proc(7002, 1, 7002, 'npx -y @modelcontextprotocol/server-filesystem /srv'),
+      // The control: a Codex job with the thread mark, swept as before.
+      proc(7003, 1, 7003, 'vite')
+    ]
+    const environs = {
+      // Cursor carries this instance's mark and the book's owner mark, no thread mark (drivers/cursor.ts).
+      7000: env({ PATH: '/usr/bin', TEMP_CODE_OWNER: 'cursor-thread', TEMP_CODE_INSTANCE: 'inst-prod' }),
+      // A Cursor thread of another instance on the same machine (a dev copy, a proof).
+      7001: env({ PATH: '/usr/bin', TEMP_CODE_OWNER: 'cursor-dev-thread', TEMP_CODE_INSTANCE: 'inst-dev' }),
+      // A warm Claude's own MCP server: the gateway's warm path (`~w=`), not a thread's scope (`~t=`), and no CLAUDE_PID.
+      7002: env({ PATH: '/usr/bin', TEMP_CODE_OWNER: 'warm:w0123', ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787/claude/~w=w0123', TEMP_CODE_INSTANCE: 'inst-prod' }),
+      7003: env({ PATH: '/usr/bin', TEMP_CODE_THREAD: 'codex-thread', TEMP_CODE_INSTANCE: 'inst-prod' })
+    }
+    for (const pid of [7000, 7001, 7002]) expect(markersOf(environs[pid as 7000]).threadId, String(pid)).toBeNull()
+    const w = world(rows(), environs, { instance: prod })
+    await w.guard.tick()
+    later(w, ORPHAN_GRACE_MS + 10_000)
+    await w.guard.tick()
+    expect(w.kills).toEqual(['SIGTERM 7003'])
   })
 
   it("the gateway's scope and CLAUDE_PID mark a process too, and a live harness pid names its thread", async () => {
@@ -351,6 +385,20 @@ describe('the memory cap', () => {
     expect(w.guard.tail('c1')).toBe(`${CAP_LINE_PREFIX}: 9.0 GiB in use, over the 8.0 GiB cap per call (setting tools.memoryCapMb).`)
     expect(w.guard.tail('c1')).toBeNull()
     expect(w.guard.tail('other')).toBeNull()
+  })
+
+  it('tells the book what the cap ended, and nothing a signal did not reach', async () => {
+    const w = world(tree(3 * 1024 * 1024), environs, { harness: [100] })
+    w.guard.observeEvent(bashCall('t1', 'c1', { command: 'bunx vitest' }))
+    await w.guard.tick()
+    expect(w.ended).toEqual(['cap 500 t1', 'cap 501 t1', 'cap 502 t1', 'cap 503 t1'])
+    const refused = world(tree(3 * 1024 * 1024), environs, { harness: [100] })
+    refused.refuse.add(-500)
+    for (const pid of [500, 501, 502, 503]) refused.refuse.add(pid)
+    refused.guard.observeEvent(bashCall('t1', 'c1', { command: 'bunx vitest' }))
+    await refused.guard.tick()
+    expect(refused.kills).toEqual([])
+    expect(refused.ended).toEqual([])
   })
 
   it('under the cap nothing happens; the setting lowers the cap', async () => {

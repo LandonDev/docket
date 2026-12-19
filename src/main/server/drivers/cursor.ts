@@ -1,4 +1,5 @@
-import { THREAD_MARK } from '@shared/bashMarks'
+import { OWNER_MARK } from '@shared/bashMarks'
+import { guardInstanceEnv } from '../processGuard'
 import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { modelInfo, type Reasoning } from '@shared/catalog'
@@ -185,8 +186,8 @@ export const cursorDriver: HarnessDriver = {
       throw new Error(
         'cursor-agent not found on the login-shell PATH — install it, log in (`cursor-agent login`), and make sure its bin dir is exported from ~/.zprofile'
       )
-    // The thread's mark, as every other harness carries it (running/marks.ts).
-    const env = { ...(await harnessEnv()), [THREAD_MARK]: session.id }
+    // This instance's mark, as every other harness carries it, and whose its processes are, for the book alone (bashMarks.ts OWNER_MARK).
+    const env = { ...(await harnessEnv()), ...guardInstanceEnv(), [OWNER_MARK]: session.id }
 
     let proc: ChildProcess | null = null
     // The todo list belongs to the cursor session, not to one turn — a

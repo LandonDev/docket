@@ -1,5 +1,4 @@
 import { shownCommand } from '@shared/commandScrub'
-import { threadOfMark } from './running/marks'
 import { createHash, randomBytes } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -442,7 +441,8 @@ export class ProcessGuard {
       this.capped.set(callId, { rssBytes: bytes, capBytes: cap })
       this.log(`[guard] cap thread=${call.threadId} call=${callId} rss=${fmtMB(bytes)} over ${fmtMB(cap)}: ${plural(tree.length, 'process', 'processes')} killed`)
       this.killRows(tree, rows, ledger, harness, now)
-      for (const r of tree) this.deps.ended?.({ pid: r.pid, threadId: call.threadId, why: 'cap', args: r.args, at: now })
+      // Said only of a process a signal reached: a kill that found nothing there ended nothing.
+      for (const r of tree) if (this.terminated.has(r.pid) || this.terminated.has(-r.pgid)) this.deps.ended?.({ pid: r.pid, threadId: call.threadId, why: 'cap', args: r.args, at: now })
       this.calls.delete(callId)
     }
   }
@@ -498,8 +498,7 @@ export class ProcessGuard {
       const read = markersOf(await this.deps.environ(r.pid, r.args))
       // An add-on's stdio server (addons/downstream.ts) is swept like a thread's process once the add-on host that ran it is gone.
       const threadId =
-        // A warm harness's mark reads as the thread that adopted it (running/marks.ts); unadopted, it stays a mark of its own.
-        (threadOfMark(read.threadId) ?? read.threadId) ?? (read.claudePid ? (this.deps.threadOfHarness?.(read.claudePid) ?? `claude:${read.claudePid}`) : read.addonId ? `addon:${read.addonId}` : null)
+        read.threadId ?? (read.claudePid ? (this.deps.threadOfHarness?.(read.claudePid) ?? `claude:${read.claudePid}`) : read.addonId ? `addon:${read.addonId}` : null)
       m = { threadId, callId: read.callId, instanceId: read.instanceId }
       this.markers.set(key, m)
       if (this.markers.size > 5_000) this.markers.delete(this.markers.keys().next().value as string)

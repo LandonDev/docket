@@ -9,6 +9,12 @@ export const THREAD_MARK = 'TEMP_CODE_THREAD'
 export const CALL_MARK = 'TEMP_CODE_CALL'
 /** The app instance (its userData dir) that started the call: the guard's orphan sweep touches its own instance's processes alone. */
 export const INSTANCE_MARK = 'TEMP_CODE_INSTANCE'
+/**
+ * The thread an agent app works for, for the book of what is running alone (running/marks.ts `linuxMarks`): set on
+ * the apps that carried no thread mark (Claude, Cursor), a warm Claude's `warm:<id>`. The guard never reads it, so it
+ * sweeps exactly what it swept before.
+ */
+export const OWNER_MARK = 'TEMP_CODE_OWNER'
 
 /**
  * The call's shell lowers its own priority before the command runs:

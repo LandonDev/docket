@@ -29,19 +29,31 @@ A thing is something a person would name, never a pid: a dev server on a port, a
 - **Disk written** is `write_bytes` of `/proc/<pid>/io`, read on every look for the processes of threads only (procScan.ts `readProcWrites`). It counts at least what was written: a child that came and went between two looks is missed.
 - **Ended things.** The host is not the parent of what a thread runs, so it has no exit code. A thing keeps an ended row only when its end is known to be bad:
   - The guard swept it, because it lost its parent or passed the memory cap (`ProcessGuardDeps.ended` → `RunningBook.guardEnded`).
-  - The agent app said its task failed. The sentence then comes from the tail of the task's output, through `endReason` (src/shared/endWords.ts): a taken port, out of memory, a full disk, a missing command, a signal. A taken port names the running thing that holds it now, with that thing's thread.
+  - The agent app said its task failed. The sentence then comes from `endReason` (src/shared/endWords.ts), read over the end of the task's output. First it drops test-runner report lines, and stack frames and error dumps. Then it reads the last five lines, and only for words a shell or runtime prints itself when it stops:
+    - Node's `listen EADDRINUSE`, "Port N is in use", Python's `Address already in use`;
+    - V8's heap message, Java's and Python's memory errors;
+    - `ENOSPC` and "No space left on device";
+    - the shell's `…: command not found`, and Node's `Error: Cannot find module` when it is the last error;
+    - `Killed`, `Terminated`, "terminated by signal", exit 137 or 143.
+
+    So a failing test run whose titles name a signal or a port gives no reason. A taken port names its holder only when that thing already held the port when the task ended; a retry that began since is not the holder.
 
   Any other end leaves quietly. An ended row stays 30 minutes (`ENDED_KEEP_MS`), or until its thread starts a thing of the same name again.
+
+  The guard's word on a process is kept until that process's thing goes. The process may outlive the SIGTERM; it is dropped once the process is gone, or after 5 minutes (`GUARD_END_KEEP_MS`). The cap reports only the processes a signal reached.
 - **Worst.** The book keeps each thing's peak CPU and memory while the thing lives.
+- **One build per look.** Reads that come together, of any scope, share one build of that look's things (`RunningBook.building`, keyed by the look's clock). Each scope is then cut from it.
+- **Ids.** A process thing's id is its top process with the thread (`p:<pid>@<start>/<thread>`), so two threads' jobs under one parent are two things. The id is opaque to a reader. On a Mac the start is `ps`'s `lstart` to the second (`MAC_PS_FORMAT`, run with LC_ALL=C), so a reused pid there is a new thing too.
 - **Tight.** `machine.tight` takes the first of `tightFacts`. When memory is tight and one thing holds a fifth of the whole (`CULPRIT_SHARE`), the report names that thing, whichever thread owns it.
 
 ## Whose a process is (running/marks.ts)
 
-- Every agent app now carries `TEMP_CODE_THREAD`. Claude and Cursor gained it in this slice; Codex, Muse and Antigravity already had it. A job that outlives its shell therefore stays its thread's. The guard's orphan sweep does not grow: Claude's `CLAUDE_PID` already gave each process a thread. Cursor's orphans are now swept like Codex's.
-- A harness started warm carries `warm:<id>` for life. The driver records which thread adopted it (`noteWarmAdopted`, now on Claude as well as Codex). `threadOfMark` reads the mark as that thread for tc-local (userTextBy.ts), for the guard's log, and for the load list and the book.
-- `linuxMarks(pid)` is the one read of another process's environment that the load list and the book make. Only the marks leave it. A failed read is null, never an error that carries what it read.
-- Since the mark now rides the Claude app's own environment, tc-local in a prompting Claude thread's shell speaks as that thread, as it already did in full access.
-- The guard keeps its own marks cache. Merging it with the sampler's is left for later.
+- **The book has its own mark: `TEMP_CODE_OWNER`** (`OWNER_MARK` in src/shared/bashMarks.ts). It sits on the agent apps that carried no thread mark: Claude (a warm one carries `warm:<id>`) and Cursor. The guard never reads it: `markersOf` is unchanged, so the guard sweeps exactly what it swept before. A job that outlives its shell still counts as its thread's, in the load list and in the book.
+- Codex, Muse and Antigravity carry `TEMP_CODE_THREAD`, as before. Cursor now also carries the instance mark (`guardInstanceEnv`), as the others do.
+- **Warm apps.** A harness started warm keeps its warm mark for life. The driver notes which thread adopted it (`noteWarmAdopted`, on Claude and Codex), and `threadOfMark` reads the mark as that thread. tc-local (userTextBy.ts) and the book use this; the guard does not.
+- **One read of the environment.** `linuxMarks(pid)` (`marksOfEnviron`) is the only read of another process's environment that the load list and the book make. It takes the guard's thread mark first, else the owner mark. Only the marks leave it. A failed read is null, never an error that carries what it read.
+- **The guard keeps its own cache** of marks. Merging it with the sampler's is left for later.
+- **Tests** (processGuard.test.ts): none of these is swept, even on the prod instance — a Cursor orphan, one from another instance, a warm Claude's MCP server.
 
 ## Safety
 
@@ -52,7 +64,10 @@ No command line leaves the host whole. A thing's `detail.head` is `shownCommand`
 - a URL's user, path and query;
 - `Bearer` strings, JWTs, email addresses and bare numbers;
 - runs of 20 or more key-like characters with a digit among them;
-- the words after a shell's `-c`.
+- the words after a shell's `-c`;
+- runs of 12 or more hex digits, and runs of 32 or more key characters with no digit.
+
+A thing named after its program, and another program's line, go through the same scrub.
 
 The guard's orphan log line prints only these scrubbed words. No pid crosses to a window.
 
@@ -71,7 +86,7 @@ The extra reads (`environ` once per group top, `io` each look) go through the li
 ## Per platform
 
 - **Linux (the box):** everything above.
-- **macOS:** the table comes from one `ps` (`MAC_PS_FORMAT`). Group, start and CPU are known. No environment is read, so the tie of a group to its call is the 2 s guess, and a job that outlived its shell counts under another program. There are no disk writes. Those need `proc_pid_rusage` through `tc-computer`, which is a later slice.
+- **macOS:** the table comes from one `ps` (`MAC_PS_FORMAT`). Group, start (`lstart`) and CPU are known. No environment is read, so the tie of a group to its call is the 2 s guess, and a job that outlived its shell counts under another program. There are no disk writes. Those need `proc_pid_rusage` through `tc-computer`, which is a later slice.
 - **Windows:** the CIM table every 15 s, with no per-process CPU and no environment. A thing is found by its tree alone. Windows still needs:
   - `KernelModeTime` and `UserModeTime` in `WIN_PS_TABLE` for cores per thing;
   - `WriteTransferCount` for disk writes;

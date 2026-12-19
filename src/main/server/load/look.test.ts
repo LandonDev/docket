@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cpuClock, cpuStatMs, groupLook, lookAt, meminfo, parseLoadPs, psTimeMs, statField, treeOf, unitOf, type LookIo } from './look'
+import { cpuClock, cpuStatMs, groupLook, lookAt, meminfo, parseLoadPs, psStartMs, psTimeMs, statField, treeOf, unitOf, type LookIo } from './look'
 
 const GIB = 1024 ** 3
 const files = (given: Record<string, string>) => ({ readFile: async (path: string) => given[path] ?? null })
@@ -56,11 +56,17 @@ describe('the small readings', () => {
   })
 
   it('reads ps rows, the command line whole', () => {
-    const now = 1_800_000_000_000
-    expect(parseLoadPs('  501     1   501  20480   0:12.50 01:02:03 /Applications/Docket.app/Contents/MacOS/Docket --flag\n  777   501   777    512   1:00.00    00:42 node x.js\n\n', now)).toEqual([
-      { pid: 501, ppid: 1, pgid: 501, rssKb: 20480, cpuMs: 12_500, start: null, since: now - 3_723_000, args: '/Applications/Docket.app/Contents/MacOS/Docket --flag' },
-      { pid: 777, ppid: 501, pgid: 777, rssKb: 512, cpuMs: 60_000, start: null, since: now - 42_000, args: 'node x.js' }
+    const a = new Date(2026, 11, 19, 17, 30, 1).getTime()
+    const b = new Date(2026, 11, 9, 8, 4, 59).getTime()
+    expect(parseLoadPs('  501     1   501  20480   0:12.50 Sat Dec 19 17:30:01 2026 /Applications/Docket.app/Contents/MacOS/Docket --flag\n  777   501   777    512   1:00.00 Wed Dec  9 08:04:59 2026 node x.js\n\n')).toEqual([
+      { pid: 501, ppid: 1, pgid: 501, rssKb: 20480, cpuMs: 12_500, start: a / 1000, since: a, args: '/Applications/Docket.app/Contents/MacOS/Docket --flag' },
+      { pid: 777, ppid: 501, pgid: 777, rssKb: 512, cpuMs: 60_000, start: b / 1000, since: b, args: 'node x.js' }
     ])
+    // A pid used again later is another process: its start differs.
+    const [first] = parseLoadPs('  777     1   777    512   0:01.00 Wed Dec  9 08:04:59 2026 node x.js')
+    const [again] = parseLoadPs('  777     1   777    512   0:00.10 Sat Dec 19 17:30:01 2026 node y.js')
+    expect(first.start).not.toBe(again.start)
+    expect(psStartMs('nope')).toBeNull()
   })
 
   it('finds everything under a process, and stops at a loop', () => {
