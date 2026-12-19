@@ -180,3 +180,68 @@ it("says a job's own thread and a Work Chat take every type, and leaves repos, C
   } finally { stop(); }
   expect(everyTypeAt(lab)).toBe(false);
 });
+
+// Root projects of the repo: two on this computer, the older one linked to its copy on the box.
+const root = (id: string, createdAt: number, at: "site" | "copy" | "solo" = "site", linkId: string | null = null) => ({
+  id, workspaceId: at, environmentId: at === "copy" ? "box" : "local", cwd: at === "copy" ? "/copy" : "/site",
+  mode: "local", archived: false, linkId, createdAt,
+});
+const roots = [...projects, root("old", 1, "site", "main"), root("old-box", 2, "copy", "main"), root("new", 3),
+  root("lone", 4, "solo"), root("late", 5, "solo")] as ProjectMeta[];
+async function standIn(metas: object[]) {
+  const { sessionStore } = await import("../../../lib/tcserver/store");
+  const { registry } = await import("../../../lib/connection");
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces, projects: roots });
+  vi.spyOn(sessionStore, "metas").mockReturnValue(metas as never);
+  vi.spyOn(sessionStore, "metaOf").mockImplementation(id => metas.find(m => (m as { id: string }).id === id) as never);
+  vi.spyOn(registry, "statusOf").mockImplementation(id => ({ transport: id === "box" ? "open" : "closed" }) as never);
+}
+const place = (p: ReturnType<typeof projectPolicy>, ctx: { projectId: string | null; workspaceId: string | null; cwd: string }) => {
+  const stop = registerWorkspacePolicy(p);
+  try { return newThreadContext(ctx, roots, null); } finally { stop(); }
+};
+const unlinked = (standing?: string) => {
+  const identity = workspaceIdentity({ workspaces, primary: "local", box: "box", reachable: new Set(["box"]),
+    workOn: new Set(["box"]), ownOrder: [], links: [] });
+  return projectPolicy({ identity, workspaceLinks: { identity, state: () => "ready" } as WorkspaceLinks }, undefined, standing);
+};
+
+it("files a repo draft with no project in the repo's home project, on the computer a linked project's thread takes", async () => {
+  const draft = { projectId: null, workspaceId: "site", cwd: "/site" };
+  // Nothing started yet: the oldest root project, whose copy on the box is the one in reach.
+  await standIn([]);
+  expect(place(unlinked(), draft)).toEqual({ projectId: "old-box", workspaceId: "copy", cwd: "/copy" });
+  // His newest own thread names the project; a batch thread's project is passed over.
+  await standIn([{ id: "t", environmentId: "local", projectId: "new", createdAt: 5 },
+    { id: "b", environmentId: "local", projectId: "old", createdAt: 9, masterId: "m" }]);
+  expect(place(unlinked(), draft)).toEqual({ projectId: "new", workspaceId: "site", cwd: "/site" });
+  // The thread on screen decides before either, and its own computer's copy is taken.
+  await standIn([{ id: "t", environmentId: "local", projectId: "new", createdAt: 5 },
+    { id: "here", environmentId: "local", projectId: "old", createdAt: 1, masterId: "m" }]);
+  expect(place(unlinked("here"), draft)).toEqual({ projectId: "old", workspaceId: "site", cwd: "/site" });
+  // A repo on one computer, and one with no root project at all.
+  expect(place(unlinked(), { projectId: null, workspaceId: "solo", cwd: "/site" }))
+    .toEqual({ projectId: "lone", workspaceId: "solo", cwd: "/site" });
+  const stop = registerWorkspacePolicy(unlinked());
+  try { expect(newThreadContext(draft, projects, null)).toEqual(draft); } finally { stop(); }
+});
+
+it("files a job's repo draft in the home project on the job's home computer, with the job's mark", async () => {
+  await standIn([{ id: "t", environmentId: "local", projectId: "old", createdAt: 5 }]);
+  const p = policy();
+  const at = place(p, { projectId: null, workspaceId: "site", cwd: "/site" });
+  expect(at).toEqual({ projectId: "old-box", workspaceId: "copy", cwd: "/copy" });
+  expect(p.origin({ id: "marked", ...at }, "box")).toEqual({ host: "box", workspaceId: "team" });
+  // The home project has no copy on the job's home: the repo's folder there, as before.
+  await standIn([{ id: "t", environmentId: "local", projectId: "new", createdAt: 5 }]);
+  expect(place(p, { projectId: null, workspaceId: "site", cwd: "/site" }))
+    .toEqual({ projectId: null, workspaceId: "copy", cwd: "/copy" });
+});
+
+it("gives a job's own draft and a Work Chat no project", async () => {
+  await standIn([{ id: "t", environmentId: "local", projectId: "old", createdAt: 5 }]);
+  for (const p of [policy(), policy("ready", false), unlinked("t")]) {
+    for (const draft of [{ projectId: null, workspaceId: "lab", cwd: "/lab" }, { projectId: null, workspaceId: null, cwd: "/home/chats" }])
+      expect(place(p, draft)).toEqual(draft);
+  }
+});

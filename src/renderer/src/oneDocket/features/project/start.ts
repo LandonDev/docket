@@ -1,6 +1,10 @@
 import { projectPressRequired } from "@shared/work/ids";
 import { prepareCheckout } from "./checkout";
+import { homeProject } from "./home";
 import { useLayoutEffect, useRef } from "react";
+import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
+import { platformOf } from "../../../lib/hostPlatform";
+import { chooseCopy, globalStartOn, startOnOf } from "../../../lib/projectHostChoice";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { registerWorkspacePolicy, type WorkspacePolicy } from "../../../lib/workspacePolicy";
@@ -22,7 +26,8 @@ function pinned(id: string) {
 
 type Context = Pick<FramePorts, "identity" | "workspaceLinks"> & Partial<Pick<FramePorts, "activity">>;
 const unreachable = "This project's code is out of reach. Retry in Pages.";
-export function projectPolicy({ identity, workspaceLinks, activity }: Context, active?: WorkspaceKey): WorkspacePolicy {
+/** `standing` is the thread on screen: a new thread in its repo is filed in its project (home.ts). */
+export function projectPolicy({ identity, workspaceLinks, activity }: Context, active?: WorkspaceKey, standing?: string): WorkspacePolicy {
   function project(host: string, workspaceId: string, pin?: string | null) {
     let member = { host, workspaceId };
     // A refresh can finish before React publishes the newly cloned copy.
@@ -77,17 +82,32 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
       const filed = ctx.projectId && projects.find(p => p.id === ctx.projectId);
       const row = filed || workspaceStore.getSnapshot().workspaces.find(w => w.id === ctx.workspaceId && w.path === ctx.cwd);
       if (!row) return;
-      const owner = project(row.environmentId, filed ? filed.workspaceId : ctx.workspaceId!);
-      if (!owner) return;
+      const member = { host: row.environmentId, workspaceId: filed ? filed.workspaceId : ctx.workspaceId! };
+      const owner = project(member.host, member.workspaceId);
+      // A repo's draft never asks which project: it is filed in the repo's home project, one answer on
+      // every computer. A job's own draft and a Work Chat name no repo and get none.
+      const repo = filed ? undefined : owner?.repo ?? identity.groupFor(member);
+      const stood = standing ? sessionStore.metaOf(standing) ?? sessionStore.get(standing) : undefined;
+      const homes = repo?.kind === "code"
+        ? homeProject({ repo: repo.copies, projects, threads: sessionStore.metas(), standing: stood }) : [];
+      if (!owner) {
+        // No job holds the repo: the computer is the one a linked project's new thread always takes.
+        const copy = chooseCopy({
+          copies: homes, active: stood, startOn: startOnOf(homes, globalStartOn()), platformOf,
+          connected: id => registry.statusOf(id).transport === "open", own: LOCAL_ENVIRONMENT_ID,
+        });
+        return copy && { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd };
+      }
       // The project stamp is issued on the job's home. Pick that copy
       // before files, draft settings and the first send get a destination.
       const env = owner.job.home?.environmentId;
       const home = owner.repo.copies.find(w => w.environmentId === env);
       if (!home) return ctx;
-      if (!filed) return { ...ctx, workspaceId: home.id, cwd: home.path };
+      const link = filed ? [filed] : homes;
       const copy = projects.find(p => !p.archived && p.environmentId === env && p.workspaceId === home.id &&
-        (p.id === filed.id || (filed.linkId && p.linkId === filed.linkId)));
-      return copy ? { ...ctx, projectId: copy.id, workspaceId: home.id, cwd: copy.cwd } : ctx;
+        link.some(f => (f.id === p.id && f.environmentId === env) || (f.linkId && p.linkId === f.linkId)));
+      if (copy) return { ...ctx, projectId: copy.id, workspaceId: home.id, cwd: copy.cwd };
+      return filed ? ctx : { ...ctx, workspaceId: home.id, cwd: home.path };
     },
     prepare(draft) {
       const host = draft.environmentId;
@@ -155,6 +175,6 @@ export function useProjectPolicy(ports: FramePorts) {
       const job = (owners.find(t => t.key === prior) ?? owners[0])?.job;
       if (job) rememberOrigin(id, job.key);
     }
-    return registerWorkspacePolicy(projectPolicy({ identity, workspaceLinks, activity }, key));
+    return registerWorkspacePolicy(projectPolicy({ identity, workspaceLinks, activity }, key, id));
   }, [identity, workspaceLinks, activity, key, id, target]);
 }
