@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { originAllowed } from './server/originAllowed'
 
 /**
  * This boot's secret for the app's own windows (src/shared/windowProof.ts). It lives in this process's memory and
@@ -7,8 +8,15 @@ import { randomBytes } from 'node:crypto'
  */
 export const windowSecret = randomBytes(32).toString('base64url')
 
-type Asker = { sender: { mainFrame: unknown; getType(): string }; senderFrame: unknown }
+type Asker = { sender: { mainFrame: unknown; getType(): string }; senderFrame: { origin?: unknown } | null }
 
-/** The secret for a window's own page; null for a frame inside it, a webview or any other guest. */
-export const windowSecretFor = (event: Asker): string | null =>
-  event.senderFrame === event.sender.mainFrame && event.sender.getType() === 'window' ? windowSecret : null
+/**
+ * The secret for a window's own page; null for a frame inside it, a webview or any other guest, and for a window
+ * whose page is not the app's own (the built renderer, or the dev renderer a dev build names): a window sent
+ * elsewhere keeps its preload, and must not keep the secret.
+ */
+export function windowSecretFor(event: Asker, devRenderer?: string): string | null {
+  const frame = event.senderFrame
+  if (!frame || frame !== event.sender.mainFrame || event.sender.getType() !== 'window') return null
+  return typeof frame.origin === 'string' && originAllowed(frame.origin, devRenderer) ? windowSecret : null
+}

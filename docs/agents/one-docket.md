@@ -763,7 +763,9 @@ The window’s secret is what tells his window from a thread’s shell,
 which can open the same local socket. The main process makes 32 random
 bytes at each boot (`src/main/windowSecret.ts`). The window asks for
 them over the boot channel `window-secret`, which answers a window’s own
-page and no webview or subframe (`windowSecretFor`). The secret is in no
+page and no webview or subframe, and only while that page is the app’s
+own: the built renderer at `tempcode-app://renderer`, or in a dev build
+the dev renderer it names (`windowSecretFor`). The secret is in no
 environment variable, file, log, launch snapshot or URL, so a child
 process cannot read it. After the host’s hello the window sends it once
 as the text frame `#window <secret>` (`src/shared/windowProof.ts`), only

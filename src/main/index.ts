@@ -307,7 +307,7 @@ function prepare(): void {
   // The port answers once the server is up: a window made before it waits, and asks once (lib/tcserver/link.ts).
   ipcMain.handle('server-port', async () => (await serverUp.promise).port)
   // What a window says on that socket to be known as his window (windowSecret.ts): to its own page alone.
-  ipcMain.handle(WINDOW_SECRET, (event) => windowSecretFor(event))
+  ipcMain.handle(WINDOW_SECRET, (event) => windowSecretFor(event, app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']))
   // The launch mirror (src/main/server/launchMirror.ts): the renderer paints the rail from it before any socket
   // is up. While the server boots, the snapshot's or the boot's own read-only read answers (bootMirror.ts); after,
   // the server's.
