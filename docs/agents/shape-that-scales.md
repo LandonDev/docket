@@ -112,7 +112,12 @@ proof and the sizing rules; the pieces, by name:
   box's real logs indexed twice, on the loop and through the worker, the
   loop's worst lag under each).
 - `admission.get` / `admission.set`: the running cap; "Master threads"
-  above. A thread's cost (descriptors, env, idle release, parking a quiet
+  above. A thread inside `wait_for_agent` holds no slot, and a running
+  thread's queued helpers start first (master-threads.md "The queue");
+  `bun --preload scripts/lib/electron-stub.ts scripts/e2e-queue-helpers.ts
+  --cap 6 --parents 12 --helpers 4` times a batch of roots and helpers on an
+  isolated registry with a scripted harness (copy it into an older checkout
+  to time the old queue). A thread's cost (descriptors, env, idle release, parking a quiet
   watch, the warm pool, the cgroup's room): docket-perf.md "A thread's cost
   on the host".
 - A project switch: `bun run script:measure-project-switch`

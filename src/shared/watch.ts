@@ -62,9 +62,9 @@ export function waitLine(ids: readonly string[], titleOf?: AgentTitleOf): string
 /** The longest line a thread's status may be (the board's cap for every thread). */
 export const BUSY_LINE_MAX = 100
 
-/** `lead` then `about` then " and N more", the about cut at a word so the whole fits `BUSY_LINE_MAX`. */
-function fitLine(lead: string, about: string, more: number): string {
-  const tail = more > 0 ? ` and ${more} more` : ''
+/** `lead` then `about` then " and N more" and `after`, the about cut at a word so the whole fits `BUSY_LINE_MAX`. */
+function fitLine(lead: string, about: string, more: number, after = ''): string {
+  const tail = `${more > 0 ? ` and ${more} more` : ''}${after}`
   const room = Math.max(8, BUSY_LINE_MAX - lead.length - 1 - tail.length)
   return `${lead} ${cutAtWord(about, room)}${tail}`.trim()
 }
@@ -77,16 +77,20 @@ export function notStartedLine(label: string, more = 0): string {
 }
 
 /** What a wait on these agents says: the first named by its title and the rest counted ("Waiting on Council Opus on the
- *  frame r1 and 1 more"), "Waiting on 3 subagents" while no title is known. `more` counts whatever else the thread waits on. */
-function agentsLine(ids: readonly string[], titleOf: AgentTitleOf | undefined, more = 0): string {
+ *  frame r1 and 1 more"), "Waiting on 3 subagents" while no title is known. `more` counts whatever else the thread waits
+ *  on; `queued` how many of the agents have not started (", 2 queued"; a lone one ", queued"). */
+function agentsLine(ids: readonly string[], titleOf: AgentTitleOf | undefined, more = 0, queued = 0): string {
   const first = ids.map((id) => titleIn(id, titleOf)).find((t) => !!t)
-  if (!first) return fitLine('Waiting on', counted(ids.length || 1, 'a subagent', 'subagents'), more)
-  return fitLine('Waiting on', first, ids.length - 1 + more)
+  const total = ids.length || 1
+  const after = queued <= 0 ? '' : total + more === 1 ? ', queued' : `, ${Math.min(queued, total)} queued`
+  if (!first) return fitLine('Waiting on', counted(total, 'a subagent', 'subagents'), more, after)
+  return fitLine('Waiting on', first, ids.length - 1 + more, after)
 }
 
-/** The line of a turn held by a wait on its agents, as `busyLine` says agents. */
-export function waitingOnLine(ids: readonly string[], titleOf?: AgentTitleOf): string {
-  return agentsLine(ids, titleOf)
+/** The line of a turn held by a wait on its agents, as `busyLine` says agents; `queued` of them wait for a slot
+ *  ("Waiting on Review the payment flow and 5 more, 2 queued"). */
+export function waitingOnLine(ids: readonly string[], titleOf?: AgentTitleOf, queued = 0): string {
+  return agentsLine(ids, titleOf, 0, queued)
 }
 
 /**

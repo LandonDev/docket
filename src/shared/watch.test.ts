@@ -164,6 +164,22 @@ describe('busyLine', () => {
     expect(waitingOnLine(['a', 'b'], titles)).toBe('Waiting on Council Opus on the frame r1 and 1 more')
   })
 
+  it('a wait on its agents says how many of them have not started', () => {
+    expect(waitingOnLine(['a', 'b'], titles, 1)).toBe('Waiting on Council Opus on the frame r1 and 1 more, 1 queued')
+    expect(waitingOnLine(['a', 'b'], titles, 2)).toBe('Waiting on Council Opus on the frame r1 and 1 more, 2 queued')
+    // One agent alone: the word is enough.
+    expect(waitingOnLine(['a'], titles, 1)).toBe('Waiting on Council Opus on the frame r1, queued')
+    expect(waitingOnLine(['x', 'y', 'z'], undefined, 2)).toBe('Waiting on 3 subagents, 2 queued')
+    expect(waitingOnLine(['x'], undefined, 1)).toBe('Waiting on a subagent, queued')
+    // None queued says nothing of the queue, and the count never passes the agents waited on.
+    expect(waitingOnLine(['a', 'b'], titles, 0)).toBe('Waiting on Council Opus on the frame r1 and 1 more')
+    expect(waitingOnLine(['x', 'y'], undefined, 9)).toBe('Waiting on 2 subagents, 2 queued')
+    // The count keeps its place when the title is long: the title is cut, never the tail.
+    const long = waitingOnLine(['l', 'm', 'n'], () => 'A very long title that says a great deal about the review of the payment flow and its many failure cases', 2)
+    expect(long.length).toBeLessThanOrEqual(BUSY_LINE_MAX)
+    expect(long.endsWith(' and 2 more, 2 queued')).toBe(true)
+  })
+
   it("counts a master's threads, then says its steps", () => {
     expect(busyLine(bg({ batch: { out: 3, total: 7 } })).line).toBe('Waiting on 3 of 7 threads')
     expect(busyLine(bg({ batch: { out: 3, total: 7 }, tasks: [run('Watch the box', 1)] })).line).toBe('Waiting on 3 of 7 threads and 1 more')

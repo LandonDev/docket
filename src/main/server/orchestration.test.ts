@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CATALOG, setInstalledCodexVersion, supportsContext1m, type ProviderId } from '@shared/catalog'
 import { DEFAULT_RULES, withNewRowDefaults, type OrchestrationRules } from '@shared/rules'
 import { setAntigravityHost } from '@shared/antigravity'
@@ -572,6 +572,89 @@ it('an aborted wait releases its children and answers aborted; the parent meta h
   awaiting.length = 0
   expect(JSON.parse(await orchWaitForAgent(parent, { agentId: child.id }, ac.signal))).toMatchObject({ status: 'aborted' })
   expect(awaiting).toEqual([])
+})
+
+describe('a wait gives its slot up and takes one back (sessions.ts holdWait)', () => {
+  /** The registry's hold as the wait drives it: `back` resolves when the test gives the slot. */
+  let calls: string[] = []
+  let give: () => void = () => {}
+  const withSlot = (): void => {
+    calls = []
+    ;(stub as unknown as { holdWait: unknown }).holdWait = (parentId: string) => {
+      calls.push(`hold ${parentId}`)
+      return {
+        back: () => {
+          calls.push('back')
+          return new Promise<void>((resolve) => (give = resolve))
+        },
+        release: () => void calls.push('release')
+      }
+    }
+  }
+  afterEach(() => {
+    delete (stub as unknown as { holdWait?: unknown }).holdWait
+    stub.nextSteer = () => ({ promise: new Promise<string>(() => {}), cancel: () => {} })
+  })
+
+  it('holds from the start of the wait, and reads what settled only once the slot is back', async () => {
+    withSlot()
+    const child = kid({ status: 'idle' })
+    sessions[child.id] = child
+    children = [child]
+    let out: string | null = null
+    const wait = orchWaitForAgent(parent, { agentId: child.id }).then((r) => (out = r))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls).toEqual([`hold ${parent.id}`, 'back'])
+    expect(out).toBeNull()
+    give()
+    await wait
+    expect(JSON.parse(out!)).toMatchObject({ agentId: child.id, status: 'idle' })
+    expect(calls).toEqual([`hold ${parent.id}`, 'back', 'release'])
+  })
+
+  it('the turn ending while it waits for the slot answers aborted at once and releases the hold', async () => {
+    withSlot()
+    const child = kid({ status: 'idle' })
+    sessions[child.id] = child
+    children = [child]
+    const ac = new AbortController()
+    const wait = orchWaitForAgent(parent, { agentId: child.id }, ac.signal)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls).toEqual([`hold ${parent.id}`, 'back'])
+    ac.abort()
+    expect(JSON.parse(await wait)).toMatchObject({ status: 'aborted' })
+    expect(calls.at(-1)).toBe('release')
+  })
+
+  it('a message into the turn while it waits for the slot is answered at once: the person is never held', async () => {
+    withSlot()
+    const child = kid({ status: 'idle' })
+    sessions[child.id] = child
+    children = [child]
+    let hear: (heard: unknown) => void = () => {}
+    ;(stub as unknown as { nextSteer: unknown }).nextSteer = () => ({ promise: new Promise((resolve) => (hear = resolve)), cancel: () => {} })
+    const wait = orchWaitForAgent(parent, { agentId: child.id })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls).toEqual([`hold ${parent.id}`, 'back'])
+    hear({ text: 'stop and look at this' })
+    expect(JSON.parse(await wait)).toMatchObject({ status: 'steered', message: 'stop and look at this' })
+    expect(calls.at(-1)).toBe('release')
+  })
+
+  it('a timed wait that ran out takes its slot back the same way', async () => {
+    withSlot()
+    const child = kid({})
+    sessions[child.id] = child
+    children = [child]
+    let out: string | null = null
+    const wait = orchWaitForAgent(parent, { agentId: child.id, timeoutSeconds: 0.01 }).then((r) => (out = r))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(calls).toEqual([`hold ${parent.id}`, 'back'])
+    expect(out).toBeNull()
+    give()
+    await wait
+    expect(JSON.parse(out!)).toMatchObject({ status: 'timeout' })
+  })
 })
 
 it('extraWriteRoots grants the reports root only when it is not the cwd', () => {
