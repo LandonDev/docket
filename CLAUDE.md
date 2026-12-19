@@ -190,7 +190,8 @@ env -u ELECTRON_RUN_AS_NODE \
   [prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`),
   board, Needs you. A master edits until a batch thread is live; a sub-master lands
-  only. [master-threads.md](docs/agents/master-threads.md)
+  only. [master-threads.md](docs/agents/master-threads.md); his page, Lowest effort,
+  the ledger: [master-playbook.md](docs/agents/master-playbook.md)
 - **Work editors** — what the document, sheet and deck kinds share: keys, Print and
   Export, Preview, fonts. [work-editors.md](docs/agents/work-editors.md)
 - **Saved Excel details** — `src/shared/work/excelView/index.ts`; keep saved objects

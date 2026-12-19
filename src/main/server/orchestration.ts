@@ -1,4 +1,5 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
+import { withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
@@ -2087,7 +2088,9 @@ export const isSubMaster = (session: Pick<SessionMeta, 'id' | 'parentId' | 'isMa
 export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' | 'isMaster' | 'masterId' | 'scope' | 'linkFrom'>): string {
   const live = registry?.get(session.id) ?? session
   const instructions = quietAway(session.id) ? `${masterBase}\n\n${QUIET_REPORT} ${QUIET_BATCH}` : MASTER_MECHANICS
-  return `${instructions}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
+  // His playbook page (playbook/pages.ts): a top master reads it after its own block; a sub-master hears it through its chain.
+  const playbook = registry?.playbookBlockFor?.(live as SessionMeta) ?? ''
+  return `${instructions}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}${playbook ? `\n\n${playbook}` : ''}`
 }
 
 /** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude:
@@ -2282,5 +2285,8 @@ function savedRulesOf(session: SessionMeta): OrchestrationRules | null {
   return (workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null) ?? null
 }
 
-const rulesFrom = (saved: OrchestrationRules | null, session: SessionMeta): OrchestrationRules =>
-  mergeThreadRules(withProbedDefaults(saved ?? DEFAULT_RULES, peerCatalogs?.probedRows() ?? []), session.threadRules)
+const rulesFrom = (saved: OrchestrationRules | null, session: SessionMeta): OrchestrationRules => {
+  const rules = mergeThreadRules(withProbedDefaults(saved ?? DEFAULT_RULES, peerCatalogs?.probedRows() ?? []), session.threadRules)
+  // His playbook's lowest effort (shared/playbook/floor.ts): every approved model held at it or above.
+  return withFloor(rules, registry?.playbookFloor?.() ?? 'off', (p, m) => modelInfo(p, m)?.reasoning ?? [])
+}

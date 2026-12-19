@@ -920,9 +920,11 @@ this is the short one.
     dialog or an older client) keeps them; an empty `standing` clears them.
     A change to them never reboots the master's harness.
   - **Resolved live, never copied** (`MasterRules.effectiveOf`): a master's
-    rules are the defaults with every master above it laid on, the nearest
-    winning (a recipe row, the bar, the scope, the ask setting and the lines
-    each win when set). A sub-master inherits this way, and an edit on the
+    rules are the defaults, his playbook page (everywhere, then the
+    workspace: [master-playbook.md](master-playbook.md)), then every master
+    above it laid on, the nearest winning (a recipe row, the bar, the scope,
+    the ask setting and the lines each win when set; his own batch lines,
+    `EffectiveRules.his`, are never replaced). A sub-master inherits this way, and an edit on the
     top master reaches its threads too. A batch thread obeys the master its
     `masterId` names; a subagent what its root does, or its root's own rules
     when the root is a master (`masterOf`).
@@ -930,7 +932,8 @@ this is the short one.
     rules, under `## The master's rules` (`blockFor`, through
     `decidePreamble`'s `master` on every start path:
     [project-preambles.md](project-preambles.md)). A Work thread is told
-    nothing of reviews or tests. The master itself reads no block. The
+    nothing of reviews or tests. The master itself reads no block of these;
+    a top master reads his page as `## His playbook` after its own block. The
     spawner's `preamble: false` is of the project's rules alone: the
     master's still ride. A kickoff that waited in the queue is sent with the
     block it was stamped with, and an edit made meanwhile is read after that

@@ -105,7 +105,9 @@ export const EffectiveRulesSchema = z.object({
   review: ReviewRuleSchema,
   tests: z.enum(['touched', 'suite']),
   ask: z.enum(['never', 'interview']),
-  lines: StandingLinesSchema
+  lines: StandingLinesSchema,
+  /** His playbook's batch lines (playbook/page.ts); absent from a host older than the page. */
+  his: z.array(z.string().max(STANDING_LINE_CHARS)).max(64).optional()
 })
 
 /** `batch_rules`' standing fields (standingRules.ts StandingPatch): a field sets, null puts it back. */
