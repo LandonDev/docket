@@ -94,13 +94,23 @@ master.
 a dot for an answer he has not seen), bound into the master page's side pane by `sisterFace` (index.ts) through the
 page's `bindSideFace("sister", …)` (oneDocket/features/master/faces.tsx). Classic shows nothing.
 
-- His question (14px medium) with its time under it; her answer as markdown in the 768px column; under it "From" and
-  each thing she read (a thread opens on press), or "Looked in" and what would settle it; Tell the master.
-- While she reads: one line, the working mark, "Reading" and what, and the seconds. Send turns into Stop.
-- Her field docked at the foot: Enter asks, Shift+Enter breaks the line; under it a lock and "Answers only" at the
-  left, her model at the right ("Same as the master (Opus 5.5)" first).
-- **No web picture and no web link** in her words (`sisterMarkdown`): a picture becomes its words and its address as
-  code; a link keeps its words and shows its address as code; a bare address becomes code; raw tags become code.
+- His question as a heading (`h3`, 15/22 semibold) with its time under it; her answer as markdown in the 768px column;
+  under it "From" and each thing she read by a tool (a thread, with its type's glyph, opens on press), or "Looked in"
+  and what would settle it; Tell the master. An answer drawn from the `<batch-now>` lead alone has no From line.
+- At the head of the list, one quiet row: **Earlier answers** while the host says older ones exist (`sister.get`
+  with `before`, the page put in front, his place kept) and **Start over** while she is not answering.
+- While she reads: one line, the working mark, "Reading" and what (the live region), and the seconds (hidden from a
+  screen reader). Send turns into Stop.
+- Her field docked at the foot, 12px under the list: Enter asks, Shift+Enter breaks the line. A question asked while
+  she answers waits above the field as **Next** (with a way to drop it) and goes when she is done; the host refuses a
+  second question into her live turn (`SISTER_BUSY`). His own question brings the list to its foot. Under the field a
+  lock and "Answers only" at the left, her model at the right ("Opus 5.5, the master's" first).
+- A failure reads in his words: an older Docket that does not know the calls says to update Docket on that computer
+  (`sisterFailureWords`), never the raw error.
+- **No web picture and no link out** in her words, by two walls: `sisterMarkdown` turns a picture into its words and
+  address as code, a link into its words and its address as code, a bare address (with a scheme or `www.`) into code,
+  a raw tag into code; and her face sets `LinksOutContext` off, so the markdown's link component draws every href but
+  a thread's as its words alone, whatever the parser made of them (surfaces/AgentMarkdownBody.tsx `MarkdownLink`).
 - **Tell the master** (`tellMaster`): her answer goes into the master's field as a forwarded quote from "Sister", after
   what he had typed, and the page shows the master's field. It never sends.
 
@@ -111,4 +121,5 @@ The answer page of look B (sections, the list of questions, Keep, Update, a page
 src/shared/sister.test.ts (the allow-lists, sources), sister/harness.test.ts (her options), sister/reads.test.ts (the
 reads, quoting, the block's size, the fold), sister/hidden.test.ts (on a real registry: made once, hidden from every
 list, listener, search and read, quiet, refused doors and providers, following her master, her model),
-promptBudget.test.ts (her three rows), and in oneDocket/features/sister/ the face, the markdown and Tell the master.
+promptBudget.test.ts (her three rows), surfaces/AgentMarkdownBody.linksOut.dom.test.tsx (no link out), and in
+oneDocket/features/sister/ the face, the markdown and Tell the master.
