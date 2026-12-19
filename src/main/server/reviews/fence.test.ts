@@ -4,7 +4,7 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { REPORT_REVIEW_DESCRIPTION, REPORT_REVIEW_PARAMS, REVIEW_READ_DESCRIPTION, REVIEW_READ_PARAMS, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_PARAMS } from '@shared/reviewTools'
 import { MacThreadTokens } from '../macTools'
 import { bridgeCallRefusal, bridgeMcpConfig, REVIEW_REQUEST_SHAPE, REVIEW_READ_SHAPE, REPORT_REVIEW_SHAPE, setAppBridge, workBridgeRefusal } from '../apptools'
-import { fenceReviewSeat, REVIEW_SEAT_ALLOWED } from '../drivers/claude'
+import { fenceReviewSeat, REVIEW_SEAT_ALLOWED, seatShellRefusal } from '../drivers/claude'
 import { REVIEW_SEAT_NARROWING } from '../drivers/codex'
 import { setSeatCheck } from './seats'
 
@@ -98,8 +98,8 @@ describe('a review seat is fenced on every harness', () => {
     for (const [name, schema] of Object.entries(report.inputSchema.properties)) expect(schema.description).toBe(REPORT_REVIEW_PARAMS[name as keyof typeof REPORT_REVIEW_PARAMS])
   })
 
-  it('Claude Code: the app server alone, no settings or connectors, every write and agent denied, and a hook that refuses all else', async () => {
-    const options = { mcpServers: { app: { type: 'sdk' }, orchestrator: { type: 'sdk' }, work: { type: 'sdk' } }, disallowedTools: ['Task'], allowedTools: ['mcp__orchestrator__spawn_agent'], extraArgs: { 'mcp-config': 'x' } } as unknown as Options
+  it('Claude Code: the app server alone, no settings or connectors, no pre-approved shell, every write and agent denied', () => {
+    const options = { cwd: '/trees/review-1', permissionMode: 'default', mcpServers: { app: { type: 'sdk' }, orchestrator: { type: 'sdk' }, work: { type: 'sdk' } }, disallowedTools: ['Task'], allowedTools: ['Bash', 'mcp__orchestrator__spawn_agent'], extraArgs: { 'mcp-config': 'x' } } as unknown as Options
     expect(fenceReviewSeat({ ...options }, false)).toEqual(options)
     const fenced = fenceReviewSeat(options, true)
     expect(Object.keys(fenced.mcpServers!)).toEqual(['app'])
@@ -107,13 +107,31 @@ describe('a review seat is fenced on every harness', () => {
     expect(fenced.settingSources).toEqual([])
     expect(fenced.env?.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false')
     expect(fenced.allowedTools).toEqual([...REVIEW_SEAT_ALLOWED])
+    expect(fenced.allowedTools).not.toContain('Bash')
     expect(fenced.disallowedTools).toEqual(expect.arrayContaining(['Task', 'Agent', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch']))
     expect(fenced.extraArgs).toBeUndefined()
+  })
+
+  it("a Claude seat of a safe thread runs git's read commands alone: no write, no push, no network, in any mode", async () => {
+    const fenced = fenceReviewSeat({ cwd: '/trees/review-1', permissionMode: 'default' } as unknown as Options, true)
     const hook = fenced.hooks!.PreToolUse![0]!.hooks[0]!
-    const ask = async (tool_name: string) => (await hook({ tool_name } as never, undefined, { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string } }
-    expect((await ask('Read')).hookSpecificOutput).toBeUndefined()
-    expect((await ask('mcp__app__report_review')).hookSpecificOutput).toBeUndefined()
-    for (const tool of ['Edit', 'mcp__app__app_start_thread', 'mcp__orchestrator__spawn_agent', 'mcp__lifeos__send_mail', 'SomeNewTool']) expect((await ask(tool)).hookSpecificOutput?.permissionDecision).toBe('deny')
+    const ask = async (tool_name: string, tool_input: Record<string, unknown> = {}) =>
+      ((await hook({ tool_name, tool_input } as never, undefined, { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision ?? 'pass'
+    for (const command of ['git diff base..head', 'git log --oneline -5', 'git show HEAD:src/a.ts', 'git grep -n mean', 'git blame stats.js', 'git ls-files'])
+      expect(await ask('Bash', { command })).toBe('allow')
+    for (const command of [
+      'rm -rf node_modules', 'echo hi > f', 'git push origin feature', 'git commit -am x', 'git checkout master', 'curl https://example.com', 'wget x',
+      'git diff; rm x', 'git diff && curl x', 'git log | sh', 'git diff $(curl x)', 'git diff `id`', 'git diff --output=/tmp/x', 'git diff --ext-diff',
+      'git -C / log', 'git grep -O mean', 'sqlite3 docket.db "delete from reviews"', 'node -e 1', 'git config core.pager x', 'git diff\nrm x'
+    ])
+      expect(await ask('Bash', { command }), command).toBe('deny')
+    expect(await ask('Read', { file_path: 'src/a.ts' })).toBe('pass')
+    expect(await ask('Read', { file_path: '/trees/review-1/stats.js' })).toBe('pass')
+    expect(await ask('Grep', { pattern: 'x' })).toBe('pass')
+    for (const file_path of ['/srv/agents/docket-data/docket.db', '../../.claude/.credentials.json', '/trees/review-10/x']) expect(await ask('Read', { file_path }), file_path).toBe('deny')
+    for (const tool of ['Edit', 'Write', 'mcp__app__app_start_thread', 'mcp__orchestrator__spawn_agent', 'mcp__lifeos__send_mail', 'SomeNewTool']) expect(await ask(tool)).toBe('deny')
+    expect(await ask('mcp__app__report_review')).toBe('pass')
+    expect(seatShellRefusal(undefined)).toMatch(/git's read commands alone/)
   })
 
   it('Codex: the read-only sandbox, never asking, no web', () => {
