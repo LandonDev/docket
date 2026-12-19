@@ -150,7 +150,9 @@ describe("the press that is next", () => {
     const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
     expect(v.rounds[0]).toMatchObject({ started: true, tally: { needs: 1, working: 6, review: 4, done: 21, total: 32 } });
     expect(v.rounds[1]!.started).toBe(false);
-    expect(v.facts).toEqual(["Round 1 of 3", "21 of 86 done"]);
+    // The round says its own count over its bar: the head names where the plan is, and the folded line says the whole.
+    expect(v.facts).toEqual(["Round 1 of 3"]);
+    expect(v.done).toBe("21 of 86 done");
     expect(v.tally).toEqual({ needs: 1, working: 6, review: 4, done: 21, total: 32 });
   });
 });

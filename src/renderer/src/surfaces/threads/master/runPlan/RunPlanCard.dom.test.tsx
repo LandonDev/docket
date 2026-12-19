@@ -165,7 +165,9 @@ describe("the run plan card", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await settle();
-    expect(screen.getByRole("alert").textContent).toBe(MOVED_WORDS);
+    // A look again, not a fault: said as a status in the plain ink.
+    expect(screen.getByText(MOVED_WORDS).getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(reads).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 5, scope: "all" });
@@ -211,6 +213,61 @@ describe("the run plan card", () => {
     expect(document.querySelector("[data-run-plan]")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
     expect(document.querySelector("[data-run-plan]")).toBeNull();
+  });
+
+  it("folds while a plan waits and keeps Start on the folded line", async () => {
+    answering({ "runPlan.get": answerOf(largePlan()), "runPlan.start": { ...answerOf(largePlan()), approved: [] } });
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+    const line = document.querySelector("[data-plan-line]") as HTMLElement;
+    // The first round alone stays in the open card; the line holds the one press.
+    expect(within(line).queryByRole("button", { name: "Round 1 only" })).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Start" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 7, scope: "all" });
+  });
+
+  it("never presses on its own: not on mount, a push, a moved plan's read or a fold", async () => {
+    const moved = smallPlan();
+    moved.rev = 5;
+    let reads = 0;
+    h.request.mockImplementation((method) => {
+      if (method === "runPlan.get") return Promise.resolve(answerOf(reads++ === 0 ? smallPlan() : moved));
+      return Promise.reject(new Error("moved: the plan is at rev 5"));
+    });
+    draw();
+    await settle();
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 6, state: "proposed", toApprove: 3 }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open the run plan" }));
+    const presses = () => h.request.mock.calls.filter(([method]) => method === "runPlan.start" || method === "runPlan.release").length;
+    expect(presses()).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await settle();
+    expect(presses()).toBe(1);
+    // The moved refusal reads the plan again and waits: nothing presses for him.
+    await settle();
+    expect(presses()).toBe(1);
+  });
+
+  it("says a failed read of a plan known to be there, and Try again reads it again", async () => {
+    let reads = 0;
+    h.request.mockImplementation(() => (reads++ === 0 ? Promise.reject(new Error("socket closed")) : Promise.resolve(answerOf(smallPlan()))));
+    draw(true);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(reads).toBe(2);
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+  });
+
+  it("draws nothing for a failed read where no plan is known", async () => {
+    h.request.mockImplementation(() => Promise.reject(new Error("socket closed")));
+    draw();
+    await settle();
+    expect(document.body.textContent).toBe("");
   });
 
   it("shows bones while the first read is out where a plan is known to be there", async () => {

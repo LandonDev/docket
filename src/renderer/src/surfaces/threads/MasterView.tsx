@@ -1704,7 +1704,7 @@ function MasterBoardView(props: ThreadViewProps) {
   // The run plan card (master/runPlan/): Classic draws it at the head of the master's transcript; One Docket's page
   // draws it in its own slot under the board's head (faces.RunPlan). Its steps are the batch's own.
   const endSteps = useSyncExternalStore(batch.subscribe, () => batch.get().rules.steps);
-  const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} />), [faces, meta, masterHost, endSteps, hostHeld]);
+  const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} expected={planned} />), [faces, meta, masterHost, endSteps, hostHeld, planned]);
   const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
   // One Docket's page builds the chat's slots once: the field docks under the board column while the board shows, and
   // the whole chat (Transcript) takes the board's place while it is folded. Only one of them is mounted.

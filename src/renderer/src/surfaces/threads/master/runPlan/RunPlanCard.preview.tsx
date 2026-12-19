@@ -73,13 +73,16 @@ export function RunPlanStates() {
           <PlanCard view={small} presses={{ ...idle, pressing: "Start" }} />
         </Moment>
         <Moment label="The plan moved while he looked">
-          <PlanCard view={small} presses={{ ...idle, refused: MOVED_WORDS }} />
+          <PlanCard view={small} presses={{ ...idle, refused: { words: MOVED_WORDS, moved: true } }} />
         </Moment>
         <Moment label="Round 1 running, round 2 waits on his word">
           <PlanCard view={running} presses={idle} />
         </Moment>
+        <Moment label="Folded while it waits: Start stays on the line">
+          <PlanLine view={large} presses={idle} onOpen={() => undefined} />
+        </Moment>
         <Moment label="Folded once nothing waits">
-          <PlanLine view={settled} onOpen={() => undefined} />
+          <PlanLine view={settled} presses={idle} onOpen={() => undefined} />
         </Moment>
       </div>
     </TooltipProvider>

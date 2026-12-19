@@ -103,11 +103,13 @@ function ValueCells({ model, review, computer }: { model: RolePick | null; revie
   );
 }
 
-export function ThreadLine({ row, inGroup }: { row: ThreadRow; inGroup?: boolean }) {
+/** A thread's row. `inGroup`: under its open group, no glyph. `aligned`: alone in a round that lists groups, its glyph
+ *  on the groups' glyphs, past the chevrons' column. */
+export function ThreadLine({ row, inGroup, aligned }: { row: ThreadRow; inGroup?: boolean; aligned?: boolean }) {
   return (
     <TableRow data-plan-thread={row.id}>
       <TableCell className={LEAD}>
-        <span className={cn("flex min-w-0", inGroup && "pl-5")}>
+        <span className={cn("flex min-w-0", (inGroup || aligned) && "pl-5")}>
           <ThreadName row={row} glyph={!inGroup} />
         </span>
       </TableCell>
@@ -129,12 +131,12 @@ export function GroupLine({ group, open, onToggle }: { group: GroupRow; open: bo
 
 /** The three values as one sentence, for the narrow card: "Fable 5.2 High, Opus at 9, the box". */
 function FactWords({ model, review, computer, className }: { model: RolePick | null; review: string; computer: Computer; className?: string }) {
-  return <Facts className={cn("items-center gap-x-1.5 text-xs leading-5 text-muted-foreground", className)} parts={[<ModelWords key="m" pick={model} />, reviewInSentence(review), <ComputerWords key="c" computer={computer} inLine />]} />;
+  return <Facts className={cn("items-center gap-x-1.5 text-xs leading-5 text-muted-foreground", className)} parts={[<ModelWords key="m" pick={model} />, <span key="r" className="inline-flex items-center align-middle">{reviewInSentence(review)}</span>, <ComputerWords key="c" computer={computer} inLine />]} />;
 }
 
-export function ThreadItem({ row, inGroup }: { row: ThreadRow; inGroup?: boolean }) {
+export function ThreadItem({ row, inGroup, aligned }: { row: ThreadRow; inGroup?: boolean; aligned?: boolean }) {
   return (
-    <div data-plan-thread={row.id} className={cn("flex flex-col gap-0.5 py-1.5 pr-4 pl-4", inGroup && "pl-9")}>
+    <div data-plan-thread={row.id} className={cn("flex flex-col gap-0.5 py-1.5 pr-4 pl-4", (inGroup || aligned) && "pl-9")}>
       <span className="flex min-h-6 min-w-0 items-center">
         <ThreadName row={row} glyph={!inGroup} />
       </span>

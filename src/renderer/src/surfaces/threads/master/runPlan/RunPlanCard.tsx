@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "../../../../components/ui/a
 import { BusyLabel, Button } from "../../../../components/ui/button";
 import { Collapsible, CollapsibleContent } from "../../../../components/ui/collapsible";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "../../../../components/ui/table";
+import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../../hooks/useOverflowEdges";
 import { cn } from "../../../../lib/cn";
 import { Facts } from "../../../settings/hosts/Facts";
 import { answerOf, fixtureFacts, largePlan } from "./planFixture";
@@ -22,8 +23,12 @@ import type { PlanStore } from "./usePlan";
  * Its frame is the question card's (a 12px-round card on the page, "Run plan" over one line of facts), its body the
  * plan in look A's shape: columns Thread, Model, Review, Computer; a heading per round that says when it starts; a
  * round of more than eight threads as group rows that open; the end steps in the foot beside Start. Below 560px of
- * its own width the table becomes a list of two-line rows. While something waits for his press the card is open; once nothing does,
- * it folds to one line (the look's after-Start line), and a press on that line opens it again.
+ * its own width the table becomes a list of two-line rows.
+ *
+ * The card folds to one line at any time; while something waits for his press that line keeps the press on its right
+ * edge, so folding never hides Start. It opens while something waits and folds once nothing does; his own fold or
+ * unfold holds until what waits changes. A body taller than the card's cap scrolls inside it, its cut edge faded
+ * (`OVERFLOW_FADE_Y_EDGE`), so a row under the foot reads as more.
  *
  * Slice P2 reads and starts. Its seams, drawn read-only where the look shows them: warnings (P5) are the host's
  * words above the plan; every value is words a picker replaces (P4); a started round is its counts (P6).
@@ -110,13 +115,13 @@ export type CardPresses = Pick<PlanStore, "pressing" | "refused" | "press"> & {
 
 /** The foot: what happens at the end on the left, the press that is next on the right. */
 function Foot({ view, presses }: { view: PlanView; presses: CardPresses }) {
-  const { pressing, refused, press, held } = presses;
-  const go = (next: Press) => () => press(next);
+  const { refused } = presses;
   return (
     <footer className="flex flex-col gap-2 border-t border-border px-4 py-2.5">
       {refused ? (
-        <p role="alert" className="text-[13px] leading-5 text-destructive">
-          {refused}
+        // A moved plan is a look again, said in the plain ink; a refusal is a fault, in the error's.
+        <p role={refused.moved ? "status" : "alert"} className={cn("text-[13px] leading-5", refused.moved ? "text-foreground" : "text-destructive")}>
+          {refused.words}
         </p>
       ) : null}
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
@@ -124,48 +129,65 @@ function Foot({ view, presses }: { view: PlanView; presses: CardPresses }) {
           <span className="shrink-0 font-medium text-muted-foreground">At the end</span>
           {view.end.length ? <Facts className="text-muted-foreground" parts={view.end} /> : <span className="text-muted-foreground">Nothing</span>}
         </span>
-        {view.press ? (
-          <span className="ms-auto flex items-center gap-2">
-            {view.roundOnly ? (
-              <HeldTip held={held}>
-                <Button variant="secondary" size="sm" disabled={!!held || !!pressing} onClick={go(view.roundOnly)}>
-                  <BusyLabel busy={pressing === view.roundOnly.label} label={view.roundOnly.label} />
-                </Button>
-              </HeldTip>
-            ) : null}
-            <HeldTip held={held}>
-              <Button size="sm" disabled={!!held || !!pressing} onClick={go(view.press)} data-plan-start>
-                <BusyLabel busy={pressing === view.press.label} label={view.press.label} />
-              </Button>
-            </HeldTip>
-          </span>
-        ) : null}
+        <Presses view={view} presses={presses} className="ms-auto" />
       </div>
     </footer>
   );
 }
 
-/** The card folded after Start: one line, the round it is in, its counts, how far the plan is; a press opens it. */
-export function PlanLine({ view, onOpen, className }: { view: PlanView; onOpen: () => void; className?: string }) {
+/** The press that is next and, while several rounds wait, the first round alone beside it. */
+function Presses({ view, presses, lone, className }: { view: PlanView; presses: CardPresses; lone?: boolean; className?: string }) {
+  const { pressing, press, held } = presses;
+  if (!view.press) return null;
+  const go = (next: Press) => () => press(next);
   return (
-    <Button variant="outline" onClick={onOpen} aria-label="Open the run plan" aria-expanded={false} className={cn("h-9 w-full min-w-0 justify-start gap-3 rounded-lg bg-card px-3 text-xs font-normal", className)}>
-      <span className="shrink-0 text-[13px] font-medium">{view.facts[0]}</span>
-      {view.tally ? <TallyMarks tally={view.tally} className="flex-nowrap overflow-hidden" /> : null}
-      <span className="ms-auto shrink-0 text-muted-foreground tabular-nums max-[520px]:hidden">{view.facts.slice(1).join(", ")}</span>
-      <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground max-[520px]:ms-auto" />
-    </Button>
+    <span className={cn("flex shrink-0 items-center gap-2", className)}>
+      {view.roundOnly && !lone ? (
+        <HeldTip held={held}>
+          <Button variant="secondary" size="sm" disabled={!!held || !!pressing} onClick={go(view.roundOnly)}>
+            <BusyLabel busy={pressing === view.roundOnly.label} label={view.roundOnly.label} />
+          </Button>
+        </HeldTip>
+      ) : null}
+      <HeldTip held={held}>
+        <Button size="sm" disabled={!!held || !!pressing} onClick={go(view.press)} data-plan-start>
+          <BusyLabel busy={pressing === view.press.label} label={view.press.label} />
+        </Button>
+      </HeldTip>
+    </span>
   );
 }
 
-/** The card itself, for a view of the plan. `onFold` shows the fold control (only once nothing waits for his press). */
+/**
+ * The card folded: one line, a press on it opens the card. It names where the plan is: what waits for him ("86 threads,
+ * 3 rounds"), or after Start the round it is in, its counts and how far the whole plan is. While something waits for
+ * his press, that press stays on the line's right edge (the first round alone stays in the open card).
+ */
+export function PlanLine({ view, presses, onOpen, className }: { view: PlanView; presses: CardPresses; onOpen: () => void; className?: string }) {
+  const rest = view.tally ? [view.done, ...view.facts.slice(1)].filter(Boolean).join(", ") : view.facts.slice(1).join(", ");
+  return (
+    <div data-plan-line className={cn("flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card pe-1.5", className)}>
+      <Button variant="ghost" onClick={onOpen} aria-label="Open the run plan" aria-expanded={false} className="h-full min-w-0 flex-1 justify-start gap-3 rounded-e-none ps-3 text-xs font-normal">
+        <span className="shrink-0 text-[13px] font-medium">{view.tally ? view.facts[0] : "Run plan"}</span>
+        {view.tally ? <TallyMarks tally={view.tally} className="flex-nowrap overflow-hidden" /> : <span className="min-w-0 truncate text-muted-foreground">{view.facts[0]}</span>}
+        <span className="ms-auto shrink-0 text-muted-foreground tabular-nums max-[520px]:hidden">{rest}</span>
+        <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground max-[520px]:ms-auto" />
+      </Button>
+      <Presses view={view} presses={presses} lone />
+    </div>
+  );
+}
+
+/** The card itself, for a view of the plan. `onFold` shows the fold control. */
 export function PlanCard({ view, presses, onFold, className }: { view: PlanView; presses: CardPresses; onFold?: () => void; className?: string }) {
+  const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
   // One set of folds for both shapes: a group opened in the table is open in the list when the column narrows.
   const folds = useFolds();
   return (
     <section aria-label="Run plan" data-run-plan className={cn("@container/plan flex max-h-[min(36rem,60vh)] w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-[13px] text-card-foreground", className)}>
       <header className="flex shrink-0 items-start gap-2 px-4 pt-3.5 pb-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h3 className="text-sm leading-5 font-medium">Run plan</h3>
+          <h3 className="text-[13px] leading-5 font-medium">Run plan</h3>
           <Facts className="text-xs leading-4 text-muted-foreground" parts={view.facts} />
         </div>
         {onFold ? (
@@ -176,7 +198,7 @@ export function PlanCard({ view, presses, onFold, className }: { view: PlanView;
           </Tip>
         ) : null}
       </header>
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div ref={edges} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
         <Warnings view={view} />
         {view.note ? <p className="px-4 pb-3 text-muted-foreground">{view.note}</p> : null}
         <div className={WIDE_ONLY}>
@@ -209,6 +231,16 @@ export function RunPlanCard({ store, facts, held, expected, className }: { store
   const open = mine && mine.waits === waits ? mine.open : waits || !view?.started;
   const presses: CardPresses = { pressing: store.pressing, refused: store.refused, press: store.press, held: held ?? (store.may ? null : "Start from your own computer") };
   if (!view) {
+    // A plan known to be there that could not be read says so once, with the way to ask again.
+    if (expected && store.read === "failed")
+      return (
+        <div role="alert" className={cn("flex h-6 items-center gap-2 text-xs text-muted-foreground", className)}>
+          <span className="min-w-0 flex-1 truncate">Couldn't load the run plan</span>
+          <Button variant="ghost" size="xs" className="-me-2 shrink-0" onClick={store.retry}>
+            Try again
+          </Button>
+        </div>
+      );
     if (!expected || store.read !== "loading") return null;
     return (
       <Region loading label="Loading the run plan" bones={<PlanCard view={SAMPLE} presses={NO_PRESS} className={className} />}>
@@ -218,9 +250,9 @@ export function RunPlanCard({ store, facts, held, expected, className }: { store
   }
   return (
     <Collapsible open={open} className={className}>
-      {open ? null : <PlanLine view={view} onOpen={() => setMine({ open: true, waits })} />}
+      {open ? null : <PlanLine view={view} presses={presses} onOpen={() => setMine({ open: true, waits })} />}
       <CollapsibleContent className="collapsible-auto">
-        <PlanCard view={view} presses={presses} onFold={waits ? undefined : () => setMine({ open: false, waits })} />
+        <PlanCard view={view} presses={presses} onFold={() => setMine({ open: false, waits })} />
       </CollapsibleContent>
     </Collapsible>
   );

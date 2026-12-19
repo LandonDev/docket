@@ -14,6 +14,8 @@ import { PLAN_MOVED, RUN_PLAN_GET, RUN_PLAN_RELEASE, RUN_PLAN_START, type PlanAn
 
 export type PlanRead = "loading" | "ready" | "failed";
 
+export type Refusal = { words: string; moved: boolean };
+
 export type PlanStore = {
   answer: PlanAnswer | null;
   read: PlanRead;
@@ -21,8 +23,9 @@ export type PlanStore = {
   retry: () => void;
   /** The press in flight, by its label; null at rest. */
   pressing: string | null;
-  /** Why the last press did not go, in words; cleared by the next press or a new plan. */
-  refused: string | null;
+  /** Why the last press did not go, in words, and whether it was only that the plan moved (a look again, not a fault);
+   *  cleared by the next press, and kept over the read a moved plan makes so he sees why the card changed. */
+  refused: Refusal | null;
   press: (press: Press) => void;
   /** This window's link may press Start (a paired key with Approve; a desktop's own window always). */
   may: boolean;
@@ -46,7 +49,7 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
   const [answer, setAnswer] = useState<PlanAnswer | null>(null);
   const [read, setRead] = useState<PlanRead>("loading");
   const [pressing, setPressing] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<Refusal | null>(null);
   const rev = useRef<number | null>(null);
   const ask = useRef<() => Promise<void>>(() => Promise.resolve());
   const may = useMayPress(environmentId);
@@ -113,11 +116,11 @@ export function usePlan(masterId: string, environmentId: string): PlanStore {
           setPressing(null);
           const words = error instanceof Error ? error.message : String(error ?? "");
           if (words.trim().startsWith(PLAN_MOVED)) {
-            setRefused(MOVED_WORDS);
+            setRefused({ words: MOVED_WORDS, moved: true });
             void ask.current();
             return;
           }
-          setRefused(failureReason(error) || "Start did not go through");
+          setRefused({ words: failureReason(error) || "Start did not go through", moved: false });
         },
       );
     },
