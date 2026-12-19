@@ -15,7 +15,8 @@ export const PROMPT_BUDGET = {
   'claude.research': 10_240,
   'claude.prototype': 9_216,
   // Raised from 12,288 on 2026-12-10: with a saved Routing table a master read 12,364 once restart_elsewhere's words landed (N8).
-  'claude.master': 12_800,
+  // Raised from 12,800 on 2026-12-19 by his playbook's share alone (playbook/share.ts MASTER_SHARE, 2,048): an empty page adds nothing.
+  'claude.master': 14_848,
   'claude.subagent': 9_216,
   'claude.implementation.away': 11_264,
   /**
@@ -67,7 +68,8 @@ export const PROMPT_BUDGET = {
    * the notes, steer, away and computer mechanics and a master's block. Measured 2026-12-08.
    */
   'antigravity.implementation': 3_072,
-  'antigravity.master': 6_144,
+  // Raised from 6,144 on 2026-12-19 by his playbook's share alone, as claude.master.
+  'antigravity.master': 8_192,
   'antigravity.implementation.away': 4_096,
   /**
    * An agy thread's first message (threads.ts threadPreamble): its type's words, the mechanics left to the append.

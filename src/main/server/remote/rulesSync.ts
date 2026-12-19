@@ -8,6 +8,7 @@ import { HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOr
 import { headlessOf, settingsHomeOf, type HostBuild } from '@shared/projectLinks'
 import { ReviewSettingsSchema, type ReviewSettings } from '@shared/review'
 import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules'
+import { PlaybookPageSchema, type PlaybookPage } from '@shared/playbook/page'
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
 import type { Peers, WorkspaceSnapshot } from './peers'
 import { SyncLedger } from './syncLedger'
@@ -80,6 +81,9 @@ export interface RulesSyncDeps {
     /** Absent on an older caller: the hosts kind is not synced. */
     getHostSettings?(): HostSettings | null
     setHostSettings?(settings: HostSettings | null): void
+    /** His playbook page, everywhere and per workspace (playbook/pages.ts). Absent on an older caller: not synced. */
+    getPlaybook?(workspaceId: string | null): PlaybookPage | null
+    setPlaybook?(workspaceId: string | null, page: PlaybookPage | null): void
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   /** This computer's sync option for skills, add-ons, rules and project settings (remote/syncPolicy.ts): off takes
@@ -95,11 +99,13 @@ export interface RulesSyncDeps {
 
 /** One synced setting: its RPCs, the field it rides in and this host's store. */
 interface Kind {
-  get: 'rules.get' | 'defaults.get' | 'plans.get' | 'review.get' | 'hosts.get'
-  set: 'rules.set' | 'defaults.set' | 'plans.set' | 'review.set' | 'hosts.set'
-  field: 'rules' | 'defaults' | 'settings'
-  /** Feature-gated kinds sync the global project scope alone. */
+  get: 'rules.get' | 'defaults.get' | 'plans.get' | 'review.get' | 'hosts.get' | 'playbook.get'
+  set: 'rules.set' | 'defaults.set' | 'plans.set' | 'review.set' | 'hosts.set' | 'playbook.set'
+  field: 'rules' | 'defaults' | 'settings' | 'page'
+  /** Feature-gated kinds sync the global project scope alone, unless `scoped`. */
   feature?: HostFeature
+  /** A feature-gated kind that syncs every shared scope, each seeded on its own (his playbook page). */
+  scoped?: true
   stored(answer: Record<string, unknown>): unknown
   parse(value: unknown): unknown
   read(workspaceId: string | null): unknown
@@ -182,6 +188,21 @@ export class RulesSync {
               parse: (v) => HostSettingsSchema.nullable().parse(v && typeof v === 'object' && 'marks' in v && v.marks != null ? { ...v, marks: readMarks(v.marks) } : v),
               read: () => r.getHostSettings!(),
               write: (_, v) => r.setHostSettings!(v as HostSettings | null)
+            } satisfies Kind
+          ]
+        : []),
+      ...(r.getPlaybook && r.setPlaybook
+        ? [
+            {
+              get: 'playbook.get',
+              set: 'playbook.set',
+              field: 'page',
+              feature: 'rulesSync.playbook',
+              scoped: true,
+              stored: (v) => (v.overridden ? v.page : null),
+              parse: (v) => PlaybookPageSchema.nullable().parse(v),
+              read: (ws) => r.getPlaybook!(ws),
+              write: (ws, v) => r.setPlaybook!(ws, v as PlaybookPage | null)
             } satisfies Kind
           ]
         : [])
@@ -310,7 +331,7 @@ export class RulesSync {
 
     const seededScopes = new Set(this.seeded(id))
     const jobs = this.sharedScopes(id).flatMap((scope) => {
-      const kinds = this.kinds.filter((kind) => !kind.feature || (scope.local === null && this.supports(link, kind)))
+      const kinds = this.kinds.filter((kind) => !kind.feature || ((kind.scoped || scope.local === null) && this.supports(link, kind)))
       return kinds.map((kind, i) => ({ kind, scope, last: i === kinds.length - 1 }))
     })
     const incomplete = new Set<string>()
@@ -320,7 +341,7 @@ export class RulesSync {
       const reads = await Promise.allSettled(batch.map(({ kind, scope }) => this.readSetting(link, kind, scope)))
       // Reads overlap, but each apply, seed and marker keeps its place in the pull.
       for (const [j, { kind, scope, last }] of batch.entries()) {
-        const seeded = kind.feature ? this.seeded(id).includes(kind.get) : seededScopes.has(scope.key)
+        const seeded = kind.feature ? this.seeded(id).includes(this.seedKey(kind, scope)) : seededScopes.has(scope.key)
         try {
           const read = reads[j]!
           if (read.status === 'rejected') throw read.reason
@@ -339,7 +360,7 @@ export class RulesSync {
               }
               if (mine !== null) await link.request(kind.set, { ...this.params(kind, scope), [kind.field]: this.forPeer(link, mine) })
             }
-            if (kind.feature && !seeded) this.markSeeded(link, kind.get)
+            if (kind.feature && !seeded) this.markSeeded(link, this.seedKey(kind, scope))
           }
         } catch (err) {
           if (!this.markUnsupported(link, kind, err)) throw err
@@ -353,7 +374,12 @@ export class RulesSync {
 
   private params(kind: Kind, scope: Scope): Record<string, string | null> {
     if (kind.get === 'hosts.get') return {}
-    return kind.feature ? { projectId: null } : { workspaceId: scope.peer }
+    return kind.feature && !kind.scoped ? { projectId: null } : { workspaceId: scope.peer }
+  }
+
+  /** A feature kind is seeded once: a scoped one once per scope, so a workspace first shared later seeds on its own. */
+  private seedKey(kind: Kind, scope: Scope): string {
+    return kind.scoped ? `${kind.get}:${scope.key}` : kind.get
   }
 
   private writeKey(kind: Kind, scope: Scope): string {
@@ -499,7 +525,7 @@ export class RulesSync {
    */
   async forward(method: Kind['set'], workspaceId: string | null, value: unknown): Promise<boolean> {
     const kind = this.kinds.find((k) => k.set === method)
-    if (!kind || (kind.feature && workspaceId !== null)) return false
+    if (!kind || (kind.feature && !kind.scoped && workspaceId !== null)) return false
     const home = this.homeOf()
     if (home === this.deps.environmentId) return false
     const link = this.deps.peers.get(home)
@@ -520,7 +546,7 @@ export class RulesSync {
     // A pull may have made its read while the write was on the wire.
     const written = (this.writes.get(key) ?? 0) + 1
     this.writes.set(key, written)
-    if (kind.feature) this.markSeeded(link, kind.get)
+    if (kind.feature) this.markSeeded(link, this.seedKey(kind, scope))
     try {
       await this.follow(link, kind, scope)
     } catch (err) {
@@ -547,7 +573,7 @@ export class RulesSync {
    *  name and whether it answers now. Null when this host's copy is the one. */
   homeFor(workspaceId: string | null, method: Kind['get'] = 'rules.get'): SettingsHome | null {
     const kind = this.kinds.find((k) => k.get === method)
-    if (!kind || (kind.feature && workspaceId !== null)) return null
+    if (!kind || (kind.feature && !kind.scoped && workspaceId !== null)) return null
     const home = this.homeOf()
     if (home === this.deps.environmentId) return null
     const link = this.deps.peers.get(home)
@@ -562,6 +588,7 @@ export const refusal = (host: string, method?: Kind['set']): string => {
     method === 'plans.set' ? 'plan settings'
     : method === 'review.set' ? 'review settings'
     : method === 'hosts.set' ? 'the order and marks of computers'
+    : method === 'playbook.set' ? 'his playbook'
     : 'orchestration rules and thread defaults'
   return `refused: ${settings} live on ${host}; it is offline`
 }

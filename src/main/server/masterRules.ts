@@ -75,6 +75,8 @@ export interface MasterRulesDeps {
   askMoved?(sessionIds: string[]): void
   /** a line into a live turn alone: whether the model read it (SessionRegistry.whisperLive) */
   whisperLive(sessionId: string, text: string): Promise<boolean>
+  /** His playbook laid under a top master's chain (playbook/page.ts pageBase): everywhere, then the master's workspace. Absent: the defaults. */
+  pageBase?(master: SessionMeta): EffectiveRules
 }
 
 /** A thread that heard no rules at all (one adopted into a batch). */
@@ -124,14 +126,32 @@ export class MasterRules {
     const master = this.deps.getSession(masterId)
     if (!master) return this.mirrorOf(masterId) ?? DEFAULT_STANDING
     const up = depth < CHAIN_MAX ? this.aboveOf(master) : null
-    return overlayStanding(up ? this.effectiveOf(up, depth + 1) : DEFAULT_STANDING, master.threadRules?.standing)
+    return overlayStanding(up ? this.effectiveOf(up, depth + 1) : this.baseOf(master), master.threadRules?.standing)
   }
 
   /** What stands above a master: what its own rules are laid on (the dialog's inherited values, `batch_rules`' base). */
   inheritedBy(masterId: string): EffectiveRules {
     const master = this.deps.getSession(masterId)
     const up = master ? this.aboveOf(master) : null
-    return up ? this.effectiveOf(up, 1) : DEFAULT_STANDING
+    return up ? this.effectiveOf(up, 1) : master ? this.baseOf(master) : DEFAULT_STANDING
+  }
+
+  /** What a top master's own rules are laid on: his playbook's two levels, else the defaults. */
+  private baseOf(master: SessionMeta): EffectiveRules {
+    return this.deps.pageBase?.(master) ?? DEFAULT_STANDING
+  }
+
+  /**
+   * His playbook changed: every top master here, with its batch, hears what moved for it (`tell`), once. `apply`
+   * writes the page; masters on another host hear it from their own host's copy, which follows the box.
+   */
+  pageChanged(apply: () => void, masters: readonly string[]): void {
+    const before = new Map(masters.map((id) => [id, this.effectiveOf(id)]))
+    apply()
+    for (const id of masters) {
+      const was = before.get(id)!
+      if (!sameStanding(was, this.effectiveOf(id))) this.tell(id, was)
+    }
   }
 
   /** The rules a thread obeys, or null outside every batch. */

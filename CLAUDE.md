@@ -196,7 +196,8 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`),
   board, Needs you. A master edits until a batch thread is live; a sub-master lands
   only. Its block is the playbook's core; the rest is chapters behind the master-only
-  `playbook` tool. [master-threads.md](docs/agents/master-threads.md),
+  `playbook` tool. His page lies under every master's rules and only his press writes
+  it; Lowest effort raises every start. [master-threads.md](docs/agents/master-threads.md),
   [master-playbook.md](docs/agents/master-playbook.md)
 - **The sister** — a master's second session that only answers, from host-run reads of
   its batch; she starts, changes and sends nothing, and no list holds her.

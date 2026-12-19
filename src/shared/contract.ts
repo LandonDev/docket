@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PlaybookPageSchema } from './playbook/page'
 import { accountSchema } from './work/sectors'
 import { M3aRequestSchemas } from './contract-m3a'
 import { FsGitRequestSchemas } from './contract-fsgit'
@@ -907,6 +908,30 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     id: z.string(),
     method: z.literal('hosts.set'),
     params: z.object({ settings: HostSettingsSchema.nullable() })
+  }),
+  // His playbook page (shared/playbook/page.ts; docs/agents/master-playbook.md): everywhere (workspaceId null) and per
+  // workspace, homed on the box. get answers the page stored for the scope, whether the scope has one, and its home.
+  // set and addLine are his own press alone (playbook/press.ts): his window, or a client key of his that may approve.
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.get'),
+    params: z.object({ workspaceId: z.string().nullable().default(null) })
+  }),
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.set'),
+    params: z.object({ workspaceId: z.string().nullable().default(null), page: PlaybookPageSchema.nullable() })
+  }),
+  // One line from a message of his: the text (his words, or a part of them), where it reaches, and the message it came from.
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.addLine'),
+    params: z.object({
+      workspaceId: z.string().nullable().default(null),
+      text: z.string().min(1).max(4000),
+      reach: z.enum(['master', 'batch']).optional(),
+      from: z.object({ sessionId: z.string(), seq: z.number().int(), at: z.number() }).optional()
+    })
   }),
   // The person merges past a held review ("Merge anyway" on the card).
   z.object({

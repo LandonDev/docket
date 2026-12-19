@@ -1,5 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { isReviewSeat } from './reviews/seats'
+import { withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
@@ -2064,7 +2065,9 @@ export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' 
   // A batch that came from a job is listed its own chapter (`work`) in the core.
   const job = fencedSession(live)
   const instructions = `${playbookCore(job)}\n\n${quietAway(session.id) ? `${QUIET_REPORT} ${QUIET_BATCH}` : BATCH_REPORT}`
-  return `${instructions}${job ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
+  // His playbook page (playbook/pages.ts): a top master reads it after its own block; a sub-master hears it through its chain.
+  const playbook = registry?.playbookBlockFor?.(live as SessionMeta) ?? ''
+  return `${instructions}${job ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}${playbook ? `\n\n${playbook}` : ''}`
 }
 
 /** The `playbook` tool's answer for a thread (Claude's app server and the bridge's app.playbook): a chapter, or the list;
@@ -2267,5 +2270,8 @@ function savedRulesOf(session: SessionMeta): OrchestrationRules | null {
   return (workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null) ?? null
 }
 
-const rulesFrom = (saved: OrchestrationRules | null, session: SessionMeta): OrchestrationRules =>
-  mergeThreadRules(withProbedDefaults(saved ?? DEFAULT_RULES, peerCatalogs?.probedRows() ?? []), session.threadRules)
+const rulesFrom = (saved: OrchestrationRules | null, session: SessionMeta): OrchestrationRules => {
+  const rules = mergeThreadRules(withProbedDefaults(saved ?? DEFAULT_RULES, peerCatalogs?.probedRows() ?? []), session.threadRules)
+  // His playbook's lowest effort (shared/playbook/floor.ts): every approved model held at it or above.
+  return withFloor(rules, registry?.playbookFloor?.() ?? 'off', (p, m) => modelInfo(p, m)?.reasoning ?? [])
+}

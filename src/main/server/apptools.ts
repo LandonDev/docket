@@ -1,5 +1,6 @@
 import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
 import { sisterMethodRefusal } from '@shared/sister'
+import { raiseStart } from '@shared/playbook/floor'
 import type { TaskBinding } from './work/links/task'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
@@ -979,6 +980,8 @@ export interface StartedThread extends Partial<LinkedTaskReceipt> {
   status?: string
   typeNote?: string
   recipe?: string
+  /** His playbook's lowest effort raised the start's effort: the words that say so. */
+  floor?: string
   pending?: string
   /** Its host answered `starting`: the start is kept there and its thread still being placed. The words to say. */
   starting?: string
@@ -1069,10 +1072,25 @@ async function startThreadAs(
   const view = hostCatalogView(caller.id, asked.environmentId)
   if (typeof view === 'string') return view
   const recipe = recipeFill(reg, caller, asked, view)
-  const started = placed(await startThread(reg, caller, recipe.args, view, binding))
-  if (typeof started === 'string' || !recipe.note) return started
+  const held = floorHeld(reg, recipe.args, view)
+  const started = placed(await startThread(reg, caller, held.args, view, binding))
+  if (typeof started === 'string') return started
+  const raised = held.note ? { ...started, floor: held.note } : started
+  if (!recipe.note) return raised
   // A pending start's recipe note says what was asked, never that it started.
-  return { ...started, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
+  return { ...raised, recipe: started.pending || started.starting ? recipe.note.replace(/started as called$/, 'asked for as called') : recipe.note }
+}
+
+/** A start held to his playbook's lowest effort (shared/playbook/floor.ts): raised, never refused, and told so. */
+function floorHeld(reg: SessionRegistry, args: StartThreadArgs, view: Exclude<ReturnType<typeof hostCatalogView>, string>): { args: StartThreadArgs; note: string | null } {
+  const floor = reg.playbookFloor?.() ?? 'off'
+  if (floor === 'off') return { args, note: null }
+  const requested = args.model || view.providers[args.provider]?.defaultModel || CATALOG[args.provider].defaultModel
+  const routed = resolveModel(args.provider, requested, (p, id) => !!view.info(p, id))
+  const info = view.info(routed.provider, routed.model)
+  if (!info) return { args, note: null }
+  const raised = raiseStart((args.reasoning ?? info.defaultReasoning) as Reasoning | undefined, info.reasoning, floor)
+  return raised.note ? { args: { ...args, reasoning: raised.reasoning }, note: raised.note } : { args, note: null }
 }
 
 /** A start laid against the recipe of the batch's master: the call as it runs, and what the answer says of the recipe. */
