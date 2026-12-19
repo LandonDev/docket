@@ -201,7 +201,7 @@ Read the file a task touches before changing that subject.
 - **Several computers** — the window reaches Macs and PCs through the box
   (`lib/farHosts.ts`, `mayOpenLane`). Code copies share `linkId`. Jobs share a sector.
   The box syncs `workspaceLayout` with the giver and verified own computers.
-  `peer.register` reports the hardware stamp (`src/main/hardwareId.ts`,
+  `peer.register` reports the hardware stamp (`main/hardwareId.ts`,
   `peers.hardware.<envId>`). Only `peers.identity.enforce` (off) checks
   `BOUND_PEER_METHODS` against the link (`remote/peerBound.ts`, `tc-local identity.*`).
   On a copied Mac run `scripts/mac/start-fresh.sh` before launch. Keep the copy aside
@@ -214,21 +214,21 @@ Read the file a task touches before changing that subject.
   and moves (`session.move`, `move_thread`, `shared/moving.ts`). Both ends check `mayAct`.
   The box keeps `hosts.order` and `hosts.releaseMac` (rulesSync kind `hosts`,
   `remote/hostComputers.ts`). `host.name.set` sets `host.name`, else use the computer name
-  or hostname (`src/main/hostLabel.ts`). Fold by stamp (`pastIdentities`).
+  or hostname (`main/hostLabel.ts`). Fold by stamp (`pastIdentities`).
   Macs share preambles (except managed), memory nudges, harness config
   (`harnessSync.ts`, newest file wins, giver’s Take, `peerHomes.ts`) and `release.announce`.
   Backups use `mac-<short id>` (`shortEnvId`).
   `devices.kind` sets giver, own, given or managed on the box. See `ownComputer` in
-  `src/shared/hostOrderRules.ts` and `mayAct` in `src/shared/computerKind.ts`.
+  `shared/hostOrderRules.ts` and `mayAct` in `shared/computerKind.ts`.
   The binding grants `own` while it holds,
-  subject to `src/shared/ownCaps.ts` and `ownFenceRefusal` (pc-setup.md). Never store `own` on a key row.
+  subject to `shared/ownCaps.ts` and `ownFenceRefusal` (pc-setup.md). Never store `own` on a key row.
   `devices/managedFence.ts` restricts both ends. No far starts, accounts or copies.
   Work grants use sectors. `devices/rekey.ts` needs his press. Macs and PCs cap threads
-  per caller. `keeper.set` covers login and crashes (`src/main/keeper.ts`, use a test label).
-  Use `hostState` and `hostWords` (`src/shared/hostState.ts`, `useHostState`, phone `HostState`,
+  per caller. `keeper.set` covers login and crashes (`main/keeper.ts`, use a test label).
+  Use `hostState` and `hostWords` (`shared/hostState.ts`, `useHostState`, phone `HostState`,
   `lib/hostWordsGuard.test.ts`). Host facts carry `SyncStatus`. The box answers `sync.status`
-  and `sync.now` nudges the keepers (`src/shared/syncStatus.ts`, `remote/syncBook.ts`).
-  See `host.readiness`, `src/shared/readiness.ts` and `scripts/mac/first-setup.sh`.
+  and `sync.now` nudges the keepers (`shared/syncStatus.ts`, `remote/syncBook.ts`).
+  See `host.readiness`, `shared/readiness.ts` and `scripts/mac/first-setup.sh`.
   Screens uses `lib/screenMachines.ts`. Threads see allowed hosts and branch claims (`fleet/`).
   See `shared/manage.ts`, Open on, Copy to (`copyThere.ts`), Remove (`farewell.ts`)
   and `revokeWithMade`. [Several computers](docs/agents/several-computers.md)
@@ -257,12 +257,11 @@ Read the file a task touches before changing that subject.
   the config dirs (skills/links.ts `syncCopy`), the fence's Windows rules, ConPTY terminals; a
   Windows PC as a Mac-bridge host of the box (`hostPath`, `WINDOWS_ALWAYS_ASK`, `shellCall`).
   [docs/agents/windows-host.md](docs/agents/windows-host.md)
-- **The Windows rig** — one Windows 11 evaluation image on the box for the
-  Windows port, run by `agents` under QEMU/KVM, files under /srv/agents/win-vm;
-  `up.sh`, `ssh.sh`, `scp.sh`, `run-in-session.sh` (a program on the logged-on
-  desktop), `shot.sh`, `down.sh` in scripts/win-vm/. Two machines on it: the rig
-  (proofs) and `--instance standing` (Work's, a lasting disk, SSH 22230); their
-  code is src/main/server/work/winvm/machine/.
+- **The Windows rig** — a Windows 11 evaluation image on the box, run by `agents`
+  under QEMU/KVM in /srv/agents/win-vm; scripts/win-vm/ `up.sh`, `ssh.sh`, `scp.sh`,
+  `run-in-session.sh` (on the logged-on desktop), `shot.sh`, `down.sh`. Two machines:
+  the rig (proofs) and `--instance standing` (Work's, a lasting disk, SSH 22230);
+  code: server/work/winvm/machine/.
   [docs/agents/windows-vm.md](docs/agents/windows-vm.md)
 - **The Windows VM's keeper** — the `standing` rig instance as Work threads' computer: the `winvm`
   pillar's states, `work.winvm.*`, setup, wake, hibernate when idle and at a stop of the box's service,
@@ -326,7 +325,7 @@ Read the file a task touches before changing that subject.
   driven (screenVideo.ts, screenWheel.ts, lib/screens.ts; the phone's, Face ID first); the desktop's worker viewer
   (lib/video), Screens, a list beside one stage, only it streaming (ComputersView.tsx, computers/ScreenList.tsx); the phone's viewer (ios/TempCodeClient Video/, `LivePicture`). [docs/agents/live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part: `load.get`, server/load/, drawn by surfaces/computers/; host facts (`apps`: versions) sent when moved, `hosts.facts`, `hosts` push (shared/hostFacts.ts, server/hostFacts.ts, remote/hostsTable.ts). [docs/agents/host-load.md](docs/agents/host-load.md)
-- **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
+- **Keep awake** — the Mac's display stays awake while threads work (server/keepAwake.ts); a screen saver with no password is no lock (shared/screenState.ts). [docs/box.md](docs/box.md) "Keep awake"
 - **Background work and watching** — what a thread runs, in one line
   (`busyWith`, runWords.ts); a steer backgrounds the command
   (steerMove.ts); his Stop with a steer waiting answers it once, a press is
@@ -374,6 +373,7 @@ Read the file a task touches before changing that subject.
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Prototype threads** — show looks, never land: `pin_look`, rounds, notes, Build this; a workspace's design system (shared/designSystem.ts) in
   their first message; live looks in a fenced frame (main/lookLive.ts); the Prototypes page. [docs/agents/prototype-threads.md](docs/agents/prototype-threads.md)
+- [Model tests](docs/agents/model-tests.md): blind runs; attempts fenced by `isTrial` (modelTests/fence.ts).
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`), board
   (active planners, `boardOrders.ts`, selection), status, timeline, Needs you
   (`needEnds.ts`, local checks in `needCheck.ts`, wake reminders), Also send to,
@@ -387,8 +387,8 @@ Read the file a task touches before changing that subject.
   fonts (`work/formats/fonts.ts`: Office names drawn with work-kit's free twins), and the conversion
   runner's `+renderer` formats, `ready`, his press and the shared-file rule.
   [docs/agents/work-editors.md](docs/agents/work-editors.md)
-- **Saved Excel details** — `src/shared/work/excelView/index.ts` serves the grid and `sheet_read`.
-  A blank cell can hold a checked box. `excelRead.ts` also reports chart and picture anchors. Keep saved objects out of the edit log.
+- **Saved Excel details** — `shared/work/excelView/index.ts` serves the grid and `sheet_read`.
+  A blank cell can hold a checked box. `excelRead.ts` reports chart and picture anchors too. Saved objects stay out of the edit log.
 - **Work: money** — receipts to a ledger by job (pillar 60): `Money/Ledger.tcsheet` in the workspace's
   folder, read by header name; rules and sums in `src/shared/work/money.ts`;
   every way in waits in `work_money_inbox` for his accept; RapidOCR reads a receipt, never a model; no act kind,

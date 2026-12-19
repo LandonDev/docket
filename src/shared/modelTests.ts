@@ -528,10 +528,18 @@ export const MAKER_WORDS: readonly string[] = ['Anthropic', 'Claude Code', 'Clau
 
 const escape = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** `text` with every name of a maker or a model put out: `names` are the catalog's ids and labels, longest first. */
+/** Makers' names distinct enough to put out even glued to other letters (`CLAUDECODE`, `OpenAIEmbeddings`). */
+export const GLUED_MAKERS: readonly string[] = ['Anthropic', 'Claude', 'OpenAI', 'ChatGPT', 'Codex', 'Gemini', 'Antigravity']
+
+/**
+ * `text` with every name of a maker or a model put out. `names` are the catalog's ids and labels; only those with
+ * a version in them are taken (`gpt-6.3-astra`, `Opus 5.5`), so a common word that is also an id (`auto`, `pi`)
+ * stays. A maker's own name goes as a word, and the distinct ones also as the start of any longer token.
+ */
 export function scrub(text: string, names: readonly string[]): string {
-  const words = [...new Set([...names, ...MAKER_WORDS])].filter((w) => w.length > 1).sort((a, b) => b.length - a.length)
-  if (!words.length) return text
-  const re = new RegExp(`(?<![A-Za-z0-9])(?:${words.map(escape).join('|')})(?:[-_ .]?[0-9][0-9a-z.-]*)?(?![A-Za-z])`, 'gi')
-  return text.replace(re, '[model]')
+  const words = [...new Set([...names.filter((n) => /\d/.test(n)), ...MAKER_WORDS])].filter((w) => w.length > 1).sort((a, b) => b.length - a.length)
+  const version = '(?:[-_ .]?[0-9][0-9a-z.-]*)?'
+  const whole = new RegExp(`(?<![A-Za-z0-9])(?:${words.map(escape).join('|')})${version}(?![A-Za-z])`, 'gi')
+  const glued = new RegExp(`(?<![A-Za-z0-9])(?:${GLUED_MAKERS.map(escape).join('|')})${version}`, 'gi')
+  return text.replace(whole, '[model]').replace(glued, '[model]')
 }

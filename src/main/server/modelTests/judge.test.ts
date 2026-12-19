@@ -1,0 +1,102 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { CATALOG } from '@shared/catalog'
+import { taskFrom, type Seat } from '@shared/modelTests'
+import { openDb } from '../db'
+import { Judge } from './judge'
+import { TestStore } from './store'
+
+let root: string
+let db: ReturnType<typeof openDb>
+let store: TestStore
+let judge: Judge
+const out = (runId: string, attemptId: string) => join(root, runId, attemptId)
+const seats: Seat[] = [
+  { provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high' },
+  { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high' }
+]
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'judge-'))
+  db = openDb(':memory:')
+  store = new TestStore(db)
+  judge = new Judge(store, out, () => 1_000, () => 0.3)
+  store.putTask(taskFrom({ title: 'Answer', kind: 'written answer', brief: 'Why?' }, 1, 't1'))
+  store.putRun({ id: 'r1', title: 'r', taskIds: ['t1'], lineup: seats, settings: { atOnce: 2, yields: true, share: 0.5, minutes: null }, state: 'running', skipped: [], roomAtStart: {}, createdAt: 1, endedAt: null })
+  store.addAttempts('r1', seats.map((seat, i) => ({ id: `a${i}`, taskId: 't1', seat })))
+})
+afterEach(() => {
+  db.close()
+  rmSync(root, { recursive: true, force: true })
+})
+
+const finish = (i: number, reply: string) => {
+  mkdirSync(out('r1', `a${i}`), { recursive: true })
+  writeFileSync(join(out('r1', `a${i}`), 'reply.md'), reply)
+  store.patchAttempt(`a${i}`, { state: 'done', sessionId: `s${i}`, result: { files: { reply: 'reply.md' }, diff: { files: 2, additions: 3, deletions: 1 }, check: null, workedMs: 60_000 * (i + 1), wallMs: 1, tokens: { input: 100 * (i + 1), output: 7 }, helpers: 0, compactions: 0, stoppedItself: true } })
+}
+
+describe('the blind read', () => {
+  it('is not ready while an attempt runs', () => {
+    finish(0, 'one')
+    expect(() => judge.get('r1', 't1')).toThrow(/not ready/)
+    expect(judge.list('r1').tasks[0]!.letters).toBeNull()
+  })
+
+  it('holds letters and scrubbed words, and nothing that names a model, a thread, an attempt, a time or tokens', () => {
+    finish(0, 'As Claude Opus 5.5 I think yes.')
+    finish(1, 'GPT-6.3 Astra here (codex): no.')
+    const wire = JSON.stringify(judge.get('r1', 't1'))
+    const names = Object.values(CATALOG).flatMap((p) => [p.id, p.label, ...p.models.flatMap((m) => [m.id, m.label])])
+    for (const name of names) expect(wire.toLowerCase(), name).not.toContain(name.toLowerCase())
+    for (const leak of ['a0', 'a1', 's0', 's1', 'workedMs', 'wallMs', 'tokens', '60000', '"provider"', '"model"']) expect(wire, leak).not.toContain(leak)
+    expect(JSON.parse(wire).results.map((r: { letter: string }) => r.letter)).toEqual(['A', 'B'])
+  })
+
+  it('puts out an attempt\'s own ids where its words carry them', () => {
+    finish(0, 'cwd=/home/x/.temp-code/trials/abc/a0 TEMP_CODE_SESSION=s0')
+    finish(1, 'two')
+    const wire = JSON.stringify(judge.get('r1', 't1'))
+    expect(wire).not.toContain('/a0')
+    expect(wire).not.toContain('=s0')
+    expect(wire).toContain('[attempt]')
+  })
+
+  it('keeps one shuffle: B stays B', () => {
+    finish(0, 'one')
+    finish(1, 'two')
+    const first = judge.get('r1', 't1').results.map((r) => r.reply)
+    const fresh = new Judge(store, out, () => 1, () => 0.99)
+    expect(fresh.get('r1', 't1').results.map((r) => r.reply)).toEqual(first)
+  })
+})
+
+describe('judgements and Reveal', () => {
+  beforeEach(() => {
+    finish(0, 'one')
+    finish(1, 'two')
+  })
+
+  it('saves part done and whole, each a revision, blind before Reveal', () => {
+    const part = judge.set('r1', 't1', { ranks: { A: 1 }, picks: [], unusable: [], reason: '', notes: {} })
+    expect(part).toMatchObject({ rev: 1, complete: false, blind: true })
+    expect(judge.list('r1').tasks[0]!.judged).toBe('part')
+    const whole = judge.set('r1', 't1', { ranks: { A: 1, B: 1 }, picks: [], unusable: [], reason: 'a tie', notes: { B: 'terse' } })
+    expect(whole).toMatchObject({ rev: 2, complete: true, reason: 'a tie' })
+    expect(judge.list('r1')).toMatchObject({ judged: 1, total: 1 })
+    expect(judge.history('r1', 't1').map((j) => j.rev)).toEqual([1, 2])
+    expect(judge.get('r1', 't1')).toMatchObject({ revisions: 2, judgment: { rev: 2 }, revealed: null })
+  })
+
+  it('names each letter\'s model with its time and tokens only after Reveal, and marks a later judgement not blind', () => {
+    expect(judge.mayShow(store.attempt('a0')!)).toBe(false)
+    judge.reveal('r1', 't1')
+    const seen = judge.get('r1', 't1').revealed!
+    expect(Object.values(seen).map((s) => s.model).sort()).toEqual(['claude-opus-5-5', 'gpt-6.3-astra'])
+    expect(Object.values(seen).map((s) => s.workedMs).sort((a, b) => a - b)).toEqual([60_000, 120_000])
+    expect(judge.mayShow(store.attempt('a0')!)).toBe(true)
+    expect(judge.set('r1', 't1', { ranks: { A: 2, B: 1 }, picks: [], unusable: [], reason: '', notes: {} }).blind).toBe(false)
+  })
+})

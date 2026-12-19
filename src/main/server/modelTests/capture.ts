@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import type { EventRow, ProviderId } from '@shared/events'
+import type { EventRow } from '@shared/events'
+import type { ProviderId } from '@shared/catalog'
 import type { AttemptResult, TestTask } from '@shared/modelTests'
 import { tokensOf } from '../orchestration'
 import { diffOf, runCommand } from './scratch'

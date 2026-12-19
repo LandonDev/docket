@@ -132,6 +132,14 @@ export function trialEnv(env: NodeJS.ProcessEnv, empty: { dir: string; file: str
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
     GCM_INTERACTIVE: 'never',
+    // git reaches no other repository from here, by any transport: a local path or file:// URL (his checkout, a bare
+    // repo of his), ssh, https. Read as config by every git the shell runs; the scratch copy reads its objects
+    // through alternates, which is no transport.
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: 'protocol.allow',
+    GIT_CONFIG_VALUE_0: 'never',
+    GIT_CONFIG_KEY_1: 'safe.bareRepository',
+    GIT_CONFIG_VALUE_1: 'explicit',
     TEMP_CODE_TRIAL: '1'
   }
 }

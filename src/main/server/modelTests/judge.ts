@@ -70,7 +70,10 @@ export class Judge {
     if (!letters) throw new Error('not ready: some of this task\'s attempts are still running')
     const task = this.store.task(taskId)
     const names = catalogNames()
-    const clean = (text: string | null): string | null => (text === null ? null : scrub(text, names))
+    // An attempt's own ids reach its words (its folder's path, its thread's mark in an env dump): put out too.
+    const ids = this.store.attempts(runId).flatMap((a) => [a.id, a.sessionId]).filter((x): x is string => !!x)
+    const unnamed = (text: string): string => ids.reduce((t, id) => t.split(id).join('[attempt]'), scrub(text, names))
+    const clean = (text: string | null): string | null => (text === null ? null : unnamed(text))
     const results: BlindResult[] = Object.entries(letters).map(([letter, attemptId]) => {
       let cut = false
       const a = this.store.attempt(attemptId)
@@ -86,7 +89,7 @@ export class Judge {
         reply: clean(read(files.reply)),
         diff: clean(read(files.diff)),
         file: clean(read(files.file)),
-        check: a?.result?.check ? { exit: a.result.check.exit, tail: scrub(a.result.check.tail, names) } : null,
+        check: a?.result?.check ? { exit: a.result.check.exit, tail: unnamed(a.result.check.tail) } : null,
         diffStat: a?.result?.diff ? { files: a.result.diff.files, additions: a.result.diff.additions, deletions: a.result.diff.deletions } : null,
         unfinished: a?.state !== 'done' || !a.result?.stoppedItself,
         cut

@@ -64,6 +64,8 @@ export interface RunnerDeps {
   push(runId: string): void
   now?: () => number
   log?: (line: string) => void
+  /** How long a thread stays at rest before it is captured (2 s); a test sets less. */
+  restMs?: number
 }
 
 export class RunRefused extends Error {}
@@ -115,6 +117,8 @@ export class Runner {
     for (const off of this.offs.splice(0)) off()
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
+    for (const t of this.checks.values()) clearTimeout(t)
+    this.checks.clear()
   }
 
   settings(): RunSettings {
@@ -360,7 +364,7 @@ export class Runner {
         if (!this.began.has(sessionId)) return
         if (this.busy(sessionId)) return
         void this.finish(attempt, true)
-      }, 2_000)
+      }, this.deps.restMs ?? 2_000)
     )
     ;(this.checks.get(sessionId) as { unref?: () => void } | undefined)?.unref?.()
   }
@@ -444,8 +448,11 @@ export class Runner {
     await Promise.all(
       attempts
         .filter((a) => ATTEMPT_LIVE.has(a.state))
-        .map(async (a) => {
-          if (a.state === 'setup') return this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now() })
+        .map(async (a): Promise<void> => {
+          if (a.state === 'setup') {
+            this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now() })
+            return
+          }
           if (a.sessionId) await this.deps.registry.stopSubtree(a.sessionId).catch(() => {})
           await this.finish({ ...a }, false)
         })
