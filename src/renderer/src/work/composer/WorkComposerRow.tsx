@@ -388,7 +388,8 @@ function WorkAccess({ runtimeMode, auto, onRuntimeModeChange, bar = false }: Pic
           <TooltipTrigger render={<SelectTrigger size="sm" aria-label={name} data-work-access className={accessTriggerClass(true)} />}>
             <SelectValue>
               <Icon className="size-3.5" />
-              <span className="@max-[20rem]/composer-bar:hidden">{WORK_ACCESS_LABEL[access]}</span>
+              {/* Work's row also names where the draft files: under 26rem the mode's words go before that name does. */}
+              <span className="@max-[26rem]/composer-bar:hidden">{WORK_ACCESS_LABEL[access]}</span>
             </SelectValue>
           </TooltipTrigger>
           <TooltipContent>{name}</TooltipContent>

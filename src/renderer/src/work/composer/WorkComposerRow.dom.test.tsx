@@ -332,6 +332,9 @@ describe("a Work draft's composer", () => {
     const access = await screen.findByRole("combobox", { name: "Access: Asks first" });
     expect(access.closest("[data-work-row]")).not.toBeNull();
     expect(access.hasAttribute("data-work-access")).toBe(true);
+    // In a narrow row the mode's words give way before the filing control's name does; its glyph and name stay.
+    expect(access.querySelector("span[class*='/composer-bar:hidden']")?.className).toContain("@max-[26rem]/composer-bar:hidden");
+    expect(access.querySelector("svg")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Thread settings" })).toBeNull();
     // Last in the row, after the model.
     const row = container.querySelector("[data-work-row]")!;

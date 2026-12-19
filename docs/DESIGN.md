@@ -4362,7 +4362,7 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   branch, and a Work draft has one home. With no ghost control before it, the pill leads the row, 8px in from the
   row's inset (a ghost control's own padding): its track's edge sits where the filing control's glyph and the `+`
   begin, and never hangs left of them. Work's row then ends in Access itself, the code row's quiet trigger in Work's
-  words ("Works on its own ⌄", the mode's glyph alone under 20rem), its list as the popover's was with the hold said
+  words ("Works on its own ⌄", the mode's glyph alone under 26rem, so the filing control keeps its name), its list as the popover's was with the hold said
   once under the modes; there is no settings glyph and no popover, for a draft or a thread. The other types' list
   says a plan and a project plan in a job's words. So a job's composer differs from a repo's by the walls alone: the
   filing control in place of folder and branch, and Work's four providers. Every Work draft in the classic app is as
