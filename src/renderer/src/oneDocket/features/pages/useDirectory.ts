@@ -18,6 +18,7 @@ import type { FramePorts, RailActions } from "../../ports";
 import { openAwayHistory } from "../awayHistory/door";
 import { openResources } from "../resources/place";
 import { openAllChats, useAllChatsMounted } from "../footer/door";
+import { openModelTests } from "../modelTests/door";
 import { openAsks } from "../asks/door";
 import { openReviews } from "../reviews/door";
 import { openYourWays, useYourWaysMounted } from "../../../lib/yourWaysPort";
@@ -95,6 +96,7 @@ export function useDirectory(ports: FramePorts) {
     if (to === "asks") return openAsks();
     if (to === "reviews") return current && openReviews(current.tab.key);
     if (to === "yourWays") return openYourWays(current?.tab.key ?? null);
+    if (to === "modelTests") return openModelTests();
     if (to === "changes" || to === "files" || to === "goToFile" || to === "terminal" || to === "plan") {
       const code = item.repo && identity.groups.get(item.repo);
       if (!code || code.kind !== "code") return;
