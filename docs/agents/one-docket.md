@@ -368,7 +368,8 @@ clock limits and cleanup.
 
 ## Workspace actions
 
-**New…** follows the last tab or ends **More workspaces**. The dialog
+**New…** follows the last tab or ends **More workspaces**. New… and tab
+actions share a menu: a tab’s menu ends with New… too. The dialog
 offers a Work project or a code folder. A project uses the linked box
 when Work is on there, otherwise this computer with Work on. A read-only
 link cannot create a project. The folder button opens the rail’s existing
@@ -741,8 +742,11 @@ computer, after a reload and after a restart: `SessionMeta.clearedNeed`
 is `{ at, own?, sends? }` in `sessions.need_cleared`. `own` is the
 status the thread had when he cleared its own need. The host drops it
 when the status moves (`clearedAfterMove`), so the next need shows.
-`sends` lists the held Outbox items he cleared; a new send has a new id
-and shows. A need that comes from another thread is cleared on that
+A second question or approval card raised while the first is still open
+leaves the status at `waiting`, so the host drops `own` there as well:
+every such row passes `append` in `src/main/server/sessions.ts`, which
+calls the store’s `needCardRaised`. `sends` lists the held Outbox items
+he cleared; a new send has a new id and shows. A need that comes from another thread is cleared on that
 thread: an agent’s question on the asking child, a held send on the
 thread that wrote it. The rule is `needCleared` in
 `src/shared/needEnds.ts`; `needsOf` in `src/shared/mastersRules.ts`
@@ -750,10 +754,36 @@ takes it as an optional argument, which Classic does not pass.
 
 Only he may write it. `session.clearNeed` needs the `approve`
 capability, and `needClearRefusal` (`src/main/server/needClear.ts`)
-takes it from his window alone: the local socket when no thread opened
-it and the host has his desktop, or a client key that holds approve.
-No thread, tool, bridge or Away path reaches it. Undo is the same call
-with `undo: true`.
+takes it from his window alone: a client key that holds approve, or the
+local socket of a host with his desktop once that socket has said the
+window’s secret. No thread, tool, bridge or Away path reaches it. Undo
+is the same call with `undo: true`.
+
+The window’s secret is what tells his window from a thread’s shell,
+which can open the same local socket. The main process makes 32 random
+bytes at each boot (`src/main/windowSecret.ts`). The window asks for
+them over the boot channel `window-secret`, which answers a window’s own
+page and no webview or subframe (`windowSecretFor`). The secret is in no
+environment variable, file, log, launch snapshot or URL, so a child
+process cannot read it. After the host’s hello the window sends it once
+as the text frame `#window <secret>` (`src/shared/windowProof.ts`), only
+to `ws://127.0.0.1:<port>`, and again on each new socket. The host
+compares it in constant time and marks that one socket’s principal
+`ownWindow` (`markOwnWindow`). A socket that named a `?thread=`, known
+or not, is never marked. A wrong secret marks nothing and the socket
+serves every other call as before. A headless host has no secret and
+marks no one; the box takes a clear from a paired key.
+
+Old and new code mix safely, as a code-only update can pair an old
+preload with new `out/` or the reverse. An old preload has no
+`getWindowSecret`, an old main has no handler, and an old host drops
+the frame it does not know: in each case the window connects as before
+and only Clear is refused.
+
+This guards one call. Every other local call still trusts the local
+socket as it did, the Outbox’s `mustBePerson` among them; asking the
+same mark there is a follow-up. A dev build with a debug port lets a
+local process drive the window itself; the installed app opens none.
 
 A cleared thread reads its true state without the mark (`needMark`,
 `features/needMark.ts`): a thread waiting on a question or approval
@@ -764,8 +794,8 @@ turn is its thread’s need: the same record clears it, here and in the
 brief (`ClearedOfMaster.failure`, `needsOf`), until the status moves. A
 master’s raised items and failed steps keep the board’s own Dismiss.
 
-Two limits. Two asks under one unchanged status are one clear. The
-phone and Classic receive the record and do not read it yet.
+One limit. The phone and Classic receive the record and do not read it
+yet.
 
 ## Overview
 
@@ -990,7 +1020,10 @@ outside the repository. For a code change, run the relevant tests with
   `navigation/routes.dom.test.tsx` and `frame/Frame.dom.test.tsx`.
 - Clearing a need lives in `src/shared/needEnds.test.ts`,
   `src/main/server/needClear.server.test.ts`, `features/needMark.test.ts`
-  and `features/clearNeed.dom.test.tsx`. Mark all read on Unread lives in
+  and `features/clearNeed.dom.test.tsx`; the window’s secret in
+  `src/main/windowSecret.test.ts`, `src/shared/windowProof.test.ts` and
+  `lib/connection/transport.test.ts`; the second card in
+  `src/main/server/sessions-held-questions.test.ts`. Mark all read on Unread lives in
   `features/overview/markRead.test.ts`. The tab’s thread controls live in
   `features/workspaceMenu/actions.dom.test.tsx`.
 - Layout tests cover reconnects, followers and old stars in

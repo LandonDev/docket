@@ -289,7 +289,7 @@
   window first, the server after its first frame ("The boot shell" below). Ahead of any window, each ended: the
   dev guard (a dev build without TEMP_CODE_USER_DATA exits) and the
   single-instance lock, the privileged schemes, ready, every IPC handler a
-  window may call (one that needs the server waits for it: `server-port`,
+  window may call (`window-secret` answers at once, one-docket.md; one that needs the server waits for it: `server-port`,
   the editor, the capture key, the accounts pages' `aliax:*`, the mirror's
   writes, the appshot listener; a Dock click, the Dock menu's and the
   menu's New Window wait in `windowsGate`, windowGate.ts, until the next

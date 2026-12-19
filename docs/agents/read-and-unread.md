@@ -152,7 +152,8 @@ one listed, with that stamp, and only on a computer in reach
 
 A cleared Needs you is a second mark the host owns
 (`sessions.need_cleared`, `session.clearNeed`). It never moves the read
-mark or `updatedAt`, and a read never clears a need
+mark or `updatedAt`, and a read never clears a need. A new card on the
+thread brings the need back
 ([One Docket](one-docket.md), "Clearing a Needs you").
 
 An explicit `session.markUnread` increments `sessions.unread_version` even

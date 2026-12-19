@@ -1217,7 +1217,8 @@ this is the short one.
   says why). In One Docket he can clear such a need by hand, on the row
   and on this line: `session.clearNeed` writes `clearedNeed` on the
   thread that owns the need, the host drops it when that thread's
-  status moves, and only his window may make the call (`needCleared`,
+  status moves or a new question or approval card is raised, and only
+  his window may make the call, known by the window's secret (`needCleared`,
   src/shared/needEnds.ts; src/main/server/needClear.ts; one-docket.md
   "Clearing a Needs you"). The line takes the record through
   lib/threads/needLinePort.ts, which Classic leaves empty. A master's
