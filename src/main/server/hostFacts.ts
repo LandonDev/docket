@@ -3,6 +3,7 @@ import type { AdmissionState } from '@shared/contract-admission'
 import type { CheckoutsFact } from '@shared/checkouts'
 import type { SyncStatus } from '@shared/syncStatus'
 import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, TIGHT_CPU, type HasFact, type HostFacts } from '@shared/hostFacts'
+import { drainPart, type DrainFact } from '@shared/updateDrain'
 
 /**
  * This computer's facts (docs/agents/host-load.md "Host facts"). The quick parts (load, threads, here) are read on
@@ -30,6 +31,8 @@ export interface HostFactsDeps {
   checkouts?: () => CheckoutsFact | null
   /** Each agent app's version as the Doctor last read it (binaries.ts `doctorVersions`), a slow part and on `appsMoved`. */
   apps?: () => Record<string, string>
+  /** An update draining here before its restart (updateDrain.ts), null with none; read at start and on `drainMoved`. */
+  drain?: () => DrainFact | null
   /** Every 40th quick read (ten minutes): the slow parts' own rounds (checkouts.ts), on this pace and no timer of theirs. */
   slow?: () => void
   cpus?: () => Pick<os.CpuInfo, 'times'>[]
@@ -75,6 +78,8 @@ export class HostFactsCollector {
   start(): void {
     this.readSlow()
     this.readQuick()
+    // Said from the first read on, as `none`: a reader that kept the last process's "updating" lets it go.
+    this.readDrain()
     this.told = { ...this.facts }
     this.started = true
   }
@@ -114,6 +119,18 @@ export class HostFactsCollector {
     if (!moved) return
     this.told = { ...this.told, ...moved }
     for (const fn of this.listeners) fn()
+  }
+
+  /** An update's drain began, moved or ended: its part again, said at once. */
+  drainMoved(): void {
+    if (!this.started) return
+    this.readDrain()
+    this.tell()
+  }
+
+  private readDrain(): void {
+    if (!this.deps.drain) return
+    this.set('drain', { ...drainPart(this.deps.drain(), this.now()) } as NonNullable<HostFacts['drain']>)
   }
 
   /** The updater moved (a download, a restart begun, a failure) or its setting did: the docket part again. */
@@ -178,7 +195,7 @@ export class HostFactsCollector {
   }
 
   /** A read that did not move its part keeps the old one, stamp and all: a stamp is when the part last moved. */
-  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts' | 'apps'>(name: K, now: NonNullable<HostFacts[K]>): void {
+  private set<K extends 'load' | 'threads' | 'here' | 'has' | 'docket' | 'sync' | 'checkouts' | 'apps' | 'drain'>(name: K, now: NonNullable<HostFacts[K]>): void {
     const had = this.facts[name]
     if (!had || partMoved(name, had, now)) this.facts[name] = now
   }

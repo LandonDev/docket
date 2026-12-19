@@ -46,6 +46,7 @@ import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
 import { startAgainNow } from './startAgain'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
+import type { DrainHold } from '@shared/updateDrain'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
@@ -1767,6 +1768,21 @@ export class Batches {
     return row ? this.specs(row) : []
   }
 
+  /** The steps running here that a restart would lose, for an update's drain (updateDrain.ts): a gate, a release, a
+   *  publish, a command, one waiting in its repo's line included. Never the deploy (it is the update), nor the land
+   *  step (no process: it is open from the first landing to the end). */
+  heldSteps(): DrainHold[] {
+    const out: DrainHold[] = []
+    for (const row of this.rows.values()) {
+      for (const s of row.steps) {
+        if (s.status !== 'running' || s.kind === 'deploy' || s.kind === 'land') continue
+        const of = this.deps.registry.get(row.masterId)?.title
+        out.push({ kind: s.kind === 'shell' ? 'step' : s.kind, ...(of ? { of } : {}) })
+      }
+    }
+    return out
+  }
+
   /** The one step of a built-in kind, when the list has it. */
   private byKind(row: StoredBatch, kind: Exclude<BatchStepSpec['kind'], 'shell'>): BatchStepSpec | null {
     return this.specs(row).find((s) => s.kind === kind) ?? null
@@ -3248,6 +3264,36 @@ export class Batches {
               return 'failed'
             }
           }
+          // The box runs this already (its own version for a tag, the released commit for a branch its last green deploy
+          // built): passed, with no request and no restart. A publish retried after its deploy, or a second master
+          // releasing the same commit, cut every turn on the box again for nothing.
+          {
+            const live = await this.liveDeployStatus()
+            if (this.disposed) return 'failed'
+            const runs = live && live.phase !== 'pending' && live.phase !== 'running' ? boxRuns(ref, commit, live) : null
+            if (runs) {
+              this.begin(row, spec.id, '')
+              this.logLine(row, spec.id, `== the box already runs ${runs}; nothing to deploy, no restart`)
+              this.end(row, spec.id, 'passed', `the box already runs ${runs}`)
+              if (this.runRecord(row)) this.accepted(row, this.step(row, spec.id))
+              this.save(row)
+              break
+            }
+            // Another deploy runs (another master's, of another commit): this one waits for it, then asks. The same
+            // deploy is joined by the trigger itself (hostJobs.ts `sameAsRunning`).
+            if (live && (live.phase === 'pending' || live.phase === 'running') && !sameTarget(ref, live)) {
+              this.begin(row, spec.id, `waiting for the deploy of ${live.target ?? 'the box'} to end`)
+              this.logLine(row, spec.id, `== a deploy of ${live.target ?? 'the box'} runs; this one waits for it to end`)
+              this.save(row)
+              const ended = await this.deployEnds()
+              if (this.disposed) return 'failed'
+              if (!ended) {
+                this.fail(master, row, spec.id, `The box deploy was not asked for: the deploy of ${live.target ?? 'the box'} before it did not end in ${Math.round(DEPLOY_WAIT_MS / 60_000)} minutes.`)
+                return 'failed'
+              }
+              if (!this.actStarts(row, true)) return 'deferred'
+            }
+          }
           row.deployRef = ref
           row.deployCommit = commit
           // Its own id, kept with the ref before the trigger fires: the follower closes on this deploy's end and no other's.
@@ -3263,7 +3309,14 @@ export class Batches {
             const live = (): void => {
               if (!this.actStarts(row, true)) throw new MasterGone()
             }
-            const asked = (await this.deps.deploy.deploy(ref, id, commit ?? undefined, live)) as { unbound?: string } | null
+            const asked = (await this.deps.deploy.deploy(ref, id, commit ?? undefined, live)) as { unbound?: string; id?: string | null; target?: string | null } | null
+            // The same deploy was running (this step's own, asked again after the restart it made, or another master's
+            // of the same commit): joined. The step follows that run, by its id, to its end and takes its outcome.
+            if (asked && 'id' in asked && asked.id !== id) {
+              row.deployId = asked.id ?? null
+              this.logLine(row, spec.id, `== the deploy of ${ref} was already running; following it to its end`)
+              this.save(row)
+            }
             // The box could not bind it (its updater, or its app, is older than the commit check): it deploys the
             // branch as fetched, and the step reads what went live when it ends.
             if (commit && asked?.unbound) {
@@ -3325,6 +3378,10 @@ export class Batches {
       for (const line of parts) {
         if (!line.trim()) continue
         this.logLine(row, spec.id, line)
+        // The box's drain before its restart (box-update's `DRAIN:` lines, the host's own words): the step's line
+        // says it on the board, "Updating after 3 threads reach a stopping point, within 2 minutes".
+        const drain = /^DRAIN: (Updating .*)$/.exec(line.trim())
+        if (drain) this.step(row, spec.id).detail = drain[1]!
         this.progress(row, spec.id, deployProgress(this.step(row, spec.id).log))
       }
     }
@@ -4683,6 +4740,30 @@ export class Batches {
     }
   }
 
+  /** The box's deploy status read now, or null when it does not answer (out of reach, an older box). */
+  private async liveDeployStatus(): Promise<DeployStatus | null> {
+    const deploy = this.deps.deploy
+    if (!deploy) return null
+    try {
+      return await Promise.race([Promise.resolve().then(() => deploy.status({ live: true })), new Promise<null>((r) => setTimeout(() => r(null), 10_000).unref?.())])
+    } catch {
+      return null
+    }
+  }
+
+  /** Wait for the deploy running on the box to end, up to DEPLOY_WAIT_MS: true once it has. */
+  private async deployEnds(): Promise<boolean> {
+    const until = this.now() + DEPLOY_WAIT_MS
+    while (!this.disposed && this.now() < until) {
+      await new Promise((r) => setTimeout(r, this.deployPollMs).unref?.())
+      const live = await this.liveDeployStatus()
+      if (live && live.phase !== 'pending' && live.phase !== 'running') return true
+    }
+    return false
+  }
+  /** How often a waiting deploy step reads the box (tests shorten it). */
+  deployPollMs = 10_000
+
   /** The `deploy_watch` tool: where the box's deploy stands now and, while
    *  one is pending or running, a <batch-report> to this master when it
    *  ends, so a master never polls host.deployStatus. The watch is kept on
@@ -5038,6 +5119,20 @@ export function builtCommit(log: readonly string[], ref: string): string | null 
   }
   return null
 }
+
+/** How long a deploy step waits for another master's deploy to end before asking for its own. */
+export const DEPLOY_WAIT_MS = 30 * 60_000
+
+/** What the box already runs of a deploy asked for, in words, or null: a tag of its own version, or (a branch bound to
+ *  a commit) the commit its last deploy built and passed with. */
+export function boxRuns(ref: string, commit: string | null, status: Pick<DeployStatus, 'version' | 'phase' | 'exit' | 'built'>): string | null {
+  if (/^v\d+\.\d+\.\d+$/.test(ref)) return status.version && `v${status.version}` === ref ? ref : null
+  if (commit && status.phase === 'done' && status.exit === 0 && status.built === commit) return `${ref} at ${commit.slice(0, 10)}`
+  return null
+}
+
+/** Whether a running deploy is of the ref asked for (whose commit the trigger compares when it joins). */
+const sameTarget = (ref: string, status: Pick<DeployStatus, 'target'>): boolean => status.target === ref
 
 /** Whether a deploy status speaks of the deploy a follower waits on: by its id when both name one. Where either names
  *  none (a host older than ids, or a row or watch from before them), the status is taken at its word only while one

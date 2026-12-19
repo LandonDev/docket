@@ -458,6 +458,58 @@
   `host.*` peer calls under the `devices` offer (`src/main/server/devices/`,
   `src/shared/contract-hostdevices.ts`, `surfaces/settings/hosts/Devices.tsx`).
   docs/box.md "Devices on the Mac".
+- The drain before a restart (src/main/server/updateDrain.ts,
+  src/shared/updateDrain.ts): box-update asks the running host to let its
+  work reach a stopping point before it restarts it
+  (`drain_before_restart` in scripts/box/box-update-lib.sh, run just before
+  `systemctl restart`, never before a rollback's). The ask is the file
+  `drain` in the deploy trigger's folder (its target, then the data folder
+  of the service it restarts, so no other Docket on the machine answers);
+  the host answers `drain.ack`, says its line in `drain.state` (copied into
+  the deploy log as `DRAIN: …`) and writes `drain.done` when the restart
+  may come. Meanwhile it starts no new turn (a send that would open one
+  waits queued, "Starting after the update", its words kept on disk), and
+  parks each running turn at its stopping point: the end of the tool call
+  in flight (`OpenCalls`), at once for a thread inside a wait
+  (`isWaitCall`: wait_for_agent and the like), or at the window's end for a
+  thread whose model is writing. Parking puts the harness down with the row
+  left running and its ledger row kept (`parkForUpdate`; the record of who
+  was parked is the setting `update.drain.parked`), so the boot brings it
+  back with `parkedNudge`'s one line: parked between two steps, nothing cut,
+  and the background commands that ended with it named. A thread's own
+  background commands get the same window, then end with the harness
+  (`waitedFor`: not a monitor, a cron or one older than the ceiling). A gate,
+  a release, a command step, a landing or a publish on this host
+  (`Batches.heldSteps`, `MergeReviews.inFlight`, the Publisher) holds the
+  restart until it ends, up to the ceiling, and the update then says which
+  it cuts. The window is `update.drain.windowSeconds` (default 300; 0 turns
+  the drain off) and the ceiling `update.drain.ceilingMinutes` (default 20),
+  sized from the box's record of 10 days to 2026-12-19: a tool call takes a
+  median 0.3 s and 129 s at the 99th percentile, and a 5-minute window lets
+  84% of updates cut nothing. box-update never fails for it: no answer in
+  10 s (an app older than the drain), no word in 25 minutes, or the ask
+  taken away, and it restarts, saying so. The state lives in the process:
+  a crash boots open, and a host that said go and saw no restart in 2
+  minutes, or whose ask was taken away, opens again and resumes what it
+  parked ("the update was called off"). A box whose installed box-update is
+  older than the ask (`updaterDrains`, read from the file) drains from the
+  deploy log instead: at `TRIAL:`, a minute or two before the restart, with
+  no hold on it, released if the deploy ends with no restart
+  (`LogDrain`). One Docket's notices bar says each draining computer's line
+  ("Updating the box in 2 min", the whole sentence its tooltip;
+  oneDocket/features/doors/DrainNotice.tsx, from the `drain` part of its
+  host facts), and a batch's deploy step says it on the board. Proof:
+  `env -u ELECTRON_RUN_AS_NODE NODE_ENV=production bun --preload
+  scripts/lib/electron-stub.ts scripts/prove-update-drain.ts` (ten scripted
+  threads, the real updater function, before and after).
+- A deploy step of a batch (batch.ts `deploy`) passes at once with no
+  request and no restart when the box already runs it (`boxRuns`: its own
+  version for a tag, the commit its last green deploy built for a bound
+  branch); joins the deploy running when it is the same (the same tag, or
+  master bound to the same commit: DeployTrigger answers with that run's id,
+  and the step follows that id), which is what each of the 12 "a deploy is
+  in progress" failures of 2026-12-06 to 19 was; and waits up to 30
+  minutes for another master's deploy to end before asking for its own.
 - A restart mid-turn: `resume_after_boot` is a live ledger (a row per
   thread on every running status in `SessionRegistry.append`, cleared when
   the turn settles), and the signal handlers and `before-quit` stamp the

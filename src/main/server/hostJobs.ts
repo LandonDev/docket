@@ -153,6 +153,10 @@ export interface DeployTriggerOptions {
   now?: () => number
   /** the installed root helpers a deploy bound to a commit relies on (`enforcesCommit`); tests point at the repo's */
   helpers?: { runner: string; update: string; lib: string }
+  /** Each chunk of the run's log, as whole lines (updateDrain.ts `LogDrain`: an older updater's restart is seen coming from them). */
+  heard?: (lines: string[]) => void
+  /** The run the files show ended. */
+  ended?: () => void
 }
 
 /** The root helpers stage 85 and 87 install, which a deploy runs. */
@@ -179,6 +183,23 @@ export function enforcesCommit(helpers: { runner: string; update: string; lib: s
   return null
 }
 
+/**
+ * Whether this box's installed updater asks the app to drain before it restarts it (updateDrain.ts `DrainDoor`): read
+ * from the file, as `enforcesCommit` reads its mark. Where it does not (it is older than the drain), the app drains by
+ * itself from the deploy's log and cannot hold the restart.
+ */
+export function updaterDrains(helpers: { update: string } = DEPLOY_HELPERS): boolean {
+  try {
+    return readFileSync(helpers.update, 'utf8').includes('drain_before_restart')
+  } catch {
+    return false
+  }
+}
+
+/** A deploy asked for while another runs, which is not the same deploy (the same is joined). The words the asker
+ *  reads, and the test for them where they crossed a link as text (batch.ts waits on it). */
+export const DEPLOY_BUSY = /^a deploy of .* is in progress/
+
 const mtimeMs = (path: string): number | null => {
   try {
     return Math.round(statSync(path).mtimeMs)
@@ -201,11 +222,14 @@ interface RunRecord {
   id: string
   ref: string
   after: number | null
+  /** the commit that request was bound to, when it was: a second ask for the same ref and commit joins the run */
+  commit?: string
 }
 
 export class DeployTrigger {
   readonly log = new HostLog('deploy', false)
-  private readonly dir: string
+  /** The trigger directory: the drain's door is in it too (updateDrain.ts `DrainDoor`). */
+  readonly dir: string
   private readonly installHint: string
   private readonly pollMs: number
   private readonly pickupMs: number
@@ -229,6 +253,8 @@ export class DeployTrigger {
     this.now = opts.now ?? Date.now
     this.version = opts.version
     this.helpers = opts.helpers ?? DEPLOY_HELPERS
+    this.onHeard = opts.heard
+    this.onEnded = opts.ended
     this.run = this.readRun()
     this.sync()
   }
@@ -236,7 +262,9 @@ export class DeployTrigger {
   private readRun(): RunRecord | null {
     try {
       const v = JSON.parse(readFileSync(join(this.dir, 'run'), 'utf8')) as Partial<RunRecord>
-      return typeof v.id === 'string' && typeof v.ref === 'string' ? { id: v.id, ref: v.ref, after: typeof v.after === 'number' ? v.after : null } : null
+      return typeof v.id === 'string' && typeof v.ref === 'string'
+        ? { id: v.id, ref: v.ref, after: typeof v.after === 'number' ? v.after : null, ...(typeof v.commit === 'string' ? { commit: v.commit } : {}) }
+        : null
     } catch {
       return null
     }
@@ -250,6 +278,19 @@ export class DeployTrigger {
       const m = /SOURCE: (?:clone of \S+ at|release asset \S+ \(sha256 verified\)) ([0-9a-f]{40})/.exec(line)
       if (m) this.built = m[1]
     }
+    if (lines.length) this.onHeard?.(lines)
+  }
+  private readonly onHeard?: (lines: string[]) => void
+  private readonly onEnded?: () => void
+
+  /** Whether the deploy the files show (pending or running) is the one now asked for: the same ref and, where both
+   *  were bound, the same commit. A tag names its commit. A run this host did not ask for (no record of it) is the
+   *  same only for a tag. */
+  private sameAsRunning(ref: string, commit: string | undefined): boolean {
+    if (this.log.status.target !== ref) return false
+    if (ref !== 'master') return true
+    const running = this.idNow(this.log.status.phase === 'pending') ? this.run : null
+    return !!running && !!commit && running.commit === commit
   }
 
   /** The id of the run the files show: the last request's while it waits or once the runner took it, else null (a run
@@ -295,11 +336,20 @@ export class DeployTrigger {
     if (unbound) commit = undefined
     this.sync()
     const phase = this.log.status.phase
-    if (phase === 'pending' || phase === 'running')
+    if (phase === 'pending' || phase === 'running') {
+      // The same deploy, asked for again (the step ran again after the restart its own deploy made, or another
+      // master's batch released the same commit): it joins the run, whose id the answer carries, and nothing new is
+      // requested. The asker follows that id to the run's end.
+      if (this.sameAsRunning(ref, asked)) {
+        this.log.append(`== deploy ${ref} asked for again; joined the one running\n`)
+        this.watch()
+        return this.status()
+      }
       throw new Error(`a deploy of ${this.log.status.target ?? 'the box'} is in progress; wait for it to finish`)
+    }
     const at = this.now()
     // The id first, then the request: a restart between the two leaves an id that no run's files match.
-    this.run = { id, ref, after: rawMtime(this.file('ref')) }
+    this.run = { id, ref, after: rawMtime(this.file('ref')), ...(asked ? { commit: asked } : {}) }
     const runTmp = join(this.dir, `.run.${process.pid}.tmp`)
     writeFileSync(runTmp, JSON.stringify(this.run), { mode: 0o644 })
     renameSync(runTmp, this.file('run'))
@@ -319,6 +369,8 @@ export class DeployTrigger {
     this.log.reset({ job: 'deploy', phase: 'pending', target: ref, startedAt: at, finishedAt: null, exit: null, stoppable: false, id })
     this.log.append(`== deploy ${ref} requested; waiting for the trigger\n`)
     if (unbound) this.log.append(`== not bound to ${asked}: ${unbound} is older than the commit check\n`)
+    if (!updaterDrains(this.helpers))
+      this.log.append(`== the installed box-update is older than the drain: the restart is not held for running work; \`${DEPLOY_HELPERS_HINT}\` as root installs it\n`)
     this.watch()
     return unbound ? { ...this.status(), unbound } : this.status()
   }
@@ -429,6 +481,7 @@ export class DeployTrigger {
         this.log.setStatus({ job: 'deploy', phase: 'done', target, startedAt, finishedAt, exit, stoppable: false, id, ...(this.built ? { built: this.built } : {}) })
       this.requested = null
       this.unwatch()
+      if (prev.phase !== 'done') this.onEnded?.()
       return
     }
     if (prev.phase !== 'running' || prev.target !== target || prev.id !== id)

@@ -200,3 +200,59 @@ vm_device_warning() {
   grep -rqsF 'machine.json' "$build/out/main" && return 0
   echo "WARN: the Windows VM runs with live resize, and this build does not read its run/machine.json: it would wake Windows on std VGA. Turn off live resize first (Settings → Work → Windows VM → Live resize → Turn off…), then deploy." >&2
 }
+
+# ── the drain before the restart ────────────────────────────────────────
+# drain_before_restart <target> <data dir>: ask the running host to let its
+# work reach a stopping point before box-update restarts it (the app's
+# src/main/server/updateDrain.ts). The ask is a file in the deploy trigger's
+# folder, <dir>/drain: the target, then the data folder of the service about
+# to be restarted, so no other Docket on the machine takes it for its own.
+# The host answers in drain.ack within seconds (it starts no new turn from
+# then on), says where it stands in drain.state (copied here, so the deploy
+# log shows it), and writes drain.done when the restart may come: every
+# running turn at a stopping point or its window over, and no gate, release,
+# landing or publish in flight, or the host's own ceiling reached.
+# Never fails the update: no folder, no answer (an app older than the drain,
+# a host that is down), an ask taken away, or BOX_DRAIN_MAX_SECONDS with no
+# word, each goes on to the restart and says so. BOX_DRAIN=0 skips it.
+# The folder is writable by the app's user: the ask is created exclusively
+# (never through a link), and the app's words are read as that user.
+_drain_read() {
+  if [[ $EUID == 0 ]]; then runuser -u agents -- head -c 400 "$1" 2>/dev/null; else head -c 400 "$1" 2>/dev/null; fi | tr -d '\000-\037\177'
+}
+drain_clear() {
+  local dir=${TEMP_CODE_DEPLOY_DIR:-/run/temp-code/deploy}
+  rm -f "$dir/drain" "$dir/drain.ack" "$dir/drain.state" "$dir/drain.done" 2>/dev/null || true
+}
+drain_before_restart() {
+  local target=$1 data=$2 dir=${TEMP_CODE_DEPLOY_DIR:-/run/temp-code/deploy}
+  local ack_s=${BOX_DRAIN_ACK_SECONDS:-10} max_s=${BOX_DRAIN_MAX_SECONDS:-1500} started=$SECONDS said= last=
+  if [[ ${BOX_DRAIN:-1} != 1 ]]; then echo 'DRAIN: skipped (BOX_DRAIN=0)'; return 0; fi
+  if [[ ! -d $dir ]]; then echo "DRAIN: skipped (no $dir: the deploy trigger is not installed)"; return 0; fi
+  drain_clear
+  if ! (set -o noclobber; printf '%s\n%s\n' "$target" "$data" > "$dir/drain") 2>/dev/null; then
+    echo 'DRAIN: skipped (the ask could not be written)'; return 0
+  fi
+  chmod 644 "$dir/drain" 2>/dev/null || true
+  while [[ ! -e $dir/drain.ack ]]; do
+    if ((SECONDS - started >= ack_s)); then
+      echo "DRAIN: the running host did not answer in ${ack_s}s (older than the drain, or down); restarting now"
+      return 0
+    fi
+    sleep 1
+  done
+  echo 'DRAIN: the host starts no new turns and lets running work reach a stopping point'
+  while [[ ! -e $dir/drain.done ]]; do
+    if [[ ! -e $dir/drain ]]; then echo 'DRAIN: the ask was taken away; restarting now'; return 0; fi
+    if ((SECONDS - started >= max_s)); then
+      echo "DRAIN: no go from the host in ${max_s}s; restarting now"
+      return 0
+    fi
+    said=$(_drain_read "$dir/drain.state" || true)
+    if [[ -n $said && $said != "$last" ]]; then echo "DRAIN: $said"; last=$said; fi
+    sleep 1
+  done
+  said=$(_drain_read "$dir/drain.done" || true)
+  echo "DRAIN PASS: ${said:-the host said go} ($((SECONDS - started))s)"
+  return 0
+}

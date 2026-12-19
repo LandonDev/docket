@@ -1,0 +1,156 @@
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { updaterDrains } from './hostJobs'
+import { DrainDoor, UpdateDrain, type DrainThread } from './updateDrain'
+
+/**
+ * box-update's half of the drain (scripts/box/box-update-lib.sh
+ * `drain_before_restart`) run for real, in bash, against the app's half (the
+ * door and the drain) in this process, over a scratch folder: the ask, the
+ * ack, the lines it copies into the deploy log, the go, and each way it goes
+ * on without one. No service, no restart: the function returning is the
+ * moment box-update would restart.
+ */
+const LIB = resolve(__dirname, '../../../scripts/box/box-update-lib.sh')
+const UPDATE = resolve(__dirname, '../../../scripts/box/box-update.sh')
+
+let dir: string
+let data: string
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'drain-dir-'))
+  data = mkdtempSync(join(tmpdir(), 'drain-data-'))
+})
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true })
+  rmSync(data, { recursive: true, force: true })
+})
+
+/** box-update's ask, as bash runs it; resolves with its output when it returns (the restart's moment). */
+function updater(env: Record<string, string> = {}, target = 'v1.0.541'): Promise<{ out: string; code: number | null; tookMs: number }> {
+  const at = Date.now()
+  return new Promise((done) => {
+    const child = spawn('bash', ['-c', `set -Eeuo pipefail; source '${LIB}'; drain_before_restart '${target}' '${data}'`], {
+      env: { ...process.env, TEMP_CODE_DEPLOY_DIR: dir, BOX_DRAIN_ACK_SECONDS: '2', BOX_DRAIN_MAX_SECONDS: '8', ...env }
+    })
+    let out = ''
+    child.stdout.on('data', (c) => (out += String(c)))
+    child.stderr.on('data', (c) => (out += String(c)))
+    child.on('close', (code) => done({ out, code, tookMs: Date.now() - at }))
+  })
+}
+
+/** The app's half on fake threads. */
+function app(threads: Map<string, DrainThread>, over: { windowMs?: number; holds?: () => { kind: 'gate' }[] } = {}) {
+  const parked: string[] = []
+  let closed = false
+  let door!: DrainDoor
+  const drain = new UpdateDrain({
+    threads: () => [...threads.values()],
+    park: async (id) => {
+      parked.push(id)
+      threads.delete(id)
+    },
+    resume: async () => {},
+    holds: over.holds ?? (() => []),
+    closeAdmission: (c) => {
+      closed = c
+    },
+    times: () => ({ windowMs: over.windowMs ?? 60_000, ceilingMs: 120_000 }),
+    onFact: (_fact, line) => door.state(line),
+    tickMs: 50
+  })
+  door = new DrainDoor(dir, data, drain, { pollMs: 50 })
+  door.start()
+  return { drain, door, parked, closed: () => closed, stop: () => (door.dispose(), drain.dispose()) }
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+describe('box-update asks before it restarts', () => {
+  it('the repo’s box-update carries the ask, which is how the app knows the installed one does', () => {
+    expect(updaterDrains({ update: UPDATE })).toBe(true)
+    const old = join(data, 'old-box-update')
+    writeFileSync(old, '#!/usr/bin/env bash\nsystemctl restart temp-code.service\n')
+    expect(updaterDrains({ update: old })).toBe(false)
+  })
+
+  it('waits for a thread to reach the end of its call, copies the host’s line into its log, and goes on the host’s word', async () => {
+    const threads = new Map<string, DrainThread>([['a', { id: 'a', status: 'running', calls: 1, waits: 0, jobs: [] }]])
+    const host = app(threads)
+    const run = updater()
+    await sleep(1500)
+    // Held: the host has acked and closed its door, and box-update has not returned.
+    expect(host.closed()).toBe(true)
+    expect(existsSync(join(dir, 'drain.ack'))).toBe(true)
+    expect(host.parked).toEqual([])
+    threads.get('a')!.calls = 0
+    host.drain.callEnded('a')
+    const { out, code } = await run
+    expect(code).toBe(0)
+    expect(host.parked).toEqual(['a'])
+    expect(out).toContain('DRAIN: the host starts no new turns and lets running work reach a stopping point')
+    expect(out).toContain('DRAIN: Updating after 1 thread reaches a stopping point, within a minute')
+    expect(out).toMatch(/DRAIN PASS: 1 thread parked at a stopping point \(\d+s\)/)
+    // The ask stays through the restart: taking it away would call the drain off.
+    expect(readFileSync(join(dir, 'drain'), 'utf8')).toBe(`v1.0.541\n${data}\n`)
+    host.stop()
+  }, 20_000)
+
+  it('goes on at once with nothing running', async () => {
+    const host = app(new Map())
+    const { out, tookMs } = await updater()
+    expect(out).toMatch(/DRAIN PASS: 0 threads parked at a stopping point/)
+    expect(tookMs).toBeLessThan(4000)
+    host.stop()
+  }, 20_000)
+
+  it('a host older than the drain answers nothing: the update goes on after the ack wait', async () => {
+    const { out, code, tookMs } = await updater()
+    expect(code).toBe(0)
+    expect(out).toContain('DRAIN: the running host did not answer in 2s (older than the drain, or down); restarting now')
+    expect(tookMs).toBeLessThan(6000)
+  }, 20_000)
+
+  it('a host that acks and then dies never holds the update past the hard limit', async () => {
+    // The ack of a host that crashed mid-drain: nothing more is ever written.
+    const run = updater({ BOX_DRAIN_MAX_SECONDS: '3' })
+    await sleep(700)
+    writeFileSync(join(dir, 'drain.ack'), '4242\n')
+    const { out, code, tookMs } = await run
+    expect(code).toBe(0)
+    expect(out).toContain('DRAIN: no go from the host in 3s; restarting now')
+    expect(tookMs).toBeLessThan(8000)
+  }, 20_000)
+
+  it('another Docket reading the same folder answers nothing', async () => {
+    const other = mkdtempSync(join(tmpdir(), 'drain-other-'))
+    const drain = new UpdateDrain({ threads: () => [], park: async () => {}, resume: async () => {}, holds: () => [], closeAdmission: () => {}, times: () => ({ windowMs: 1000, ceilingMs: 1000 }) })
+    const door = new DrainDoor(dir, other, drain, { pollMs: 50 })
+    door.start()
+    const { out } = await updater()
+    expect(out).toContain('did not answer in 2s')
+    expect(drain.active).toBe(false)
+    door.dispose()
+    rmSync(other, { recursive: true, force: true })
+  }, 20_000)
+
+  it('no trigger folder, or BOX_DRAIN=0: skipped, said, and the update goes on', async () => {
+    expect((await updater({ TEMP_CODE_DEPLOY_DIR: join(dir, 'nope') })).out).toContain('DRAIN: skipped (no ')
+    expect((await updater({ BOX_DRAIN: '0' })).out).toContain('DRAIN: skipped (BOX_DRAIN=0)')
+  }, 20_000)
+
+  it('box-update asks only before the restart of a host that runs, and clears the ask after it', () => {
+    const script = readFileSync(UPDATE, 'utf8')
+    const ask = script.indexOf('drain_before_restart "$ref" "$data"')
+    const restart = script.indexOf('systemctl restart temp-code.service\ndrain_clear')
+    expect(ask).toBeGreaterThan(0)
+    expect(restart).toBeGreaterThan(ask)
+    // Nothing between the ask and the restart can fail the update.
+    expect(script.slice(ask, restart).trim().split('\n')).toHaveLength(1)
+    // A rollback restarts at once: the build it leaves is the broken one.
+    expect(script.slice(script.indexOf('rollback() {'), script.indexOf('finish() {'))).not.toContain('drain_before_restart')
+  })
+})

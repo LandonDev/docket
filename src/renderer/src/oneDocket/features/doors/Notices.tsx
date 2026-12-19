@@ -22,6 +22,7 @@ import { limitStripChunk } from "../../../surfaces/chunks";
 import type { FramePorts } from "../../ports";
 import { workspaceLayout } from "../layout";
 import { closeNotice, forgetNotice, limitClosed, limitShown, updateShown, useAllClosed, useClosed, watchClosed, watchShown } from "./closed";
+import { DrainNotices } from "./DrainNotice";
 import "./doors.css";
 
 const LimitStrip = limitStripChunk.surface("LimitStrip");
@@ -174,6 +175,7 @@ export function Notices({ ports }: { ports: FramePorts }) {
   return (
     <NoticeBar>
       <Watched />
+      <DrainNotices />
       <SignIn />
       <Update ports={ports} />
       {stopped && <Limits />}
