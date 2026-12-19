@@ -129,6 +129,10 @@ export class MergeRefusal extends Error {
   merged?: true
   /** Git failed and the target could not be read after it: whether the commit is in the target is not known. */
   unknown?: true
+  /** A rebase stopped on these files: the branch and the target changed the same lines. */
+  conflicts?: string[]
+  /** A rebase applied cleanly and is not the change a merge would make (a merge commit on the branch was flattened). */
+  flattened?: true
 }
 
 /** A refusal because this host is closing: nothing was tried, and the caller is closing too (the batch's end leaves
@@ -449,39 +453,80 @@ export async function rebaseOnto(
   const from = own.from ?? (await git(worktree, ['rev-parse', `refs/heads/${branch}`])).trim()
   const base = (await git(worktree, ['merge-base', targetHead, from])).trim()
   if (base === targetHead) return { head: (await git(worktree, ['rev-parse', `refs/heads/${branch}`])).trim(), base, rebased: false }
-  await treeAt(worktree, own.tree, from)
+  const head = await rebaseIn(worktree, own.tree, { branch, target }, from, targetHead, !!own.from)
+  await bringAlong(worktree, branch, target, from, head, own.at)
+  return { head, base: targetHead, rebased: true, from }
+}
+
+/**
+ * The rebase alone: `from` onto `onto` in the app's own checkout `tree`, with no hook, touching no branch and no
+ * worktree of a thread's. Its commit is the answer. A conflict is refused with the files named
+ * (`MergeRefusal.conflicts`). `checked`: `from` was reviewed as a change to merge, so the rebased commit's tree must
+ * be the tree a plain merge of it gives, or it is refused (`MergeRefusal.flattened`).
+ */
+async function rebaseIn(cwd: string, tree: string, names: { branch: string; target: string }, from: string, onto: string, checked: boolean): Promise<string> {
+  const { branch, target } = names
+  await treeAt(cwd, tree, from)
   try {
-    await gitNoHooks(own.tree, ['rebase', targetHead])
+    await gitNoHooks(tree, ['rebase', onto])
   } catch {
     let conflicts: string[] = []
     try {
-      conflicts = (await git(own.tree, ['diff', '--name-only', '--diff-filter=U']))
+      conflicts = (await git(tree, ['diff', '--name-only', '--diff-filter=U']))
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean)
     } catch {
       /* the rebase may have failed before any conflict */
     }
-    await gitOk(own.tree, ['rebase', '--abort'])
-    throw new MergeRefusal(
-      `rebasing ${branch} onto ${target} (${targetHead.slice(0, 10)}) hit conflicts${conflicts.length ? ` in ${conflicts.join(', ')}` : ''}; the branch is as it was. Rebase it by hand, resolve them, and merge again.`
+    await gitOk(tree, ['rebase', '--abort'])
+    const refusal = new MergeRefusal(
+      `rebasing ${branch} onto ${target} (${onto.slice(0, 10)}) hit conflicts${conflicts.length ? ` in ${conflicts.join(', ')}` : ''}; the branch is as it was. Rebase it by hand, resolve them, and merge again.`
     )
+    if (conflicts.length) refusal.conflicts = conflicts
+    throw refusal
   }
-  const head = (await git(own.tree, ['rev-parse', 'HEAD'])).trim()
+  const head = (await git(tree, ['rev-parse', 'HEAD'])).trim()
   // The checked head was reviewed as a change to merge into the target. A rebase that applies cleanly can still
   // make another: a merge commit is flattened and what it resolved by hand is gone. The rebased commit lands on that
   // review only when its tree is the one a plain merge of the checked head into the target gives, read as trees so
   // no diff setting (submodules, a text conversion) can hide a difference.
-  if (own.from) {
-    const merged = (await git(own.tree, ['merge-tree', '--write-tree', targetHead, from]).catch(() => '')).split('\n')[0].trim()
-    const rebased = (await git(own.tree, ['rev-parse', `${head}^{tree}`])).trim()
+  if (checked) {
+    const merged = (await git(tree, ['merge-tree', '--write-tree', onto, from]).catch(() => '')).split('\n')[0].trim()
+    const rebased = (await git(tree, ['rev-parse', `${head}^{tree}`])).trim()
     if (merged !== rebased) {
-      throw new MergeRefusal(`rebasing ${branch} onto ${target} (${targetHead.slice(0, 10)}) did not give what merging it would (a merge commit on the branch was flattened, or the two disagree on a file), so the result is not the change that was checked. Nothing was merged; the branch is as it was. Rebase it by hand and merge again: that head is checked afresh.`)
+      const refusal = new MergeRefusal(`rebasing ${branch} onto ${target} (${onto.slice(0, 10)}) did not give what merging it would (a merge commit on the branch was flattened, or the two disagree on a file), so the result is not the change that was checked. Nothing was merged; the branch is as it was. Rebase it by hand and merge again: that head is checked afresh.`)
+      refusal.flattened = true
+      throw refusal
     }
   }
+  return head
+}
+
+/**
+ * The rebase a landing would make, tried and nothing else: `from` (a commit of `branch`) onto `onto`, the target's
+ * head now when none is named, in the app's own checkout `tree`. No branch moves and no thread's worktree is
+ * touched, so it can run at the moment of the call, before any wait (mergeReview.ts `conflictsNow`), and build a
+ * stack of waiting landings, each on the one before (`onto`). `rebased` false when `onto` already leads to `from`.
+ * Throws the refusal the landing's own rebase would: a conflict with its files, or a rebase that is not the merge.
+ */
+export async function tryRebase(cwd: string, tree: string, branch: string, target: string, from: string, onto?: string): Promise<{ head: string; base: string; rebased: boolean }> {
+  const at = onto ?? (await git(cwd, ['rev-parse', `refs/heads/${target}`])).trim()
+  const base = (await git(cwd, ['merge-base', at, from])).trim()
+  if (base === at) return { head: from, base, rebased: false }
+  return { head: await rebaseIn(cwd, tree, { branch, target }, from, at, true), base: at, rebased: true }
+}
+
+/**
+ * A branch and the worktree it is checked out in, brought from `from` to `head`, the commit a rebase of `from` made:
+ * the files the way a checkout would bring them (`git read-tree -m -u`), then the branch by compare-and-swap. Work
+ * its thread has not committed stays; where it is in the way, or the thread left the branch or committed meanwhile,
+ * it is refused and the branch is as its thread left it.
+ */
+export async function bringAlong(worktree: string, branch: string, target: string, from: string, head: string, at?: (step: 'rebased' | 'files') => Promise<void>): Promise<void> {
   const ref = `refs/heads/${branch}`
   const movedWords = `${branch} moved while it was landing (it was at ${from.slice(0, 10)} when the landing read it, and was no longer when its rebase onto ${target} was done), so the newer commits were not reviewed or gated. Nothing was merged, and ${branch} is as its thread left it. Land the new head with another call.`
-  await own.at?.('rebased')
+  await at?.('rebased')
   // The rebase took a while, and the thread is free: its worktree is read again before anything of it is touched,
   // the branch it is on and the commit that branch is at.
   const still = await branchOf(worktree)
@@ -499,26 +544,25 @@ export async function rebaseOnto(
     throw new MergeRefusal(`${worktree} holds work that is not committed and is in the way of ${target}'s new commits (${why}). Commit it or move it aside, and merge again. Nothing was merged; ${branch} is as it was.`)
   }
   const here = async (): Promise<string[]> => (await git(worktree, ['rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD']).catch(() => '')).split('\n').map((l) => l.trim())
-  await own.at?.('files')
+  await at?.('files')
   // Still on the branch, at the checked head? One read of both.
-  let at = await here()
+  let now = await here()
   // It left for another branch. Its files are that branch's now and are not touched again: putting "ours" back
   // there could take out what that branch itself tracks. What the switch carried along is said, not guessed at.
   const leftWords = `${worktree} left ${branch} while ${branch} was landing. Nothing was merged; the branch is as it was. ${target}'s new commits may be left staged in that worktree on the branch it is on now (git status there says). Check ${branch} out there and merge again.`
-  if (at[1] !== ref) throw new MergeRefusal(leftWords)
+  if (now[1] !== ref) throw new MergeRefusal(leftWords)
   // Its thread committed in that instant: the commit holds the target's new commits as its own change, and the files are that commit's.
-  if (at[0] !== from) throw new MergeRefusal(movedWords)
+  if (now[0] !== from) throw new MergeRefusal(movedWords)
   try {
     await git(worktree, ['update-ref', '-m', `merge_branch: rebased onto ${target}`, ref, head, from])
   } catch {
     // Not at the checked head any more. Files still on the branch at that head are put back; after a commit they
     // are that commit's, and after a switch the other branch's.
-    at = await here()
-    if (at[1] !== ref) throw new MergeRefusal(leftWords)
-    if (at[0] === from) await gitOk(worktree, ['read-tree', '-m', '-u', head, from])
+    now = await here()
+    if (now[1] !== ref) throw new MergeRefusal(leftWords)
+    if (now[0] === from) await gitOk(worktree, ['read-tree', '-m', '-u', head, from])
     throw new MergeRefusal(movedWords)
   }
-  return { head, base: targetHead, rebased: true, from }
 }
 
 // ── the app's own checkouts of a commit ────────────────────────────────
