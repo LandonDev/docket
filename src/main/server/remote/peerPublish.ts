@@ -1,4 +1,4 @@
-import { MacWentOffline, PUBLISH_OFFER, PublishWaits, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
+import { MacWentOffline, PUBLISH_DEADLINE_MS, PUBLISH_OFFER, PublishWaits, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
 import { ANY_MAC, type MacChoice } from './macChoice'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 
@@ -47,14 +47,16 @@ export class PeerPublish {
   start(
     sessionId: string,
     args: PublishStartArgs,
-    onLine: (line: string) => void
+    onLine: (line: string) => void,
+    /** the Mac `resolveMac` chose for this run: asked, and no other */
+    mac?: string
   ): { done: Promise<PublishRun>; stop: () => Promise<void> } {
-    const envId = this.resolveMac(sessionId)
+    const envId = mac ?? this.resolveMac(sessionId)
     const caller = { environmentId: this.deps.environmentId, sessionId }
     const callId = PeerCalls.newCallId()
     let partial = ''
     const done = this.deps.calls
-      .call<PublishRun>(envId, 'publish.start', { caller, args }, 90 * 60_000, {
+      .call<PublishRun>(envId, 'publish.start', { caller, args }, PUBLISH_DEADLINE_MS, {
         callId,
         onProgress: ({ chunk }) => {
           const lines = (partial + chunk).split('\n')

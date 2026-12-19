@@ -223,6 +223,26 @@ export async function uploadFiles(opts: { repo: string; tag: string; files: read
   const tries = deps.tries ?? UPLOAD_TRIES
   const release = await gh.release(opts.tag)
   const done: Uploaded[] = []
+  // A feed file already on the release names files of another build: while one of them is replaced, that feed would
+  // offer an installer whose checksum no longer matches. So it goes first, and up again last.
+  const feedNames = new Set((opts.last ?? []).map((f) => basename(f)))
+  const before = await gh.assets(release)
+  const feedHeld = before.filter((a) => feedNames.has(a.name))
+  if (feedHeld.length) {
+    let replacing = false
+    for (const file of opts.files) {
+      const there = before.find((a) => a.name === basename(file))
+      if (!there || there.size !== statSync(file).size || (await gh.held(there)) !== (await sha256Of(file))) {
+        replacing = true
+        break
+      }
+    }
+    if (replacing)
+      for (const asset of feedHeld) {
+        log(`${asset.name}: removed first, since a file it names is sent again; it goes up last`)
+        await gh.remove(asset)
+      }
+  }
   for (const file of [...opts.files, ...(opts.last ?? [])]) {
     const name = basename(file)
     const size = statSync(file).size

@@ -23,8 +23,8 @@ function site(files: Record<string, string | { size: number } | { status: number
 
 describe('a feed file', () => {
   it('gives its version, the file it names and that file size', () => {
-    expect(parseFeedFile(MAC_YML('1.0.537', 164_000_000))).toEqual({ version: '1.0.537', path: 'Docket-1.0.537-arm64.zip', size: 164_000_000 })
-    expect(parseFeedFile('nothing here')).toEqual({ version: null, path: null, size: null })
+    expect(parseFeedFile(MAC_YML('1.0.537', 164_000_000))).toEqual({ version: '1.0.537', path: 'Docket-1.0.537-arm64.zip', size: 164_000_000, sha512: 'abc==' })
+    expect(parseFeedFile('nothing here')).toEqual({ version: null, path: null, size: null, sha512: null })
   })
 })
 
@@ -61,6 +61,26 @@ describe('what a release has live', () => {
     expect(missing.asked).toEqual(['GET download/v1.0.537/latest.yml', 'HEAD download/v1.0.537/temp-code-1.0.537-setup.exe'])
     const short = site({ 'download/v1.0.537/latest.yml': WIN_YML('1.0.537', 900), 'download/v1.0.537/temp-code-1.0.537-setup.exe': { size: 512 } })
     expect(await halfOf('1.0.537', 'latest.yml', { fetch: short.fetch })).toBe('absent')
+  })
+
+  it("with verify, reads the installer whole and holds it to the feed's sha512", async () => {
+    const { createHash } = await import('node:crypto')
+    const bytes = Buffer.from('MZ installer bytes')
+    const sha = createHash('sha512').update(bytes).digest('base64')
+    const yml = `version: 1.0.537\nfiles:\n  - url: temp-code-1.0.537-setup.exe\n    sha512: ${sha}\n    size: ${bytes.length}\npath: temp-code-1.0.537-setup.exe\nsha512: ${sha}\n`
+    const serve = (body: Buffer) =>
+      (async (input: RequestInfo | URL) => {
+        const path = String(input).replace('https://github.com/LandonDev/docket/releases/', '')
+        if (path === 'download/v1.0.537/latest.yml') return new Response(yml)
+        if (path === 'download/v1.0.537/temp-code-1.0.537-setup.exe') return new Response(body)
+        return new Response('Not Found', { status: 404 })
+      }) as typeof fetch
+    expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(bytes), verify: true })).toBe('live')
+    // Another build's installer of the same size: the size passes it, the hash does not.
+    const other = Buffer.from('MZ installer byteZ')
+    expect(other.length).toBe(bytes.length)
+    expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(other) })).toBe('live')
+    expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(other), verify: true })).toBe('absent')
   })
 
   it('holds a feed file that names another version to be absent', async () => {

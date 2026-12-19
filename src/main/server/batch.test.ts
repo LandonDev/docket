@@ -9634,17 +9634,56 @@ describe('Batches: a publish that checks before it says failed', () => {
     expect(steps(b.get('m')).publish).toEqual(['failed', 'The publish of v1.0.277 was stopped while it waited for MacBook Pro.'])
   })
 
-  it('a Mac that went offline mid-publish, with the release not out, is asked again when it is back', async () => {
+  it('a Mac that drops mid-publish is asked nothing more: its run is followed on the feed, and it passes when the release goes out', async () => {
+    const feed = fakeFeed()
+    let reads = 0
+    const releaseState = async (version: string) => {
+      // Live at "minute 6": the sixth read after the drop.
+      if (++reads === 8) feed.live('1.0.277')
+      return feed.releaseState(version)
+    }
+    const { w, b, review } = ending({ releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.fail(new MacWentOffline())
+    await until(() => /reading the feed each minute/.test(steps(b.get('m')).publish[1] as string))
+    expect(steps(b.get('m')).publish).toEqual(['running', "the Mac's run goes on; reading the feed each minute, 90 min left"])
+    await run
+    // One ask only, and the release out is a pass.
+    expect(w.publish.calls).toHaveLength(1)
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+    expect(b.get('m').steps[3].log).toContain("== The Mac's publish (env_mac) failed: the Mac went offline during the publish: the Mac is asked nothing more; its own run may still make v1.0.277, so the feed is read each minute until the publish's deadline")
+    expect(w.reports.filter((r) => r.status === 'failed')).toEqual([])
+  })
+
+  it('a Mac that answers "a publish is already running" is not asked again either, and the step follows the feed', async () => {
+    const feed = fakeFeed()
+    let reads = 0
+    const releaseState = async (version: string) => {
+      if (++reads === 4) feed.live('1.0.277')
+      return feed.releaseState(version)
+    }
+    const { w, b, review } = ending({ releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'a publish is already running' })
+    await run
+    expect(w.publish.calls).toHaveLength(1)
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+  })
+
+  it("a followed run fails only at the publish's own deadline, saying what the feed serves", async () => {
     const feed = fakeFeed()
     const { w, b, review } = ending({ releaseState: feed.releaseState })
     const run = review()
     await until(() => w.publish.calls.length === 1)
     w.publish.fail(new MacWentOffline())
-    await until(() => w.publish.calls.length === 2)
-    expect(b.get('m').steps[3].log).toContain("== The Mac's publish (env_mac) failed: the Mac went offline during the publish; Mac files not there, Windows files not there; the feed serves v1.0.276: v1.0.277 is not out, so the Mac is asked again")
-    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await until(() => /reading the feed each minute/.test(steps(b.get('m')).publish[1] as string))
+    w.tick(91 * 60_000)
     await run
-    expect(steps(b.get('m')).publish[0]).toBe('passed')
+    expect(steps(b.get('m')).publish[0]).toBe('failed')
+    expect(w.reports.at(-1)).toMatchObject({ status: 'failed', text: expect.stringContaining("Its run was followed on the feed until the publish's deadline, and v1.0.277 is not out: Mac files not there") })
+    expect(w.publish.calls).toHaveLength(1)
   })
 
   it('does not publish an older release over a later one, and says why', async () => {
@@ -9679,6 +9718,53 @@ describe('Batches: a publish that checks before it says failed', () => {
     expect(steps(b.get('n')).publish).toEqual(['passed', `${steps(b.get('m')).publish[1]}, by the publish "T m" started`])
   })
 
+  it("gives the Mac's own Windows pass its time when its run was not seen to end, and builds nothing when that pass gets there", async () => {
+    const feed = fakeFeed()
+    // Live for the Mac before any Mac is asked: whoever published it may still be in its Windows pass.
+    feed.live('1.0.277', 'absent')
+    const builds: string[] = []
+    const windowsHalf = { build: (job: { version: string }) => (builds.push(job.version), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }) }
+    const { b, review } = ending({ releaseState: feed.releaseState, windowsHalf, winGraceMs: 80 })
+    await review()
+    await until(() => b.get('m').steps[3].log.some((l) => l.includes("the Mac's own Windows pass is given until")))
+    // The Mac's pass adds the files while the grace runs; after it, the release is read again.
+    feed.set({ windows: 'live' })
+    await until(() => b.get('m').steps[3].log.includes('== v1.0.277: Mac half live, Windows half live'))
+    expect(builds).toEqual([])
+  })
+
+  it('an older version waiting for its Mac ends when a newer one is in line, and the newer one publishes', async () => {
+    const feed = fakeFeed()
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('n'), meta('c', { masterId: 'n', createdAt: 3 })] })
+    w.set('n', { isMaster: true })
+    w.registry.hasCompletedTurn = () => true
+    let releases = 0
+    w.setOutcome((o) =>
+      o.step === 'release' && ++releases === 2
+        ? { log: `pushed master at ${o.expect ?? 'c0ffee0000000000000000000000000000000000'} and release-278 to origin\nreleased v278 (tag release-278, package.json 1.0.278) — publish it with: bun run release:publish` }
+        : {}
+    )
+    w.publish.waitFor('MacBook Pro', 'it is not linked')
+    const b = w.make({ ...quick, releaseState: feed.releaseState })
+    for (const [m, child] of [['m', 'a'], ['n', 'c']]) {
+      b.setRules(m, { steps: [S.land, S.gate, S.release, S.publish] })
+      b.landed(w.landed(child))
+    }
+    const first = b.review('m')
+    await until(() => steps(b.get('m')).publish[1] === 'waiting for MacBook Pro: it is not linked')
+    const second = b.review('n')
+    await first
+    expect(steps(b.get('m')).publish).toEqual(['skipped', 'not published: v1.0.278, a later release, is in line to publish and holds everything v1.0.277 has'])
+    await until(() => steps(b.get('n')).publish[1] === 'waiting for MacBook Pro: it is not linked')
+    w.publish.macBack()
+    await until(() => w.publish.calls.length === 1)
+    expect(w.publish.calls[0].args.version).toBe('1.0.278')
+    w.publish.line('phase ✓ total 4m12s 1.0.278')
+    await second
+    await until(() => steps(b.get('n')).publish[0] !== 'running')
+    expect(steps(b.get('n')).publish[0]).toBe('passed')
+  })
+
   it('builds the Windows half here from the tag when the Mac half is live without it, and reports each half apart', async () => {
     const feed = fakeFeed()
     feed.live('1.0.277', 'absent')
@@ -9690,7 +9776,7 @@ describe('Batches: a publish that checks before it says failed', () => {
         return { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }
       }
     }
-    const { w, b, review } = ending({ releaseState: feed.releaseState, windowsHalf })
+    const { w, b, review } = ending({ releaseState: feed.releaseState, windowsHalf, winGraceMs: 0 })
     await review()
     await until(() => w.reports.some((r) => r.text.includes('Windows files were missing')))
     expect(builds).toEqual([{ cwd: expect.any(String), version: '1.0.277', sha: 'c0ffee0000000000000000000000000000000000' }])
@@ -9699,7 +9785,7 @@ describe('Batches: a publish that checks before it says failed', () => {
 
     // Its build failing: the Mac's release stays live, and the master is told how to add them by hand.
     const failing = { build: () => ({ done: Promise.resolve({ ok: false, text: 'the upload of temp-code-1.0.277-setup.exe failed 6 times: GitHub answered 503' }), stop: () => {} }) }
-    const e2 = ending({ releaseState: feed.releaseState, windowsHalf: failing })
+    const e2 = ending({ releaseState: feed.releaseState, windowsHalf: failing, winGraceMs: 0 })
     await e2.review()
     await until(() => e2.w.reports.some((r) => r.text.includes('NOT on the release')))
     expect(steps(e2.b.get('m')).publish[0]).toBe('passed')

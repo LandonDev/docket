@@ -15,8 +15,10 @@
 #     --dist DIR     where the files are made and read (default dist)
 #
 # A release that already has its Windows files (the Mac's own pass got there
-# first, or a run before this one) is left as it is: nothing is built or
-# uploaded twice, and the script exits 0.
+# first, or a run before this one), read before the build and again right
+# before the upload, is left as it is: nothing is built or uploaded twice, and
+# the script exits 0. A release that cannot be read stops the script: nothing
+# is built or uploaded on a guess.
 #
 # The upload is scripts/release-upload.ts: one file at a time, a 408, a 429, a
 # 5xx or a dropped connection tried again after a wait that doubles, each file
@@ -78,6 +80,23 @@ fail() {
   exit 1
 }
 
+# The Windows half already there and whole (latest.yml names an installer that
+# matches its sha512): exit 0, touching nothing. Not there: go on. Unread: stop,
+# since a build on a guess could replace the files another pass just made.
+already_live() {
+  LIVE=0
+  bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml >>"$LOG" 2>"$WHY" || LIVE=$?
+  case $LIVE in
+    0)
+      echo "phase ✓ windows $(fmt $(( $(now) - T0 )))"
+      echo "windows: v$VERSION already has its Windows files; $1"
+      exit 0
+      ;;
+    1) ;;
+    *) fail "the release's Windows files could not be read ($(tail -1 "$WHY")); nothing built or uploaded" ;;
+  esac
+}
+
 [ -n "$VERSION" ] || fail "package.json version is not 1.0.N"
 if [ "$DRY" = 0 ]; then
   if [ -n "$TEMP_CODE_RELEASE_API" ]; then
@@ -92,11 +111,7 @@ if [ "$DRY" = 0 ]; then
   # The release's own build: its files come from the commit its tag names.
   [ "$(git rev-parse -q --verify "v$VERSION^{commit}")" = "$SHA" ] ||
     fail "HEAD is not v$VERSION: check out the release's tag first"
-  if bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml >>"$LOG" 2>&1; then
-    echo "phase ✓ windows $(fmt $(( $(now) - T0 )))"
-    echo "windows: v$VERSION already has its Windows files; nothing built or uploaded"
-    exit 0
-  fi
+  already_live "nothing built or uploaded"
 fi
 
 if [ "$UPLOAD_ONLY" = 1 ]; then
@@ -120,13 +135,17 @@ fi
 
 # One file at a time, each tried again and checked; latest.yml last. Then the
 # feed read back, and Latest put back if adding files moved it.
+# Read again right before the upload: the Mac's own pass may have added the
+# files while this one built, and its files are never replaced by this one's.
+already_live "another pass added them while this one built; nothing uploaded"
 RC=$(mktemp "${TMPDIR:-/tmp}/tc-win-rc.XXXXXX")
 trap 'rm -f "$WHY" "$RC"' EXIT
 {
+  rc=0
   bun scripts/release-upload.ts put --tag "v$VERSION" --feed "$DIST/latest.yml" \
     "$DIST/temp-code-$VERSION-setup.exe" "$DIST/temp-code-$VERSION-setup.exe.blockmap" \
-    "$DIST/Docket-$VERSION-win-x64.zip" 2>"$WHY"
-  echo $? >"$RC"
+    "$DIST/Docket-$VERSION-win-x64.zip" 2>"$WHY" || rc=$?
+  echo "$rc" >"$RC"
 } | tee -a "$LOG" | grep --line-buffered '^windows: ' || true
 cat "$WHY" >>"$LOG"
 [ "$(cat "$RC")" = 0 ] || fail "$(tail -1 "$WHY")"
