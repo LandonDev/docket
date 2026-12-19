@@ -40,8 +40,8 @@ export const releaseNumber = (version: string | null | undefined): number | null
   return m ? Number(m[1]) : null
 }
 
-/** A feed file's version, the file it names and that file's size (electron-builder's latest*.yml). */
-export function parseFeedFile(text: string): { version: string | null; path: string | null; size: number | null } {
+/** A feed file's version, the file it names, that file's size and sha512 (electron-builder's latest*.yml). */
+export function parseFeedFile(text: string): { version: string | null; path: string | null; size: number | null; sha512: string | null } {
   const version = /^version:\s*(\S+)\s*$/m.exec(text)?.[1] ?? null
   const sizes = new Map<string, number>()
   let url: string | null = null
@@ -52,7 +52,8 @@ export function parseFeedFile(text: string): { version: string | null; path: str
     if (size && url) sizes.set(url, Number(size[1]))
   }
   const path = /^path:\s*(\S+)\s*$/m.exec(text)?.[1] ?? [...sizes.keys()][0] ?? null
-  return { version, path, size: path ? (sizes.get(path) ?? null) : null }
+  const sha512 = /^sha512:\s*['"]?([A-Za-z0-9+/=]+)['"]?\s*$/m.exec(text)?.[1] ?? null
+  return { version, path, size: path ? (sizes.get(path) ?? null) : null, sha512 }
 }
 
 const base = (deps: FeedDeps): string => `${deps.web ?? RELEASE_WEB}/${deps.repo ?? RELEASE_REPO}/releases`
@@ -67,18 +68,44 @@ async function read(url: string, deps: FeedDeps, method: 'GET' | 'HEAD' = 'GET')
   }
 }
 
-/** One half of release `version`: its own feed file names it, and the file that names is there at its size. */
-export async function halfOf(version: string, feedFile: 'latest-mac.yml' | 'latest.yml', deps: FeedDeps = {}): Promise<Half> {
+/**
+ * One half of release `version`: its own feed file names it, and the file that names is there at its size. With
+ * `verify`, the file is read whole and its sha512 held to the feed's (what an install checks): a feed that names
+ * another build's installer reads absent. Without it, live means the name and the size match, not the hash: the
+ * engine's every-minute reads stay a HEAD, and the box's Windows build verifies before it uploads anything.
+ */
+export async function halfOf(version: string, feedFile: 'latest-mac.yml' | 'latest.yml', deps: FeedDeps & { verify?: boolean } = {}): Promise<Half> {
   const at = `${base(deps)}/download/v${version}`
   const res = await read(`${at}/${feedFile}`, deps)
   if (typeof res === 'string') return res
   const feed = parseFeedFile(await res.text().catch(() => ''))
   if (feed.version !== version || !feed.path) return 'absent'
-  const file = await read(`${at}/${encodeURIComponent(feed.path)}`, deps, 'HEAD')
+  const url = `${at}/${encodeURIComponent(feed.path)}`
+  if (deps.verify) {
+    if (!feed.sha512) return 'absent'
+    const whole = await sha512Of(url, deps)
+    return whole === null ? 'unknown' : whole === 'absent' ? 'absent' : whole === feed.sha512 ? 'live' : 'absent'
+  }
+  const file = await read(url, deps, 'HEAD')
   if (typeof file === 'string') return file
   const length = Number(file.headers.get('content-length'))
   // A size the answer does not give is not held against it; one it gives must be the feed's.
   return feed.size !== null && Number.isFinite(length) && length > 0 && length !== feed.size ? 'absent' : 'live'
+}
+
+/** A public file read whole, its sha512 in base64 as electron-builder writes it; 'absent' on a 404, null when unread. */
+async function sha512Of(url: string, deps: FeedDeps): Promise<string | 'absent' | null> {
+  try {
+    const res = await (deps.fetch ?? fetch)(url, { redirect: 'follow', signal: AbortSignal.timeout(20 * 60_000) })
+    if (res.status === 404) return 'absent'
+    if (!res.ok || !res.body) return null
+    const { createHash } = await import('node:crypto')
+    const hash = createHash('sha512')
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) hash.update(chunk)
+    return hash.digest('base64')
+  } catch {
+    return null
+  }
 }
 
 /** The version the feed serves now (latest-mac.yml of `releases/latest`), or null when it cannot be read. */

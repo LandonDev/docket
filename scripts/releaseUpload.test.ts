@@ -161,6 +161,25 @@ describe('the upload of a release file', () => {
     await expect(uploadFiles({ repo: REPO, tag: TAG, files: [] }, quick(draft))).rejects.toThrow(`${TAG} is not a published release`)
   })
 
+  it('removes a feed file already on the release first when a file it names is sent again, and sends it last', async () => {
+    const d = dist()
+    const server = await standIn()
+    await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed] }, quick(server))
+    // Another build's installer: the feed on the release names the old one until it is gone.
+    writeFileSync(d.installer, Buffer.from('MZ'.repeat(4001)))
+    server.asked.length = 0
+    const lines: string[] = []
+    await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed] }, { ...quick(server), log: (l) => lines.push(l) })
+    const acts = server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))
+    expect(acts).toEqual([`DELETE ${names.feed}`, `DELETE ${names.installer}`, `POST upload ${names.installer}`, `POST upload ${names.feed}`])
+    expect(lines[0]).toBe(`${names.feed}: removed first, since a file it names is sent again; it goes up last`)
+
+    // Every file it names already there and whole: the feed stays.
+    server.asked.length = 0
+    await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed] }, quick(server))
+    expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([])
+  })
+
   it('puts Latest back when adding files moved it', async () => {
     const d = dist()
     const server = await standIn({ latest: 'v1.0.10' })
@@ -234,6 +253,35 @@ describe.skipIf(!bunDir)('release-publish-win.sh --upload-only', () => {
     expect(out).toContain('phase ✗ windows')
     expect(out).toMatch(new RegExp(`proof ✗ windows the upload of ${names.zip.replaceAll('.', '\\.')} failed: GitHub answered 403: Forbidden, log .*windows\\.log`))
     expect(server.files.has(names.feed)).toBe(false)
+  })
+
+  it("uploads nothing when the Mac's own pass adds the files while this one builds", { timeout: 150_000 }, async () => {
+    const d = dist()
+    const server = await standIn()
+    const repo = scratchRepo()
+    // The first read finds no Windows half; the Mac's pass then puts its four files up, as it would mid-build.
+    let reads = 0
+    server.afterPublic = (line) => {
+      if (line !== `GET download ${names.feed}` || ++reads !== 1) return
+      for (const [file, name] of [[d.installer, names.installer], [d.blockmap, names.blockmap], [d.zip, names.zip], [d.feed, names.feed]] as const)
+        server.files.set(name, { id: 900 + server.files.size, name, bytes: readFileSync(file), state: 'uploaded', digest: true })
+    }
+    const { status, out } = await run(repo, server, ['--upload-only', '--dist', d.dir])
+    expect(status).toBe(0)
+    expect(out).toContain(`windows: ${TAG} already has its Windows files; another pass added them while this one built; nothing uploaded`)
+    expect(uploads(server)).toEqual([])
+    expect(server.asked.filter((line) => line.startsWith('DELETE '))).toEqual([])
+  })
+
+  it('stops, building and uploading nothing, when the release cannot be read', { timeout: 150_000 }, async () => {
+    const d = dist()
+    const server = await standIn()
+    server.down = true
+    const repo = scratchRepo()
+    const { status, out } = await run(repo, server, ['--upload-only', '--dist', d.dir])
+    expect(status).toBe(1)
+    expect(out).toMatch(/proof ✗ windows the release's Windows files could not be read \(latest\.yml of v1\.0\.9 is out of reach\); nothing built or uploaded, log /)
+    expect(uploads(server)).toEqual([])
   })
 
   it('refuses a release still in draft, and a dist that does not hold the four files', { timeout: 150_000 }, async () => {

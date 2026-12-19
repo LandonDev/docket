@@ -5,10 +5,11 @@
  * each checked by size and sha256, the feed file last).
  *
  *   bun scripts/release-upload.ts check --tag v1.0.N                    exit 0 when v1.0.N is a published release
- *   bun scripts/release-upload.ts live  --tag v1.0.N --feed latest.yml  exit 0 when that half is already live
+ *   bun scripts/release-upload.ts live  --tag v1.0.N --feed latest.yml  exit 0 when that half is already live (its
+ *       installer read whole and held to the feed's sha512), 1 when it is not there, 2 when it cannot be read
  *   bun scripts/release-upload.ts put   --tag v1.0.N --feed <dist>/latest.yml <file>...
- *       the files, then the feed file; then the feed read back until it serves the version (five minutes at
- *       most); Latest put back if adding files moved it
+ *       the files, then the feed file; then the feed read back until it serves the version (five minutes by the
+ *       clock); Latest put back if adding files moved it
  *
  * The token is GH_TOKEN. TEMP_CODE_RELEASE_API and TEMP_CODE_RELEASE_WEB name a stand-in for api.github.com and
  * github.com (a proof's local server); TEMP_CODE_UPLOAD_BACKOFF_MS shortens the first wait between tries there.
@@ -48,9 +49,12 @@ async function main(): Promise<void> {
   if (command === 'live') {
     const name = basename(feedFile ?? '')
     if (name !== 'latest.yml' && name !== 'latest-mac.yml') throw new UploadError('live needs --feed latest.yml or latest-mac.yml')
-    const half = await halfOf(version, name, feedDeps)
-    if (half !== 'live') throw new UploadError(`${name} of ${tag} is ${half === 'absent' ? 'not there' : 'out of reach'}`)
-    return
+    // The installer read whole and held to the feed's sha512: a feed naming another build's installer is not live.
+    const half = await halfOf(version, name, { ...feedDeps, verify: true })
+    if (half === 'live') return
+    console.error(`${name} of ${tag} is ${half === 'absent' ? 'not there, or names a file that does not match it' : 'out of reach'}`)
+    // 1: not there (build and upload); 2: unread (stop: nothing is built or uploaded on a guess)
+    process.exit(half === 'absent' ? 1 : 2)
   }
   if (command !== 'put' || !feedFile || !files.length) throw new UploadError('put needs --feed <file> and the files it names')
   const before = await latestRelease(RELEASE_REPO, deps)
@@ -59,11 +63,13 @@ async function main(): Promise<void> {
   // Latest, the feed every install reads.
   const name = basename(feedFile) as 'latest.yml' | 'latest-mac.yml'
   const everyMs = web ? 100 : 1_000
-  for (let tries = 0; ; tries++) {
+  // Five minutes by the clock: one read may itself take seconds.
+  const until = Date.now() + 5 * 60_000
+  for (;;) {
     const half = await halfOf(version, name, feedDeps)
     const served = before?.tag_name === tag && name === 'latest-mac.yml' ? await servedVersion(feedDeps) : version
     if (half === 'live' && served === version) break
-    if (tries >= 300) throw new UploadError(`${name} of ${tag} is ${half === 'live' ? `live, but the feed serves ${served ?? 'nothing'}` : half === 'absent' ? 'not served yet' : 'out of reach'} after the upload`)
+    if (Date.now() >= until) throw new UploadError(`${name} of ${tag} is ${half === 'live' ? `live, but the feed serves ${served ?? 'nothing'}` : half === 'absent' ? 'not served yet' : 'out of reach'} after the upload`)
     await sleep(everyMs)
   }
   const moved = await keepLatest(RELEASE_REPO, before, deps)

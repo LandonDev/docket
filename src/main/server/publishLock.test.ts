@@ -32,12 +32,42 @@ describe('one publish at a time on a host', () => {
     expect(lock.versions).toEqual(['1.0.538'])
   })
 
-  it('a publish that leaves with no result tells those that joined it that it did not run', async () => {
+  it('a publish held before it ran tells those that joined it to take the lock again, not that it failed', async () => {
     const lock = new PublishLock()
     const a = lock.enter('1.0.537', 'm')
     const joined = lock.enter('1.0.537', 'n')
     if (a.joined || !joined.joined) throw new Error('shape')
     a.leave()
-    expect((await joined.joined).status).toBe('failed')
+    expect((await joined.joined).status).toBe('retry')
+    // The one that retakes it is first now.
+    const again = lock.enter('1.0.537', 'n')
+    if (again.joined) throw new Error('joined')
+    expect(again.behind).toBeNull()
+  })
+
+  it('keeps its order when one in the middle leaves early: the third still waits for the first', async () => {
+    const lock = new PublishLock()
+    const first = lock.enter('1.0.537', 'm')
+    const middle = lock.enter('1.0.538', 'n')
+    const third = lock.enter('1.0.539', 'o')
+    if (first.joined || middle.joined || third.joined) throw new Error('joined')
+    let started = false
+    void third.turn.then(() => (started = true))
+    middle.leave()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(started).toBe(false)
+    first.leave()
+    await third.turn
+    expect(started).toBe(true)
+  })
+
+  it('names the newest later version in line', () => {
+    const lock = new PublishLock()
+    lock.enter('1.0.537', 'm')
+    expect(lock.newerThan('1.0.537')).toBeNull()
+    lock.enter('1.0.539', 'n')
+    lock.enter('1.0.538', 'o')
+    expect(lock.newerThan('1.0.537')).toBe('1.0.539')
+    expect(lock.newerThan('1.0.539')).toBeNull()
   })
 })

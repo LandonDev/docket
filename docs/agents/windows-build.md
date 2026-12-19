@@ -135,9 +135,14 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   size and sha256 held to the file's, and sent again when they differ. Any other answer fails at once
   with GitHub's words. Then it reads `latest.yml` and the installer it names back from the release, and
   puts Latest back if adding files moved it (adding files does not move it; publishing an older release
-  again did, 2026-11-23). A release that already has its Windows files is left alone: the script says
-  so and exits 0, building nothing. `--upload-only --dist DIR` uploads four files already made (a run
-  whose upload failed), checked against `latest.yml` first. `TEMP_CODE_RELEASE_API` and
+  again did, 2026-11-23). When the release already holds a `latest.yml` and a file it names is sent
+  again, that `latest.yml` is removed first and goes up last, so no install reads a feed naming another
+  build's installer. The read-back after the upload is five minutes by the clock. Before the build and
+  again right before the upload it reads the Windows half (`release-upload.ts live`: the installer read
+  whole and held to the feed's sha512): already there, it exits 0 and touches nothing (another pass
+  added them, the Mac's own); not readable, it stops, building and uploading nothing.
+  `--upload-only --dist DIR` uploads four files already made (a run whose upload failed), checked
+  against `latest.yml` first. `TEMP_CODE_RELEASE_API` and
   `TEMP_CODE_RELEASE_WEB` point it at a stand-in for GitHub (scripts/lib/githubStandIn.ts, the proof in
   scripts/releaseUpload.test.ts).
 - Its lines: `phase › windows`, then `phase ✓ windows 4m12s`, or `phase ✗ windows 3m02s` and
@@ -151,9 +156,10 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   its Windows files are not there, the box builds them itself (src/main/server/publishWin.ts): the
   release's tag fetched and held to the commit the release named, a clean worktree of its own at the
   tag under the app's gates folder, `scripts/release-publish-win.sh` there (its own install and build,
-  niced), the tree removed after. The step stays passed either way; the master hears each half apart
+  niced, stopped at an hour, `WIN_BUILD_MS`), the tree removed after. The step stays passed either way; the master hears each half apart
   ("both halves are live now", or "Windows files NOT on it" with why). A build a restart cut runs once
-  more after boot, the Mac's own pass given 12 minutes first (`winOwed`, `WIN_GRACE_MS`).
+  more after boot. Wherever the Mac's run was not seen to end, its own pass is given 12 minutes first
+  (`winOwed`, `WIN_GRACE_MS`).
 - **By hand:** check out its tag (`git checkout v1.0.N` in a clean clone) and run
   `scripts/release-publish-win.sh`: it builds `out/` itself (without `--built`), refuses a HEAD that is
   not the release's tag and a release that is still a draft, and adds the files.

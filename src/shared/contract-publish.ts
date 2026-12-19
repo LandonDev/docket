@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { CrossHostCallerSchema } from './contract-crosshost'
 
+/** How long a Mac's publish may run: the peer call's timeout and the Mac's own deadline (macPublish.ts), and how long a
+ *  publish step follows the feed after its Mac dropped off the link mid-run (batch.ts). */
+export const PUBLISH_DEADLINE_MS = 90 * 60_000
+
 /** A Mac that can publish a release already cut on the box. */
 export const PUBLISH_OFFER = 'publish'
 export const PUBLISH_PEER_METHODS = ['publish.start', 'publish.stop'] as const
