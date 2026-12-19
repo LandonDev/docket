@@ -5,6 +5,7 @@ import {
   begun,
   contentOf,
   dueItems,
+  planDigest,
   release,
   roundsToRelease,
   viewOf,
@@ -12,6 +13,7 @@ import {
   type PlanRun,
   type PlanThread,
   type PlanView,
+  type ReviewBar,
   type RunFact,
   type RunPlan,
   type StartScope
@@ -62,8 +64,14 @@ export interface RunnerDeps {
   names(thread: PlanThread): boolean
   /** a start under `sessionId` happened: the local row with its brief stored, or a far record under that id */
   startedAs(masterId: string, sessionId: string, host: string): { host: string } | null
+  /** the batch's review bar as its standing rules give it now; null when the host has none */
+  barOf(masterId: string): ReviewBar | null
   /** a host line into the master (whisper: read at its next turn) */
   tell(masterId: string, line: string): void
+  /** a host line that starts a turn of the master when it is at rest: a start it must fix, never left for a turn nobody starts */
+  wake(masterId: string, line: string): void
+  /** the one Needs you the host shows him on the master for its plan, or null to end it */
+  need(masterId: string, need: { title: string; detail?: string } | null): void
   /** the plan or how it reads moved */
   changed?(masterId: string): void
 }
@@ -80,20 +88,41 @@ export class RunPlanRunner {
 
   /** The facts the pure rules read, for one master. */
   facts(masterId: string, plan: RunPlan): PlanFacts {
+    const bar = this.deps.barOf(masterId)
     return {
       run: (run) => this.deps.runFact(masterId, run),
-      hash: (t) => sha(contentOf(plan, t, this.deps.pickOf(masterId, t))),
+      hash: (t) => sha(contentOf(plan, t, this.deps.pickOf(masterId, t), bar)),
       ended: this.deps.ended(masterId)
     }
   }
 
   view(plan: RunPlan): PlanView {
-    return viewOf(plan, this.facts(plan.masterId, plan), (t) => this.deps.pickOf(plan.masterId, t))
+    return viewOf(plan, this.facts(plan.masterId, plan), (t) => this.deps.pickOf(plan.masterId, t), this.deps.barOf(plan.masterId))
+  }
+
+  /** What the plan would start as things stand, hashed: the store keeps it on the plan at every write. */
+  digest(plan: RunPlan): string {
+    return sha(planDigest(plan, this.facts(plan.masterId, plan).hash))
+  }
+
+  /**
+   * A recipe or a review bar that moved under the plan with no write (the master's `batch_rules`, his own rules
+   * dialog) moves the rev here: before every press, every read and every look. So the rev he names covers the model
+   * and the review each thread would start under, as he read them, and a press on a plan that moved is refused.
+   * Answers whether it moved.
+   */
+  sync(masterId: string): boolean {
+    const plan = this.deps.store.get(masterId)
+    if (!plan || plan.digest === undefined || plan.digest === this.digest(plan)) return false
+    this.deps.store.write(masterId, { by: 'host', via: 'rules', op: 'The model recipe or the review bar changed under the plan: its threads read differently now' }, (p) => ({ ...p }))
+    return true
   }
 
   /** His press of Start (server/hisPress.ts has passed): approve what he saw, then start what is due. */
   start(masterId: string, rev: number, scope: StartScope, via: string): { plan: RunPlan; approved: string[] } {
     let approved: string[] = []
+    // A recipe moved since the rev he read: the rev moves now, and the write below refuses the press as `moved:`.
+    this.sync(masterId)
     const plan = this.deps.store.write(masterId, { by: 'him', via, op: `Start ${scope === 'all' ? 'all' : 'round' in scope ? `round ${scope.round}` : `${scope.items.length} thread${scope.items.length === 1 ? '' : 's'}`}`, rev }, (p) => {
       const facts = this.facts(masterId, p)
       const out = approve(p, scope, facts.hash, this.deps.now(), 'him', via)
@@ -106,6 +135,7 @@ export class RunPlanRunner {
 
   /** His press on a later round, past its rule. */
   release(masterId: string, rev: number, round: string, via: string): RunPlan {
+    this.sync(masterId)
     const plan = this.deps.store.write(masterId, { by: 'him', via, op: `Released round ${round}`, rev }, (p) => release(p, round, this.deps.now(), 'him'))
     void this.tick(masterId)
     return plan
@@ -142,17 +172,22 @@ export class RunPlanRunner {
   private settle(masterId: string, via: 'boot' | 'runner'): void {
     const plan = this.deps.store.get(masterId)
     if (!plan?.threads.some((t) => t.starting && !t.runs.length)) return
-    this.deps.store.write(masterId, { by: 'host', via, op: via === 'boot' ? 'Settled the starts a restart cut' : 'Settled a start that was left open' }, (p) => ({
+    const cut: string[] = []
+    this.deps.store.write(masterId, { by: 'host', via, quiet: true, op: via === 'boot' ? 'Settled the starts a restart cut' : 'Settled a start that was left open' }, (p) => ({
       ...p,
       threads: p.threads.map((t) => {
         if (!t.starting || t.runs.length) return t
         const { starting, ...rest } = t
         const found = starting.sessionId ? this.deps.startedAs(masterId, starting.sessionId, starting.host) : null
         if (found) return { ...rest, runs: [{ sessionId: starting.sessionId, host: found.host, at: starting.at, by: 'host' as const }] }
-        if (!this.deps.names(t)) return { ...rest, held: { why: 'Its start was cut and may have gone through: look at the board before you start it again.', at: this.deps.now() } }
+        if (!this.deps.names(t)) {
+          cut.push(`- "${t.title}" (${t.id})`)
+          return { ...rest, held: { why: 'Its start was cut and may have gone through: look at the board before you start it again.', at: this.deps.now() } }
+        }
         return rest
       })
     }))
+    if (cut.length) this.deps.wake(masterId, `<plan-held>\nThe start of these threads of your run plan was cut and may have gone through. Look at your batch: adopt the thread if it is there, else propose it again; he presses Start.\n${cut.join('\n')}\n</plan-held>`)
   }
 
   /**
@@ -180,11 +215,12 @@ export class RunPlanRunner {
   private async look(masterId: string): Promise<void> {
     if (this.held || !this.deps.masterHere(masterId)) return
     this.settle(masterId, 'runner')
+    this.sync(masterId)
     let plan = this.deps.store.get(masterId)
     if (!plan) return
     const rounds = roundsToRelease(plan, this.facts(masterId, plan))
     if (rounds.length) {
-      plan = this.deps.store.write(masterId, { by: 'host', via: 'runner', op: `Released ${rounds.map((r) => `round ${r}`).join(', ')} by its rule` }, (p) => rounds.reduce((x, r) => release(x, r, this.deps.now(), 'host'), p))
+      plan = this.deps.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: `Released ${rounds.map((r) => `round ${r}`).join(', ')} by its rule` }, (p) => rounds.reduce((x, r) => release(x, r, this.deps.now(), 'host'), p))
     }
     const started: string[] = []
     const held: string[] = []
@@ -199,7 +235,7 @@ export class RunPlanRunner {
       const sessionId = named ? nanoid(12) : ''
       const at = this.deps.now()
       // The mark goes on disk before the start: a crash after it is settled by `reconcile`.
-      this.deps.store.write(masterId, { by: 'host', via: 'runner', op: `Starting "${thread.title}"` }, (p) => ({
+      this.deps.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: `Starting "${thread.title}"` }, (p) => ({
         ...p,
         threads: p.threads.map((t) => (t.id === id && !begun(t) ? { ...t, starting: { sessionId, host: t.computer ?? 'here', at } } : t))
       }))
@@ -210,7 +246,7 @@ export class RunPlanRunner {
         out = { refused: (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 300) }
       }
       const done = out.sessionId && !out.refused
-      this.deps.store.write(masterId, { by: 'host', via: 'runner', op: done ? `Started "${thread.title}" as ${out.sessionId}` : `Could not start "${thread.title}": ${out.refused}` }, (p) => ({
+      this.deps.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: done ? `Started "${thread.title}" as ${out.sessionId}` : `Could not start "${thread.title}": ${out.refused}` }, (p) => ({
         ...p,
         threads: p.threads.map((t) => {
           if (t.id !== id) return t
@@ -220,10 +256,35 @@ export class RunPlanRunner {
         })
       }))
       if (done) started.push(`- "${thread.title}": ${out.sessionId}${out.host && out.host !== 'here' ? ` on ${out.host}` : ''}`)
-      else held.push(`- "${thread.title}": ${(out.refused ?? '').replace(/^refused:\s*/, '')}`)
+      else held.push(`- "${thread.title}" (${id}): ${(out.refused ?? '').replace(/^refused:\s*/, '')}`)
     }
     if (started.length) this.deps.tell(masterId, `<plan-started>\nThe host started these threads of your run plan; write to them by these ids.\n${started.join('\n')}\n</plan-started>`)
-    if (held.length) this.deps.tell(masterId, `<plan-held>\nThese threads of your run plan could not start. Fix them with plan_threads; he presses Start again.\n${held.join('\n')}\n</plan-held>`)
+    // A start that could not be made is the master's to fix, and nothing else will start its turn: this line does.
+    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; he presses Start again.\n${held.join('\n')}\n</plan-held>`)
+    this.needs(masterId)
     if (rounds.length || started.length || held.length) this.deps.changed?.(masterId)
+  }
+
+  /** The need last shown for each master's plan, so the batch is told only when it moves. */
+  private shown = new Map<string, string>()
+
+  /**
+   * One Needs you on the master while a start of its plan is held: he sees that the batch waits and why, whether or
+   * not the master's turn fixes it. It ends when no thread is held: the master's fix, his own press, or a drop.
+   */
+  private needs(masterId: string): void {
+    const plan = this.deps.store.get(masterId)
+    const stuck = plan?.threads.filter((t) => !t.dropped && !!t.held && !begun(t)) ?? []
+    const need = stuck.length
+      ? {
+          title: stuck.length === 1 ? 'Look at the run plan: a thread could not start' : `Look at the run plan: ${stuck.length} threads could not start`,
+          detail: stuck[0].held!.why.slice(0, 80)
+        }
+      : null
+    const key = need ? `${need.title}|${need.detail}` : ''
+    // The first look after a boot says it either way: a need shown before the restart may have ended meanwhile.
+    if (this.shown.get(masterId) === key) return
+    this.shown.set(masterId, key)
+    this.deps.need(masterId, need)
   }
 }

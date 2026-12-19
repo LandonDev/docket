@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
-import { applyOps, approve, begun, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
+import { applyOps, approve, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
 import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
 import type { RolePick } from '@shared/standingRules'
 import type { ThreadType } from '@shared/domain'
@@ -75,17 +75,28 @@ function draftOf(arg: Partial<PlanThreadArg>): ThreadDraft {
   return d
 }
 
+/** What a brief file may never be, by its real path: the owner-read rules of remote/ownerReads.ts, given by the host. */
+export interface BriefFence {
+  /** the folder holds a key or sign-in folder, or the app's own data (a home folder, `/`): no brief is read from it */
+  holds(realRoot: string): boolean
+  /** the file is a key, a sign-in or the app's own data */
+  secret(realFile: string): boolean
+}
+
 /**
  * A brief file, read once, only when it is a plain file inside `root` once every link is resolved: the host reads it,
- * so a master (a fenced Work master among them) reaches nothing through it that its own folder does not hold.
+ * so a master (a fenced Work master among them) reaches nothing through it that its own folder does not hold. A root
+ * that itself holds keys or the app's data (a master whose folder is home, or `/`) reads nothing, and neither does a
+ * file that is a key or a sign-in by its name.
  */
-export function readBriefFile(path: string, root: string): string | null {
+export function readBriefFile(path: string, root: string, fence?: BriefFence): string | null {
   let fd: number | undefined
   try {
     const base = realpathSync(root)
+    if (base === sep || fence?.holds(base)) return null
     const inside = (real: string): boolean => real.startsWith(base.endsWith(sep) ? base : base + sep)
     const real = realpathSync(path)
-    if (!inside(real)) return null
+    if (!inside(real) || fence?.secret(real)) return null
     // Opened without following a last link, then judged again by where the open file really is: a path swapped for a
     // link between the check and the open reads nothing outside the folder.
     fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW)
@@ -263,7 +274,7 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
   let plan: RunPlan
   let approvedByGo: string[] = []
   try {
-    const { ops, briefs } = opsOf(before ?? { masterId, rev: 0, rounds: [], threads: [] }, args, caller, deps.readFile)
+    const { ops, briefs } = opsOf(before ?? emptyPlan(masterId), args, caller, deps.readFile)
     if (!ops.length) return `noted: nothing changed. The plan is at rev ${before?.rev ?? 0}.`
     const now = deps.now()
     plan = deps.store.write(masterId, { by: 'master', via: 'tool', op: summary(ops), briefs }, (p) => {
@@ -276,13 +287,14 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
       }
       return next
     })
-    // A go he gave with his message before this proposal: his press, made early, spent here.
+    // A go he gave with his message before this proposal: his press, made early, spent here. Only an armed one: a go
+    // that came into the turn this call is part of stays unarmed, since this proposal may predate his words.
     if (plan.go && now - plan.go.at > PLAN_GO_MS) {
-      plan = deps.store.write(masterId, { by: 'host', via: 'tool', op: 'The go he sent lapsed: this proposal waits for his Start' }, (p): RunPlan => {
+      plan = deps.store.write(masterId, { by: 'host', via: 'tool', quiet: true, op: 'The go he sent lapsed: this proposal waits for his Start' }, (p): RunPlan => {
         const { go: _go, ...rest } = p
         return rest
       })
-    } else if (plan.go) {
+    } else if (plan.go?.armed) {
       const go = plan.go
       plan = deps.store.write(masterId, { by: 'him', via: `go:${go.via}`, op: 'Start all, by the go he sent with his message' }, (p) => {
         const out = approve(p, 'all', (t) => deps.hash(p, t), now, 'him', `go:${go.via}`)

@@ -11,9 +11,13 @@ import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_NOTE_MAX, PLAN_ROUNDS_MAX, PLAN_TH
  * The run plan on the wire (docs/agents/run-plan.md; the shape and its rules are runPlan.ts).
  *
  * A window reads a plan with `runPlan.get` and one thread's brief with `runPlan.brief`, and hears `run-plan`
- * whenever the plan or what it reads as moved. It presses with `runPlan.start` and `runPlan.release`, which only his
- * own window or a paired device of his may call (server/hisPress.ts): a thread, a tool, a shell on the local socket
- * and another computer's link are refused, whatever they hold.
+ * whenever the plan or what it reads as moved. It presses with `runPlan.start`, `runPlan.release` and
+ * `runPlan.sendGo`, which only his own window or a paired device of his may call (server/hisPress.ts): a thread, a
+ * tool, a shell on the local socket, an agent's key and another computer's link are refused, whatever they hold.
+ *
+ * A press names the `rev` he read. The rev covers what each thread would start as: its fields, its brief, and the
+ * model and review bar as resolved from the master's rules when he read it. A plan that moved since, by a change or
+ * by a recipe changed under it, is refused with words that start `moved:`.
  *
  * A master writes a plan with the `plan_threads` tool (`PLAN_THREADS_SHAPE`; `app.planThreads` on the bridge).
  */
@@ -96,11 +100,13 @@ const PlanEndSchema = z.object({
 export const RunPlanSchema = z.object({
   masterId: z.string(),
   rev: z.number().int(),
+  seq: z.number().int(),
+  digest: z.string().optional(),
   note: z.string().max(PLAN_NOTE_MAX).optional(),
   atOnce: z.number().int().min(1).optional(),
   ifLimited: RolePickSchema.optional(),
   end: PlanEndSchema.optional(),
-  go: z.object({ at: z.number().int(), via: z.string() }).optional(),
+  go: z.object({ at: z.number().int(), via: z.string(), armed: z.boolean() }).optional(),
   hisRev: z.number().int().optional(),
   masterSaw: z.number().int().optional(),
   rounds: z.array(PlanRoundSchema).max(PLAN_ROUNDS_MAX),
@@ -113,14 +119,19 @@ const WaitsSchema = z.object({ round: z.literal(true).optional(), after: z.array
 export const PlanViewSchema = z.object({
   state: z.enum(['proposed', 'edited', 'started', 'running', 'done']),
   threads: z.array(
-    z.object({ id, state: ThreadStateSchema, pick: RolePickSchema.nullable(), ownPick: z.boolean(), waits: WaitsSchema.optional(), sessionId: z.string().optional(), host: z.string().optional() })
+    z.object({ id, state: ThreadStateSchema, pick: RolePickSchema.nullable(), ownPick: z.boolean(), review: PlanReviewSchema, waits: WaitsSchema.optional(), sessionId: z.string().optional(), host: z.string().optional() })
   ),
   rounds: z.array(z.object({ id, state: z.enum(['released', 'ready', 'held', 'press']), holding: z.array(z.string()), toApprove: z.number().int() })),
-  toApprove: z.number().int()
+  toApprove: z.number().int(),
+  held: z.number().int()
 })
 
-/** One row of the change log: the rev it made, when, who, through what (`window`, a key's id, `go`, `tool`), and the operation in one line of words. */
+/**
+ * One row of the change log: its place (`seq`), the rev it left (the host's bookkeeping leaves the rev where it
+ * was), when, who, through what (`window`, `key:<id>`, `go:<via>`, `tool`, `runner`, `boot`), and the change in words.
+ */
 export const PlanChangeSchema = z.object({
+  seq: z.number().int(),
   rev: z.number().int(),
   at: z.number().int(),
   by: WhoSchema,
@@ -130,8 +141,8 @@ export const PlanChangeSchema = z.object({
 export type PlanChange = z.infer<typeof PlanChangeSchema>
 
 /**
- * `runPlan.get`, and what a press answers: the document, how it reads now, and the changes after `since`
- * (newest last, at most 200). `plan` is null for a master that has proposed nothing.
+ * `runPlan.get`, and what a press answers: the document, how it reads now, and the changes after `since` (a
+ * change's `seq`; newest last, at most 200). `plan` is null for a master that has proposed nothing.
  */
 export const RunPlanResultSchema = z.object({
   plan: RunPlanSchema.nullable(),
@@ -178,7 +189,10 @@ export const RunPlanRequestSchemas = [
 export interface RunPlanPush {
   push: 'run-plan'
   masterId: string
+  /** what he presses against: it moves when the plan's content or his approvals do, not when the host starts a thread */
   rev: number
+  /** every write's number: a window reads again when this moves, whatever the rev says */
+  seq: number
   state: PlanView['state']
   /** how many threads wait for his press */
   toApprove: number

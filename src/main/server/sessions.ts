@@ -4977,6 +4977,16 @@ export class SessionRegistry {
   /** Work threads a Work thread on another host started, since this boot: their first message reads as a child's. */
   private farWorkStarted = new Set<string>()
 
+  private hisTextListeners = new Set<(sessionId: string, row: { text: string; midTurn: boolean }) => void>()
+  /**
+   * A message the host stamped as his own (`writtenByOwner`: his window, or a paired key of his that may approve)
+   * was put on a thread's record. `midTurn`: a turn of the thread was already at work when it landed.
+   */
+  onHisText(listener: (sessionId: string, row: { text: string; midTurn: boolean }) => void): () => void {
+    this.hisTextListeners.add(listener)
+    return () => this.hisTextListeners.delete(listener)
+  }
+
   private aboutListeners = new Set<(session: SessionMeta, about: ContextChip) => void>()
   /** A thread was created with an `about` chip (Work links it in LifeOS). */
   onAbout(listener: (session: SessionMeta, about: ContextChip) => void): () => void {
@@ -6408,6 +6418,8 @@ export class SessionRegistry {
     /** A write that goes in the first row's own transaction (`SendArgs.owed`'s record). */
     within?: () => void
   ): void {
+    // Whether a turn was already at work as this row lands: read before the row, which may start one.
+    const midTurn = isWorking(this.store.getSession(sessionId)?.status)
     // Stamp the run settings that will execute this message (the board's
     // pass history reads them off the round's opening event) and whether
     // this send opens a NEW pass (the pass button) or continues the
@@ -6432,6 +6444,9 @@ export class SessionRegistry {
     })
     // An Ask is a question of his own and a board order is never an answer: neither settles a card (pointAtSteer).
     if (opts?.steerId && !opts.ask && !opts.order && turnByOf(opts.by) === 'person') this.hisSteers.add(opts.steerId)
+    // His own words are on this thread's record, by whatever road they came (a send, a queued message going, a
+    // forward, a board order): told to whoever keeps a thing his next message ends (a run plan's go, runPlan/).
+    if (opts?.by && writtenByOwner(opts.by)) for (const heard of this.hisTextListeners) heard(sessionId, { text, midTurn })
     if (stamp === undefined) return
     const committed = this.store.flushEvents(within)
     // A first row whose transaction rolled back (its companion write failed) is no stored brief: nothing after it goes,

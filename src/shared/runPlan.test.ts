@@ -8,10 +8,12 @@ import {
   dueItems,
   emptyPlan,
   liveCount,
+  planDigest,
   planProblem,
   PlanRefused,
   planStateOf,
   release,
+  resolvedReview,
   roundRule,
   roundsToRelease,
   threadStateOf,
@@ -256,10 +258,49 @@ describe('contentOf', () => {
     expect(hash(base, 'b', { model: 'fable', context1m: true })).not.toBe(hash(base, 'b', { model: 'fable' }))
   })
 
+  it('moves with the review as resolved: the batch\'s bar for a thread under the rules, never for one with its own or none', () => {
+    const nine = { opus: 9, sol: 0, rounds: 10 }
+    const none = { opus: 0, sol: 0, rounds: 0 }
+    const own = applyOps(base, [{ op: 'set', id: 'a', fields: { review: { mode: 'own', opus: 8 } } }, { op: 'set', id: 'b', fields: { review: { mode: 'none' } } }], 'master', 2).plan
+    expect(contentOf(base, of(base, 'b'), null, nine)).not.toBe(contentOf(base, of(base, 'b'), null, none))
+    expect(contentOf(own, of(own, 'a'), null, nine)).toBe(contentOf(own, of(own, 'a'), null, none))
+    expect(contentOf(own, of(own, 'b'), null, nine)).toBe(contentOf(own, of(own, 'b'), null, none))
+    expect(resolvedReview(of(base, 'b'), nine)).toEqual({ mode: 'rules', opus: 9, sol: 0, rounds: 10 })
+    expect(resolvedReview(of(own, 'a'), nine)).toEqual({ mode: 'own', opus: 8 })
+    expect(resolvedReview(of(own, 'b'), nine)).toEqual({ mode: 'none' })
+  })
+
   it('holds still for what changes nothing that starts: minutes, the screen flag, the order of a list, a round\'s name', () => {
     const waits = plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1'], ['c', 'r1', { after: ['a', 'b'], needs: ['x', 'y'] }]])
     const flipped = applyOps(waits, [{ op: 'set', id: 'c', fields: { after: ['b', 'a'], needs: ['y', 'x'], minutes: 40, screen: true } }, { op: 'setRound', id: 'r1', name: 'One', note: 'n' }], 'master', 2).plan
     expect(hash(flipped, 'c')).toBe(hash(waits, 'c'))
+  })
+})
+
+describe('planDigest', () => {
+  const p = start(plan([['r1', 'rest'], ['r2', 'rest']], [['a', 'r1'], ['b', 'r2']]))
+  const digest = (x: RunPlan, pick = 'fable') => planDigest(x, (t) => contentOf(x, t, { model: pick }))
+
+  it('moves when a thread would start as something else, and when the plan\'s own bounds do', () => {
+    expect(digest(p, 'opus')).not.toBe(digest(p))
+    expect(digest(applyOps(p, [{ op: 'set', id: 'b', fields: { title: 'X' } }], 'master', 2).plan)).not.toBe(digest(p))
+    expect(digest(applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'press' }], 'master', 2).plan)).not.toBe(digest(p))
+    expect(digest({ ...p, atOnce: 2 })).not.toBe(digest(p))
+    expect(digest({ ...p, ifLimited: { model: 'opus' } })).not.toBe(digest(p))
+    expect(digest({ ...p, end: { steps: [], by: 'master', at: 1 } })).not.toBe(digest(p))
+  })
+
+  it('holds still for what he never presses against: approvals, a round let go, minutes', () => {
+    expect(digest(release(p, 'r2', 9, 'host'))).toBe(digest(p))
+    expect(digest(plan([['r1', 'rest'], ['r2', 'rest']], [['a', 'r1'], ['b', 'r2']]))).toBe(digest(p))
+    expect(digest(applyOps(p, [{ op: 'set', id: 'b', fields: { minutes: 30 } }], 'master', 2).plan)).toBe(digest(p))
+  })
+
+  it('leaves out a thread that has begun or was dropped: it can no longer be approved', () => {
+    const begunA = ran(p, 'a')
+    expect(digest(begunA, 'opus')).not.toBe(digest(begunA))
+    const all = ran(p, 'a', 'b')
+    expect(digest(all, 'opus')).toBe(digest(all))
   })
 })
 
@@ -368,6 +409,7 @@ describe('rounds', () => {
     expect(roundsToRelease(released, facts({ 's-a': { at: 'rest' } }, released))).toEqual([])
     const view = viewOf(released, facts({ 's-a': { at: 'rest' } }, released), () => null)
     expect(view.rounds[1]).toEqual({ id: 'r2', state: 'ready', holding: [], toApprove: 1 })
+    expect(view.held).toBe(0)
   })
 
   it('a change to how a round begins takes his approval of its threads away', () => {
@@ -384,6 +426,20 @@ describe('rounds', () => {
     expect(roundsToRelease(done, rest)).toEqual([])
     expect(roundRule(done, 'r3', rest)).toEqual({ met: false, holding: [] })
     expect(roundsToRelease(release(done, 'r2', 9, 'him'), rest)).toEqual(['r3'])
+  })
+
+  it('a thread he never approved and that has not begun holds no round: an addition waiting for his press stalls nothing', () => {
+    const p = ran(start(plan([['r1', 'rest'], ['r2', 'landed']], [['a', 'r1'], ['b', 'r2']])), 'a')
+    const added = applyOps(p, [{ op: 'add', id: 'late', round: 'r1', thread: draft('Late') }], 'master', 8).plan
+    const rest = facts({ 's-a': { at: 'rest' } }, added)
+    expect(roundRule(added, 'r2', rest)).toEqual({ met: true, holding: [] })
+    expect(roundsToRelease(added, rest)).toEqual(['r2'])
+    // Once he approves it, it holds the round as any thread of his does; once begun, the same.
+    const approved = approve(added, { items: ['late'] }, hashIn(added), 9, 'him', 'window').plan
+    expect(roundRule(approved, 'r2', facts({ 's-a': { at: 'rest' } }, approved))).toEqual({ met: false, holding: ['late'] })
+    // One he approved and the master then changed still holds: it waits for his press, and he is shown it.
+    const changed = applyOps(approved, [{ op: 'set', id: 'late', fields: { computer: 'mac' } }], 'master', 10).plan
+    expect(roundRule(changed, 'r2', facts({ 's-a': { at: 'rest' } }, changed)).holding).toEqual(['late'])
   })
 
   it('the first round goes by rule only with a thread he approved in it', () => {

@@ -10,7 +10,8 @@ import type { PlanChange, RunPlanBrief } from '@shared/contract-runplan'
  *
  * Every change goes through `write`, in one transaction: the document, its rev, the briefs it names and the log row
  * stand or fall together. A write that names the rev it read (`rev`) is refused when the plan moved since, so no
- * side writes over a change it has not seen.
+ * side writes over a change it has not seen. The rev counts changes to what the plan says and what he approved; the
+ * host's bookkeeping is `quiet` and moves only `seq`, so his press is not refused because a thread started meanwhile.
  */
 
 export const briefSha = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -33,6 +34,11 @@ export interface PlanWrite {
   /** the rev the writer read; refused when the plan is past it */
   rev?: number
   /**
+   * The host's own bookkeeping (a start, a held start, a round let go by its rule, a go kept or taken back): it is
+   * logged and pushed, and does not move the rev he presses against.
+   */
+  quiet?: true
+  /**
    * His edit of what the plan says (`runPlan.edit`, slice P4): the master must read it before it writes again
    * (`hisRev`). A press (Start, a release, a go) is no edit: it changes what he approved, not what the master wrote.
    */
@@ -45,7 +51,10 @@ export type PlanListener = (plan: RunPlan) => void
 
 export class RunPlanStore {
   private listeners = new Set<PlanListener>()
-  private cache = new Map<string, RunPlan | null>()
+  private cache = new Map<string, RunPlan>()
+
+  /** The digest of what a plan would start as things stand (runner.ts `digest`), kept on the plan at every write. */
+  digest: ((plan: RunPlan) => string) | null = null
 
   constructor(
     private readonly db: DatabaseSync,
@@ -60,9 +69,11 @@ export class RunPlanStore {
 
   get(masterId: string): RunPlan | null {
     if (this.cache.has(masterId)) return this.cache.get(masterId)!
+    if (this.known && !this.known.has(masterId)) return null
     const row = this.db.prepare(`SELECT json FROM run_plans WHERE master_id = ?`).get(masterId) as { json: string } | undefined
     const plan = row ? (JSON.parse(row.json) as RunPlan) : null
-    this.cache.set(masterId, plan)
+    // Only a plan is kept: a read of a thread that has none (any thread he writes to) leaves nothing behind.
+    if (plan) this.cache.set(masterId, plan)
     return plan
   }
 
@@ -86,17 +97,17 @@ export class RunPlanStore {
     return row ? { text: row.text, sha: row.sha, by: row.by, at: row.at } : null
   }
 
-  /** The log after `since` (a rev), newest last, at most `most`. */
+  /** The log after `since` (a change's `seq`), newest last, at most `most`. */
   changes(masterId: string, since = 0, most = 200): PlanChange[] {
     const rows = this.db
-      .prepare(`SELECT rev, at, by, via, op FROM run_plan_changes WHERE master_id = ? AND rev > ? ORDER BY id DESC LIMIT ?`)
+      .prepare(`SELECT seq, rev, at, by, via, op FROM run_plan_changes WHERE master_id = ? AND seq > ? ORDER BY seq DESC LIMIT ?`)
       .all(masterId, since, most) as unknown as PlanChange[]
-    return rows.reverse().map((r) => ({ rev: r.rev, at: r.at, by: r.by, via: r.via ?? null, op: r.op }))
+    return rows.reverse().map((r) => ({ seq: r.seq, rev: r.rev, at: r.at, by: r.by, via: r.via ?? null, op: r.op }))
   }
 
   /**
    * One change: `mutate` takes the plan as it stands (an empty one for a master with none) and returns the next.
-   * The store gives it the next rev, keeps the briefs named, notes who read what (`hisRev` on his change, `masterSaw`
+   * The store gives it the next rev (the same rev for a `quiet` write) and seq, keeps the briefs named, notes who read what (`hisRev` on his change, `masterSaw`
    * on the master's), drops briefs of threads no longer in the plan, and logs the change. Throws what `mutate`
    * throws, or `StaleRev`, and then nothing is written. A mutation that returns the same object writes nothing.
    */
@@ -115,8 +126,11 @@ export class RunPlanStore {
         this.db.exec('COMMIT')
         return before
       }
-      const rev = before.rev + 1
-      next = { ...made, masterId, rev, ...(w.by === 'him' && w.edit ? { hisRev: rev } : {}), ...(w.by === 'master' ? { masterSaw: rev } : {}) }
+      const rev = w.quiet ? before.rev : before.rev + 1
+      const seq = (before.seq ?? 0) + 1
+      next = { ...made, masterId, rev, seq, ...(w.by === 'him' && w.edit ? { hisRev: rev } : {}), ...(w.by === 'master' ? { masterSaw: rev } : {}) }
+      // What it would start as things stand now, so a recipe that moves later with no write is seen (runner.ts `sync`).
+      if (this.digest) next.digest = this.digest(next)
       this.db.prepare(`INSERT OR REPLACE INTO run_plans (master_id, rev, json, updated_at) VALUES (?, ?, ?, ?)`).run(masterId, rev, JSON.stringify(next), at)
       const put = this.db.prepare(`INSERT OR REPLACE INTO run_plan_briefs (master_id, item_id, text, sha, by, at) VALUES (?, ?, ?, ?, ?, ?)`)
       for (const b of w.briefs ?? []) put.run(masterId, b.itemId, b.text, briefSha(b.text), w.by, at)
@@ -130,7 +144,7 @@ export class RunPlanStore {
         const kept = this.db.prepare(`SELECT sha FROM run_plan_briefs WHERE master_id = ? AND item_id = ?`).get(masterId, t.id) as { sha: string } | undefined
         if (kept?.sha !== t.brief.sha) throw new Error(`"${t.title}" names a brief the host does not keep.`)
       }
-      this.db.prepare(`INSERT INTO run_plan_changes (master_id, rev, at, by, via, op) VALUES (?, ?, ?, ?, ?, ?)`).run(masterId, rev, at, w.by, w.via, w.op.slice(0, 2_000))
+      this.db.prepare(`INSERT INTO run_plan_changes (master_id, seq, rev, at, by, via, op) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(masterId, seq, rev, at, w.by, w.via, w.op.slice(0, 2_000))
       this.db.exec('COMMIT')
     } catch (err) {
       this.db.exec('ROLLBACK')

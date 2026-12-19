@@ -376,6 +376,9 @@ export const startingRulesFor = (master: Pick<SessionMeta, 'id' | 'parentId' | '
 /** A batch thread at work or yet to start: while a master has one, its editing tools refuse it (masterEditRefusal). */
 const AT_WORK = new Set<SessionMeta['status']>(['queued', 'starting', 'running', 'waiting', 'watching', 'paused'])
 
+/** The id of the one need the host raises for a master's run plan (`planNeed`). */
+export const PLAN_NEED_ID = 'plan'
+
 /** The row nobody has run: every step pending, nothing landed (a proof's seed starts from this). */
 export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RULES): StoredBatch => ({
   ...emptyBatch(masterId, [], rules),
@@ -4003,6 +4006,7 @@ export class Batches {
     if (this.pruneNeeds(row, live)) this.save(row)
     const open = this.openNeeds(row, now)
     if (args.clear) {
+      if (args.clear === PLAN_NEED_ID) return 'refused: that item is the host\'s, for your run plan: it ends when no thread of the plan is held (fix or drop the thread with plan_threads)'
       if (!open.some((n) => n.id === args.clear)) return `no open item ${args.clear}`
       this.dropNeed(row, row.needs.find(n => n.id === args.clear)!)
       this.save(row)
@@ -4013,7 +4017,7 @@ export class Batches {
     const detail = args.detail?.replace(/\s+/g, ' ').trim()
     if (title.length > NEEDS_TITLE_MAX) return `refused: the title is ${title.length} characters; at most ${NEEDS_TITLE_MAX}, starting with what he must do`
     if (detail && detail.length > NEEDS_DETAIL_MAX) return `refused: the detail is ${detail.length} characters; at most ${NEEDS_DETAIL_MAX}`
-    if (open.length >= NEEDS_YOU_OPEN_MAX) return `refused: ${NEEDS_YOU_OPEN_MAX} items are open; clear one first`
+    if (open.filter((n) => n.id !== PLAN_NEED_ID).length >= NEEDS_YOU_OPEN_MAX) return `refused: ${NEEDS_YOU_OPEN_MAX} items are open; clear one first`
     const id = 'n' + randomUUID()
     const host = this.deps.environmentId
     const hardware = this.deps.hardware
@@ -4031,6 +4035,30 @@ export class Batches {
     this.save(row)
     this.deps.needsYou?.(master.id, item)
     return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} as soon as met or irrelevant.`
+  }
+
+  /**
+   * The host's own need for a master's run plan (runPlan/runner.ts): one item, id `PLAN_NEED_ID`, shown under Needs
+   * you while a start of the plan is held, and ended when none is. Raised by the host, not by the master's tool: it
+   * is not one of the master's five, and the master's tool cannot clear it. He may dismiss it as any item.
+   */
+  planNeed(masterId: string, need: { title: string; detail?: string } | null): void {
+    const master = this.owner(masterId)
+    if (!master?.isMaster) return
+    const row = this.row(masterId)
+    const had = row.needs.find((n) => n.id === PLAN_NEED_ID)
+    if (!need) {
+      if (!had) return
+      this.dropNeed(row, had)
+      this.save(row)
+      return
+    }
+    const item: NeedsYou = { id: PLAN_NEED_ID, title: need.title.slice(0, NEEDS_TITLE_MAX), ...(need.detail ? { detail: need.detail.slice(0, NEEDS_DETAIL_MAX) } : {}), at: this.now() }
+    if (had && had.title === item.title && had.detail === item.detail) return
+    row.needs = [...row.needs.filter((n) => n.id !== PLAN_NEED_ID), item]
+    this.save(row)
+    // One notice when it first shows; a count that moves redraws the row and rings nothing.
+    if (!had) this.deps.needsYou?.(masterId, item)
   }
 
   /** `batch.clearNeed`: he clears an item himself (the board's Dismiss). An id that is not open changes nothing. */
