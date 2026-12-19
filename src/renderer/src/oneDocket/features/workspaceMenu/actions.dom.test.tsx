@@ -252,6 +252,31 @@ it("offers a project no colour and saves none, whatever an older release stored"
   await waitFor(() => expect(save).toHaveBeenCalledWith(tab.code[0].key, { color: undefined, mascot: "cat" }));
 });
 
+it("offers a repo its own image beside the mascots, so a picked mascot has a way back", async () => {
+  const look = vi.fn(() => ({ mascot: "ghost" as string | undefined }));
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...workspaceLayout.getSnapshot(), follow: false, confirmed: true, look });
+  const save = vi.spyOn(workspaceLayout, "setLook").mockImplementation(() => {});
+  dialog(nested("customize"));
+  const own = await screen.findByRole("button", { name: "Use the repo’s image" });
+  expect(own.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getByLabelText("Mascot ghost").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(own);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(tab.code[0].key, { color: undefined, mascot: "" }));
+  // No mascot picked: the repo's image is the choice, and Save writes nothing. A job is offered mascots alone.
+  cleanup();
+  save.mockClear();
+  look.mockReturnValue({ mascot: undefined });
+  dialog(nested("customize"));
+  expect((await screen.findByRole("button", { name: "Use the repo’s image" })).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(tab.code[0].key, { color: undefined, mascot: undefined }));
+  cleanup();
+  dialog("customize");
+  await screen.findByRole("button", { name: "Save" });
+  expect(screen.queryByRole("button", { name: "Use the repo’s image" })).toBeNull();
+});
+
 it("leaves Customize out when this window follows or is waiting for confirmation", () => {
   expect(JSON.stringify(workspaceMenu(tab, model, [], true, false))).not.toContain("Customize");
 });

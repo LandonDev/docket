@@ -150,6 +150,8 @@ function CustomizeForm({
               <span className="grid size-8 place-items-center rounded-lg ring-1 ring-border" data-logo-preview>
                 {shownLogo ? (
                   <ProjectLogoIcon path={shownLogo} className="size-5" imageClassName="size-5" />
+                ) : plainSymbol && mascot === PLAIN ? (
+                  plainSymbol.icon
                 ) : (
                   <ProjectMascot project={groupId} name={mascot} className="size-4 text-muted-foreground" />
                 )}
@@ -168,30 +170,32 @@ function CustomizeForm({
           </FieldRow>
         ) : null}
 
-        {showColor ? <div className="flex flex-col gap-2">
-          <FieldRow label="Colour">
-            <ToggleGroup
-              value={[color]}
-              onValueChange={(next) => next[0] !== undefined && setColor(next[0])}
-              spacing={0}
-              size="xs"
-            >
-              {TAB_GROUP_COLORS.map((swatch, index) => (
-                <ToggleGroupItem key={swatch} value={String(index)} aria-label={`Colour ${index + 1}`}>
-                  <span className="size-3.5 rounded-full" style={{ background: swatch }} />
+        {showColor ? (
+          <div className="flex flex-col gap-2">
+            <FieldRow label="Colour">
+              <ToggleGroup
+                value={[color]}
+                onValueChange={(next) => next[0] !== undefined && setColor(next[0])}
+                spacing={0}
+                size="xs"
+              >
+                {TAB_GROUP_COLORS.map((swatch, index) => (
+                  <ToggleGroupItem key={swatch} value={String(index)} aria-label={`Colour ${index + 1}`}>
+                    <span className="size-3.5 rounded-full" style={{ background: swatch }} />
+                  </ToggleGroupItem>
+                ))}
+                <ToggleGroupItem value={CUSTOM} aria-label="Custom colour">
+                  {color === CUSTOM ? (
+                    <span className="size-3.5 rounded-full" style={{ background: custom }} />
+                  ) : (
+                    <Pipette />
+                  )}
                 </ToggleGroupItem>
-              ))}
-              <ToggleGroupItem value={CUSTOM} aria-label="Custom colour">
-                {color === CUSTOM ? (
-                  <span className="size-3.5 rounded-full" style={{ background: custom }} />
-                ) : (
-                  <Pipette />
-                )}
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </FieldRow>
-          {color === CUSTOM ? <ColorPicker value={custom} onChange={setCustom} /> : null}
-        </div> : null}
+              </ToggleGroup>
+            </FieldRow>
+            {color === CUSTOM ? <ColorPicker value={custom} onChange={setCustom} /> : null}
+          </div>
+        ) : null}
 
         <Field label={plainSymbol ? "Symbol" : "Mascot"}>
           <ToggleGroup

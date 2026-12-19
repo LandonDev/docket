@@ -33,39 +33,40 @@ const iconOf = (group: WorkspaceGroup, repo: boolean) =>
 /**
  * A project's one mark inside a workspace, with no colour of its own: the
  * logo he set, else the mascot he picked, else the repo's own image, else
- * its host's mark, else a folder. A job draws its mascot. Glyphs take the
+ * its host's mark, else a folder, which also stands in when an image fails
+ * to load. `repoImage` draws the repo's own mark whatever he picked (the
+ * choice in Customize that brings it back). A job draws its mascot. Glyphs take the
  * text colour around them. The box keeps one size whatever it holds, so a
  * name beside it never moves. Never a state: it says whose a thing is.
  */
-export function ProjectMark({ group, size = "md", className }: {
+export function ProjectMark({ group, size = "md", repoImage = false, className }: {
   group: WorkspaceGroup;
+  repoImage?: boolean;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
   const look = JSON.parse(useSyncExternalStore(workspaceLayout.subscribe, () => projectLook(group))) as { logoPath: string | null; mascotName: string | null };
   useTabGroupLogos();
-  const repo = !look.mascotName;
+  const repo = repoImage || !look.mascotName;
   // One arriving image draws its own mark again and no other.
   const icon = useSyncExternalStore(workspaceStore.subscribe, () => iconOf(group, repo).icon);
   const ask = useSyncExternalStore(workspaceStore.subscribe, () => iconOf(group, repo).ask);
   useEffect(() => {
     if (ask) workspaceStore.icon(ask);
   }, [ask]);
-  const logo = projectLogoSrc(look.logoPath);
+  const logo = repoImage ? null : projectLogoSrc(look.logoPath);
   const image = icon?.dataUrl;
   const dims = SIZES[size];
-  const plain = repo && group.kind === "code" && !logo && !image && !icon?.host;
   return (
     <span aria-hidden data-project-mark={group.key} className={cn("grid shrink-0 place-items-center", dims.box, className)}>
-      {plain ? <Folder className={cn(dims.glyph, "text-muted-foreground")} /> : (
-        <WorkspaceGlyphView
-          sources={logo && image ? [logo, image] : logo ? [logo] : image ? [image] : NONE}
-          revision={tabGroupLogoDisplayRevision()}
-          host={icon?.host ?? null}
-          mascot={{ project: group.key, name: look.mascotName, color: "" }}
-          className={dims.glyph}
-        />
-      )}
+      <WorkspaceGlyphView
+        sources={logo && image ? [logo, image] : logo ? [logo] : image ? [image] : NONE}
+        revision={tabGroupLogoDisplayRevision()}
+        host={icon?.host ?? null}
+        mascot={{ project: group.key, name: repo ? null : look.mascotName, color: "" }}
+        fallback={repo && group.kind === "code" ? <Folder className={cn(dims.glyph, "text-muted-foreground")} /> : undefined}
+        className={dims.glyph}
+      />
     </span>
   );
 }

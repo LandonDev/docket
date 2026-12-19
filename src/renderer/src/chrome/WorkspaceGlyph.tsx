@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 import { projectLogoSrc } from "../lib/projectLogos";
 import {
@@ -88,7 +88,8 @@ export function WorkspaceGlyph({
 /**
  * The glyph from what is already resolved (the fixtures draw it so): the
  * first image of `sources` that has not failed, else the host's mark, else
- * the mascot. A file image draws nothing while it loads (the box keeps its
+ * the mascot (or `fallback`, where a mascot he did not pick has no place).
+ * A file image draws nothing while it loads (the box keeps its
  * size, so the name never moves); a data URL is already here and draws at
  * once. An image that fails gives way to the next.
  */
@@ -99,6 +100,7 @@ export function WorkspaceGlyphView({
   mascot,
   className = "size-4 shrink-0",
   mascotClassName,
+  fallback,
 }: {
   sources: readonly string[];
   /** Bumps when a logo file is replaced under the same name. */
@@ -107,6 +109,8 @@ export function WorkspaceGlyphView({
   mascot: { project: string; name: string | null; color: string };
   className?: string;
   mascotClassName?: string;
+  /** Drawn in the mascot's place. */
+  fallback?: ReactNode;
 }) {
   const [failed, setFailed] = useState<ReadonlySet<string>>(EMPTY);
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -137,6 +141,7 @@ export function WorkspaceGlyphView({
   }
   const HostMark = host === "github" ? GitHub : host === "gitlab" ? GitLab : null;
   if (HostMark) return <HostMark data-workspace-host-mark className={className} />;
+  if (fallback) return fallback;
   return (
     <ProjectMascot project={mascot.project} color={mascot.color} name={mascot.name} className={mascotClassName ?? className} />
   );

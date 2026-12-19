@@ -558,8 +558,12 @@ answers; for a project the dialog has no Colour row
 keeps it. The image comes from the cache the classic rail fills
 (`workspaceStore.icon`): `projectIcon` takes the first copy that holds
 one and asks one copy at a time, only on computers in reach, so a
-computer without the checkout shows what another knows. A glyph he
-picked for a repo replaces its image. The mark shows only where the
+computer without the checkout shows what another knows. An image that
+fails to load leaves the host's mark or the folder, never a mascot he
+did not pick (`WorkspaceGlyphView`'s `fallback`). A glyph he picked for
+a repo replaces its image, and a repo's Customize offers the image back:
+**Use the repo's image**, first among the mascots, saves an empty mascot
+(the dialog's `plainSymbol`). The mark shows only where the
 project's name is written: the side column's project heading, a row
 under another project's heading beside its project word, Pages' Code
 rows, the footer's New thread in rows, and Overview's place line where it

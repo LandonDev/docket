@@ -95,6 +95,14 @@ it("draws the repo's image alone, else its host's mark, else a folder, and never
   expect(marks()[0].querySelector("img")?.getAttribute("src")).toBe(png);
   expect(marks()[0].children).toHaveLength(1);
   plain();
+  // An image that fails to load, its host unknown: the folder, never a mascot he did not pick.
+  draw({ dataUrl: "data:image/png;base64,broken", host: null });
+  fireEvent.error(marks()[0].querySelector("img")!);
+  expect(marks()[0].querySelector("img")).toBeNull();
+  expect(marks()[0].children).toHaveLength(1);
+  expect(marks()[0].querySelector("svg")?.getAttribute("class")).toContain("text-muted-foreground");
+  expect(marks()[0].querySelector("svg")?.getAttribute("shape-rendering")).toBeNull();
+  draw({ dataUrl: png, host: "github" });
   // His choice of a glyph for the repo replaces its image, and asks for none.
   saveTabGroupMascot(repo.leader.id, "owl");
   vi.mocked(workspaceLayout.getSnapshot).mockRestore();
@@ -102,7 +110,11 @@ it("draws the repo's image alone, else its host's mark, else a folder, and never
   act(() => view.rerender(<ProjectMark group={repo} />));
   expect(ask).not.toHaveBeenCalled();
   expect(marks()[0].querySelector("img")).toBeNull();
+  expect(marks()[0].querySelector("svg")?.getAttribute("shape-rendering")).toBe("crispEdges");
   plain();
+  // Customize's way back draws the repo's own image whatever he picked.
+  act(() => view.rerender(<ProjectMark group={repo} repoImage />));
+  expect(marks()[0].querySelector("img")?.getAttribute("src")).toBe(png);
   // One component per project, so a menu that draws again keeps its glyph mounted.
   expect(projectMarkIcon(repo)).toBe(projectMarkIcon(repo));
   expect(projectMarkIcon(repo)).not.toBe(projectMarkIcon(tab.job!));

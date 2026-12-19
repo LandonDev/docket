@@ -8,6 +8,7 @@ import { projectMascot } from "../../../lib/projectMascots";
 import { notifyTabGroupLabelsChanged, saveTabGroupLabel } from "../../../lib/tabGroups";
 import { workspaceLayout } from "../layout";
 import { projectAppearance } from "../layout/appearance";
+import { ProjectMark } from "../layout/ProjectMark";
 import { renameWorkspace } from "../../../lib/tcserver/projects";
 import type { WorkspaceActions } from "../../navigation/workspaceRail";
 import type { OnRepoAdded, WorkspaceLinks } from "../combine";
@@ -80,6 +81,9 @@ function Customize({ intent: { group, tab }, row, renamed, close }: {
   // on another computer survives Save when this field wasn't touched.
   const [initial] = useState(() => projectAppearance(group, workspaceLayout.getSnapshot()));
   const look = initial.glyph;
+  // A repo's own image is a choice beside the mascots, so a picked mascot has a way back.
+  const code = group.kind === "code";
+  const opened = code && !look.mascotName ? "" : projectMascot(key, look.mascotName).name;
   return (
     <CustomizeGroupDialog environmentId={row.environmentId} groupId={key} label={group.label} showName={ownsName(group)}
       showColor={!project}
@@ -87,6 +91,7 @@ function Customize({ intent: { group, tab }, row, renamed, close }: {
       customColor={initial.customColor}
       currentColor={look.color} logoPath={look.logoPath} logoProject={key}
       mascotName={look.mascotName} mascotProject={key}
+      plainSymbol={code ? { label: "Use the repo’s image", icon: <ProjectMark group={group} repoImage size="sm" className="size-3.5" /> } : undefined}
       onSave={async next => {
         const layout = workspaceLayout.getSnapshot();
         if (!layout.confirmed || layout.follow) throw Error("This window can only follow workspace changes.");
@@ -97,7 +102,7 @@ function Customize({ intent: { group, tab }, row, renamed, close }: {
         const color = next.customColor ?? next.colorIndex;
         workspaceLayout.setLook(key, {
           color: project || color === (initial.customColor ?? initial.colorIndex) ? undefined : color,
-          mascot: next.mascot === projectMascot(key, look.mascotName).name ? undefined : next.mascot,
+          mascot: next.mascot === opened ? undefined : next.mascot,
         });
       }} onClose={close} />
   );
