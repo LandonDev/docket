@@ -1,0 +1,39 @@
+/**
+ * Her answer as markdown the pane may draw (docs/agents/sister.md "What she cannot leak"): a picture is never
+ * fetched and a web address is never a link. An image becomes its words and address as plain code; a link to the
+ * web becomes its words, then the address as code; a bare address becomes code. What she read could have put any
+ * of them in her words, and a fetch or a press would carry what she read out of the app.
+ */
+const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g
+const WEB = /\b(?:https?|ftp|wss?):\/\/[^\s<>()`]+/gi
+
+export function sisterMarkdown(text: string): string {
+  const out: string[] = []
+  // Code stays as it is: nothing in a fence or a span is drawn as a picture or a link.
+  const parts = text.split(CODE)
+  for (const part of parts) {
+    if (part.startsWith('`')) {
+      out.push(part)
+      continue
+    }
+    out.push(
+      part
+        // ![words](address) and ![words][ref]
+        .replace(/!\[([^\]]*)\]\(([^)]*)\)/g, (_m, alt: string, url: string) => `${alt ? `${alt} ` : ''}\`${url.trim().split(/\s+/)[0] ?? ''}\``)
+        .replace(/!\[([^\]]*)\]\[[^\]]*\]/g, (_m, alt: string) => alt)
+        // [words](address): the words stay, the address is shown and never followed
+        .replace(/\[([^\]]+)\]\(([^)]*)\)/g, (_m, words: string, url: string) => `${words} (\`${url.trim().split(/\s+/)[0] ?? ''}\`)`)
+        // a reference definition: [ref]: address
+        .replace(/^\s*\[[^\]]+\]:\s*\S+.*$/gm, '')
+        // <https://…> autolinks and raw tags
+        .replace(/<((?:https?|ftp|wss?):[^>\s]+)>/gi, (_m, url: string) => `\`${url}\``)
+        .replace(/<\/?[a-z][^>]*>/gi, (tag) => `\`${tag}\``)
+    )
+  }
+  // Then every bare address outside code, the spans made above included, becomes code.
+  return out
+    .join('')
+    .split(CODE)
+    .map((part) => (part.startsWith('`') ? part : part.replace(WEB, (url) => `\`${url}\``)))
+    .join('')
+}
