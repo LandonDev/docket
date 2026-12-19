@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { WORK_KINDS, addRecipe, ownTables, recipeFor, tableOf, withDefault, type BookPlace, type ReviewBook, type WorkKind } from "@server/shared/reviewBook";
+import { TABLED_KINDS, addRecipe, ownTables, recipeFor, tableOf, withDefault, type BookPlace, type ReviewBook } from "@server/shared/reviewBook";
 import { DialogFooter, ErrorLine, errorText } from "../../../chrome/ConfirmDialog";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { ChoiceCombobox } from "../../../components/choice-combobox";
@@ -20,10 +20,12 @@ import { homeNote } from "../../../lib/settingsHome";
 import { RecipeDialog, seatsLine } from "./RecipeDialog";
 
 /** Each kind of work's row, in the order they are drawn. */
-const WORK_ROW: Record<WorkKind, string> = { screens: "reviews.work.screens", plumbing: "reviews.work.plumbing", plan: "reviews.work.plan", docs: "reviews.work.docs" };
-const WORK_LINE: Record<WorkKind, string> = {
+type Tabled = (typeof TABLED_KINDS)[number];
+const WORK_ROW: Record<Tabled, string> = { screens: "reviews.work.screens", plumbing: "reviews.work.plumbing", security: "reviews.work.security", plan: "reviews.work.plan", docs: "reviews.work.docs" };
+const WORK_LINE: Record<Tabled, string> = {
   screens: "A change to the app's windows or the phone",
   plumbing: "Any other change",
+  security: "When a thread or master asks for one",
   plan: "A plan",
   docs: "A change to docs alone",
 };
@@ -40,7 +42,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
   const blocked = pageBlocked || homeNote(state?.home).blocked;
   const readOnly = pageReadOnly || !useLinkMay(environmentId, "reviewRecipes.set", { book: null });
   const draft = useDraft(state?.book);
-  const saved: Record<WorkKind, Saved> = { screens: useSaved(), plumbing: useSaved(), plan: useSaved(), docs: useSaved() };
+  const saved: Record<Tabled, Saved> = { screens: useSaved(), plumbing: useSaved(), security: useSaved(), plan: useSaved(), docs: useSaved() };
   const [open, setOpen] = useState<{ book: ReviewBook; id: string; fresh: boolean } | null>(null);
   const [places, setPlaces] = useState(false);
   const slow = useHeldLook(draft.busy);
@@ -55,7 +57,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
           <PageRowsSkeleton rows={[{ description: true, control: "none" }, { description: true, control: "none" }]} />
         </SettingSection>
         <SettingSection of="reviews.work.screens">
-          <PageRowsSkeleton rows={[{ description: true }, { description: true }, { description: true }, { description: true }, { description: true, control: "none" }]} />
+          <PageRowsSkeleton rows={[{ description: true }, { description: true }, { description: true }, { description: true }, { description: true }, { description: true, control: "none" }]} />
         </SettingSection>
       </>
     );
@@ -84,7 +86,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
         ))}
       </SettingSection>
       <SettingSection of="reviews.work.screens">
-        {WORK_KINDS.map((kind) => {
+        {TABLED_KINDS.map((kind) => {
           const value = recipeFor(book, { kind }).recipe.id;
           return (
             <SettingRow key={kind} id={WORK_ROW[kind]} saved={saved[kind]} description={WORK_LINE[kind]}>
@@ -191,7 +193,7 @@ function PlacesBody({ book, places, readOnly, onSave, onClose, pending, setPendi
   const own = tableOf(draft, place.place);
   const changed = JSON.stringify(draft) !== JSON.stringify(book);
   const recipes = draft.recipes.map((r) => ({ value: r.id, label: r.name }));
-  const above = (kind: WorkKind) => recipeFor(withDefault(draft, place.place, kind, null), { kind, ...(place.place.scope === "project" ? { project: place.place.linkId, workspace: place.workspace } : { workspace: place.place.linkId }) }).recipe.name;
+  const above = (kind: Tabled) => recipeFor(withDefault(draft, place.place, kind, null), { kind, ...(place.place.scope === "project" ? { project: place.place.linkId, workspace: place.workspace } : { workspace: place.place.linkId }) }).recipe.name;
   const save = async (): Promise<void> => {
     setPending(true);
     setError(null);
@@ -216,7 +218,7 @@ function PlacesBody({ book, places, readOnly, onSave, onClose, pending, setPendi
         <PageRow title={place.place.scope === "project" ? "Project" : "Workspace"}>
           <ChoiceCombobox label="Place" value={at} options={places.map((p) => ({ value: placeKey(p.place), label: p.name, group: p.group }))} onChange={setAt} disabled={pending} />
         </PageRow>
-        {WORK_KINDS.map((kind) => (
+        {TABLED_KINDS.map((kind) => (
           <PageRow key={kind} title={settingEntry(WORK_ROW[kind]).title}>
             <ChoiceSelect
               label={`${place.name}: ${settingEntry(WORK_ROW[kind]).title}`}

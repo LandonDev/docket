@@ -32,7 +32,7 @@ export type NewReview = Omit<Review, 'rounds' | 'findings'>
 
 export interface ReviewStore {
   create(review: NewReview): void
-  setReview(id: string, patch: { state?: ReviewState; until?: number | null; endedAt?: number | null }): void
+  setReview(id: string, patch: { state?: ReviewState; until?: number | null; endedAt?: number | null; skips?: number[] }): void
   addRound(reviewId: string, round: Omit<ReviewRound, 'seats'>): void
   setRound(reviewId: string, n: number, patch: Partial<Pick<ReviewRound, 'readEndedAt' | 'fixedAt' | 'verdict' | 'given' | 'beganAt'>>): void
   /** Insert or replace one seat of one round. */
@@ -198,6 +198,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       if (patch.state !== undefined) db.prepare('UPDATE reviews SET state = ? WHERE id = ?').run(patch.state, id)
       if (patch.until !== undefined) db.prepare('UPDATE reviews SET until = ? WHERE id = ?').run(patch.until, id)
       if (patch.endedAt !== undefined) db.prepare('UPDATE reviews SET ended_at = ? WHERE id = ?').run(patch.endedAt, id)
+      if (patch.skips !== undefined) db.prepare('UPDATE reviews SET skips = ? WHERE id = ?').run(JSON.stringify(patch.skips), id)
     },
     addRound(reviewId, round) {
       db.prepare('INSERT INTO review_rounds (review_id, session_id, n, head, began_at, read_ended_at, fixed_at, verdict, given) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(

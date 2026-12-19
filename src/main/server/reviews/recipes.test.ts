@@ -57,3 +57,25 @@ describe('the book a host takes and answers', () => {
     expect(bookState(SEED_BOOK, { name: 'box', online: false })).toEqual({ book: SEED_BOOK, overridden: true, home: { name: 'box', online: false } })
   })
 })
+
+describe("the engine's doors onto his book", () => {
+  const place = { project: 'pl_set', workspace: 'wl_temp', batch: null as string | null }
+  it("runs today's two until he saves a book, and the kind each kind of work gets", async () => {
+    const { bookForEngine } = await import('./recipes')
+    const doors = bookForEngine(() => null, () => place)
+    expect(doors.recipes().map((r) => r.id)).toEqual(['council', 'screens'])
+    expect(doors.recipeFor({}, 'screens')).toBe('screens')
+    expect(doors.recipeFor({}, 'plumbing')).toBe('council')
+  })
+
+  it("reads his book: a seat that is off never runs, a project's own kind and the batch's named kind win", async () => {
+    const { bookForEngine } = await import('./recipes')
+    const { withDefault } = await import('@shared/reviewBook')
+    let book = withRecipe(SEED_BOOK, withSeat(SEED_BOOK.recipes[0]!, 3, { off: true }))
+    book = withDefault(book, { scope: 'project', linkId: 'pl_set' }, 'plumbing', 'screens')
+    const doors = bookForEngine(() => book, (t: { batch: string | null }) => ({ ...place, batch: t.batch }))
+    expect(doors.recipes()[0]!.seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'gpt-6.3-astra', 'muse-wonder-full-1.0'])
+    expect(doors.recipeFor({ batch: null }, 'plumbing')).toBe('screens')
+    expect(doors.recipeFor({ batch: 'Council' }, 'plumbing')).toBe('council')
+  })
+})

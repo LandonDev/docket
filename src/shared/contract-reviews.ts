@@ -338,6 +338,8 @@ export type ReviewsPush = { push: 'reviews-changed'; ids: string[]; sessionId?: 
 export const ReviewsRequestSchemas = [
   z.object({ id: z.string(), method: z.literal('reviews.list'), params: ReviewsListParamsSchema }),
   z.object({ id: z.string(), method: z.literal('reviews.get'), params: z.object({ id }) }),
+  // His press on one seat of one review (slice 4; reviews/engine.ts `skip`): it reads no more in this review, or again.
+  z.object({ id: z.string(), method: z.literal('reviews.skip'), params: z.object({ id, seat: z.number().int().min(0).max(11), skip: z.boolean() }) }),
   // The app bridge's review_request, report_review and review_read (apptools.ts).
   z.object({ id: z.string(), method: z.literal('app.reviewRequest'), params: ReviewRequestSchema.extend({ sessionId: z.string() }) }),
   z.object({ id: z.string(), method: z.literal('app.reportReview'), params: ReportReviewSchema.extend({ sessionId: z.string() }) }),
