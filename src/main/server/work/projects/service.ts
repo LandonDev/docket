@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ProjectMeta } from '@shared/domain'
 import type { ProjectApply, ProjectChange, ProjectCreate, ProjectCreated, ProjectList, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
 import { atomic, digest, emptyMember, inventory, listOf, saveProject, type Job } from './catalog'
-import { editProjects, projectRules, propose } from './proposal'
+import { editProjects, projectRules, propose, withEarlier } from './proposal'
 import type { LifeosProject } from './mirrors'
 
 export interface ProjectPorts {
@@ -87,7 +87,7 @@ export class WorkspaceProjects {
         const proposal = await this.review(job, review)
         if (revision !== proposal.revision) throw stale()
         atomic(this.db, () => {
-          this.save(job, this.read(job).projects, proposal.projects)
+          this.save(job, this.read(job).projects, withEarlier(proposal))
           this.db.prepare('INSERT INTO workspace_project_reviews VALUES (?,?)').run(job.sector, revision)
         })
       }

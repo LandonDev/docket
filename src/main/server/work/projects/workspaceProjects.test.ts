@@ -83,6 +83,7 @@ it('proposes from roots, names lone rows after the repo, and keeps Earlier and l
   await host.apply({ ...review, revision: initial.revision })
   db.exec("UPDATE projects SET link_id='paired' WHERE id='first'")
   const list = await host.list('job')
+  expect(projectOfRow(list, 'here', { id: 'old' }, 'code')?.state).toBe('earlier')
   expect(projectOfRow(list, 'far', { id: 'other', linkId: 'paired' }, 'code')?.name).toBe('Forest')
   expect(projectOfRow(list, 'far', { id: 'first' }, 'code')).toBeUndefined()
 })
@@ -220,4 +221,17 @@ it.each(['apply', 'create', 'edit', 'list', 'propose'])('keeps %s out of thread,
     { kind: 'remote', caps, audience: 'mcp' }, { kind: 'local', caps, fromThread: true }, { kind: 'local', caps: [] }
   ]
   for (const by of callers) await expect(workspaceProjectRequest(req, {} as WorkCtx, by)).rejects.toThrow(/only|window/)
+})
+
+it('keeps finished mirrors in Earlier and marks a numbered release with a unique archived row as done', async () => {
+  row('retired', 'Release 7', 3, true)
+  row('past', 'History', 2, true, null, 'old')
+  life.push({ _id: 'seven', name: 'Garden Release 7', status: 'active' }, { _id: 'old', name: 'History', status: 'done' })
+  const p = await host.propose(review)
+  expect(p.projects).toMatchObject([{ name: 'Garden Release 7', state: 'done' }])
+  expect(p.earlier.map(m => m.reason)).toEqual(['archived', 'finished'])
+  const list = await host.apply({ ...review, revision: p.revision })
+  expect(list.projects.filter(item => item.state === 'earlier')).toHaveLength(2)
+  expect((await host.propose(review)).projects).toHaveLength(1)
+  expect(ports.add).not.toHaveBeenCalled()
 })
