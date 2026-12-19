@@ -232,6 +232,19 @@ describe('activity rows', () => {
     expect(selectActivity(s, { host: 'mac' }, now)).toHaveLength(1)
   })
 
+  it("carries the host's unreported fact onto a batch thread's row, and adds none of its own", () => {
+    const { rows } = snapshot([
+      meta('m', { isMaster: true, status: 'idle' }),
+      meta('told', { masterId: 'm', status: 'idle' }),
+      meta('untold', { masterId: 'm', status: 'idle', unreported: true })
+    ])
+    const of = (id: string) => rows.find((r) => r.ref.sessionId === id)
+    expect(of('untold')).toMatchObject({ housed: true, unreported: true })
+    expect(of('told')).toMatchObject({ housed: true })
+    expect(of('told')?.unreported).toBeUndefined()
+    expect(of('m')?.unreported).toBeUndefined()
+  })
+
   it('keeps a running row the same row as time passes, so its time alone moves', () => {
     const s = snapshot([meta('a')])
     const [first] = selectActivity(s, {}, now)
