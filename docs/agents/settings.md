@@ -406,6 +406,11 @@ the set the computer last confirmed on a refusal.
   page's head, and a project is read again when its sheet closes. The project
   sheet draws the same fields (`compact`) under its own Save. The open row says which projects have reviews off ("settings-2
   has reviews off") and which keep their own review model; each of the dialog's rows says the same.
+  Under them his kinds of review ([reviews.md](reviews.md) "Settings → Reviews", `surfaces/settings/reviews/`):
+  Kinds of review, a row a kind opening its dialog, with New kind…; Kind of work, a select a kind of work that
+  saves as it changes; Workspaces and projects, an open row naming the places that differ. The book is one value on
+  the box (`reviewRecipes.get`/`.set`, rulesSync's `recipes` kind), held while the box is away, words for a key
+  that may not write it, and saved by his press alone.
 - **Subagents** (`Orchestration.tsx`, page `orchestration`; `chrome/OrchestrationRules.tsx`). The lead thread: Gives
   its agents (Everything, Everything but small tasks; a set saved as `free` keeps that value by its own name), May edit
   files itself, May run commands itself, Checks its agents' work, Retries with a stronger model, Gives each agent its

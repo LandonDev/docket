@@ -50,7 +50,7 @@ A review is an object the host keeps beside the thread it reviews, on the comput
 
 ## Not yet
 
-The findings part of the screens (slice 3). The engine writing `eta_rounds` rows (slice 6). His recipes and defaults, and a skip of one seat by his press (slice 4). Starting at rest, and `merge_branch` reading a verdict (slice 5). Waive (slice 3). Work and project threads. `merge_branch` and review before merge are untouched.
+The findings part of the screens (slice 3). The engine writing `eta_rounds` rows (slice 6). Starting at rest, and `merge_branch` reading a verdict (slice 5). Waive (slice 3). Work and project threads. `merge_branch` and review before merge are untouched.
 
 ## Reviews read from what is recorded (slice 1)
 
@@ -129,3 +129,85 @@ The panel's view types are in src/shared/contract-reviewView.ts, beside the engi
 - **The page.** Pages lists **Reviews** in a workspace's group (`projectPages`, while the page is mounted: features/reviews/door.ts). It lies over the frame as Away history does (ReviewsPage.tsx), with Back and the workspace's name in its 40px header, and a "Reviews" way back in the top row from a thread it opened. It asks every computer that holds a copy of the workspace (the tab's job and linked repos) for 90 days and joins them (workspaceReviews.ts), reading a host again on its `reviews-changed` push at most once a second; a review that did not move keeps its object (`keptRows`), so a push redraws only its rows, and Retry asks the failed hosts again with the page left on screen. ReviewsView.tsx draws, in a 672px column: **Now** (reading, fixing, waiting, and a review the engine ended at its cap not yet passed, which waits on him: `atCap`; a Stop press is a plain Stopped under Earlier), **Last 30 days** in one sentence ("12 reviews, 2.3 rounds and 58 min each on average, 3 passed in round one, 1 ended at the cap") with **By model and kind**, and **Earlier**, newest first, 50 at a time. A row is a build: its title; its state in the status vocabulary (amber "At cap" alone, red where no reviewer ran) with each reviewer's scores across its rounds ("Opus 6 → 8 → 9, Astra 9"; a long run keeps its first two and its last); on the right its rounds and how long it took, and when it ended or how long so far. Under 30rem the rounds and the time stack under the status as one line. A press opens the thread on its Review section. Bones from a sample while the first read is out; "No reviews yet" once every computer answered; a computer that did not answer is one red line with Retry.
 - **Over time** (OverTime.tsx, a dialog of plain tables, no chart): by kind of review (Council, Screens, Sol loop, Master's read, Own reviewer, Review before merge: `kindOf`), with first score, rounds to pass and time in review; by reviewer, with first and last score, how long its rounds took to read and how often it was skipped; each reviewer's mean score by week, newest first, each review counted once by its last score in the week of that round (a reviewer that never scored has no row there), which is how a model's scores move over time; a narrow dialog keeps the scores and the result and drops the other columns and all but the newest two weeks; and by the model that built. The sums are pure (shared/reviewHistory.ts) over the joined rows, so computers are joined before anything is summed. A score never heard is left out of every mean and reads "No score".
 - **The forecast.** Every round the engine keeps is written to `eta_rounds` as it moves, exact, with its `review_id` (reviews/toRounds.ts, `Rounds.kept` in eta/rounds.ts; `index.ts` writes on the engine's `changed`). So a kept review counts for the forecast as one read back from a thread does: a reviewed job (jobHost.ts), a master's review wait (`eta_waits` kind `review`), a round's read and fix times. A round no seat ran writes nothing, and a row written while it read is closed at its end (`closeKept`). The read-back of hand-made rounds (reviews/list.ts) reads only rows with no `review_id`, so no review is counted twice. While the engine has an open review of a thread (`engineReviewing`, reviews/seats.ts, set from the store's `openFor`), the guesser in eta/rounds.ts writes no round of its own for it: no round, score or cap from its status line, none from its own helpers, no master's read; and a round it guessed from the status line before the engine began gives way to the engine's row when that is written (`Rounds.kept`). An open row on the page says its round against the usual count for its kind ("Round 2 of about 3", `roundsWords`), the mean rounds to pass over the 90 days read.
+## Recipes he edits
+
+A recipe is a kind of review as data. One engine reads every recipe, so a new kind is new values and no new code.
+
+**The book** (`src/shared/reviewBook.ts`) is his kinds of review and which kind each kind of work gets, in one value:
+
+- `recipes`: Council first, then Screens, then any he made. Each seat is a model with its effort and the score it
+  must reach (`passAt`). `off` takes a seat out without losing its row. `all` is "All pass"; absent, any that ran.
+- `defaults`: which kind each kind of work gets everywhere. The engine reads the kind of work from the paths
+  (`workKindOf` in reviews/engine.ts): screens, plumbing, plan, docs; security when a caller says so; other.
+- `workspaces` and `projects`: a place's own table, keyed by its `linkId`, so a place is one thing on every computer.
+
+Until he saves a book the host answers `SEED_BOOK`: today's ways. Council is the council skill's four delegates
+(Opus 5.5, GPT-6.3 Astra, Muse Wonder Full, Gemini 4 Neon, each High; Opus at 9, the rest at 8), passing on any that
+ran. Screens is his UI rule: Opus alone at 9, with the pictures.
+
+**What may be saved** (`bookProblem`): every reviewer at High or above; a kind with at least one seat on; no model
+twice in a kind; no two kinds of one name; no table naming a kind that is gone. A stored book that breaks a rule
+reads as unset.
+
+**Which kind a review gets**, nearest first (`recipeFor`): the kind the caller named (`review_request {recipe}`, the
+run plan card), the batch's (the master's standing `review.recipe`), the project's table, the workspace's, the one
+for everywhere, else the first kind. A name that matches nothing is passed over. The engine asks through
+`bookForEngine` (reviews/recipes.ts): `recipes` hands it every kind as it runs (`forEngine`: seats that are off left
+out, All pass as a count), and `runRecipe` the recipe one thread's review runs, its batch's bar laid over (below). A
+kind the thread named that does not exist is refused with the kinds there are.
+
+**All pass** is the count of seats on (`pass.ranAtLeast`), counted at verdict time against the seats not skipped in
+that round (`roundVerdict`): a seat he skipped, or one not installed, not signed in or limited, is out of the count,
+so the rest can still pass. A seat that started and gave no score makes the round "not yet", and the second look
+asks it again. One that gives no score three rounds running ends the review, named ("ENDED after round 3: Astra gave
+no score in 3 rounds running, and this kind passes only when all pass."; `stuckSeats`, `STUCK_ROUNDS` in
+reviews/report.ts): the floor under his Stop after, so such a review never says "not yet" for ever.
+
+**The master's rule.** `review: {opus, sol, rounds}` (src/shared/standingRules.ts) gains `recipe` (a kind by name)
+and `start` (`rest` or `asked`, read by the no-waiting slice). Where a master up a thread's chain set the bar itself
+(`MasterRules.ownReviewOf`), its three numbers lay over whatever kind applies (`forEngine(recipe, rule)`): `opus` is
+the mark of Claude's seats, `sol` of the others, `rounds` the cap, and `rounds: 0` refuses the request. A batch on the
+defaults keeps his kinds' own marks.
+A thread's line keeps its opening words and names the kind: "Reviews (/council, /sol-loop), when your brief asks for
+one: the kind of review is Screens; pass when …".
+
+**Kept on the box.** One setting, `reviewRecipes`, read with `reviewRecipes.get` and written whole with
+`reviewRecipes.set`. It syncs through `remote/rulesSync.ts` as the `recipes` kind (`rulesSync.recipes`), homed on the
+box as Reviews and the order of computers are: a computer follows the box, a write goes to the box, and with the box
+away a write is refused and nothing changes here. The book carries a revision (`rev`): a save names the one it was read
+at, the host that keeps it refuses an older one ("Kinds of review changed on another computer since you opened them.",
+`staleRefusal`) and moves it on (`nextRevision`), so no computer writes over another's change. The page reads the book
+again when its window comes forward and after such a refusal.
+
+**His alone.** `reviewRecipes.set` needs admin, then his press (`recipePressRefusal` in reviews/recipes.ts): his window on
+a computer with his desktop (it said this start's window secret), or a client key of his that may approve. A
+thread's shell, a script, the box's own socket and an MCP key are refused. A computer's link of his carries the press
+its own window made (the forward and the first seed). A thread or a master reads the book and names a kind; it
+changes nothing in one. `reviewRecipes.get` answers `mayChange` for the caller, so a window whose press would be
+refused opens the kinds to read, with one line: "Kinds of review change only from your own window." A refused save
+reads the same, and the box away reads "Kinds of review are kept on the box, which is offline.", with no code in front.
+
+**One review's skips.** He may take a seat out of one review alone: `reviews.skip {id, seat, skip}` (the engine's
+`skip`), approve and then his press (`recipePressRefusal`), on the host that keeps the review. A reader at work stops at once and the seat says "skipped by you"; it reads no more in that review, and
+put back it reads from the next round. One seat always stays in. The recipe is not changed. The engine also skips a
+seat by itself (limited, not installed, not signed in, not approved, not fenced) and names why.
+
+## Settings → Reviews
+
+The one page (docs/agents/settings.md "Reviews"). Under Review before merge:
+
+- **Kinds of review**: a row a kind, its reviewers and their marks on the line under ("Opus 9, Astra 8, Muse 8,
+  Gemini 8"), opening its dialog; New kind… makes one from the first under a name he gives.
+- **A kind's dialog** (`surfaces/settings/reviews/RecipeDialog.tsx`): Name (a new kind's chosen, to type over);
+  Reviewers in order under the headings Effort and Passes at: each a name (this computer's catalog, else its id
+  spelled), a line only when it will not read ("Not on this Mac, skipped there", "Not allowed by your model rules,
+  skipped", "Limited until 6:10 PM, skipped until then", naming the computer whose accounts were read when it is not
+  this one; `seatLine`), its effort (High and above), its score, a switch and Remove; dragged, or moved by ⌥↑ and ⌥↓,
+  a polite live region saying "Opus 5.5, 2 of 4"; Remove leaves the keyboard on the next row. Add a reviewer lists the
+  approved models of the four reviewer apps not in it. Rules: It passes when (Any that ran pass, All pass), Skip a
+  silent reviewer after (Never by default), Stop after (No limit by default). Save writes the whole book; a refusal
+  stays in the dialog. Remove kind… asks first; the kinds of work that used it take the kind above again.
+- **Kind of work**: Screens, Plumbing, Security, Plans, Docs, each a select that saves as it changes.
+- **Workspaces and projects**: the places whose table differs, by name; it opens a dialog that picks a place and
+  sets each kind of work to what it follows, "Same as everywhere (Council)" or for a project "Same as temp-code
+  (Screens)", or a kind of its own, saved with Save.
