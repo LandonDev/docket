@@ -255,21 +255,25 @@ export function warmCheckout(cwd: string, infoDir: string, projects: readonly Se
   return planted.length ? { planted, back: seed.back, tree: seed.stamp.tree } : null
 }
 
+/** Set by the app on the steps it runs in its own checkout of a commit about to land (src/main/server/gateRun.ts `gateEnv`). */
+export const TSC_SEED_ENV = 'TEMP_CODE_TSC_SEED'
+
 /**
  * True when a green check here should leave a seed: the files are the
- * commit's own (nothing edited, nothing untracked), and the commit is one a
- * new worktree may be cut from: a detached checkout (the app's own, of the
- * commit a landing is about to merge) or one already on the project's
- * branch. A thread's branch leaves none: its commits reach the project
+ * commit's own (nothing edited, nothing untracked), and the commit is one
+ * new worktrees are cut from: on the project branch already, or about to
+ * land on it, which only the app's landing step says (`TEMP_CODE_TSC_SEED`,
+ * in its detached checkout of the commit). A thread's branch, and a
+ * thread's own detached tree, leave none: their commits reach the project
  * branch through a landing, whose check leaves theirs.
  */
-export function leavesSeed(cwd: string): boolean {
+export function leavesSeed(cwd: string, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
   try {
     if (git(cwd, ['status', '--porcelain']) !== '') return false
   } catch {
     return false
   }
-  if (!gitOk(cwd, ['symbolic-ref', '-q', 'HEAD'])) return true
+  if (env[TSC_SEED_ENV] === '1' && !gitOk(cwd, ['symbolic-ref', '-q', 'HEAD'])) return true
   let named: string | null = null
   try {
     named = git(cwd, ['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'])
@@ -283,9 +287,9 @@ export function leavesSeed(cwd: string): boolean {
 }
 
 /** Keeps a checkout's build info as the seed of HEAD's tree, when `leavesSeed` says so. */
-export function keepCheckoutSeed(cwd: string, infoDir: string): boolean {
+export function keepCheckoutSeed(cwd: string, infoDir: string, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
   const commonDir = commonDirOf(cwd)
-  if (!commonDir || !leavesSeed(cwd)) return false
+  if (!commonDir || !leavesSeed(cwd, env)) return false
   const [tree] = treesBehind(cwd, 1)
   return !!tree && saveSeed({ commonDir, tree, place: placeOf(cwd, infoDir) })
 }

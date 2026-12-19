@@ -20,9 +20,9 @@
  * not recorded, and the run fails saying which files.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import {
   BUILD_PARTS,
   PARTS_ENV,
@@ -30,14 +30,19 @@ import {
   buildSurroundings,
   changedFor,
   isBlind,
+  lockDrift,
+  packageReads,
+  packagesMoved,
   partIsCurrent,
   partKey,
   partManifest,
   readRecord,
+  readsOffLock,
   readSources,
   recordFileOf,
   restampBundleMap,
   storeDirOf,
+  storeHas,
   storePart,
   strayReads,
   takePart,
@@ -73,7 +78,8 @@ function partTree(part: BuildPart, files: ReadonlyMap<string, string>): Record<s
 }
 
 /** Why a part is built: the files that changed since its record, a few of them named. */
-export function whyBuilt(part: BuildPart, before: Record<string, string> | null, files: ReadonlyMap<string, string>): string {
+export function whyBuilt(part: BuildPart, before: Record<string, string> | null, files: ReadonlyMap<string, string>, packages: readonly string[] = []): string {
+  if (packages.length) return `${packages.length} package file${packages.length === 1 ? '' : 's'} it read changed in place: ${packages.slice(0, 3).join(', ')}${packages.length > 3 ? ', …' : ''}`
   if (!before) return 'no record of a build here'
   const changed = changedFor(part, new Map(Object.entries(before)), files)
   if (!changed.length) return 'the packages installed or the environment changed, or out/ is not what was built'
@@ -81,6 +87,47 @@ export function whyBuilt(part: BuildPart, before: Record<string, string> | null,
 }
 
 const git = (args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim()
+
+/**
+ * Takes the folder's build lock: made with O_EXCL, so of two runs started
+ * together one gets it. A lock whose holder is dead is taken over. Null when
+ * taken; the holder's pid when another run holds it.
+ */
+export function takeLock(lock: string, alive: (pid: number) => boolean = pidAlive): number | null {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      const fd = openSync(lock, 'wx')
+      writeSync(fd, String(process.pid))
+      closeSync(fd)
+      return null
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+    let holder = NaN
+    try {
+      holder = Number(readFileSync(lock, 'utf8'))
+    } catch {
+      /* removed this moment: try again */
+    }
+    // A lock a run is still writing reads empty: it is held.
+    if (!holder) return -1
+    if (alive(holder)) return holder
+    rmSync(lock, { force: true })
+  }
+  return -1
+}
+
+/** The package files of `ids` written since `since` (ms): edited while the build read them. */
+export function packagesTouchedSince(ids: readonly string[], since: number): string[] {
+  return ids.filter((id) => {
+    if (!isAbsolute(id) || !id.includes('/node_modules/')) return false
+    try {
+      return statSync(id.replace(/[?#].*$/, '')).mtimeMs > since
+    } catch {
+      return false
+    }
+  })
+}
 
 function pidAlive(pid: number): boolean {
   try {
@@ -120,12 +167,17 @@ if (import.meta.main) {
   }
   const plan = planParts({
     keys,
-    current: (part) => partIsCurrent(outDir, part, keys[part], record),
-    inStore: (part) => existsSync(join(store, part, keys[part], 'files.json')),
+    current: (part) => partIsCurrent(outDir, part, keys[part], record, root),
+    inStore: (part) => storeHas(store, part, keys[part], root),
     all: args.has('--all'),
     noStore
   })
-  const reason = (part: BuildPart): string => (args.has('--all') ? 'asked for with --all' : whyBuilt(part, record[part] ? (trees[part] ?? null) : null, before))
+  const reason = (part: BuildPart): string => {
+    if (args.has('--all')) return 'asked for with --all'
+    const kept = record[part]
+    const moved = kept?.key === keys[part] && kept.reads ? packagesMoved(kept.reads, root) : []
+    return whyBuilt(part, kept ? (trees[part] ?? null) : null, before, moved)
+  }
 
   if (args.has('--say')) {
     for (const part of BUILD_PARTS) {
@@ -138,12 +190,11 @@ if (import.meta.main) {
   // One build a folder: two would write out/ over each other.
   const lock = join(dirname(recordFile), 'building')
   mkdirSync(dirname(lock), { recursive: true })
-  const holder = Number(existsSync(lock) ? readFileSync(lock, 'utf8') : NaN)
-  if (holder && holder !== process.pid && pidAlive(holder)) {
+  const holder = takeLock(lock)
+  if (holder !== null) {
     console.error(`build:changed: a build is already writing this folder's out/ (pid ${holder}). Wait for it, or build in another worktree.`)
     process.exit(75)
   }
-  writeFileSync(lock, String(process.pid))
   const unlock = (): void => rmSync(lock, { force: true })
   process.on('exit', unlock)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => process.exit(130))
@@ -158,9 +209,9 @@ if (import.meta.main) {
   for (const part of BUILD_PARTS) {
     if (plan[part] === 'kept') done[part] = 'kept'
     else if (plan[part] === 'store') {
-      const files = takePart(store, part, keys[part], outDir)
-      if (files) {
-        record[part] = { key: keys[part], files, at: Date.now() }
+      const taken = takePart(store, part, keys[part], outDir, root)
+      if (taken) {
+        record[part] = { key: keys[part], files: taken.files, reads: taken.reads, at: Date.now() }
         trees[part] = partTree(part, before)
         done[part] = 'copied from the store'
       } else {
@@ -191,8 +242,9 @@ if (import.meta.main) {
     }
     const after = treeFiles(root)
     for (const part of toBuild) {
-      const moved = changedFor(part, before, after)
-      const stray = strayReads(part, readSources(sources, part), root, after)
+      const ids = readSources(sources, part)
+      const moved = [...changedFor(part, before, after), ...packagesTouchedSince(ids, t0)]
+      const stray = strayReads(part, ids, root, after)
       if (moved.length) {
         failed = 2
         done[part] = `built in ${seconds} s, but not to be trusted: ${moved.length} file${moved.length === 1 ? '' : 's'} changed while it ran (${moved.slice(0, 4).join(', ')}${moved.length > 4 ? ', …' : ''}). Leave the sources alone and run it again`
@@ -200,7 +252,7 @@ if (import.meta.main) {
         // Built from the files as they are, so out/ is right; but the key cannot tell when these change.
         done[part] = `built in ${seconds} s, not kept for next time: it read ${stray.slice(0, 4).join(', ')}${stray.length > 4 ? ', …' : ''}, which its key leaves out (PART_BLIND in scripts/lib/buildParts.ts)`
       } else {
-        record[part] = { key: keys[part], files: partManifest(outDir, part), at: Date.now() }
+        record[part] = { key: keys[part], files: partManifest(outDir, part), reads: packageReads(ids, root), at: Date.now() }
         trees[part] = partTree(part, before)
         done[part] = `built in ${seconds} s`
       }
@@ -219,7 +271,17 @@ if (import.meta.main) {
 
   writeRecord(recordFile, record)
   writeFileSync(treesFile, JSON.stringify(trees))
-  if (!noStore) for (const part of BUILD_PARTS) if (record[part] && plan[part] !== 'store') storePart(store, part, keys[part], outDir, record[part].files)
+  if (!noStore) {
+    // A part that read a package installed otherwise than bun.lock names is this folder's alone.
+    const drift = lockDrift(readFileSync(join(root, 'bun.lock'), 'utf8'), join(root, 'node_modules'))
+    for (const part of BUILD_PARTS) {
+      const kept = record[part]
+      if (!kept?.reads || plan[part] === 'store') continue
+      const off = readsOffLock(kept.reads, drift)
+      if (off.length) console.log(`build:changed: ${part} is not shared with other worktrees: it read ${off.join(', ')}, installed otherwise than bun.lock names`)
+      storePart(store, part, keys[part], outDir, kept.files, kept.reads, off)
+    }
+  }
 
   for (const part of BUILD_PARTS) console.log(`${part}: ${done[part]}`)
   console.log(`build:changed: out/ is ${failed ? 'NOT ' : ''}this tree's build (${Math.round((Date.now() - started) / 1000)} s)`)

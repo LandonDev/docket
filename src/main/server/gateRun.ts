@@ -139,6 +139,9 @@ export function nodeBinary(env: NodeJS.ProcessEnv = process.env, platform: NodeJ
   return [...onPath, '/opt/homebrew/bin/node', '/usr/local/bin/node'].find((c) => existsSync(c)) ?? null
 }
 
+/** Says to scripts/typecheck.ts that it runs in the app's own checkout of a commit (scripts/lib/tscSeed.ts reads the same name). */
+export const TSC_SEED_ENV = 'TEMP_CODE_TSC_SEED'
+
 /** The child's environment: the post-commit hook's GIT_* dropped (every
  *  git call in a test would act as the hook's commit; release.ts says the
  *  same), and bun's and node's own directories ahead of PATH, since the
@@ -149,6 +152,9 @@ export function nodeBinary(env: NodeJS.ProcessEnv = process.env, platform: NodeJ
  *  where the DOM suites fail by the hundreds. */
 export function gateEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('GIT_'))) as NodeJS.ProcessEnv
+  // The app's own checkout of a commit about to land: a green typecheck there leaves the seed new worktrees start
+  // from (scripts/lib/tscSeed.ts `leavesSeed`, docs/agents/build-cache.md). A thread's detached tree leaves none.
+  out[TSC_SEED_ENV] = '1'
   for (const bin of [nodeBinary(env), bunBinary(env)]) {
     if (!bin?.startsWith('/')) continue
     const dir = dirname(bin)

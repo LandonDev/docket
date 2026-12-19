@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { mainCheckoutOf } from '../ready'
+import { copyArgs, mainCheckoutOf } from '../ready'
 import type { Drift } from './buildParts'
-import { electronWhole, installEnv, linkTree, modulesState, planDeps } from './readyDeps'
+import { electronWhole, installEnv, linkTree, modulesState, planDeps, unshare } from './readyDeps'
 
 const scratch = mkdtempSync(join(tmpdir(), 'ready-deps-'))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
@@ -163,5 +163,45 @@ describe('the small readings', () => {
   it("finds the main checkout from the repo's common git dir", () => {
     expect(mainCheckoutOf('/repo/.git')).toBe('/repo')
     expect(mainCheckoutOf('/srv/bare.git')).toBeNull()
+  })
+})
+
+describe('a package a thread means to change', () => {
+  const from = join(scratch, 'copy-from')
+  put(join(from, 'aliax-core/package.json'), '{"version":"0.1.0"}')
+  put(join(from, 'aliax-core/src/index.ts'), 'core')
+  put(join(from, 'react/index.js'), 'react')
+  const inode = (path: string): number => statSync(path).ino
+
+  it('is real copies in a hard-linked tree when named, so editing it in place leaves the main checkout alone', () => {
+    const to = join(scratch, 'copy-to')
+    linkTree(from, to, new Set(), new Set(['aliax-core']))
+    expect(inode(join(to, 'aliax-core/src/index.ts'))).not.toBe(inode(join(from, 'aliax-core/src/index.ts')))
+    expect(inode(join(to, 'react/index.js'))).toBe(inode(join(from, 'react/index.js')))
+    writeFileSync(join(to, 'aliax-core/src/index.ts'), 'a dev core')
+    expect(readFileSync(join(from, 'aliax-core/src/index.ts'), 'utf8')).toBe('core')
+  })
+
+  it('without the name, writing a hard-linked file in place writes the main checkout too: why --copy exists', () => {
+    const to = join(scratch, 'copy-not')
+    linkTree(from, to)
+    writeFileSync(join(to, 'react/index.js'), 'written in place')
+    expect(readFileSync(join(from, 'react/index.js'), 'utf8')).toBe('written in place')
+    writeFileSync(join(from, 'react/index.js'), 'react')
+  })
+
+  it('loses its hard links in a node_modules that already has its own', () => {
+    const to = join(scratch, 'copy-later')
+    linkTree(from, to)
+    expect(unshare(to, 'aliax-core')).toBe(true)
+    expect(inode(join(to, 'aliax-core/src/index.ts'))).not.toBe(inode(join(from, 'aliax-core/src/index.ts')))
+    expect(readFileSync(join(to, 'aliax-core/src/index.ts'), 'utf8')).toBe('core')
+    expect(unshare(to, 'not-there')).toBe(false)
+  })
+
+  it('is named on the command line once or many times', () => {
+    expect(copyArgs(['--own', '--copy', 'aliax-core', '--copy=work-kit,@muse-code/sdk'])).toEqual({ copy: new Set(['aliax-core', 'work-kit', '@muse-code/sdk']), rest: ['--own'] })
+    expect(() => copyArgs(['--copy'])).toThrow(/names a package/)
+    expect(() => copyArgs(['--copy', '--own'])).toThrow(/names a package/)
   })
 })

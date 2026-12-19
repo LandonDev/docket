@@ -32,7 +32,11 @@ missing; run it in a new worktree, run it again whenever.
   moved git pin"); an Electron left without its binary is linked from the
   main one (`electronWhole`, memory note "worktree needs Electron dist").
   In the main checkout it changes nothing and says what is behind: every
-  worktree reads it.
+  worktree reads it. A hard link is the same file in both trees, so a file
+  written in place in an own tree (an editor, `cp` over it, an rsync of a
+  dev core) is written in the main checkout too: replace files there, or
+  run `bun run ready --own --copy <package>`, which makes that package
+  real copies (in a tree that already has its own, in place).
 - **Typecheck.** Plants the nearest seed (below) when the folder has no build
   info, and says from which commit.
 - **Build.** Says which parts `build:changed` would keep, copy or build.
@@ -52,10 +56,11 @@ A checkout with no build info starts from a **seed** (scripts/lib/tscSeed.ts):
 - A green whole check (both projects) of a clean tree leaves its build info
   as the seed of HEAD's tree, under the repo's common git dir
   (`temp-code-tsc-seeds/<tree>/`, the newest 16 kept, about 3 MB each), when
-  the checkout is detached (the app's own checkouts of the commit a landing
-  merges, `treeAt`) or HEAD is on the project branch. A thread's branch
-  leaves none: its commits reach master through a landing, whose check
-  leaves theirs.
+  HEAD is on the project branch, or in the app's own detached checkout of a
+  commit about to land (`treeAt`): the landing step says so with
+  `TEMP_CODE_TSC_SEED=1` (src/main/server/gateRun.ts `gateEnv`). A thread's
+  branch and a thread's own detached tree leave none: their commits reach
+  master through a landing, whose check leaves theirs.
 - A checkout's first check takes the seed of HEAD's tree, or of the nearest
   first-parent commit behind it (200 back), made by the same TypeScript. tsc
   writes each file name as a path from the build info's folder, so the names
@@ -83,8 +88,20 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
 
 - **A part's key** (`partKey`) is a hash of every file of the tree it can
   read, as git reads it (blob ids, and the hash of an edited or untracked
-  file), of every package installed against bun.lock, of the platform and
-  node, and of the variables and `.env*` files the config reads. A key names
+  file), of every package installed against bun.lock (its version, and
+  bun's tag for a git pin), of the platform and node, and of the variables
+  and `.env*` files the config reads.
+- **The package files a part read.** A package can change in place with
+  neither version nor tag moving (aliax-core, @muse-code/sdk and work-kit
+  are bundled into main, and core work rsyncs new source over
+  node_modules). So each build records every node_modules file the part
+  read with the hash of its bytes (`packageReads`), in the folder's record
+  and beside the part in the store. A part is kept, or taken from the store,
+  only while every one still hashes the same in this folder
+  (`packagesMoved`); a part that read a package installed otherwise than
+  bun.lock names is not stored at all, and a store entry built from other
+  package files is replaced by the newest build. A package file written
+  while the build read it fails the run, as a source file does. A key names
   what a part is blind to (`PART_BLIND`), never what it reads, so a new
   folder is in every key until someone says otherwise: main is blind to
   src/renderer, src/hosted and src/preload; preload to those and src/main;
@@ -115,7 +132,16 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
   "never edit source during a build"). The tree is read before and after the
   build; a part whose files moved in between is not recorded, and the run
   fails naming them.
-- One build writes a folder's out/ at a time (a lock in the git dir).
+- One build writes a folder's out/ at a time: a lock in the git dir, made
+  with O_EXCL so of two runs started together one gets it, and taken over
+  from a holder that died.
+- **Never partial by accident.** electron.vite.config.ts builds the parts
+  `TEMP_CODE_BUILD_PARTS` names only while `TEMP_CODE_BUILD_SOURCES` names a
+  folder that exists, which build:changed makes for its build and removes
+  after (`partsAsked`). A list left in a shell fails any other build with a
+  message instead of building part of the app. The gate's steps drop both
+  variables (`plainEnv`), and release-publish.sh, release-publish-win.sh
+  and the box's deploy script unset them before they build.
 
 The gate, a release, a publish, a packaged build and box-update never run
 build:changed: they run `electron-vite build`, which builds everything as

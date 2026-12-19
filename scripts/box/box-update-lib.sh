@@ -84,6 +84,8 @@ build_script() {
   # (2026-11-25: two tag deploys shipped none and the Computers page looped on the wake).
   steps+=('bun scripts/build-tc-computer-win.ts --into resources/native')
   printf 'set -euo pipefail\n'
+  # A deploy is always a whole build (scripts/lib/buildParts.ts).
+  printf 'unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES\n'
   printf '%s\n' "${steps[@]}"
 }
 

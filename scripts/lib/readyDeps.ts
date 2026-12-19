@@ -11,7 +11,7 @@
  * builds native code (a `binding.gyp` at its root), and nothing else today.
  * The packages that differ are left out, and `bun install` fetches those.
  */
-import { copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, symlinkSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Drift } from './buildParts'
 
@@ -93,10 +93,15 @@ export interface LinkCount {
 /**
  * Makes `to` a tree of hard links to the files of `from`. A folder named in
  * `leaveOut` (a path under `from`, as bun.lock places packages) is left
- * out; a package that builds native code is copied, bytes and all; a link
- * inside the tree is made again as it is.
+ * out; one named in `copy`, and a package that builds native code, is
+ * copied, bytes and all; a link inside the tree is made again as it is.
+ *
+ * A hard link is the same file in both trees: a file written in place here
+ * (an editor, `cp` over it, a postinstall) is written in the main checkout
+ * too. Replace such a file (write a new one and rename it over), or name its
+ * package in `copy` (`bun run ready --own --copy <package>`).
  */
-export function linkTree(from: string, to: string, leaveOut: ReadonlySet<string> = new Set()): LinkCount {
+export function linkTree(from: string, to: string, leaveOut: ReadonlySet<string> = new Set(), copy: ReadonlySet<string> = new Set()): LinkCount {
   const count: LinkCount = { linked: 0, copied: 0, skipped: 0 }
   const walk = (rel: string): void => {
     const dir = rel ? join(from, rel) : from
@@ -111,7 +116,7 @@ export function linkTree(from: string, to: string, leaveOut: ReadonlySet<string>
       const target = join(to, at)
       if (entry.isSymbolicLink()) symlinkSync(readlinkSync(source), target)
       else if (entry.isDirectory()) {
-        if (existsSync(join(source, 'binding.gyp'))) {
+        if (copy.has(at) || existsSync(join(source, 'binding.gyp'))) {
           cpSync(source, target, { recursive: true, verbatimSymlinks: true })
           count.copied++
         } else walk(at)
@@ -128,6 +133,21 @@ export function linkTree(from: string, to: string, leaveOut: ReadonlySet<string>
   }
   walk('')
   return count
+}
+
+/**
+ * Makes a package of a node_modules real copies, its hard links broken: copied
+ * beside itself and renamed over, so a file of it is never half there.
+ */
+export function unshare(modules: string, name: string): boolean {
+  const at = join(modules, name)
+  if (!existsSync(at)) return false
+  const tmp = `${at}.copy-${process.pid}`
+  rmSync(tmp, { recursive: true, force: true })
+  cpSync(at, tmp, { recursive: true, verbatimSymlinks: true })
+  rmSync(at, { recursive: true, force: true })
+  renameSync(tmp, at)
+  return true
 }
 
 /** The environment of the install: bun fetches a git pin through a bare clone in its cache, which the box's git refuses unless told. */

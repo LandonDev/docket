@@ -63,15 +63,29 @@ export function isBlind(part: BuildPart, path: string): boolean {
   return part !== 'renderer' && /\.test\.tsx?$/.test(path)
 }
 
-/** The parts the environment asks for, or null for all. Throws on a name that is no part. */
-export function partsAsked(env: Readonly<Record<string, string | undefined>>): BuildPart[] | null {
+/**
+ * The parts the environment asks for, or null for all. Throws on a name that
+ * is no part, and on a part list with no build:changed running: the list
+ * holds only while `TEMP_CODE_BUILD_SOURCES` names a folder that exists, and
+ * build:changed makes that folder for its build and removes it after. So a
+ * `TEMP_CODE_BUILD_PARTS` left in a shell fails a gate, release, publish or
+ * packaging build loudly instead of making it partial.
+ */
+export function partsAsked(env: Readonly<Record<string, string | undefined>>, exists: (path: string) => boolean = existsSync): BuildPart[] | null {
   const raw = env[PARTS_ENV]?.trim()
   if (!raw) return null
   const names = raw.split(',').map((n) => n.trim()).filter(Boolean)
   const unknown = names.filter((n) => !(BUILD_PARTS as readonly string[]).includes(n))
   if (unknown.length) throw new Error(`${PARTS_ENV} names ${unknown.join(', ')}: the parts are ${BUILD_PARTS.join(', ')}`)
+  const sources = env[SOURCES_ENV]?.trim()
+  if (!sources || !exists(sources)) {
+    throw new Error(`${PARTS_ENV}=${raw} is set, but no build:changed is running (${SOURCES_ENV} names no folder). A build of some parts alone is build:changed's; unset ${PARTS_ENV} for a whole build.`)
+  }
   return BUILD_PARTS.filter((p) => names.includes(p))
 }
+
+/** The variables of a build in parts: a gate, release or publish build clears them, so it is always whole. */
+export const PART_ENV_NAMES = [PARTS_ENV, SOURCES_ENV] as const
 
 /** A config with only the asked parts left in. */
 export function onlyParts<T extends Partial<Record<BuildPart, unknown>>>(config: T, parts: readonly BuildPart[] | null): T {
@@ -327,6 +341,51 @@ export function strayReads(part: BuildPart, ids: readonly string[], root: string
   return [...stray].sort()
 }
 
+/**
+ * The package files a part read, each with the hash of its bytes, by its path
+ * under the folder's node_modules (or its own path when it lies elsewhere).
+ * A part's key holds a package by its version and bun's tag alone, and a
+ * package can change in place with neither moving (a core rsynced over
+ * node_modules/aliax-core): these hashes catch that.
+ */
+export type PackageReads = Record<string, string>
+
+const hashOr = (path: string): string => {
+  try {
+    return sha256(readFileSync(path))
+  } catch {
+    return 'missing'
+  }
+}
+
+export function packageReads(ids: readonly string[], root: string): PackageReads {
+  const modules = realOr(join(root, 'node_modules'))
+  const reads: PackageReads = {}
+  for (const id of ids) {
+    if (id.startsWith('\0') || !isAbsolute(id)) continue
+    const path = realOr(id.replace(/[?#].*$/, ''))
+    if (!path.includes('/node_modules/') || isFolder(path)) continue
+    const rel = relative(modules, path).split('\\').join('/')
+    const name = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : path
+    reads[name] = hashOr(path)
+  }
+  return reads
+}
+
+/** The package files of `reads` that are not as they were in this folder's node_modules now: empty when all are. */
+export function packagesMoved(reads: PackageReads, root: string): string[] {
+  const modules = realOr(join(root, 'node_modules'))
+  return Object.keys(reads)
+    .filter((name) => hashOr(isAbsolute(name) ? name : join(modules, name)) !== reads[name])
+    .sort()
+}
+
+/** The packages a part read that node_modules holds otherwise than bun.lock names (lockDrift's places). */
+export function readsOffLock(reads: PackageReads, drift: readonly Drift[]): string[] {
+  const names = Object.keys(reads)
+  return drift.filter((d) => names.some((name) => name.startsWith(`${d.place}/`))).map((d) => d.place)
+}
+
 function realOr(path: string): string {
   try {
     return realpathSync(path)
@@ -415,6 +474,8 @@ export function sameManifest(a: Record<string, string>, b: Record<string, string
 export interface PartRecord {
   key: string
   files: Record<string, string>
+  /** Every package file the part read, with its hash. A record without it is never current. */
+  reads?: PackageReads
   at: number
 }
 export type PartsRecord = Partial<Record<BuildPart, PartRecord>>
@@ -438,10 +499,14 @@ export function writeRecord(file: string, record: PartsRecord): void {
   renameSync(tmp, file)
 }
 
-/** True when the part's files under out/ are the ones built from `key`: the record says so and every file still has its hash. */
-export function partIsCurrent(outDir: string, part: BuildPart, key: string, record: PartsRecord): boolean {
+/**
+ * True when the part's files under out/ are the ones built from `key` and
+ * from the package files as they are now: the record says so, every file
+ * still has its hash, and so does every package file the part read.
+ */
+export function partIsCurrent(outDir: string, part: BuildPart, key: string, record: PartsRecord, root: string): boolean {
   const kept = record[part]
-  return !!kept && kept.key === key && sameManifest(kept.files, partManifest(outDir, part))
+  return !!kept && kept.key === key && !!kept.reads && sameManifest(kept.files, partManifest(outDir, part)) && packagesMoved(kept.reads, root).length === 0
 }
 
 // ------------------------------------------------------------- the store
@@ -449,14 +514,31 @@ export function partIsCurrent(outDir: string, part: BuildPart, key: string, reco
 /** The repo's built parts, beside every worktree's own git dir: `<part>/<key>/` holds what the part writes under out/. */
 export const storeDirOf = (commonDir: string): string => join(commonDir, 'temp-code-build-store')
 
+const readsOf = (dir: string): PackageReads | null => {
+  try {
+    const reads = JSON.parse(readFileSync(join(dir, 'reads.json'), 'utf8')) as PackageReads
+    return reads && typeof reads === 'object' ? reads : null
+  } catch {
+    return null
+  }
+}
+const sameReads = (a: PackageReads, b: PackageReads): boolean => {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
+}
+
 /**
- * Keeps a part's files as the store's copy for `key`. Copied beside the
- * store and renamed in, so a reader never sees half a part; a copy already
- * there is left and marked fresh.
+ * Keeps a part's files as the store's copy for `key`, with the package files
+ * it read. Copied beside the store and renamed in, so a reader never sees
+ * half a part; a copy already there from the same package files is left and
+ * marked fresh, one from other package files is replaced. A part that read a
+ * package installed otherwise than bun.lock names (`offLock`) is not stored.
  */
-export function storePart(store: string, part: BuildPart, key: string, outDir: string, files: Record<string, string>, kept: number = STORE_KEPT, now: number = Date.now()): boolean {
+export function storePart(store: string, part: BuildPart, key: string, outDir: string, files: Record<string, string>, reads: PackageReads, offLock: readonly string[] = [], kept: number = STORE_KEPT, now: number = Date.now()): boolean {
+  if (offLock.length) return false
   const dir = join(store, part, key)
-  if (existsSync(join(dir, 'files.json'))) {
+  const there = readsOf(dir)
+  if (existsSync(join(dir, 'files.json')) && there && sameReads(there, reads)) {
     try {
       utimesSync(dir, now / 1000, now / 1000)
     } catch {
@@ -470,6 +552,7 @@ export function storePart(store: string, part: BuildPart, key: string, outDir: s
     for (const output of PART_OUTPUTS[part]) if (existsSync(join(outDir, output))) cpSync(join(outDir, output), join(tmp, 'out', output), { recursive: true })
     // What was copied is what was built: a build that began meanwhile would have changed a file under us.
     if (!sameManifest(files, partManifest(join(tmp, 'out'), part))) throw new Error('out/ changed while it was copied')
+    writeFileSync(join(tmp, 'reads.json'), JSON.stringify(reads))
     writeFileSync(join(tmp, 'files.json'), JSON.stringify(files))
     rmSync(dir, { recursive: true, force: true })
     renameSync(tmp, dir)
@@ -501,15 +584,26 @@ export function pruneStore(partDir: string, kept: number = STORE_KEPT, now: numb
   for (const c of [...copies.slice(kept), ...stale]) rmSync(join(partDir, c.name), { recursive: true, force: true })
 }
 
+/** True when the store holds the part for `key` built from the package files this folder has now. */
+export function storeHas(store: string, part: BuildPart, key: string, root: string): boolean {
+  const dir = join(store, part, key)
+  const reads = readsOf(dir)
+  return existsSync(join(dir, 'files.json')) && !!reads && packagesMoved(reads, root).length === 0
+}
+
 /**
  * Copies the store's part for `key` into `outDir`, in place of what the part
- * has there. The files' hashes when every one arrived as it was stored; null
- * when the store has no such part or the copy does not match, and then
- * out/ may hold neither: the caller builds the part.
+ * has there, when it was built from the package files this folder (`root`)
+ * has now. Its files and package reads when every file arrived as it was
+ * stored; null when the store has no such part, or one built from other
+ * package files (out/ is then untouched), or the copy does not match (out/
+ * may then hold neither): the caller builds the part.
  */
-export function takePart(store: string, part: BuildPart, key: string, outDir: string): Record<string, string> | null {
+export function takePart(store: string, part: BuildPart, key: string, outDir: string, root: string): { files: Record<string, string>; reads: PackageReads } | null {
   const dir = join(store, part, key)
   let files: Record<string, string>
+  const reads = readsOf(dir)
+  if (!reads || packagesMoved(reads, root).length) return null
   try {
     files = JSON.parse(readFileSync(join(dir, 'files.json'), 'utf8')) as Record<string, string>
   } catch {
@@ -523,5 +617,5 @@ export function takePart(store: string, part: BuildPart, key: string, outDir: st
   } catch {
     return null
   }
-  return sameManifest(files, partManifest(outDir, part)) ? files : null
+  return sameManifest(files, partManifest(outDir, part)) ? { files, reads } : null
 }
