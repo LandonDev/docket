@@ -9,7 +9,7 @@ import { workspaceIdentity, type WorkspaceKey } from "../identity";
 import { tabAppearance } from "../features/layout/appearance";
 import { workspaceLayout } from "../features/layout";
 import { inWorkspaceOrder, reorderSlots, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
-import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
+import { tailWidth, visibleRows, WorkspaceRow } from "./WorkspaceRow";
 
 const renders = vi.hoisted(() => vi.fn());
 vi.mock("../../components/tip", async importOriginal => ({
@@ -109,11 +109,13 @@ it("keeps one glyph across a home change and prefers an explicit tab look over a
 it("keeps fragments in More until about four letters fit beside the glyph and count", () => {
   const tabs = rows();
   const fit = (key: string, width: number) => visibleRows(tabs, key, width, [120, 120, 120, 120], 44);
-  expect(fit(tabs[0].key, 398)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
-  expect(fit(tabs[3].key, 398)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
-  expect(fit(tabs[0].key, 397).visible).toEqual(tabs.slice(0, 2));
+  expect(fit(tabs[0].key, 400)).toEqual({ visible: tabs.slice(0, 3), extra: tabs[2] });
+  expect(fit(tabs[3].key, 400)).toEqual({ visible: tabs.slice(1), extra: tabs[1] });
+  expect(fit(tabs[0].key, 399).visible).toEqual(tabs.slice(0, 2));
   tabs[2].count = 15;
-  expect(fit(tabs[0].key, 398).extra).toBeUndefined();
+  expect(fit(tabs[0].key, 400).extra).toBe(tabs[2]);
+  tabs[2].running = 1;
+  expect(fit(tabs[0].key, 400).extra).toBeUndefined();
 });
 
 it("keeps the start of a single-word name at 88px and caps its unread badge", () => {
@@ -240,6 +242,26 @@ it("lines up resting and running names with New… and puts the mark after unrea
   expect(working.children[1].textContent).toBe("Second");
   expect(working.children[2].textContent).toBe("7");
   expect(working.children[3].querySelector("[data-state=working]")).toBeTruthy();
+});
+
+it("reserves one tail for idle, unread and working tabs and grows only for a wide pair", () => {
+  // A resting tab, one or two unread digits and a working mark all take the glyph's 16px after a 4px step.
+  for (const [count, running] of [[0, 0], [3, 0], [12, 0], [0, 1]]) expect(tailWidth(count, running)).toBe(20);
+  expect(tailWidth(140, 0)).toBe(28);
+  expect(tailWidth(3, 1)).toBe(34);
+  expect(tailWidth(12, 1)).toBe(42);
+});
+
+it("keeps the tail on an idle tab and puts unread before the working mark", () => {
+  const tabs = rows();
+  tabs[1] = { ...tabs[1], running: 1, count: 7 };
+  renderRow(tabs, [], false, 2000);
+  const idle = screen.getByRole("button", { name: /^First/ }).querySelector(".one-tail")!;
+  expect(idle.children).toHaveLength(0);
+  const tail = screen.getByRole("button", { name: /^Second/ }).querySelector(".one-tail")!;
+  expect([...tail.children].map(child => child.className.split(" ")[0])).toEqual(["one-count", "one-work"]);
+  expect(tail.children[0].textContent).toBe("7");
+  expect(tail.children[1].querySelector("[data-state=working]")).toBeTruthy();
 });
 
 it("keeps overflow and hidden work visible on More and on the matching picker rows", async () => {

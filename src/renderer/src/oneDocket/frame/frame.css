@@ -79,8 +79,35 @@
   overflow: hidden;
   pointer-events: none;
 }
-.one-top :is(.one-choice,.one-sample) {
-  padding-inline: 8px;
+/* One inset for everything in the bar that carries a word. */
+@media (min-width: 761px) {
+  .one-top :is(.one-choice,.one-sample,.one-more,.one-sample-more,.one-pages,.away-trigger) {
+    padding-inline: 8px;
+  }
+}
+/* After a name: unread 4px from it, the working mark on the trailing edge.
+   The reserved width is the glyph's, so a resting name sits centred and a
+   mark or a two-digit count comes and goes without moving a tab. */
+.one-tail {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 16px;
+}
+.one-work {
+  display: grid;
+  place-items: center;
+  margin-inline-start: auto;
+}
+/* The right-hand controls keep one 4px step from Inbox to New. */
+@media (min-width: 761px) {
+  .one-top:not([data-fit="minimal"]) > :is(.one-wide + .one-tools, .one-tools + .one-actions) {
+    margin-inline-start: -8px;
+  }
+  .one-tools > .flex-1 {
+    display: none;
+  }
 }
 .one-top .one-name {
   display: grid;
@@ -130,6 +157,14 @@
 }
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) nav :is(.one-choice,.one-sample,.one-more,.one-sample-more) {
   padding-inline: 4px;
+}
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-tail {
+  min-width: 14px;
+}
+/* Chats without its name is a glyph alone: centred until it has a mark. */
+.one-top[data-fit="dense"] .one-chats .one-tail:empty,
+.one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-chats .one-tail:not(:has(.one-work)) {
+  display: none;
 }
 /* Keep the working mark’s space when a compact row omits the chevron. */
 .one-top:is([data-fit="compact"],[data-fit="minimal"]) .one-chev {

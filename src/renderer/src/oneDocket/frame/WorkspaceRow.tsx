@@ -24,8 +24,29 @@ function glyph(row: Row, size: string) {
   return <WorkspaceGlyph {...tabAppearance(row.key, row.glyph, row.look).glyph} projectKey={row.key} workspaceId={row.repoId} className={size} />;
 }
 
-function MarkSpace({ running }: { running: number }) {
-  return <span className="grid size-3.5 shrink-0 place-items-center">{running > 0 && <RunningMark />}</span>;
+const unreadCount = (count: number) => count > 99 ? "99+" : String(count);
+
+/** The tail's reserved width: a 14px mark or two digits come and go inside
+ *  it, and it matches the 16px glyph, so a resting name sits centred. */
+const TAIL = 16;
+
+/** What the tail takes after a name: its 4px gap, then the reserved slot or
+ *  the unread count (8px a digit) and the 14px mark, 8px apart. */
+export function tailWidth(count: number, running: number) {
+  const unread = count ? 8 * unreadCount(count).length : 0;
+  return 4 + Math.max(TAIL, unread + (running ? 14 : 0) + (unread && running ? 8 : 0));
+}
+
+/** After a name, each in its own place: the unread count 4px from the name,
+ *  the working mark on the tab's trailing edge. A sample holds the mark's
+ *  box alone, so the measuring rack never mounts a spinner. */
+function Tail({ count, running, sample }: { count: number; running: number; sample?: boolean }) {
+  return (
+    <span className="one-tail">
+      {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(count)}</span>}
+      {running > 0 && <span className="one-work">{sample ? <span className="size-3.5" /> : <RunningMark />}</span>}
+    </span>
+  );
 }
 
 function menuRow(row: Row, show = false): Extract<MenuRow, { kind: "item" }> {
@@ -37,8 +58,6 @@ function menuRow(row: Row, show = false): Extract<MenuRow, { kind: "item" }> {
   };
 }
 
-const unreadCount = (count: number) => count > 99 ? "99+" : String(count);
-
 // Find the longest contiguous interval containing the current workspace.
 // Prefer the first such interval so selecting a visible tab keeps its neighbours.
 export function visibleRows(rows: Row[], active: string, room: number, widths: number[] = [], more = 0, reserve = false) {
@@ -48,8 +67,8 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
   );
   const { first, length } = interval(index, room, widths, more, reserve);
   // Only the extra neighbour can shrink. Reserve its gap, padding and
-  // glyph, about four letters and an ellipsis, plus the 14px working
-  // slot and its 4px gap even when nothing runs.
+  // glyph, about four letters and an ellipsis, plus its tail: the
+  // reserved slot even when nothing runs.
   const used = widths.slice(first, first + length).reduce((sum, w) => sum + w + 4, more);
   const spare = room - used;
   const visible = rows.slice(first, first + Math.max(1, length));
@@ -57,8 +76,7 @@ export function visibleRows(rows: Row[], active: string, room: number, widths: n
     for (const i of [first + length, first - 1]) {
       const extra = rows[i];
       if (!extra) continue;
-      const countWidth = extra.count ? 12 + 8 * unreadCount(extra.count).length : 0;
-      if (spare < 88 + 14 + 4 + countWidth) continue;
+      if (spare < 88 + tailWidth(extra.count, extra.running)) continue;
       return { visible: i < first ? [extra, ...visible] : [...visible, extra], extra };
     }
   }
@@ -137,7 +155,7 @@ function useRoom(selected: number, size: number, keys: string, reserve: boolean)
   return { rail, measure, ...fit };
 }
 
-const TabContents = memo(function TabContents({ row, titleRef }: {
+export const TabContents = memo(function TabContents({ row, titleRef }: {
   row: Row;
   titleRef?: (node: HTMLElement | null) => void;
 }) {
@@ -147,14 +165,14 @@ const TabContents = memo(function TabContents({ row, titleRef }: {
       <span className="one-name min-w-0" data-label={row.label}>
         {titleRef && <TabName name={row.label} titleRef={titleRef} />}
       </span>
-      {row.count > 0 && <span className="one-count shrink-0 text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(row.count)}</span>}
-      <MarkSpace running={titleRef ? row.running : 0} />
+      <Tail count={row.count} running={row.running} sample={!titleRef} />
     </>
   );
 }, (a, b) => {
-  // The measuring rack needs only the name and unread width. It never
-  // mounts a working mark or redraws a sample for a status update.
-  return !a.titleRef && !b.titleRef && a.row.label === b.row.label && a.row.count === b.row.count;
+  // The measuring rack needs only the name's and the tail's width: a
+  // status update that leaves both alone redraws no sample.
+  return !a.titleRef && !b.titleRef && a.row.label === b.row.label
+    && tailWidth(a.row.count, a.row.running) === tailWidth(b.row.count, b.row.running);
 });
 
 type Sortable = ReturnType<typeof useSortable>;
@@ -220,10 +238,9 @@ const ChatsButton = memo(function ChatsButton({ count, running, current, focusab
       <Button variant="ghost" size="sm" aria-label="Chats" className="one-choice one-chats"
         aria-description={running ? running + " running" : undefined}
         tabIndex={focusable ? 0 : -1} aria-current={current || undefined} onClick={onClick}>
-        <MessageMultiple aria-hidden />
+        <MessageMultiple aria-hidden className="size-4" />
         <span className="one-name" data-label="Chats">Chats</span>
-        {count > 0 && <span className="one-count text-xs font-medium tabular-nums text-muted-foreground">{unreadCount(count)}</span>}
-        <MarkSpace running={running} />
+        <Tail count={count} running={running} />
       </Button>
     </Tip>
   );
