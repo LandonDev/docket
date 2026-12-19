@@ -50,7 +50,7 @@ A review is an object the host keeps beside the thread it reviews, on the comput
 
 ## Not yet
 
-The findings part of the screens (slice 3). The engine writing `eta_rounds` rows (slice 6). His recipes and defaults, and a skip of one seat by his press (slice 4). Starting at rest, and `merge_branch` reading a verdict (slice 5). Waive (slice 3). Work and project threads. `merge_branch` and review before merge are untouched.
+The findings part of the screens (slice 3). The engine writing `eta_rounds` rows (slice 6). Starting at rest, and `merge_branch` reading a verdict (slice 5). Waive (slice 3). Work and project threads. `merge_branch` and review before merge are untouched.
 
 ## Reviews read from what is recorded (slice 1)
 
@@ -122,3 +122,86 @@ workspace's Reviews page under Pages and the council's dialog come with the hist
 One `ReviewSummary` serves both sources (`source: 'review' | 'rounds'`): `reviews.list` lists a kept review in place
 of a thread's recorded rounds (`joinRounds`), and `reviews.view` maps a kept review into the panel's shape (`viewOf`).
 The panel's view types are in src/shared/contract-reviewView.ts, beside the engine's contract.
+
+## Recipes he edits
+
+A recipe is a kind of review as data. One engine reads every recipe, so a new kind is new values and no new code.
+
+**The book** (`src/shared/reviewBook.ts`) is his kinds of review and which kind each kind of work gets, in one value:
+
+- `recipes`: Council first, then Screens, then any he made. Each seat is a model with its effort and the score it
+  must reach (`passAt`). `off` takes a seat out without losing its row. `all` is "All pass"; absent, any that ran.
+- `defaults`: which kind each kind of work gets everywhere. The engine reads the kind of work from the paths
+  (`workKindOf` in reviews/engine.ts): screens, plumbing, plan, docs; security when a caller says so; other.
+- `workspaces` and `projects`: a place's own table, keyed by its `linkId`, so a place is one thing on every computer.
+
+Until he saves a book the host answers `SEED_BOOK`: today's ways. Council is the council skill's four delegates
+(Opus 5.5, GPT-6.3 Astra, Muse Wonder Full, Gemini 4 Neon, each High; Opus at 9, the rest at 8), passing on any that
+ran. Screens is his UI rule: Opus alone at 9, with the pictures.
+
+**What may be saved** (`bookProblem`): every reviewer at High or above; a kind with at least one seat on; no model
+twice in a kind; no two kinds of one name; no table naming a kind that is gone. A stored book that breaks a rule
+reads as unset.
+
+**Which kind a review gets**, nearest first (`recipeFor`): the kind the caller named (`review_request {recipe}`, the
+run plan card), the batch's (the master's standing `review.recipe`), the project's table, the workspace's, the one
+for everywhere, else the first kind. A name that matches nothing is passed over. The engine asks through
+`bookForEngine` (reviews/recipes.ts): `recipes` hands it every kind as it runs (`forEngine`: seats that are off left
+out, All pass as a count), and `runRecipe` the recipe one thread's review runs, its batch's bar laid over (below). A
+kind the thread named that does not exist is refused with the kinds there are.
+
+**All pass** is the count of seats on (`pass.ranAtLeast`), counted at verdict time against the seats not skipped in
+that round (`roundVerdict`): a seat he skipped, or one not installed, not signed in or limited, is out of the count,
+so the rest can still pass. A seat that started and gave no score makes the round "not yet", and the second look
+asks it again. One that gives no score three rounds running ends the review, named ("ENDED after round 3: Astra gave
+no score in 3 rounds running, and this kind passes only when all pass."; `stuckSeats`, `STUCK_ROUNDS` in
+reviews/report.ts): the floor under his Stop after, so such a review never says "not yet" for ever.
+
+**The master's rule.** `review: {opus, sol, rounds}` (src/shared/standingRules.ts) gains `recipe` (a kind by name)
+and `start` (`rest` or `asked`, read by the no-waiting slice). Where a master up a thread's chain set the bar itself
+(`MasterRules.ownReviewOf`), its three numbers lay over whatever kind applies (`forEngine(recipe, rule)`): `opus` is
+the mark of Claude's seats, `sol` of the others, `rounds` the cap, and `rounds: 0` refuses the request. A batch on the
+defaults keeps his kinds' own marks.
+A thread's line keeps its opening words and names the kind: "Reviews (/council, /sol-loop), when your brief asks for
+one: the kind of review is Screens; pass when …".
+
+**Kept on the box.** One setting, `reviewRecipes`, read with `reviewRecipes.get` and written whole with
+`reviewRecipes.set`. It syncs through `remote/rulesSync.ts` as the `recipes` kind (`rulesSync.recipes`), homed on the
+box as Reviews and the order of computers are: a computer follows the box, a write goes to the box, and with the box
+away a write is refused and nothing changes here. The book carries a revision (`rev`): a save names the one it was read
+at, the host that keeps it refuses an older one ("Kinds of review changed on another computer since you opened them.",
+`staleRefusal`) and moves it on (`nextRevision`), so no computer writes over another's change. The page reads the book
+again when its window comes forward and after such a refusal.
+
+**His alone.** `reviewRecipes.set` needs admin, then his press (`recipePressRefusal` in reviews/recipes.ts): his window on
+a computer with his desktop (it said this start's window secret), or a client key of his that may approve. A
+thread's shell, a script, the box's own socket and an MCP key are refused. A computer's link of his carries the press
+its own window made (the forward and the first seed). A thread or a master reads the book and names a kind; it
+changes nothing in one. `reviewRecipes.get` answers `mayChange` for the caller, so a window whose press would be
+refused opens the kinds to read, with one line: "Kinds of review change only from your own window." A refused save
+reads the same, and the box away reads "Kinds of review are kept on the box, which is offline.", with no code in front.
+
+**One review's skips.** He may take a seat out of one review alone: `reviews.skip {id, seat, skip}` (the engine's
+`skip`), approve and then his press (`recipePressRefusal`), on the host that keeps the review. A reader at work stops at once and the seat says "skipped by you"; it reads no more in that review, and
+put back it reads from the next round. One seat always stays in. The recipe is not changed. The engine also skips a
+seat by itself (limited, not installed, not signed in, not approved, not fenced) and names why.
+
+## Settings → Reviews
+
+The one page (docs/agents/settings.md "Reviews"). Under Review before merge:
+
+- **Kinds of review**: a row a kind, its reviewers and their marks on the line under ("Opus 9, Astra 8, Muse 8,
+  Gemini 8"), opening its dialog; New kind… makes one from the first under a name he gives.
+- **A kind's dialog** (`surfaces/settings/reviews/RecipeDialog.tsx`): Name (a new kind's chosen, to type over);
+  Reviewers in order under the headings Effort and Passes at: each a name (this computer's catalog, else its id
+  spelled), a line only when it will not read ("Not on this Mac, skipped there", "Not allowed by your model rules,
+  skipped", "Limited until 6:10 PM, skipped until then", naming the computer whose accounts were read when it is not
+  this one; `seatLine`), its effort (High and above), its score, a switch and Remove; dragged, or moved by ⌥↑ and ⌥↓,
+  a polite live region saying "Opus 5.5, 2 of 4"; Remove leaves the keyboard on the next row. Add a reviewer lists the
+  approved models of the four reviewer apps not in it. Rules: It passes when (Any that ran pass, All pass), Skip a
+  silent reviewer after (Never by default), Stop after (No limit by default). Save writes the whole book; a refusal
+  stays in the dialog. Remove kind… asks first; the kinds of work that used it take the kind above again.
+- **Kind of work**: Screens, Plumbing, Security, Plans, Docs, each a select that saves as it changes.
+- **Workspaces and projects**: the places whose table differs, by name; it opens a dialog that picks a place and
+  sets each kind of work to what it follows, "Same as everywhere (Council)" or for a project "Same as temp-code
+  (Screens)", or a kind of its own, saved with Save.

@@ -1002,7 +1002,11 @@ this is the short one.
     block it was stamped with, and an edit made meanwhile is read after that
     block and before the task (`sinceStamp`), never ahead of it. The review
     line always opens "Reviews (/council, /sol-loop)": the review skills
-    read the pass scores and the round cap from a line that starts so.
+    read the pass scores and the round cap from a line that starts so. A
+    rule that names a kind of review (`review.recipe`, one of his kinds in
+    docs/agents/reviews.md) says it next ("the kind of review is Screens");
+    `review.start` (`rest` or `asked`) says when a build's review starts.
+    `batch_rules` sets either and null lets it follow again.
   - **The recipe is obeyed, never enforced** (apptools.ts `recipeFill`,
     `fillFromRecipe`): `app_start_thread` from a master or a batch thread
     that names no model runs on the row for the thread's role, by
