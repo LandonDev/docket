@@ -2,15 +2,65 @@
 
 The project screens of a linked Work workspace, the mirrors that hold a project's threads, a Work project's settings, and what the host does for a project (plan `plan-3OjTu0_U7Ed6`, milestones 1 and 6). The store is LifeOS's (its `docs/BRIEF.md`, and `.temp-code/plans/landed/P2.md` for every function); the screens are work-kit's (`work-kit/src/projects/README.md`, `landed/P4.md`). This file is TempCode's side.
 
-## Three things called a project
+## The existing project rows
 
 | | Where it lives | What it holds |
 |---|---|---|
 | A LifeOS project | LifeOS (`projects`) | the name, the state (Backlog, Active, Paused, Done, Dropped), the description document, its tasks, documents, sheets, linked items, comments and history |
 | Its mirror | this host (`projects.lifeos_project_id`) | the TempCode threads about it, the rules those threads open with, their account pins |
-| A code project | this host | a checkout, a branch, build and review settings; nothing of this file |
+| A code project | this host | a checkout, a branch, build and review settings |
 
 A task is a LifeOS task. In a project it has a parent, a place among its siblings and a key (`PUR-41`), set once. The UI says "task"; a chip that names one by key is a "card".
+
+## Workspace projects on the job home
+
+The job home groups existing rows without changing their names, IDs, folders
+or threads. A workspace project may have one home repo or none. Projects can
+share a repo and branch. A group never grants access to a repo.
+
+The wire lives in `src/shared/contract-work-projects.ts`. The request and
+reply types, edits and `projectOfRow` live in `src/shared/work/workspaceProjects.ts`.
+The host files below live in `src/main/server/work/projects/`.
+
+- Call `work.projects.list` with the Work workspace ID. A stand-in asks the
+  home through `work.standIn.ensure`. The home counts root threads including
+  archived ones. Use the returned host ID when matching its local rows.
+  `projectOfRow` also matches other copies by code link ID or LifeOS ID.
+- `work.projects.propose` reads the linked repo rows, their last root activity
+  and the sector’s LifeOS list. The default window spans 120 days. Pass
+  `days: 60` for the shorter review. A sole live row takes its repo’s name.
+  Only an unambiguous name joins an active LifeOS project to a row or repo.
+  A matching archived release suggests Done. Earlier holds idle and archived
+  code rows and finished mirrors. Apply keeps their membership for search.
+- Preview any edits in order. Send the same input and the returned revision
+  to `work.projects.apply`. The host checks the membership and the list of
+  LifeOS projects to create again. A stale sheet needs a new review.
+  Replaying an accepted revision can finish pending work.
+- `work.projects.edit` takes the saved list revision and one edit. Rename,
+  merge, moveOut, setHome, archive and rules change the grouping here.
+  A change that needs a new LifeOS project goes through preview and Apply.
+  A merge keeps all member IDs. The target keeps its own settings.
+- `work.projects.create` takes a fresh request UUID for each press. Keep it
+  for retries. Omit repo for a project without code. Local uses the checkout’s
+  current branch. Worktree takes a branch and optional base ref.
+- The desktop calls the two reads with approve. Apply, edit and create require
+  admin. All five check `mustBePerson`. The host exposes no new model tool.
+
+`catalog.ts` stores `workspace_projects` and `workspace_project_members`.
+A code member uses its project link ID. A local row awaiting a link uses its
+host and row ID. A Work member uses its LifeOS ID, even before its first thread.
+The home repo uses the workspace link ID. The host stores steps without
+running them. `proposal.ts` drops repeated workspace lines and checks the
+2,048-byte limit in UTF-8. `filing.ts` checks membership and the current link
+before supplying rules for a new thread.
+
+`service.ts` saves the accepted review and pending writes before making
+outside calls. `host.ts` uses the job’s LifeOS add-on and the journal key of
+`add_project`. It tries LifeOS first and creates the code row even when
+LifeOS cannot answer. The registry stores the LifeOS ID on that new row.
+A retry can find the row by its reserved link ID. While Work runs, the host
+checks pending writes at startup, when keys change and once a minute.
+Tests cover this in `workspaceProjects.test.ts` and `../home/standIn.test.ts`.
 
 ## The Projects view
 
@@ -69,7 +119,7 @@ the board stays on the computer.
 
 `src/main/server/work/projects/` and `src/shared/contract-work-projects.ts`. `projects` is a pillar of the frame (`PILLAR_IDS`, milestone 51 in "not built" words).
 
-- **`work.projects.link {workspaceId, lifeosProjectId, source, title}`** (operate) links a thing to a project: the one project write that needs the host (`link.ts`). A LifeOS document or sheet joins the project by its own `projectId` (`docs:setProject`, `sheets:setProject`); a file on a host, a Google or Microsoft item or a Frame.io file becomes a linked item (`projectItems:add`). The write is the owner's, so the host makes the checks a fenced key would get from LifeOS: the project is one of the workspace's sector (a finished one still takes a document), a document is one of that sector too (linking moves it into the project's), and a remote key names only a file it could have named itself (`ctx.reaches`, beside the listener's own fence of the `CanvasSource`). Another LifeOS row, a browser window and an item a thread made are refused in words. Answers `ProjectLinked`. A thread's own call is sent to its tool.
+- **`work.projects.link {workspaceId, lifeosProjectId, source, title}`** (operate) links a thing to a project: the host write for a file link (`link.ts`). A LifeOS document or sheet joins the project by its own `projectId` (`docs:setProject`, `sheets:setProject`); a file on a host, a Google or Microsoft item or a Frame.io file becomes a linked item (`projectItems:add`). The write is the owner's, so the host makes the checks a fenced key would get from LifeOS: the project is one of the workspace's sector (a finished one still takes a document), a document is one of that sector too (linking moves it into the project's), and a remote key names only a file it could have named itself (`ctx.reaches`, beside the listener's own fence of the `CanvasSource`). Another LifeOS row, a browser window and an item a thread made are refused in words. Answers `ProjectLinked`. A thread's own call is sent to its tool.
 - **`project_link_item {project, item | source, title?}`**, the pillar's one tool: the same link for a thread, from one of its own pane's canvas items (a subagent's are its root's) or a named source, inside the thread's sector. A Work Chat links nothing. It records a Result (`projects.link`).
 - **Everything else an agent does to a project goes through LifeOS's own tools** (`get_project`, `add_tasks`, `move_tasks`, `add_comment`, `list_changes`, `link_project_item` for a web address; `landed/P3.md`), which a Work thread reaches through its sector key. The pillar's preamble says so: read a project before working in it, name a task by its key, move it to Doing when you start, comment when you stop.
 - **`@`**: a project is found by name through LifeOS's kinds (`lifeos/mentions.ts`); a project's card by its key, here (`mentions.ts`, `cardMention`): `@PUR-41` in any case, read with `tasks:byKeys`, kept only inside the reach's sectors. A task in no project is not a card: it is found by its words in the Tasks group, so no task is offered twice.

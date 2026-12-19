@@ -3,14 +3,7 @@ import { z } from 'zod'
 import { CanvasSourceSchema } from './work/canvas'
 import { request, type CapsOf, type RelayOf } from './work/wire'
 
-/**
- * The projects pillar's wire (docs/agents/work-projects.md). The project
- * screens read and write LifeOS themselves, through the workspace's
- * narrowed session; the host acts only where it must. `work.projects.link`
- * is that one write: linking a document, a sheet, a file or another item to
- * a LifeOS project, since a file's path has to pass this host's fence and a
- * LifeOS document must be the workspace's own sector's before it moves.
- */
+/** Workspace groups live on the job home. File links keep their own path and sector checks. */
 export const ProjectsRequestSchemas = [
   /** → ProjectLinked: links `source` to a LifeOS project of the workspace's sector */
   request(
