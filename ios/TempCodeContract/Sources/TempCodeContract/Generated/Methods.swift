@@ -502,14 +502,41 @@ public enum Methods {
                         }
                     }
                     public struct Review: Codable, Hashable, Sendable {
+                        public enum Start: RawRepresentable, Codable, Hashable, Sendable {
+                            case rest
+                            case asked
+                            /// A value this build does not know; `rawValue` keeps it.
+                            case unknown(String)
+
+                            public init(rawValue: String) {
+                                switch rawValue {
+                                case "rest": self = .rest
+                                case "asked": self = .asked
+                                default: self = .unknown(rawValue)
+                                }
+                            }
+
+                            public var rawValue: String {
+                                switch self {
+                                case .rest: "rest"
+                                case .asked: "asked"
+                                case .unknown(let value): value
+                                }
+                            }
+                        }
+
                         public let opus: Double
                         public let sol: Double
                         public let rounds: Int
+                        public let recipe: String?
+                        public let start: Start?
 
-                        public init(opus: Double, sol: Double, rounds: Int) {
+                        public init(opus: Double, sol: Double, rounds: Int, recipe: String? = nil, start: Start? = nil) {
                             self.opus = opus
                             self.sol = sol
                             self.rounds = rounds
+                            self.recipe = recipe
+                            self.start = start
                         }
                     }
                     public enum Tests: RawRepresentable, Codable, Hashable, Sendable {
@@ -665,14 +692,41 @@ public enum Methods {
                     }
                 }
                 public struct Review: Codable, Hashable, Sendable {
+                    public enum Start: RawRepresentable, Codable, Hashable, Sendable {
+                        case rest
+                        case asked
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "rest": self = .rest
+                            case "asked": self = .asked
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .rest: "rest"
+                            case .asked: "asked"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+
                     public let opus: Double
                     public let sol: Double
                     public let rounds: Int
+                    public let recipe: String?
+                    public let start: Start?
 
-                    public init(opus: Double, sol: Double, rounds: Int) {
+                    public init(opus: Double, sol: Double, rounds: Int, recipe: String? = nil, start: Start? = nil) {
                         self.opus = opus
                         self.sol = sol
                         self.rounds = rounds
+                        self.recipe = recipe
+                        self.start = start
                     }
                 }
                 public enum Tests: RawRepresentable, Codable, Hashable, Sendable {
@@ -4083,14 +4137,41 @@ public enum Methods {
                         }
                     }
                     public struct Review: Codable, Hashable, Sendable {
+                        public enum Start: RawRepresentable, Codable, Hashable, Sendable {
+                            case rest
+                            case asked
+                            /// A value this build does not know; `rawValue` keeps it.
+                            case unknown(String)
+
+                            public init(rawValue: String) {
+                                switch rawValue {
+                                case "rest": self = .rest
+                                case "asked": self = .asked
+                                default: self = .unknown(rawValue)
+                                }
+                            }
+
+                            public var rawValue: String {
+                                switch self {
+                                case .rest: "rest"
+                                case .asked: "asked"
+                                case .unknown(let value): value
+                                }
+                            }
+                        }
+
                         public let opus: Double
                         public let sol: Double
                         public let rounds: Int
+                        public let recipe: String?
+                        public let start: Start?
 
-                        public init(opus: Double, sol: Double, rounds: Int) {
+                        public init(opus: Double, sol: Double, rounds: Int, recipe: String? = nil, start: Start? = nil) {
                             self.opus = opus
                             self.sol = sol
                             self.rounds = rounds
+                            self.recipe = recipe
+                            self.start = start
                         }
                     }
                     public enum Tests: RawRepresentable, Codable, Hashable, Sendable {
