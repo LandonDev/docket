@@ -6,14 +6,17 @@
  * origin and one worktree per branch, in an isolated instance: its own database, its own Aliax folder, its own
  * checkouts, no key of the live app's. No model runs: each thread's merge_branch is called as its harness would call
  * it, and what a landing hands the thread afterwards is recorded and never delivered (a report would wake a model).
- * The check each landing runs is a real process in the app's own checkout of the commit: it waits CHECK_MS (standing
- * in for the typecheck, a median 3.6 min on the box) and fails on any .js file that holds the word BROKEN.
+ * Each landing is a batch thread's, so it runs two steps side by side in the app's own checkout of the commit, as a
+ * landing here does: a stand-in for the typecheck (a real process that waits CHECK_MS, the box's median being 3.6 min,
+ * and fails on any .js file that holds the word BROKEN), and, where the code has it, the repo's real `guards` script,
+ * run by the real runner (`bun run guards`, gateRun.ts): it fails on any .js file that holds the word FORBIDDEN.
  *
  * Each case starts with the repo's line held by another run, so every landing has a line to wait in; the clock starts
  * when that run lets go.
  *   1. Five clean branches.
  *   2. Three branches; the middle one conflicts with a commit already on master.
  *   3. Three branches; the middle one fails its check.
+ *   4. Three branches; the middle one breaks a guard.
  *
  * It runs the same on master's code from before this change (the "before" times): run it there from a checkout of
  * that commit. Run: bun --preload scripts/lib/electron-stub.ts scripts/e2e-landing-queue.ts [--json out.json]
@@ -28,6 +31,7 @@ import { SessionRegistry } from '../src/main/server/sessions'
 import { setOrchestrationRegistry } from '../src/main/server/orchestration'
 import { setAppToolsRegistry } from '../src/main/server/apptools'
 import { GateQueue, lineOf } from '../src/main/server/gateQueue'
+import * as gateRun from '../src/main/server/gateRun'
 import type { GateRunOptions, GateRunResult } from '../src/main/server/gateRun'
 import { MergeReviews } from '../src/main/server/mergeReview'
 import type { SessionMeta } from '../src/shared/events'
@@ -60,8 +64,20 @@ const bad = readdirSync('.').filter((f) => f.endsWith('.js') && readFileSync(f, 
 if (bad.length) { console.error('error: BROKEN in ' + bad.join(', ')); process.exit(1) }
 console.log('checked ' + readdirSync('.').filter((f) => f.endsWith('.js')).sort().join(' '))
 `
+const GUARDS = `import { readdirSync, readFileSync } from 'node:fs'
+const bad = readdirSync('.').filter((f) => f.endsWith('.js') && readFileSync(f, 'utf8').includes('FORBIDDEN'))
+if (bad.length) { console.error('error: FORBIDDEN in ' + bad.join(', ')); process.exit(1) }
+console.log('guards held')
+`
 const checks: { at: number; files: string; ok: boolean }[] = []
+const guardRuns: { ok: boolean }[] = []
 const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+  // The repo's own guards, by the real runner (the code before the guards step has none to ask for).
+  if ((o.step as string) === 'guards') {
+    const r = await gateRun.runGateStep(o)
+    guardRuns.push({ ok: r.ok })
+    return r
+  }
   const began = Date.now()
   let ok = true
   let log = ''
@@ -116,6 +132,8 @@ async function scenario(title: string, branches: Branch[], onMaster?: { file: st
   git(repo, 'checkout', '-b', 'master')
   writeFileSync(join(repo, 'base.js'), 'export const base = 1\n')
   writeFileSync(join(repo, 'check.mjs'), CHECK)
+  writeFileSync(join(repo, 'guards.mjs'), GUARDS)
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'proof', private: true, scripts: { guards: `node guards.mjs` } }, null, 2))
   git(repo, 'add', '.')
   git(repo, 'commit', '-m', 'init')
   git(repo, 'push', '-u', 'origin', 'master')
@@ -137,6 +155,7 @@ async function scenario(title: string, branches: Branch[], onMaster?: { file: st
   const queue = new GateQueue()
   const reviews = new MergeReviews({ registry, store, queue, runGate, treesRoot: join(root, 'trees') })
   checks.length = 0
+  guardRuns.length = 0
   // Another run holds the repo's line, as a landing or a batch's gate ahead would.
   let free!: () => void
   const ahead = queue.run('land ahead', () => new Promise<void>((r) => (free = r)), undefined, 'ahead', undefined, undefined, { what: 'land', line: await lineOf(repo) })
@@ -146,7 +165,9 @@ async function scenario(title: string, branches: Branch[], onMaster?: { file: st
   for (const [i, t] of threads.entries()) {
     const call = { at: Date.now() } as { at: number; answer?: string; answeredAt?: number }
     asked.set(t.id, call)
-    void reviews.mergeBranch(t, { branch: branches[i].name }).then((answer) => {
+    // A batch thread's landing: its typecheck, with the repo's guards beside it. A batch that holds nothing is asked
+    // nothing (no `hold`), so each lands as it finishes.
+    void reviews.mergeBranch({ ...t, masterId: 'proof-master' }, { branch: branches[i].name }).then((answer) => {
       call.answer = answer
       call.answeredAt = Date.now()
     })
@@ -175,9 +196,9 @@ async function scenario(title: string, branches: Branch[], onMaster?: { file: st
   const master = git(repo, 'ls-tree', '--name-only', 'master').split('\n').filter((f) => f.endsWith('.js'))
   const originMaster = execFileSync('git', ['--git-dir', origin, 'rev-parse', 'master'], { encoding: 'utf8' }).trim()
   for (const o of outcomes) console.log(`  ${o.name.padEnd(8)} answered in ${(o.answerMs / 1000).toFixed(1)} s, ${o.word} ${(o.doneMs / 1000).toFixed(1)} s after the line let go — ${o.answer}`)
-  console.log(`  checks run: ${checks.length} (${checks.map((c) => `${c.ok ? 'green' : 'red'}: ${c.files || 'BROKEN'}`).join('; ')})`)
+  console.log(`  checks run: ${checks.length} (${checks.map((c) => `${c.ok ? 'green' : 'red'}: ${c.files || 'BROKEN'}`).join('; ')}); guards runs: ${guardRuns.length} (${guardRuns.filter((g) => !g.ok).length} red)`)
   console.log(`  master holds: ${master.join(' ')}; origin at master: ${originMaster === git(repo, 'rev-parse', 'master')}`)
-  return { title, outcomes, checks: checks.length, answeredInLine, master, pushed: originMaster === git(repo, 'rev-parse', 'master'), lastMs: Math.max(...outcomes.map((o) => o.doneMs)) }
+  return { title, outcomes, checks: checks.length, guards: guardRuns.length, answeredInLine, master, pushed: originMaster === git(repo, 'rev-parse', 'master'), lastMs: Math.max(...outcomes.map((o) => o.doneMs)) }
 }
 
 const results = []
@@ -201,6 +222,15 @@ const red = await scenario('a failing check in the middle', [
 expect('the broken branch alone is held', red.outcomes[1].word === 'held' && red.outcomes[0].word === 'landed' && red.outcomes[2].word === 'landed')
 expect('master never holds the broken file', !red.master.includes('b.js'))
 results.push(red)
+const guard = await scenario('a broken guard in the middle', [
+  { name: 'gd-a', file: 'a.js' },
+  { name: 'gd-b', file: 'b.js', value: "export const b = 'FORBIDDEN'\n" },
+  { name: 'gd-c', file: 'c.js' }
+])
+expect('the guards ran at each landing', guard.guards > 0)
+expect('the branch that breaks the guard alone is held', guard.outcomes[1].word === 'held' && /guards failed on gd-b/i.test(guard.outcomes[1].text) && guard.outcomes[0].word === 'landed' && guard.outcomes[2].word === 'landed')
+expect('master never holds the forbidden file', !guard.master.includes('b.js'))
+results.push(guard)
 
 const out = process.argv.indexOf('--json')
 if (out > 0) writeFileSync(process.argv[out + 1], JSON.stringify({ checkMs: CHECK_MS, results }, null, 2))

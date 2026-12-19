@@ -582,6 +582,26 @@ describe('the track', () => {
     expect(p.t.run).toMatchObject({ rounds: 1, reviewAt: 20 * MIN })
   })
 
+  it('a call to land that lets go marks its run: the landing waited with no call on it, so its land phase teaches nothing', () => {
+    const p = play()
+    p.at(0, { type: 'user-text', text: 'go' })
+    p.at(0, status('running'))
+    p.at(30, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    // Queued behind another landing: the call answers at once, the thread ends its turn, and the report comes later.
+    expect(p.at(30, { type: 'tool-result', callId: 'm1', output: 'NOT LANDED YET. The landing of x into master waits its turn: in the gate queue behind 1 (land y), 0s so far.' })).toEqual([{ fact: 'landing', took: 0, at: T0 + 30 * MIN, ok: false }])
+    p.at(30, { type: 'turn-complete' })
+    const run = p.at(30, status('idle')).find((f) => f.fact === 'run')!
+    expect(run).toMatchObject({ landAt: 30 * MIN, letGo: true })
+    // A call that waited and answered the outcome marks nothing.
+    const q = play()
+    q.at(0, { type: 'user-text', text: 'go' })
+    q.at(0, status('running'))
+    q.at(30, { type: 'tool-call', callId: 'm1', name: 'mcp__app__merge_branch', input: {} })
+    q.at(34, { type: 'tool-result', callId: 'm1', output: 'Merged x into master. master is at 1286be6c51.' })
+    q.at(34, { type: 'turn-complete' })
+    expect(q.at(34, status('idle')).find((f) => f.fact === 'run')).not.toHaveProperty('letGo')
+  })
+
   it('reads whether a merge_branch answer says the branch landed, from its first words', () => {
     for (const yes of ['Merged x into master. master is at 1286be6c51', 'Reviewed by Claude Opus 5.5: no blocking', 'Reviewed by GPT-6.2 Sol: no blocking fin', 'Review by Sol timed out after 20 min — merged without it', 'Merged anyway: 2 blocking findings overridden', 'fast-forward'])
       expect(landedOk(yes), yes).toBe(true)
