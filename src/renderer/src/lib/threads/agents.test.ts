@@ -563,22 +563,16 @@ describe("writtenUnder: whose tree a waiting send belongs to", () => {
     for (let at: string | undefined = id; at; at = parents[at]) out.push(at);
     return out;
   };
-  const by = (sessionId: string, environmentId = "box") => ({ environmentId, sessionId });
 
   it("is the thread's own item, and an agent's at any depth", () => {
-    expect(writtenUnder(by("chat"), "chat", "box", ancestorsOf)).toBe(true);
-    expect(writtenUnder(by("kid"), "chat", "box", ancestorsOf)).toBe(true);
-    expect(writtenUnder(by("agent"), "chat", "box", ancestorsOf)).toBe(true);
-    expect(writtenUnder(by("agent"), "kid", "box", ancestorsOf)).toBe(true);
+    expect(writtenUnder("chat", "chat", ancestorsOf)).toBe(true);
+    expect(writtenUnder("kid", "chat", ancestorsOf)).toBe(true);
+    expect(writtenUnder("agent", "chat", ancestorsOf)).toBe(true);
+    expect(writtenUnder("agent", "kid", ancestorsOf)).toBe(true);
   });
 
   it("is never a parent's item, nor another thread's", () => {
-    expect(writtenUnder(by("chat"), "kid", "box", ancestorsOf)).toBe(false);
-    expect(writtenUnder(by("other"), "chat", "box", ancestorsOf)).toBe(false);
-  });
-
-  it("is never an item another computer's Outbox lists, though the session id is the thread's", () => {
-    expect(writtenUnder(by("chat", "mac"), "chat", "box", ancestorsOf)).toBe(false);
-    expect(writtenUnder(by("kid", "mac"), "chat", "box", ancestorsOf)).toBe(false);
+    expect(writtenUnder("chat", "kid", ancestorsOf)).toBe(false);
+    expect(writtenUnder("other", "chat", ancestorsOf)).toBe(false);
   });
 });

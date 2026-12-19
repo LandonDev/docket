@@ -45,12 +45,12 @@ const item = (id: string, over: Partial<HostItem> = {}): HostItem =>
 const line = () => document.querySelector("[data-need]");
 
 /** The line and its sheet as the strip holds them: the strip keeps the open key. */
-function Both({ turn = false, environmentId = "box" as string | null }) {
+function Both({ turn = false }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   return (
     <>
-      <HeldNeed sessionId="chat" environmentId={environmentId} axis="axis" turn={turn} onOpen={setOpenKey} />
-      <HeldNeedSheet sessionId="chat" environmentId={environmentId} openKey={openKey} onClose={() => setOpenKey(null)} />
+      <HeldNeed sessionId="chat" axis="axis" turn={turn} onOpen={setOpenKey} />
+      <HeldNeedSheet sessionId="chat" openKey={openKey} onClose={() => setOpenKey(null)} />
     </>
   );
 }
@@ -75,10 +75,18 @@ describe("HeldNeed", () => {
     expect(document.body.textContent).toBe("");
   });
 
-  it("counts a send its agent wrote, at any depth, and none from another host's thread of the same id", () => {
+  it("counts a send its agent wrote, at any depth, and none of another tree's", () => {
     h.parents = { kid: "chat", grandkid: "kid", stray: "elsewhere" };
-    show(item("a", { sessionId: "kid" }), item("b", { sessionId: "grandkid" }), item("c", { sessionId: "stray" }), item("d", { environmentId: "mac" }));
+    show(item("a", { sessionId: "kid" }), item("b", { sessionId: "grandkid" }), item("c", { sessionId: "stray" }));
     expect(line()?.textContent).toBe("2 mails to sendOpen");
+  });
+
+  it("counts the thread's send that waits in another computer's Outbox, as its row does", () => {
+    h.parents = { kid: "chat" };
+    show(item("a", { environmentId: "home" }), item("b", { sessionId: "kid", environmentId: "home" }), item("c", { sessionId: "other", environmentId: "home" }));
+    expect(line()?.textContent).toBe("2 mails to sendOpen");
+    fireEvent.click(screen.getByRole("button"));
+    expect(screen.getByTestId("detail").textContent).toBe("a");
   });
 
   it("counts an agent's send once the agent's own row arrives", () => {

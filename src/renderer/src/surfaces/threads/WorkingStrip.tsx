@@ -200,14 +200,14 @@ export const WorkingStrip = memo(function WorkingStrip({
   // What the thread waits on him for, said in the slot whatever it holds: an agent's ask first, else its tree's
   // waiting sends. A code thread may hold an act too, so the gate is whether its tree wrote a waiting item, never its scope.
   const ask = useAskNeed(shown ? session.id : null);
-  const sends = useHoldsSend(shown ? session.id : null, session.environmentId);
+  const sends = useHoldsSend(shown ? session.id : null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const openDetail = useOpenAgentDetail();
   const need = (turn: boolean): ReactNode =>
     ask ? (
       <NeedLine tone="asks" words={ask.words} label="Open the agent that waits" onOpen={() => subagentPort.openChild(ask.ids[0], openDetail ?? onOpenSession)} turn={turn} axis={ON_PLUS_AXIS} />
     ) : sends ? (
-      <HeldNeed sessionId={session.id} environmentId={session.environmentId} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} />
+      <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} />
     ) : null;
   const needs = (!!ask || sends) && !view;
 
@@ -333,7 +333,7 @@ export const WorkingStrip = memo(function WorkingStrip({
           {needs ? need(false) : null}
         </div>
       ) : null}
-      {sends ? <HeldNeedSheet sessionId={session.id} environmentId={session.environmentId} openKey={openKey} onClose={() => setOpenKey(null)} /> : null}
+      {sends ? <HeldNeedSheet sessionId={session.id} openKey={openKey} onClose={() => setOpenKey(null)} /> : null}
       <div
         inert={!visible}
         data-leaving={!visible && leaving ? "" : undefined}

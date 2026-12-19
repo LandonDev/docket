@@ -937,10 +937,11 @@ words, so the row keeps its height; a held send's words stay muted there
 too, so Stop is the strongest word in the row, and an ask or a failure
 keeps its state's colour. Words cut for room say themselves whole in a
 tip, whatever the need. Under 36rem the expected finish gives way to it.
-The slot asks for a send only when a send of this thread's tree waits on
-this computer (`useHoldsSend`, `writtenUnder` in lib/threads/agents.ts,
-fed by the Outbox's writers in lib/workSwitch.ts), so a thread that holds
-none loads nothing of Work. Open on a send shows the item in the head's own 520px
+The slot asks for a send only when a send of this thread's tree waits,
+in any computer's Outbox (`useHoldsSend`, `writtenUnder` in
+lib/threads/agents.ts, fed by the Outbox's writers in
+lib/threads/sendWriters.ts), so a thread that holds none loads nothing of
+Work. Open on a send shows the item in the head's own 520px
 sheet, the failed one first, else the oldest, and the slot adds no Send;
 Open on an agent's wait opens that agent. A batch thread's past times
 give way to the line, one row saying one thing, and the line is gone

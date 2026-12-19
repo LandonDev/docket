@@ -54,19 +54,4 @@ describe('withHeldSends', () => {
     expect(loop.activity.rows.map((r) => r.heldNeed)).toEqual(['1 mail to send', '1 mail to send'])
     expect([...loop.held.values()]).toEqual([1, 1])
   })
-
-  it("leaves a thread on another computer alone, though the session id is its own: the line there shows only its own computer's Outbox", () => {
-    const mac = { ...row('chat'), ref: { host: 'mac', sessionId: 'chat' }, environmentId: 'mac' } as ActivityRow
-    const far = marked([item({})], mac)
-    expect(far.activity.rows[0]).toEqual(mac)
-    expect([...far.held]).toEqual([[JSON.stringify(['box', 'chat']), 1]])
-    const both = marked([item({})], mac, row('chat'))
-    expect(both.activity.rows.map((r) => r.heldNeed)).toEqual([undefined, '1 mail to send'])
-  })
-
-  it("reads an item's computer through the window's name for it", () => {
-    const identity = { wireHost: (id: string) => (id === 'env-box' ? 'box' : id) } as unknown as Parameters<typeof withHeldSends>[1]
-    const { activity } = withHeldSends(snapshot(row('chat')), identity, [item({ environmentId: 'env-box' })])
-    expect(activity.rows[0]).toMatchObject({ needsYou: true, heldNeed: '1 mail to send' })
-  })
 })

@@ -54,11 +54,12 @@ export function HeldItemSheet({ item, onClose }: { item: HostItem | null; onClos
  * The waiting sends of a thread's tree: the ones the thread wrote and the ones its agents wrote, at any depth, as the
  * host's record groups them under the root (work/threads/record.ts `heldMap`). An item names its writer alone, so the
  * tree comes from the store's parent links, read again when a meta under this thread changes. The Outbox's own store
- * keeps the items current: a send or a discard recounts, and the last one leaves nothing.
+ * keeps the items current: a send or a discard recounts, and the last one leaves nothing. Whose Outbox holds an item
+ * does not count (`writtenUnder`): a job's send waits at the job's home while its thread runs on another computer.
  */
-function useTreeSends(sessionId: string, environmentId: string | null | undefined): HostItem[] {
+function useTreeSends(sessionId: string): HostItem[] {
   const waiting = useOutbox().waiting;
-  const pick = (): HostItem[] => waiting.filter((item) => needsHim(item) && !!item.sessionId && writtenUnder({ environmentId: item.environmentId, sessionId: item.sessionId }, sessionId, environmentId));
+  const pick = (): HostItem[] => waiting.filter((item) => needsHim(item) && !!item.sessionId && writtenUnder(item.sessionId, sessionId));
   const subscribe = useCallback(
     (listener: () => void) =>
       sessionStore.onMetaChange((changes) => {
@@ -110,8 +111,8 @@ export function useHeldRowsInView(sessionId: string | undefined, on: boolean): R
  * before the turn's actions. Held is muted with the Outbox's glyph, never amber. Nothing for a tree with no waiting
  * send, and nothing while the head's own held rows are on screen, which name the same items with the same press.
  */
-export function HeldNeed({ sessionId, environmentId, axis, turn = false, onOpen }: { sessionId: string; environmentId?: string | null; axis: string; turn?: boolean; onOpen: (key: string) => void }) {
-  const mine = useTreeSends(sessionId, environmentId);
+export function HeldNeed({ sessionId, axis, turn = false, onOpen }: { sessionId: string; axis: string; turn?: boolean; onOpen: (key: string) => void }) {
+  const mine = useTreeSends(sessionId);
   const shown = useSyncExternalStore(subscribeHeads, () => headsInView.has(sessionId));
   const need = sendWords(mine);
   const first = mine.find((item) => item.state === "failed") ?? mine.reduce<HostItem | null>((old, item) => (!old || item.createdAt < old.createdAt ? item : old), null);
@@ -120,7 +121,7 @@ export function HeldNeed({ sessionId, environmentId, axis, turn = false, onOpen 
 }
 
 /** The sheet for the line's press, mounted once by the strip so it outlives a turn's start or end under it. */
-export function HeldNeedSheet({ sessionId, environmentId, openKey, onClose }: { sessionId: string; environmentId?: string | null; openKey: string | null; onClose: () => void }) {
-  const mine = useTreeSends(sessionId, environmentId);
+export function HeldNeedSheet({ sessionId, openKey, onClose }: { sessionId: string; openKey: string | null; onClose: () => void }) {
+  const mine = useTreeSends(sessionId);
   return <HeldItemSheet item={openKey ? (mine.find((item) => keyOf(item) === openKey) ?? null) : null} onClose={onClose} />;
 }

@@ -1608,9 +1608,9 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
   push within 500 ms (`JOIN_MS`), with one notify; with none, the host's
   lists are marked stale for the next mount. A thread on screen counts as
   a reader of the push too: its strip asks whether its tree wrote a send
-  that waits (`watchOutboxWriters`, lib/workSwitch.ts), and the store
-  names the writers of what `needsHim`, by computer and session, beside
-  the count (`setOutboxWriters`). The first such thread reads a host a
+  that waits (`sendWriters`, lib/threads/sendWriters.ts, outside the
+  first paint's Work rows), and the store names the sessions that wrote
+  what `needsHim` beside the count. The first such thread reads a host a
   push left stale.
 - Only the Outbox page (`useOutboxPage`) reads Done (`show: "done"`), the
   grants and the offers; every other reader (Today, Messages, Away) reads

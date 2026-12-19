@@ -44,7 +44,6 @@ let held: ((environmentId: string) => boolean) | null = null;
 let reachable: ReadonlySet<string> = on;
 let outboxWaiting = 0;
 let outboxFailed = 0;
-let writers: readonly OutboxWriter[] = [];
 const listeners = new Set<Listener>();
 const links = new Map<string, () => void>();
 
@@ -137,8 +136,6 @@ export const workSwitch = {
     reachable = on;
     outboxWaiting = 0;
     outboxFailed = 0;
-    writers = [];
-    writerReaders = 0;
     lifeosProjects.clear();
     openView = null;
     for (const listener of listeners) listener();
@@ -169,36 +166,6 @@ export function setOutboxFailed(count: number): void {
   outboxFailed = count;
   for (const listener of listeners) listener();
 }
-
-/** Who wrote a held item that waits on him, and on which computer's Outbox it sits. */
-export type OutboxWriter = { environmentId: string; sessionId: string };
-
-/**
- * The writers of the items that wait on him, set with the count. A thread asks here, in the main bundle, whether its
- * tree holds one (`useHoldsSend`, lib/threads/agents.ts), so a thread that holds none loads nothing of Work.
- */
-export function setOutboxWriters(next: readonly OutboxWriter[]): void {
-  if (next.length === writers.length && next.every((w, i) => w.environmentId === writers[i].environmentId && w.sessionId === writers[i].sessionId)) return;
-  writers = next;
-  for (const listener of listeners) listener();
-}
-
-export const outboxWriters = (): readonly OutboxWriter[] => writers;
-
-let writerReaders = 0;
-let writersWanted: (() => void) | null = null;
-
-/**
- * A thread on screen reads the writers. While one does, the Outbox's store keeps its lists current as it does for a
- * reader of its own, and it reads what went stale when the first one comes: a send held a moment ago is known here.
- */
-export function watchOutboxWriters(): () => void {
-  if (writerReaders++ === 0) writersWanted?.();
-  return () => void (writerReaders = Math.max(0, writerReaders - 1));
-}
-export const outboxWritersWatched = (): boolean => writerReaders > 0;
-/** The Outbox's store says here what the first reader of the writers starts. */
-export const onOutboxWritersWanted = (fn: (() => void) | null): void => void (writersWanted = fn);
 
 export function useOutboxFailed(): number {
   const read = (): number => outboxFailed;

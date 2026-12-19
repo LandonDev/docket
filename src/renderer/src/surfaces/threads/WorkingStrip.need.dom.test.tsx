@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/threads/agents", () => ({
   useAskNeed: (id: string | null) => (id ? h.ask : null),
-  useHoldsSend: (id: string | null, environmentId?: string | null) => !!id && environmentId === "box" && h.holds,
+  useHoldsSend: (id: string | null) => !!id && h.holds,
 }));
 vi.mock("../../lib/subagentPort", () => ({ subagentPort: { openChild: h.openChild } }));
 vi.mock("../agentDetailContext", () => ({ useOpenAgentDetail: () => h.detail }));
@@ -22,8 +22,8 @@ vi.mock("../chunks", () => ({
     surface: (name: string) =>
       name === "HeldNeedSheet"
         ? ({ sessionId, openKey }: { sessionId: string; openKey: string | null }) => <span data-testid="sheet" data-session={sessionId} data-open={openKey ?? ""} />
-        : ({ sessionId, environmentId, axis, turn, onOpen }: { sessionId: string; environmentId: string; axis: string; turn: boolean; onOpen: (key: string) => void }) => (
-            <button data-need="held" data-session={sessionId} data-env={environmentId} data-axis={axis} data-turn={String(turn)} onClick={() => onOpen("box:host:a")}>
+        : ({ sessionId, axis, turn, onOpen }: { sessionId: string; axis: string; turn: boolean; onOpen: (key: string) => void }) => (
+            <button data-need="held" data-session={sessionId} data-axis={axis} data-turn={String(turn)} onClick={() => onOpen("box:host:a")}>
               sends
             </button>
           ),
@@ -50,7 +50,6 @@ describe("WorkingStrip: what the thread needs from him", () => {
   it("names the tree's waiting sends in the empty slot of a thread at rest, on the strip's glyph axis", () => {
     strip({ status: "idle" });
     expect(need()?.getAttribute("data-session")).toBe("chat");
-    expect(need()?.getAttribute("data-env")).toBe("box");
     expect(need()?.getAttribute("data-turn")).toBe("false");
     expect(need()?.getAttribute("data-axis")).toContain("w-7");
     expect(need()?.closest(".group\\/rest")).not.toBeNull();

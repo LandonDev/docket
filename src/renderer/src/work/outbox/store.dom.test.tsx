@@ -53,7 +53,8 @@ vi.mock("../../lib/connection", async (original) => {
   };
 });
 
-const { outboxWriters, setWorkOn, useOutboxWaiting, watchOutboxWriters, workSwitch } = await import("../../lib/workSwitch");
+const { setWorkOn, useOutboxWaiting, workSwitch } = await import("../../lib/workSwitch");
+const { sendWriters } = await import("../../lib/threads/sendWriters");
 const store = await import("./store");
 const { useResults, resetResults } = await import("./results");
 
@@ -67,6 +68,7 @@ beforeEach(async () => {
   world.items = [item("a"), item("b"), item("c")];
   world.withResults = true;
   workSwitch.reset();
+  sendWriters.reset();
   store.resetOutboxStore();
   resetResults();
   setWorkOn("box", true);
@@ -119,20 +121,17 @@ describe("a push", () => {
     count.unmount();
   });
 
-  it("names who wrote what waits on him, by computer, and follows a push while a thread on screen reads them", async () => {
+  it("names who wrote what waits on him and follows a push while a thread on screen reads them", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    expect(outboxWriters()).toEqual([]);
-    const off = watchOutboxWriters();
+    expect(sendWriters.get()).toEqual([]);
+    const off = sendWriters.subscribe(() => undefined);
     world.items = [item("a", { sessionId: "chat", updatedAt: 2 }), item("b"), item("c", { sessionId: "kid", updatedAt: 2 })];
     act(() => {
       for (const push of world.pushes) push({ push: "work.outbox", waiting: 3, failed: 0 });
     });
     await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
     expect(methods()).toContain("list:waiting");
-    expect(outboxWriters()).toEqual([
-      { environmentId: "box", sessionId: "chat" },
-      { environmentId: "box", sessionId: "kid" },
-    ]);
+    expect(sendWriters.get()).toEqual(["chat", "kid"]);
     off();
   });
 
@@ -143,10 +142,10 @@ describe("a push", () => {
     });
     await settle();
     expect(world.calls).toEqual([]);
-    expect(outboxWriters()).toEqual([]);
-    const off = watchOutboxWriters();
+    expect(sendWriters.get()).toEqual([]);
+    const off = sendWriters.subscribe(() => undefined);
     await settle();
-    expect(outboxWriters()).toEqual([{ environmentId: "box", sessionId: "chat" }]);
+    expect(sendWriters.get()).toEqual(["chat"]);
     off();
   });
 
