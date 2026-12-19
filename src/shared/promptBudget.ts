@@ -67,7 +67,12 @@ export const PROMPT_BUDGET = {
   'firstMessage.codex.chat': 3_072,
   /** A prototype's first message (threads.ts): measured 3,293 on 2026-12-06. */
   'firstMessage.codex.prototype': 4_096,
-  'firstMessage.housePreamble': 2_048
+  'firstMessage.housePreamble': 2_048,
+  /**
+   * The `<batch-context>` block a batch thread's first message opens with (batchContext.ts), at its fullest: eight
+   * rows, every title at its cap, a master on another computer. The block drops rows rather than pass it.
+   */
+  'firstMessage.batchContext': 1_792
 } as const satisfies Record<string, number>
 
 export type PromptPart = keyof typeof PROMPT_BUDGET

@@ -7,6 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { SessionMeta } from '@shared/events'
 import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { DS_ADDON_MAX, DS_COMMAND_MAX, DS_DOCS_MAX, DS_LABEL_MAX, DS_NAME_MAX, DS_PATH_MAX, DS_SIZES_MAX, DS_THEMES_MAX, type DesignSystem } from '@shared/designSystem'
+import { BATCH_INDEX_MAX, batchContext } from './batchContext'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { storeWorkspaceKeys } from './workspaceKeys'
@@ -146,6 +147,11 @@ beforeAll(async () => {
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
   measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
   measured.set('firstMessage.housePreamble', bytes(HOUSE_PREAMBLE))
+  // The batch block at its fullest: every row it may name, each title past its cap, a master on another computer.
+  const mate = (i: number): SessionMeta => ({ ...impl, id: `thread-id-${String(i).padStart(2, '0')}`, masterId: 'master-id-00', title: 'W'.repeat(200), threadType: 'project-plan', status: 'interrupted', updatedAt: 1 })
+  const batch = await batchContext({ reader: mate(0), master: null, masterHost: 'env_abcdefghijklmnopqrstuv', threads: Array.from({ length: BATCH_INDEX_MAX + 4 }, (_, i) => mate(i)), reach: () => 'words' })
+  expect(batch?.match(/app_read_thread thread-id/g)).toHaveLength(BATCH_INDEX_MAX)
+  measured.set('firstMessage.batchContext', bytes(batch ?? ''))
   withDesign.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: DESIGN }) ?? ''))
   withDesign.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto, { designSystem: DESIGN }) ?? ''))
   atCaps.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl, { designSystem: FULLEST }) ?? ''))

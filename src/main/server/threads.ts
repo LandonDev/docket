@@ -400,7 +400,7 @@ export function planSeed(planPath: string): string {
 
 // ── project-global context (docs/PLAN-2.md M8) ───────────────────────
 
-const ago = (ts: number): string => {
+export const ago = (ts: number): string => {
   const s = Math.max(1, Math.round((Date.now() - ts) / 1000))
   if (s < 60) return `${s}s ago`
   const m = Math.round(s / 60)
