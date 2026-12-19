@@ -52,12 +52,12 @@ export function Bar({
   return (
     <div data-slot="browser-bar" className="relative flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
       <Tip label="Back">
-        <Button variant="ghost" size="icon-sm" aria-label="Back" disabled={!page || owner} onClick={() => onNavigate("back")}>
+        <Button variant="ghost" size="icon-sm" aria-label="Back" disabled={!page} onClick={() => onNavigate("back")}>
           <ArrowLeft />
         </Button>
       </Tip>
       <Tip label={loading ? "Stop" : "Reload"}>
-        <Button variant="ghost" size="icon-sm" aria-label={loading ? "Stop" : "Reload"} disabled={!page || owner} onClick={() => onNavigate(loading ? "stop" : "reload")}>
+        <Button variant="ghost" size="icon-sm" aria-label={loading ? "Stop" : "Reload"} disabled={!page} onClick={() => onNavigate(loading ? "stop" : "reload")}>
           {loading ? <X /> : <RefreshCw />}
         </Button>
       </Tip>

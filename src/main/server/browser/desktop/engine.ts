@@ -3,7 +3,7 @@ import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { session, WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from 'electron'
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
-import type { BrowserPage, BrowserPageDriver } from '@shared/browserPane'
+import { BROWSER_VIEW, type BrowserPage, type BrowserPageDriver } from '@shared/browserPane'
 import { adoptLookView, lookServersOf, lookViewGrant, LOOK_OFF_FEATURES, setLookScheme, type LookScheme } from '../../../lookLive'
 import { forwardedKey } from '../../../officeLive'
 import { IndexBook } from '../../work/browser/box/ax'
@@ -93,6 +93,9 @@ const hostOf = (url: string): string => {
 export class DesktopBrowser extends EventEmitter {
   readonly book = new PageBook()
   private readonly live = new Map<string, Live>()
+  /** Each page's refs, kept across a sleep or a failure: a number is never given twice on a page, so a ref the thread
+   *  still holds from before can only be stale, never another element. */
+  private readonly books = new Map<string, IndexBook>()
   private sweeper: NodeJS.Timeout | null = null
   scheme: LookScheme | null = null
 
@@ -147,7 +150,7 @@ export class DesktopBrowser extends EventEmitter {
   /** The live view for a book entry, at its address: made in the look fence, its debugger held, loading. */
   private async attach(entry: PageEntry): Promise<Live | string> {
     const grant = await lookViewGrant(entry.url, entry.threadId)
-    if (typeof grant === 'string') return grant
+    if (typeof grant === 'string') return BROWSER_WORDS.noSuchServer(entry.port)
     const view = new WebContentsView({
       webPreferences: {
         session: session.fromPartition(grant.partition, { cache: false }),
@@ -171,7 +174,10 @@ export class DesktopBrowser extends EventEmitter {
       return BROWSER_WORDS.cannotHold
     }
     view.setBounds(HIDDEN_BOUNDS)
-    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book: new IndexBook(), control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false, origin: new URL(grant.src).origin }
+    let book = this.books.get(entry.id)
+    if (!book) this.books.set(entry.id, (book = new IndexBook()))
+    book.forget(`${entry.id}:`)
+    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book, control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false, origin: new URL(grant.src).origin }
     this.live.set(entry.id, live)
     this.watch(entry, live, wc)
     entry.state = 'loading'
@@ -209,9 +215,12 @@ export class DesktopBrowser extends EventEmitter {
       live.last = null
       if (!live.notes.includes(note)) live.notes.push(note)
     }
+    // The first navigation is the open itself: nothing the thread read is older than it.
+    let opened = false
     wc.on('did-navigate', (_e, url) => {
       entry.url = url
-      renew(BROWSER_WORDS.navigated)
+      if (opened) renew(BROWSER_WORDS.navigated)
+      opened = true
       this.changed(entry.threadId)
     })
     wc.on('did-navigate-in-page', (_e, url, isMain) => {
@@ -259,7 +268,7 @@ export class DesktopBrowser extends EventEmitter {
       const address = input.type === 'keyDown' && mod && !input.alt && !input.shift && (input.code === 'KeyL' || input.key.toLowerCase() === 'l')
       if (address || forwardedKey(input, process.platform, false)) {
         event.preventDefault()
-        win.webContents.send('browser-view:key', { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt })
+        win.webContents.send(BROWSER_VIEW.key, { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt })
       }
     })
     // the fence closes the contents when its listener goes or its grant is withdrawn
@@ -315,6 +324,7 @@ export class DesktopBrowser extends EventEmitter {
     const live = this.live.get(id)
     this.book.remove(id)
     this.live.delete(id)
+    this.books.delete(id)
     if (live) {
       this.detach(live)
       void live.control.close()
@@ -389,7 +399,10 @@ export class DesktopBrowser extends EventEmitter {
 
   /** His own navigation from the bar: back, forward, reload, or an address of the page's own server. */
   async navigate(id: string, how: 'back' | 'forward' | 'reload' | 'stop'): Promise<void> {
+    const entry = this.book.get(id)
     const live = this.live.get(id)
+    // Try again on a page the fence closed (its server went and came back): the page opens anew at its address.
+    if (!live && entry && how === 'reload') return void (await this.wake(entry))
     if (!live) return
     const h = live.view.webContents.navigationHistory
     if (how === 'back' && h.canGoBack()) h.goBack()
@@ -500,7 +513,8 @@ export class DesktopBrowser extends EventEmitter {
     }
     const reuse = args.page && args.page !== 'new' ? this.book.pick(threadId, args.page) : undefined
     let entry: PageEntry | string
-    if (reuse) {
+    if (reuse && this.live.get(reuse.id)?.control.controller) entry = BROWSER_WORDS.ownerDrives
+    else if (reuse) {
       if (reuse.port !== port) {
         this.close(reuse.id)
         entry = await this.open(threadId, port, args.path)
@@ -512,7 +526,7 @@ export class DesktopBrowser extends EventEmitter {
         else reuse.url = `http://localhost:${port}${pathOf(args.path)}`
       }
     } else entry = await this.open(threadId, port, args.path)
-    if (typeof entry === 'string') return { text: `${BROWSER_WORDS.refused}: ${entry}`, timing: { tool: 'browser_open', queueMs: 0, engineMs: Math.round(performance.now() - started), settleMs: 0, readMs: 0, bytes: 0 } }
+    if (typeof entry === 'string') return { text: entry === BROWSER_WORDS.ownerDrives ? entry : `${BROWSER_WORDS.refused}: ${entry}`, timing: { tool: 'browser_open', queueMs: 0, engineMs: Math.round(performance.now() - started), settleMs: 0, readMs: 0, bytes: 0 } }
     this.emit('opened', threadId, entry.id)
     const opened = entry
     const answer = await this.withPage(threadId, opened.id, 'browser_open', async (e, live, t) => {
@@ -579,6 +593,8 @@ export class DesktopBrowser extends EventEmitter {
   pagesTool(threadId: string, args: { close?: string }): BrowserAnswer {
     if (args.close) {
       const p = this.book.pick(threadId, args.close)
+      // a page he holds is his: the thread cannot close it under him
+      if (p && this.live.get(p.id)?.control.controller) return { text: BROWSER_WORDS.ownerDrives, timing: { tool: 'browser_pages', queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: 0 } }
       if (p) this.close(p.id)
     }
     const pages = this.book.of(threadId)

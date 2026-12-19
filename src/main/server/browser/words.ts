@@ -5,6 +5,7 @@ export const BROWSER_WORDS = {
   noSuchPage: (id: string) => `refused: this thread has no page ${id}; browser_pages lists them.`,
   noServer: "refused: this thread has no dev server running here. Start one, then call browser_open with its port.",
   whichServer: (ports: number[]) => `refused: this thread has several dev servers (${ports.join(', ')}); pass the port.`,
+  noSuchServer: (port: number) => `no dev server of this thread is listening on port ${port} here`,
   noWindow: 'refused: pages open on a computer with Docket\'s window open; this one has none.',
   debugPort: 'refused: this instance has a DevTools port open, so it makes no agent pages.',
   cannotHold: 'the page could not be held for the thread',

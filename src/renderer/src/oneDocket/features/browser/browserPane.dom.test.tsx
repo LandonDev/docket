@@ -180,4 +180,16 @@ describe("the port", () => {
     expect(browserPanePort.Seat).toBeNull();
     expect(browserPanePort.openPort).toBeNull();
   });
+
+  it("leaves a port's Open to the system browser where pages cannot open", async () => {
+    const b = bridge();
+    b.state.mockResolvedValue({ refusal: "refused: this instance has a DevTools port open", pages: [], servers: [] });
+    window.tcBrowser = b as never;
+    const release = bindBrowserPane();
+    await act(async () => {});
+    expect(browserPanePort.openPort?.("t1", 5173)).toBe(false);
+    expect(b.open).not.toHaveBeenCalled();
+    release();
+    browserStore.setServers("none", [], null);
+  });
 });
