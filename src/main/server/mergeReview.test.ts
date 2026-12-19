@@ -267,6 +267,8 @@ function fakeGit(over: Partial<NonNullable<MergeReviewDeps['git']>> = {}) {
       },
       targetMoved: async () => false,
       rebaseOnto: async () => ({ head: 'head0000000', base: 'base0000000', rebased: false }),
+      // The rebase tried at the call: clean unless a test says the branch and the target conflict.
+      tryRebase: async (_cwd: string, _tree: string, _branch: string, _target: string, from: string) => ({ head: from, base: 'base0000000', rebased: true }),
       headOf: async () => bundle.head,
       originHolds: async () => false,
       changedPaths: async () => [],
@@ -676,6 +678,103 @@ describe('merge_branch under review', () => {
     expect(reviews.reportFindings(reviewer, { findings: [{ summary: 'no file' }] })).toMatch(/^refused: findings\.0\.file/)
     reviews.reportFindings(reviewer, { findings: [] })
     await pending
+  })
+})
+
+describe('conflicts are found at the call, before any wait', () => {
+  const conflict = (files: string[]): MergeRefusal => {
+    const refusal = new MergeRefusal(`rebasing feature onto master (aaaaaaaaaa) hit conflicts in ${files.join(', ')}; the branch is as it was. Rebase it by hand, resolve them, and merge again.`)
+    refusal.conflicts = files
+    return refusal
+  }
+
+  it('a branch that conflicts with the target answers at once with the files: no review starts, the line is never joined, and nothing moves', async () => {
+    reg.setReview(ON)
+    const tried: { tree: string; from: string }[] = []
+    const { git, calls, made } = fakeGit({
+      targetMoved: async () => true,
+      tryRebase: async (_cwd, tree, _branch, _target, from) => {
+        tried.push({ tree, from })
+        throw conflict(['src/a.ts', 'CLAUDE.md'])
+      },
+      rebaseOnto: async () => {
+        throw new Error('the rebase under the lock must not run')
+      }
+    })
+    const queue = new GateQueue()
+    // This repo's line is busy: a landing that joined it would wait behind this run.
+    let free!: () => void
+    const busy = queue.run('gate Batch', () => new Promise<void>((r) => (free = r)), undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git, queue })
+    const impl = reg.add({ cwd: '/wt' })
+    const text = await reviews.mergeBranch(impl, {})
+    expect(text).toMatch(/^refused: rebasing feature onto master \(aaaaaaaaaa\) hit conflicts in src\/a\.ts, CLAUDE\.md; the branch is as it was\./)
+    expect(text).toMatch(/found at the call, before any review or wait in line: nothing was checked and nothing merged\.$/)
+    // In the app's own checkout for trials, from the commit the call read; never the gate's, which the line's holder points.
+    expect(tried).toEqual([{ tree: '/trees/repo/try', from: 'head0000000' }])
+    expect(made).toEqual([])
+    expect(reg.reviewer()).toBeNull()
+    expect(queue.labels).toEqual(['gate Batch'])
+    expect(calls).toEqual([])
+    expect(reviews.landing(impl.id)).toBeNull()
+    free()
+    await busy
+  })
+
+  it('a rebase that is not the merge that would be reviewed (a merge commit flattened) is refused at the call too', async () => {
+    const { git, calls } = fakeGit({
+      targetMoved: async () => true,
+      tryRebase: async () => {
+        const refusal = new MergeRefusal('rebasing feature onto master (aaaaaaaaaa) did not give what merging it would (a merge commit on the branch was flattened, or the two disagree on a file), so the result is not the change that was checked. Nothing was merged; the branch is as it was. Rebase it by hand and merge again: that head is checked afresh.')
+        refusal.flattened = true
+        throw refusal
+      }
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git, queue: new GateQueue() })
+    expect(await reviews.mergeBranch(reg.add({ cwd: '/wt' }), {})).toMatch(/^refused: rebasing feature onto master .* did not give what merging it would/)
+    expect(calls).toEqual([])
+  })
+
+  it('a clean trial changes nothing of the landing: the rebase under the lock still runs and its commit is what merges', async () => {
+    let head = 'head0000000'
+    const { git, calls, pinned } = fakeGit({
+      targetMoved: async () => true,
+      rebaseOnto: async (_wt, _branch, _target, own) => ({ head: (head = 'rebased0000'), base: 'target00000', rebased: true, from: own.from }),
+      headOf: async () => head
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git, queue: new GateQueue() })
+    expect(await reviews.mergeBranch(reg.add({ cwd: '/wt' }), {})).toMatch(/rebased onto master first/)
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(pinned).toEqual(['rebased0000'])
+  })
+
+  it('a trial that cannot run is no verdict: the landing goes on and the lock decides', async () => {
+    let head = 'head0000000'
+    const { git, calls } = fakeGit({
+      targetMoved: async () => true,
+      tryRebase: async () => {
+        throw new MergeRefusal('no clean checkout of head000000 could be made at /trees/repo/try: disk full')
+      },
+      rebaseOnto: async (_wt, _branch, _target, own) => ({ head: (head = 'rebased0000'), base: 'target00000', rebased: true, from: own.from }),
+      headOf: async () => head
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git, queue: new GateQueue() })
+    expect(await reviews.mergeBranch(reg.add({ cwd: '/wt' }), {})).toMatch(/rebased onto master first/)
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+  })
+
+  it('a target that has not moved tries nothing, and a branch that is the target has nothing to rebase', async () => {
+    let tried = 0
+    const { git } = fakeGit({
+      tryRebase: async () => {
+        tried++
+        throw conflict(['a.ts'])
+      }
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git, queue: new GateQueue() })
+    expect(await reviews.mergeBranch(reg.add({ cwd: '/wt' }), {})).toMatch(/master is at head000000/)
+    expect(await reviews.mergeBranch(reg.add({ cwd: '/repo' }), {})).not.toMatch(/conflicts/)
+    expect(tried).toBe(0)
   })
 })
 
@@ -3362,12 +3461,12 @@ describe('the thread cancels its own landing', () => {
 
 describe('a marked thread lands only while it may: its access and its link, read live', () => {
   /** A code thread a job's thread started across a link, on its own branch. */
-  const markedSetup = (over: { targetMoved?: boolean; linked?: (s: SessionMeta) => Promise<string | null>; treeAt?: () => void; hold?: MergeReviewDeps['hold']; queue?: GateQueue } = {}) => {
+  const markedSetup = (over: { targetMoved?: boolean | (() => boolean); linked?: (s: SessionMeta) => Promise<string | null>; treeAt?: () => void; hold?: MergeReviewDeps['hold']; queue?: GateQueue } = {}) => {
     let id = ''
     const trees = new Map<string, string>()
     const { git, calls, bundle } = fakeGit({
       branchOf: async (cwd: string) => (cwd === '/wt' ? `tc/link-${id}` : 'master'),
-      targetMoved: async () => over.targetMoved ?? false,
+      targetMoved: async () => (typeof over.targetMoved === 'function' ? over.targetMoved() : (over.targetMoved ?? false)),
       worktreeOf: async () => '/wt',
       treeAt: async (_cwd: string, dir: string, sha: string) => {
         trees.set(dir, sha)
@@ -3585,13 +3684,23 @@ describe('a marked thread lands only while it may: its access and its link, read
   })
 
   it.each(['job', 'repo'])('%s side holds a reviewed project branch when landing would rebase it', async side => {
-    const { reviews, impl, calls } = markedSetup({ targetMoved: true })
+    // The target moves while the branch is reviewed: at the call it had not.
+    let reads = 0
+    const { reviews, impl, calls } = markedSetup({ targetMoved: () => ++reads > 1 })
     projectSide(impl, side)
     reg.setReview(ON)
     const pending = reviews.mergeBranch(impl, {})
     await tick()
     reviews.reportFindings(reg.reviewer()!, { findings: [] })
     expect(await pending).toContain('fresh review')
+    expect(calls).toEqual([])
+  })
+
+  it.each(['job', 'repo'])('%s side: a project branch whose target has already moved hears it at the call, before any reviewer starts', async side => {
+    const { reviews, impl, calls } = markedSetup({ targetMoved: true })
+    projectSide(impl, side)
+    expect(await reviews.mergeBranch(impl, {})).toBe('refused: The target moved. Rebase the branch and call merge_branch again for a fresh review.')
+    expect(reg.reviewer()).toBeNull()
     expect(calls).toEqual([])
   })
 
@@ -3866,9 +3975,10 @@ describe('the app closing under a landing (dispose)', () => {
   it('Merge anyway whose turn had begun when the app closed: the close is read again at the move, and nothing moves (R2-S10)', async () => {
     reg.setReview(ON)
     let reviews!: MergeReviews
+    let reads = 0
     const { git, calls } = fakeGit({
-      // The close comes while the override reads the target, after its turn began.
-      targetMoved: async () => (reviews.dispose(), false)
+      // The close comes while the override reads the target, after its turn began (the call's own read came first).
+      targetMoved: async () => (++reads > 1 && reviews.dispose(), false)
     })
     reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate: green, git, queue: new GateQueue() })
     const impl = reg.add({ cwd: '/wt' })
