@@ -31,6 +31,7 @@ import { TypeGlyph } from "../../surfaces/threads/TypeGlyph";
 import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { ownWork } from "@shared/mastersRules";
+import { needCleared } from "@shared/needEnds";
 import { activityRoots, section as activitySection } from "../features/sidebar/scope";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
 import { bringThreadForward } from "../../lib/openWorkChild";
@@ -203,7 +204,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
             ref, workspace, status: m.status, atWork: ownWork(m), linkFrom: m.linkFrom, projectId: m.projectId,
             scope: m.scope === "work" ? "work" as const : "code" as const, housed: false,
           },
-          needsYou: native.needsYou || match?.needsYou === true,
+          // A need he cleared by hand asks nothing here until the status moves (needEnds.ts).
+          needsYou: (native.needsYou && !needCleared.own(m)) || match?.needsYou === true,
           activity: typeof step === "string" && step ? step : native.activity,
         };
       });

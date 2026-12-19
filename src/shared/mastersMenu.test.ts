@@ -101,6 +101,17 @@ describe('needsOf', () => {
     const failedStep = { name: 'Gate', at: NOW - MIN }
     expect(needsOf(brief({ failedStep, seen: { step: `Gate ${NOW - MIN}` }, failure: { summary: 'Fable limit reached', cap: true } }), NOW)).toEqual([])
   })
+
+  it('leaves out the ask and the threads a caller says he cleared, and nothing else', () => {
+    const b = brief({
+      status: 'waiting',
+      needs: [{ id: 'n1', title: 'Pick a board look', at: NOW }],
+      threads: [{ id: 'c1', title: 'Lane B', status: 'waiting', host: 'mac' }, { id: 'c2', title: 'Lane C', status: 'waiting', host: 'mac' }],
+      failedStep: { name: 'Gate', at: NOW - MIN }
+    })
+    expect(needsOf(b, NOW, { ask: true, thread: (t) => t.id === 'c1' }).map(needWords)).toEqual(['Pick a board look', 'Lane C needs you', 'Tests failed'])
+    expect(needsOf(b, NOW, {})).toEqual(needsOf(b, NOW))
+  })
 })
 
 describe('ackMaster', () => {

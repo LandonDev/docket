@@ -8,6 +8,7 @@ import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { StatusMark, STATUS_WORD, threadStateOf } from "../../../components/ui/status";
+import { needMark } from "../needMark";
 import { dayTime } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
@@ -133,7 +134,7 @@ export const ActivityLine = memo(function ActivityLine({
             {needs && state !== "waiting" && <StatusMark state="waiting" />}
             {marked ? (
               <>
-                <StatusMark state={state} detail={status || detail} />
+                <StatusMark {...needMark(state, row.needCleared && !row.needsYou)} detail={status || detail} />
                 {status && detail && detail !== status && <span className="line-clamp-2">{detail}</span>}
               </>
             ) : quiet ? null : (

@@ -441,6 +441,18 @@ it("uses the host's waiting detail once and keeps a live request ahead of it", a
   expect(status({ ...waiting, statusDetail: "Needs you" })?.detail).toBeNull();
 });
 
+it("reads an open chat's cleared question as plain Waiting until its status moves", async () => {
+  const { chatStatus, details } = await import("./details");
+  const chat = (meta: object) => ({ meta, environmentId: "box" }) as Parameters<typeof chatStatus>[0];
+  const waiting = { status: "waiting", clearedNeed: { at: 1, own: "waiting" } };
+  expect(chatStatus(chat(waiting))).toMatchObject({ state: "queued", word: "Waiting" });
+  expect(details(chat(waiting), "")).toContain("Waiting");
+  expect(details(chat(waiting), "")).not.toContain("Needs you");
+  // The record names another status: the need is a new one.
+  expect(chatStatus(chat({ status: "waiting", clearedNeed: { at: 1, own: "error" } }))).toMatchObject({ state: "waiting" });
+  expect(chatStatus(chat({ status: "error", clearedNeed: { at: 1, own: "error" } }))?.state).toBe("failed");
+});
+
 it("reads a master at rest over a batch at work as running, and falls back when it is done", async () => {
   const { chatStatus, mastersAtWork } = await import("./details");
   const brief = (threads: { status: string }[]) => [

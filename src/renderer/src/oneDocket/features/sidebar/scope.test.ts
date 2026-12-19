@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { workspaceIdentity, type WorkspaceKey } from "../../identity";
 import type { ActivityRow } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
-import { PLACE, activityRoots, batchPass, dormant, passWords, rested, scope, sections } from "./scope";
+import { PLACE, activityRoots, batchPass, dormant, finished, passWords, rested, scope, section, sections } from "./scope";
 
 const master = { host: "box", sessionId: "m" };
 function row(id: string, extra: Partial<ActivityRow> = {}): ActivityRow {
@@ -273,4 +273,18 @@ it("names another repo on a row with its mark, a LifeOS project on a Work thread
   const [alone] = one.groups.get(PLACE)!;
   expect(alone.project).toBeUndefined();
   expect(alone.children[0]).toMatchObject({ project: "WEB", mark: { key: web }, markTab: lab });
+});
+
+it("files a need he cleared by hand under Waiting, unfinished, until a new need shows", () => {
+  const lone = (extra: Partial<ActivityRow>) =>
+    [...activityRoots(undefined, { version: 1, revision: 1, hosts: [], rows: [row("t", { master: undefined, ...extra })] }, undefined, {}, 0).values()][0]!;
+  const asks = lone({ status: "waiting", needsYou: true });
+  expect(section(asks)).toBe("Needs you");
+  const cleared = lone({ status: "waiting", needCleared: true });
+  expect(section(cleared)).toBe("Waiting");
+  expect(finished(cleared)).toBe(false);
+  // A failed thread he cleared keeps its place with the other stopped work.
+  expect(section(lone({ status: "error", needCleared: true }))).toBe("Waiting");
+  // A child that still asks keeps its cleared parent under Needs you.
+  expect(section(lone({ status: "waiting", needCleared: true, needsYou: true }))).toBe("Needs you");
 });

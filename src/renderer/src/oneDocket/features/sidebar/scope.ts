@@ -37,6 +37,7 @@ export function finished(item: Item): boolean {
     !row.forecast &&
     !row.heldBy &&
     !row.needsYou &&
+    !row.needCleared &&
     !pending.length &&
     children.every(finished)
   );
@@ -70,7 +71,8 @@ export function section(item: Item): Section | undefined {
   for (const member of family) for (const child of member.children) family.push(child);
   if (
     family.some(
-      ({ row, pending }) => row.needsYou || row.status === "waiting" || pending.some((c) => c.status === "waiting"),
+      ({ row, pending }) =>
+        row.needsYou || (row.status === "waiting" && !row.needCleared) || pending.some((c) => c.status === "waiting"),
     )
   )
     return "Needs you";
@@ -83,7 +85,8 @@ export function section(item: Item): Section | undefined {
   )
     return "Running";
   if (item.unread) return "Unread";
-  if (family.some(({ row, pending }) => row.wait || waiting(row.status) || pending.length)) return "Waiting";
+  // A need he cleared by hand still waits: it stands here until its status moves.
+  if (family.some(({ row, pending }) => row.wait || waiting(row.status) || row.needCleared || pending.length)) return "Waiting";
   if (family.some((member) => member.pins.length)) return "Review later";
 }
 

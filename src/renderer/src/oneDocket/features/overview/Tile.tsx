@@ -105,7 +105,7 @@ export const Tile = memo(
         <div className="ov-panel">
           <div className="ov-summary">
             <div className="ov-facts" id={id + '-facts'}>
-              {lines.mark && <StatusMark state={lines.mark} detail={lines.reason} />}
+              {lines.shown && <StatusMark {...lines.shown} detail={lines.reason} />}
               {lines.status && <span className="line-clamp-2 break-words">{lines.status}</span>}
               {lines.busy && (
                 <div className="ov-busy">

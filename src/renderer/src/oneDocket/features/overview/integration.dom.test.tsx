@@ -64,7 +64,7 @@ it('shares batch priority with the sidebar and keeps global counts independent o
       { id: 'b', environmentId: 'mac', name: 'b', path: '/b' }] as WorkspaceMeta[],
     links: [{ workHost: 'box', workWorkspaceId: 'a', codeHost: 'mac', codeWorkspaceId: 'b' } as never]
   })
-  const held = [{ sessionId: 'send', environmentId: 'box', sector: 'school', state: 'held' }] as HostItem[]
+  const held = [{ ref: { at: 'host', id: 'h1' }, sessionId: 'send', environmentId: 'box', sector: 'school', state: 'held' }] as HostItem[]
   const data = dataset(activity, identity, undefined, {}, 0, [], held)
   const criteria = { ...initial, scope: data.spaces.find((s) => s.name === 'a')!.key }
   const { counts } = select(data.items, criteria, 20)

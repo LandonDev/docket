@@ -4,6 +4,7 @@ import { noFinishWords, stageWords } from '@shared/etaWords'
 import { STATUS_WORD, threadStateOf } from '../../../components/ui/status'
 import { masterFeed } from '../../../lib/masters'
 import { causeWords } from '../../../surfaces/threads/master/boardModel'
+import { needMark } from '../needMark'
 import { liveForecast, section, type Item } from './model'
 
 export function detail({ row, state }: Item) {
@@ -19,6 +20,11 @@ export function attention({ row, state }: Item) {
   return ['waiting', 'failed', 'queued', 'stopped', 'paused'].includes(mark) ? mark : null
 }
 
+/** A waiting row whose every need he cleared by hand: nothing on it, below it or in its master's brief asks him. */
+export function quietNeed({ row, state }: Item) {
+  return !!row.needCleared && !row.needsYou && state !== 'Needs you'
+}
+
 const ignore = () => () => {}
 export function useMasterNeed(item: Item, now: number, visible: boolean) {
   const enabled = visible && item.row.isMaster
@@ -26,7 +32,8 @@ export function useMasterNeed(item: Item, now: number, visible: boolean) {
     if (!enabled) return
     const { host, sessionId } = item.row.ref
     const brief = masterFeed.getSnapshot().masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
-    const need = brief && needsOf(brief, now)[0]
+    const cleared = item.row.clearedOfMaster
+    const need = brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id) })[0]
     return need && needWords(need)
   })
 }
@@ -42,7 +49,8 @@ export function timingStatus(item: Item) {
 export function facts(item: Item, need?: string, posted?: string) {
   const { row } = item
   const mark = need ? 'waiting' : attention(item)
-  const seen = new Set([row.title, section(item), mark && STATUS_WORD[mark], timingStatus(item)])
+  const shown = mark && needMark(mark, !need && quietNeed(item))
+  const seen = new Set([row.title, section(item), shown && (shown.word ?? STATUS_WORD[shown.state]), timingStatus(item)])
   function once(text?: string | null) {
     const line = text?.trim()
     if (!line || seen.has(line)) return
@@ -53,5 +61,5 @@ export function facts(item: Item, need?: string, posted?: string) {
   // Keep the elapsed time beside the command when it also supplied latestStep.
   const busy = once(row.busyWith?.line)
   const status = once(posted || row.latestStep || (!mark && row.currentTask) || undefined)
-  return { mark, reason, status, busy }
+  return { mark, shown, reason, status, busy }
 }

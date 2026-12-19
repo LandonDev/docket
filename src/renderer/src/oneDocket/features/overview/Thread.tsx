@@ -10,7 +10,8 @@ import { Elapsed } from '../activity/Elapsed'
 import { chordKey } from '../../../lib/keys'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
-import { attention, detail, timingStatus, facts, useMasterNeed } from './facts'
+import { attention, detail, timingStatus, facts, quietNeed, useMasterNeed } from './facts'
+import { needMark } from '../needMark'
 export { attention, detail } from './facts'
 import { liveForecast, timeline, type Item, type View } from './model'
 import { Place } from './Place'
@@ -52,7 +53,7 @@ export function Timing({ item, now, grouped = false, compact = false, showNoEsti
     <span className="ov-time" data-held={item.held || undefined}>
       {!compact && mark && (
         <StatusMark
-          state={mark}
+          {...needMark(mark, quietNeed(item))}
           detail={reason !== state && reason !== STATUS_WORD[mark] && reason !== row.title ? reason : undefined}
         />
       )}
@@ -125,7 +126,7 @@ export function Thread({
   const grouped = view === 'Workspaces'
   const title = row.title || 'Untitled thread'
   const context = item.master || item.project
-  const {mark, reason, busy, status} = facts(item, useMasterNeed(item, now, visible))
+  const {mark, shown, reason, busy, status} = facts(item, useMasterNeed(item, now, visible))
   // The place line names the project. A batch thread's row falls back to its master.
   const step = busy || status || (grouped && item.master !== row.title ? item.master : undefined)
   const percent = liveForecast(item) ? row.estimatedPercent : undefined
@@ -144,9 +145,9 @@ export function Thread({
         <span className="ov-model">
           <ModelMark meta={row} />
         </span>
-        {mark ? (
+        {mark && shown ? (
           <span className="ov-detail">
-            <StatusMark state={mark} word={!grouped || item.group !== STATUS_WORD[mark]} detail={reason} />
+            <StatusMark {...shown} word={grouped && item.group === (shown.word ?? STATUS_WORD[mark]) ? false : shown.word} detail={reason} />
           </span>
         ) : step && (
           <TruncateTip text={step}>

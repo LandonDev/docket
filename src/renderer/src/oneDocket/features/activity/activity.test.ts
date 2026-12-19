@@ -449,3 +449,98 @@ describe('a master at rest over a batch at work reads running', () => {
     expect(shown([master('paused'), kid('running')])).toBe('paused')
   })
 })
+
+describe('a need he cleared by hand', () => {
+  const at = now - 5
+  const rowOf = (s: ActivitySnapshot, id: string) => s.rows.find((r) => r.ref.sessionId === id)!
+  const sectionOf = (s: ActivitySnapshot, id: string) => section(activityRoots(undefined, s, undefined, {}, 0).get(JSON.stringify(['mac', id]))!)
+
+  it('leaves the row waiting, quiet and without a clear target, and a new status shows the need again', () => {
+    const asking = snapshot([meta('t', { status: 'waiting' })])
+    const open = rowOf(asking, 't')
+    expect(sectionOf(asking, 't')).toBe('Needs you')
+    expect(open).toMatchObject({ needsYou: true, clear: [{ ref: ref('t'), own: 'waiting' }] })
+    expect(open.needCleared).toBeUndefined()
+    const quiet = snapshot([meta('t', { status: 'waiting', clearedNeed: { at, own: 'waiting' } })])
+    const cleared = rowOf(quiet, 't')
+    expect(cleared).toMatchObject({ status: 'waiting', needsYou: false, needCleared: true, actionPending: false })
+    expect(cleared.clear).toBeUndefined()
+    expect(sectionOf(quiet, 't')).toBe('Waiting')
+    // The host drops `own` when the status moves; a record left for another status hides nothing.
+    const failed = rowOf(snapshot([meta('t', { status: 'error', clearedNeed: { at, own: 'waiting' } })]), 't')
+    expect(failed).toMatchObject({ needsYou: true, clear: [{ ref: ref('t'), own: 'error' }] })
+    expect(failed.needCleared).toBeUndefined()
+  })
+
+  it('clears a failure and a stop the same way, and they read under Waiting', () => {
+    for (const status of ['error', 'stopped'] as const) {
+      const s = snapshot([meta('t', { status, clearedNeed: { at, own: status } })])
+      expect(rowOf(s, 't')).toMatchObject({ status, needsYou: false, needCleared: true })
+      expect(sectionOf(s, 't')).toBe('Waiting')
+    }
+  })
+
+  it("names an asking agent as its parent's clear target, and a cleared agent asks nothing above it", () => {
+    const asking = snapshot([meta('root'), meta('kid', { parentId: 'root' }), meta('asker', { parentId: 'kid', status: 'waiting' })])
+    expect(rowOf(asking, 'root')).toMatchObject({ needsYou: true, clear: [{ ref: ref('asker'), own: 'waiting' }] })
+    expect(rowOf(asking, 'kid').clear).toEqual([{ ref: ref('asker'), own: 'waiting' }])
+    const cleared = snapshot([
+      meta('root'),
+      meta('kid', { parentId: 'root' }),
+      meta('asker', { parentId: 'kid', status: 'waiting', clearedNeed: { at, own: 'waiting' } })
+    ])
+    expect(cleared.rows.map((r) => [r.title, r.needsYou, r.askNeed, r.clear])).toEqual([
+      ['root', false, undefined, undefined],
+      ['kid', false, undefined, undefined],
+      ['asker', false, undefined, undefined]
+    ])
+    expect(rowOf(cleared, 'asker').needCleared).toBe(true)
+    // One of two cleared: the other still asks.
+    const one = snapshot([
+      meta('root'),
+      meta('a', { parentId: 'root', status: 'waiting', clearedNeed: { at, own: 'waiting' } }),
+      meta('b', { parentId: 'root', status: 'waiting' })
+    ])
+    expect(rowOf(one, 'root')).toMatchObject({ needsYou: true, askNeed: 'An agent is waiting', clear: [{ ref: ref('b'), own: 'waiting' }] })
+  })
+
+  it('carries the sends he cleared to the row that wrote them', () => {
+    const row = rowOf(snapshot([meta('t', { status: 'idle', clearedNeed: { at, sends: ['host:h1'] } })]), 't')
+    expect(row.clearedSends).toEqual(['host:h1'])
+    expect(row.needCleared).toBeUndefined()
+  })
+
+  describe('on a master', () => {
+    const briefs = (metas: SessionMeta[]) => {
+      const hosts: MastersByHost = new Map([['mac', new Map([['m', briefOfMeta(metas[0])]])]])
+      for (const session of metas.slice(1)) foldMasterPush(hosts, 'mac', { push: 'session', session }, 0)
+      return new Map([[threadKey(ref('m')), hosts.get('mac')!.get('m')!]])
+    }
+    const master = (extra: Partial<SessionMeta> = {}) => meta('m', { isMaster: true, status: 'watching', busySince: undefined, ...extra })
+    const shown = (metas: SessionMeta[]) => rowOf(snapshot(metas, { briefs: briefs(metas) }), 'm')
+
+    it("counts a batch thread's question until he clears it on that thread", () => {
+      const asks = shown([master(), meta('c', { masterId: 'm', status: 'waiting' })])
+      expect(asks).toMatchObject({ needsYou: true, clear: [{ ref: ref('c'), own: 'waiting' }] })
+      const cleared = shown([master(), meta('c', { masterId: 'm', status: 'waiting', clearedNeed: { at, own: 'waiting' } })])
+      expect(cleared).toMatchObject({ needsYou: false, clearedOfMaster: { ask: false, threads: ['c'] } })
+      expect(cleared.clear).toBeUndefined()
+    })
+
+    it('keeps the need while another batch thread still asks', () => {
+      const row = shown([
+        master(),
+        meta('c', { masterId: 'm', status: 'waiting', clearedNeed: { at, own: 'waiting' } }),
+        meta('d', { masterId: 'm', status: 'waiting' })
+      ])
+      expect(row).toMatchObject({ needsYou: true, clear: [{ ref: ref('d'), own: 'waiting' }], clearedOfMaster: { threads: ['c'] } })
+    })
+
+    it('clears its own question, and never a failed turn', () => {
+      const own = shown([master({ status: 'waiting', clearedNeed: { at, own: 'waiting' } })])
+      expect(own).toMatchObject({ needsYou: false, needCleared: true, clearedOfMaster: { ask: true } })
+      const failed = shown([master({ status: 'error', failure: { summary: 'The harness died', at: now - 9 } as SessionMeta['failure'] })])
+      expect(failed.needsYou).toBe(true)
+    })
+  })
+})

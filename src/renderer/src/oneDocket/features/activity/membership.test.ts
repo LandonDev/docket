@@ -40,3 +40,10 @@ it("keeps the exact open thread, including a read housed result", () => {
   expect(visibleByDefault(result, threadKey(ref))).toBe(true);
   expect(visibleByDefault(result, threadKey({ ...ref, host: "mac" }))).toBe(false);
 });
+
+it("keeps a waiting thread whose need he cleared by hand, so the wait is still found", () => {
+  expect(visibleByDefault(item({ status: "waiting", needCleared: true }))).toBe(true);
+  // A failed run he cleared follows its read mark, as every failed run does.
+  expect(visibleByDefault(item({ status: "error", needCleared: true }, false, true))).toBe(true);
+  expect(visibleByDefault(item({ status: "error", needCleared: true }))).toBe(false);
+});

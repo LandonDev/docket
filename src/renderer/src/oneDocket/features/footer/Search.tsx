@@ -26,7 +26,7 @@ function ChatDetails({ chat, place, host }: { chat: Chat; place: boolean; host: 
   return (
     <>
       {!mark && <span className="text-xs text-muted-foreground">Draft</span>}
-      {mark && !resting && <StatusMark state={mark.state} detail={mark.detail} still />}
+      {mark && !resting && <StatusMark state={mark.state} word={mark.word} detail={mark.detail} still />}
       {(place || host || chat.offline || resting) && (
         <span className="flex items-center gap-2 text-xs text-muted-foreground">
           {place && <span className="truncate">{chat.scope.place}</span>}

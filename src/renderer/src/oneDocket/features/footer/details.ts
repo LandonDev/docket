@@ -1,6 +1,9 @@
 import { masterRunning, subsOf, type MastersState } from "@shared/mastersRules";
+import { needCleared } from "@shared/needEnds";
+import { plainStatus } from "@shared/statusWords";
 import { statusText } from "../../../components/ui/status";
 import { displayStatus } from "../displayStatus";
+import { needMark } from "../needMark";
 import { duration } from "../../../lib/format";
 import { useSyncExternalStore } from "react";
 import { masterFeed } from "../../../lib/masters";
@@ -39,7 +42,10 @@ export function shownStatus(chat: Shown, atWork: string): NonNullable<Chat["meta
 
 export function chatStatus(chat: Chat, atWork = "") {
   const { meta } = chat;
-  return meta && displayStatus({ ...meta, status: shownStatus(chat, atWork)!, failure: meta.failure?.summary });
+  if (!meta) return;
+  const mark = displayStatus({ ...meta, status: shownStatus(chat, atWork)!, failure: meta.failure?.summary });
+  // The thread's own question he cleared by hand: it still waits, in the plain word.
+  return { ...mark, ...needMark(mark.state, needCleared.own(meta)) };
 }
 
 export function details(chat: Chat, atWork: string) {
@@ -48,7 +54,7 @@ export function details(chat: Chat, atWork: string) {
   const kind = meta?.isMaster ? "Master" : (THREAD_LABELS[meta?.threadType ?? "chat"] ?? "Chat");
   const model = meta && modelLabel(meta.provider, meta.model);
   const mark = chatStatus(chat, atWork);
-  const status = mark ? statusText(mark.state, mark.detail) : "Draft";
+  const status = !mark ? "Draft" : mark.word ? plainStatus(mark.word, mark.detail) : statusText(mark.state, mark.detail);
   return [kind, model, offline && "Offline", elapsed === null ? status : status + " for " + duration(elapsed)]
     .filter(Boolean)
     .join(", ");

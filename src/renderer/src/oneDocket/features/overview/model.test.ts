@@ -120,9 +120,9 @@ it('shows held acts only on the originating thread and rolls a child up once', (
   const child = { ...done, master: parent.ref }
   const other = activity('report', { readAt: now })
   const waiting = [
-    { sessionId: 'report', state: 'held', environmentId: 'mac' },
-    { sessionId: 'report', state: 'sending', environmentId: 'server' },
-    { sessionId: 'report', state: 'held', scheduledFor: 1, environmentId: 'server' }
+    { ref: { at: 'host', id: 'h1' }, sessionId: 'report', state: 'held', environmentId: 'mac' },
+    { ref: { at: 'host', id: 'h2' }, sessionId: 'report', state: 'sending', environmentId: 'server' },
+    { ref: { at: 'host', id: 'h3' }, sessionId: 'report', state: 'held', scheduledFor: 1, environmentId: 'server' }
   ] as HostItem[]
   const live = dataset({ version: 1, revision: 1, hosts: [], rows: [parent, child, other] }, identity, undefined, {}, 0, [], waiting)
   expect(select(live.items, initial, now).counts['Needs you']).toBe(1)
@@ -130,12 +130,12 @@ it('shows held acts only on the originating thread and rolls a child up once', (
   expect(live.items[1].state).toBe('Finished')
 })
 it('finds a send on the job home while its repo thread runs elsewhere', () => {
-  const waiting = [{ sessionId: 'first', sector: 'school', state: 'held', environmentId: 'mac' }] as HostItem[]
+  const waiting = [{ ref: { at: 'host', id: 'h4' }, sessionId: 'first', sector: 'school', state: 'held', environmentId: 'mac' }] as HostItem[]
   const data = dataset({ version: 1, revision: 1, hosts: [], rows: [run] }, identity, undefined, {}, 0, [], waiting)
   expect(data.items[0]).toMatchObject({ state: 'Needs you', held: 1 })
 })
 it('finds a sectorless send on a different computer only for a unique writer', () => {
-  const waiting = [{ sessionId: 'first', state: 'held', environmentId: 'home' }] as HostItem[]
+  const waiting = [{ ref: { at: 'host', id: 'h5' }, sessionId: 'first', state: 'held', environmentId: 'home' }] as HostItem[]
   const withRows = (...rows: ActivityRow[]) => dataset({ version: 1, revision: 1, hosts: [], rows }, identity, undefined, {}, 0, [], waiting)
   expect(withRows(run).items[0]).toMatchObject({ state: 'Needs you', held: 1 })
   const duplicate = { ...run, ref: { host: 'mac', sessionId: 'first' } }
@@ -149,7 +149,7 @@ it('waits for a missing repo and counts a known sector while its copy loads', ()
 
 it('uses read marks for failed runs without adding unread dots or hiding outstanding approvals', () => {
   const failure = activity('failed', { status: 'error', needsYou: true })
-  const held = [{ sessionId: 'failed', state: 'held', environmentId: 'server' }] as HostItem[]
+  const held = [{ ref: { at: 'host', id: 'h6' }, sessionId: 'failed', state: 'held', environmentId: 'server' }] as HostItem[]
   const list = (seen: number, waiting: HostItem[] = []) => {
     const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [failure] },
       identity, undefined, { failed: seen }, 0, [], waiting)

@@ -60,7 +60,7 @@ export function keepPlace(rows: SideRow[], place: PeekPlace, current: SideRow) {
 
 function Summary({ item, now }: { item: Item; now: number }) {
   const { row } = item
-  const { mark, reason, busy, status } = facts(item, useMasterNeed(item, now, true))
+  const { mark, shown, reason, busy, status } = facts(item, useMasterNeed(item, now, true))
   const explained = !!(row.heldBy || row.wait)
   const line = explained ? detail(item) : busy || status || item.state
   const percent = liveForecast(item) && row.estimatedPercent
@@ -68,7 +68,7 @@ function Summary({ item, now }: { item: Item; now: number }) {
     <>
       <Title item={item} />
       <span className="ov-side-detail">
-        {mark ? <StatusMark state={mark} detail={reason} /> :
+        {mark && shown ? <StatusMark {...shown} detail={reason} /> :
           <span className="truncate">{line}</span>}
         {!mark && <Timing item={item} now={now} compact showNoEstimate={!explained} />}
       </span>

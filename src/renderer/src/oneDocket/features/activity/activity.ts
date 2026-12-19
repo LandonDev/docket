@@ -1,4 +1,5 @@
-import { needEnds, staleFailureBlock } from '@shared/needEnds'
+import type { SessionStatus } from '@shared/events'
+import { needCleared, needEnds, staleFailureBlock } from '@shared/needEnds'
 import type { BoardDigest } from '@shared/contract-batch'
 import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
 import { percentOf } from '@shared/etaPercent'
@@ -25,6 +26,8 @@ export type ActivityHost = {
 }
 export const threadKey = ({ host, sessionId }: ThreadRef): string =>
   JSON.stringify(['thread', host, sessionId])
+/** One record a press of Clear writes on a thread's host: its own need at the status it holds, or its held sends by id. */
+export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[] }
 
 /** `status` is the state shown: a master at rest over a batch at work reads running (`masterRunning`, src/shared/mastersRules.ts). */
 export type ActivityRow = Pick<
@@ -85,6 +88,16 @@ export type ActivityRow = Pick<
   job?: EtaSummary['job']
   needsYou: boolean
   actionPending?: boolean
+  /** He cleared its own need by hand and its status has not moved since (`needCleared`, src/shared/needEnds.ts):
+   *  it reads its true state without the mark, and waits where he can find it. */
+  needCleared?: boolean
+  /** What a press of Clear writes for this row: its own need, its agents' questions, its held sends.
+   *  Absent when nothing here is cleared this way: a master's raised items keep the board's Dismiss. */
+  clear?: readonly NeedTarget[]
+  /** Its held sends he cleared, by id: `withHeldSends` leaves them out. */
+  clearedSends?: readonly string[]
+  /** A master's questions he cleared, for `needsOf`: its own and its agents', and its batch threads' by id. */
+  clearedOfMaster?: { ask: boolean; threads: readonly string[] }
   /** What the agents under it wait on him for ("An agent has a question"), unless the thread itself waits. */
   askNeed?: string
   /** Its waiting Outbox sends, its agents' too, as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
@@ -216,24 +229,34 @@ export function projectActivity(
     const target = id && byId.get(id)
     return target ? refOf(target) : null
   }
-  const asks = new Set<string>()
+  // The threads below a thread that wait on him, by parent or master. One he cleared by hand asks
+  // nothing of the threads above it, and `hushed` remembers that its owner had one.
+  const under = new Map<string, SessionMeta[]>()
+  const hushed = new Set<string>()
   // The agents under a thread that wait on him, by parent alone: a master's batch is its board's to say.
   const askers = new Map<string, SessionMeta[]>()
   for (const m of metas) {
     if (m.status !== 'waiting') continue
+    const cleared = needCleared.own(m)
     const seen = new Set([m.id])
-    for (let up = m.parentId; up && !seen.has(up); up = byId.get(up)?.parentId ?? null) {
-      seen.add(up)
-      askers.set(up, [...(askers.get(up) ?? []), m])
-    }
+    if (!cleared)
+      for (let up = m.parentId; up && !seen.has(up); up = byId.get(up)?.parentId ?? null) {
+        seen.add(up)
+        askers.set(up, [...(askers.get(up) ?? []), m])
+      }
+    const above = new Set([m.id])
     let at: SessionMeta | undefined = m
     for (let i = 0; at && i < 64; i++) {
       const owner: string | null | undefined = at.parentId ?? at.masterId
-      if (!owner || asks.has(owner)) break
-      asks.add(owner)
+      if (!owner || above.has(owner)) break
+      above.add(owner)
+      if (cleared) hushed.add(owner)
+      else under.set(owner, [...(under.get(owner) ?? []), m])
       at = byId.get(owner)
     }
   }
+  /** His agents' questions are all cleared: some were, none still asks. */
+  const agentsCleared = (id: string): boolean => hushed.has(id) && !under.has(id)
   const pending = new Map<string, ActivityRow['pendingChildren']>()
   for (const [key, brief] of briefs) {
     const children = new Map<string, ActivityRow['pendingChildren'][number]>()
@@ -281,7 +304,7 @@ export function projectActivity(
       !m.startedBy &&
       !m.treeHasLiveWork &&
       !m.background &&
-      !asks.has(m.id)
+      !under.has(m.id)
     const previous = cacheable && settled.get(m)
     if (
       previous &&
@@ -308,16 +331,45 @@ export function projectActivity(
     const wait = resolved ? null : waitOf(m, digest?.wait)
     const blocksBatch =
       !resolved && blocked?.id === m.id && (!blocked.host || blocked.host === ref.host) && !staleFailureBlock(blocked.why, m.status)
-    const needsYou =
+    // Its own need: a question, a failure, a stop, looks shown, a batch it blocks. Its agents' are `under`.
+    const ownNeed =
       boardGroupOf(m, {
         wait: wait?.kind ?? null,
         resolved,
         blocked: blocksBatch,
-        asks: asks.has(m.id),
         showing: digest?.looks?.showing,
         between: (summary?.job ?? digest?.eta?.job)?.between
-      }) === 'needs' ||
-      (!!brief && needsOf(brief, now).length > 0)
+      }) === 'needs'
+    const cleared = ownNeed && needCleared.own(m)
+    const asking = under.get(m.id)
+    // A brief can lag the thread's row: a question counts as cleared only where the row here says so.
+    const clearedOfMaster = brief && {
+      ask:
+        !needEnds.question(brief.status, brief.asks) &&
+        (brief.status !== 'waiting' || needCleared.own(m)) &&
+        (!brief.asks || agentsCleared(m.id)),
+      threads: brief.threads
+        .filter((t) => {
+          const meta = byId.get(t.id)
+          return (
+            !!meta &&
+            !needEnds.question(t.status, t.asks) &&
+            (t.status !== 'waiting' || needCleared.own(meta)) &&
+            (!t.asks || agentsCleared(t.id))
+          )
+        })
+        .map((t) => t.id)
+    }
+    const needsYou =
+      (ownNeed && !cleared) ||
+      !!asking ||
+      (!!brief &&
+        !!clearedOfMaster &&
+        needsOf(brief, now, { ask: clearedOfMaster.ask, thread: (t) => clearedOfMaster.threads.includes(t.id) }).length > 0)
+    const clear: NeedTarget[] = [
+      ...(ownNeed && !cleared ? [{ ref, own: m.status }] : []),
+      ...(asking ?? []).map((asker) => ({ ref: refOf(asker), own: asker.status }))
+    ]
     const available: ActivityTime | null = summary ? summary.time : brief ? finishOf(brief) : null
     const forecast =
       summary?.heldBy || (m.isMaster && (m.failure || brief?.failure)) ? null : available
@@ -388,7 +440,11 @@ export function projectActivity(
         forecast,
         job: summary?.job ?? digest?.eta?.job,
         needsYou,
-        actionPending: asks.has(m.id) || !!digest?.looks?.showing || blocksBatch,
+        actionPending: !!asking || ((!!digest?.looks?.showing || blocksBatch) && !cleared),
+        ...(cleared ? { needCleared: true } : {}),
+        ...(clear.length ? { clear } : {}),
+        ...(m.clearedNeed?.sends?.length ? { clearedSends: m.clearedNeed.sends } : {}),
+        ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length) ? { clearedOfMaster } : {}),
         askNeed: (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,
