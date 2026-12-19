@@ -27,7 +27,7 @@ function appearance(key: string, legacy: string, look: Look | undefined, choice:
 type Project = { key: string; copies: readonly { id: string }[] };
 /** The tab a project sits in: its job, then its repos in the order they were linked. */
 export type ProjectTab = { key: string; job: Project | null; code: readonly Project[] };
-type Looks = { look?(key: string): Look | undefined };
+type Looks = { confirmed?: boolean; look?(key: string): Look | undefined };
 
 // A logo is a file on this computer, saved under the key or under one of its copies.
 function legacyOf(group: Project) {
@@ -39,7 +39,11 @@ function legacyOf(group: Project) {
 /**
  * A project inside a tab keeps its own look under its own key. Its colour is
  * the one he chose; with none, the tab gives each project a colour no earlier
- * one holds (projectColours). The tab's own project keeps the tab's colour.
+ * one holds (projectColours), worked out in the tab being shown: a repo two
+ * jobs share may differ between them until he chooses. The tab's own project
+ * keeps the tab's colour. Once the layout record is confirmed only what it
+ * holds counts, so every computer hands out the same colours; before that
+ * this computer's Classic colours stand in.
  */
 export function projectAppearance(group: Project, layout?: Looks, tab?: ProjectTab) {
   const lookOf = (key: string) => layout?.look?.(key);
@@ -52,8 +56,9 @@ export function projectAppearance(group: Project, layout?: Looks, tab?: ProjectT
     const saved = lookOf(each.key);
     const old = legacyOf(each);
     if (each.key === tab.key) return { own: tabAppearance(each.key, old, saved).glyph.color, home: true };
-    const local = loadTabGroupCustomColors()[old] ?? loadTabGroupColors()[old];
-    if (saved?.color == null) return { classic: saved?.color === undefined ? local : undefined };
+    if (saved?.color == null) {
+      return { classic: saved?.color === undefined && !layout?.confirmed ? loadTabGroupCustomColors()[old] ?? loadTabGroupColors()[old] : undefined };
+    }
     return saved.classic ? { classic: saved.color } : { own: saved.color };
   }));
   return appearance(group.key, legacy, look, choices[at]);

@@ -3,7 +3,7 @@ import { withHeldSends } from "../activity/heldSends";
 import { rowUnread } from "../../../lib/sidebarRows";
 import { unreadCanShow } from "../../../lib/threadStripModel";
 import { refKey, threadKey, type WorkspaceRef } from "../../navigation/routes";
-import type { WorkspaceGroup, WorkspaceIdentity, WorkspaceKey } from "../../identity";
+import type { WorkspaceGroup, WorkspaceIdentity, WorkspaceKey, WorkspaceTab } from "../../identity";
 import { threadWorkspace } from "../../identity";
 import type { CatalogSnapshot } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
@@ -16,6 +16,8 @@ export type Item = {
   project?: string;
   /** The row's own project, when it runs in another project than its heading's. */
   mark?: WorkspaceGroup;
+  /** The tab the mark is drawn in: its projects share out the colours. */
+  markTab?: WorkspaceTab;
   pins: number[];
   unread: boolean;
   unseen: boolean;
@@ -97,6 +99,7 @@ export function scope(
     const name = item.row.projectName || group?.label;
     item.project = name === under ? undefined : name;
     item.mark = item.project && heading && group && group.key !== heading && projects?.has(group.key) ? group : undefined;
+    item.markTab = item.mark && tab;
     for (const child of item.children) label(child, under, heading);
   }
   const groups = new Map<string, Item[]>();

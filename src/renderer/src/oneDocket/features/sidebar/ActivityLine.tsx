@@ -156,7 +156,7 @@ export const ActivityLine = memo(function ActivityLine({
             )}
             {(item.project || showHost) && (
               <span className="local-pair">
-                {item.mark && <ProjectMark group={item.mark} size="sm" />}
+                {item.mark && <ProjectMark group={item.mark} tab={item.markTab} size="sm" />}
                 {item.project && (
                   <TruncateTip text={item.project}>
                     <span className="truncate text-foreground">{item.project}</span>

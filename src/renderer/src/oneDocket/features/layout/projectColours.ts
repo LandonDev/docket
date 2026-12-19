@@ -44,15 +44,17 @@ export type ProjectChoice = {
 /**
  * One colour per project of a tab, in the tab's own order, which is the
  * order the repos were linked in: the same on every computer, and no thread
- * or new repo moves an earlier project's colour. A project with no choice
- * takes the first default whose family no earlier project holds; when every
+ * or new repo moves an earlier project's colour. The tab's own colour is
+ * held first, wherever its project sits. A project with no choice takes the
+ * first default whose family no earlier project holds; when every
  * family is held, the first default not yet used; then the one used least.
  * His own choice moves no other project, save one whose colour it takes:
  * that one takes the colour the chosen project would have had.
  */
 export function projectColours(projects: readonly ProjectChoice[]): Choice[] {
   const held: string[] = [];
-  const families = new Set<string>();
+  const home = projects.find(each => each.home)?.own;
+  const families = new Set<string>(home == null ? [] : [colourFamily(choiceColor(home))]);
   const uses = (choice: Choice) => held.filter(color => color === choiceColor(choice)).length;
   const given = projects.map(({ own, classic, home }) => {
     const kept = home ? own : classic != null && !families.has(colourFamily(choiceColor(classic))) ? classic : undefined;
@@ -78,4 +80,15 @@ export function projectColours(projects: readonly ProjectChoice[]): Choice[] {
       choice = given[from];
     }
   });
+}
+
+/** Which glyph tone a tile takes: the dark one from the luminance where it reads better than the light. */
+export function lightTile(color: string) {
+  const [hue, saturation, light] = hueOf(color);
+  const chroma = (1 - Math.abs(2 * light / 100 - 1)) * saturation / 100;
+  const x = chroma * (1 - Math.abs(hue / 60 % 2 - 1)), floor = light / 100 - chroma / 2;
+  const [r, g, b] = [[chroma, x, 0], [x, chroma, 0], [0, chroma, x], [0, x, chroma], [x, 0, chroma], [chroma, 0, x]][Math.floor(hue / 60) % 6]
+    .map(each => each + floor)
+    .map(each => each <= 0.04045 ? each / 12.92 : ((each + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18;
 }

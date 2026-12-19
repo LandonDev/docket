@@ -178,4 +178,6 @@ it('carries the repo of a thread in a job tab for its mark, and none for the tab
   const mail = activity('mail', { workspace: linked, scope: 'work' })
   const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [run, mail] }, identity, undefined, {}, 0, projects)
   expect(items.map((i) => [i.repo, i.mark?.key])).toEqual([['Research', 'code:wl_shared'], [undefined, undefined]])
+  // The mark is drawn in the item's own tab, whose colours it takes.
+  expect(items.map((i) => i.markTab?.key)).toEqual([items[0].space.key, undefined])
 })

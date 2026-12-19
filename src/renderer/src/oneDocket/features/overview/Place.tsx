@@ -45,7 +45,7 @@ export function Place({ item, grouped = false }: { item: Item; grouped?: boolean
           {!grouped && <span aria-hidden>/</span>}
           {/* A repo's mark goes before its name: under a workspace heading
               it takes the empty icon column. */}
-          {item.mark && <ProjectMark group={item.mark} size="sm" className="-mx-px" />}
+          {item.mark && <ProjectMark group={item.mark} tab={item.markTab} size="sm" className="-mx-px" />}
           <TruncateTip text={project}>
             <span className="ov-project truncate">{project}</span>
           </TruncateTip>

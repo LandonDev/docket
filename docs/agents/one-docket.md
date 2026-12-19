@@ -441,10 +441,20 @@ Classic repo had unless an earlier project of the tab holds that colour
 or one near it, else it takes the first of twelve defaults
 (`PROJECT_DEFAULTS`) whose hue family is free, and only a tab with more
 projects than families repeats one. The tab's own project keeps the
-tab's colour. A repo in two tabs takes its colour from the eldest
-(`projectTabs`, set by `useWorkspaceLayout`). `projectAppearance`
-(appearance.ts) is the one resolver, and Customize opens on what it
-answers. The image comes from the cache the classic rail fills
+tab's colour, and that colour's family is held first, so no repo's
+default sits beside it. Every mark is given the tab it is drawn in
+(`ProjectMark`'s `tab`: the side column's tab, Pages' and the footer's,
+Overview's item's own), and the defaults are worked out in that tab. So
+a repo two jobs share, with no colour of its own, may differ between
+them; his own choice is one value everywhere. Once the layout record is
+confirmed only its colours count toward the defaults, so every computer
+derives the same ones; before that this computer's Classic colours
+stand in. `projectAppearance` (appearance.ts) is the one resolver, and
+Customize opens on what it answers. The glyph on a tile with no image
+takes one of two tones by the tile's luminance (`lightTile`: the dark
+tone above 0.18, where it reads better than the light one), through the
+tokens `--on-light-tile` and `--on-dark-tile`, which have a value per
+theme. The image comes from the cache the classic rail fills
 (`workspaceStore.icon`): `projectIcon` takes the first copy that holds
 one and asks one copy at a time, only on computers in reach, so a
 computer without the checkout shows what another knows. A glyph he

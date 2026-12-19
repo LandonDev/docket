@@ -97,7 +97,10 @@ or Show. See [workspace routes](one-docket.md#workspace-routes).
   counts as its Classic colour, not his choice (`Look.classic`), and
   gives way when an earlier project of the tab holds it; with none, the
   tab's projects take defaults no two neighbours share
-  (`projectColours`). See [the side column](one-docket.md).
+  (`projectColours`), worked out in the tab shown and, once the record
+  is confirmed, from its colours alone. A tile's glyph takes
+  `--on-light-tile` or `--on-dark-tile` by the tile's luminance
+  (`lightTile`); each has a value per theme. See [the side column](one-docket.md).
   At the same millisecond, a star beats an unstar and hide beats show.
   For order, the greater JSON string wins. Both ends drop unstars and
   show choices more than 90 days behind the record's newest stamp.

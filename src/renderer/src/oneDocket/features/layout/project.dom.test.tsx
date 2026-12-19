@@ -6,10 +6,10 @@ import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceIcon } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
 import { projectAppearance } from "./appearance";
-import { colourFamily } from "./projectColours";
+import { colourFamily, lightTile } from "./projectColours";
 import { projectIcon } from "./projectIcon";
+import { workspaceLayout } from "./index";
 import { ProjectMark, projectMarkIcon } from "./ProjectMark";
-import { projectTabs } from "./projectTabs";
 import { CodeSection } from "../combine";
 
 afterEach(() => {
@@ -130,21 +130,52 @@ it("fills a tile with the project's colour, the repo's image or the job's glyph 
   // One component per project, so a menu that draws again keeps its glyph mounted.
   expect(projectMarkIcon(repo)).toBe(projectMarkIcon(repo));
   expect(projectMarkIcon(repo)).not.toBe(projectMarkIcon(tab.job!));
+  // And one per tab it is drawn in, since its colour is that tab's to give.
+  expect(projectMarkIcon(repo, tab)).toBe(projectMarkIcon(repo, tab));
+  expect(projectMarkIcon(repo, tab)).not.toBe(projectMarkIcon(repo, { ...tab }));
 });
 
-it("names each project's tab: a job's own, and a repo's eldest", () => {
-  projectTabs.set(identity);
-  expect(projectTabs.of(tab.job!)).toBe(tab);
-  expect(projectTabs.of(repo)).toBe(tab);
-  const heard = vi.fn();
-  const stop = projectTabs.subscribe(heard);
-  const younger = { ...tab, key: "job:later" as typeof tab.key };
-  projectTabs.set({ tabs: [younger, tab], tabsFor: () => [tab, younger] });
-  expect(projectTabs.of(repo)).toBe(tab);
-  expect(heard).toHaveBeenCalledTimes(1);
-  stop();
-  projectTabs.set({ tabs: [], tabsFor: () => [] });
-  expect(projectTabs.of(repo)).toBeUndefined();
+it("works a shared repo's colour out in the tab shown, never beside that tab's own colour", () => {
+  const shared = { key: "code:wl_shared", copies: [] };
+  const repos = (name: string, count: number) => Array.from({ length: count }, (_, at) => ({ key: `code:wl_${name}${at}`, copies: [] }));
+  const jobs = ["job:one", "job:two", "job:three"].map((key, at) =>
+    ({ key, job: { key, copies: [] }, code: [...repos(key, at), shared, ...repos(`${key}b`, 2)] }));
+  for (const each of jobs) {
+    const own = projectAppearance(each.job, undefined, each).glyph.color;
+    const families = each.code.map(code => colourFamily(projectAppearance(code, undefined, each).glyph.color));
+    expect(families).not.toContain(colourFamily(own));
+    expect(new Set(families).size).toBe(families.length);
+  }
+  // The tab's colour is held first even when he gave it to the job after the repos took theirs.
+  const [one] = jobs;
+  const first = projectAppearance(one.code[0], undefined, one).glyph.color;
+  const taken = looks({ [one.key]: { color: TAB_GROUP_COLORS.indexOf(first) } });
+  expect(projectAppearance(one.job, taken, one).glyph.color).toBe(first);
+  expect(one.code.map(code => colourFamily(projectAppearance(code, taken, one).glyph.color))).not.toContain(colourFamily(first));
+  // His own choice for the shared repo is one value in every tab.
+  const chosen = looks({ [shared.key]: { color: "#123456" } });
+  expect(new Set(jobs.map(each => projectAppearance(shared, chosen, each).glyph.color)).size).toBe(1);
+});
+
+it("counts only the synced layout once it is confirmed, so every computer gives the same colours", () => {
+  const plain = colours(eleven);
+  saveTabGroupColor("w0", TAB_GROUP_COLORS.indexOf(plain[5]));
+  expect(colours(eleven)).not.toEqual(plain);
+  expect(colours(eleven, { confirmed: false, look: () => undefined })).not.toEqual(plain);
+  expect(colours(eleven, { confirmed: true, look: () => undefined })).toEqual(plain);
+  clearTabGroupSettings("w0");
+});
+
+it("draws the glyph dark on a light tile and light on a dark one, whatever form the colour takes", () => {
+  for (const color of TAB_GROUP_COLORS) expect(lightTile(color)).toBe(true);
+  expect(lightTile("#f5d90a")).toBe(true);
+  expect(lightTile("#123456")).toBe(false);
+  expect(lightTile("220 60% 12%")).toBe(false);
+  const dark = looks({ [tab.job!.key]: { color: "#123456" } });
+  vi.spyOn(workspaceLayout, "getSnapshot").mockReturnValue({ ...workspaceLayout.getSnapshot(), ...dark });
+  const view = render(<><ProjectMark group={tab.job!} tab={tab} /><ProjectMark group={repo} tab={tab} /></>);
+  const tiles = [...view.container.querySelectorAll<HTMLElement>("[data-project-mark]")];
+  expect(tiles.map(tile => tile.dataset.tile)).toEqual(["dark", "light"]);
 });
 
 it("makes the mark in a job's Code list the way to its colour, only where the window may change it", () => {

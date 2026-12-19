@@ -6,9 +6,9 @@ import { projectLogoSrc } from "../../../lib/projectLogos";
 import { tabGroupLogoDisplayRevision } from "../../../lib/tabGroups";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceGroup } from "../../identity";
-import { projectAppearance } from "./appearance";
+import { projectAppearance, type ProjectTab } from "./appearance";
+import { lightTile } from "./projectColours";
 import { projectIcon } from "./projectIcon";
-import { projectTabs } from "./projectTabs";
 import { workspaceLayout } from "./index";
 
 const NONE: readonly string[] = [];
@@ -18,14 +18,9 @@ const SIZES = {
   sm: { box: "size-[18px] rounded-[5.5px] p-[3px]", inner: "rounded-[2.5px]" },
 };
 
-function watchLook(listener: () => void) {
-  const stops = [workspaceLayout.subscribe(listener), projectTabs.subscribe(listener)];
-  return () => stops.forEach(stop => stop());
-}
-
-/** The project's look as one string, so a mark draws again only when its own look changes. */
-export const projectLook = (group: WorkspaceGroup) =>
-  JSON.stringify(projectAppearance(group, workspaceLayout.getSnapshot(), projectTabs.of(group)).glyph);
+/** The project's look in the tab being shown, as one string, so a mark draws again only when its own look changes. */
+export const projectLook = (group: WorkspaceGroup, tab?: ProjectTab) =>
+  JSON.stringify(projectAppearance(group, workspaceLayout.getSnapshot(), tab).glyph);
 
 const copiesOf = (group: WorkspaceGroup, repo: boolean) => repo && group.kind === "code" ? [group.leader, ...group.copies] : NONE_ROWS;
 const reachable = (id: string) => !!workspaceStore.linkOfWorkspace(id);
@@ -38,14 +33,17 @@ const iconOf = (group: WorkspaceGroup, repo: boolean) =>
  * repo's own icon) behind a hairline of the surface, else its glyph cut out
  * of the colour. The colour is the area, so projects that share one image
  * still read apart. The box keeps one size either way, so a name beside it
- * never moves. Never a state: it says whose a thing is.
+ * never moves. Never a state: it says whose a thing is. `tab` is the tab it
+ * is drawn in, whose projects share out the default colours. The glyph is
+ * the dark tone on a light colour and the light tone on a dark one.
  */
-export function ProjectMark({ group, size = "md", className }: {
+export function ProjectMark({ group, tab, size = "md", className }: {
   group: WorkspaceGroup;
+  tab?: ProjectTab;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
-  const look = JSON.parse(useSyncExternalStore(watchLook, () => projectLook(group))) as ReturnType<typeof projectAppearance>["glyph"];
+  const look = JSON.parse(useSyncExternalStore(workspaceLayout.subscribe, () => projectLook(group, tab))) as ReturnType<typeof projectAppearance>["glyph"];
   useTabGroupLogos();
   const repo = !look.mascotName;
   // One arriving image draws its own mark again and no other.
@@ -62,7 +60,8 @@ export function ProjectMark({ group, size = "md", className }: {
       aria-hidden
       data-project-mark={group.key}
       style={{ backgroundColor: look.color }}
-      className={cn("grid shrink-0 place-items-center text-background", dims.box, className)}
+      data-tile={lightTile(look.color) ? "light" : "dark"}
+      className={cn("grid shrink-0 place-items-center text-on-dark-tile data-[tile=light]:text-on-light-tile", dims.box, className)}
     >
       <WorkspaceGlyphView
         sources={logo && image ? [logo, image] : logo ? [logo] : image ? [image] : NONE}
@@ -76,11 +75,13 @@ export function ProjectMark({ group, size = "md", className }: {
   );
 }
 
-const icons = new WeakMap<WorkspaceGroup, ComponentType>();
+const icons = new WeakMap<WorkspaceGroup, WeakMap<object, ComponentType>>();
 
-/** The mark as a menu row's glyph: one component per project, so a menu that draws again keeps it mounted. */
-export function projectMarkIcon(group: WorkspaceGroup): ComponentType {
-  let icon = icons.get(group);
-  if (!icon) icons.set(group, icon = () => <ProjectMark group={group} size="sm" />);
+/** The mark as a menu row's glyph: one component per project and tab, so a menu that draws again keeps it mounted. */
+export function projectMarkIcon(group: WorkspaceGroup, tab?: ProjectTab): ComponentType {
+  let byTab = icons.get(group);
+  if (!byTab) icons.set(group, byTab = new WeakMap());
+  let icon = byTab.get(tab ?? group);
+  if (!icon) byTab.set(tab ?? group, icon = () => <ProjectMark group={group} tab={tab} size="sm" />);
   return icon;
 }
