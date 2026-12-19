@@ -239,8 +239,9 @@ export function ThreadHeader({
 
 /**
  * The bar's end: the stand-ins, the thread's step, then the controls. The step is a child of the bar's own row, not of
- * the controls' group, so it takes the room the bar has: it is cut only when the bar is out of room, and then it gives
- * way four times as fast as the title, which stays the easier of the two to read. The controls keep their width.
+ * the controls' group, and asks the row for no width of its own (a basis of nothing): it fills the room the title and
+ * the controls leave, set against the controls. So the title never gives way to it; it is whole while the bar has
+ * the room, it alone is cut when the bar runs short, and it goes when too little is left to say anything. The controls keep their width.
  */
 export function HeaderEnd({ standIns, step, heading, children }: {
   standIns?: ReactNode; step?: string; heading?: string; children: ReactNode;
@@ -249,7 +250,11 @@ export function HeaderEnd({ standIns, step, heading, children }: {
     <>
       {standIns ? <div className="me-0.5 flex shrink-0 items-center gap-0.5">{standIns}</div> : null}
       {step ? (
-        <span data-project-step className="me-2.5 hidden min-w-0 shrink-[4] truncate text-xs text-muted-foreground min-[960px]:block">{step}</span>
+        // One line high and wrapping, behind an empty first item as tall as the line: with under 72px left the step
+        // falls to a second line the row never shows, so no stub of a letter and an ellipsis is drawn.
+        <span className="me-2.5 hidden h-4 min-w-0 grow-[999] basis-0 flex-wrap content-start overflow-hidden before:h-4 before:w-0 before:content-[''] min-[960px]:flex">
+          <span data-project-step className="min-w-18 flex-1 truncate text-end text-xs text-muted-foreground">{step}</span>
+        </span>
       ) : null}
       <div data-project-heading={heading} className="flex shrink-0 items-center gap-0.5">{children}</div>
     </>

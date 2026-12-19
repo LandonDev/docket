@@ -218,18 +218,24 @@ it("updates the project crumb on the create reply and the workspace refresh alon
     const view = mount();
     expect(screen.getByText(step)).toBeTruthy();
     // The step is a child of the bar's row, beside the controls' group and never inside it, with no width cap:
-    // it takes the room the bar has and gives way ahead of the title, while the controls keep their width.
+    // it fills the room the title leaves, set against the controls, which keep their width.
     const shown = screen.getByText(step);
     const controls = document.querySelector("[data-project-heading]")!;
     expect(shown.hasAttribute("data-project-step")).toBe(true);
     expect(shown.className).not.toMatch(/max-w-/);
-    expect(shown.className).toMatch(/\bmin-w-0\b.*\btruncate\b/);
+    expect(shown.className).toMatch(/\btruncate\b/);
+    const room = shown.parentElement!;
     expect(controls.contains(shown)).toBe(false);
-    expect(shown.parentElement).toBe(controls.parentElement);
-    expect(shown.nextElementSibling).toBe(controls);
+    expect(room.parentElement).toBe(controls.parentElement);
+    expect(room.nextElementSibling).toBe(controls);
     expect(controls.className).toMatch(/\bshrink-0\b/);
-    // Out of room, the step gives way before the title does.
-    expect(shown.className.split(" ")).toContain("shrink-[4]");
+    // It asks the row for no width of its own, so the title never gives way to it and it alone is cut.
+    for (const rule of ["basis-0", "grow-[999]", "min-w-0"]) expect(room.className.split(" ")).toContain(rule);
+    expect(room.className + shown.className).not.toMatch(/\bshrink-/);
+    expect(shown.className.split(" ")).toContain("text-end");
+    // Too little room to say anything: the step wraps out of the one line the row shows.
+    for (const rule of ["h-4", "flex-wrap", "overflow-hidden", "before:h-4", "before:w-0", "before:content-['']"]) expect(room.className.split(" ")).toContain(rule);
+    expect(shown.className.split(" ")).toContain("min-w-18");
     act(() => { step = "Reviewing changes"; steps.forEach(f => f()); });
     expect(screen.getByText(step)).toBeTruthy();
     expect(screen.getByTestId("crumb").dataset.job).toBe("original");
