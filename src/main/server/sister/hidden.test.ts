@@ -83,6 +83,12 @@ async function masterThread(): Promise<SessionMeta> {
   return registry.get(m.id)!
 }
 async function ask(master: SessionMeta, text = 'Where is the build at?'): Promise<string> {
+  // She takes one question at a time: the one before is over first.
+  const was = store.sisterFor(master.id)
+  if (was && emits.get(was)) {
+    emits.get(was)!({ type: 'status', status: 'idle' })
+    await settle()
+  }
   await sisters.open(master.id, text, OWNER)
   await settle()
   return store.sisterFor(master.id)!
@@ -132,13 +138,16 @@ describe('the sister is hidden', () => {
     expect(await appReadThread(registry, id)).toBeNull()
   })
 
-  it('names the board as a source of every answer: it went ahead of every question', async () => {
+  it('an answer from the lead alone names no source, and a second question waits while she answers', async () => {
     const master = await masterThread()
     const id = await ask(master)
+    await expect(sisters.open(master.id, 'And this?', OWNER)).rejects.toThrow(/answering/)
+    expect(sends.get(id)).toHaveLength(1)
     emits.get(id)!({ type: 'assistant-text', text: 'It is on review.', delta: false })
     emits.get(id)!({ type: 'turn-complete' } as AgentEvent)
+    emits.get(id)!({ type: 'status', status: 'idle' })
     await settle()
-    expect(sisters.view(master.id).exchanges.at(-1)!.sources[0]).toEqual({ kind: 'board', id: master.id, name: 'the board', changedAt: null })
+    expect(sisters.view(master.id).exchanges.at(-1)!.sources).toEqual([])
   })
 
   it('holds no running slot', async () => {

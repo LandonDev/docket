@@ -1,11 +1,12 @@
 /**
  * Her answer as markdown the pane may draw (docs/agents/sister.md "What she cannot leak"): a picture is never
  * fetched and a web address is never a link. An image becomes its words and address as plain code; a link to the
- * web becomes its words, then the address as code; a bare address becomes code. What she read could have put any
- * of them in her words, and a fetch or a press would carry what she read out of the app.
+ * web becomes its words, then the address as code; a bare address, with a scheme or `www.`, becomes code. What she
+ * read could have put any of them in her words, and a fetch or a press would carry what she read out of the app. This
+ * is the first wall; the second is her face's `LinksOutContext` off, which draws every link but a thread's as words.
  */
 const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g
-const WEB = /\b(?:https?|ftp|wss?):\/\/[^\s<>()`]+/gi
+const WEB = /\b(?:(?:https?|ftp|wss?):\/\/|www\.)[^\s<>()`]+/gi
 
 export function sisterMarkdown(text: string): string {
   const out: string[] = []

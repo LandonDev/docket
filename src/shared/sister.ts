@@ -62,6 +62,8 @@ export interface SisterSource {
   name: string
   /** When the thing last changed, epoch ms, as the host knew it at the read; null when it keeps no such time. */
   changedAt: number | null
+  /** A thread's type, for its glyph; absent on every other kind. */
+  type?: string | null
 }
 
 const SOURCES_OPEN = '<sources>'
@@ -92,7 +94,7 @@ export function sourcesOf(output: string): SisterSource[] {
     for (const row of parsed.slice(0, SISTER_SOURCES_MAX)) {
       const r = row as Partial<SisterSource> | null
       if (!r || typeof r.id !== 'string' || typeof r.name !== 'string' || typeof r.kind !== 'string' || !KINDS.includes(r.kind)) continue
-      out.push({ kind: r.kind, id: r.id, name: r.name, changedAt: typeof r.changedAt === 'number' ? r.changedAt : null })
+      out.push({ kind: r.kind, id: r.id, name: r.name, changedAt: typeof r.changedAt === 'number' ? r.changedAt : null, ...(typeof r.type === 'string' ? { type: r.type } : {}) })
     }
     return out
   } catch {

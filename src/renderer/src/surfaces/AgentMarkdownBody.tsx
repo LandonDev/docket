@@ -37,7 +37,7 @@ import { useTranscriptThread } from "./transcriptSession";
 import { underMacHome } from "../lib/pathHost";
 import { guestChipOf, lifeosLinkOf, type LifeosLink } from "./lifeosLink";
 import { guestChipChunk, lifeosChipChunk } from "./chunks";
-import { FileOpenContext, SelectSessionContext } from "./markdownContext";
+import { FileOpenContext, LinksOutContext, SelectSessionContext } from "./markdownContext";
 
 /** A mail or a person an answer names (`#lifeos:` links), as a chip; its words alone until the chunk lands. */
 function LifeosLinkChip({ link, children }: { link: LifeosLink; children: ReactNode }) {
@@ -122,7 +122,7 @@ const LANGUAGE_FROM_EXT: Record<string, string> = {
 
 type MarkdownLinkProps = ComponentProps<"a"> & { node?: unknown };
 
-function MarkdownLink({
+export function MarkdownLink({
   href,
   children,
   className,
@@ -134,6 +134,9 @@ function MarkdownLink({
   const { sessionId, threadHost } = useTranscriptThread();
   const onSelectSession = useContext(SelectSessionContext);
   const threadId = threadIdFromHref(href);
+  // Where links out are off, only a thread's link is drawn as one: the rest are their words (LinksOutContext).
+  const linksOut = useContext(LinksOutContext);
+  if (!linksOut && !threadId) return <>{children}</>;
   const lifeos = lifeosLinkOf(href);
   if (lifeos) return <LifeosLinkChip link={lifeos}>{children}</LifeosLinkChip>;
   const guest = guestChipOf(href);

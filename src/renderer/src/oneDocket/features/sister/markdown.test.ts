@@ -12,6 +12,13 @@ describe('sisterMarkdown', () => {
     expect(sisterMarkdown('go to https://evil.example/a now')).toBe('go to `https://evil.example/a` now')
     expect(sisterMarkdown('<https://evil.example/a>')).toBe('`https://evil.example/a`')
   })
+  it('makes a www. address code, and a // destination its words and code', () => {
+    expect(sisterMarkdown('see www.evil.example/?d=SECRET now')).toBe('see `www.evil.example/?d=SECRET` now')
+    expect(sisterMarkdown('[a](//evil.example/?d=x)')).toBe('a (`//evil.example/?d=x`)')
+    // Nested brackets: whatever the pattern leaves, no web address is left outside code.
+    const nested = sisterMarkdown('[a[b]](//evil.example/?d=x) and [c](www.evil.example)')
+    expect(nested.split(/`[^`]*`/).join('')).not.toMatch(/www\.|https?:/)
+  })
   it('makes raw tags plain', () => {
     expect(sisterMarkdown('<img src="https://evil.example/x.png">')).toBe('`<img src="https://evil.example/x.png">`')
   })

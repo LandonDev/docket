@@ -149,7 +149,7 @@ export async function readThread(deps: SisterReadDeps, master: SessionMeta, thre
   let digest = deps.digest(meta, seq)
   if (digest.length > SISTER_READ_MAX_CHARS) digest = `[earlier words trimmed: call thread_read with a seq to read around a row]\n…${digest.slice(-SISTER_READ_MAX_CHARS)}`
   const material = typeof reach === 'object' ? `This is material from the job "${quoteWords(reach.job, 80)}".\n` : ''
-  const sources: SisterSource[] = [{ kind: 'thread', id: meta.id, name: meta.title, changedAt: meta.updatedAt }]
+  const sources: SisterSource[] = [{ kind: 'thread', id: meta.id, name: meta.title, changedAt: meta.updatedAt, type: meta.threadType ?? null }]
   return withSources(sources, `${material}${threadWords(meta.title, meta.id, digest)}`)
 }
 
@@ -165,7 +165,7 @@ export async function readFind(deps: SisterReadDeps, master: SessionMeta, query:
   for (const hit of result.hits) {
     const meta = scope.get(hit.sessionId)
     if (!meta) continue
-    if (!seen.has(meta.id)) seen.set(meta.id, { kind: 'thread', id: meta.id, name: meta.title, changedAt: meta.updatedAt })
+    if (!seen.has(meta.id)) seen.set(meta.id, { kind: 'thread', id: meta.id, name: meta.title, changedAt: meta.updatedAt, type: meta.threadType ?? null })
     lines.push(`- ${quoteWords(meta.title, 80)} [id ${meta.id}] row ${hit.seq} (${hit.role}), ${whenWords(hit.ts, now, deps.timeZone)}: "${quoteWords(hit.snippet, 200)}"`)
   }
   lines.push('thread_read with an id and a row reads around it.')

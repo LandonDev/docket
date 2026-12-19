@@ -21,7 +21,24 @@ export function withExchange(view: SisterView, exchange: SisterExchange): Sister
   return { ...view, exists: true, exchanges }
 }
 
-export function useSister(masterId: string, environmentId: string): { state: SisterState; reload: () => void } {
+/** An older page in front of the view: exchanges it already holds are kept as they are; `more` is the page's. */
+export function withEarlier(view: SisterView, page: SisterView): SisterView {
+  const known = new Set(view.exchanges.map((e) => e.id))
+  return { ...view, exchanges: [...page.exchanges.filter((e) => !known.has(e.id)), ...view.exchanges], more: page.more }
+}
+
+/**
+ * A failure in his words. A computer on an older Docket does not know the call at all (its schema refuses it): say
+ * so and what to do, never the raw error. Any other is the host's own sentence.
+ */
+export function sisterFailureWords(error: string, host: string | null): string {
+  if (/invalid|unknown method|unrecognized|no such method|expected one of|discriminator|parse/i.test(error))
+    return `Update Docket on ${host ?? "the master's computer"} to ask its sister.`
+  if (/out of reach|offline|not connected|closed/i.test(error)) return `${host ?? "The master's computer"} is out of reach.`
+  return error
+}
+
+export function useSister(masterId: string, environmentId: string): { state: SisterState; reload: () => void; earlier: () => Promise<void> } {
   const [state, setState] = useState<SisterState>({ phase: 'loading' })
   const [round, setRound] = useState(0)
   useEffect(() => {
@@ -41,12 +58,20 @@ export function useSister(masterId: string, environmentId: string): { state: Sis
       off?.()
     }
   }, [masterId, environmentId, round])
-  return { state, reload: () => setRound((n) => n + 1) }
+  const earlier = async (): Promise<void> => {
+    if (state.phase !== 'ready') return
+    const oldest = state.view.exchanges[0]?.id
+    if (oldest === undefined) return
+    const page = await call<SisterView>(environmentId, 'sister.get', { masterId, before: oldest })
+    setState((now) => (now.phase === 'ready' ? { phase: 'ready', view: withEarlier(now.view, page) } : now))
+  }
+  return { state, reload: () => setRound((n) => n + 1), earlier }
 }
 
 export const sisterCalls = {
   open: (environmentId: string, masterId: string, text: string) => call<{ ok: true }>(environmentId, 'sister.open', { masterId, text }),
   stop: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.stop', { masterId }),
+  startOver: (environmentId: string, masterId: string) => call<{ ok: true }>(environmentId, 'sister.startOver', { masterId }),
   model: (environmentId: string, masterId: string, pick: SisterPick) => call<{ ok: true }>(environmentId, 'sister.model', { masterId, pick }),
   seen: (environmentId: string, masterId: string, to: number) => call<{ ok: true }>(environmentId, 'sister.seen', { masterId, to })
 }

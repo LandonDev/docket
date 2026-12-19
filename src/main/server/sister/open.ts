@@ -44,6 +44,9 @@ export interface SisterDeps {
   now?: () => number
 }
 
+/** Why a question waits: she is answering one. */
+export const SISTER_BUSY = 'She is answering; ask when she is done.'
+
 /** How many of her rows one fold reads at most: a page of exchanges, deltas and all. */
 export const SISTER_FOLD_ROWS = 4000
 const seenKey = (masterId: string): string => `sister.seen:${masterId}`
@@ -121,12 +124,8 @@ export class Sisters {
   private fold(sessionId: string, before?: number): SisterExchange[] {
     const { registry } = this.deps
     const rows = registry.events(sessionId, { ...(before !== undefined ? { beforeSeq: before } : {}), tail: SISTER_FOLD_ROWS })
-    const exchanges = foldExchanges(rows, registry.get(sessionId)?.status ?? null, (id) => (registry.sisterOf(id) ? null : (registry.get(id)?.title ?? null)))
-    // Every question went to her with the board ahead of it (`<batch-now>`): the board is a source of every answer.
-    const masterId = registry.sisterOf(sessionId)
-    if (!masterId) return exchanges
-    const board = { kind: 'board' as const, id: masterId, name: 'the board', changedAt: null }
-    return exchanges.map((e) => (e.sources.some((s) => s.kind === 'board') ? e : { ...e, sources: [board, ...e.sources] }))
+    // An answer drawn from the `<batch-now>` lead alone read nothing by a tool: it has no From line (review SHOULD 7).
+    return foldExchanges(rows, registry.get(sessionId)?.status ?? null, (id) => (registry.sisterOf(id) ? null : (registry.get(id)?.title ?? null)))
   }
 
   /** The master as a master, or why it has no sister here. */
@@ -177,6 +176,9 @@ export class Sisters {
     const { master } = got
     const runsOn = this.runsOn(master)
     let id = this.deps.store.sisterFor(masterId)
+    // One question at a time: a second one sent into her live turn would steer it. The window holds it as "Next".
+    const status = id ? this.deps.registry.get(id)?.status : null
+    if (status === 'starting' || status === 'running' || status === 'waiting' || status === 'queued') throw new Error(SISTER_BUSY)
     if (!id) {
       const made = await this.deps.registry.create(
         {

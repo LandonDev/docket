@@ -11,3 +11,9 @@ export const FileOpenContext = createContext<{
 export const SelectSessionContext = createContext<((sessionId: string) => void) | undefined>(
   undefined,
 );
+
+/**
+ * Whether a link that is not a thread's may be drawn as one: off where the words may quote anything a thread read
+ * (a master's sister, oneDocket/features/sister): every other href then draws as its words alone, never an anchor.
+ */
+export const LinksOutContext = createContext(true);
