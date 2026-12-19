@@ -247,7 +247,8 @@ it("drops only a finished checklist and keeps a completed batch fold", () => {
   fireEvent.click(screen.getByText("Show 2 finished"));
   expect(screen.queryByText("7 of 7 tasks")).toBeNull();
   expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
-  expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
+  // A list left short at rest keeps its count and loses the bar: a bar is work under way.
+  expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeNull();
   expect(screen.getByText("1 thread").parentElement?.querySelector(".local-progress")).toBeNull();
   fireEvent.click(screen.getByText("1 thread"));
   expect(screen.getByText("Child")).toBeTruthy();
@@ -627,6 +628,52 @@ it("moves a running row's time each second without rendering the row, and leaves
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("draws a read thread at rest as one quiet line and keeps the card of every other", () => {
+  const { ports } = setup([
+    row("Build", { latestStep: "Run checks", done: 3, total: 5 }),
+    row("Ask", { status: "idle", needsYou: true, latestStep: "Approve Bash" }),
+    row("News", { status: "done", readAt: 0, updatedAt: 300, latestStep: "Renamed the trails" }),
+    row("Later", { status: "queued", latestStep: "After Build" }),
+    row("Rested", { status: "done", readAt: 300, updatedAt: 300, latestStep: "All checks pass", activeElapsed: 60_000 }),
+  ]);
+  render(<Sidebar ports={ports} />);
+  fireEvent.click(screen.getByText("Show 1 finished"));
+  const card = (title: string) => screen.getByText(title).closest(".local-entry")!;
+  for (const title of ["Build", "Ask", "News", "Later"]) {
+    expect(card(title).hasAttribute("data-dormant"), title).toBe(false);
+    expect(card(title).textContent, title).toMatch(/Astra/);
+  }
+  expect(card("Build").textContent).toContain("Run checks");
+  expect(screen.getByText("3 of 5 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
+  expect(card("Ask").textContent).toContain("Needs you");
+  expect(card("Later").textContent).toContain("Queued");
+  expect(card("News").textContent).toContain("Renamed the trails");
+  expect(screen.getByText("News").className).toContain("font-semibold");
+  // Its name and when it rested: no model, no last step, no clock.
+  expect(card("Rested").hasAttribute("data-dormant")).toBe(true);
+  expect(card("Rested").textContent).toBe("Rested" + dayTime(300));
+  expect(screen.getByText("Rested").className).toContain("font-normal");
+});
+
+it("keeps a resting master's threads, the open row's mark and another project's name on a quiet line", () => {
+  const lead = row("Lead", { isMaster: true, status: "idle", readAt: 300 });
+  const far = row("Elsewhere", { status: "done", readAt: 300, projectName: "Pine" });
+  const { ports } = setup([lead, row("Child", { status: "done", master: lead.ref, housed: true }), far]);
+  const view = render(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, kind: "thread", thread: far.ref }) }} />);
+  const master = screen.getByText("Lead").closest(".local-entry")!;
+  expect(master.hasAttribute("data-dormant")).toBe(true);
+  expect(master.querySelector(".local-batch")?.textContent).toBe("1 thread");
+  const open = screen.getByText("Elsewhere").closest(".local-entry")!;
+  expect(open.matches("[data-dormant][data-current]")).toBe(true);
+  expect(screen.getByText("Pine").className).not.toContain("text-foreground");
+  expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
+  // The same thread at work is a card again, its project in full ink.
+  const busy = setup([{ ...far, status: "running" }]);
+  view.rerender(<Sidebar ports={busy.ports} />);
+  expect(screen.getByText("Elsewhere").closest(".local-entry")!.hasAttribute("data-dormant")).toBe(false);
+  expect(screen.getByText("Pine").className).toContain("text-foreground");
 });
 
 it("shows an unread result when the master is missing without adding a tab badge", () => {

@@ -17,7 +17,7 @@ import { sameData } from "../../../lib/keptValue";
 import { clocked, type ActivityHost } from "../activity/activity";
 import { Elapsed } from "../activity/Elapsed";
 import { ProjectMark } from "../layout/ProjectMark";
-import { batchPass, finished, passWords, type Item } from "./scope";
+import { batchPass, dormant, finished, passWords, type Item } from "./scope";
 
 function Counts({ item }: { item: Item }) {
   const { row, children, pending } = item;
@@ -35,12 +35,14 @@ function Counts({ item }: { item: Item }) {
     );
   }
   const { total, done } = row;
-  if (total == null || total <= 0 || done == null || (done === total && finished(item))) return null;
+  const rested = finished(item);
+  if (total == null || total <= 0 || done == null || (done === total && rested)) return null;
+  // A bar is work under way: a thread that rested short of its list keeps the count alone.
   return (
     <span className="local-pair">
-      <span className="local-progress" aria-hidden>
+      {!rested && <span className="local-progress" aria-hidden>
         <span style={{ width: Math.min(100, (100 * done) / total) + "%" }} />
-      </span>
+      </span>}
       <span>
         {done} of {total} {total === 1 ? "task" : "tasks"}
       </span>
@@ -96,8 +98,11 @@ export const ActivityLine = memo(function ActivityLine({
   lines.delete(title);
   lines.delete(section);
   const done = finished(item);
-  const besideTitle = done && !item.project && !showHost && !clocked(row);
-  const finishTime = done && <span className={cn("shrink-0 tabular-nums", (!showHost || clocked(row)) && "ml-auto")}>{dayTime(row.updatedAt)}</span>;
+  const quiet = dormant(item);
+  // A dormant row is its name and when it rested: no step, no model, no clock.
+  const ticking = !quiet && clocked(row);
+  const besideTitle = done && !item.project && !showHost && !ticking;
+  const finishTime = done && <span className={cn("shrink-0 tabular-nums", (!showHost || ticking) && "ml-auto")}>{dayTime(row.updatedAt)}</span>;
   if (editing && rename) return (
     <div className="px-2 py-2" data-thread-row="">
       <InlineRename
@@ -110,7 +115,7 @@ export const ActivityLine = memo(function ActivityLine({
   );
   return (
     <>
-      <div className="local-entry" data-thread-row="" data-current={current || undefined} data-offline={offline && !showHost || undefined}>
+      <div className="local-entry" data-thread-row="" data-dormant={quiet || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
         <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(item)}>
           <span className="local-pair local-heading" data-resting={besideTitle || undefined}>
             {row.isMaster ? (
@@ -119,9 +124,9 @@ export const ActivityLine = memo(function ActivityLine({
               <TypeGlyph type={row.threadType} className="size-4" />
             )}
             <TruncateTip text={title}>
-              <span className={cn("local-title", unread ? "font-semibold" : "font-medium")}>{title}</span>
+              <span className={cn("local-title", unread ? "font-semibold" : quiet ? "font-normal" : "font-medium")}>{title}</span>
             </TruncateTip>
-            <ModelMark meta={row} />
+            {!quiet && <ModelMark meta={row} />}
             {besideTitle && finishTime}
           </span>
           <span className="local-details">
@@ -131,7 +136,7 @@ export const ActivityLine = memo(function ActivityLine({
                 <StatusMark state={state} detail={status || detail} />
                 {status && detail && detail !== status && <span className="line-clamp-2">{detail}</span>}
               </>
-            ) : (
+            ) : quiet ? null : (
               [...lines].map((line) => {
                 if (!line) return null;
                 const task = line === detail && row.currentTask && row.currentTask !== detail ? row.currentTask : undefined;
@@ -144,7 +149,7 @@ export const ActivityLine = memo(function ActivityLine({
                 );
               })
             )}
-            {(clocked(row) || eta) && (
+            {(ticking || eta) && (
               <span className="local-pair flex-wrap">
                 <Elapsed row={row} />
                 {finishTime}
@@ -169,7 +174,7 @@ export const ActivityLine = memo(function ActivityLine({
                 {item.mark && <ProjectMark group={item.mark} tab={item.markTab} size="sm" />}
                 {item.project && (
                   <TruncateTip text={item.project}>
-                    <span className="truncate text-foreground">{item.project}</span>
+                    <span className={cn("truncate", !quiet && "text-foreground")}>{item.project}</span>
                   </TruncateTip>
                 )}
                 {showHost && (
@@ -178,7 +183,7 @@ export const ActivityLine = memo(function ActivityLine({
                     <HostGlyph environmentId={row.environmentId} />
                   </span>
                 )}
-                {!clocked(row) && finishTime}
+                {!ticking && finishTime}
               </span>
             )}
             {!batch && <Counts item={item} />}

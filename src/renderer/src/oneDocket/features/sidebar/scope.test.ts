@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ActivityRow } from "../activity/activity";
-import { activityRoots, batchPass, passWords } from "./scope";
+import { activityRoots, batchPass, dormant, passWords } from "./scope";
 
 const master = { host: "box", sessionId: "m" };
 function row(id: string, extra: Partial<ActivityRow> = {}): ActivityRow {
@@ -77,4 +77,47 @@ it("keeps a thread sent back for fixes in the pass, and a failed one out of what
     row("landed", { createdAt: 2_000, updatedAt: 2_700 }),
   ]);
   expect(batchPass(item)).toMatchObject({ done: 1, total: 3, all: 4 });
+});
+
+// One thread of its own, read unless the test says otherwise.
+function alone(extra: Partial<ActivityRow> = {}, rows: ActivityRow[] = [], pins: number[] = []) {
+  const own = row("t", { master: undefined, readAt: 200, ...extra });
+  const results = {
+    version: 1 as const,
+    hosts: [],
+    changes: [],
+    pins: pins.map((seq) => ({ ref: { ...own.ref, seq }, available: true, ts: 0 })),
+  };
+  const snap = { version: 1 as const, revision: 1, hosts: [], rows: [own, ...rows] };
+  return [...activityRoots(undefined, snap, results as never, {}, 0).values()].find(
+    (item) => item.row.ref.sessionId === "t",
+  )!;
+}
+
+it("calls a read thread at rest dormant, with or without a saved result", () => {
+  expect(dormant(alone())).toBe(true);
+  expect(dormant(alone({ status: "idle" }))).toBe(true);
+  expect(dormant(alone({}, [], [1]))).toBe(true);
+});
+
+it("never calls dormant a thread at work, one that wants him, or one that waits", () => {
+  for (const status of ["running", "starting", "watching", "waiting", "queued", "paused", "stopped", "error"] as const)
+    expect(dormant(alone({ status })), status).toBe(false);
+  expect(dormant(alone({ readAt: 0 })), "unread").toBe(false);
+  expect(dormant(alone({ needsYou: true })), "needs you").toBe(false);
+  expect(dormant(alone({ actionPending: true })), "an ask or a look showing").toBe(false);
+  expect(dormant(alone({ heldBy: { title: "Other" } as ActivityRow["heldBy"] })), "held").toBe(false);
+  expect(dormant(alone({ forecast: { at: 9_000 } as ActivityRow["forecast"] })), "forecast").toBe(false);
+  expect(dormant(alone({ wait: { kind: "after" } as never })), "wait").toBe(false);
+  const far = { ref: { host: "mac", sessionId: "far" }, title: "Far", status: "running" };
+  expect(dormant(alone({ pendingChildren: [far] as ActivityRow["pendingChildren"] })), "a thread to start").toBe(false);
+});
+
+it("calls a master dormant only while its whole batch rests", () => {
+  const own = { host: "box", sessionId: "t" };
+  const lead = { isMaster: true, status: "idle" } as const;
+  expect(dormant(alone(lead, [row("a", { master: own, housed: true })]))).toBe(true);
+  expect(dormant(alone(lead, [row("a", { master: own, housed: true, status: "running" })]))).toBe(false);
+  expect(dormant(alone(lead, [row("a", { master: own, housed: true, needsYou: true })]))).toBe(false);
+  expect(dormant(alone(lead, [row("a", { master: own, housed: true, status: "error" })]))).toBe(false);
 });

@@ -87,6 +87,16 @@ export function section(item: Item): Section | undefined {
   if (family.some((member) => member.pins.length)) return "Review later";
 }
 
+/**
+ * A thread at rest that asks nothing of him: read, finished, with nothing held, waiting or
+ * at work under it. The side column draws it as one quiet line, so the threads at work and
+ * the ones that want him stand apart from it. A saved result alone keeps a row dormant.
+ */
+export function dormant(item: Item): boolean {
+  const at = section(item);
+  return finished(item) && !item.row.actionPending && (!at || at === "Review later");
+}
+
 export function scope(
   target: WorkspaceKey | WorkspaceRef,
   identity: WorkspaceIdentity | undefined,

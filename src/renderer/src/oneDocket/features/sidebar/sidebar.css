@@ -40,6 +40,39 @@
 .local-entry[data-current] {
   background: var(--sidebar-group-selected);
 }
+/* A thread at rest that asks nothing is one quiet line, a dense row's height, so the cards
+   of the threads at work and of the ones that want him stand out of the list by their shape.
+   The open one keeps its name in full ink. */
+.local-entry[data-dormant] .local-thread {
+  padding-block: 4px;
+}
+.local-entry[data-dormant] .local-heading {
+  align-items: center;
+}
+.local-entry[data-dormant] .local-heading[data-resting] {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+.local-entry[data-dormant] .local-heading .local-title {
+  display: block;
+  grid-area: auto;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+}
+.local-entry[data-dormant] .local-heading[data-resting] .tabular-nums {
+  grid-area: auto;
+}
+.local-details:empty {
+  display: none;
+}
+.local-entry[data-current] .local-heading .local-title {
+  color: var(--foreground);
+}
+/* The first dormant row after a card stands a card's gap and a half from it: the list has
+   no heading between the two in a tab of several projects. */
+.local-activity div:has(> .local-entry:not([data-dormant])) + div:has(> .local-entry[data-dormant]) {
+  margin-top: 8px;
+}
 .local-entry[data-offline] :is(.local-title, .local-details, .local-details .text-foreground, .local-heading .tabular-nums) {
   color: var(--faint-foreground);
 }
@@ -148,6 +181,9 @@
   .local-activity .local-batch,
   .local-activity .local-toggle {
     min-height: 44px;
+  }
+  .local-entry[data-dormant] .local-thread {
+    padding-block: 12px;
   }
 }
 .local-activity .local-entry ~ .local-toggle {
