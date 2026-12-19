@@ -111,7 +111,7 @@ export const Tile = memo(
                 <div className="ov-busy">
                   <StatusMark state="working" word={false} />
                   <span className="truncate">{lines.busy}</span>
-                  <Elapsed row={row} />
+                  {clocked(row) && <Elapsed row={row} />}
                 </div>
               )}
               <Finish item={item} now={now} panel={!!children} elapsed={!lines.busy && clocked(row)} />

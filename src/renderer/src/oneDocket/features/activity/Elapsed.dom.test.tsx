@@ -81,12 +81,17 @@ it('rests the second hand while the time cannot be seen and keeps its text on th
     hidden.value = true
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  expect(hands()).toEqual([0, 1])
+  // A hidden window moves no hand, and the text it holds is a true time, never a zero.
+  expect(hands()).toEqual([0, 0])
+  expect(vi.getTimerCount()).toBe(0)
+  expect(view.container.textContent).toBe('1m 7s')
   act(() => {
+    vi.advanceTimersByTime(90_000)
     hidden.value = false
     document.dispatchEvent(new Event('visibilitychange'))
   })
   expect(hands()).toEqual([1, 0])
+  expect(view.container.textContent).toBe('2m 37s')
   view.rerender(
     <PaneVisibilityContext.Provider value={false}>
       <Elapsed row={running} />

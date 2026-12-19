@@ -88,6 +88,12 @@ export function useClock(active: boolean): number {
   );
 }
 
+/** Epoch ms as the second hand last read it while `active`, with no subscription: a time no one can see keeps a
+ *  true text at each render and costs no tick. A still 0 otherwise. */
+export function useStillClock(active: boolean): number {
+  return useSyncExternalStore<number>(idle, active ? seconds.current : zero, zero);
+}
+
 /** Epoch ms, refreshed every half minute while `active`, for "3m ago" text; a still 0 otherwise. */
 export function useSlowClock(active: boolean): number {
   return useSyncExternalStore<number>(
