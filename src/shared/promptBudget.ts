@@ -61,7 +61,9 @@ export const PROMPT_BUDGET = {
    * caps of every thread's list, held as they stood: deploy_watch, batch_rules' `standing`, app_start_thread's `role` and
    * `from` raised them through 2026-12-07 while every thread carried the master's tools. Raised by 1 KiB each on
    * 2026-12-10 for agy's ask_user_question, and by 1.5 KiB each the same day for restart_elsewhere and move_thread
-   * (lanes N8 and N5, 964 and 393 bytes). And by 1 KiB each on 2026-12-19 for review_request and review_read.
+   * (lanes N8 and N5, 964 and 393 bytes). And by 1 KiB each on 2026-12-19 for review_request and review_read. Raised by
+   * 1 KiB each on 2026-12-19: plan_threads became the run plan's tool, with rounds, briefs and changes
+   * (docs/agents/run-plan.md); 37,622 and 46,316 after its words were cut.
    */
   'bridge.tools.master': 37_888,
   // And with N3's `host` too: 45,410.

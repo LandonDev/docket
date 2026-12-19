@@ -700,10 +700,11 @@ describe('app-mcp-bridge plan_threads', () => {
     const ask = (n: number) => AppPlanThreadsRequestSchema.safeParse({ id: '1', method: 'app.planThreads', params: { sessionId: 's', threads: list(n) } }).success
     expect(ask(PLAN_THREADS_MAX)).toBe(true)
     expect(ask(PLAN_THREADS_MAX + 1)).toBe(false)
-    // Every field a thread takes on the claude tool, the bridge's copy takes too.
+    // The bridge names the fields a master uses most, each one the claude tool takes; the host takes the rest too.
     const item = tool.inputSchema.properties.threads as { items: { properties: Record<string, unknown> } }
     const claude = (PLAN_THREADS_SHAPE.threads.unwrap().element as { shape: Record<string, unknown> }).shape
-    expect(Object.keys(item.items.properties).sort()).toEqual(Object.keys(claude).sort())
+    for (const key of Object.keys(item.items.properties)) expect(claude, key).toHaveProperty(key)
+    for (const key of ['title', 'threadType', 'round', 'brief', 'briefPath', 'model', 'reasoning', 'review', 'computer', 'after']) expect(item.items.properties, key).toHaveProperty(key)
   })
 })
 
