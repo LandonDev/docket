@@ -80,6 +80,9 @@ const e = (
   kind?: SettingKind,
 ): SettingEntry => ({ id, page, section, title, was, scope, store, ...(kind ? { kind } : {}) });
 
+// The project sheet owns this list. Classic has no destination for it in Settings search.
+export const PROJECT_SERVERS = e("job.servers", "job", "Servers", "Servers", "workspace", "host", [], "list");
+
 export const SETTINGS_MAP: readonly SettingEntry[] = [
   // ── This Mac ─────────────────────────────────────────────────────────
   ...(layoutAvailable ? [e("general.oneDocket", "general", "Window", "One Docket", "app", "ls")] : []),
