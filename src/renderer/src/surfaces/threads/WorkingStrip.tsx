@@ -383,7 +383,7 @@ export function heldDetail(status: Pick<RowView["status"], "detail" | "tally">, 
 
 /** A held row's glyph sits in the `+` button's 28px box, so it centres on
  *  `+`'s axis under the box; the word follows it 8px after that box. */
-const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
+export const ON_PLUS_AXIS = "*:data-[slot=status-glyph]:w-7";
 /** Where a held row's word starts: past the 28px glyph box and the mark's 8px. */
 const HELD_WORD = "pl-9";
 /** A held row in a strip of 26rem or more: the status word in its 76px column and the detail 8px after it (`STATUS_COLUMN`'s two rules, under the strip's container). */
@@ -394,7 +394,7 @@ const TIME_COLUMN = "min-w-[6.75rem] @max-[26rem]/working:min-w-0";
 export const STRIP_TIME = cn("shrink-0 tabular-nums text-muted-foreground", HELD_WORD, TIME_COLUMN);
 
 /** The expected finish in a turn's row: under 36rem it gives its room to a need that shares the row (`data-need`). */
-const FINISH_YIELDS = "contents group-has-[[data-need]]/turn:@max-[36rem]/working:hidden";
+export const FINISH_YIELDS = "contents group-has-[[data-need]]/turn:@max-[36rem]/working:hidden";
 
 /** The row's actions, at its end, the thread's need before them: its words are cut before a press ever is. */
 function Actions({ need, children }: { need?: ReactNode; children: ReactNode }) {

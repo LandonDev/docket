@@ -4,7 +4,8 @@
 import type { ThreadEta } from "@server/shared/contract-eta";
 import { Button } from "../../components/ui/button";
 import { FinishHover, ThreadFinish } from "./ThreadFinish";
-import { STRIP_TIME } from "./WorkingStrip";
+import { NeedLine, type NeedTone } from "./NeedLine";
+import { FINISH_YIELDS, ON_PLUS_AXIS, STRIP_TIME } from "./WorkingStrip";
 
 const MIN = 60_000;
 const NOW = new Date(2026, 11, 7, 15, 0).getTime();
@@ -91,6 +92,46 @@ export function StripStages() {
       <div className="max-w-80 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground" data-preview-hover>
         <FinishHover eta={eta({ step: undefined, steps: [], job: { now: "review", by: "own", round: 1, weak: true } })} now={NOW} />
       </div>
+    </div>
+  );
+}
+
+// bun run ui:preview src/renderer/src/surfaces/threads/ThreadFinish.preview.tsx#StripNeed --shot --fresh
+// What a thread waits on him for, in the slot: at rest the slot's whole row with Open; while a turn runs one quiet
+// button before Stop, the expected finish giving way to it in a narrow column (the last three rows, 20rem wide).
+export function StripNeed() {
+  const needs: [NeedTone, string][] = [
+    ["asks", "An agent has a question"],
+    ["failed", "Couldn't send"],
+    ["held", "2 mails to send"],
+  ];
+  const turn = ([tone, words]: [NeedTone, string]) => (
+    <div key={tone} className="group/turn flex h-7 w-full max-w-[768px] items-center gap-1 border-x border-transparent px-1.5 text-xs">
+      <span role="timer" className={STRIP_TIME}>
+        4m 12s
+      </span>
+      <span className={FINISH_YIELDS}>
+        <ThreadFinish eta={eta()} now={NOW} />
+      </span>
+      <span className="ml-auto flex min-w-0 items-center gap-1">
+        <NeedLine tone={tone} words={words} label={`Open ${words}`} onOpen={() => {}} turn />
+        <Button variant="ghost" size="xs">
+          Stop
+        </Button>
+      </span>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-4 bg-background p-4">
+      <div className="@container/working flex flex-col gap-4">
+        {needs.map(([tone, words]) => (
+          <div key={tone} className="flex h-7 w-full max-w-[768px] items-center border-x border-transparent px-1.5 text-xs">
+            <NeedLine tone={tone} words={words} label={`Open ${words}`} onOpen={() => {}} axis={ON_PLUS_AXIS} />
+          </div>
+        ))}
+        {needs.map(turn)}
+      </div>
+      <div className="@container/working flex w-80 flex-col gap-4">{needs.map(turn)}</div>
     </div>
   );
 }

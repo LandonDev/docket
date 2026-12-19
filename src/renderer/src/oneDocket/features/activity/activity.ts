@@ -198,7 +198,7 @@ export function projectActivity(
   for (const m of metas) {
     if (m.status !== 'waiting') continue
     const seen = new Set([m.id])
-    for (let up = m.parentId; up && !seen.has(up); up = byId.get(up)?.parentId) {
+    for (let up = m.parentId; up && !seen.has(up); up = byId.get(up)?.parentId ?? null) {
       seen.add(up)
       askers.set(up, [...(askers.get(up) ?? []), m])
     }
