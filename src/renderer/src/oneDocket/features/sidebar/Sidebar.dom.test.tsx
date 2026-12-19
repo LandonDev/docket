@@ -1083,14 +1083,14 @@ it("holds Clear, never hides it, for a need on a computer this window does not l
   const { ports } = setup([ask, raised]);
   const view = render(<Sidebar ports={ports} />);
   const clear = () => screen.getByRole<HTMLButtonElement>("button", { name: "Clear Needs you for Ask" });
-  expect(clear().disabled).toBe(true);
-  expect(clear().closest("[data-held]")).not.toBeNull();
+  expect(clear().getAttribute("aria-disabled")).toBe("true");
+  expect(clear().getAttribute("aria-description")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
   // The control hears the registry itself; a mock moves without a word, so the column is drawn again.
   view.unmount();
   holds.mockReturnValue(true);
   render(<Sidebar ports={ports} />);
-  expect(clear().disabled).toBe(false);
+  expect(clear().hasAttribute("aria-disabled")).toBe(false);
   expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
 });
 

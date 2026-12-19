@@ -884,16 +884,28 @@ thread’s row inside an Overview master block, where it lies over the
 row’s end. The line’s Clear puts away what the
 line names and no more: the sends it counts, the agents that ask, the
 thread’s own question, failure or stop. A stopped thread has one Clear
-beside Resume. Where this window may not clear, the control is still
+beside Resume. The cross’s tooltip and name say what a press clears, so
+it reads as neither Close nor Archive: “Clear Needs you”, counted where
+the mark stands for more than one thread (“on 3 threads”, “on 1 of 3
+threads” where this window reaches only some; `clearWords`). Where this
+window may not clear, the control is still
 drawn and is off, and its tooltip says why (`clearBlock`): “This window
 does not reach that thread’s computer”, “Clear it from a computer that
 manages the box”, or the link’s own words while a computer is away;
-the menu’s row is disabled with the same words. In the side column that is
+the menu’s row is disabled with the same words. Off, it is
+`aria-disabled` and not `disabled`: Tab still stops on it, the tooltip
+opens on focus, and the reason is its description, so he can read it
+without a pointer; a press on it does nothing and does not open the
+row. It follows the links, each computer’s state and the session
+store, so it turns on when a thread’s computer becomes known. In the side column that is
 every row with the mark: a master among its place’s masters, a folded
 master for the threads it hides, and a row of a tab of one place, which
 has no heading. It hides the need and performs nothing: a held mail stays in
 the Outbox, a question stays answerable in the thread, nothing is sent,
 approved, retried or stopped. The toast “Needs you cleared” has Undo.
+Where this window could clear only part of a mark, the toast says what
+stayed and where (“Needs you cleared, but 1 on the box stays”,
+`clearedWords`).
 
 The record is the host’s, like the read mark, so it holds on every
 computer, after a reload and after a restart: `SessionMeta.clearedNeed`

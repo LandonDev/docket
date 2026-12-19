@@ -4,11 +4,11 @@ import { useSyncExternalStore } from "react";
 import { hostsHeld } from "../../chrome/hostOffline";
 import { X } from "../../chrome/icons";
 import type { MenuRow } from "../../chrome/menuRows";
-import { HeldTip } from "../../components/heldTip";
 import { Tip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { loadToast } from "../../components/ui/toaster";
 import { registry } from "../../lib/connection";
+import { cn } from "../../lib/cn";
 import { hostFactsStore } from "../../lib/hostFacts";
 import { nameInLine } from "../../lib/hostWords";
 import { linkMay, useLinksMay } from "../../lib/linkMayCore";
@@ -105,14 +105,33 @@ export function useClear(item: Family, on: boolean): NeedTarget[] | null {
   return targets.length > 0 ? targets : null;
 }
 
+/** What `clearBlock` reads: the links, each computer's state, and which computer holds a thread. */
 const subscribeHosts = (fn: () => void): (() => void) => {
   const offRegistry = registry.subscribe(fn);
   const offFacts = hostFactsStore.subscribe(fn);
+  const offMetas = sessionStore.onMetaChange(fn);
   return () => {
     offRegistry();
     offFacts();
+    offMetas();
   };
 };
+
+/** What a press puts away, for the control's tooltip and name: Needs you, counted where the mark stands for more than one thread. */
+export function clearWords(mine: number, all: number): string {
+  if (all < 2) return CLEAR_NEED;
+  return mine < all ? `${CLEAR_NEED} on ${mine} of ${all} threads` : `${CLEAR_NEED} on ${all} threads`;
+}
+
+/** The toast after a press. Where this window could clear only part, it says how many stay and on which computer. */
+export function clearedWords(targets: readonly NeedTarget[], mine: readonly NeedTarget[]): string {
+  const stay = targets.filter((target) => !mine.includes(target));
+  if (stay.length === 0) return "Needs you cleared";
+  const hosts = [...new Set(stay.map(({ ref }) => environmentOf(ref.sessionId)))];
+  const name = hosts.length === 1 && hosts[0] ? registry.environment(hosts[0])?.name : undefined;
+  const where = name ? nameInLine(name) : hosts.length > 1 ? "other computers" : "another computer";
+  return `Needs you cleared, but ${stay.length} on ${where} ${stay.length === 1 ? "stays" : "stay"}`;
+}
 
 async function send(targets: readonly NeedTarget[], undo: boolean): Promise<void> {
   const calls: Promise<unknown>[] = [];
@@ -127,13 +146,13 @@ async function send(targets: readonly NeedTarget[], undo: boolean): Promise<void
   if (results.length === 0 || results.some((result) => result.status === "rejected")) throw new Error("refused");
 }
 
-/** One press: the needs he may clear put away on their computers, then a toast whose Undo brings the same ones back. */
+/** One press: the needs he may clear put away on their computers, then a toast that says what stayed and whose Undo brings the same ones back. */
 export function clearNeeds(targets: readonly NeedTarget[]): void {
   const mine = clearable(targets) ?? [];
   void loadToast().then((toast) =>
     send(mine, false).then(
       () =>
-        toast("Needs you cleared", {
+        toast(clearedWords(targets, mine), {
           action: {
             label: "Undo",
             onClick: () => void send(mine, true).catch(() => toast.error("Could not bring Needs you back")),
@@ -154,32 +173,36 @@ export function clearRow(targets: readonly NeedTarget[]): MenuRow {
  * The control on a row, a tile or the line above the composer, drawn wherever a need is: the board's Dismiss
  * glyph, a 24 px ghost button whose label names the thread. The caller places it as a sibling of the row's own
  * button and gives it every target the mark stands for: the control asks what this window may clear
- * (`clearable`), and where that is nothing it is off with the reason in its tooltip (`clearBlock`). A press
- * never reaches the row beneath. With `words` it says what it does in place of the glyph, where a bare cross
- * would read as Close (the peek's head); with `line` it says Clear, after a line that has said Needs you.
+ * (`clearable`). The cross's tooltip and name say what a press clears (`clearWords`), so it reads as neither
+ * Close nor Archive. Where a press would clear nothing it is off with the reason (`clearBlock`) as its tooltip
+ * and description; it still takes keyboard focus, so the reason can be read without a pointer. A press never
+ * reaches the row beneath. With `words` it says what it does in place of the glyph, where a bare cross would
+ * read as Close (the peek's head); with `line` it says Clear, after a line that has said Needs you.
  */
 export function ClearNeed({ targets, title, words, line }: { targets: readonly NeedTarget[]; title: string; words?: boolean; line?: boolean }) {
   const may = useLinksMay();
   const block = useSyncExternalStore(subscribeHosts, () => clearBlock(targets, may));
-  const worded = words || line;
+  const mine = useSyncExternalStore(subscribeHosts, () => clearable(targets, may)?.length ?? 0);
+  const what = clearWords(block ? targets.length : mine, targets.length);
   const button = (
     <Button
       variant="ghost"
       size={line ? "xs" : words ? "sm" : "icon-xs"}
-      className={line ? "text-muted-foreground" : undefined}
-      aria-label={`${CLEAR_NEED} for ${title}`}
-      disabled={!!block}
+      className={cn(line && "text-muted-foreground", "aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent")}
+      aria-label={`${what} for ${title}`}
+      aria-disabled={block ? true : undefined}
+      aria-description={block ?? undefined}
       {...(block ? {} : { "data-clear-need": "" })}
       onClick={(event) => {
         event.stopPropagation();
-        clearNeeds(targets);
+        if (!block) clearNeeds(targets);
       }}
     >
       {line ? "Clear" : words ? CLEAR_NEED : <X />}
     </Button>
   );
-  if (block) return <HeldTip held={block}>{button}</HeldTip>;
-  return worded ? button : <Tip label={CLEAR_NEED}>{button}</Tip>;
+  const tip = block ?? (words || line ? null : what);
+  return tip ? <Tip label={tip}>{button}</Tip> : button;
 }
 
 /** The line above a composer names its needs by thread and send: the same records a row's press writes. */

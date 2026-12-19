@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../../lib/tcserver/workspaces";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { registry } from "../../lib/connection";
@@ -15,10 +15,12 @@ import {
   CLEAR_ROW,
   clearable,
   clearBlock,
+  clearedWords,
   clearElsewhere,
   ClearNeed,
   clearRow,
   clearTargets,
+  clearWords,
   lineTargets,
   placeTargets,
   useClear,
@@ -92,7 +94,17 @@ const draw = (node: React.ReactNode, onRow = vi.fn()) =>
       <div onClick={onRow}>{node}</div>
     </TooltipProvider>,
   );
-const button = () => screen.queryByRole("button", { name: `${CLEAR_NEED} for Report` }) as HTMLButtonElement | null;
+const button = () => screen.queryByRole("button", { name: /^Clear Needs you .*for Report$/ }) as HTMLButtonElement | null;
+/** Off, the control is still a button the keyboard reaches, with its reason as its description. */
+const off = (reason: string) => {
+  const control = button()!;
+  expect(control.getAttribute("aria-disabled")).toBe("true");
+  expect(control.getAttribute("aria-description")).toBe(reason);
+  expect(control.disabled).toBe(false);
+  control.focus();
+  expect(document.activeElement).toBe(control);
+  expect(control.hasAttribute("data-clear-need")).toBe(false);
+};
 
 it("gathers a row's own needs, and with deep those under it, one record a thread", () => {
   expect(clearTargets(family, false)).toEqual([{ ref: ref("a"), own: "waiting", sends: ["mail:1"] }]);
@@ -115,11 +127,10 @@ it("draws Clear off, never absent, for a key that may not approve, and says who 
   h.may = false;
   const onRow = vi.fn();
   draw(<Row />, onRow);
-  expect(button()!.disabled).toBe(true);
-  expect(button()!.closest("[data-held]")).not.toBeNull();
-  expect(button()!.hasAttribute("data-clear-need")).toBe(false);
+  off(clearElsewhere("Box"));
   fireEvent.click(button()!);
   expect(request).not.toHaveBeenCalled();
+  expect(onRow).not.toHaveBeenCalled();
   expect(clearable([own], () => false)).toBeNull();
   expect(clearBlock([own], () => false)).toBe(clearElsewhere("Box"));
   expect(clearRow([own])).toMatchObject({ id: CLEAR_ROW, disabled: true, reason: clearElsewhere("Box") });
@@ -135,7 +146,7 @@ it("says the window does not reach the thread's computer where it links to none,
   expect(clearable(clearTargets(family, true))).toBeNull();
   expect(clearBlock(clearTargets(family, true))).toBe(CLEAR_NO_REACH);
   draw(<Row />);
-  expect(button()!.disabled).toBe(true);
+  off(CLEAR_NO_REACH);
   cleanup();
   linked.add("env_mac");
   expect(clearable(clearTargets(family, true))).toEqual([{ ref: ref("b"), sends: ["mail:2"] }]);
@@ -144,6 +155,52 @@ it("says the window does not reach the thread's computer where it links to none,
   fireEvent.click(button()!);
   await waitFor(() => expect(h.toast).toHaveBeenCalled());
   expect(request.mock.calls).toEqual([["env_mac", "session.clearNeed", { items: [{ sessionId: "b", sends: ["mail:2"] }] }, { retry: false }]]);
+  // Part stayed, and the toast says so: the row keeps its mark for the thread on the computer out of reach.
+  expect(h.toast.mock.calls[0]![0]).toBe("Needs you cleared, but 1 on Box stays");
+});
+
+it("says in the toast what stayed and where: one computer by name, several as other computers, an unknown one as another", () => {
+  const all = clearTargets(family, true);
+  expect(clearedWords(all, all)).toBe("Needs you cleared");
+  expect(clearedWords(all, [all[1]!])).toBe("Needs you cleared, but 1 on Box stays");
+  metas.set("c", { id: "c", environmentId: "env_mac" });
+  const more = [...all, { ref: ref("c"), own: "waiting" as const }];
+  expect(clearedWords(more, [])).toBe("Needs you cleared, but 3 on other computers stay");
+  expect(clearedWords([{ ref: ref("gone"), own: "waiting" }, all[1]!], [all[1]!])).toBe("Needs you cleared, but 1 on another computer stays");
+});
+
+it("names what a press clears on the cross, so it reads as neither Close nor Archive, and counts the threads a mark stands for", async () => {
+  expect(clearWords(1, 1)).toBe(CLEAR_NEED);
+  expect(clearWords(2, 2)).toBe("Clear Needs you on 2 threads");
+  expect(clearWords(1, 2)).toBe("Clear Needs you on 1 of 2 threads");
+  draw(<Row />);
+  expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you on 2 threads for Report");
+  fireEvent.focus(button()!);
+  expect(await screen.findByText("Clear Needs you on 2 threads")).toBeTruthy();
+  cleanup();
+  linked.delete("env_box");
+  draw(<Row />);
+  expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you on 1 of 2 threads for Report");
+  cleanup();
+  draw(<ClearNeed targets={[own]} title="Report" />);
+  expect(button()!.getAttribute("aria-label")).toBe("Clear Needs you for Report");
+});
+
+it("follows the session store: Clear turns on when the thread's computer becomes known", () => {
+  const heard = new Set<() => void>();
+  vi.spyOn(sessionStore, "onMetaChange").mockImplementation((fn) => {
+    heard.add(fn as () => void);
+    return () => heard.delete(fn as () => void);
+  });
+  metas.delete("a");
+  draw(<ClearNeed targets={[own]} title="Report" />);
+  off(CLEAR_NO_REACH);
+  metas.set("a", { id: "a", environmentId: "env_box", status: "waiting" });
+  act(() => heard.forEach((fn) => fn()));
+  expect(button()!.hasAttribute("aria-disabled")).toBe(false);
+  expect(button()!.hasAttribute("data-clear-need")).toBe(true);
+  cleanup();
+  expect(heard.size).toBe(0);
 });
 
 it("the row hook hands on every need the mark stands for, whatever this window may clear", () => {
@@ -162,11 +219,10 @@ it("holds Clear with the computer's words while its link is down", () => {
   h.held = "Box is offline.";
   const onRow = vi.fn();
   draw(<Row />, onRow);
-  expect(button()!.disabled).toBe(true);
-  expect(button()!.closest("[data-held]")).not.toBeNull();
-  expect(button()!.hasAttribute("data-clear-need")).toBe(false);
+  off("Box is offline.");
   fireEvent.click(button()!);
   expect(request).not.toHaveBeenCalled();
+  expect(onRow).not.toHaveBeenCalled();
   expect(clearRow([own])).toMatchObject({ id: CLEAR_ROW, label: CLEAR_NEED, disabled: true, reason: "Box is offline." });
   h.held = null;
   expect(clearRow([own])).not.toHaveProperty("disabled");
@@ -175,7 +231,7 @@ it("holds Clear with the computer's words while its link is down", () => {
 it("a press sends the needs to their computers and stops at the control, and Undo sends the same ones back", async () => {
   const onRow = vi.fn();
   draw(<Row />, onRow);
-  expect(button()!.closest("[data-held]")).toBeNull();
+  expect(button()!.hasAttribute("aria-disabled")).toBe(false);
   fireEvent.click(button()!);
   await waitFor(() => expect(h.toast).toHaveBeenCalled());
   expect(onRow).not.toHaveBeenCalled();
@@ -245,7 +301,7 @@ it("binds One Docket's part of the line above the composer, and gives it back", 
   cleanup();
   h.may = false;
   draw(<adds.Clear needs={[{ sessionId: "a" }]} title="Report" />);
-  expect(button()!.disabled).toBe(true);
+  expect(button()!.getAttribute("aria-disabled")).toBe("true");
   release();
   expect(needLinePort.adds).toBeNull();
 });
