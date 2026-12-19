@@ -753,7 +753,7 @@ it('the Claude SDK adds only merge_branch to the live app server after a success
   }
 })
 
-it('checks the other job by name, fetches only by the home’s link and refuses to switch checkouts', async () => {
+it('checks the other job by name, fetches by the home’s link and keeps both checkouts', async () => {
   vi.stubEnv('HOME', root)
   try {
     const { owner, call, thread } = await linkedRepo()
