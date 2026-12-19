@@ -76,7 +76,7 @@ env -u ELECTRON_RUN_AS_NODE \
   the Windows pass, run on the box against the rig (docs/agents/windows-build.md).
 
 ## The user dogfoods master on the prod data
-`bun run dev:prod` runs master against the prod userData (CDP on 9220).
+`bun run dev:prod` runs master against the prod userData (no CDP on his data).
 It is the user's command, not ours. The single-instance lock keeps it and
 the installed app from running at once: quit one before opening the
 other. Master only adds to the database (new tables, defaulted columns),

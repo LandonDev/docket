@@ -72,6 +72,11 @@ it('refuses every press a bare local socket makes and lets his window, a copy\'s
     ['work.mail.send', { draftId: 'd' }],
     ['work.home.fold', { workspaceId: 'w' }],
     ['session.approve', { sessionId: master.id, requestId: 'r', allow: true }],
+    ['session.answer', { sessionId: master.id, requestId: 'r', answers: [['just go']] }],
+    ['computer.drive', { computer: 'mac', driver: 'agent' }],
+    ['batch.setRules', { masterId: master.id, rules: {} }],
+    ['session.setThreadRules', { sessionId: master.id, threadRules: null }],
+    ['remote.pairings.create', { name: 'p', audience: 'client', caps: ['read', 'operate', 'approve'] }],
     ['session.clearNeed', { items: [{ sessionId: master.id, own: 'waiting' }] }],
     ['addons.set', { addon: { name: 'x' } }],
     ['userServers.set', { name: 'lifeos', rule: 'off' }],
@@ -81,6 +86,7 @@ it('refuses every press a bare local socket makes and lets his window, a copy\'s
     ['away.set', { away: true }],
     ['rules.set', { rules: {} }],
     ['remote.keys.create', { name: 'k', audience: 'client', caps: ['read', 'admin'] }],
+    ['remote.keys.create', { name: 'k', audience: 'client', caps: ['read', 'operate'] }],
     ['devices.setGiver', { keyId: 'k', name: 'n' }]
   ]
   try {
@@ -149,6 +155,31 @@ it("writes a bare socket's message as the app's, never his: a copy to his master
     const also = { sessionId: master.id, text: 'hello' }
     expect(errorOf((await bare.request('session.alsoSend', also, 3000)).frame as Answer)).toContain('only the owner sends a copy to his masters')
     expect(errorOf((await window.request('session.alsoSend', also, 3000)).frame as Answer)).not.toContain('only the owner sends a copy to his masters')
+  } finally {
+    for (const c of clients) c.close()
+  }
+}, 30_000)
+
+it('lets a bare socket make a key that only reads, and that key presses nothing', async () => {
+  const master = await server.registry.create({ cwd: root }, { eager: false })
+  const clients: ProbeClient[] = []
+  try {
+    const bare = await openClient(localUrl(server), 10000, { hello: true })
+    clients.push(bare)
+    const made = (await bare.request('remote.keys.create', { name: 'shell', audience: 'client', caps: ['read'] }, 3000)).frame as { ok?: boolean; result?: { token: string } }
+    expect(made.ok).toBe(true)
+    const reader = await openClient(await remoteSocketUrl(`http://127.0.0.1:${server.remote!.port}`, made.result!.token), 10000, { hello: true })
+    clients.push(reader)
+    for (const [method, params] of [
+      ['session.answer', { sessionId: master.id, requestId: 'r', answers: [['just go']] }],
+      ['session.send', { sessionId: master.id, text: 'hi' }],
+      ['away.set', { away: true }],
+      ['remote.keys.create', { name: 'k2', audience: 'client', caps: ['read', 'approve'] }]
+    ] as const) {
+      const answer = (await reader.request(method, params, 3000)).frame as Answer
+      expect(answer?.ok, method).toBe(false)
+      expect(errorOf(answer), method).toMatch(/^forbidden/)
+    }
   } finally {
     for (const c of clients) c.close()
   }

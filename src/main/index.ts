@@ -6,7 +6,8 @@ import { flushCompileCache, getCompileCacheDir } from 'node:module'
 import { REVEAL_NO_WINDOW } from '@shared/contract-work-reveal'
 import { bootMark } from './server/boot'
 import { outFile } from './server/appRoot'
-import { applyHarness, bakedHarness, debugPort, harnessIdentity } from './harness'
+import { applyHarness, bakedHarness, DEBUG_SWITCHES, debugPort, harnessIdentity } from './harness'
+import { hisOwnData } from './ownerKey'
 import { dataMoveBoot } from './dataMoveBoot'
 import { SOAK_SWITCHES, soakWindow } from './soakWindow'
 import { cachedHardware, machineKey, readHardware } from './hardwareId'
@@ -87,8 +88,16 @@ if (process.env.TEMP_CODE_USER_DATA) {
   const ballastMb = Number(process.env.TEMP_CODE_E2E_BALLAST_MB ?? 0)
   if (ballastMb > 0) (globalThis as { __tcBallast?: Buffer }).__tcBallast = Buffer.alloc(ballastMb * 1024 * 1024, 1)
 }
-const cdpPort = debugPort(process.env, app.isPackaged)
+// On his own data no debugger opens on the window, from the environment or the command line (harness.ts `debugPort`).
+const onHisData = hisOwnData(app.getPath('userData'), defaultUserData)
+const cdpPort = debugPort(process.env, onHisData)
 if (cdpPort) app.commandLine.appendSwitch('remote-debugging-port', cdpPort)
+if (onHisData)
+  for (const name of DEBUG_SWITCHES)
+    if (app.commandLine.hasSwitch(name)) {
+      app.commandLine.removeSwitch(name)
+      console.warn(`[harness] --${name} is not honoured on his own data`)
+    }
 // No page asks the resolver for a name by a hint: a live look's one way past its session's proxy (lookLive.ts).
 app.commandLine.appendSwitch('blink-settings', LOOK_BLINK_SETTINGS)
 // The renderer soak's window: shown inactive and never throttled (soakWindow.ts).

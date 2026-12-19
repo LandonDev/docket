@@ -1830,6 +1830,8 @@ export type DoctorGetResult = Record<z.infer<typeof providerEnum>, DoctorReport>
   folderReader?: { mode: 'one read' | 'row by row' | 'not started'; words: string; why?: string }
   /** scripts/app-mcp-bridge.mjs (apptools.ts `appBridgeDoctor`): without it no Codex, Muse or Antigravity thread reaches the app tools. */
   appBridge?: DoctorReport
+  /** The box's operator door (localCaller.ts `operatorState`): while open, every local socket presses as the owner; it closes itself 15 minutes after root made its file. */
+  operatorDoor?: { state: 'open' | 'expired' | 'shut'; file: string; until?: string; since?: string }
   /** The move to Docket's names at this launch (src/main/dataMove.ts): the folder and database it runs on, what it changed, and what stays on the old names and why. */
   dataMove?: { userData: string; db: string; did: string[]; held: string[] }
   /** A copy made its own at this launch (src/main/freshMove.ts): where everything copied went, and the Keychain sign-ins left. The window opens the setup screen. */

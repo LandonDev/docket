@@ -30,25 +30,25 @@ describe('the debug port', () => {
   const port = { TEMP_CODE_DEBUG_PORT: '9224' }
   const isolated = { ...port, TEMP_CODE_USER_DATA: '/tmp/x/userData' }
 
-  it('opens in a dev build as it is given', () => {
+  it('opens only beside a named data folder that is not his', () => {
     expect(debugPort(isolated, false)).toBe('9224')
-    expect(debugPort(port, false)).toBe('9224')
     expect(debugPort({}, false)).toBeNull()
+    // The installed app on his own data: whoever holds the port presses as him.
+    expect(debugPort(port, false)).toBeNull()
+    expect(debugPort({ ...port, TEMP_CODE_USER_DATA: '' }, false)).toBeNull()
+    expect(debugPort({ TEMP_CODE_USER_DATA: '/tmp/x/userData' }, false)).toBeNull()
   })
 
-  it('opens in a packaged app only beside an isolated data folder', () => {
-    // The installed app on his own data: whoever holds the port presses as him.
-    expect(debugPort(port, true)).toBeNull()
-    expect(debugPort({ ...port, TEMP_CODE_USER_DATA: '' }, true)).toBeNull()
-    expect(debugPort(isolated, true)).toBe('9224')
-    expect(debugPort({ TEMP_CODE_USER_DATA: '/tmp/x/userData' }, true)).toBeNull()
+  it('opens none on his own data, whatever the environment names (a planted folder, `dev:prod`)', () => {
+    const planted = { ...port, TEMP_CODE_USER_DATA: '/Users/him/Library/Application Support/Docket' }
+    expect(debugPort(planted, true)).toBeNull()
   })
 
   it('opens in a packaged test copy whose bundle bakes both', () => {
     // The updater's relaunch comes up with a clean environment: the baked block fills it before the rule reads it.
     const env: NodeJS.ProcessEnv = {}
     applyHarness(env, pickHarness({ TEMP_CODE_USER_DATA: '/tmp/x/userData', TEMP_CODE_DEBUG_PORT: 9230 }))
-    expect(debugPort(env, true)).toBe('9230')
+    expect(debugPort(env, false)).toBe('9230')
   })
 })
 

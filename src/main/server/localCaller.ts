@@ -23,7 +23,11 @@ import type { ClientRequest } from '@shared/contract'
 /** What a refused call hears. One line, in plain words, with the way through for each kind of caller. */
 export const notHisWords = (method: string): string =>
   `forbidden: ${method} is the owner's own press, from his window or a paired device; a thread, a script or a shell on this computer cannot make it. ` +
-  `A proof on an isolated copy says the copy's owner key first (scripts/lib/ownerKey.ts); on the box an operator opens ${OPERATOR_FILE} as root.`
+  `A proof on an isolated copy says the copy's owner key first (scripts/lib/ownerKey.ts); on the box an operator opens ${OPERATOR_FILE} as root for ${OPERATOR_LIFE_MINUTES} minutes.`
+
+/** The same, when root's file is there but its time is up: the door closed itself. */
+export const doorClosedWords = (method: string): string =>
+  `${notHisWords(method)} The operator's door closed: ${OPERATOR_FILE} is older than ${OPERATOR_LIFE_MINUTES} minutes; remove it and make it again to open the door.`
 
 /**
  * Calls above read and operate that a bare local socket keeps, each a host tool's and none a press of his:
@@ -55,13 +59,27 @@ export const BARE_LOCAL_ALSO: ReadonlySet<string> = new Set([
 const bridgeCall = (method: string): boolean => method.startsWith('app.') || method.startsWith('mac.')
 
 /**
- * Making and ending keys from a bare local socket: a key or a pairing no stronger than the socket itself, and the
- * end of one that is no stronger. The box's deploy probe makes a read-only pairing, redeems it and ends both after
- * every update (scripts/box/box-probe.mjs). A key that answers or administers is his to make.
+ * Making and ending keys from a bare local socket: a key or a pairing that only reads, and the end of one that only
+ * reads. Such a key presses nothing: no answer, send, start or setting, and nothing it writes is his. The box's
+ * deploy probe makes a read-only pairing, redeems it and ends both after every update (scripts/box/box-probe.mjs,
+ * which root installs); the proof kit's window pairs with one. Every other key or pairing is his window's to make
+ * (or the box operator's, or a copy's owner's).
  */
 export const BARE_MINT: ReadonlySet<string> = new Set(['remote.keys.create', 'remote.pairings.create', 'remote.keys.revoke', 'remote.pairings.revoke'])
 
-const weak = (caps: readonly string[] | undefined): boolean => !!caps && caps.every((cap) => (BARE_LOCAL_CAPS as readonly string[]).includes(cap))
+const weak = (caps: readonly string[] | undefined): boolean => !!caps && caps.length > 0 && caps.every((cap) => cap === 'read')
+
+/**
+ * Presses the table lets a reader and operator make that are his alone (`ownerPressRefusal`), since each decides what
+ * runs, what every thread is told, or speaks for him:
+ * - `session.answer`: his answer to a thread's question card ("just go" is his word only);
+ * - `batch.setRules`: a batch's steps, commands run at its end; `session.setThreadRules`: what a thread is told;
+ * - `computer.drive`: who drives a computer, his Take over and its hand back to the agent.
+ * The app's own paths that answer for him by his rule never come through this door: Away's allow (sessions.ts, in
+ * process), a master's `answer_agent` to its own child (`app.answerAgent`, the thread's own token) and a far parent's
+ * `thread.answer` over a computer's link.
+ */
+export const OWNER_PRESSES: ReadonlySet<string> = new Set(['session.answer', 'batch.setRules', 'session.setThreadRules', 'computer.drive'])
 
 /**
  * And on an isolated copy alone, never on his data: `work.set`. The deploy trial's probe turns Work on in its
@@ -73,8 +91,10 @@ export const BARE_COPY_ALSO: ReadonlySet<string> = new Set(['work.set'])
 export interface LocalAt {
   /** This host runs on an isolated copy, not his data (src/main/ownerKey.ts `hisOwnData`). */
   copy?: boolean
-  /** The operator's door stands open (`operatorOpen`): a host with no window, and root made the file. */
+  /** The operator's door stands open (`operatorState`): a host with no window, root made the file, and its time is not up. */
   operator: boolean
+  /** Root's file is there but its time is up: a refusal says the door closed itself. */
+  doorClosed?: boolean
   /** The caps of the key or open pairing a revoke names; undefined when there is none. */
   capsOf(kind: 'key' | 'pairing', id: string): readonly string[] | undefined
 }
@@ -100,7 +120,7 @@ export function localRefusal(principal: Principal, req: { method: ClientRequest[
   if (need !== 'local' && allows(BARE_LOCAL_CAPS as Capability[], need)) return null
   if (bridgeCall(req.method) || BARE_LOCAL_ALSO.has(req.method) || (at.copy && BARE_COPY_ALSO.has(req.method))) return null
   if (BARE_MINT.has(req.method)) return bareMint(req, at)
-  return notHisWords(req.method)
+  return at.doorClosed ? doorClosedWords(req.method) : notHisWords(req.method)
 }
 
 /** Whether this caller presses as him: a key is judged by its own rules elsewhere; a local one must not be bare. */
@@ -145,12 +165,56 @@ export function markOwnerKey(principal: Principal, said: string, key: string | u
  */
 export const OPERATOR_FILE = '/etc/temp-code.operator'
 
-export function operatorOpen(headless: boolean, path: string = OPERATOR_FILE, stat: (path: string) => { uid: number; mode: number; isFile(): boolean } = statSync): boolean {
-  if (!headless || process.platform === 'win32') return false
+/** How long root's file opens the door, counted from its last change: a forgotten file must not leave the box open. */
+export const OPERATOR_LIFE_MINUTES = 15
+export const OPERATOR_LIFE_MS = OPERATOR_LIFE_MINUTES * 60_000
+
+type Stat = { uid: number; mode: number; mtimeMs: number; ctimeMs: number; isFile(): boolean }
+
+/** The door as it stands: open (with when it closes), closed by its time (`expired`), or shut (no such file of root's). */
+export type OperatorDoor = { state: 'open'; until: number } | { state: 'expired'; since: number } | { state: 'shut' }
+
+/**
+ * Root's file, read at each call. It opens the door only while its last change is under fifteen minutes old, by
+ * both its modified and its changed time: `touch -d` can date the first ahead, never the second, which the kernel
+ * sets. A file the service's own user could have made (not root's, or writable by others) opens nothing.
+ */
+export function operatorState(headless: boolean, now = Date.now(), path: string = OPERATOR_FILE, stat: (path: string) => Stat = statSync): OperatorDoor {
+  if (!headless || process.platform === 'win32') return { state: 'shut' }
+  let s: Stat
   try {
-    const s = stat(path)
-    return s.isFile() && s.uid === 0 && (s.mode & 0o022) === 0
+    s = stat(path)
   } catch {
-    return false
+    return { state: 'shut' }
+  }
+  if (!s.isFile() || s.uid !== 0 || (s.mode & 0o022) !== 0) return { state: 'shut' }
+  const changed = Math.max(s.mtimeMs, s.ctimeMs)
+  const age = now - Math.min(s.mtimeMs, s.ctimeMs)
+  if (age < 0 || age >= OPERATOR_LIFE_MS || changed - now > 60_000) return { state: 'expired', since: Math.min(s.mtimeMs, s.ctimeMs) + OPERATOR_LIFE_MS }
+  return { state: 'open', until: Math.min(s.mtimeMs, s.ctimeMs) + OPERATOR_LIFE_MS }
+}
+
+export const operatorOpen = (headless: boolean, now?: number, path?: string, stat?: (path: string) => Stat): boolean =>
+  operatorState(headless, now, path, stat).state === 'open'
+
+/** What doctor.get says of the door: shut, open until a time, or closed by its time since one (ISO times). */
+export const doctorDoor = (door: OperatorDoor): { state: OperatorDoor['state']; file: string; until?: string; since?: string } =>
+  door.state === 'open'
+    ? { state: 'open', file: OPERATOR_FILE, ...(Number.isFinite(door.until) ? { until: new Date(door.until).toISOString() } : {}) }
+    : door.state === 'expired'
+      ? { state: 'expired', file: OPERATOR_FILE, since: new Date(door.since).toISOString() }
+      : { state: 'shut', file: OPERATOR_FILE }
+
+/** One line in the log each time the door opens or closes, read where the host asks it. */
+export function watchDoor(read: () => OperatorDoor, log: (line: string) => void = (line) => console.log(line)): () => OperatorDoor {
+  let last: OperatorDoor['state'] = 'shut'
+  return () => {
+    const door = read()
+    if (door.state !== last) {
+      if (door.state === 'open') log(`[operator] the door is open until ${new Date(door.until).toISOString()}: every local socket presses as the owner`)
+      else if (last === 'open') log(`[operator] the door closed${door.state === 'expired' ? ` after ${OPERATOR_LIFE_MINUTES} minutes` : ''}`)
+      last = door.state
+    }
+    return door
   }
 }
