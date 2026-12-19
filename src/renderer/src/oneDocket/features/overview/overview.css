@@ -138,8 +138,8 @@
 }
 .ov-clear {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 4px;
 }
 /* Timeline's title runs the row's whole width: it stops short of Clear. */
 .ov[data-view='Timeline'] .ov-main:has(.ov-clear) .ov-title {
