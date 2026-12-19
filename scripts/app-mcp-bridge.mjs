@@ -599,7 +599,7 @@ export const TOOLS = [
   {
     name: 'merge_branch',
     description:
-      "When your gate passes, use this instead of git merge or push. It fast-forwards the project branch and pushes to origin if present. With review on, a second model checks each new head first. HELD gives findings to fix. A message during the call returns NOT LANDED YET. The landing continues and sends a <merge-report>.",
+      "When your gate passes, use this instead of git merge or push. It fast-forwards the project branch and pushes to origin if present. With review on, a second model checks each new head first. HELD gives findings to fix. A landing that must wait in line, or a message during the call, returns NOT LANDED YET. The landing continues and sends a <merge-report>.",
     inputSchema: {
       type: 'object',
       properties: {

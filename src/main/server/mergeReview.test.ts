@@ -851,11 +851,13 @@ describe('the gate before the merge', () => {
     const pb = reviews2.mergeBranch(b, {})
     await tick()
     expect(order).toEqual(['start feature'])
+    // The waiter's call does not sit in line: it hears where it stands and is free.
+    expect(await pb).toMatch(/^NOT LANDED YET\. The landing of second into master waits its turn: in the gate queue behind 1 \(land feature\)/)
     release()
     await pa
-    const tb = await pb
+    await ticks()
     expect(order).toEqual(['start feature', 'end feature', 'start second', 'end second'])
-    expect(tb).toMatch(/in the gate queue behind 1/)
+    expect(reg.reports.find((r) => r.id === b.id)?.text).toMatch(/LANDED\. Merged second into master.*in the gate queue behind 1/s)
   })
 
   it('two landings race: one lock holds the gate, the merge and the push; the second rebases onto the moved target under it', async () => {
@@ -901,14 +903,16 @@ describe('the gate before the merge', () => {
     await tick()
     // The second landing waits for the first's push, not only its typecheck.
     expect(calls).toEqual(['gate feature'])
+    expect(await pb).toMatch(/^NOT LANDED YET\. The landing of second into master waits its turn/)
     release()
     const ta = await pa
-    const tb = await pb
+    await ticks()
+    const tb = reg.reports.find((r) => r.id === b.id)!.text
     expect(calls).toEqual(['gate feature', 'merge feature->master push', 'rebase second onto master@/wt-second', 'gate second', 'merge second->master push'])
     expect(ta).toContain('Merged feature into master')
     expect(tb).toContain('Merged second into master')
     expect(tb).toContain('rebased onto master first')
-    expect(tb).not.toMatch(/^refused/)
+    expect(tb).not.toMatch(/refused/)
     expect(repo.target).toBe('second-landed')
   })
 
@@ -1441,7 +1445,7 @@ describe('a landing gives way to a message', () => {
     expect(reg.whispers).toEqual([])
   })
 
-  it('steered in the gate queue: says who it waits behind, then lands and reports', async () => {
+  it('in the gate queue no call waits, steer or none: it says who the landing waits behind, then the landing lands and reports', async () => {
     const { git, calls } = fakeGit()
     const queue = new GateQueue()
     const ahead = gate()
@@ -1449,12 +1453,17 @@ describe('a landing gives way to a message', () => {
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue })
     reg.watchLanding((id) => reviews.landing(id))
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
-    const p = reviews.mergeBranch(impl, {})
-    await tick()
-    reg.steer(impl.id, 'status?')
-    const text = await p
-    expect(text).toMatch(/^NOT LANDED YET\. The landing of feature into master is still running: in the gate queue behind 1 \(gate Batch one\), \d+s so far\./)
+    const text = await reviews.mergeBranch(impl, {})
+    expect(text).toMatch(/^NOT LANDED YET\. The landing of feature into master waits its turn: in the gate queue behind 1 \(gate Batch one\), \d+s so far\. This call does not wait in line with it/)
+    expect(text).toContain('You are free meanwhile')
+    expect(text).not.toMatch(/\bLANDED\.|^Merged/)
     expect(calls).toEqual([])
+    // The report is owed from the moment the call let go, across a restart too.
+    expect(reg.settings.has(`landing:promised:${impl.id}`)).toBe(true)
+    // A second call says where it stands, at once, and starts nothing.
+    expect(await reviews.mergeBranch(impl, {})).toMatch(/^NOT LANDED YET\. The landing of feature into master begun \d+s ago still waits its turn: in the gate queue behind 1 \(gate Batch one\), \d+s so far\. No second landing was started\./)
+    expect(await reviews.mergeBranch(impl, { branch: 'other' })).toMatch(/^refused: this thread's landing of feature into master is still running/)
+    expect(queue.labels).toEqual(['gate Batch one', 'land feature'])
     ahead.open()
     await ticks()
     expect(calls).toEqual(['merge feature->master@/repo push'])
@@ -1628,7 +1637,7 @@ describe('Stop under a landing', () => {
     expect(calls).toEqual(['merge feature->master@/repo push'])
   })
 
-  it('in the gate queue: it is over at once, and when its turn comes it runs nothing', async () => {
+  it('in the gate queue no call waits, so a Stop of the turn is not the landing\'s; the thread\'s own cancel takes it out of the line at once', async () => {
     const { git, calls } = fakeGit()
     const queue = new GateQueue()
     const ahead = gate()
@@ -1637,23 +1646,25 @@ describe('Stop under a landing', () => {
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
     const impl = reg.add({ cwd: '/wt', status: 'running', masterId: 'm' })
     const stop = new AbortController()
-    const p = reviews.mergeBranch(impl, {}, stop.signal)
-    await tick()
+    expect(await reviews.mergeBranch(impl, {}, stop.signal)).toMatch(/^NOT LANDED YET\. The landing of feature into master waits its turn/)
     stop.abort()
     reg.settle(impl.id, 'idle')
+    await tick()
+    // No call waited on it: his Stop of the turn is not the landing's, and it keeps its place.
+    expect(queue.aheadOf(impl.id)).toBe(1)
+    expect(reg.whispers).toEqual([])
     // The queue has not moved: the thread is told now, not when the job ahead ends.
-    expect(await p).toMatch(/^CANCELLED before the merge: .* while it was in the gate queue behind 1 \(land other\)/)
-    expect(reg.whispers).toHaveLength(1)
+    expect(await reviews.mergeBranch(impl, { cancel: true })).toMatch(/^CANCELLED before the merge: merge_branch was called with cancel while it was in the gate queue behind 1 \(land other\)/)
     // It left the line: the board no longer reads it as waiting there.
     expect(queue.labels).toEqual(['land other'])
     expect(queue.aheadOf(impl.id)).toBeNull()
     // Asked to go on: a landing of its own takes the place.
     reg.settle(impl.id, 'running')
-    const again = reviews.mergeBranch(impl, {})
-    await tick()
+    expect(await reviews.mergeBranch(impl, {})).toMatch(/^NOT LANDED YET/)
     expect(runs).toEqual([])
     ahead.open()
-    expect(await again).toMatch(/^Merged feature into master/)
+    await ticks()
+    expect(reg.reports.at(-1)?.text).toContain('LANDED. Merged feature into master')
     expect(runs).toHaveLength(1)
     expect(calls).toEqual(['merge feature->master@/repo push'])
     expect(reg.notices(impl.id, 'gate')).toHaveLength(1)
@@ -1815,11 +1826,11 @@ describe('what a freed thread cannot slip past its landing', () => {
     const { runs, runGate } = fakeGate()
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
     const impl = reg.add({ cwd: '/wt', masterId: 'm' })
-    const p = reviews.mergeBranch(impl, {})
-    await tick()
+    expect(await reviews.mergeBranch(impl, {})).toMatch(/^NOT LANDED YET/)
     head = 'head1111111'
     ahead.open()
-    expect(await p).toMatch(/^refused: feature moved while it was landing/)
+    await ticks()
+    expect(reg.reports.at(-1)?.text).toContain('NOT LANDED. refused: feature moved while it was landing')
     expect(runs).toEqual([])
     expect(calls).toEqual([])
   })
@@ -2364,12 +2375,13 @@ describe('what is judged is the commit that lands', () => {
     const ahead = gate()
     void queue.run('land other', () => ahead.closed, undefined, undefined, undefined, undefined, { line: await lineOf('/repo') })
     const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue })
-    const p = reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})
+    expect(await reviews.mergeBranch(reg.add({ cwd: '/wt', masterId: 'm' }), {})).toMatch(/^NOT LANDED YET/)
     await ticks()
     // Nothing is checked out while it waits its turn: the checkout is one per repo, and the lock is its only guard.
     expect(made).toEqual([])
     ahead.open()
-    expect(await p).toMatch(/^Merged feature into master/)
+    await ticks()
+    expect(reg.reports.at(-1)?.text).toContain('LANDED. Merged feature into master')
     expect(order).toEqual(['rebase feature onto master for /wt in /trees/repo/gate from head0000000', 'gate in /trees/repo/gate at head1111111'])
     expect(made).toEqual([{ dir: '/trees/repo/gate', sha: 'head1111111', from: '/wt' }])
     expect(pinned).toEqual(['head1111111'])

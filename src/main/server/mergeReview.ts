@@ -325,6 +325,8 @@ interface Flight {
   done: Promise<Outcome>
   /** the checkout made for this landing's reviewer (a checkout of its repo, the repo's folder of such trees, its own folder): dropped when the landing ends */
   reviewTree: { cwd: string; trees: string; dir: string } | null
+  /** the calls that wait on it, told the moment it must wait its turn behind another run: each lets go (`inLine`) */
+  onLine: Set<() => void>
   /** what the call asked: a landing rebuilt after a restart asks it again (`rearm`) */
   push?: boolean
   /** what the landing that waited before the restart owed its thread, when the thread landed again before the boot
@@ -414,6 +416,9 @@ const REVIEW_TRIES = 2
 const HARNESS_FINDINGS_TOOL = 'ReportFindings'
 const STOPPED = Symbol('stopped')
 const NAMED = Symbol('named')
+const LINED = Symbol('lined')
+/** In its repo's line behind another run: the one wait no call sits through. */
+const waitsInLine = (flight: Pick<Flight, 'stage'>): boolean => flight.stage.at === 'queue' && flight.stage.ahead.length > 0
 const liveTurn = (status: string | undefined): boolean => status === 'running' || status === 'starting' || status === 'waiting'
 const BRIEF_CAP = 6000
 /** The rows a reviewer's brief reads from the head of the implementation thread's log. */
@@ -880,6 +885,7 @@ export class MergeReviews {
       outcome: null,
       done: Promise.resolve(notLanded('')),
       reviewTree: null,
+      onLine: new Set(),
       ...(args.push !== undefined ? { push: args.push } : {})
     }
     this.flights.set(session.id, flight)
@@ -957,8 +963,17 @@ export class MergeReviews {
     const offTurn = this.onTurnOver(session.id, onStop)
     if (signal?.aborted) onStop()
     else signal?.addEventListener('abort', onStop, { once: true })
+    // The landing must wait its turn behind another run: no call sits through that. It lets go at once, the landing
+    // goes on by itself and reports, and the thread is free meanwhile (`inLine`).
+    let offLine = (): void => {}
+    const lined = new Promise<typeof LINED>((resolve) => {
+      const tell = (): void => resolve(LINED)
+      if (waitsInLine(flight)) return tell()
+      flight.onLine.add(tell)
+      offLine = () => void flight.onLine.delete(tell)
+    })
     try {
-      const ends = [flight.done.then(() => null), steer.promise.then((heard) => ({ message: heard.text, ask: heard.ask })), stop]
+      const ends = [flight.done.then(() => null), steer.promise.then((heard) => ({ message: heard.text, ask: heard.ask })), stop, lined]
       // A call that names a branch joins only a landing of that branch. One
       // begun with no branch named reads its own first; the call waits for
       // that under the same watch (a steer, the turn's end) as for the rest.
@@ -980,10 +995,17 @@ export class MergeReviews {
         // A call that joined answers the outcome first, as one that waited from the start does: its opening words are the landing's.
         return joined ? `${flight.outcome.text} ${this.joinedLine(flight)}` : flight.outcome.text
       }
+      if (first === LINED) {
+        // In line, its branch is read: a call for another branch joins nothing.
+        if (asked && asked !== flight.branch) return this.otherBranch(flight, asked)
+        this.promise(flight)
+        return this.inLine(flight, joined)
+      }
       this.promise(flight)
       return this.letGo(flight, first?.message ?? '', first?.ask)
     } finally {
       leave()
+      offLine()
       steer.cancel()
       offTurn()
       signal?.removeEventListener('abort', onStop)
@@ -1053,6 +1075,12 @@ export class MergeReviews {
       if ((stage.at === 'queue' || stage.at === 'gate') && flight.branch) this.rearmable(flight, stage.at)
       else this.unrearm(flight)
     }
+    // It must wait its turn: the calls on it let go now (`attend`).
+    if (waitsInLine(flight)) {
+      const calls = [...flight.onLine]
+      flight.onLine.clear()
+      for (const tell of calls) tell()
+    }
     const since = 'since' in stage ? stage.since : this.now()
     this.sayLanding(flight.sessionId, landingWords({ name: stage.at, ...(stage.at === 'queue' ? { ahead: stage.ahead.length } : {}) }), since)
   }
@@ -1097,6 +1125,14 @@ export class MergeReviews {
     // A question (the composer's Ask) is answered, never acted on: the same words as its wrap (notesPrompts.ts).
     const now = ask ? 'Answer that question now; change nothing and start nothing because of it.' : 'Act on that message now (a plain question: answer it and change nothing).'
     return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}${now} The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one), or with cancel: true to stop it before its merge. What is checked is the commit, in a checkout of the landing's own: an edit to a file in your worktree changes nothing about it. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
+  }
+
+  /** What a call answers when its landing must wait its turn in its repo's line: where it stands, and that the
+   *  thread is free. A second call while it still waits answers the same way, with where it stands then. Nothing here
+   *  may read as "landed". */
+  private inLine(flight: Flight, joined: boolean): string {
+    const opens = joined ? `NOT LANDED YET. The landing of ${this.what(flight)} begun ${fmtMs(this.now() - flight.startedAt)} ago still waits its turn: ${this.where(flight)}. No second landing was started.` : `NOT LANDED YET. The landing of ${this.what(flight)} waits its turn: ${this.where(flight)}.`
+    return `${opens} This call does not wait in line with it: the landing goes on by itself, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. You are free meanwhile: go on with other work, or end your turn and the report wakes you. Calling ${MERGE_BRANCH_TOOL_NAME} again while it waits only says where it stands (it starts no second landing and waits for nothing); with cancel: true it stops the landing before its merge. What is checked is the commit, in a checkout of the landing's own: an edit to a file in your worktree changes nothing about it. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
   }
 
   private joinedLine(flight: Flight): string {

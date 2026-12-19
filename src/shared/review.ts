@@ -181,7 +181,7 @@ export const MERGE_BRANCH_TOOL_NAME = 'merge_branch'
 /** What merge_branch answers a prototype thread, and any subagent under one (mergeReview.ts; docs/agents/prototype-threads.md). */
 export const PROTOTYPE_NO_MERGE = 'refused: a prototype thread shows looks and never lands. Pin them with pin_look; when he picks one, build_look starts the implementation thread that lands it.'
 export const MERGE_BRANCH_TOOL_DESCRIPTION =
-  "When your gate passes, use this instead of git merge or push. It fast-forwards the project branch and pushes to origin if present. With review on, a second model checks each new head first. HELD gives findings to fix. A message during the call returns NOT LANDED YET. The landing continues and sends a <merge-report>."
+  "When your gate passes, use this instead of git merge or push. It fast-forwards the project branch and pushes to origin if present. With review on, a second model checks each new head first. HELD gives findings to fix. A landing that must wait in line, or a message during the call, returns NOT LANDED YET. The landing continues and sends a <merge-report>."
 export const MERGE_BRANCH_PARAMS = {
   repo: 'The repo ID returned by repo_open. Only a write checkout can land.',
   branch: "The branch to merge. Defaults to the branch this thread's directory is on.",
