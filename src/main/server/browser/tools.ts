@@ -111,7 +111,7 @@ export async function callBrowser(host: BrowserHost, threadId: string, name: str
  * search unless the thread is going to use them (`eagerBrowser`).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function browserTools(session: SessionMeta, metaOf: (id: string) => SessionMeta | null | undefined, host: BrowserHost | null = browserHooks.current): SdkMcpToolDefinition<any>[] {
+export function browserTools(session: SessionMeta, metaOf: (id: string) => Pick<SessionMeta, 'id' | 'parentId'> | null | undefined, host: BrowserHost | null = browserHooks.current): SdkMcpToolDefinition<any>[] {
   if (!host || host.refusal()) return []
   const threadId = pageThread(session, metaOf)
   const eager = eagerBrowser(threadId)
@@ -120,7 +120,7 @@ export function browserTools(session: SessionMeta, metaOf: (id: string) => Sessi
     const def = tool(
       name,
       BROWSER_DESCRIPTIONS[name],
-      BROWSER_SHAPES[name],
+      BROWSER_SHAPES[name] as z.ZodRawShape,
       async (args) => ({ content: [{ type: 'text' as const, text: await callBrowser(host, threadId, name, args as Args, reviewer) }] }),
       eager ? { alwaysLoad: true } : { searchHint: BROWSER_SEARCH_HINT }
     )
