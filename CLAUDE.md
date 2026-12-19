@@ -154,7 +154,8 @@ env -u ELECTRON_RUN_AS_NODE \
   backgrounds the command; Stop with a steer waiting; `/compact` queues.
   [background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — `merge_branch`: review, then the typecheck and the repo's
-  `guards` in the app's own checkout of the commit, then a ref-bound fast-forward.
+  `guards` in the app's own checkout of the commit, then a ref-bound fast-forward. A
+  conflict answers at the call; a landing in line frees its call, and those waiting share one check.
   [review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), streaming
   reveal, the remote tail cache. [desktop-transcript.md](docs/agents/desktop-transcript.md)
