@@ -922,6 +922,13 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
     method: z.literal('playbook.set'),
     params: z.object({ workspaceId: z.string().nullable().default(null), page: PlaybookPageSchema.nullable() })
   }),
+  // What past batches in a master's workspace did on this computer, as counted facts (playbook/facts.ts): for a card
+  // beside the run plan's rows. Counts and plain sentences; none under eight cases.
+  z.object({
+    id: z.string(),
+    method: z.literal('playbook.facts'),
+    params: z.object({ sessionId: z.string() })
+  }),
   // One line from a message of his: the text (his words, or a part of them), where it reaches, and the message it came from.
   z.object({
     id: z.string(),

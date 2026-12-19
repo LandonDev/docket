@@ -19,6 +19,8 @@
  */
 
 export const OWN_DENIED: ReadonlySet<string> = new Set([
+  // His press on his playbook (playbook/press.ts): a computer forwards his page whole, as playbook.set, never the press.
+  'playbook.addLine',
   // credentials (DEVICE_REFUSED, ownCaps.test.ts holds it inside)
   'work.lifeos.setToken',
   'work.lifeos.jwt',

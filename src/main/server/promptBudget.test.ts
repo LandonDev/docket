@@ -1,4 +1,6 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { beforeHere } from './playbook/facts'
+import { FACT_IDS } from '@shared/playbook/facts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -227,6 +229,8 @@ beforeAll(async () => {
   withRouting.set('claude.chat', bytes(chatSpawnPrompt(chat)))
   withRouting.set('claude.implementation', bytes(implementerSpawnPrompt(impl)))
   withRouting.set('claude.master', bytes(chatSpawnPrompt(registry.get(master.id)!)))
+  // The facts block at its fullest: eight long facts, every one past what fits.
+  measured.set('firstMessage.playbookFacts', bytes(beforeHere(FACT_IDS.map((id) => ({ id, text: `${'Counted from past batches here, with the number behind it. '.repeat(4)}${id}`, cases: 99, days: 60 })))))
   // His playbook full past its share, everywhere and here: a master reads at most MASTER_SHARE of it, with the table too.
   const full = (n: number) => ({ recipe: { planner: { model: 'claude-fable-5-2', reasoning: 'high' as const, context1m: true }, implementer: { model: 'claude-opus-5-5', reasoning: 'high' as const, context1m: true } }, review: { opus: 9, sol: 0, rounds: 10 }, lines: Array.from({ length: 30 }, (_, i) => ({ id: `l${n}${i}`, text: `${'His way of working, said once. '.repeat(10)}${n}${i}`, reach: 'batch' as const, addedAt: 1 })) })
   registry.setPlaybook(null, full(1))

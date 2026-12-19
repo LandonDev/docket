@@ -1,6 +1,6 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
-import { currentLedger } from './playbook/ledger'
+import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -247,6 +247,7 @@ import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
 import { PlaybookPages } from './playbook/pages'
+import type { Fact } from '@shared/playbook/facts'
 import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
@@ -6122,6 +6123,8 @@ export class SessionRegistry {
       if (own) parts.push(computerMechanicsFor(meta))
       // A Codex or Muse master reads the master block here; claude and agy read it in their system prompt.
       if (own && isMasterSession(meta)) parts.push(masterMechanicsFor(meta))
+      // A top master's first turn reads what past batches here did, as counted facts (playbook/ledger.ts), once.
+      if (first && this.topMaster(sessionId)) parts.push(this.beforeHereOf(sessionId))
       // Planning and research threads WRITE their planPath file (plan /
       // report) — only executing types read it as a brief. A subagent's
       // planPath is its findings file (a research explorer's angle file),
@@ -10518,6 +10521,18 @@ export class SessionRegistry {
   playbookBlockFor(session: SessionMeta): string {
     const meta = this.store.getSession(session.id) ?? session
     return isMasterSession(meta, null) && !isSubMaster(meta) ? this.playbook.block(meta) : ''
+  }
+
+  /** The `<before-here>` block of a master's workspace on this computer ('' with no past batches, playbook/facts.ts). */
+  beforeHereOf(sessionId: string): string {
+    const key = this.awayKey(sessionId)
+    return key ? beforeHereFor(key) : ''
+  }
+
+  /** Every fact the ledger counts for a master's workspace, for a card beside the run plan's rows. */
+  playbookFacts(sessionId: string): Fact[] {
+    const key = this.awayKey(sessionId)
+    return key ? factsOfWorkspace(key) : []
   }
 
   /** His playbook's lowest effort, read from the everywhere page (shared/playbook/floor.ts). */

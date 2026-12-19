@@ -150,6 +150,9 @@ describe('METHOD_CAPABILITY', () => {
       [
         'doctor.profile',
         'rules.set',
+        // His playbook page: written by his press alone (playbook/press.ts).
+        'playbook.set',
+        'playbook.addLine',
         'defaults.set',
         // What each host runs crosses only between the hosts' main processes.
         'catalog.exchange',

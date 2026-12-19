@@ -29,7 +29,7 @@ const HIS: StandingRules = { recipe: { planner: FABLE, implementer: OPUS, comput
 
 describe('the defaults', () => {
   it('are the decided ones: Opus 9 and Sol 8 in two rounds, touched tests, no questions, no recipe', () => {
-    expect(DEFAULT_STANDING).toEqual({ recipe: {}, review: { opus: 9, sol: 8, rounds: 2 }, tests: 'touched', ask: 'never', lines: [] })
+    expect(DEFAULT_STANDING).toEqual({ recipe: {}, review: { opus: 9, sol: 8, rounds: 2 }, tests: 'touched', ask: 'never', lines: [], his: [] })
     expect(effectiveStanding([])).toEqual(DEFAULT_STANDING)
     expect(effectiveStanding([null, undefined])).toEqual(DEFAULT_STANDING)
   })

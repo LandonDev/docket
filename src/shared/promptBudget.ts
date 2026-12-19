@@ -116,7 +116,9 @@ export const PROMPT_BUDGET = {
    */
   'playbook.core': 3_293,
   /** One chapter of the playbook, read whole when a master opens it (src/shared/playbook/chapters.ts). */
-  'playbook.chapter': 4_096
+  'playbook.chapter': 4_096,
+  /** A top master's `<before-here>` block, its first message alone (playbook/facts.ts beforeHere drops whole sentences to stay inside). */
+  'firstMessage.playbookFacts': 1_280
 } as const satisfies Record<string, number>
 
 export type PromptPart = keyof typeof PROMPT_BUDGET
