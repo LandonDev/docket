@@ -4,7 +4,8 @@ import AXText
 import Foundation
 
 // A whole window's text, as today's appshot collects it (resources/native/appshot-helper.swift, kept until S2 shows
-// parity). One change: a field is skipped by `mayName`, the one secure-field rule, which also knows the subrole.
+// parity). One change: no single-line entry field's value is ever read (`mayReadValue`, §32.6), and a secure field
+// says nothing (`mayName`); a text area's value, a document's body, is kept as today.
 enum WindowText {
     static func axString(_ el: AXUIElement, _ attr: String) -> String? {
         var v: CFTypeRef?
@@ -12,6 +13,12 @@ enum WindowText {
         if let s = v as? String { return s }
         if let n = v as? NSNumber { return n.stringValue }
         return nil
+    }
+
+    /// The attributes whose text is read: the value only where `mayReadValue` allows it.
+    static func textAttributes(_ el: AXUIElement) -> [String] {
+        let value = mayReadValue(role: axString(el, kAXRoleAttribute), subrole: axString(el, kAXSubroleAttribute))
+        return (value ? [kAXValueAttribute] : []) + [kAXTitleAttribute, kAXDescriptionAttribute]
     }
 
     static func axChildren(_ el: AXUIElement) -> [AXUIElement] {
@@ -58,7 +65,7 @@ enum WindowText {
         var visited = 0
         while visited < budget, let el = stack.popLast() {
             visited += 1
-            for attr in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
+            for attr in textAttributes(el) {
                 if let s = axString(el, attr as String),
                     s.trimmingCharacters(in: .whitespacesAndNewlines).count > 1
                 {
@@ -99,7 +106,7 @@ enum WindowText {
             if mayName(role: role, subrole: axString(el, kAXSubroleAttribute)) {
                 let tag = role.flatMap { roleTags[$0] }.map { "[\($0)] " } ?? ""
                 let indent = String(repeating: "  ", count: min(depth, indentCap))
-                for attr in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
+                for attr in textAttributes(el) {
                     guard let s = axString(el, attr as String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                         s.count > 1
                     else { continue }

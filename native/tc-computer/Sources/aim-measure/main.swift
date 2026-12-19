@@ -64,6 +64,15 @@ enum Measure {
         lastPost = EventClock.now
     }
 
+    nonisolated static func postClickAnyThread(at p: CGPoint) {
+        let src = CGEventSource(stateID: .privateState)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: .left) else { continue }
+            e.setIntegerValueField(.eventSourceUserData, value: AimTap.mark)
+            e.post(tap: .cghidEventTap)
+        }
+    }
+
     static func wait(_ seconds: Double) async {
         try? await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
     }
@@ -139,7 +148,7 @@ enum Measure {
                     t.elementMs.map { element.append($0) }
                     t.frozenMs.map { frozen.append($0) }
                 }
-                engine.cancel()
+                engine.cancel(why: "end")
                 await wait(0.15)
             }
             chains["\(w.app)#\(w.id)"] = ["windowOutlinedMs": stats(outlined), "elementOutlinedMs": stats(element), "frozenMs": stats(frozen), "under": engine.lastHoverApp ?? "none"]
@@ -206,25 +215,26 @@ enum Measure {
             }
         }
 
-        // 4. display shots: the kept list and a fresh one
+        // 4. display shots through the engine's fail-closed freeze: the kept list and a fresh one
         let refused = refusedPids()
         let onScreen = Set(LiveWindows.read().filter { Refused.refuses(bundle: $0.bundle, name: $0.app) }.map(\.pid))
-        var kept: [Double] = [], fresh: [Double] = []
+        var kept: [Double] = [], fresh: [Double] = [], refusedFreezes = 0
         for _ in 0..<10 {
             var t = EventClock.now
-            _ = await engine.shots.displays(displays, excluding: [getpid()], refused: refused, onScreen: onScreen)
+            if case .refused = await engine.frozenShots(windows: LiveWindows.read(), displays: displays) { refusedFreezes += 1 }
             kept.append((EventClock.now - t) * 1000)
             t = EventClock.now
             await engine.shots.refresh()
-            _ = await engine.shots.displays(displays, excluding: [getpid()], refused: refused, onScreen: onScreen)
+            if case .refused = await engine.frozenShots(windows: LiveWindows.read(), displays: displays) { refusedFreezes += 1 }
             fresh.append((EventClock.now - t) * 1000)
         }
+        results["freezesRefused"] = refusedFreezes
         results["displayShotMs"] = ["keptList": stats(kept), "freshList": stats(fresh)]
 
         // 5. refused windows: listed, and left out of the shot's filter
         let refusedWindows = LiveWindows.read().filter { Refused.refuses(bundle: $0.bundle, name: $0.app) }
-        if let content = await engine.shots.content(onScreen: onScreen) {
-            let excluded = Set(content.applications.filter { refused.contains($0.processID) }.map(\.processID))
+        if let content = await engine.shots.content(onScreen: onScreen, fresh: false) {
+            let excluded = Shots.excludedPids(content.value, pids: [], refused: refused)
             results["refused"] = ["windows": refusedWindows.map { "\($0.app) (\($0.bundle ?? "?"))" }, "pidsRunning": refused.count, "pidsWithWindows": onScreen.count,
                                   "pidsExcludedFromShot": excluded.count, "everyOneWithAWindowExcluded": onScreen.isSubset(of: excluded)]
         }
@@ -308,10 +318,23 @@ enum Measure {
         post(key: 53, down: true)
         post(key: 53, down: false)
         await wait(0.3)
-        let cancelled = lines.contains(.cancelled)
+        let cancelled = lines.contains(.cancelled(why: "escape"))
+        // the fail-safe: a main actor silent for 2.8 s; a click posted from another thread at 2.3 s must pass
+        lines = []
+        let before = seen.count
+        engine.begin(t0: EventClock.now, via: "measure")
+        await wait(0.3)
+        let target = CGPoint(x: 160, y: screenH - 120)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2.3) { Measure.postClickAnyThread(at: target) }
+        usleep(2_800_000) // the main actor goes quiet on purpose
+        await wait(0.5)
+        let tripped = lines.contains(.cancelled(why: "stalled"))
+        let passed = seen.count - before
+        let aimingAfter = engine.tap.current.aiming
         scratch.orderOut(nil)
         seen.stop()
-        results["tapCheck"] = ["leakedToLaterTap": seen.count, "scratchWindowClicks": scratch.clicks, "clickMadeMark": marked, "escapeCancelled": cancelled,
+        results["failSafe"] = ["cancelled": tripped, "clickEventsPassed": passed, "scratchWindowClicks": scratch.clicks, "tapAimingAfter": aimingAfter]
+        results["tapCheck"] = ["leakedToLaterTap": before, "clickMadeMark": marked, "escapeCancelled": cancelled,
                                "inputMonitoringGranted": CGPreflightListenEventAccess()]
     }
 }
@@ -389,7 +412,9 @@ enum ScratchApp {
         field.stringValue = "Visible words"
         let button = NSButton(title: "Book a mooring", target: nil, action: nil)
         button.frame = NSRect(x: 20, y: 110, width: 200, height: 32)
-        for v in [secure, field, button] as [NSView] { view.addSubview(v) }
+        let area = NSTextView(frame: NSRect(x: 240, y: 60, width: 200, height: 80))
+        area.string = "Body words of a document"
+        for v in [secure, field, button, area] as [NSView] { view.addSubview(v) }
         w.contentView = view
         w.orderFrontRegardless()
         window = w
@@ -480,6 +505,38 @@ enum Proof {
         Measure.post(key: 36, down: false)
         for _ in 0..<40 where !lines.contains(where: { if case .done = $0 { return true }; return false }) { await Measure.wait(0.1) }
         let marked = lines
+        checks["markedRun"] = marked.compactMap { l -> String? in
+            switch l {
+            case .mark(let m): return "mark \(m.n)"
+            case .unmark(let n, _): return "unmark \(n)"
+            case .done: return "done"
+            case .cancelled(let why): return "cancelled \(why)"
+            case .refused(let why): return "refused \(why)"
+            case .started: return "started"
+            default: return nil
+            }
+        }
+
+        // 1b. Send while the freeze may still be under way: the tap is off and the aim gone before any wait
+        lines = []
+        engine.begin(t0: EventClock.now, via: "proof")
+        await click(centre(button))
+        engine.finish()
+        checks["sendEndsAimAtOnce"] = !engine.tap.current.aiming && engine.session == nil
+        for _ in 0..<30 where !lines.contains(where: { if case .done = $0 { return true }; if case .refused = $0 { return true }; return false }) { await Measure.wait(0.1) }
+        checks["sendAfterFreezeWrote"] = lines.compactMap { l -> String? in
+            if case .done = l { return "done" }
+            if case .refused(let why) = l { return "refused \(why)" }
+            return nil
+        }
+        let sent = lines
+        // the picture's folder and file are his alone
+        if case let .done(p, _, _, _, _)? = sent.first(where: { if case .done = $0 { return true }; return false }) {
+            let fm = FileManager.default
+            let fileMode = (try? fm.attributesOfItem(atPath: p.path)[.posixPermissions] as? Int) ?? -1
+            let dirMode = (try? fm.attributesOfItem(atPath: (p.path as NSString).deletingLastPathComponent)[.posixPermissions] as? Int) ?? -1
+            checks["pictureModes"] = String(format: "file %o, folder %o", fileMode, dirMode)
+        }
 
         // 2. a whole-window take: Return with no mark, the pointer on the scratch window
         lines = []
@@ -493,7 +550,7 @@ enum Proof {
         let whole = lines
         CGWarpMouseCursorPosition(home)
 
-        let encoded = (marked + whole).compactMap { try? $0.line() }.map { String(decoding: $0, as: UTF8.self) }
+        let encoded = (marked + sent + whole).compactMap { try? $0.line() }.map { String(decoding: $0, as: UTF8.self) }
         checks["secretInAnyLine"] = encoded.contains { $0.contains(secret) }
         var markLines: [AimMarkLine] = []
         var unmarks = 0
@@ -515,7 +572,8 @@ enum Proof {
         for l in whole {
             if case let .done(p, _, _, w, _) = l {
                 checks["whole"] = ["of": p.of, "size": "\(p.width)x\(p.height)", "app": w?.app ?? "-", "textHasSecret": w?.text.contains(secret) ?? false,
-                                   "textHasVisibleField": w?.text.contains("Visible words") ?? false, "textHasButton": w?.text.contains("Book a mooring") ?? false]
+                                   "textHasSingleLineFieldValue": w?.text.contains("Visible words") ?? false, "textHasTextAreaBody": w?.text.contains("Body words") ?? false,
+                                   "textHasButton": w?.text.contains("Book a mooring") ?? false]
             }
         }
 
@@ -553,7 +611,8 @@ enum Proof {
         let wins = LiveWindows.read().filter { Refused.refuses(bundle: $0.bundle, name: $0.app) && $0.layer == 0 }
         guard let target = wins.first else { return ["skipped": "no refused window on screen"] }
         let others = content.applications.filter { !refused.contains($0.processID) }
-        let withEngine = Shots.excluded(content, pids: Set(others.map(\.processID)).union([getpid()]), refused: refused)
+        let excluded = Shots.excludedPids(content, pids: Set(others.map(\.processID)).union([getpid()]), refused: refused)
+        let withEngine = content.applications.filter { excluded.contains($0.processID) }
         func shot(_ apps: [SCRunningApplication]) async -> CGImage? {
             let config = SCStreamConfiguration()
             config.width = Int(d.frame.w * d.scale)

@@ -43,12 +43,18 @@ public final class AimEngine {
         var docket: (what: String?, where: String?)?
     }
 
+    /// The freeze's end: each display's shot, or refused because a refused app could not be left out for sure.
+    enum Frozen: Sendable {
+        case images([UInt32: ImageRef])
+        case refused
+    }
+
     struct Session {
         let t0: Double
         let windows: [AimWindow]
         let displays: [AimDisplay]
         var frozen: [UInt32: ImageRef] = [:]
-        var freezing: Task<Void, Never>?
+        var freezing: Task<Frozen, Never>?
         var book = MarkBook()
         var hover: Hover?
         var refusedHover = false
@@ -56,7 +62,6 @@ public final class AimEngine {
         var shift = false
         var timings = AimTimings()
         var sheet: Rect?
-        var finishing = false
         /// what Docket said of a mark in its own window, by mark id
         var docket: [Int: (what: String?, where: String?)] = [:]
     }
@@ -81,6 +86,8 @@ public final class AimEngine {
     private var pendingAsk: (AimWindow, AimPoint)?
     private var monitors: [Any] = []
     private var captures = 0
+    private var heartbeat: Timer?
+    private var stopObservers: [(NotificationCenter, NSObjectProtocol)] = []
 
     public init(options: Options, write: @escaping (AimOut) -> Void) {
         self.options = options
@@ -95,11 +102,26 @@ public final class AimEngine {
         let ax = AXIsProcessTrusted(), screen = CGPreflightScreenCaptureAccess()
         if ax, tap.start() { tap.enable(false) }
         if options.watch && ax { watch() }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { self.overlay.rebuild() }
+        // what ends an aim at once (AimStop): sleep, the screens sleeping, another user's session, a lock, new displays
+        let centres: [(NotificationCenter, Set<String>)] = [(NSWorkspace.shared.notificationCenter, AimStop.workspace),
+                                                            (DistributedNotificationCenter.default(), AimStop.distributed),
+                                                            (NotificationCenter.default, AimStop.application)]
+        for (centre, names) in centres {
+            for name in names {
+                let token = centre.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { note in
+                    let name = note.name.rawValue
+                    MainActor.assumeIsolated { self.stopped(by: name) }
+                }
+                stopObservers.append((centre, token))
+            }
         }
         Task { await shots.refresh() }
         write(.ready(accessibility: ax, screenRecording: screen, displays: overlay.screens.count))
+    }
+
+    private func stopped(by name: String) {
+        if name == NSApplication.didChangeScreenParametersNotification.rawValue { overlay.rebuild() }
+        if AimStop.cancels(name) { cancel(why: AimStop.why(name)) }
     }
 
     // MARK: the watch
@@ -140,7 +162,7 @@ public final class AimEngine {
             session?.sheet = frame
             tap.set { $0.sheet = frame }
         case .end(let send):
-            if send { finish() } else { cancel() }
+            if send { finish() } else { cancel(why: "end") }
         case .pids(let pids):
             docketPids = Set(pids)
         }
@@ -157,8 +179,21 @@ public final class AimEngine {
         let windows = LiveWindows.read()
         let displays = LiveWindows.displays()
         session = Session(t0: t0, windows: windows, displays: displays)
-        tap.set { $0.aiming = true; $0.sheet = nil }
+        let now = EventClock.now
+        let mods = CGEventSource.flagsState(.combinedSessionState).intersection(AimTap.watched)
+        tap.set {
+            $0.aiming = true
+            $0.sheet = nil
+            $0.beat = now
+            $0.started = now
+            $0.mods = mods
+        }
         tap.enable(true)
+        // the beat the tap's fail-safe listens for: a quiet main actor lets every event through
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            let now = EventClock.now
+            MainActor.assumeIsolated { self.tap.set { $0.beat = now } }
+        }
         overlay.show()
         hover(to: pointer())
         overlay.commit()
@@ -168,19 +203,50 @@ public final class AimEngine {
         freeze(windows: windows, displays: displays)
     }
 
+    /// Every display shot with our app and the refused ones left out, failing closed (§32.6, `ShotGuard`).
     private func freeze(windows: [AimWindow], displays: [AimDisplay]) {
-        let own: Set<pid_t> = [ownPid]
-        let shown = Set(windows.filter { Refused.refuses(bundle: $0.bundle, name: $0.app) }.map(\.pid))
-        let refused = refusedPids().union(shown)
         let t0 = session?.t0 ?? 0
         session?.freezing = Task {
-            let images = await self.shots.displays(displays, excluding: own, refused: refused, onScreen: shown)
-            guard self.session?.t0 == t0 else { return }
-            for (id, image) in images { self.overlay.freeze(display: id, image: image.image) }
-            self.overlay.commit()
-            self.session?.frozen = images
-            self.session?.timings.frozenMs = (EventClock.now - t0) * 1000
+            let result = await self.frozenShots(windows: windows, displays: displays)
+            guard self.session?.t0 == t0 else { return result }
+            switch result {
+            case .images(let images):
+                for (id, image) in images { self.overlay.freeze(display: id, image: image.image) }
+                self.overlay.commit()
+                self.session?.frozen = images
+                self.session?.timings.frozenMs = (EventClock.now - t0) * 1000
+            case .refused:
+                self.teardown()
+                self.write(.refused(why: "refused-app"))
+            }
+            return result
         }
+    }
+
+    /// Before the shot every refused app on screen must be among the excluded, else a fresh list, else no shot.
+    /// After it the window list is read again: a refused window from a pid the shot did not exclude means a second
+    /// shot with a fresh list, and if one is still there its frame is painted black.
+    func frozenShots(windows: [AimWindow], displays: [AimDisplay]) async -> Frozen {
+        var shown = Set(windows.filter { Refused.refuses(bundle: $0.bundle, name: $0.app) }.map(\.pid))
+        var refused = refusedPids().union(shown)
+        for attempt in 0..<2 {
+            guard let content = await shots.content(onScreen: shown, fresh: attempt > 0) else { return .refused }
+            let excluded = Shots.excludedPids(content.value, pids: [ownPid], refused: refused)
+            guard ShotGuard.missing(onScreen: shown, excluded: excluded).isEmpty else {
+                if attempt == 0 { continue }
+                return .refused
+            }
+            let images = await shots.shoot(displays, content: content, excluding: excluded)
+            let late = ShotGuard.late(LiveWindows.read(), excluded: excluded)
+            if late.isEmpty { return .images(images) }
+            if attempt == 0 {
+                shown.formUnion(late.map(\.pid))
+                refused.formUnion(late.map(\.pid))
+                continue
+            }
+            return .images(Picture.blackout(images, ShotGuard.blackout(late, displays: displays), displays: displays))
+        }
+        return .refused
     }
 
     /// The pointer in global top-left points.
@@ -191,7 +257,8 @@ public final class AimEngine {
 
     private func tapped(_ e: TapEvent) {
         if case .trigger = e.kind { return triggerHook?(e) ?? () }
-        guard let s = session, !s.finishing else { return }
+        if case .tripped = e.kind { return cancel(why: "stalled") }
+        guard let s = session else { return }
         switch e.kind {
         case .moved:
             hover(to: e.point)
@@ -213,12 +280,12 @@ public final class AimEngine {
             // another key in a chord (⌘C in the sheet) is never half of a double ⌘
             if code == -1 { return double.key() }
             guard s.sheet == nil else { return }
-            if code == TapRule.escape { cancel() } else { finish() }
+            if code == TapRule.escape { cancel(why: "escape") } else { finish() }
         case .flags(let kind, let shift):
             session?.shift = shift
             if double.flags(kind, at: e.time) { finish() }
             if let h = s.hover { outline(h) }
-        case .otherMouse, .trigger:
+        case .otherMouse, .trigger, .tripped:
             break
         }
     }
@@ -416,47 +483,56 @@ public final class AimEngine {
 
     // MARK: the end
 
-    public func cancel() {
+    public func cancel(why: String) {
         guard session != nil else { return }
         teardown()
-        write(.cancelled)
+        write(.cancelled(why: why))
     }
 
-    /// Send: the marked picture and its crops; with no mark, the window under the pointer whole.
+    /// How long Send waits for a freeze still under way.
+    static let freezeWait = 1.0
+
+    /// Send: the marked picture and its crops; with no mark, the window under the pointer whole. The aim ends first,
+    /// before any wait: the tap is off and the panels gone, so a slow shot never holds his mouse or keys.
     public func finish() {
-        guard var s = session, !s.finishing else { return }
-        s.finishing = true
-        session = s
+        guard let s = session else { return }
+        teardown()
+        if s.book.marks.isEmpty {
+            let w = s.hover?.window ?? WindowPick.under(pointer(), in: s.windows, skipping: [ownPid])
+            guard let w, !Refused.refuses(bundle: w.bundle, name: w.app) else { return write(.refused(why: "app")) }
+            Task { await self.takeWindow(w, timings: s.timings) }
+            return
+        }
         Task {
-            await s.freezing?.value
-            guard let current = self.session else { return }
-            if current.book.marks.isEmpty {
-                let w = current.hover?.window ?? WindowPick.under(self.pointer(), in: current.windows, skipping: [self.ownPid])
-                self.teardown()
-                guard let w, !Refused.refuses(bundle: w.bundle, name: w.app) else { return self.write(.refused(why: "app")) }
-                await self.takeWindow(w, timings: current.timings)
-            } else {
-                self.teardown()
-                guard !current.frozen.isEmpty else { return self.write(.refused(why: "picture")) }
-                self.writeMarked(current)
+            var done = s
+            if done.frozen.isEmpty, let freezing = s.freezing {
+                guard case .images(let images)? = await within(Self.freezeWait, { await freezing.value }), !images.isEmpty else {
+                    return self.write(.refused(why: "picture"))
+                }
+                done.frozen = images
             }
+            guard !done.frozen.isEmpty else { return self.write(.refused(why: "picture")) }
+            self.writeMarked(done)
         }
     }
 
     private func teardown() {
-        session?.freezing?.cancel()
+        heartbeat?.invalidate()
+        heartbeat = nil
         session = nil
         pendingHit = nil
         askOpen = nil
         pendingAsk = nil
         tap.set { $0.aiming = false; $0.sheet = nil }
-        if !tap.wanted { tap.enableWhileKeysHeld() }
+        if !tap.wanted { tap.offUnlessHeld() }
         overlay.hide()
     }
 
+    /// The next picture's path; the folder is his alone (0700), each picture 0600 (`Picture.jpeg`).
     private func stem() -> URL {
         captures += 1
-        try? FileManager.default.createDirectory(at: options.out, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: options.out, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: options.out.path)
         return options.out.appendingPathComponent("aim-\(getpid())-\(captures)")
     }
 
@@ -476,11 +552,11 @@ public final class AimEngine {
                     marks: s.book.marks.map { line($0, picture: extent.frame, in: s) }, window: nil, timings: s.timings))
     }
 
-    /// The window under the pointer now, whole, as today's appshot takes it: no aim, no freeze.
+    /// Today's appshot, unchanged: the front window whole, never one of Docket's own, no aim, no freeze.
     func takeWindowNow(t0: Double) async {
         guard AXIsProcessTrusted() else { return write(.refused(why: "accessibility")) }
         guard CGPreflightScreenCaptureAccess() else { return write(.refused(why: "screen-recording")) }
-        guard let w = WindowPick.under(pointer(), in: LiveWindows.read(), skipping: [ownPid]) else { return write(.refused(why: "no-window")) }
+        guard let w = WindowPick.front(in: LiveWindows.read(), skipping: docketPids.union([ownPid])) else { return write(.refused(why: "no-window")) }
         guard !Refused.refuses(bundle: w.bundle, name: w.app) else { return write(.refused(why: "app")) }
         write(.started(t0: t0, via: "double-command", outlinedMs: nil))
         await takeWindow(w, timings: AimTimings())

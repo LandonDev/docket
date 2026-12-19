@@ -9,6 +9,8 @@ import Foundation
 public struct TapEvent: Sendable {
     public enum Kind: Sendable {
         case moved, down, dragged, up, otherMouse, key(code: Int64, down: Bool), flags(DoubleCommand.Flags, shift: Bool), trigger
+        /// the fail-safe turned the tap off: the main actor went quiet or the aim grew too old
+        case tripped
     }
 
     public let kind: Kind
@@ -24,7 +26,14 @@ final class AimTap: @unchecked Sendable {
     struct State: Sendable {
         var aiming = false
         var sheet: Rect?
+        /// the main actor's last beat, and when the aim began (seconds since boot)
+        var beat = 0.0
+        var started = 0.0
+        /// Shift and ⌘ as the tap last saw them
+        var mods: CGEventFlags = []
     }
+
+    static let watched: CGEventFlags = [.maskShift, .maskCommand]
 
     /// what `eventSourceUserData` carries on S0's own posted events
     static let mark: Int64 = 0x7463_6169_6D00
@@ -87,11 +96,15 @@ final class AimTap: @unchecked Sendable {
         if let port = lock.withLock({ self.port }) { CGEvent.tapEnable(tap: port, enable: on) }
     }
 
-    /// Off, unless a key whose down it took is still held: then off once that key's up is taken.
-    func enableWhileKeysHeld() {
-        let held = lock.withLock { !takenKeys.isEmpty }
+    /// Off, unless a key or modifier whose press it took is still held: then off once its release is taken. The
+    /// check and the mark are one step under the lock, so a release on the tap's thread cannot fall between them.
+    func offUnlessHeld() {
+        let held: Bool = lock.withLock {
+            let h = !takenKeys.isEmpty || !takenMods.isEmpty
+            offWhenReleased = h
+            return h
+        }
         enable(held)
-        if held { offWhenReleased = true }
     }
 
     func stop() {
@@ -105,7 +118,7 @@ final class AimTap: @unchecked Sendable {
 
     /// The system turned the tap off (a slow callback, or secure input): on again only while it is wanted.
     fileprivate func reenable() {
-        if current.aiming || wanted || lock.withLock({ !takenKeys.isEmpty }) { enable(true) }
+        if current.aiming || wanted || lock.withLock({ !takenKeys.isEmpty || !takenMods.isEmpty }) { enable(true) }
     }
 
     /// S0's trigger wants the tap on outside an aim.
@@ -117,6 +130,8 @@ final class AimTap: @unchecked Sendable {
     private var triggerOn = false
     /// keys whose down the tap took: their up is taken too
     private var takenKeys: Set<Int64> = []
+    /// Shift and ⌘ whose press the tap took
+    private var takenMods: CGEventFlags = []
     private var offWhenReleased = false
 
     /// The tap's own decision and hand-off; runs on the tap thread, so it does nothing slow.
@@ -125,7 +140,18 @@ final class AimTap: @unchecked Sendable {
         let p = AimPoint(x: loc.x, y: loc.y)
         let marked = event.getIntegerValueField(.eventSourceUserData) == Self.mark
         let time = EventClock.seconds(event.timestamp)
-        let s = current
+        var s = current
+        if s.aiming, !TapGuard.live(aiming: true, beat: s.beat, started: s.started, now: EventClock.now) {
+            // the fail-safe: pass this and everything after, turn off, and tell the main actor once
+            lock.withLock {
+                state.aiming = false
+                takenKeys = []
+                takenMods = []
+            }
+            if let port = lock.withLock({ self.port }) { CGEvent.tapEnable(tap: port, enable: false) }
+            deliver(TapEvent(kind: .tripped, point: p, time: time))
+            return false
+        }
         let ruleEvent: TapRule.Event
         let kind: TapEvent.Kind
         switch type {
@@ -148,8 +174,32 @@ final class AimTap: @unchecked Sendable {
             let acted = [TapRule.escape, TapRule.returnKey, TapRule.enter].contains(code)
             kind = marked && code == TapRule.f19 ? .trigger : .key(code: acted ? code : -1, down: type == .keyDown)
         case .flagsChanged:
-            ruleEvent = .flags
+            let now = event.flags.intersection(Self.watched)
+            let (added, removed, taken): (CGEventFlags, CGEventFlags, CGEventFlags) = lock.withLock {
+                defer { state.mods = now }
+                return (now.subtracting(state.mods), state.mods.subtracting(now), takenMods)
+            }
+            if !added.isEmpty {
+                ruleEvent = .flagsPress
+            } else if !removed.isEmpty {
+                ruleEvent = .flagsRelease(pressTaken: taken.isSuperset(of: removed))
+            } else {
+                // Control, Option, Caps Lock and the rest are not the aim's: they reach the app
+                ruleEvent = .moved
+            }
+            s.mods = now
             kind = .flags(Self.flags(event.flags), shift: event.flags.contains(.maskShift))
+            let decision = TapRule.decide(ruleEvent, at: p, aiming: s.aiming, sheet: s.sheet, marked: marked)
+            let off: Bool = lock.withLock {
+                if decision == .take { takenMods.formUnion(added) }
+                takenMods.subtract(removed)
+                let done = offWhenReleased && takenKeys.isEmpty && takenMods.isEmpty && !state.aiming && !triggerOn
+                if done { offWhenReleased = false }
+                return done
+            }
+            if off { DispatchQueue.main.async { self.enable(false) } }
+            if s.aiming { deliver(TapEvent(kind: kind, point: p, time: time)) }
+            return decision == .take
         default:
             ruleEvent = .mouse
             kind = .otherMouse
@@ -159,7 +209,7 @@ final class AimTap: @unchecked Sendable {
             let code = event.getIntegerValueField(.keyboardEventKeycode)
             let off: Bool = lock.withLock {
                 if type == .keyDown, decision == .take { takenKeys.insert(code) } else if type == .keyUp { takenKeys.remove(code) }
-                let done = offWhenReleased && takenKeys.isEmpty && !state.aiming && !triggerOn
+                let done = offWhenReleased && takenKeys.isEmpty && takenMods.isEmpty && !state.aiming && !triggerOn
                 if done { offWhenReleased = false }
                 return done
             }

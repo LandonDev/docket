@@ -39,10 +39,31 @@ enum Picture {
         return image.cropping(to: px)
     }
 
+    /// The JPEG, created 0600: a picture of his screen is his alone (§32.5).
     static func jpeg(_ image: CGImage, to url: URL) -> Bool {
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
         CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        return CGImageDestinationFinalize(dest)
+        guard CGImageDestinationFinalize(dest) else { return false }
+        unlink(url.path)
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        return (data as Data).withUnsafeBytes { raw in write(fd, raw.baseAddress, raw.count) == raw.count }
+    }
+
+    /// Each display's shot with `rects` (its own points) painted black: refused windows that appeared too late.
+    static func blackout(_ frozen: [UInt32: ImageRef], _ rects: [UInt32: [Rect]], displays: [AimDisplay]) -> [UInt32: ImageRef] {
+        var out = frozen
+        for (id, list) in rects {
+            guard let image = frozen[id]?.image, let d = displays.first(where: { $0.id == id }), let ctx = context(image.width, image.height) else { continue }
+            let k = Double(image.width) / d.frame.w
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            for r in list { ctx.fill(CGRect(x: r.x * k, y: Double(image.height) - (r.y + r.h) * k, width: r.w * k, height: r.h * k)) }
+            if let painted = ctx.makeImage() { out[id] = ImageRef(image: painted) }
+        }
+        return out
     }
 
     private static func context(_ w: Int, _ h: Int) -> CGContext? {
