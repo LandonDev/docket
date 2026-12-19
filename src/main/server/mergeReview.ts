@@ -2027,7 +2027,7 @@ ${bundle.diff}
     const [results, dropped] = await Promise.all([
       Promise.all(steps.map((s) => this.runGate({ cwd, step: s, branch: run.branch, since: s === 'gate' ? run.base : undefined, signal }))),
       // A branch whose commit has no guards where its target does took them out itself: said, never silent.
-      step === 'typecheck' && !guarded ? this.git.guardsAt(run.cwd, run.base).catch(() => false) : Promise.resolve(false)
+      step === 'typecheck' && !guarded && run.base ? this.git.guardsAt(run.cwd, run.base).catch(() => false) : Promise.resolve(false)
     ])
     if (stop?.aborted || this.closed) return null
     const guards = steps.indexOf('guards')
@@ -2078,10 +2078,13 @@ ${bundle.diff}
    *  app checkout of its own beside the gate's, with the same dependencies. Its result when red there too; null when
    *  green, when the target declares none, or when it could not be checked out (then the branch's words stand). */
   private async guardsOnTarget(run: Pick<ReviewRun, 'base' | 'cwd' | 'target'>, tree: string, signal: AbortSignal): Promise<GateRunResult | null> {
+    // A run that never read its base (a hold from before, the branch that is the target) has no target commit to run.
+    const base = run.base
+    if (!base) return null
     const trees = dirname(tree)
     const dir = join(trees, 'target')
     try {
-      await this.oneAtATime(trees, () => this.git.treeAt(run.cwd, dir, run.base, tree))
+      await this.oneAtATime(trees, () => this.git.treeAt(run.cwd, dir, base, tree))
     } catch {
       return null
     }
