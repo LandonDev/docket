@@ -15,7 +15,7 @@ import type {
 import { readFileSync } from 'node:fs'
 import { access, open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { nativeImage } from 'electron'
 import type { Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
@@ -767,20 +767,50 @@ export function fenceWorkOptions(
   return options
 }
 
-/** What a review seat may call (reviews/engine.ts): reading, its own list, and its report. An allow-list, so a
- *  built-in a CLI adds later is refused until named here. */
-export const REVIEW_SEAT_ALLOWED: readonly string[] = ['Read', 'Grep', 'Glob', 'LS', 'Bash', 'ToolSearch', 'TodoWrite', 'mcp__app__report_review']
+/** What a review seat may call without asking (reviews/engine.ts): reading inside its checkout, its own list, and
+ *  its report. Its shell is not here: the fence's hook lets through git's read commands alone (`seatShellRefusal`). */
+export const REVIEW_SEAT_ALLOWED: readonly string[] = ['Read', 'Grep', 'Glob', 'LS', 'ToolSearch', 'TodoWrite', 'mcp__app__report_review']
 /** What a review seat is denied outright, besides the hook's allow-list: every write, every agent, the web. */
-export const REVIEW_SEAT_DENIED: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Task', 'Agent', 'WebFetch', 'WebSearch', 'Workflow', 'DesignSync', 'Skill', 'SlashCommand']
+export const REVIEW_SEAT_DENIED: readonly string[] = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Task', 'Agent', 'WebFetch', 'WebSearch', 'Workflow', 'DesignSync', 'Skill', 'SlashCommand', 'KillShell', 'BashOutput']
+
+/** git's commands that only read the repository. */
+const GIT_READS: ReadonlySet<string> = new Set(['diff', 'log', 'show', 'status', 'blame', 'grep', 'ls-files', 'ls-tree', 'rev-parse', 'cat-file', 'merge-base', 'shortlog', 'describe', 'rev-list', 'name-rev', 'diff-tree'])
+/** Options of those commands that write a file, run a program or reach another repository. */
+const GIT_WRITING_OPTION = /^(--output|--ext-diff|--textconv|-O|--open-files-in-pager|--exec|--upload-pack|--git-dir|--work-tree|--no-index)/
+
+/**
+ * Why a review seat may not run this shell command, or null: it runs git's read commands alone, one at a time, with
+ * no pipe, redirect, chain, substitution or variable, and none of their options that write or run a program. In every
+ * permission mode; a thread at `safe` gets a seat that can do no more than this.
+ */
+export function seatShellRefusal(command: unknown): string | null {
+  const no = 'a reviewer runs git\'s read commands alone (git diff, log, show, grep, blame, ls-files…), one at a time, with no pipe, redirect or chain.'
+  if (typeof command !== 'string') return no
+  const text = command.trim()
+  if (!text || /[;&|<>`$\\\n\r(){}!]/.test(text)) return no
+  const words = text.split(/\s+/)
+  if (words[0] !== 'git' || !GIT_READS.has(words[1] ?? '')) return no
+  if (words.slice(2).some((w) => GIT_WRITING_OPTION.test(w.replace(/^['"]|['"]$/g, '')))) return no
+  return null
+}
+
+/** Whether a path a reading tool names lies inside the seat's checkout (none named: the checkout itself). */
+function insideCheckout(path: unknown, cwd: string): boolean {
+  if (path === undefined || path === null || path === '') return true
+  if (typeof path !== 'string') return false
+  const full = resolve(cwd, path)
+  return full === cwd || full.startsWith(cwd.endsWith(sep) ? cwd : cwd + sep)
+}
 
 /**
  * The fence around a review seat (docs/agents/reviews.md "Safety"): its only server is the app's, which lists
  * `report_review` alone (apptools.ts reviewSeatMcp); none of his servers, settings, plugins or connectors; every
- * write and agent tool denied, and a PreToolUse hook, first, that refuses any tool not on REVIEW_SEAT_ALLOWED. Its
- * shell stays for git's read commands, held by rule and by its own checkout of the commit.
+ * write and agent tool denied; and a PreToolUse hook, first, that lets through reading inside its checkout, git's
+ * read commands (`seatShellRefusal`) and its report, and refuses everything else, whatever the permission mode.
  */
 export function fenceReviewSeat(options: Options, seat: boolean): Options {
   if (!seat) return options
+  const cwd = resolve(options.cwd ?? process.cwd())
   const app = options.mcpServers?.app
   options.mcpServers = app ? { app } : {}
   options.strictMcpConfig = true
@@ -789,10 +819,18 @@ export function fenceReviewSeat(options: Options, seat: boolean): Options {
   options.allowedTools = [...REVIEW_SEAT_ALLOWED]
   options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...REVIEW_SEAT_DENIED])]
   delete options.extraArgs
+  const deny = (why: string): HookJSONOutput => ({ continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } })
   const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
-    const toolName = (hookInput as { tool_name?: unknown }).tool_name
-    if (typeof toolName === 'string' && REVIEW_SEAT_ALLOWED.includes(toolName)) return { continue: true }
-    return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${String(toolName)} is not available to a reviewer: read, then call report_review.` } }
+    const { tool_name: toolName, tool_input: input } = hookInput as { tool_name?: unknown; tool_input?: Record<string, unknown> }
+    if (toolName === 'Bash') {
+      const why = seatShellRefusal(input?.command)
+      if (why) return deny(why)
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'a git read command in the review checkout' } }
+    }
+    if (typeof toolName !== 'string' || !REVIEW_SEAT_ALLOWED.includes(toolName)) return deny(`${String(toolName)} is not available to a reviewer: read, then call report_review.`)
+    const path = input?.file_path ?? input?.path
+    if ((toolName === 'Read' || toolName === 'Grep' || toolName === 'Glob' || toolName === 'LS') && !insideCheckout(path, cwd)) return deny('a reviewer reads inside its checkout of the change alone.')
+    return { continue: true }
   }
   options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
   return options
