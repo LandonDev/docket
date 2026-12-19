@@ -103,6 +103,7 @@ export const POLICY_WRITES: Readonly<Record<string, SyncPolicyKind>> = {
   'plans.set': 'shared',
   'review.set': 'shared',
   'hosts.set': 'shared',
+  'reviewRecipes.set': 'shared',
   'turnpass.set': 'shared',
   'build.set': 'shared',
   'project.setAccounts': 'shared',

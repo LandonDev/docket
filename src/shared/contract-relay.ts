@@ -178,6 +178,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'defaults.list': 'link',
   'review.get': 'link',
   'hosts.get': 'link',
+  'reviewRecipes.get': 'link',
   // threads
   'session.list': 'link',
   'session.changes': 'link',
@@ -326,6 +327,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'plans.set': 'link',
   'review.set': 'link',
   'hosts.set': 'link',
+  'reviewRecipes.set': 'link',
   // A computer's page and Load read from a window on another of his computers (plan one's C4, several-computers.md
   // "A window sees every computer")
   'admission.get': 'link',

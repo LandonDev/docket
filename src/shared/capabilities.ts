@@ -79,7 +79,7 @@ export const CONTRACT_VERSION = 1
  *  `resources.made`: it answers `resources.made.list`, the Resources tab's read (contract-resources-made.ts).
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.recipes', 'rulesSync.playbook', 'playbook.suggestions', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'away.history', 'watch.own', 'limits.fableReturn', 'resources.made'] as const
 export const SECTOR_DIRECTORY_FEATURE = 'lifeos.sectors.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
@@ -225,6 +225,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'turnpass.get': 'read',
   'review.get': 'read',
   'hosts.get': 'read',
+  'reviewRecipes.get': 'read',
   'appshots.get': 'read',
   'commands.list': 'read',
   'attachment.read': 'read',
@@ -444,6 +445,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'turnpass.set': 'admin',
   'review.set': 'admin',
   'hosts.set': 'admin',
+  // his alone past the table: only a press of his saves a recipe (server/reviews/recipes.ts `pressRefusal`)
+  'reviewRecipes.set': 'admin',
   'review.override': 'approve',
   'build.set': 'admin',
   'appshots.set': 'admin',

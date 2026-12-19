@@ -6,6 +6,7 @@ import { HOST_FEATURES } from '@shared/capabilities'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
 import { NO_HOST_SETTINGS } from '@shared/hostOrder'
+import { SEED_BOOK, withDefault } from '@shared/reviewBook'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
 import { followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
@@ -159,6 +160,14 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
       case 'playbook.set':
       case 'playbook.addLine':
         return writePlaybook({ method, params: p } as never, PEER, { desktop: false, peer: true }, { registry: b, rulesSync: boxSync })
+      case 'reviewRecipes.get': {
+        expect(p).toEqual({})
+        const book = b.getReviewBook()
+        return { book: book ?? SEED_BOOK, overridden: book !== null }
+      }
+      case 'reviewRecipes.set':
+        expect(p).toEqual({ book: p.book })
+        return b.setReviewBook(p.book)
     }
     throw new Error(`unexpected ${method}`)
   }
@@ -268,6 +277,7 @@ describe('one copy on the box', () => {
     await w.sync.syncWith(BOX)
     expect(w.box.getOrchestrationRules(null)).toEqual(mine)
     expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'reviewRecipes.get', 'global', WS_LINK])
     // From then on the box's edit wins.
     const theirs = withModel(mine, 'muse:muse-spark-1.3', { approved: true })
     w.box.setOrchestrationRules(null, theirs)
@@ -289,6 +299,8 @@ describe('one copy on the box', () => {
     await pulling
     expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'playbook.get', 'rules.get', 'defaults.get', 'rules.set', 'playbook.get'])
     expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
+    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'reviewRecipes.get', 'rules.get', 'defaults.get', 'rules.set'])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'reviewRecipes.get', 'global', WS_LINK])
   })
 
   it('a rule for a model only the Mac runs is stored on the box and read back here', async () => {
@@ -375,6 +387,9 @@ const plans = { ...DEFAULT_PLAN_SETTINGS, autoImplement: false }
 const review = { ...DEFAULT_REVIEW_SETTINGS, beforeMerge: true }
 // His marks ride the set: a computer's colour and symbol follow the box as the order does.
 const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac', marks: { env_mac: { color: 2, symbol: 'ghost' } } }
+// His kinds of review and one workspace's own table, named by linkId so it is one place on every computer.
+const book = withDefault(SEED_BOOK, { scope: 'workspace', linkId: WS_LINK }, 'docs', 'screens')
+const bookTheirs = withDefault(book, { scope: 'all' }, 'plan', 'screens')
 
 describe.each([
   {
@@ -409,6 +424,17 @@ describe.each([
     clear: (r: SessionRegistry) => r.setHostSettings(null),
     saveMine: (r: SessionRegistry) => r.setHostSettings(hosts),
     saveTheirs: (r: SessionRegistry) => r.setHostSettings({ ...hosts, releaseMac: null }),
+  },
+  {
+    kind: 'recipes',
+    get: 'reviewRecipes.get',
+    set: 'reviewRecipes.set',
+    mine: book,
+    theirs: bookTheirs,
+    read: (r: SessionRegistry) => r.getReviewBook(),
+    clear: (r: SessionRegistry) => r.setReviewBook(null),
+    saveMine: (r: SessionRegistry) => r.setReviewBook(book),
+    saveTheirs: (r: SessionRegistry) => r.setReviewBook(bookTheirs),
   }
 ] as const)('global $kind', ({ kind, get, set, mine, theirs, read, clear, saveMine, saveTheirs }) => {
   it("takes the box's set on first sync and follows a later edit and clear", async () => {

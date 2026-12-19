@@ -7,6 +7,7 @@ import { PlanSettingsSchema, type PlanSettings } from '@shared/plans'
 import { HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOrder'
 import { headlessOf, settingsHomeOf, type HostBuild } from '@shared/projectLinks'
 import { ReviewSettingsSchema, type ReviewSettings } from '@shared/review'
+import { ReviewBookSchema, type ReviewBook } from '@shared/reviewBook'
 import { OrchestrationRulesSchema, type OrchestrationRules } from '@shared/rules'
 import { PlaybookPageSchema, type PlaybookPage } from '@shared/playbook/page'
 import { legStatus, type SyncStatus } from '@shared/syncStatus'
@@ -16,7 +17,8 @@ import { SyncLedger } from './syncLedger'
 import { POLICY_WRITES, followRefusal, type SyncPolicyValue } from '@shared/syncPolicy'
 
 /**
- * Rules, thread defaults, global Plans and global Reviews live on the box
+ * Rules, thread defaults, global Plans, global Reviews and the book of
+ * reviews (shared/reviewBook.ts) live on the box
  * (`settingsHomeOf`). Rules and defaults also sync linked workspaces
  * (paired by `linkId`). Project Plans and Reviews ride projectSettingsSync.
  * This runs on the host holding the admin peer link (the Mac):
@@ -85,6 +87,9 @@ export interface RulesSyncDeps {
     /** His playbook page, everywhere and per workspace (playbook/pages.ts). Absent on an older caller: not synced. */
     getPlaybook?(workspaceId: string | null): PlaybookPage | null
     setPlaybook?(workspaceId: string | null, page: PlaybookPage | null): void
+    /** Absent on an older caller: the recipes kind is not synced. */
+    getReviewBook?(): ReviewBook | null
+    setReviewBook?(book: ReviewBook | null): void
   }
   store: { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void }
   /** This computer's sync option for skills, add-ons, rules and project settings (remote/syncPolicy.ts): off takes
@@ -100,9 +105,9 @@ export interface RulesSyncDeps {
 
 /** One synced setting: its RPCs, the field it rides in and this host's store. */
 interface Kind {
-  get: 'rules.get' | 'defaults.get' | 'plans.get' | 'review.get' | 'hosts.get' | 'playbook.get'
-  set: 'rules.set' | 'defaults.set' | 'plans.set' | 'review.set' | 'hosts.set' | 'playbook.set'
-  field: 'rules' | 'defaults' | 'settings' | 'page'
+  get: 'rules.get' | 'defaults.get' | 'plans.get' | 'review.get' | 'hosts.get' | 'playbook.get' | 'reviewRecipes.get'
+  set: 'rules.set' | 'defaults.set' | 'plans.set' | 'review.set' | 'hosts.set' | 'playbook.set' | 'reviewRecipes.set'
+  field: 'rules' | 'defaults' | 'settings' | 'page' | 'book'
   /** Feature-gated kinds sync the global project scope alone, unless `scoped`. */
   feature?: HostFeature
   /** A feature-gated kind that syncs every shared scope, each seeded on its own (his playbook page). */
@@ -204,6 +209,20 @@ export class RulesSync {
               parse: (v) => PlaybookPageSchema.nullable().parse(v),
               read: (ws) => r.getPlaybook!(ws),
               write: (ws, v) => r.setPlaybook!(ws, v as PlaybookPage | null)
+            } satisfies Kind
+          ]
+        : []),
+      ...(r.getReviewBook && r.setReviewBook
+        ? [
+            {
+              get: 'reviewRecipes.get',
+              set: 'reviewRecipes.set',
+              field: 'book',
+              feature: 'rulesSync.recipes',
+              stored: (v) => (v.overridden ? v.book : null),
+              parse: (v) => ReviewBookSchema.nullable().parse(v),
+              read: () => r.getReviewBook!(),
+              write: (_, v) => r.setReviewBook!(v as ReviewBook | null)
             } satisfies Kind
           ]
         : [])
@@ -374,7 +393,7 @@ export class RulesSync {
   }
 
   private params(kind: Kind, scope: Scope): Record<string, string | null> {
-    if (kind.get === 'hosts.get') return {}
+    if (kind.get === 'hosts.get' || kind.get === 'reviewRecipes.get') return {}
     return kind.feature && !kind.scoped ? { projectId: null } : { workspaceId: scope.peer }
   }
 
@@ -656,6 +675,7 @@ export const refusal = (host: string, method?: Kind['set']): string => {
     : method === 'review.set' ? 'review settings'
     : method === 'hosts.set' ? 'the order and marks of computers'
     : method === 'playbook.set' ? 'his playbook'
+    : method === 'reviewRecipes.set' ? 'kinds of review'
     : 'orchestration rules and thread defaults'
   return `refused: ${settings} live on ${host}; it is offline`
 }

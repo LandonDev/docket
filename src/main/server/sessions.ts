@@ -182,6 +182,8 @@ import { DEFAULT_THREAD_DEFAULTS, newThreadPermission, parseDefaults, type Start
 import type { DesignSystem } from '@shared/designSystem'
 import type { PlanSettings } from '@shared/plans'
 import { HOSTS_MARKS_KEY, HostSettingsSchema, readMarks, type HostSettings } from '@shared/hostOrder'
+import { parseBook, type ReviewBook } from '@shared/reviewBook'
+import { REVIEW_BOOK_KEY } from './reviews/recipes'
 import {
   completePlan,
   getPlanSettings,
@@ -5033,6 +5035,15 @@ export class SessionRegistry {
     if (this.store.getSetting(key) === value) return
     this.store.setSetting(key, value)
     this.notifyCatalog('workspaces')
+  }
+
+  /** His kinds of review and which each kind of work gets (shared/reviewBook.ts); null until he saves a book. */
+  getReviewBook(): ReviewBook | null {
+    return parseBook(this.store.getSetting(REVIEW_BOOK_KEY))
+  }
+
+  setReviewBook(book: ReviewBook | null): void {
+    this.setSyncedSetting(REVIEW_BOOK_KEY, book ? JSON.stringify(book) : null)
   }
 
   /** His order of computers, the release Mac and each computer's mark (shared/hostOrder.ts); null until he saves a set. */
