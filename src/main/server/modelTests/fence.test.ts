@@ -181,3 +181,35 @@ describe('a named result file', () => {
     }
   })
 })
+
+describe('none of his MCP servers', () => {
+  it('Codex: every server his config.toml names is turned off for an attempt, an http one with a token header included', async () => {
+    const { codexServerNames } = await import('@shared/userServers')
+    const toml = [
+      '[projects."/x"]',
+      'trust_level = "trusted"',
+      '[mcp_servers.heroui]',
+      'command = "npx"',
+      '[mcp_servers.pro]',
+      'url = "https://example.invalid/mcp"',
+      '[mcp_servers.pro.http_headers]',
+      'x-token = "secret"',
+      '[mcp_servers."quoted name"]',
+      'command = "x"',
+      'enabled = false',
+      'note = """',
+      '[mcp_servers.not_a_header]',
+      '"""'
+    ].join('\n')
+    expect(codexServerNames(toml).sort()).toEqual(['heroui', 'pro', 'quoted name'])
+    const { userServerNames } = await import('../userServers')
+    const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
+    try {
+      writeFileSync(join(home, 'config.toml'), toml)
+      expect(userServerNames('codex', home).sort()).toEqual(['heroui', 'pro', 'quoted name'])
+      expect(userServerNames('codex', join(home, 'none'))).toEqual([])
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+})

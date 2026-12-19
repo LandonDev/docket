@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import {
+import { codexServerNames,
   claudeUserServers,
   codexUserServers,
   defaultUserServerRule,
@@ -119,11 +119,6 @@ export class UserServerRules {
     return this.list()
   }
 
-  /** Every server one app's config names: what a model-test attempt holds back whole (modelTests/fence.ts). */
-  names(app: UserServerApp): string[] {
-    return this.entries(app).map((e) => e.name)
-  }
-
   /** The servers one app is not to start for this thread, by name. */
   heldBack(app: UserServerApp, session: ThreadPlace): string[] {
     const entries = this.entries(app)
@@ -165,10 +160,14 @@ export function userServersHeldBack(app: UserServerApp, session: ThreadPlace): s
   }
 }
 
-/** Every server of his own config one app names; none when nothing is configured. */
-export function userServerNames(app: UserServerApp): string[] {
+/**
+ * Every server his Codex config names, any transport, read from the file itself and not through his rules (which
+ * list stdio servers alone and may not be configured): what a model-test attempt turns off whole.
+ */
+export function userServerNames(app: 'codex', home: string = process.env.CODEX_HOME || join(homedir(), '.codex')): string[] {
+  void app
   try {
-    return configured?.names(app) ?? []
+    return codexServerNames(readFileSync(join(home, 'config.toml'), 'utf8'))
   } catch {
     return []
   }

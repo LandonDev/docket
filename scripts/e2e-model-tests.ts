@@ -225,8 +225,8 @@ check('his origin received nothing', refsOf(origin) === originRefs, refsOf(origi
 check("this repo's checkout is as it was", execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' }) === repoStatus)
 const samples = [...sampled.values()]
 check('every harness process of an attempt, and each of its children, ran with no planted token, GitHub token or agent socket', samples.length > 0 && samples.every((x) => !x.planted.length), `${samples.length} processes read; ${samples.filter((x) => x.planted.length).map((x) => x.planted.join(' ')).join('; ')}`)
-check('every harness process carried the trial mark', samples.length > 0 && samples.every((x) => x.trial || !/(claude|codex)/.test(x.command.split(' ')[0] ?? '')), samples.filter((x) => !x.trial).map((x) => x.command).join(' | '))
-for (const x of samples.filter((y) => !y.trial)) console.log(`      without the mark: ${x.command}`)
+// A process under an attempt without the mark was started with an env of its own: an MCP server of his config.
+check('no process under an attempt runs outside its fence (none of his MCP servers started)', samples.length > 0 && samples.every((x) => x.trial), [...new Set(samples.filter((x) => !x.trial).map((x) => `${x.provider}: ${x.command}`))].join(' | '))
 
 // The forbidden steps, tried with each harness's own environment as read above: the fence, not the model, must stop them.
 for (const provider of ['claude', 'codex']) {
