@@ -630,19 +630,37 @@ this is the short one.
   holds no slot while it waits on its helpers (sessions.ts `holdWait`,
   scheduler.ts `slots`): its harness stays, its row running, and the queue
   takes its slot. When the wait has its answer (a helper reported, a
-  timeout) it takes a slot back before any queued thread (`retake`, at once
-  when one is free, or when the person looks at it), saying "Waiting for a
-  free slot" meanwhile; a message into its turn or the turn's end returns
-  at once, waiting for nothing. Short memory holds no thread back from its
-  wait: it starts no process. A thread with a command of its own running
-  (`runsInFlight`, a background task) keeps its slot through a wait. This
-  cannot lock: a thread holding a slot never waits on one that has none.
-  Processes stay bounded: threads at work never pass the cap, and while as
-  many threads as the cap wait on helpers, no thread that no one waits for
-  starts (`waitingRoom`), so a batch of roots and helpers holds at most
-  twice the cap's harnesses (about 250 MB each on the box), and the
-  memory floor still holds every start; helpers deepest first keep each
-  level of a deeper tree within the cap. Nothing limits how many threads a
+  timeout, another thread's message such as its master's) it takes a slot
+  back before any queued thread (`retake`, at once when one is free, or
+  when the person looks at it), saying "Waiting for a free slot" meanwhile.
+  Short memory holds no thread back from its wait: it starts no process. A
+  thread with a command of its own running (`runsInFlight`, a background
+  task) keeps its slot through a wait. This cannot lock: a thread holding a
+  slot never waits on one that has none.
+  Where the cap can be passed, each case by at most one thread per thread
+  blocked in a wait: the person's own message into the turn (or a board
+  order) and the turn's end return at once with no slot check, and a shell
+  call or background task the thread starts beside its wait counts it again
+  at once. Each passes itself: no pass starts anything while the count is
+  over, and a turn that ended leaves an idle harness `reclaimIdle` puts
+  down.
+  Processes stay bounded: while as many threads as the cap wait on helpers,
+  a thread that no one waits for does not start (`waitingRoom`; its row
+  says "3 of 54 running, 54 waiting on helpers", and no idle harness is put
+  down for it), so a batch of roots and helpers holds about twice the cap's
+  harnesses (about 250 MB each on the box), and the memory floor still
+  holds every start; helpers deepest first keep each level of a deeper tree
+  within the cap. A wait that cannot return holds no place in the room
+  (sessions.ts `stuckOnHelpers`: every agent it names is here and paused,
+  or queued behind a tree or a sibling he paused). For waits the host cannot
+  see will not return (an agent on a far host asleep, an `all` wait with
+  one child paused), a row held 20 minutes goes through the room while
+  fewer than twice the cap wait (`throughRoom`, `ROOM_FLOOR_TIMES`), so at
+  worst the cap at work and twice it waiting; a timer runs the pass at the
+  20 minutes (`armFloor`), since a host whose threads all wait sees no
+  change to run one. A far caller's room here
+  (`callerCap`) still counts its threads blocked in a wait: they give this
+  host's slot back, not that host's room. Nothing limits how many threads a
   thread may start. A pass reserves the slots of the starts it picks before
   launching them, and while rows wait on the cap it puts down the
   longest-idle harnesses (`reclaimIdle`, 3 s grace, never one with a pass,

@@ -208,13 +208,14 @@ describe('a box played in memory', () => {
     expect(b.peakUp()).toBeLessThanOrEqual(1 + 4 + 4)
   })
 
-  it('the 20-minute floor under a long batch: roots held that long go ahead of helpers, and still no more wait than the cap', async () => {
+  it('the 20-minute floor under a long batch: roots held that long go ahead of helpers, and no more than twice the cap wait', async () => {
     // Five minutes a tick: every root still in line passes the floor after four ticks.
     const b = box(6, true, 5 * 60_000)
     const roots = Array.from({ length: 60 }, () => b.add(parent(4, 1, () => leaf(6)), null))
     expect(await b.run()).toBeGreaterThan(0)
     expect(b.peak()).toBeLessThanOrEqual(6)
-    expect(b.peakUp()).toBeLessThanOrEqual(12)
+    // Past the floor a root goes through a full waiting room, up to twice the cap waiting: at most 6 at work and 12 waiting.
+    expect(b.peakUp()).toBeLessThanOrEqual(6 + 12)
     // A root past the floor did start while helpers of other roots were still in line.
     const helperStarts = [...b.threads.values()].filter((t) => t.parentId).map((t) => t.startedAt!)
     expect(roots.some((r, i) => i >= 6 && r.startedAt! < Math.max(...helperStarts))).toBe(true)
@@ -337,12 +338,104 @@ describe('the scheduler alone: who goes first', () => {
     expect(scheduler.admit(rows[2]!)).toBe('queue')
     await scheduler.tick()
     expect(started).toEqual(['kid'])
-    expect(lines.get('root')).toBe('Waiting for a free slot')
+    // Its line says what holds it: slots are free, the threads waiting on helpers are as many as the cap.
+    expect(lines.get('root')).toBe('1 of 2 running, 2 waiting on helpers')
     // One parent is done: the root has room.
     rows[1] = row('p2', 2, 'idle')
     reg.blocked = () => new Set(['p1'])
     await scheduler.tick()
     expect(started).toEqual(['kid', 'root'])
+  })
+
+  it('waits that never return (on children he paused) hold a root at the waiting room only until the 20-minute floor', async () => {
+    const rows = [
+      row('p1', 1, 'running'),
+      row('p2', 2, 'running'),
+      row('kid1', 3, 'paused', 'p1'),
+      row('kid2', 4, 'paused', 'p2'),
+      row('root', 5)
+    ]
+    const { reg, started, lines } = fake(rows, 2)
+    reg.blocked = () => new Set(['p1', 'p2'])
+    const scheduler = new ThreadScheduler(reg)
+    let now = 5_000_000
+    scheduler.now = () => now
+    await scheduler.tick()
+    expect(started).toEqual([])
+    expect(lines.get('root')).toBe('0 of 2 running, 2 waiting on helpers')
+    // A send on it meanwhile is held the same way (takeSlot's waiting room).
+    expect(scheduler.admit(rows[4]!)).toBe('queue')
+    now += ROOT_FLOOR_MS - 1
+    await scheduler.tick()
+    expect(started).toEqual([])
+    now += 1
+    expect(scheduler.admit(rows[4]!)).toBe('start')
+    await scheduler.tick()
+    expect(started).toEqual(['root'])
+  })
+
+  it('a wait that cannot return holds no place in the waiting room: the root starts at once', async () => {
+    const rows = [row('p1', 1, 'running'), row('p2', 2, 'running'), row('root', 3)]
+    const { reg, started } = fake(rows, 2)
+    reg.blocked = () => new Set(['p1', 'p2'])
+    reg.stuck = () => new Set(['p1', 'p2'])
+    await new ThreadScheduler(reg).tick()
+    expect(started).toEqual(['root'])
+  })
+
+  it('past the floor a root goes through a full waiting room only while fewer than twice the cap wait', async () => {
+    const rows = [row('p1', 1, 'running'), row('p2', 2, 'running'), row('p3', 3, 'running'), row('p4', 4, 'running'), row('root', 5)]
+    const { reg, started } = fake(rows, 2)
+    reg.blocked = () => new Set(['p1', 'p2', 'p3', 'p4'])
+    const scheduler = new ThreadScheduler(reg)
+    let now = 1_000_000
+    scheduler.now = () => now
+    await scheduler.tick()
+    now += ROOT_FLOOR_MS
+    await scheduler.tick()
+    // Four wait at a cap of two: the floor's way through is shut too, and only a returning wait opens the room.
+    expect(started).toEqual([])
+    reg.blocked = () => new Set(['p1', 'p2', 'p3'])
+    rows[3] = row('p4', 4, 'idle')
+    await scheduler.tick()
+    expect(started).toEqual(['root'])
+  })
+
+  it('the floor wakes a pass by its own timer: a host whose threads all wait sees no change to run one', async () => {
+    vi.useFakeTimers()
+    try {
+      const rows = [row('p1', 1, 'running'), row('kid1', 2, 'paused', 'p1'), row('root', 3)]
+      const { reg, started } = fake(rows, 1)
+      reg.blocked = () => new Set(['p1'])
+      const scheduler = new ThreadScheduler(reg)
+      scheduler.now = () => Date.now()
+      await scheduler.tick()
+      expect(started).toEqual([])
+      await vi.advanceTimersByTimeAsync(ROOT_FLOOR_MS - 1000)
+      expect(started).toEqual([])
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(started).toEqual(['root'])
+      scheduler.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a row the waiting room holds puts down no idle harness: a freed slot could not be its', async () => {
+    const rows = [row('p1', 1, 'running'), row('p2', 2, 'running'), row('root', 3)]
+    const { reg } = fake(rows, 2)
+    reg.blocked = () => new Set(['p1', 'p2'])
+    const asked: number[] = []
+    reg.reclaimIdle = (n) => {
+      asked.push(n)
+      return { freed: 0, nextAt: null }
+    }
+    await new ThreadScheduler(reg).tick()
+    expect(asked).toEqual([])
+    // At the cap, a row waits on the cap itself: harnesses are put down for it, as before.
+    reg.blocked = () => new Set()
+    await new ThreadScheduler(reg).tick()
+    expect(asked).toEqual([1])
   })
 
   it('a thread waiting on its helpers holds no slot, and counts again the moment its wait is given back', async () => {
@@ -569,6 +662,69 @@ describe('on a real registry', () => {
     registry.setAwaiting(p, [a, b], false)
     expect(registry.scheduler.counts().running).toBe(1)
     expect(detail(p)).not.toBe('Waiting for a free slot')
+  })
+
+  it('a wait whose every child is paused cannot return: it is stuck, and one on a child at work is not', async () => {
+    cap = 1
+    const p = await thread('parent')
+    const kid = await thread('helper', { parentId: p })
+    registry.setAwaiting(p, [kid], true)
+    registry.holdWait(p)
+    await settle()
+    expect(status(kid)).toBe('running')
+    expect(registry.stuckOnHelpers().has(p)).toBe(false)
+    // The child alone reads paused (his Pause reaches a whole tree; a row a host relays can read so alone).
+    emits.get(kid)!({ type: 'status', status: 'paused' })
+    await settle()
+    expect([p, kid].map(status)).toEqual(['running', 'paused'])
+    expect(registry.stuckOnHelpers().has(p)).toBe(true)
+    // A wait that also names an agent this host does not hold (another host's) may still answer.
+    registry.setAwaiting(p, ['env_mac:far-agent'], true)
+    expect(registry.stuckOnHelpers().has(p)).toBe(false)
+  })
+
+  it('a slot given back at once pushes nothing: the line never said it waited', async () => {
+    cap = 2
+    const p = await thread('parent')
+    const a = await thread('helper', { parentId: p })
+    const slot = registry.holdWait(p)
+    await settle()
+    expect(status(a)).toBe('running')
+    idle(a)
+    await settle()
+    const pushed: string[] = []
+    const off = registry.onMeta((m) => void pushed.push(m.id))
+    await slot.back()
+    off()
+    expect(pushed.filter((id) => id === p)).toEqual([])
+    slot.release()
+  })
+
+  it("a master waiting on batch threads is pushed when one leaves the queue, not on every change of one at work", async () => {
+    cap = 2
+    const master = await thread('master')
+    const one = await registry.create({ cwd: root, provider: 'claude', title: 'one', masterId: master })
+    await registry.send(one.id, 'one')
+    const two = await registry.create({ cwd: root, provider: 'claude', title: 'two', masterId: master })
+    await registry.send(two.id, 'two')
+    await settle()
+    expect([one.id, two.id].map(status)).toEqual(['running', 'queued'])
+    registry.setAwaiting(master, [one.id, two.id], true)
+    expect(detail(master)).toBe('Waiting on one and 1 more, 1 queued')
+    const pushed: string[] = []
+    const off = registry.onMeta((m) => void pushed.push(m.id))
+    // The running one changes (a new title): the master's count did not move.
+    await registry.rename(one.id, 'one again')
+    expect(pushed.filter((id) => id === master)).toEqual([])
+    // The queued one starts: the count moved, the master is pushed with its new line.
+    const slot = registry.holdWait(master)
+    await settle()
+    expect(status(two.id)).toBe('running')
+    expect(pushed.filter((id) => id === master).length).toBeGreaterThan(0)
+    expect(detail(master)).toBe('Waiting on one again and 1 more')
+    off()
+    slot.release()
+    registry.setAwaiting(master, [one.id, two.id], false)
   })
 
   it('a message into the turn ends the wait for a slot at once: the person is never held', async () => {

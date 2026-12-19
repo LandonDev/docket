@@ -641,6 +641,25 @@ describe('a wait gives its slot up and takes one back (sessions.ts holdWait)', (
     expect(calls.at(-1)).toBe('release')
   })
 
+  it("another thread's message (its master's) takes the slot back before the turn acts on it", async () => {
+    withSlot()
+    const child = kid({})
+    sessions[child.id] = child
+    children = [child]
+    let hear: (heard: unknown) => void = () => {}
+    ;(stub as unknown as { nextSteer: unknown }).nextSteer = () => ({ promise: new Promise((resolve) => (hear = resolve)), cancel: () => {} })
+    let out: string | null = null
+    const wait = orchWaitForAgent(parent, { agentId: child.id }).then((r) => (out = r))
+    await new Promise((r) => setTimeout(r, 20))
+    hear({ text: 'land it', from: 'master' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls).toEqual([`hold ${parent.id}`, 'back'])
+    expect(out).toBeNull()
+    give()
+    await wait
+    expect(JSON.parse(out!)).toMatchObject({ status: 'steered', from: 'your master', message: 'land it' })
+  })
+
   it('a timed wait that ran out takes its slot back the same way', async () => {
     withSlot()
     const child = kid({})
