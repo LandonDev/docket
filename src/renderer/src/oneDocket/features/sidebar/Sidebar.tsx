@@ -319,8 +319,8 @@ function List({
   // Only the places drawn take part in a move: one with nothing to show keeps its slot.
   const reorder = (next: readonly string[]) => {
     const slots = new Set(dragNames);
-    let index = 0;
-    saveOrder(names.map(name => (slots.has(name) ? next[index++] : name)));
+    const queue = [...next];
+    saveOrder(names.map(name => (slots.has(name) ? queue.shift() ?? name : name)));
   };
   const sortable = useSortable(dragNames, reorder, "y");
   // A project heading's menu opens as a tab's does: right-click, the menu key or Shift+F10.
@@ -383,7 +383,8 @@ function List({
       </section>,
     );
   }
-  for (const [index, { name, home, headed, fold, working, rest, count, total, work }] of drawn.entries()) {
+  for (let index = 0; index < drawn.length; index++) {
+    const { name, home, headed, fold, working, rest, count, total, work } = drawn[index];
     const title = projects?.get(name) ?? (home ? name : "");
     // Masters lead each band and are never paged: the page counts the other threads, those at work first.
     const leads = (item: Item) => !home && nested && item.row.isMaster;
