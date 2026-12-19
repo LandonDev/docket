@@ -39,7 +39,7 @@ describe("the settings map", () => {
 
   it("says where each moved setting was: a setting that is kept somewhere has an old home or is new by name", () => {
     // New in Settings 2 or since (the usage-limit switches, the menu bar item, mail's snoozed-mail notice from work-kit v141, the path to agy, the keeper, a computer's kind, the giver's fence and its watch switch, the dev sites of another of his computers, Read every Work thread), or a second door to a control that did not move (Away: the rail's switch stands).
-    const NEW = new Set(["defaults.reset", "sub.reset", "away.all", "away.spaces", "here.resume", "here.fableFallback", "pc.resume", "pc.fableFallback", "here.agySwitch", "pc.agySwitch", "general.oneDocket", "general.menuBar", "mail.wakeNotify", "here.agyPath", "pc.agyPath", "defaults.releaseMac", "here.keep", "pc.keep", "updates.idle", "pc.updateIdle", "pc.setupKind", "pc.setupOpen", "pc.setupWatch", "pc.devSitesOpen", "ws.everyThread"]);
+    const NEW = new Set(["defaults.reset", "sub.reset", "away.all", "away.spaces", "here.resume", "here.fableFallback", "here.fableReturn", "pc.resume", "pc.fableFallback", "pc.fableReturn", "here.agySwitch", "pc.agySwitch", "general.oneDocket", "general.menuBar", "mail.wakeNotify", "here.agyPath", "pc.agyPath", "defaults.releaseMac", "here.keep", "pc.keep", "updates.idle", "pc.updateIdle", "pc.setupKind", "pc.setupOpen", "pc.setupWatch", "pc.devSitesOpen", "ws.everyThread"]);
     for (const entry of SETTINGS_MAP) {
       if ((entry.kind ?? "setting") !== "setting" || NEW.has(entry.id)) continue;
       expect(entry.was.length, entry.id).toBeGreaterThan(0);
