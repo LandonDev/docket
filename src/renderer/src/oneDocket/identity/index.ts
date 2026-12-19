@@ -126,13 +126,7 @@ type WorkMember = {
  *  master, counts once. A tab with none has no entry. */
 export function workingByTab(identity: WorkspaceIdentity, items: Iterable<TabItem & WorkMember>) {
   const counts = new Map<WorkspaceKey, number>();
-  const seen = new Set<string>();
-  const sum = (item: WorkMember, depth = 0): number => {
-    const id = JSON.stringify([identity.wireHost(item.row.ref.host), item.row.ref.sessionId]);
-    if (seen.has(id) || depth > 64) return 0;
-    seen.add(id);
-    return (item.children ?? []).reduce((n, child) => n + sum(child, depth + 1), item.row.atWork ?? 0);
-  };
+  const sum = workCounter((host) => identity.wireHost(host));
   for (const item of items) {
     if (item.row.parentId) continue;
     const key = threadWorkspace(identity, item.row, item.sector);
@@ -140,6 +134,37 @@ export function workingByTab(identity: WorkspaceIdentity, items: Iterable<TabIte
     if (key && n) counts.set(key, (counts.get(key) ?? 0) + n);
   }
   return counts;
+}
+
+/** One walk: a thread listed twice, as a root and under its master, counts once. */
+function workCounter(wire: (host: string) => string) {
+  const seen = new Set<string>();
+  return function sum(item: WorkMember, depth = 0): number {
+    const id = JSON.stringify([wire(item.row.ref.host), item.row.ref.sessionId]);
+    if (seen.has(id) || depth > 64) return 0;
+    seen.add(id);
+    return (item.children ?? []).reduce((n, child) => n + sum(child, depth + 1), item.row.atWork ?? 0);
+  };
+}
+
+/** The tabs' counts as one number. */
+export const sumByTab = (byTab: ReadonlyMap<WorkspaceKey, number>): number => {
+  let sum = 0;
+  for (const n of byTab.values()) sum += n;
+  return sum;
+};
+
+/**
+ * Every thread at work, as one number: the tabs' own counts (`workingByTab`) summed. Overview's Running and the
+ * top row's Overview button say this, so they and the tabs can never disagree. A caller with no identity
+ * snapshot holds native members alone and counts them by the same walk.
+ */
+export function threadsAtWork(identity: WorkspaceIdentity | undefined, items: Iterable<TabItem & WorkMember>): number {
+  if (identity) return sumByTab(workingByTab(identity, items));
+  const sum = workCounter((host) => host);
+  let n = 0;
+  for (const item of items) if (!item.row.parentId) n += sum(item);
+  return n;
 }
 
 export function unreadByTab(identity: WorkspaceIdentity, items: Iterable<UnreadItem>) {

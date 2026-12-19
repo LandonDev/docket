@@ -1,6 +1,6 @@
 import { coverFrame, frameCovered, onCoverChange } from "../../lib/paneCover";
 import { useRailRecents } from "../../stores/project";
-import { unreadByTab, workingByTab, type WorkspaceKey } from "../identity";
+import { sumByTab, unreadByTab, workingByTab, type WorkspaceKey } from "../identity";
 import { tabFor } from "../navigation/workspaces";
 import { registerDrawer } from "../features/doors/activityCommand";
 import { openAwayHistory } from "../features/awayHistory/door";
@@ -33,7 +33,7 @@ import { workViewRows } from "../../work/views/registry";
 import type { ActivitySnapshot } from "../features/activity/activity";
 import { ownWork } from "@shared/mastersRules";
 import { needCleared } from "@shared/needEnds";
-import { activityRoots, working as activityWorking } from "../features/sidebar/scope";
+import { activityRoots } from "../features/sidebar/scope";
 import { placeAlive, restorePlace } from "../../stores/placeVisits";
 import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
@@ -212,18 +212,13 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       });
   }, [metas, activity, identity, projects, workspaces, seen, floor, host]);
   const counts = useMemo(() => {
-    // Overview lists what is at work and what needs him: its button counts the first, by the page's own rule.
-    let running = 0;
     // A tab counts every thread at work under the same roots as Overview once
     // its provider and slot register, retaining the native fallback.
     const roots = activity && activityRoots(undefined, activity as ActivitySnapshot, undefined, seen, floor);
     const working = workingByTab(identity, roots ? roots.values() : threads);
-    if (slots.overview && !(overview && fallbackVisit) && roots) {
-      for (const item of roots.values()) if (activityWorking(item)) running++;
-      return { working, byKey: unreadByTab(identity, roots.values()), running };
-    }
-    for (const t of threads) if (t.running) running++;
-    return { working, byKey: unreadByTab(identity, threads), running };
+    const byKey = unreadByTab(identity, slots.overview && !(overview && fallbackVisit) && roots ? roots.values() : threads);
+    // The Overview button says the tabs' counts summed, as the page's Running does: threads at work, never rows.
+    return { working, byKey, running: sumByTab(working) };
   }, [threads, slots.overview, overview, fallbackVisit, activity, identity, seen, floor]);
   const recents = useRailRecents();
   const candidates = useMemo(() => {
