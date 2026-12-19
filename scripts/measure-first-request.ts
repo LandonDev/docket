@@ -39,6 +39,11 @@ import { firstRequest, overheadMarkdown, placeSection, shapeRecords, type Measur
 import { REPO, prepareEnv, sh, sleep } from './lib/packagedApp'
 import { stopTree } from './lib/processTree'
 
+if (process.argv.includes('--workspace-grants')) {
+  const { firstGrant } = await import('./lib/firstGrant')
+  console.log(JSON.stringify({ bytes: { before: firstGrant(false), after: firstGrant(true) } }))
+  process.exit(0)
+}
 prepareEnv()
 const arg = (name: string): string | undefined => {
   const i = process.argv.indexOf(`--${name}`)

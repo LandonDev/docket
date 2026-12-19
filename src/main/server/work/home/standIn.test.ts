@@ -1054,3 +1054,34 @@ it.each([false, true])('moves a private branch and a waiting act to a fresh stan
     vi.unstubAllEnvs()
   }
 })
+
+it('checks a matching server and its home rule anew on each stand-in call', async () => {
+  const jobHere = await peer.service.ensure(job, 'box')
+  const owner = box.registry.listWorkspaces()[0]!
+  const { FAKE_SPEC: spec } = await import('../outbox/rig')
+  const server = box.addons.set({ name: 'tracker', workspaceId: null, spec }, { kind: 'person' })
+  peer.addons.put(server)
+  const tool = { name: 'read', description: 'Read', inputSchema: {}, exposed: 'tracker__read', readOnly: true }
+  for (const host of [box, peer]) host.addons.setTools(server.id, [tool])
+  const local = { kind: 'local' as const, caps: ['admin'] }
+  const settings = outboxHostOf(box.work.ctx)!.servers
+  const client = outboxHostOf(peer.work.ctx)!.servers
+  settings.change(owner.id, server.id, true, local)
+  expect(await client.check(jobHere, server, 'read')).toBe('runs')
+  expect(client.visible(jobHere, server)).toBe(true)
+  await box.work.handle({ id: 'set', method: 'work.outbox.setRules', params: { addonId: server.id, rules: { read: 'off' } } }, LOCAL_PRINCIPAL)
+  expect(await client.check(jobHere, server, 'read')).toBe('off')
+  peer.addons.setTools(server.id, [{ ...tool, description: 'Changed' }])
+  await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
+  peer.addons.setTools(server.id, [tool])
+  for (const role of ['managed', 'given'] as const) {
+    kind = role
+    await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
+  }
+  kind = 'own'
+  expect(await client.check(jobHere, server, 'read')).toBe('off')
+  settings.change(owner.id, server.id, false, local)
+  await expect(client.check(jobHere, server, 'read')).rejects.toThrow()
+  expect(client.visible(jobHere, server)).toBe(false)
+  expect(() => client.change(jobHere.id, server.id, true, local)).toThrow()
+})

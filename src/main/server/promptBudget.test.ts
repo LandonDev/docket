@@ -18,6 +18,7 @@ import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
 import { bareBrief, jobBrief, roleWords, subBrief } from './eta/brief'
 import { cancelMirrors } from './mirror'
+import { firstGrant } from '../../../scripts/lib/firstGrant'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
 import { loadClaudeSdk } from './claudeSdk'
 
@@ -113,6 +114,12 @@ beforeAll(async () => {
   await Promise.all([server.connect(a), client.connect(b)])
   measured.set('claude.appTools', bytes(JSON.stringify((await client.listTools()).tools)))
   await client.close()
+
+  const before = firstGrant(false)
+  const granted = firstGrant(true)
+  expect([before.deferred, granted.deferred]).toEqual([0, 140])
+  measured.set('grant.claudeNames', granted.claudeNames)
+  measured.set('grant.bridge', Math.max(granted.bridge - before.bridge, granted.master - before.master))
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
   // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).
