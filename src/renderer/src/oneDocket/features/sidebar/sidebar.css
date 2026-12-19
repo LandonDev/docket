@@ -109,6 +109,12 @@
   height: 100%;
   background: var(--muted-foreground);
 }
+/* The batch's whole count beside its pass: a second fact on the same line, parted by a hairline. */
+.local-all {
+  flex-shrink: 0;
+  padding-left: 8px;
+  box-shadow: inset 1px 0 var(--border);
+}
 .local-entry {
   border-radius: var(--radius-md);
 }

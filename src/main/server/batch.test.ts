@@ -1411,6 +1411,50 @@ describe('Batches: the end of the batch', () => {
     expect(w.reports[0].text).toContain("The batch's gate FAILED at vitest")
   })
 
+  it("keeps when the batch was last all done through the next pass's landing, the edge a pass counts from", async () => {
+    const w = world()
+    const b = w.make()
+    expect(b.passFloor('m')).toBeNull()
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a', 'feat-a', ['a: one']))
+    await b.review('m')
+    expect(b.get('m').finishedAt).toBe(1000)
+    expect(b.passFloor('m')).toBe(1000)
+    // The next pass: its landing clears the end's own time, never the edge.
+    w.tick(500)
+    w.set('b', { status: 'running' })
+    await b.review('m')
+    b.landed(w.landed('b', 'feat-b', ['b: two']))
+    expect(b.get('m').finishedAt).toBeNull()
+    expect(b.passFloor('m')).toBe(1000)
+    expect(b.peek('m').doneAt).toBe(1000)
+    w.set('b', { status: 'idle' })
+    await b.review('m')
+    expect(b.passFloor('m')).toBe(1500)
+    // A host started again reads the same edge from the stored row, before the batch is loaded.
+    expect(w.make().passFloor('m')).toBe(1500)
+  })
+
+  it('notes when a batch with no end to run comes to rest, once a rest', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', status: 'idle', updatedAt: 900 })] })
+    const b = w.make()
+    await b.review('m')
+    expect(b.get('m').finishedAt).toBe(1000)
+    // The thread works again and rests with nothing landed: no end runs, and the rest is still noted.
+    w.tick(500)
+    w.set('a', { status: 'running', updatedAt: 1400 })
+    await b.review('m')
+    expect(b.passFloor('m')).toBe(1000)
+    w.set('a', { status: 'idle', updatedAt: 1450 })
+    await b.review('m')
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
+    expect(b.passFloor('m')).toBe(1500)
+    // The same rest looked at again later keeps its time.
+    w.tick(300)
+    await b.review('m')
+    expect(b.passFloor('m')).toBe(1500)
+  })
+
   it('a landing after the end keeps what landed, reopens the steps after land, and runs them again on the new head', async () => {
     const w = world()
     const b = w.make()

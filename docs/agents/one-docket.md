@@ -523,6 +523,18 @@ by each thread's tree. Also open: a held draft never ages and a failed
 item whose writer has no row waits for ever, and Open shows one item at
 a time where the Outbox is the better door for several.
 
+A master's card counts the pass now on, not the batch's whole history
+(`batchPass` and `passWords` in scope.ts, over `passOf` in
+src/shared/batchPass.ts; master-threads.md "A pass"). In a pass it reads
+"1 of 5 threads" over its bar, with the batch's whole count once beside
+it ("57 total") only when that differs. At rest it says the whole count
+alone ("57 threads") and draws no bar. Overview's panel head says the
+same words. Its mini board leaves out the threads that finished before
+the pass began (`earlier` on the item); one of those that still needs
+him stays. The host's percent and "Waiting on 3 of 5 threads" follow the
+same rule, so the footer, the board, the Masters page, the menu bar and
+the phone agree.
+
 Workspace lists and Overview share `visibleByDefault` in
 `features/activity/membership.ts`. Keep working, queued and waiting threads,
 open questions and approvals, unseen failures, every master and the open

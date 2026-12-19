@@ -248,8 +248,8 @@ it("drops only a finished checklist and keeps a completed batch fold", () => {
   expect(screen.queryByText("7 of 7 tasks")).toBeNull();
   expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
   expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
-  expect(screen.getByText("1 of 1 thread").parentElement?.querySelector(".local-progress")).toBeNull();
-  fireEvent.click(screen.getByText("1 of 1 thread"));
+  expect(screen.getByText("1 thread").parentElement?.querySelector(".local-progress")).toBeNull();
+  fireEvent.click(screen.getByText("1 thread"));
   expect(screen.getByText("Child")).toBeTruthy();
 });
 
@@ -345,6 +345,35 @@ it("stops interest while the compact drawer is hidden and offers no native sideb
   act(() => resize(0));
   expect(interest).toHaveBeenLastCalledWith([]);
 });
+it("counts a master's current pass on its card and names the batch's whole count beside it", () => {
+  const master = row("Release", { isMaster: true, status: "running", passFloor: 1_000 });
+  const under = (id: string, partial: Partial<ActivityRow>) => row(id, { master: master.ref, housed: true, ...partial });
+  const old = Array.from({ length: 52 }, (_, i) => under("Old " + i, { status: "done", createdAt: 100 + i, updatedAt: 500 + i }));
+  const tonight = [
+    under("Landed", { status: "done", createdAt: 2_000, updatedAt: 2_500 }),
+    ...Array.from({ length: 4 }, (_, i) => under("Live " + i, { createdAt: 2_000 + i, updatedAt: 2_600 })),
+  ];
+  const { ports, snap } = setup([master, ...old, ...tonight]);
+  const view = render(<Sidebar ports={ports} />);
+  const count = screen.getByText("1 of 5 threads");
+  expect(count.parentElement?.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("20%");
+  expect(count.parentElement?.querySelector(".local-all")?.textContent).toBe("57 total");
+  expect(screen.queryByText("53 of 57 threads")).toBeNull();
+
+  // The pass ends when nothing is live: the whole count alone, no bar and no second number.
+  const rested = { ...snap, rows: [{ ...master, status: "idle" }, ...old, ...tonight.map((t) => ({ ...t, status: "done" }))] };
+  view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => rested } }} />);
+  const whole = screen.getByText("57 threads");
+  expect(whole.parentElement?.querySelector(".local-progress")).toBeNull();
+  expect(whole.parentElement?.querySelector(".local-all")).toBeNull();
+});
+it("gives a pass of the whole batch one number, and counts a thread to start as part of it", () => {
+  const master = row("First", { isMaster: true, status: "running", pendingChildren: [{ ref: { host: "box", sessionId: "Queued" }, title: "Queued", status: "queued" }] });
+  const done = row("Done", { master: master.ref, housed: true, status: "done", createdAt: 10, updatedAt: 40 });
+  const live = row("Live", { master: master.ref, housed: true, createdAt: 10, updatedAt: 50 });
+  render(<Sidebar ports={setup([master, done, live]).ports} />);
+  expect(screen.getByText("1 of 3 threads").parentElement?.querySelector(".local-all")).toBeNull();
+});
 it("keeps nested batches reachable in reverse arrival order and counts only closed children", () => {
   const root = row("Root", { isMaster: true, status: "idle" });
   const sub = row("Sub", { isMaster: true, master: root.ref, housed: true, status: "idle" });
@@ -369,7 +398,7 @@ it("keeps nested batches reachable in reverse arrival order and counts only clos
   expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: leaf.ref, workspaceKey: "code:box:w" }));
   const next = { ...snap, rows: [{ ...root, status: "running" }, { ...leaf, status: "done" }, sub] };
   view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => next } }} />);
-  expect(screen.getAllByText("1 of 1 thread")).toHaveLength(2);
+  expect(screen.getAllByText("1 thread")).toHaveLength(2);
   fireEvent.click(screen.getByLabelText("Threads in Root"));
   expect(interest).toHaveBeenLastCalledWith([root.ref]);
 });

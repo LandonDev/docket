@@ -3535,6 +3535,44 @@ describe('the percent done', () => {
     expect(board(r).batch.progress).toEqual(two.progress)
   })
 
+  it('counts the pass now on alone: a thread and an archived landing at rest since the batch was last all done add nothing', async () => {
+    const archived: { id: string; title: string; at?: number }[] = []
+    let floor: number | null = T0 - 30 * MIN
+    const r = rig({ archived: () => archived, passFloor: (masterId) => (masterId === 'm' ? floor : null) })
+    master(r)
+    const run = (id: string, ended: number): void =>
+      void r.db
+        .prepare(`INSERT INTO eta_runs (session_id, ended_at, started_at, worked, type, family, batch, first, clean, tasks, words, steers, rounds) VALUES (?, ?, ?, ?, 'implementation', 'opus', 1, 1, 1, 3, 2, 0, 0)`)
+        .run(id, ended, ended - 60 * MIN, 60 * MIN)
+    // Yesterday's pass: one thread still on the board at rest, one landed and archived, an hour's work each.
+    r.meta('old', { masterId: 'm', status: 'done', title: 'Foundation', createdAt: T0 - 3 * 60 * MIN, updatedAt: T0 - 60 * MIN } as Partial<SessionMeta>)
+    run('old', T0 - 60 * MIN)
+    run('gone', T0 - 90 * MIN)
+    archived.push({ id: 'gone', title: 'Schema', at: T0 - 90 * MIN })
+    // Tonight's: one at work.
+    started(r, 'a', { masterId: 'm', title: 'Sync engine' } as Partial<SessionMeta>)
+    estimate(r, 'a', [30, 20, 10])
+    r.clock.now = T0 + 20 * MIN
+    const alone = board(r)
+    expect(alone.batch.progress!.total).toBe(alone.threads.get('a')!.progress!.total)
+    // One of tonight's comes to rest, and one lands and is archived: each is behind the batch and in its whole.
+    r.meta('b', { masterId: 'm', status: 'done', title: 'Conflict screen', createdAt: T0, updatedAt: T0 + 10 * MIN } as Partial<SessionMeta>)
+    run('b', T0 + 10 * MIN)
+    run('new', T0 + 15 * MIN)
+    archived.push({ id: 'new', title: 'Read marks', at: T0 + 15 * MIN })
+    r.clock.now += 2_000
+    const pass = board(r).batch.progress!
+    expect(pass.total).toBe(alone.batch.progress!.total + 120 * MIN)
+    // A host with no word of when the batch was last all done counts back from the earliest thread at work: the same.
+    floor = null
+    r.clock.now += 2_000
+    expect(board(r).batch.progress!.total).toBe(pass.total)
+    // A batch that never rested, by its own word: yesterday's threads are this pass's, as they were before.
+    floor = T0 - 4 * 60 * MIN
+    r.clock.now += 2_000
+    expect(board(r).batch.progress!.total).toBe(pass.total + 120 * MIN)
+  })
+
   it('is 0 for a thread not started, and a batch is its threads and what is coming, each by its expected work', async () => {
     const r = rig({ slots: () => ({ cap: 1, running: 1 }) })
     master(r)

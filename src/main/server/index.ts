@@ -3673,6 +3673,7 @@ export async function startServer(
   })
 
   registry.setBatchNews((id) => batchRuns.needNews(id, batchTimeline.news(id)))
+  registry.passFloor = (id) => batchRuns.passFloor(id)
   batchRuns.attach()
   batchRuns.startStallWatch()
   setBatches(batchRuns)
@@ -3748,8 +3749,9 @@ export async function startServer(
     archived: (masterId) =>
       batchRuns.peek(masterId).landed.flatMap((id) => {
         const s = registry.get(id)
-        return s?.archived && s.masterId === masterId && !s.parentId ? [{ id: s.id, title: s.title }] : []
+        return s?.archived && s.masterId === masterId && !s.parentId ? [{ id: s.id, title: s.title, at: s.updatedAt }] : []
       }),
+    passFloor: (masterId) => batchRuns.passFloor(masterId),
     done: (meta) => batchRuns.threadDone(meta),
     eachLanding: (masterId) => batchRuns.eachLanding(masterId),
     readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL }),

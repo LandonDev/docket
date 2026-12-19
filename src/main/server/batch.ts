@@ -285,6 +285,9 @@ export interface StoredBatch {
   blocked: BatchState['blocked']
   blockedAt?: number
   finishedAt: number | null
+  /** when the batch was last all done, with an end of its own or with none: where the next pass's count starts
+   *  (shared/batchPass.ts). Never cleared, as `finishedAt` is at the next landing */
+  doneAt?: number
   /** the engine runs on the next all-done; cleared when it starts, set by a landing, a hold, a rules call or an adoption since */
   armed: boolean
   /** the children when the end last started; a child not in it arms the engine. null: a row from before this field, filled at the next review */
@@ -951,11 +954,43 @@ export class Batches {
    * and decorating a watching master loads its batch), so the stall watch and the pushes are what they were before
    * the read. For a reader that must change nothing (the menu bar's brief, mastersBrief.ts).
    */
-  peek(masterId: string): Pick<BatchState, 'steps' | 'needs' | 'landed' | 'landedAt' | 'landedCount' | 'finishedAt' | 'blocked'> {
+  peek(masterId: string): Pick<BatchState, 'steps' | 'needs' | 'landed' | 'landedAt' | 'landedCount' | 'finishedAt' | 'doneAt' | 'blocked'> {
     const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? freshRow(masterId)
     resolveSteps(row.steps, row.finishedAt, this.specs(row))
     // `landed` as stored, in landing order: the reader names the threads it still knows (mastersMenu.ts `landedOf`).
-    return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, ...this.landingTimes(row, row.landed), landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: this.visibleBlock(row) }
+    return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, ...this.landingTimes(row, row.landed), landedCount: row.landed.length, finishedAt: row.finishedAt, ...(row.doneAt ? { doneAt: row.doneAt } : {}), blocked: this.visibleBlock(row) }
+  }
+
+  /**
+   * When the batch was last all done, for a reader on the hot path (a master's row is decorated on every push):
+   * the row in memory, else the stored one read once. Null for a batch that has never rested.
+   */
+  passFloor(masterId: string): number | null {
+    const loaded = this.rows.get(masterId)
+    if (loaded) return loaded.doneAt ?? loaded.finishedAt ?? null
+    let kept = this.floors.get(masterId)
+    if (kept === undefined) {
+      const row = parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`))
+      kept = row?.doneAt ?? row?.finishedAt ?? null
+      this.floors.set(masterId, kept)
+      if (this.floors.size > 500) this.floors.delete(this.floors.keys().next().value!)
+    }
+    return kept
+  }
+
+  /** `passFloor` of the batches not loaded. */
+  private readonly floors = new Map<string, number | null>()
+
+  /**
+   * The batch is all done with no end to run: note when, once a rest. A later review of the same rest moves the
+   * time only when a thread here has worked since; never set behind a thread's own last work, so one rest asks once.
+   */
+  private restAt(row: StoredBatch, members: BatchMember[]): void {
+    if (!members.length) return
+    const last = Math.max(0, ...members.map((m) => m.local?.updatedAt ?? 0))
+    if (row.doneAt && row.doneAt >= last) return
+    row.doneAt = Math.max(this.now(), last)
+    this.save(row)
   }
 
   /** The ETA and archive checks use the same local refs and target. A
@@ -1587,6 +1622,7 @@ export class Batches {
     if (this.disposed) return
     resolveSteps(row.steps, row.finishedAt, this.specs(row))
     this.rows.set(row.masterId, row)
+    this.floors.delete(row.masterId)
     this.deps.store.setSetting(`${ROW_PREFIX}${row.masterId}`, JSON.stringify(row))
     this.touch(row)
   }
@@ -2455,6 +2491,7 @@ export class Batches {
     if (members.length === 0 || !row.armed || this.gating.has(masterId)) {
       if (!this.open(masterId)) {
         if (master.status === 'watching') this.deps.registry.masterIdle?.(masterId)
+        this.restAt(row, members)
         this.deps.registry.batchClosed?.(masterId)
       }
       return
@@ -3688,6 +3725,7 @@ export class Batches {
     const late = notDone()
     if (late.length) return this.owe(master, row, late, downBefore)
     row.finishedAt = this.now()
+    row.doneAt = row.finishedAt
     this.pruneNeeds(row, master)
     delete row.phase
     row.blocked = null
@@ -4871,6 +4909,7 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       blocked: v.blocked ?? null,
       blockedAt: v.blockedAt,
       finishedAt: v.finishedAt ?? null,
+      ...(typeof v.doneAt === 'number' ? { doneAt: v.doneAt } : {}),
       armed: v.armed ?? true,
       ranChildren: Array.isArray(v.ranChildren) ? v.ranChildren : null,
       branches: v.branches ?? {},

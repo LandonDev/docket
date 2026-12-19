@@ -193,6 +193,31 @@ it("a master's batch counts the children still out, and a child settling re-push
   expect(pushed.at(-1)).toBe('Waiting on a batch thread')
 })
 
+it("a master's batch counts the pass now on, not the threads at rest since the batch was last all done", async () => {
+  const master = await registry.create({ cwd: root, provider: 'claude' })
+  store.updateSession(master.id, { status: 'watching' })
+  registry.setMaster(master.id, true)
+  const make = async () => (await registry.create({ cwd: root, provider: 'claude', masterId: master.id })).id
+  const old = [await make(), await make()]
+  for (const id of old) store.updateSession(id, { status: 'done' })
+  // All done here: the batch's own word of it is the edge the next pass counts from.
+  const doneAt = Math.max(...old.map((id) => registry.get(id)!.updatedAt))
+  registry.passFloor = (id) => (id === master.id ? doneAt : null)
+  await new Promise((r) => setTimeout(r, 5))
+  const next = [await make(), await make(), await make()]
+  await registry.send(next[0], 'go')
+  await registry.send(next[1], 'go')
+  await settle()
+  store.updateSession(next[2], { status: 'done' })
+  expect(registry.get(master.id)).toMatchObject({ background: { batch: { out: 2, total: 3 } } })
+  // Nothing out: no pass, and the count is the batch's whole again.
+  emit(next[0], { type: 'status', status: 'idle' })
+  emit(next[1], { type: 'status', status: 'idle' })
+  await settle()
+  expect(registry.get(master.id)?.background?.batch).toEqual({ out: 0, total: 5 })
+  registry.passFloor = null
+})
+
 it("a send's busySince is stamped once and survives a repeated running; an idle with nothing queued is what used to reset it", async () => {
   const s = await registry.create({ cwd: root, provider: 'claude' })
   await registry.send(s.id, 'go')

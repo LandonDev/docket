@@ -1,3 +1,4 @@
+import { passOf } from '@shared/batchPass'
 import type { DatabaseSync } from 'node:sqlite'
 import type { BatchStep } from '@shared/contract-batch'
 import {
@@ -152,7 +153,9 @@ export interface EtasDeps {
   /** A session's row as the index holds it, undecorated (registry.rowOf): for a walk up its parents. Absent: `meta`. */
   row?(sessionId: string): Pick<SessionMeta, 'id' | 'parentId'> | null
   /** The threads this batch landed that are archived now: each is done, and a planned thread may still wait for it by title. */
-  archived?(masterId: string): { id: string; title: string }[]
+  archived?(masterId: string): { id: string; title: string; at?: number }[]
+  /** When the batch was last all done (batch.ts `passFloor`): where its current pass starts. */
+  passFloor?(masterId: string): number | null
   /** The rows the track reads, oldest first, read off the loop (TRACK_ROWS_SQL, TRACK_PAYLOAD_SQL). */
   readRows(sessionId: string): Promise<EventRow[]>
   onEvent?(listener: (row: EventRow) => void): () => void
@@ -2149,10 +2152,18 @@ export class Etas {
       behind += worked
       total += worked
     }
+    // The percent is of the pass now on (batchPass.ts): a thread done in an earlier pass is no part of it, on
+    // either side, or 52 done yesterday would put five started tonight at 93 percent before one has moved.
+    // A far thread carries no start here (createdAt 0) and no row: it is live or it is not, with no times.
+    const metas = new Map(look.children.map((m) => [m.id, m]))
+    const pass = passOf(
+      look.given.children.flatMap((c) => (c.outside ? [] : [{ id: c.id, live: !c.done, done: !!c.done, startedAt: c.createdAt || null, restedAt: metas.get(c.id)?.updatedAt ?? null }])),
+      this.deps.passFloor?.(masterId)
+    )
     for (const c of look.given.children) {
       if (c.outside) continue
       if (c.done) {
-        whole(c.id)
+        if (pass.ids.has(c.id)) whole(c.id)
         continue
       }
       counted.add(c.id)
@@ -2178,7 +2189,8 @@ export class Etas {
       if (counts >= held && counts < p.total) rate += p.rate
     }
     // A thread the batch landed and that was archived since is work behind it all the same.
-    for (const a of this.deps.archived?.(masterId) ?? []) whole(a.id)
+    // In this pass alone: one with no time known counts, as it did before the pass was the measure.
+    for (const a of this.deps.archived?.(masterId) ?? []) if (a.at === undefined || pass.since === null || a.at > pass.since) whole(a.id)
     // What is coming and has not begun: a step that runs is under way beside the threads, and counted on neither side.
     const running = new Set(look.out.running)
     for (const c of batch.coming) if (c.eta && c.startAt !== undefined && !running.has(c.id)) total += Math.max(c.eta.at - c.startAt, 0)

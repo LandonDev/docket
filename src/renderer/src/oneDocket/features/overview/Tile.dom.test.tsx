@@ -25,7 +25,8 @@ function item(title: string, status = 'running'): Item {
     row: { title, status, ref, threadType: 'chat', provider: 'codex', model: 'gpt-6.3-astra' },
     pins: [],
     children: [],
-    pending: []
+    pending: [],
+    earlier: []
   } as unknown as Item
 }
 const props = { visible: true, now: 1234, open: vi.fn(), inspect: vi.fn() }
@@ -41,6 +42,15 @@ it('uses the latest posted status and says each distinct line once', () => {
   expect(facts(a, undefined, 'Confirm')).toMatchObject({ mark: 'waiting', reason: 'Confirm', status: undefined })
   a.row.wait = { kind: 'limit' }
   expect(facts(a).reason).toContain('limit')
+})
+it('leaves a thread finished in an earlier pass off the mini board, and keeps one of then that still needs him', () => {
+  const a = item('Guide')
+  a.row.isMaster = true
+  a.children = [item('Old', 'done'), item('Broken', 'error'), item('Tonight', 'done'), item('Working')]
+  a.earlier = [a.children[0].key, a.children[1].key]
+  expect(boardRows(a).map((r) => r.title).sort()).toEqual(['Broken', 'Tonight', 'Working'])
+  a.earlier = []
+  expect(boardRows(a)).toHaveLength(4)
 })
 it('shows master needs from the matching host, counts pending rows and previews children', () => {
   const a = item('Guide')

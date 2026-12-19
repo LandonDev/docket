@@ -2030,7 +2030,13 @@ fresh batches before drawing conclusions about a model or effort.
   work expected of them and of what is coming (the threads its master
   will start, the steps not begun), each by its expected work. A thread
   with its result counts whole (its work from its track, else from
-  `eta_runs`), one the batch landed and that was archived since too; one
+  `eta_runs`), one the batch landed and that was archived since too, each
+  only when it is of **the pass now on** (`passOf`, src/shared/batchPass.ts,
+  with the batch's `passFloor`: the threads live now and those at rest
+  since the batch was last all done; master-threads.md "A pass"). A
+  thread finished in an earlier pass is on neither side, so a master with
+  52 threads done yesterday and one of tonight's five finished reads
+  about a fifth, not 93%. One
   held at a percent counts at it, one at the end of its expected work at
   that, and neither clock adds anything until the work catches up or the
   time moves. A step that runs is under way beside the threads and is on

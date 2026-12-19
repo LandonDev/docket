@@ -235,12 +235,13 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
         public let blocked: BatchBlocked?
         public let done: [String]?
         public let finishedAt: Int?
+        public let doneAt: Int?
         public let children: [BatchChild]?
         public let needs: [NeedsYou]?
         public let landedCount: Int?
         public let steps: [Step]
 
-        public init(masterId: String, rules: BatchRules, landed: [String], landedAt: [String: Int]? = nil, pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil, steps: [Step]) {
+        public init(masterId: String, rules: BatchRules, landed: [String], landedAt: [String: Int]? = nil, pending: [String], held: [String], blocked: BatchBlocked?, done: [String]? = nil, finishedAt: Int?, doneAt: Int? = nil, children: [BatchChild]? = nil, needs: [NeedsYou]? = nil, landedCount: Int? = nil, steps: [Step]) {
             self.masterId = masterId
             self.rules = rules
             self.landed = landed
@@ -250,6 +251,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
             self.blocked = blocked
             self.done = done
             self.finishedAt = finishedAt
+            self.doneAt = doneAt
             self.children = children
             self.needs = needs
             self.landedCount = landedCount
@@ -257,7 +259,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case masterId, rules, landed, landedAt, pending, held, blocked, done, finishedAt, children, needs, landedCount, steps
+            case masterId, rules, landed, landedAt, pending, held, blocked, done, finishedAt, doneAt, children, needs, landedCount, steps
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -271,6 +273,7 @@ public struct BatchDeltaPush: Codable, Hashable, Sendable {
             try container.encode(blocked, forKey: .blocked)
             try container.encodeIfPresent(done, forKey: .done)
             try container.encode(finishedAt, forKey: .finishedAt)
+            try container.encodeIfPresent(doneAt, forKey: .doneAt)
             try container.encodeIfPresent(children, forKey: .children)
             try container.encodeIfPresent(needs, forKey: .needs)
             try container.encodeIfPresent(landedCount, forKey: .landedCount)

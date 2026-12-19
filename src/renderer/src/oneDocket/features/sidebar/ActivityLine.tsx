@@ -17,23 +17,32 @@ import { sameData } from "../../../lib/keptValue";
 import { clocked, type ActivityHost } from "../activity/activity";
 import { Elapsed } from "../activity/Elapsed";
 import { ProjectMark } from "../layout/ProjectMark";
-import { finished, type Item } from "./scope";
+import { batchPass, finished, passWords, type Item } from "./scope";
 
 function Counts({ item }: { item: Item }) {
   const { row, children, pending } = item;
-  const batch = row.isMaster && children.length + pending.length > 0;
-  const total = batch ? children.length + pending.length : row.total;
-  const done = batch ? children.filter(finished).length : row.done;
-  if (total == null || total <= 0 || done == null) return null;
-  const complete = done === total && finished(item);
-  if (!batch && complete) return null;
+  if (row.isMaster && children.length + pending.length > 0) {
+    const pass = batchPass(item);
+    const words = passWords(pass);
+    return (
+      <span className="local-pair">
+        {pass.total > 0 && <span className="local-progress" aria-hidden>
+          <span style={{ width: (100 * pass.done) / pass.total + "%" }} />
+        </span>}
+        <span>{words.count}</span>
+        {words.all && <span className="local-all">{words.all}</span>}
+      </span>
+    );
+  }
+  const { total, done } = row;
+  if (total == null || total <= 0 || done == null || (done === total && finished(item))) return null;
   return (
     <span className="local-pair">
-      {!complete && <span className="local-progress" aria-hidden>
+      <span className="local-progress" aria-hidden>
         <span style={{ width: Math.min(100, (100 * done) / total) + "%" }} />
-      </span>}
+      </span>
       <span>
-        {done} of {total} {batch ? (total === 1 ? "thread" : "threads") : total === 1 ? "task" : "tasks"}
+        {done} of {total} {total === 1 ? "task" : "tasks"}
       </span>
     </span>
   );

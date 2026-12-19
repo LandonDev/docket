@@ -1,4 +1,4 @@
-import { activityRoots, section as sidebarSection, finished, type Item as ActivityItem } from '../sidebar/scope'
+import { activityRoots, batchPass, passWords, section as sidebarSection, type Item as ActivityItem } from '../sidebar/scope'
 import { modelLabel } from '../../../lib/threads/agents'
 import { threadKey } from '../../navigation/routes'
 import type { WorkspaceRef } from '../../ports'
@@ -35,7 +35,10 @@ export type Item = {
   pins: Pin[]
   children: Item[]
   pending: ActivityRow['pendingChildren']
-  complete: number
+  /** What its batch row says: the pass while one runs, the whole count at rest (sidebar/scope.ts `passWords`). */
+  batch: ReturnType<typeof passWords>
+  /** Its threads at rest since before the pass now on: no part of what the mini board counts. Empty with no pass on. */
+  earlier: readonly string[]
   group: ReturnType<typeof sidebarSection>
   state: 'Needs you' | 'Running' | 'Waiting' | 'Finished'
   orphanResult: boolean
@@ -96,6 +99,7 @@ export function dataset(
     const repo = mark?.label
     const project = row.project && labels.get(JSON.stringify([row.environmentId, row.project.workspaceId, row.project.projectId]))
     const group = sidebarSection(source)
+    const pass = batchPass(source)
     const item: Item = {
       key,
       row,
@@ -115,7 +119,8 @@ export function dataset(
       state: group === 'Needs you' || group === 'Running' || group === 'Waiting' ? group : 'Finished',
       pins: [...(pins.get(key)?.values() ?? [])].sort((a, b) => b.ts - a.ts),
       children: [],
-      complete: source.children.filter(finished).length
+      batch: passWords(pass),
+      earlier: pass.total ? source.children.map((child) => threadKey(child.row.ref)).filter((id) => !pass.ids.has(id)) : []
     }
     item.children = source.children.map((child) => build(child, item))
     return item

@@ -55,7 +55,8 @@ docs/agents/provider-traffic.md "What Codex 0.177.1 sends".
   doing work (never a waiter or a follower, `isWaiter`), `headItem`. A wait
   on subagents names the first by title ("Waiting on Council Opus on the
   frame r1 and 1 more"); a master's batch is counted ("Waiting on 3 of 7
-  threads"). A landing leads with the word: "Landing, in review",
+  threads": the threads out over the pass now on, not every thread the
+  batch ever held; master-threads.md "A pass"). A landing leads with the word: "Landing, in review",
   "Landing, behind 2 in the queue", "Landing, running the checks",
   "Landing, merging" (`landingWords`; mergeReview.ts says each stage to
   `registry.setLanding`). A line is at most 100 characters

@@ -7,10 +7,13 @@ import { liveForecast, type Item } from './model'
 import type { TileProps } from './Tile'
 
 export function boardRows(item: Item) {
-  const rows = item.children.map((child) => {
+  const rows = item.children.flatMap((child) => {
     const { row } = child
     const group = boardGroupOf(row, { wait: row.wait?.kind ?? null, blocked: row.needsYou, between: row.job?.between })
-    return { group, ref: row.ref, title: row.title, eta: liveForecast(child), weak: row.job?.weak }
+    // The board is the pass now on, as the batch's count is (batchPass.ts): a thread finished in an earlier one is
+    // in the whole count beside it and nowhere here.
+    if (group === 'landed' && item.earlier.includes(threadKey(row.ref))) return []
+    return [{ group, ref: row.ref, title: row.title, eta: liveForecast(child), weak: row.job?.weak }]
   })
   for (const child of item.pending) {
     const status = SessionStatusSchema.safeParse(child.status)

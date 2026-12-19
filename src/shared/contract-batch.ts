@@ -250,6 +250,9 @@ export const BatchStateSchema = z.object({
   done: z.array(z.string()).optional(),
   /** when the engine finished the last step the rules named; null until then */
   finishedAt: z.number().int().nullable(),
+  /** when the batch was last all done, with an end of its own or none; kept when a later landing clears
+   *  `finishedAt`. Where the next pass's count starts (batchPass.ts). Additive: an older host leaves it out */
+  doneAt: z.number().int().optional(),
   /** every child of the batch, local and on other hosts, oldest first (additive: an older host leaves it out) */
   children: z.array(BatchChildSchema).optional(),
   /** what the master raised that only he can do, oldest first, none expired (additive) */
@@ -402,7 +405,10 @@ export const MasterBriefSchema = z.object({
    *  (MASTER_LANDED_TITLES at most, of the threads the host can still name: a batch archived at its end names
    *  none), and when the engine finished the batch's last step (null while it has not). Absent while nothing has
    *  landed and the batch has not finished, and from a host older than the Masters page */
-  landed: z.object({ titles: z.array(z.string()), count: z.number().int(), at: z.number().int().nullable() }).optional()
+  landed: z.object({ titles: z.array(z.string()), count: z.number().int(), at: z.number().int().nullable() }).optional(),
+  /** when its batch was last all done (`BatchState.doneAt`, else `finishedAt`): where the count of its current pass
+   *  starts (batchPass.ts). Absent for a batch that has never rested, and from an older host; additive */
+  doneAt: z.number().int().optional()
 })
 /** How many landed titles a brief names: a row's one line says two and counts the rest. */
 export const MASTER_LANDED_TITLES = 2

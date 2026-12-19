@@ -41,6 +41,7 @@ export type ActivityRow = Pick<
   | 'threadType'
   | 'agentType'
   | 'status'
+  | 'createdAt'
   | 'updatedAt'
   | 'readAt'
   | 'busySince'
@@ -91,6 +92,9 @@ export type ActivityRow = Pick<
   /** A span that stands still: a paused stretch, or what a computer out of reach last counted. */
   activeElapsed: number | null
   estimatedPercent: number | null
+  /** A master's row: when its batch was last all done, the edge its pass counts from (src/shared/batchPass.ts).
+   *  Null while the host has no word of it: the threads' own times answer then. */
+  passFloor: number | null
 }
 
 type Clocked = Pick<ActivityRow, 'activeSince' | 'activeElapsed'>
@@ -385,12 +389,14 @@ export function projectActivity(
         activeSince: null,
         activeElapsed: null,
         estimatedPercent: null,
+        passFloor: brief?.doneAt ?? brief?.landed?.at ?? null,
         busySince: m.busySince,
         pausedAt: m.pausedAt,
         frozenActiveElapsed: m.frozenActiveElapsed,
         treeFrozenActiveElapsed: m.treeFrozenActiveElapsed,
         background: m.background,
         busyWith: m.busyWith,
+        createdAt: m.createdAt,
         updatedAt: m.updatedAt,
         readAt: m.readAt
       },

@@ -571,6 +571,11 @@
   width: 14px;
   height: 14px;
 }
+/* The batch's whole count beside its pass, parted by a hairline as in the side column. */
+.ov-batch .ov-all {
+  padding-left: 8px;
+  box-shadow: inset 1px 0 var(--border);
+}
 .ov-child > .ov-batch {
   padding-inline-start: calc(8px + var(--ov-indent));
 }

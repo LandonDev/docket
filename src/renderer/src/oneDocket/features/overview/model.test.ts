@@ -202,3 +202,21 @@ it('draws the mark of a master’s child in the tab that holds its repo, when th
     ['job:school', 'code:wl_tools', 'code:wl_tools']
   ])
 })
+
+it("words a master's batch by its current pass, with the whole count only where it differs", () => {
+  const parent = activity('batch', { isMaster: true, status: 'idle', passFloor: 1_000 })
+  const member = (id: string, extra: Partial<ActivityRow>) => activity(id, { master: parent.ref, createdAt: 2_000, ...extra })
+  const rows = [
+    parent,
+    member('old', { createdAt: 100, updatedAt: 900 }),
+    member('landed', { updatedAt: 2_500 }),
+    member('working', { status: 'running', updatedAt: 2_600 })
+  ]
+  const live = dataset({ version: 1, revision: 1, hosts: [], rows }, identity, undefined, {}, 0, [], [])
+  expect(live.items.find((item) => item.row.ref.sessionId === 'batch')?.batch).toEqual({ count: '1 of 2 threads', all: '3 total' })
+  expect(live.items.find((item) => item.row.ref.sessionId === 'batch')?.earlier).toEqual([JSON.stringify([rows[1].ref.host, rows[1].ref.sessionId])])
+  const rested = rows.map((row) => (row.status === 'running' ? { ...row, status: 'done' } : row))
+  const still = dataset({ version: 1, revision: 1, hosts: [], rows: rested }, identity, undefined, {}, 0, [], [])
+  expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.batch).toEqual({ count: '3 threads', all: null })
+  expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.earlier).toEqual([])
+})

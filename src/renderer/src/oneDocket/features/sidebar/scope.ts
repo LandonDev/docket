@@ -1,3 +1,5 @@
+import { passOf, type Pass, type PassThread } from "@shared/batchPass";
+import { threadOut } from "@shared/mastersRules";
 import type { HostItem } from "../../../work/outbox/store";
 import { withHeldSends } from "../activity/heldSends";
 import { rowUnread } from "../../../lib/sidebarRows";
@@ -38,6 +40,29 @@ export function finished(item: Item): boolean {
     !pending.length &&
     children.every(finished)
   );
+}
+
+/** Still at work, itself or below: what keeps its master's pass open. */
+const out = (item: Item): boolean =>
+  threadOut(item.row.status) || !!item.row.forecast || !!item.row.heldBy || item.pending.length > 0 || item.children.some(out);
+
+/** A master's pass over its own threads, by the one rule (src/shared/batchPass.ts). A sub-master is one thread. */
+export function batchPass(item: Item): Pass {
+  const threads: PassThread[] = item.children.map((child) => {
+    const live = out(child);
+    return { id: threadKey(child.row.ref), live, done: !live && finished(child), startedAt: child.row.createdAt ?? null, restedAt: child.row.updatedAt ?? null };
+  });
+  for (const thread of item.pending) threads.push({ id: threadKey(thread.ref), live: true, done: false, startedAt: null, restedAt: null });
+  return passOf(threads, item.row.passFloor);
+}
+
+const threads = (count: number) => count + (count === 1 ? " thread" : " threads");
+
+/** What a master's row says of its batch: the pass while one runs, with the whole count beside it only where that
+ *  is another number; at rest the whole count alone. */
+export function passWords(pass: Pick<Pass, "done" | "total" | "all">): { count: string; all: string | null } {
+  if (!pass.total) return { count: threads(pass.all), all: null };
+  return { count: pass.done + " of " + threads(pass.total), all: pass.all === pass.total ? null : pass.all + " total" };
 }
 
 export function section(item: Item): Section | undefined {

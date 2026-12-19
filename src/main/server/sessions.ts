@@ -66,6 +66,7 @@ import type {
   SessionStatus,
   SteerState
 } from '@shared/events'
+import { passOf, passThread } from '@shared/batchPass'
 import { type AgentTitleOf, BUSY_LINE_MAX, busyLine, cutAtWord, itemTimes, notStartedLine, waitingOnLine, watchSubject } from '@shared/watch'
 import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
@@ -1263,6 +1264,8 @@ export class SessionRegistry {
   private readonly landings = new Map<string, { line: string; since: number }>()
   /** When each thread's wait on its agents began, kept across a wait_for_agent that timed out and was called again. */
   private readonly awaitSince = new Map<string, { since: number; endedAt: number | null }>()
+  /** When a master's batch was last all done (batch.ts `passFloor`), set where the engine is wired. */
+  passFloor: ((masterId: string) => number | null) | null = null
   /** One running item's life and the names of its logs, from the watch of its files (runWatch.ts); set by the host. */
   runLifeOf: ((sessionId: string, task: BackgroundTask | EndedTask) => { life?: RunLife; sources?: string[]; opens?: number } | null) | null = null
   /** A thread has something new to watch: the host keeps the watch's clock running (runWatch.ts `poke`). */
@@ -12330,7 +12333,10 @@ export class SessionRegistry {
       const kids = (index.byMaster.get(session.id) ?? []).filter((c) => !c.archived)
       if (kids.length) {
         const out = kids.filter((c) => LIVE_STATUSES.has(c.status) || c.status === 'queued' || c.status === 'paused')
-        batch = { out: out.length, total: kids.length }
+        // Of the pass now on, not of every thread the batch ever had (batchPass.ts): "Waiting on 3 of 5 threads"
+        // beside 52 done yesterday. With nothing out there is no pass, and the count is the batch's whole.
+        const pass = out.length ? passOf(kids.map((c) => passThread(c)), this.passFloor?.(session.id)) : null
+        batch = { out: out.length, total: pass?.total || kids.length }
       }
     }
     const watching = session.status === 'watching'

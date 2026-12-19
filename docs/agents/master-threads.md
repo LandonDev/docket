@@ -986,8 +986,28 @@ this is the short one.
   tier's steps done with the running one as label; publish and deploy:
   their stage) and `log` (the newest 200 console lines; a shell step's
   opens with `$ <run>` and ends with its outcome), plus `landed`,
-  `pending`, `held` (all-at-once), `blocked` and `finishedAt`. The board
+  `pending`, `held` (all-at-once), `blocked`, `finishedAt` and `doneAt`. The board
   draws a running step as a row with its live console from exactly these.
+- **A pass.** A master's counts and percent are of the pass now on, not
+  the batch's whole history. One rule, `passOf` in src/shared/batchPass.ts:
+  a pass begins when a master with nothing live gets a live thread (its
+  first start, or the first after the batch was all done) and ends when
+  nothing is live. Its threads are the live ones and those at rest since
+  it began. The host says when the batch was last all done: `doneAt` on
+  the stored batch, set when the end finishes and when a batch with no end
+  to run comes to rest (`restAt`, batch.ts), kept through the next landing
+  (which clears `finishedAt`); `passFloor(masterId)` reads it, and it
+  rides `BatchState` and `MasterBrief`. With no `doneAt` (a batch older
+  than the field, an older host) the pass reaches back from the earliest
+  live thread's start through every thread that came to rest after it. A
+  failed or stopped thread at rest in the pass counts in the total and
+  never as done; a master of its own is one thread; a thread with no row
+  here (far, or not yet started) is live. With nothing live there is no
+  pass and the count is the batch's whole. Readers: the host's
+  "Waiting on 3 of 5 threads" (`backgroundOf`, sessions.ts), the batch's
+  percent (`batchProgress`, eta/host.ts), and in One Docket the card's
+  count and bar, Overview's panel head and its mini board
+  (`batchPass`, `passWords`, features/sidebar/scope.ts).
 - **When the board asks.** `batch.board` goes when the board shows (on
   mount, on a new socket, every `BOARD_RENEW_MS` 45 s while it shows), and
   the far hosts' digests the same (`useShownReads` in

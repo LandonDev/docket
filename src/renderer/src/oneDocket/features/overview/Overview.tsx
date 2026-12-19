@@ -468,7 +468,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
               onClick={() => setBatchFolds(new Map(batchFolds).set(item.key, !isOpen))}
             >
               <ChevronRight aria-hidden className={cn(DISCLOSURE_CHEVRON, isOpen && 'rotate-90')} />
-              {item.complete} of {total} {total === 1 ? 'thread' : 'threads'}
+              {item.batch.count}
+              {item.batch.all && <span className="ov-all">{item.batch.all}</span>}
             </ItemButton>
             {isOpen && (
               <>
