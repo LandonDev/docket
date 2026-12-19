@@ -143,6 +143,18 @@ takes each selected thread's current `updatedAt` before queuing the batch.
 It skips archives and threads housed under a master. A later update
 therefore stays unread, even if a client reconnects before it sends.
 
+Mark all read has three doors there and marks nothing by viewing. A
+tab's menu and **Thread actions** at the head of the side column mark
+the workspace's threads. Overview's **Unread** filter marks the threads
+it lists, on every page: only a thread whose `updatedAt` is still the
+one listed, with that stamp, and only on a computer in reach
+(`oneDocket/features/overview/markRead.ts`). None has an Undo.
+
+A cleared Needs you is a second mark the host owns
+(`sessions.need_cleared`, `session.clearNeed`). It never moves the read
+mark or `updatedAt`, and a read never clears a need
+([One Docket](one-docket.md), "Clearing a Needs you").
+
 An explicit `session.markUnread` increments `sessions.unread_version` even
 when the thread already reads unread. The host includes `unreadVersion`
 in the meta. The frame and phone echo it with each `{sessionId, at}` in

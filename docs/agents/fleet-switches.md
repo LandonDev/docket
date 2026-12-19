@@ -30,7 +30,12 @@ over the rows he selected (the `threads` scope: the threads by id, with no
 words of its own in the confirm, "Pause 2 running threads?"; a thread
 whose host this window's key may not operate is left; the bar is
 master/SelectionBar.tsx, docs/LAYOUT.md "Master", "Selection"; the phone's
-`SelectFoot.actions`, MasterView.swift). Archive done is not a selection
+`SelectFoot.actions`, MasterView.swift). One Docket's tab runs all four
+over its whole workspace through the same scope with a `name`: the ids of
+the job's threads, its linked repos' and a master's batch, fixed at the
+press, and the confirm says where ("Stop 2 running threads in Shop?";
+`tabScope`, oneDocket/features/workspaceMenu/actions.ts). The rows sit in
+the tab's menu and in Thread actions at the head of the side column. Archive done is not a selection
 switch (I R14-S1, R15-S1): it is the batch's whole-list act and lives in
 the board's Batch actions menu alone (`batch.archive`), where its count is
 the host's eligibility list. Roots only, subagents follow their parent; a row with nothing to

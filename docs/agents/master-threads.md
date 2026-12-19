@@ -1214,7 +1214,15 @@ this is the short one.
   (`sendWriters`, lib/threads/sendWriters.ts), so a code thread
   with no send loads nothing of Work. A master shows the
   same line; its board's Needs you does not count sends (one-docket.md
-  says why).
+  says why). In One Docket he can clear such a need by hand, on the row
+  and on this line: `session.clearNeed` writes `clearedNeed` on the
+  thread that owns the need, the host drops it when that thread's
+  status moves, and only his window may make the call (`needCleared`,
+  src/shared/needEnds.ts; src/main/server/needClear.ts; one-docket.md
+  "Clearing a Needs you"). The line takes the record through
+  lib/threads/needLinePort.ts, which Classic leaves empty. A master's
+  raised items and failed steps keep the board's Dismiss
+  (`batch.clearNeed`).
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
   paused, `queueAdd` whispers it into the live turn as a `<user-steer>`

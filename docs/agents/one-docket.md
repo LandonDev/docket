@@ -391,12 +391,31 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 | 14, 15 | Rename and Customize | Sector jobs take their names from LifeOS. Other names use workspace.rename, which writes linked names at home. Customize saves colour and mascot by workspace key for the owner. |
 | 16, 17 | Pin, Unpin and manual order | Move → Move to start puts a tab first. Drag or move it back to unpin. The synced order replaces the rail’s local pinned group. |
 | 18 | Reveal | Only a local code copy has a folder the desktop can reveal. A browser has no local file manager. |
-| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. |
-| 20 | Pause, Resume, Stop and Archive done | Each uses the same batch scope and confirmation rules as the rail. Job actions cover the job. Each linked repo has its own submenu and scope. |
+| 19 | Mark all read | A tab marks its job and every repo thread that counts towards its badge. A repo submenu marks only that repo’s threads in this project. The rail sends marks to each thread’s host. Overview’s Unread filter marks the threads it lists. |
+| 20 | Pause, Resume, Stop and Archive done | Each uses the rail’s confirmation rules. The tab’s own rows cover the whole workspace. Each linked repo has its own submenu, scoped by its path. |
 | 21 | Archive workspace | Hide tab and Show replace the local archive list so all windows agree. |
 | 22 | Remove | Only a single unlinked code folder can be deleted. Wait for the host to count active and archived threads. Show the count only when positive. Leave an active folder for Chats before removal. Hide other tabs. Remove from a project keeps the repo and its threads. |
 | 23 | Held actions | Read keys omit host edits. Unreachable actions wait with a reason. Tab order and visibility still follow layout permissions. |
 | 24, 25 | Link to and LifeOS sector | Add code… and Add to a project… use the project grant. The tab omits the old direct sector link because it bypasses that grant. The new project’s sector belongs to the job. |
+
+### Thread controls for the whole workspace
+
+Mark all read, Pause all, Resume all, Stop all, Archive done and Archive
+dormant threads are one set of rows (`threadRows`,
+`features/workspaceMenu/actions.ts`) with two doors: the tab’s menu, and
+**Thread actions** at the head of the side column, beside the Filter
+field. The head’s button is there because a right-click menu is easy to
+miss. It shows only in a workspace, and only where this window may
+operate one of the tab’s computers.
+
+The rows act on the tab’s threads by membership (`threadWorkspace`): the
+job’s own, each linked repo’s, and the threads a master keeps under it.
+The press fixes that list as ids (`tabScope`, a named `threads` scope in
+`lib/threadBatch.ts`), so the confirm counts and names what the run
+takes: “Stop 2 running threads in Shop?”. A thread on a computer this
+window may not operate is left out. With no computer in reach the rows
+are held and say so. A computer that fails mid-run is named in the
+batch’s toast, as in Classic. A repo’s submenu keeps the path scope.
 
 **Add to a project…** opens the existing grant dialog on a standalone
 repo. Once the home confirms the link, the frame opens that repo through
@@ -435,6 +454,7 @@ narrow window when a top bar shortcut drops out.
 | Chats and Work Chats (51, 52) | Open Chats in the tab row. Find Work Chats below Chats when Work is on, or under Across Work. |
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |
 | Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read sits at the foot of Pages. |
+| A workspace’s Mark all read and fleet switches (19, 20) | The tab’s menu, or Thread actions at the head of Activity. Overview → Unread has Mark all read for the threads it lists. |
 | New thread, thread list and chat tabs (67, 69, 70) | New thread in the top bar. Select a row in Activity or return to an open chat in the footer. **All chats** searches history. |
 | Working (72) | Overview → Running. |
 | Window controls and development label (74, 76) | The frame reserves room for window controls. The development label belongs to development builds. |
@@ -702,6 +722,46 @@ time. The strip caps titles only when the whole set will not fit.
 [Chats outside workspaces](chats-outside-workspaces.md) explains the
 two chat homes, new drafts and closing a footer tab.
 
+### Clearing a Needs you
+
+He can put a Needs you away without doing what it asks. **Clear Needs
+you** stands where the amber mark stands: a small cross at the top
+right of a row in the side column and of Overview’s rows and briefs,
+shown on hover or focus; a seat in a panel’s head; first in the row’s
+menu; in words in Peek’s head, where a cross means Close; and after
+the words of the line above the composer. It hides the need and performs nothing: a held mail stays in
+the Outbox, a question stays answerable in the thread, nothing is sent,
+approved, retried or stopped. The toast “Needs you cleared” has Undo.
+
+The record is the host’s, like the read mark, so it holds on every
+computer, after a reload and after a restart: `SessionMeta.clearedNeed`
+is `{ at, own?, sends? }` in `sessions.need_cleared`. `own` is the
+status the thread had when he cleared its own need. The host drops it
+when the status moves (`clearedAfterMove`), so the next need shows.
+`sends` lists the held Outbox items he cleared; a new send has a new id
+and shows. A need that comes from another thread is cleared on that
+thread: an agent’s question on the asking child, a held send on the
+thread that wrote it. The rule is `needCleared` in
+`src/shared/needEnds.ts`; `needsOf` in `src/shared/mastersRules.ts`
+takes it as an optional argument, which Classic does not pass.
+
+Only he may write it. `session.clearNeed` needs the `approve`
+capability, and `needClearRefusal` (`src/main/server/needClear.ts`)
+takes it from his window alone: the local socket when no thread opened
+it and the host has his desktop, or a client key that holds approve.
+No thread, tool, bridge or Away path reaches it. Undo is the same call
+with `undo: true`.
+
+A cleared thread reads its true state without the mark (`needMark`,
+`features/needMark.ts`): a thread waiting on a question or approval
+reads **Waiting** in muted ink and stays under Overview’s Waiting
+filter, a failed one Failed, a stopped one Stopped. The tab’s count, the
+side column and Overview’s counts drop with it. A master’s raised items
+and failed steps keep the board’s own Dismiss.
+
+Two limits. Two asks under one unchanged status are one clear. The
+phone and Classic receive the record and do not read it yet.
+
 ## Overview
 
 **Active** starts with the same threads as the workspace lists. **All**
@@ -715,6 +775,14 @@ and for **All workspaces**. Clearing a search keeps the saved choice.
 **Timeline** always shows rows with elapsed time and a forecast.
 **Inspector** keeps its table. From 960px, one live panel follows the
 focused row. It starts on the first row.
+
+On the **Unread** filter, **Mark all read** leads the right-hand group
+of the filter row. One press marks every unread thread the filter
+lists, on every page, in the workspace scope chosen
+(`features/overview/markRead.ts`). It sends each thread’s listed
+`updatedAt`, so a thread that changed since it was listed stays unread.
+It skips a thread whose computer is out of reach and holds the button
+when none is in reach. It has no Undo, as in Classic.
 
 ### Live panels
 
@@ -915,6 +983,11 @@ outside the repository. For a code change, run the relevant tests with
   `chrome/Composer.layout.dom.test.tsx` and `lib/tcserver/commands.test.ts`.
 - Grouping and navigation live in `identity/identity.test.ts`,
   `navigation/routes.dom.test.tsx` and `frame/Frame.dom.test.tsx`.
+- Clearing a need lives in `src/shared/needEnds.test.ts`,
+  `src/main/server/needClear.server.test.ts`, `features/needMark.test.ts`
+  and `features/clearNeed.dom.test.tsx`. Mark all read on Unread lives in
+  `features/overview/markRead.test.ts`. The tab’s thread controls live in
+  `features/workspaceMenu/actions.dom.test.tsx`.
 - Layout tests cover reconnects, followers and old stars in
   `features/pages/legacy.dom.test.ts`, `features/layout/layout.dom.test.ts`,
   `src/shared/workspaceLayout.test.ts`
