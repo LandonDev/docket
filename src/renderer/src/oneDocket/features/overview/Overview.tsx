@@ -65,6 +65,12 @@ const sample = ['Preparing a report', 'Review the changes', 'Check the latest re
 )
 const nothing = () => {}
 
+/** A master's brief as this window's feed holds it: its board's needs and its newest status line. */
+function briefOf(feed: ReturnType<typeof masterFeed.getSnapshot> | undefined, item: Item) {
+  const { host, sessionId } = item.row.ref
+  return feed?.masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
+}
+
 /** The threads of one place: the live ones as panels with their transcript and composer, then the rest as briefs a press makes live. */
 function Panels({ items, live, ...props }: Omit<TileProps, 'item' | 'open'> & {
   items: readonly Item[]
@@ -167,13 +173,9 @@ export function Overview({ ports }: { ports: FramePorts }) {
     [data, layout.order]
   )
   const places = useMemo(() => running(data.items, spaces), [data, spaces])
-  const briefOf = (item: Item) => {
-    const { host, sessionId } = item.row.ref
-    return feed?.masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
-  }
   const needs = useMemo(() => needing(data.items, spaces, (item) => {
     if (!item.row.isMaster) return
-    const brief = briefOf(item)
+    const brief = briefOf(feed, item)
     const cleared = item.row.clearedOfMaster
     return brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })
   }, needWords), [data, spaces, feed, now])
@@ -182,10 +184,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const live = useMemo(() => livePanels(picks, places, held), [picks, places, held])
   // Running counts threads at work, the tabs' counts summed (identity `threadsAtWork`), never the blocks on the
   // page: the top row's button says the same number.
-  const counts: Record<View, number> = {
-    Running: useMemo(() => threadsAtWork(ports.identity, data.items), [ports.identity, data]),
-    'Needs you': needs.length
-  }
+  const atWork = useMemo(() => threadsAtWork(ports.identity, data.items), [ports.identity, data])
+  const counts: Record<View, number> = { Running: atWork, 'Needs you': needs.length }
   const listed: Record<View, number> = { Running: places.length, 'Needs you': needs.length }
 
   // The page's order, for the peek's list, the keys and a thread's Previous and Next.
@@ -377,7 +377,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
           const shown = master.children.filter((child) => picks.includes(child.key)).map(alone)
           return (
             <Fragment key={master.key}>
-              <Batch item={master} own={ownNeed.get(master.key)} line={briefOf(master)?.line} now={now} visible={visible}
+              <Batch item={master} own={ownNeed.get(master.key)} line={briefOf(feed, master)?.line} now={now} visible={visible}
                 picked={picks} bar={live.includes(master.key)} open={openItem} pick={pick} inspect={inspectRef} />
               <Panels {...tile} items={shown} live={live} open={openItem} pick={pickItem} />
             </Fragment>
