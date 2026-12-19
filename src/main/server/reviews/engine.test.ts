@@ -4,7 +4,12 @@ import type { SessionMeta } from '@shared/events'
 import { COUNCIL, type Recipe } from '@shared/reviewRecipe'
 import type { MergeBundle } from '../mergeBranch'
 import type { CanRunDeps } from './canRun'
-import { requestRefusal, Reviews, seatsAgain, workKindOf, type ReviewsDeps } from './engine'
+import { freeSeatId, requestRefusal, Reviews, SEAT_ID, seatIdBase, seatsAgain, workKindOf, type ReviewsDeps } from './engine'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb, Store } from '../db'
+import { SessionRegistry } from '../sessions'
 import { createReviewStore } from './store'
 
 type Act = 'report' | 'pass' | 'limit' | 'silent' | 'hang' | 'late' | 'nosignin' | 'crash'
@@ -47,6 +52,8 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
   }
   const registry = {
     async create(params: Record<string, unknown>) {
+      // The registry's own rule (sessions.ts create): an id is taken once.
+      if (metas.has(String(params.id))) throw new Error(`session id already taken: ${String(params.id)}`)
       created.push(params)
       const meta = { ...params, status: 'idle', cwd: '/tree' } as unknown as SessionMeta
       metas.set(String(params.id), meta)
@@ -146,7 +153,7 @@ describe('the reviews engine', () => {
     expect(answer).toContain('NOT YET, round 1: Opus 9 and Astra 7.')
     expect(answer).toContain(`M1 MUST src/a.ts:3: ${ASTRA} found a bug`)
     // The brief is the host's: the first message and the note as the builder's words.
-    const brief = r.sent.find((s) => s.id.endsWith('-1-0'))!.text
+    const brief = r.sent.find((s) => /-1-0-\d+$/.test(s.id))!.text
     expect(brief).toContain('<brief>\nBuild the thing.\n</brief>')
     expect(brief).toContain('<builder-note>\nmy words\n</builder-note>')
   })
@@ -174,6 +181,41 @@ describe('the reviews engine', () => {
     expect(answer).toContain('Opus skipped: not approved in your rules.')
   })
 
+  it('starts a seat that stopped on a limit mid-read again at the reset, as a fresh session of the same round on the same commit', async () => {
+    const acts: Partial<Record<string, Act>> = { [OPUS]: 'limit' }
+    const r = rig({ acts, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] }, can: { opensAt: () => 1_000_000 + 600_000 } })
+    await r.engine.request(r.thread, {})
+    const first = r.store.newestFor('T')!
+    expect(first).toMatchObject({ state: 'waiting', until: 1_600_000 })
+    const firstId = first.rounds[0].seats[0].reviewerId!
+    acts[OPUS] = 'pass'
+    r.advance(600_000)
+    await flush()
+    const after = r.store.newestFor('T')!
+    expect(after.state).toBe('passed')
+    expect(after.rounds).toHaveLength(1)
+    expect(after.rounds[0]).toMatchObject({ head: 'head1', verdict: 'pass' })
+    const secondId = after.rounds[0].seats[0].reviewerId!
+    expect([firstId, secondId].map((id) => id.replace(/^rv-[0-9a-f]+/, 'rv-R'))).toEqual(['rv-R-1-0-1', 'rv-R-1-0-2'])
+  })
+
+  it('opens a new round on the new commit when the branch moved while the review waited, and ends the old one unread', async () => {
+    let head = 'head1'
+    const acts: Partial<Record<string, Act>> = { [OPUS]: 'limit' }
+    const r = rig({ acts, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] }, can: { opensAt: () => 1_000_000 + 600_000 }, head: () => head })
+    await r.engine.request(r.thread, {})
+    head = 'head2'
+    acts[OPUS] = 'pass'
+    r.advance(600_000)
+    await flush()
+    const review = r.store.newestFor('T')!
+    expect(review.rounds.map((x) => [x.n, x.head, x.verdict])).toEqual([
+      [1, 'head1', 'none-ran'],
+      [2, 'head2', 'pass']
+    ])
+    expect(review.state).toBe('passed')
+  })
+
   it('skips a seat that stops on a limit mid-read and closes the round on the rest', async () => {
     const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'limit' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
     await r.engine.request(r.thread, {})
@@ -185,7 +227,7 @@ describe('the reviews engine', () => {
   it('asks a silent reviewer once more, then marks it as having given no report', async () => {
     const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'silent' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
     await r.engine.request(r.thread, {})
-    expect(r.sent.filter((s) => s.id.endsWith('-1-1')).map((s) => s.text.split('\n')[1]?.startsWith('You are Astra') ? 'brief' : s.text.slice(0, 20))).toEqual(['brief', 'You ended without ca'])
+    expect(r.sent.filter((s) => /-1-1-\d+$/.test(s.id)).map((s) => s.text.split('\n')[1]?.startsWith('You are Astra') ? 'brief' : s.text.slice(0, 20))).toEqual(['brief', 'You ended without ca'])
     expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'failed', why: 'no-report' })
   })
 
@@ -193,7 +235,7 @@ describe('the reviews engine', () => {
     const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'nosignin' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
     const answer = await r.engine.request(r.thread, {})
     expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'not-signed-in', said: 'account_unknown here' })
-    expect(r.sent.filter((s) => s.id.endsWith('-1-1'))).toHaveLength(1)
+    expect(r.sent.filter((s) => /-1-1-\d+$/.test(s.id))).toHaveLength(1)
     expect(answer).toContain('Astra skipped: not signed in on this computer.')
     expect(r.store.newestFor('T')!.state).toBe('passed')
   })
@@ -202,7 +244,7 @@ describe('the reviews engine', () => {
     const r = rig({ acts: { [OPUS]: 'crash' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
     await r.engine.request(r.thread, {})
     expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ state: 'failed', why: 'no-report', said: 'unknown here' })
-    expect(r.sent.filter((s) => s.id.endsWith('-1-0'))).toHaveLength(1)
+    expect(r.sent.filter((s) => /-1-0-\d+$/.test(s.id))).toHaveLength(1)
   })
 
   it('takes a report given after the nudge', async () => {
@@ -298,6 +340,25 @@ describe('the reviews engine', () => {
     await flush()
     expect(r.reports).toHaveLength(1)
     expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1 on Opus 9\./)
+  })
+})
+
+describe('a seat\'s session id', () => {
+  it('takes the next attempt under the real registry\'s rule that an id is taken once', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rv-ids-'))
+    const registry = new SessionRegistry(new Store(openDb(join(dir, 'app.db'))))
+    try {
+      const base = seatIdBase('rv_0123456789ab', 1, 0)
+      const make = async () => registry.create({ id: freeSeatId(registry, base), provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', agentType: 'reviewer', permission: 'safe', title: 'Review' }, { cwd: dir })
+      const a = await make()
+      const b = await make()
+      expect([a.id, b.id]).toEqual(['rv-0123456789ab-1-0-1', 'rv-0123456789ab-1-0-2'])
+      await expect(registry.create({ id: a.id, provider: 'claude', model: 'claude-opus-5-5', agentType: 'reviewer', title: 'x' }, { cwd: dir })).rejects.toThrow(/already taken/)
+      expect(SEAT_ID.test(a.id) && SEAT_ID.test(b.id)).toBe(true)
+      expect(SEAT_ID.test('TVZRHclo_nHF')).toBe(false)
+    } finally {
+      await registry.close()
+    }
   })
 })
 
