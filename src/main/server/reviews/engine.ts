@@ -139,7 +139,8 @@ export class Reviews {
       if (review.state !== 'reading') continue
       const round = review.rounds[review.rounds.length - 1]
       if (!round) continue
-      for (const s of round.seats) if (s.state === 'reading' || s.state === 'queued') this.endSeat(review.id, s, { state: 'failed', why: 'stopped' })
+      // A restart is the host's, never a thread's: the seats it cut gave no report, and the round closes on the rest.
+      for (const s of round.seats) if (s.state === 'reading' || s.state === 'queued') this.endSeat(review.id, s, { state: 'failed', why: 'no-report', said: 'the host restarted while it read' })
       this.closeRound(review.id, round.n)
     }
   }
@@ -526,7 +527,9 @@ export class Reviews {
     if (!review || !round || round.verdict !== null) return
     const now = this.now()
     const openMusts = review.findings.filter((f) => f.state === 'open' && f.kind === 'must').length
-    const verdict = roundVerdict(review.recipe, round.seats, openMusts)
+    const ruled = roundVerdict(review.recipe, round.seats, openMusts)
+    // A seat someone stopped mid-read (a Stop on the thread's tree reaches its reviewers too) never lets the rest pass.
+    const verdict = ruled === 'pass' && round.seats.some((s) => s.why === 'stopped') ? 'not-yet' : ruled
     if (verdict === 'none-ran') {
       // No seat ran: wait for the soonest reset a limited seat named, or end when none will come back by itself.
       const resets = round.seats.flatMap((s) => (s.why === 'limited' && s.until !== null && s.until > now ? [s.until] : []))

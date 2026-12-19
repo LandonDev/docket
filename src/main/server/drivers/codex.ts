@@ -31,7 +31,7 @@ import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf } from '../work/narrowing'
-import { isReviewSeat } from '../reviews/seats'
+import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
 import { userServersHeldBack } from '../userServers'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, parseShotLine } from '@shared/computer/tools'
@@ -1657,6 +1657,9 @@ export const codexDriver: HarnessDriver = {
         const stdioEntry = bridgeMcpConfig(session.id, { computerImages: computerImages === 'parts' ? 'parts' : 'none' })
         appTools?.close()
         appTools = await httpAppTools(session.id, stdioEntry)
+        // A review seat's token goes over the app-server's own pipe in this thread's params, never into a bridge
+        // child's environment, which any process of this user can read (docs/agents/reviews.md "Safety").
+        if (seat && !appTools) throw new Error(REVIEW_SEAT_NO_DOOR)
         const bridgeEntry = appTools
           ? { url: appTools.url, http_headers: { Authorization: `Bearer ${appTools.token}` }, tool_timeout_sec: stdioEntry?.tool_timeout_sec }
           : stdioEntry

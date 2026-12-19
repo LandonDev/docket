@@ -296,6 +296,21 @@ describe('the reviews engine', () => {
     expect(review.state).toBe('passed')
   })
 
+  it('never passes a round in which someone stopped a seat mid-read', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'hang' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    const astra = r.store.newestFor('T')!.rounds[0].seats[1].reviewerId!
+    // A Stop on the thread's tree reaches its reviewer: paused, no report.
+    r.set(astra, { status: 'running' })
+    r.set(astra, { status: 'paused' })
+    await answer
+    const review = r.store.newestFor('T')!
+    expect(review.rounds[0].seats.map((s) => [s.label, s.state, s.why])).toEqual([['Opus', 'scored', null], ['Astra', 'failed', 'stopped']])
+    expect(review.rounds[0].verdict).toBe('not-yet')
+    expect(review.state).toBe('fixing')
+  })
+
   it('stops a review: its reviewers stop and it is over', async () => {
     const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
     const answer = r.engine.request(r.thread, {})

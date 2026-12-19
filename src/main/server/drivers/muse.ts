@@ -1,4 +1,5 @@
 import { MspError } from '@muse-code/sdk'
+import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import type {
   ApprovalRequestParams,
   ApprovalUpdatedParams,
@@ -121,6 +122,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const roots = fence ? [fence.root, realpathSync(session.cwd)] : null
   const stdioEntry = bridgeMcpConfig(session.id, { computerImages: 'parts' })
   const appTools = await httpAppTools(session.id, stdioEntry)
+  // A review seat's token goes over muse serve's own pipe, never into a bridge child's environment (reviews/engine.ts).
+  if (isReviewSeat(session.id) && !appTools) throw new Error(REVIEW_SEAT_NO_DOOR)
   const facts: SessionFacts = {
     cwd: session.cwd,
     model: session.model,

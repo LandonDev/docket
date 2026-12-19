@@ -1,4 +1,5 @@
 import { withAudioKind } from '@shared/contract-attachments'
+import { isReviewSeat } from './reviews/seats'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
@@ -7310,6 +7311,9 @@ export class SessionRegistry {
    */
   requestApproval(sessionId: string, req: ApprovalRequest): Promise<boolean> {
     if (this.closed) return Promise.resolve(false)
+    // A review seat reads and reports (reviews/engine.ts): whatever its harness asks to do beyond that is denied at
+    // once, with no card and whatever Away or full access would allow.
+    if (isReviewSeat(sessionId)) return Promise.resolve(false)
     const requestId = req.requestId ?? `a-${nanoid(8)}`
     const toolKey = `${sessionId}\0${requestId}`
     // A code card asks him whoever else is there: only he has the code (requestCode).
