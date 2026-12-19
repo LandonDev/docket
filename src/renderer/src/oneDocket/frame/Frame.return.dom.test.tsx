@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { IDLE_STATUS, registry } from "../../lib/connection";
 import { HELLO } from "../../lib/connection/testing";
-import { newTab } from "../../lib/layout";
+import { newFileTab, newTab, newTerminalWorkspaceTab } from "../../lib/layout";
 import { placeState } from "../../lib/placeScheme";
 import { newSession } from "../../lib/session";
 import { sessionStore } from "../../lib/tcserver/store";
@@ -249,5 +249,29 @@ it("opens the tab's start when its thread is gone from the computer", async () =
   expect(sessionStore.metaOf("older")).toBeNull();
   press("Repository");
   await waitFor(() => expect(native.shown()).toBe("newer"));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("returns to the file left in a tab, and to the tab's start once it is closed", async () => {
+  const native = rail(...threads());
+  const file = newTerminalWorkspaceTab(newFileTab("notes.md", repo.path));
+  const open = (id: string) => {
+    project.setProjectCwd(repo.path);
+    workspaceTabsStore.setState({ activeTabId: id });
+  };
+  workspaceTabsStore.setState(state => ({ tabs: [...state.tabs, file] }));
+  open(file.id);
+  actions.activateTab.mockImplementation(open);
+  render(<Frame {...props} />);
+  press("Site");
+  expect(native.shown()).toBe("other");
+  press("Repository");
+  await waitFor(() => expect(workspaceTabsStore.getState().activeTabId).toBe(file.id));
+  expect(actions.onSelectProject).not.toHaveBeenLastCalledWith(repo.path);
+
+  press("Site");
+  act(() => workspaceTabsStore.setState(state => ({ tabs: state.tabs.filter(tab => tab.id !== file.id) })));
+  press("Repository");
+  expect(native.shown()).toBe("newer");
   expect(screen.queryByRole("alert")).toBeNull();
 });
