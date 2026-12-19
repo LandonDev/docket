@@ -6,7 +6,7 @@ import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { WorkspaceIcon } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
 import { projectAppearance } from "./appearance";
-import { colourFamily, lightTile } from "./projectColours";
+import { choiceColor, colourFamily, lightTile, PROJECT_DEFAULTS } from "./projectColours";
 import { projectIcon } from "./projectIcon";
 import { workspaceLayout } from "./index";
 import { ProjectMark, projectMarkIcon } from "./ProjectMark";
@@ -164,6 +164,52 @@ it("counts only the synced layout once it is confirmed, so every computer gives 
   expect(colours(eleven, { confirmed: false, look: () => undefined })).not.toEqual(plain);
   expect(colours(eleven, { confirmed: true, look: () => undefined })).toEqual(plain);
   clearTabGroupSettings("w0");
+});
+
+// CIEDE2000 between two sRGB colours, given as the palette's hsl() or a hex.
+function distance(one: string, other: string) {
+  const lab = (color: string) => {
+    const hsl = /(\d+) (\d+)% (\d+)%/.exec(color);
+    let rgb: number[];
+    if (hsl) {
+      const [h, s, l] = [+hsl[1], +hsl[2] / 100, +hsl[3] / 100], a = s * Math.min(l, 1 - l);
+      rgb = [0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); });
+    } else rgb = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16) / 255);
+    const [r, g, b] = rgb.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const f = (t: number) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+    const [x, y, z] = [(0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883].map(f);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  };
+  const [L1, a1, b1] = lab(one), [L2, a2, b2] = lab(other), rad = Math.PI / 180;
+  const C = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2, G = 0.5 * (1 - Math.sqrt(C ** 7 / (C ** 7 + 25 ** 7)));
+  const A1 = a1 * (1 + G), A2 = a2 * (1 + G), c1 = Math.hypot(A1, b1), c2 = Math.hypot(A2, b2);
+  const angle = (b: number, a: number) => (Math.atan2(b, a) / rad + 360) % 360, h1 = angle(b1, A1), h2 = angle(b2, A2);
+  let dh = h2 - h1;
+  if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+  const dH = 2 * Math.sqrt(c1 * c2) * Math.sin(dh / 2 * rad), Lm = (L1 + L2) / 2, Cm = (c1 + c2) / 2;
+  let hm = h1 + h2;
+  if (Math.abs(h1 - h2) > 180) hm += hm < 360 ? 360 : -360;
+  hm /= 2;
+  const T = 1 - 0.17 * Math.cos((hm - 30) * rad) + 0.24 * Math.cos(2 * hm * rad) + 0.32 * Math.cos((3 * hm + 6) * rad) - 0.2 * Math.cos((4 * hm - 63) * rad);
+  const Sl = 1 + 0.015 * (Lm - 50) ** 2 / Math.sqrt(20 + (Lm - 50) ** 2), Sc = 1 + 0.045 * Cm, Sh = 1 + 0.015 * Cm * T;
+  const Rt = -2 * Math.sqrt(Cm ** 7 / (Cm ** 7 + 25 ** 7)) * Math.sin(60 * Math.exp(-(((hm - 275) / 25) ** 2)) * rad);
+  return Math.sqrt(((L2 - L1) / Sl) ** 2 + ((c2 - c1) / Sc) ** 2 + (dH / Sh) ** 2 + Rt * ((c2 - c1) / Sc) * (dH / Sh));
+}
+
+it("keeps the twelve defaults apart: a family's second colour differs in lightness too", () => {
+  const colors = PROJECT_DEFAULTS.map(choiceColor);
+  expect(new Set(colors).size).toBe(12);
+  // Two reds read as one at CIEDE2000 2.3; the old near pairs sat at 12 to 13.
+  expect(distance("#ff0000", "#ff0000")).toBe(0);
+  expect(distance("hsl(280 55% 62%)", "#8379ec")).toBeCloseTo(12.1, 0);
+  colors.forEach((color, at) => colors.slice(at + 1).forEach((other, next) => {
+    // Classic's palette stays as it is (the first six and grey, 16 at the nearest); the rest keep 18 from every other.
+    const added = (index: number) => index >= 6 && index < 11;
+    const floor = added(at) || added(at + 1 + next) ? 18 : 16;
+    expect(distance(color, other), `${color} and ${other}`).toBeGreaterThanOrEqual(floor);
+  }));
+  // Each family's pair is one light tile and one deeper or paler: the glyph tone follows.
+  expect(["#f8ad81", "#c5f04c", "#4a40cc", "#966840"].map(lightTile)).toEqual([true, true, false, false]);
 });
 
 it("draws the glyph dark on a light tile and light on a dark one, whatever form the colour takes", () => {

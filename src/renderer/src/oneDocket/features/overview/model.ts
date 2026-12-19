@@ -54,6 +54,13 @@ export function dataset(
 ) {
   const spaces = new Map<WorkspaceKey, Space>()
   const tabs = new Map(identity?.tabs.map(tab => [tab.key as string, tab]))
+  const holds = (tab: WorkspaceTab | undefined, key: string) => !!tab && (tab.key === key || tab.code.some(code => code.key === key))
+  // A master's child may run in a repo its master's tab does not hold: its
+  // mark then takes the colour of the tab that does, as that side column shows it.
+  function markTab(key: string, space: string) {
+    const own = tabs.get(space)
+    return holds(own, key) ? own : identity?.tabs.find(tab => holds(tab, key)) ?? own
+  }
   for (const tab of identity?.tabs ?? []) {
     const row = tab.job ? tab.job.home ?? tab.job.copies[0] : tab.code[0].leader
     spaces.set(tab.key, { key: tab.key, name: tab.label, target: { host: row.environmentId, workspaceId: row.id } })
@@ -101,7 +108,7 @@ export function dataset(
       space,
       repo,
       mark,
-      markTab: mark && tabs.get(space.key),
+      markTab: mark && markTab(mark.key, space.key),
       held: held.get(key),
       host: hosts.get(row.ref.host),
       master: master?.row.title,

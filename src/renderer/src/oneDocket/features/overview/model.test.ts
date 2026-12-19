@@ -181,3 +181,24 @@ it('carries the repo of a thread in a job tab for its mark, and none for the tab
   // The mark is drawn in the item's own tab, whose colours it takes.
   expect(items.map((i) => i.markTab?.key)).toEqual([items[0].space.key, undefined])
 })
+
+it('draws the mark of a master’s child in the tab that holds its repo, when the master’s tab does not', () => {
+  const wide = workspaceIdentity({
+    primary: 'mac', box: 'server', ownOrder: [], workOn: new Set(['mac']), reachable: new Set(['mac', 'server']),
+    workspaces: [
+      { id: 'a', environmentId: 'server', name: 'Research', path: '/src', linkId: 'wl_shared' },
+      { id: 'd', environmentId: 'server', name: 'Tools', path: '/tools', linkId: 'wl_tools' },
+      { id: 'a', environmentId: 'mac', name: 'School', kind: 'work', sector: 'school' }
+    ] as WorkspaceMeta[],
+    links: [{ workHost: 'mac', workWorkspaceId: 'a', codeHost: 'server', codeWorkspaceId: 'a' } as never]
+  })
+  const master = activity('master', { workspace: linked, scope: 'work', status: 'running', isMaster: true })
+  const rows = [master, ...['a', 'd'].map(workspaceId =>
+    activity(`child-${workspaceId}`, { master: master.ref, workspace: { host: 'server', workspaceId } }))]
+  const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows }, wide, undefined, {}, 0)
+  const children = items.find(item => item.row === master)!.children
+  expect(children.map(child => [child.space.key, child.mark?.key, child.markTab?.key])).toEqual([
+    ['job:school', 'code:wl_shared', 'job:school'],
+    ['job:school', 'code:wl_tools', 'code:wl_tools']
+  ])
+})

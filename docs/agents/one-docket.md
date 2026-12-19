@@ -440,11 +440,16 @@ features/layout/projectColours.ts): a project keeps the colour its
 Classic repo had unless an earlier project of the tab holds that colour
 or one near it, else it takes the first of twelve defaults
 (`PROJECT_DEFAULTS`) whose hue family is free, and only a tab with more
-projects than families repeats one. The tab's own project keeps the
+projects than families repeats one. A family's second default differs
+from its first in lightness as well as hue (a pale orange and lime, a
+deep indigo and brown), and a test holds each of them 18 (CIEDE2000)
+from every other. The tab's own project keeps the
 tab's colour, and that colour's family is held first, so no repo's
 default sits beside it. Every mark is given the tab it is drawn in
 (`ProjectMark`'s `tab`: the side column's tab, Pages' and the footer's,
-Overview's item's own), and the defaults are worked out in that tab. So
+Overview's item's own, or the tab that holds the repo when a master's
+child runs in one its master's tab does not: `markTab`,
+overview/model.ts), and the defaults are worked out in that tab. So
 a repo two jobs share, with no colour of its own, may differ between
 them; his own choice is one value everywhere. Once the layout record is
 confirmed only its colours count toward the defaults, so every computer

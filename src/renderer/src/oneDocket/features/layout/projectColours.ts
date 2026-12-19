@@ -5,9 +5,12 @@ export type Choice = number | string;
 /**
  * The colours a tab hands its projects, in order: six hues far apart, then
  * a second of each family, then grey. A number is the palette's index; the
- * rest are the wider set, held as the custom colours the picker saves.
+ * rest are the wider set, held as the custom colours the picker saves. A
+ * family's second colour differs from its first in lightness as well as
+ * hue (a pale orange and lime, a deep indigo and brown), so the two stay
+ * apart at a mark's size.
  */
-export const PROJECT_DEFAULTS: readonly Choice[] = [1, 2, 3, 4, 5, 6, 7, 8, "#8bc639", "#8379ec", "#966840", 0];
+export const PROJECT_DEFAULTS: readonly Choice[] = [1, 2, 3, 4, 5, 6, 7, "#f8ad81", "#c5f04c", "#4a40cc", "#966840", 0];
 
 export const choiceColor = (choice: Choice) => typeof choice === "number" ? TAB_GROUP_COLORS[choice] : choice;
 
