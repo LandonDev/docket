@@ -23,6 +23,9 @@ describe('the page book', () => {
     expect(book.pick('t1', 'p3')).toBeUndefined()
     book.remove('p2')
     expect(book.add('t1', 'http://localhost:5173/', 5173).id).toBe('p4')
+    // a refused open leaves no trace: its number is the next page's
+    book.retract('p4')
+    expect(book.add('t2', 'http://localhost:3000/', 3000).id).toBe('p4')
   })
 
   it('puts a hidden, unused page to sleep, closes one unseen for the hour, and never touches a shown one', () => {

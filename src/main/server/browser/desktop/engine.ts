@@ -140,7 +140,8 @@ export class DesktopBrowser extends EventEmitter {
     const entry = this.book.add(threadId, `http://localhost:${port}${pathOf(path)}`, port)
     const live = await this.attach(entry)
     if (typeof live === 'string') {
-      this.book.remove(entry.id)
+      this.book.retract(entry.id)
+      this.books.delete(entry.id)
       return live
     }
     this.changed(threadId)
