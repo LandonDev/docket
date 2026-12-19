@@ -137,7 +137,7 @@ export function scope(
   const groupOf = (item: Item) => (item.row.workspace && identity?.groupFor(item.row.workspace)) || undefined;
   const home = (item: Item) => {
     const group = groupOf(item);
-    return group && projects?.has(group.key) ? group.key : members[0].key;
+    return group && projects?.has(group.key) ? group : members[0];
   };
   const holds = (owner: WorkspaceTab, group: WorkspaceGroup) => owner.job?.key === group.key || owner.code.some(code => code.key === group.key);
   // A row names a place only when it runs in another one than the place it is
@@ -165,8 +165,9 @@ export function scope(
   const rank = new Map<Item, number>();
   const places = [...sections, "Recent"];
   for (const root of roots.values()) {
-    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects ? home(root) : PLACE;
-    label(root, chats ? undefined : projects ? identity?.groups.get(name as WorkspaceKey) : members[0]);
+    const place = chats ? undefined : projects ? home(root) : members[0];
+    const name = chats ? (root.row.scope === "work" ? "Work Chats" : "Chats") : projects && place ? place.key : PLACE;
+    label(root, place);
     rank.set(root, chats ? 0 : root.row.isMaster ? (rested(root) ? -1 : -2) : places.indexOf(section(root) ?? "Recent"));
     groups.get(name)!.push(root);
   }

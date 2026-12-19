@@ -14,7 +14,7 @@ import { mixedWorkspaces } from "../activity/membership";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow } from "../activity/activity";
 import entry from "./entry";
-import { activityRoots, scope } from "./scope";
+import { PLACE, activityRoots, scope, section } from "./scope";
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", undefined);
@@ -104,7 +104,9 @@ it("lists a job with every repo copy once and honors a shared repo’s origin", 
     row("Elsewhere", { linkFrom: { host: "box", workspaceId: "other", by: "thread" } }),
   ]);
   render(<Sidebar ports={{ ...ports, identity, getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) }} />);
-  for (const text of ["Copy", "Mail", "Build", "Testing", "Alpha"]) expect(screen.getAllByText(text)).toHaveLength(1);
+  for (const text of ["Copy", "Mail", "Build", "Testing"]) expect(screen.getAllByText(text)).toHaveLength(1);
+  // A code project's name is on no row.
+  expect(screen.queryByText("Alpha")).toBeNull();
   expect(screen.queryByText("Elsewhere")).toBeNull();
   expect(mixedWorkspaces(identity, snap.rows)).toEqual(new Set(["job:lab"]));
   expect(mixedWorkspaces(identity, snap.rows.slice(1))).toEqual(new Set());
@@ -172,17 +174,19 @@ it("only highlights the chat row and offers an empty Work home with no zero badg
 });
 
 it("turns each section and batch chevron in place with its expanded state", () => {
-  const parent = row("Master", { isMaster: true });
-  const child = row("Child", { master: parent.ref, housed: true });
-  render(<Sidebar ports={setup([parent, child]).ports} />);
-  const section = screen.getByRole("button", { name: /Running/ });
+  const { at, show } = linked();
+  const parent = row("Master", { ...at("api"), isMaster: true });
+  show([parent, row("Child", { ...at("api"), master: parent.ref, housed: true }), row("Web build", at("web"))]);
+  const section = screen.getByRole("button", { name: /^API/ });
   const batch = screen.getByLabelText("Threads in Master");
   for (const [button, expanded] of [[batch, false], [section, true]] as const) {
-    const glyph = button.querySelector("svg")!;
+    // The chevron is the heading's last glyph: a place's mark comes before its name.
+    const chevron = () => [...button.querySelectorAll("svg")].at(-1)!;
+    const glyph = chevron();
     expect(button.getAttribute("aria-expanded")).toBe(String(expanded));
     expect(glyph.classList.contains("rotate-90")).toBe(expanded);
     fireEvent.click(button);
-    expect(button.querySelector("svg")).toBe(glyph);
+    expect(chevron()).toBe(glyph);
     expect(button.getAttribute("aria-expanded")).toBe(String(!expanded));
     expect(glyph.classList.contains("rotate-90")).toBe(!expanded);
   }
@@ -217,20 +221,23 @@ it("folds a remote child, replaces its pointer and keeps its saved anchors disti
   fireEvent.click(screen.getByText("Saved result"));
   expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: child.ref, workspaceKey: "code:mac:w", anchor: 7 }));
   expect(screen.getAllByText(/Saved result/)).toHaveLength(1);
-  fireEvent.click(screen.getByText("Running"));
-  expect(interest).toHaveBeenLastCalledWith([]);
+  // Folding the batch lets go of the child it showed.
+  fireEvent.click(screen.getByLabelText("Threads in Master"));
+  expect(interest).toHaveBeenLastCalledWith([master.ref]);
 });
-it("places the finish time beside the project or under the model beside the title", () => {
+it("places the finish time beside a LifeOS project, and beside the title where the project is a code one", () => {
   const { ports } = setup([
-    row("With project", { status: "done", projectName: "Pine" }),
-    row("Without project", { status: "idle" }),
+    row("Filed", { status: "done", projectName: "Pine", lifeosProject: true }),
+    row("In code", { status: "idle", projectName: "Oak" }),
   ]);
   render(<Sidebar ports={ports} />);
   fireEvent.click(screen.getByText("Show 2 finished"));
   const times = screen.getAllByText(dayTime(200));
   expect(times).toHaveLength(2);
   expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
-  const alone = screen.getByText("Without project").closest("button")!;
+  // A code project's name is on no row: the row at rest is its name and its time, one line.
+  expect(screen.queryByText("Oak")).toBeNull();
+  const alone = screen.getByText("In code").closest("button")!;
   expect(alone.querySelector(".local-heading[data-resting] .tabular-nums")?.textContent).toBe(dayTime(200));
   expect(alone.querySelector(".local-details")?.textContent).toBe("");
 });
@@ -318,10 +325,12 @@ it("puts each read thread in Recent once and drops removed rows", () => {
     changes: [],
     pins: [{ ref: { ...done.ref, seq: 1 }, available: true, ts: 0 }],
   };
-  const groups = scope(workspace, undefined, snap, results, {}, 0)!.groups;
-  expect([...groups.values()].map((items) => items.length)).toEqual([1, 0, 1, 1, 0, 1]);
-  expect(scope(workspace, undefined, snap, results, { Done: 200 }, 0)?.groups.get("Review later")).toHaveLength(1);
-  expect(scope(workspace, undefined, { ...snap, rows: [] }, results, {}, 0)?.groups.get("Review later")).toHaveLength(0);
+  const list = (seen = {}, from = snap) => scope(workspace, undefined, from, results, seen, 0)!.groups.get(PLACE)!
+    .map((item) => [item.row.title, section(item) ?? "Recent"]);
+  // One list under no heading, in the order of what each thread needs.
+  expect(list()).toEqual([["Ask", "Needs you"], ["Done", "Unread"], ["Wait", "Waiting"], ["Settled", "Recent"]]);
+  expect(list({ Done: 200 })).toEqual([["Ask", "Needs you"], ["Wait", "Waiting"], ["Done", "Review later"], ["Settled", "Recent"]]);
+  expect(list({}, { ...snap, rows: [] })).toEqual([]);
 });
 it("stops interest while the compact drawer is hidden and offers no native sidebar", () => {
   let resize: (width: number) => void = () => {};
@@ -412,16 +421,15 @@ it("keeps running rows stable, queued pointers waiting and avoids duplicate stat
     pendingChildren: [{ ref: { host: "mac", sessionId: "q" }, title: "Remote", status: "queued" }],
   });
   const { ports, snap } = setup([b, a, master, row("Decision", { status: "waiting", latestStep: "Needs you" })]);
-  const order = () =>
-    scope(workspace, undefined, snap, undefined, {}, 500)
-      ?.groups.get("Running")
-      ?.map((i) => i.row.title);
+  const list = () => scope(workspace, undefined, snap, undefined, {}, 500)!.groups.get(PLACE)!;
+  const order = () => list().filter((i) => section(i) === "Running").map((i) => i.row.title);
   expect(order()).toEqual(["A", "B"]);
   b.updatedAt = 400;
   expect(order()).toEqual(["A", "B"]);
-  expect(scope(workspace, undefined, snap, undefined, {}, 500)?.groups.get("Waiting")?.[0].row.title).toBe("Batch");
+  // The master waits on its queued thread, and leads the place all the same.
+  expect([list()[0].row.title, section(list()[0])]).toEqual(["Batch", "Waiting"]);
   render(<Sidebar ports={ports} />);
-  expect(screen.getAllByText("Needs you")).toHaveLength(2);
+  expect(screen.getAllByText("Needs you")).toHaveLength(1);
   fireEvent.click(screen.getByLabelText("Threads in Batch"));
   expect(screen.getByText("Queued")).toBeTruthy();
 });
@@ -444,10 +452,10 @@ it("limits mounted rows and subscriptions per section and focuses the first addi
   const rows = Array.from({ length: 45 }, (_, i) => row(`Run ${10 + i}`));
   const { ports, interest } = setup(rows);
   render(<Sidebar ports={ports} />);
-  expect(screen.getByText("45")).toBeTruthy();
+  expect(heads()).toEqual([]);
   expect(screen.queryByText("Run 50")).toBeNull();
   expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 40).map((item) => item.ref));
-  const more = screen.getByRole("button", { name: "Show more threads in Running" });
+  const more = screen.getByRole("button", { name: "Show more threads" });
   more.focus();
   expect(document.activeElement).toBe(more);
   // Native keyboard activation produces a click without a pointer count.
@@ -462,16 +470,15 @@ it("finds a hidden title and updates counts and interest when it changes", () =>
   const { ports, interest } = setup(rows);
   const view = render(<Sidebar ports={ports} />);
   const filter = screen.getByRole("searchbox");
-  fireEvent.click(screen.getByText("Running"));
   fireEvent.change(filter, { target: { value: "RUN 59" } });
-  expect(screen.getByText("1 of 50")).toBeTruthy();
+  expect(titles()).toEqual(["Run 59"]);
   expect(interest).toHaveBeenLastCalledWith([rows[49].ref]);
   view.rerender(<Sidebar ports={{ ...ports, activity: setup(rows.slice(0, 49)).ports.activity }} />);
   expect(screen.getByText("No matching threads")).toBeTruthy();
   expect(interest).toHaveBeenLastCalledWith([]);
   fireEvent.change(filter, { target: { value: "" } });
-  expect(screen.getByText("49")).toBeTruthy();
-  expect(screen.queryByText("Run 10")).toBeNull();
+  expect(titles()).toHaveLength(40);
+  expect(screen.queryByText("Run 50")).toBeNull();
 });
 
 it("keeps the selected running thread beyond the first page without mounting intervening rows", () => {
@@ -480,11 +487,10 @@ it("keeps the selected running thread beyond the first page without mounting int
   const target = rows[45];
   const current: Route = { version: 2, kind: "thread", thread: target.ref, workspaceKey: "code:box:w", target: workspace };
   render(<Sidebar ports={{ ...ports, getRoute: () => current }} />);
-  expect(screen.getByText("90")).toBeTruthy();
   expect(screen.queryByText("Run 54")).toBeNull();
   expect(screen.getByText("Run 55").closest("button")?.getAttribute("aria-current")).toBe("true");
   expect(interest).toHaveBeenLastCalledWith([...rows.slice(0, 40), target].map((item) => item.ref));
-  fireEvent.click(screen.getByLabelText("Show more threads in Running"));
+  fireEvent.click(screen.getByRole("button", { name: "Show more threads" }));
   expect(screen.getAllByText("Run 55")).toHaveLength(1);
   expect(document.activeElement).toBe(screen.getByText("Run 50").closest("button"));
   expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 80).map((item) => item.ref));
@@ -657,9 +663,9 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
   expect(screen.getByText("Rested").className).toContain("font-normal");
 });
 
-it("keeps a resting master's threads, the open row's mark and another project's name on a quiet line", () => {
+it("keeps a resting master's threads, the open row's mark and a LifeOS project's name on a quiet line", () => {
   const lead = row("Lead", { isMaster: true, status: "idle", readAt: 300 });
-  const far = row("Elsewhere", { status: "done", readAt: 300, projectName: "Pine" });
+  const far = row("Elsewhere", { status: "done", readAt: 300, projectName: "Pine", lifeosProject: true });
   const { ports } = setup([lead, row("Child", { status: "done", master: lead.ref, housed: true }), far]);
   const view = render(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, kind: "thread", thread: far.ref }) }} />);
   const master = screen.getByText("Lead").closest(".local-entry")!;
@@ -741,7 +747,8 @@ it("gives a project with nothing to show no room and a single project no heading
   cleanup();
   const { ports } = setup([row("Alone")]);
   render(<Sidebar ports={ports} />);
-  expect(heads()).toEqual(["Running1"]);
+  expect(heads()).toEqual([]);
+  expect(document.querySelector("section [aria-expanded]")).toBeNull();
 });
 
 it("keeps a master's threads under it and names the other project they run in", () => {
@@ -873,4 +880,73 @@ it("opens no empty menu from the heading of a project this computer may not chan
   expect(screen.queryByRole("menu")).toBeNull();
   holds.mockRestore();
   may.mockRestore();
+});
+
+it("lists a tab of one place under no heading, its masters first and a gap before the other threads", () => {
+  const live = row("Live master", { isMaster: true, createdAt: 10 });
+  const newer = row("Newer master", { isMaster: true, status: "idle", needsYou: true, createdAt: 20 });
+  const rested = row("Rested master", { isMaster: true, status: "idle", readAt: 300, createdAt: 30 });
+  const { ports } = setup([
+    row("Build", { busySince: 5 }),
+    rested,
+    row("Ask", { status: "idle", needsYou: true }),
+    live,
+    row("News", { status: "done", readAt: 0 }),
+    newer,
+  ]);
+  render(<Sidebar ports={ports} />);
+  // No heading says a state or names the place: each row says its own.
+  expect(heads()).toEqual([]);
+  for (const word of ["Running", "Unread", "Recent", "Masters", "Threads"]) expect(screen.queryByText(word), word).toBeNull();
+  expect(titles()).toEqual(["Newer master", "Live master", "Rested master", "Ask", "Build", "News"]);
+  // The masters stand together; the first other thread is the row after them.
+  const masters = document.querySelector(".local-masters")!;
+  expect(titles(masters)).toEqual(["Newer master", "Live master", "Rested master"]);
+  expect(titles(masters.nextElementSibling!)).toEqual(["Ask"]);
+  expect(document.querySelectorAll(".local-masters")).toHaveLength(1);
+});
+
+it("says Needs you on a folded master in a tab of one place, and stops when the thread shows", () => {
+  const master = row("Batch", { isMaster: true, status: "idle" });
+  const { ports } = setup([master, row("Asker", { master: master.ref, housed: true, needsYou: true, status: "idle" })]);
+  render(<Sidebar ports={ports} />);
+  expect(titles()).toEqual(["Batch"]);
+  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Batch");
+  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
+  expect(screen.getAllByText("Needs you")).toHaveLength(1);
+  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Asker");
+});
+
+it("steps with the arrow keys from a master across the gap and on into the next place", () => {
+  const { at, show } = linked();
+  show([
+    row("Api thread", at("api")),
+    row("Api master", { ...at("api"), isMaster: true, status: "idle", readAt: 300 }),
+    row("Docs thread", at("docs")),
+  ]);
+  const stop = (title: string) => screen.getByText(title).closest<HTMLElement>(".local-thread")!;
+  stop("Api master").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(stop("Api thread"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(stop("Docs thread"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(stop("Api master"));
+  // One stop in a place, whichever side of the gap it is on.
+  expect(document.querySelectorAll("section")[0].querySelectorAll("[tabindex='0']")).toHaveLength(1);
+});
+
+it("never cuts a master at the 40-row page: the page counts the other threads", () => {
+  const masters = Array.from({ length: 3 }, (_, i) => row("Master " + i, { isMaster: true, status: "idle", readAt: 300, createdAt: i }));
+  const rows = Array.from({ length: 45 }, (_, i) => row(`Run ${10 + i}`, { busySince: i }));
+  const { ports, interest } = setup([...rows, ...masters]);
+  render(<Sidebar ports={ports} />);
+  expect(titles(document.querySelector(".local-masters")!)).toHaveLength(3);
+  expect(titles()).toHaveLength(43);
+  expect(screen.getByText("Run 49")).toBeTruthy();
+  expect(screen.queryByText("Run 50")).toBeNull();
+  expect(interest).toHaveBeenLastCalledWith([...masters, ...rows.slice(0, 40)].map((item) => item.ref));
+  fireEvent.click(screen.getByRole("button", { name: "Show more threads" }));
+  expect(titles()).toHaveLength(48);
 });

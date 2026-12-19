@@ -59,7 +59,6 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
     <aside className="local-activity p-4" aria-label="Workspace activity">
       <Region loading label="Loading threads" snap bones={
         <div className="grid gap-2">
-          <span className="font-semibold">Running</span>
           <span className="local-title">Thread title</span>
           <span className="local-details">Current step</span>
         </div>
@@ -169,7 +168,7 @@ function List({
           item={item}
           rename={env && registry.holds(env) && linkMay(env, "session.rename") && ports.rail?.onRenameSession ? rename : undefined}
           section={section}
-          needs={!!projects && !item.row.needsYou && !expanded(key) && stateOf(item) === "Needs you"}
+          needs={!item.row.needsYou && !expanded(key) && stateOf(item) === "Needs you"}
           offline={isOffline(hosts.get(ref.host))}
           showHost={showHost}
           current={key === selected}
@@ -217,7 +216,10 @@ function List({
   }
   const projectRows = () => menu ? rowsOf(menu.group) : [];
   for (const [name, roots] of groups) {
-    const folded = nested ? folds[name] : searchFolds[name];
+    const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
+    // A tab of one place has no heading: nothing names the place twice, and nothing folds it.
+    const headed = !!home || !!projects;
+    const folded = headed && (nested ? folds[name] : searchFolds[name]);
     const candidates = nested ? roots : all(roots);
     let items = candidates;
     if (term) {
@@ -227,53 +229,58 @@ function List({
       hidden += roots.length - active.length;
       if (!showFinished) items = active;
     }
-    const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
     if (!items.length && (!home || term)) continue;
-    const title = projects?.get(name) ?? name;
+    const title = projects?.get(name) ?? (home ? name : "");
+    // Masters hold the head of their place and are never paged: the page counts the other threads.
+    const masters = !home && nested ? items.filter(item => item.row.isMaster) : [];
+    const others = masters.length ? items.filter(item => !item.row.isMaster) : items;
     const project = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     const limit = limits[name] ?? PAGE_SIZE;
     // Keep a deep selection visible without subscribing to every page above it.
-    const current = selected && items.length > limit
-      ? items.find((item, index) => index >= limit && (threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref))))
+    const current = selected && others.length > limit
+      ? others.find((item, index) => index >= limit && (threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref))))
       : undefined;
-    const hasMore = items.length > limit + (current ? 1 : 0);
+    const hasMore = others.length > limit + (current ? 1 : 0);
     sections.push(
       <section key={name}>
-        <ItemButton
-          className="local-toggle local-section"
-          aria-expanded={home ? undefined : !folded}
-          aria-label={home && !items.length ? "Open " + title : undefined}
-          onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
-          onContextMenu={project && (event => {
-            event.preventDefault();
-            event.stopPropagation();
-            options(project, event.currentTarget);
-          })}
-          onKeyDown={project && (event => {
-            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-            event.preventDefault();
-            options(project, event.currentTarget);
-          })}
-        >
-          {project && <ProjectMark group={project} tab={tab} />}
-          {items.length ? (
-            <>
-              <span className="truncate font-semibold">{title}</span>
-              <span className="shrink-0 text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
-            </>
-          ) : (
-            <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
-          )}
-          {folded && projects && items.some(item => stateOf(item) === "Needs you") && (
-            <StatusMark state="waiting" className="ml-auto shrink-0" />
-          )}
-          {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folded && "rotate-90")} />}
-        </ItemButton>
-        {!folded && items.slice(0, limit).map((item) => line(item, title))}
+        {headed && (
+          <ItemButton
+            className="local-toggle local-section"
+            aria-expanded={home ? undefined : !folded}
+            aria-label={home && !items.length ? "Open " + title : undefined}
+            onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
+            onContextMenu={project && (event => {
+              event.preventDefault();
+              event.stopPropagation();
+              options(project, event.currentTarget);
+            })}
+            onKeyDown={project && (event => {
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+              event.preventDefault();
+              options(project, event.currentTarget);
+            })}
+          >
+            {project && <ProjectMark group={project} tab={tab} />}
+            {items.length ? (
+              <>
+                <span className="truncate font-semibold">{title}</span>
+                <span className="shrink-0 text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
+            )}
+            {folded && projects && items.some(item => stateOf(item) === "Needs you") && (
+              <StatusMark state="waiting" className="ml-auto shrink-0" />
+            )}
+            {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folded && "rotate-90")} />}
+          </ItemButton>
+        )}
+        {!folded && masters.length > 0 && <div className="local-masters">{masters.map((item) => line(item, title))}</div>}
+        {!folded && others.slice(0, limit).map((item) => line(item, title))}
         {!folded && hasMore && (
           <ItemButton
             className="local-toggle"
-            aria-label={`Show more threads in ${title}`}
+            aria-label={headed ? `Show more threads in ${title}` : undefined}
             onClick={(event) => {
               focusNext.current = event.currentTarget.previousElementSibling;
               setLimits((prev) => ({ ...prev, [name]: limit + PAGE_SIZE }));

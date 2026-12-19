@@ -69,10 +69,14 @@
   color: var(--foreground);
 }
 /* A dormant row and a card stand a card's gap and a half apart, whichever comes first: the
-   list has no heading between the two in a tab of several projects. */
+   list has no heading between the two. */
 .local-activity div:has(> .local-entry:not([data-dormant])) + div:has(> .local-entry[data-dormant]),
 .local-activity div:has(> .local-entry[data-dormant]) + div:has(> .local-entry:not([data-dormant])) {
   margin-top: 8px;
+}
+/* A place's masters lead it. The other threads start a group's gap below them. */
+.local-activity .local-masters + div {
+  margin-top: 16px;
 }
 .local-entry[data-offline] :is(.local-title, .local-details, .local-details .text-foreground, .local-heading .tabular-nums) {
   color: var(--faint-foreground);
