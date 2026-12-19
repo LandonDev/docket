@@ -6748,19 +6748,35 @@ Use one activity list for a job and its repos across computers. Show
 the step and model on each thread. Add a host glyph only when the list
 spans computers. Keep that choice through filters and folds. Chats and
 Work Chats use plain headings. An empty Work Chats list needs one muted
-line. Leave off the zero. Head each place of a tab with its masters:
-live ones newest first, then those at rest. Needing him, failing or
-being read moves no master: it says Needs you on its own row. Coming to
-rest moves it below the live ones, and starting again moves it back. A
-folded master that holds a need carries the Needs you mark, in Chats and
-Work Chats too. Leave 16px, then
-list the other threads by state. Use no state heading and no word for
-the two groups. A tab of one place has no heading. Name no code project
+line. Leave off the zero. Start the column's head with New thread, then
+the Filter, then Thread actions; draw the top row's New thread only
+while the column's is off screen. Put **Needs you** first in every tab,
+with its count and no fold: every thread whose own row needs him, each by
+itself, naming its place and its master, with what it needs whole under
+its name and a 28px slot for Clear at its right end. List a thread there
+or in its place, never both, and say its need nowhere else in the tab.
+Then list each place. In a place put what is at work first, masters
+before threads, with the working mark before each live time. Leave 16px,
+then the masters at rest, then the other threads by state. Use no state
+heading but Needs you and no word for the groups inside a place. Give
+each heading the place's count and, at its right edge, the tab's working
+mark with the number at work under it: the headings add up to the tab's
+number. Fold a place three ways, open, running only with one Show N more
+row, and closed, by a press on its heading; name the three in its menu
+and offer all places at once in Thread actions. Start a tab of more than
+five places on running only. Save the folds and the order of the places
+with the workspace. In the column show a model's mark alone. A tab of one
+place has no heading. Name no code project
 on a row or on Overview's place line: name only another repo of the tab,
 with its mark, a LifeOS project, or the master of a batch thread found
-alone. A master takes no colour. On a finished row that names a place,
-put it on the left and the time on the right of one line. Without one,
-put a lone finish time under the model beside the title. Use the same continuous
+alone. A master takes no colour. Keep a row at rest to one 28px line: the
+name, then at the right the place it names and the time. Give a master
+that is over no fold: its last status and its thread count under its name
+for two days, then one line with the count before the day. Under an open
+master list only the threads still out, with one Finished row for the
+rest. Fill every bar by the percent its card prints, never by a count,
+and leave it empty with no estimate; a master's progress line is the bar,
+the threads of the pass, the percent and the about-time. Use the same continuous
 progress bar as Overview. Drop full bars on finished rows and keep the
 batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a

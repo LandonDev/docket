@@ -404,7 +404,7 @@ Read the file a task touches before changing that subject.
   One tab per job with repos or standalone repo. Tabs count threads at work (`workingByTab`).
   Lists and Overview start on Active (activity/membership.ts). Overview fits panels, briefs or rows.
   Up to four live panels; none moves a read mark. Space peeks, Enter opens.
-  Only his window's press clears a Needs you (`needClear.ts`). Order, visibility, colour, mascot and page stars sync by workspace key. [524 pilot](docs/agents/one-docket-pilot.md).
+  Only his window's press clears a Needs you (`needClear.ts`). Order, visibility, colour, mascot, stars, places and folds sync by key. [524 pilot](docs/agents/one-docket-pilot.md).
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.

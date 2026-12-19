@@ -404,10 +404,12 @@ live in `features/workspaceMenu`. The New workspace dialog lives in
 Mark all read, Pause all, Resume all, Stop all, Archive done and Archive
 dormant threads are one set of rows (`threadRows`,
 `features/workspaceMenu/actions.ts`) with two doors: the tab’s menu, and
-**Thread actions** at the head of the side column, beside the Filter
+**Thread actions** at the head of the side column, after the Filter
 field. The head’s button is there because a right-click menu is easy to
-miss. It shows only in a workspace, and only where this window may
-operate one of the tab’s computers.
+miss. Those rows show only where this window may operate one of the
+tab’s computers. The same menu holds the column's own choices: Show
+finished threads, and in a tab of several places Show running only, Open
+all and Close all.
 
 The rows act on the tab’s threads by membership (`threadWorkspace`): the
 job’s own, each linked repo’s, and the threads a master keeps under it.
@@ -456,7 +458,7 @@ narrow window when a top bar shortcut drops out.
 | Search and Inbox (53, 54) | Search in the top bar. Inbox has a wide-screen shortcut. Pages → Docket also offers both. |
 | Notes, Masters, Computers, Mark all read, Accounts and Stats (55, 57–60) | Pages → Docket on desktop. Mark all read sits at the foot of Pages. |
 | A workspace’s Mark all read and fleet switches (19, 20) | The tab’s menu, or Thread actions at the head of Activity. Overview → Unread has Mark all read for the threads it lists. |
-| New thread, thread list and chat tabs (67, 69, 70) | New thread in the top bar. Select a row in Activity or return to an open chat in the footer. **All chats** searches history. |
+| New thread, thread list and chat tabs (67, 69, 70) | New thread at the head of the side column, and in the top bar while that column is off screen. Select a row in Activity or return to an open chat in the footer. **All chats** searches history. |
 | Working (72) | Overview → Running. |
 | Window controls and development label (74, 76) | The frame reserves room for window controls. The development label belongs to development builds. |
 
@@ -501,37 +503,101 @@ the repo's row. File search still reads every copy.
 threads in a single list. A batch has one root. Expand it to see the
 whole batch. The master board keeps every thread.
 
-Every tab lists by place. A tab of one place (a job with no repo, or one
-repo) has one group and no heading: the tab already names it. A tab with
-several projects lists them (`projects` in the scope's answer): the job's
-own threads under the job's name, then each linked repo under its name, in
-the order the repos were linked (`tab.code`, by the link's `madeAt`).
-That order never follows activity, so an update cannot move a project.
+Every tab reads as one column, top to bottom (`column` in
+`features/sidebar/column.ts`, over the scope's groups).
 
-In each place the masters come first, in one block (`.local-masters`):
-live masters, newest made first, then masters at rest by their last
-update (`rested`, scope.ts: a master that is a quiet row once read, so
-reading one moves nothing). Needing him, failing or being read moves no
-master. Coming to rest moves it below the live ones, and starting again
-moves it back. It says Needs you, its count or its time on its own row,
-and the tab and Overview raise what needs him. 16px under the masters come the other threads in
-state order: Needs you, Running, Unread, Waiting, Review later, Recent.
-Each row says its own state. No tab has a state heading, and nothing
-says "Masters" or "Threads". A root runs under the project of its own
-workspace, else under the job. A master's threads stay under the master.
-A Work chat that starts a thread is a master from that start, as a code
-chat is, so it leads its place with the threads it started under it and
-none of them stays at the top of the tab (master-threads.md "A Work
-chat's earlier starts"). A chat he pins with Make master thread takes
-in the threads it started the same way. A thread brought in this way
-keeps its unread mark until he reads it or it runs again, and the folded
-master reads unread while it holds one (read-and-unread.md). In Work Chats the list keeps its
-order by last update and the threads still fold under their master.
-A project with nothing to show takes no room. Folding works one project at
-a time. The 40 row page counts a place's other threads alone, so no master
-waits behind Show more threads. Folds last as long as the window. A title
-search lists its hits flat, with no gap. Chats lists keep their order by
-last update.
+**The head** holds New thread, the Filter field when the list has one, and
+Thread actions. New thread stands first, on the rows' mark axis, so it
+keeps one position whether or not the Filter shows. It is the top row's
+button moved here (`ports.newThread`). The top row draws its own only
+while the column's is off screen: on Overview, on a page with no column,
+with the column folded or its drawer closed (`.one-new`, frame.css).
+
+**Needs you** comes first, with its count, above every place. It holds
+every thread of the tab whose own row needs him (`ownNeed`): a master, a
+batch thread, a plain thread, a Work thread. Each stands by itself. It
+names the repo it runs in, or the place it is listed in, where the tab
+has several places, and its master when it is a batch thread. Under its
+name it says what it needs, whole, and its right end keeps a 28px slot for
+Clear so nothing moves when Clear shows. A thread listed here is listed
+nowhere else. Its master keeps counting it and says nothing of it, and no
+heading carries its mark. No fold hides the group. When the need ends or
+he clears it, the row returns to its place. origin/master draws no Needs
+you mark on a tab: the group's count is `column(...).needs.length`, the
+one rule a tab's mark should read when it has one.
+
+**Then each place.** A tab of one place (a job with no repo, or one repo)
+has no heading: the tab already names it, and nothing folds. A tab of
+several lists the job's own threads under the job's name, then each
+linked repo under its name, in the order he gave them and, for a place he
+never moved, the order the repos were linked (`orderPlaces`). That order
+never follows activity. He moves a place by dragging its heading
+(`useSortable`, as the tabs move) or with **Move up** and **Move down**
+in the heading's menu. A move swaps a place with the next one drawn, so
+it always shows.
+
+In a place what is at work leads (`.local-working`): its masters, then
+its threads. A row is at work when it or a thread under it counts in the
+tab's working number (`workOf`, the sum of `atWork` that `workingByTab`
+makes), so the column and the top row never disagree. 16px below come the
+masters at rest in one block (`.local-masters`), then the other threads in
+state order: Unread, Waiting, Review later, Recent. A heading says the
+place's name and how many threads it lists, and at its right edge the
+tab's own working mark with the number of threads at work listed under
+it. The headings' numbers, with the Needs you heading's, add up to the
+tab's number in the top row.
+
+**A place has three folds** (`Fold`, `nextFold`): open, with everything;
+running only, with the heading, what is at work and one **Show N more**
+row that opens it; and closed, with the heading alone, which then also
+says how many threads under it are unread. A press on the heading steps
+through them, and its menu names the three. With nothing at work the
+middle fold shows what the closed one does, so a press there opens the
+place. A place folded to running only still shows the thread he has open.
+Thread actions sets every place at once: **Show running only**, **Open
+all**, **Close all**. A place he never folded is open in a tab of up to
+five places and running only in a tab of more (`defaultFold`), counted
+by the tab's places, so activity never flips it.
+
+The folds and the order are his choices for the workspace. They are saved
+in the workspace layout record, on the tab's row: `places` is the order
+and `folds` the fold of each place, each with one stamp, newest wins
+(src/shared/workspaceLayout.ts, `setSide` and `side` in features/layout).
+They reach his other computers with the tab order. A computer on an
+older build drops the two fields from what it reads and keeps working,
+and a record without them changes neither. A window that may not save (a
+follower, a read-only link, a place whose key no other computer knows
+yet) keeps the choice until it closes.
+
+A root runs under the project of its own workspace, else under the job.
+A master's threads stay under the master. A Work chat that starts a
+thread is a master from that start, as a code chat is, so it leads with
+the threads it started under it and none of them stays at the top of the
+tab (master-threads.md "A Work chat's earlier starts"). A chat he pins
+with Make master thread takes in the threads it started the same way. A
+thread brought in this way keeps its unread mark until he reads it or it
+runs again, and the master reads unread while it holds one
+(read-and-unread.md). A project with nothing to show takes no room.
+
+**A master's fold** lists only its threads that are still out: at work,
+queued, paused or held, with an unread one and the one he has open
+(`batchRows`). Everything over, done, idle, failed or stopped, folds
+under one **Finished** row at the top of the list, with its count. It is
+closed until he opens it and closed again in a new window; open, it shows
+40 threads a page. A failed thread that needs him is in Needs you, so
+Finished holds none he must act on. A sub-master follows the same rule in
+its own fold. **A master with nothing at work and nothing owed has no
+fold**: its row says what it ended on, and its board holds its threads.
+One that holds the open thread keeps its fold, so the open row has a
+place.
+
+The 40 row page counts a place's threads that are not masters, those at
+work first, so no master waits behind Show more threads. A title search
+lists its hits flat under each place's heading, with no group and no
+fold but the heading's own. In Chats and Work Chats the two lists keep
+their order by last update and their one heading each; a folded master
+there still carries the Needs you mark of a thread under it, since those
+lists have no group.
 
 No row names a code project: the tab and the heading say it. A row names
 a place only when it runs in another repo than its section's, as a
@@ -574,12 +640,10 @@ the mark itself in Pages' Code rows, and Customize… under the repo's name
 in the footer's menu. A project this computer may change
 nothing about opens no menu and offers no button.
 
-With no Needs you heading, a folded batch or project must still say when
-a thread inside needs him. The master's row carries the Needs you mark
-while its batch is folded (`needs` on `ActivityLine`), in Chats and Work
-Chats too, and a folded project's heading carries it beside the count. Neither says Running or
-any other state. The arrow keys step from a section's last row to the next
-section's first, over a folded one (`useRowKeys`, in every tab).
+The arrow keys run through the column in the order it reads: the Needs
+you rows, then each place's rows, from a section's last row to the next
+section's first, over a folded one (`useRowKeys`, in every tab). In an
+open master they pass its count, the Finished row, then its threads.
 
 A thread whose sends wait in the Outbox reads Needs you, master or not
 (`withHeldSends`, `features/activity/heldSends.ts`; `needsHim` picks the
@@ -610,7 +674,8 @@ words come before a held send's, one row saying one thing.
 
 Overview's panel, tile and Peek say the same words as the row's detail
 (`features/overview/facts.ts`), in place of a count of Outbox items;
-under the Needs you heading the words stand alone. The open thread names
+in the side column's Needs you group the row draws the amber mark and the
+words, with no "Needs you" before them: the heading says it. The open thread names
 the need once above the composer with Open, at rest and while a turn
 runs (`NeedLine`, docs/DESIGN.md "The slot above the composer"), so a
 Needs you row of a plain thread leads to the thing it needs.
@@ -624,11 +689,20 @@ item whose writer has no row waits for ever, and Open shows one item at
 a time where the Outbox is the better door for several.
 
 A master's card counts the pass now on, not the batch's whole history
-(`batchPass` and `passWords` in scope.ts, over `passOf` in
-src/shared/batchPass.ts; master-threads.md "A pass"). In a pass it reads
-"1 of 5 threads" over its bar, with the batch's whole count once beside
-it ("57 total") only when that differs. At rest it says the whole count
-alone ("57 threads") and draws no bar. Overview's panel head says the
+(`batchPass` in scope.ts, over `passOf` in src/shared/batchPass.ts;
+master-threads.md "A pass"). Its progress line is its fold's button and
+holds four things: the bar across, and under it the threads of the pass
+("1/5 threads", `passCount`), the percent and the about-time. The
+batch's whole count is not on it: it is the done master's summary and
+the Finished row's number. **The bar's fill is the percent the card
+prints**, one number from one selector (`estimatedPercent`,
+features/activity/progress.tsx, which Overview reads too): the host's
+estimate of the work behind the batch over the work expected, each
+thread by its own expected work, for the pass now on (eta/host.ts
+`batchProgress`), never the count of threads done. A thread's checklist
+bar reads the same number. With no estimate the bar has no fill and the
+card prints no percent. At rest a master says the whole count alone
+("57 threads") and draws no bar. Overview's panel head says the
 same words. Its mini board leaves out the threads that finished before
 the pass began (`earlier` on the item); one of those that still needs
 him stays. The host's percent and "Waiting on 3 of 5 threads" follow the
@@ -645,21 +719,35 @@ done; a finished thread woken in a later pass brings all its recorded
 work into the percent; and a batch that last rested before `doneAt`
 existed may jump once at its first pass.
 
-A row tells a thread at work from one at rest by its shape. A thread at
-work, and one that wants him or is held (Needs you, an unread result,
-queued, paused, stopped, failed), keeps the full card: title, model, step
-lines, its clock or its counts. A dormant row is one line: the mark, the
-name in the muted ink and regular weight, and the time on the right.
-`dormant(item)` in sidebar/scope.ts is the one rule: `finished(item)`,
-no action pending, and no section but Review later. The card draws it
-from `data-dormant` (sidebar.css). A dormant row drops the model name,
-the step lines and the clock; it keeps a second muted line only for
-another repo's name, a LifeOS project, a computer, or a checklist it rested short of,
-and a master at rest keeps its "57 threads" fold. The open row keeps its
-name in the full ink. A dormant row and a card stand 8px further apart
-where they meet, whichever comes first. Nothing here animates. A bar is work under way: a thread that
-rested short of its list says "8 of 9 tasks" with no bar, as a master at
-rest says its count with none.
+A row tells a thread at work from one at rest by its shape and its
+place. A thread at work leads its place and carries the working mark
+before its live time. It, and one that wants him or is held (an unread
+result, queued, paused, stopped, failed), keeps the card: the title, the
+model's mark alone (the column is too narrow for its name, which the tip
+gives; the phone's full-width list shows it), the step lines, its clock
+or its counts. A dormant row is one line of 28px: the mark, the name in
+the muted ink and regular weight, and at the right edge the place it
+names, then the time, then the computer where the list spans several.
+The name gives way first, down to 96px, then the place; the time never
+does. `dormant(item)` in sidebar/scope.ts is the one rule:
+`finished(item)`, no action pending, and no section but Review later.
+The card draws it from `data-dormant` (sidebar.css). A dormant row drops
+the model, the step lines and the clock; it keeps a second muted line
+only for a checklist it rested short of.
+
+A master that is over is dormant too, with no fold and no chevron. For
+48 hours after it rested it says the status it ended on under its name,
+with how many threads it ran at the right ("65 threads"). After that, or
+with no status, it is one line: the name, the count, and the day alone
+(`dayShort`), since the line has no room for the hour too. A master that
+is unread or needs him is not over for this: it keeps its card and its
+fold. The landed count is not on the row: the window's row does not hold
+it, and the board says it.
+
+The open row keeps its name in the full ink. A dormant row and a card
+stand 8px further apart where they meet, whichever comes first. Nothing
+here animates. A bar is work under way: a thread that rested short of
+its list says "8 of 9 tasks" with no bar.
 
 A running row's time moves each second in a leaf of its own
 (`Elapsed`, features/activity/Elapsed.tsx): the row carries
@@ -690,9 +778,11 @@ tile, mini board and Peek all follow; the footer reads the same brief
 (`useFooterMasters`, footer/details.ts). Needs you still comes first. A
 paused, failed or stopped child lifts nothing: the row says Watching.
 
-In the side column, **Show 12 finished** reveals the hidden rows.
-**Hide 12 finished** hides them again. Each list remembers the choice by workspace and window slot
-in `features/activity/reveal.ts`. Search includes hidden titles and batch
+The side column hides finished threads until he asks: **Show finished
+threads** in Thread actions is the one switch, ticked while they show,
+with how many it hides. A list with nothing but finished threads draws
+one row, **Show 12 finished**, as the way to them. Each list remembers
+the choice by workspace and window slot in `features/activity/reveal.ts`. Search includes hidden titles and batch
 children without changing that choice.
 
 Show a computer glyph only if
