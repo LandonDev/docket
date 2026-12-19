@@ -318,7 +318,10 @@ a rebase conflict had waited a median 21 minutes for nothing; the thread sat in 
   before any review or wait in line" (`MergeRefusal.conflicts`), and so does a rebase that is not the merge a review
   would read (`flattened`). A trial that cannot run (no checkout, git failing) is no verdict: the landing goes on and
   the rebase under the lock decides, as before. A project thread's landing, which never rebases, hears "The target
-  moved" at the call instead of after its review. `rebaseOnto` is now `rebaseIn` (the rebase alone) and
+  moved" at the call instead of after its review. The trial takes its turn with the repo's other checkout jobs
+  (`oneAtATime`): behind a stack's rebases or its checkout being pointed, a call can wait a few seconds before it
+  answers or lets go. The `try` checkout is kept, as the gate's is: one more tree per repo on disk (about 120 MB here),
+  and no `worktree add` at each call. `rebaseOnto` is now `rebaseIn` (the rebase alone) and
   `bringAlong` (the branch and its worktree moved to the result), unchanged in what they do.
 - **A landing in line frees its call.** When the landing's stage turns to the queue with a run ahead of it
   (`waitsInLine`), every call on it lets go at once with "NOT LANDED YET. The landing of <branch> into <target> waits
@@ -345,6 +348,10 @@ a rebase conflict had waited a median 21 minutes for nothing; the thread sat in 
     row and review row, and tells the batch (`onLanded`) as a lone one does. Only then is each branch brought along
     to its commit (`bringAlong`); one that cannot be (work not committed in its way, a commit made meanwhile) has
     landed all the same, and its answer says to rebase there.
+  - The merge refused with nothing merged (the target moved under the stack: a push of his, Merge anyway): no one is
+    refused for it and no row is written. Each goes back in line, the one whose turn it was goes on by itself, and
+    each is rebased again at its turn. A merge that went in here and could not be pushed, or that cannot be read
+    back, is each member's answer, with its green row.
   - Red, cut short, or a member falling out after the check (moved, cancelled, his access lowered): nothing merges
     and no branch has moved. A red check is no landing's verdict and lands no row. Each landing goes back to its
     place and, after a red check, lands by itself from there (`Flight.alone`), so the bad branch alone is held, by
@@ -358,7 +365,14 @@ a rebase conflict had waited a median 21 minutes for nothing; the thread sat in 
     A rider waits no more and runs nothing; the taker ends it with its answer (`done`) or puts it `back` in the place
     its join time gives it. A turn that ends with a rider still taken puts it back, so no run is lost. A rider's place
     across a restart stays written until it is done, and its landing keeps `landing:rearm:` at its `gate` stage: a
-    host that stops mid-stack has merged nothing, and the boot runs each again in its place (`rearm`).
+    host that stops mid-stack has merged nothing, and the boot runs each again in its place (`rearm`). A stack that
+    throws after it took its riders puts each back with its line saying it waits again (`land`'s catch).
+  - What the expected times read: a rider's run ends with the stack (`onRun` for each, its length the shared check's
+    from the moment it was taken), so each rider teaches a check's length honestly; and a row of landings waiting one
+    after another costs one check of their kind ahead of a thread, `STACK_MAX` at a time (eta/host.ts
+    `gateAheadMs`; a landing that will not ride, a project thread's or one its batch holds, is counted the same, so a
+    row may run longer than the time says). A call that let go teaches no land phase (track.ts `Run.letGo`,
+    replay.ts `learn`): the worked clock stops while the thread waits, so the run's land phase would read seconds.
 
 Times, from `bun run script:e2e-landing-queue` (in process, isolated data and Aliax folders, real git, the real tool
 and queue, a 15 s check standing in for the typecheck), on master's code before this and on this:
@@ -368,6 +382,11 @@ and queue, a 15 s check standing in for the typecheck), on master's code before 
 | Five clean branches | 5, 79 s | 1, 16 s | 16–79 s before, under 0.2 s after |
 | A conflict in the middle (with master) | 2, 32 s; the conflict said at 16 s | 1, 16 s; the conflict said at the call | |
 | A failing check in the middle | 3, 48 s | 4, 64 s | |
+
+The same run with the repo's real `guards` step beside the stand-in (the checks branch, e02b459e3, is "before"):
+five clean branches 5 typecheck-and-guards runs and 80 s before, 1 and 16 s after; a conflict 2 runs and 32 s before
+(said at 16 s), 1 and 16 s after (said at the call); a red check or a red guard in the middle 3 runs and 48 s before,
+4 and 64 s after.
 
 The last row is the price of a red stack: one check more than landing each alone. About 3% of landings were held on
 typecheck (65 of 2,069), so a shared check pays for it many times over. No bisecting is built.

@@ -4318,7 +4318,7 @@ describe('the line at the merge queue, for a landing still to come', () => {
   })
 
   it('counts the runs standing on the queue now, less what will have run by the time the thread gets there, and then its own check', () => {
-    const line: { label: string; owner?: string }[] = []
+    const line: { label: string; owner?: string; key?: string }[] = []
     const r = rig({ gateLine: () => line })
     batch(r)
     slowChecks(r)
@@ -4328,13 +4328,26 @@ describe('the line at the merge queue, for a landing still to come', () => {
     for (let i = 0; i < 6; i++) line.push({ label: 'land', owner: 'a' })
     r.clock.now += 2_000
     const waited = r.etas.eta(meta)!
-    // Six runs of twenty minutes stand ahead; the thread is some minutes from its call, so most of them still
-    // will, and its own check of twenty follows them: a call's whole length, less the usual minute.
+    // Six landings stand ahead, waiting one after another: the first whose turn comes takes the rest, and they share
+    // one check of twenty minutes (mergeReview.ts `landStack`). The thread is some minutes from its call, so most of
+    // it still stands then, and its own check of twenty follows: a call's whole length, less the usual minute.
     const wait = queueWait(waited)!
     expect(wait.ahead).toBe(6)
-    expect(wait.ms).toBeGreaterThan(115 * MIN)
-    expect(wait.ms).toBeLessThan(140 * MIN)
-    expect(waited.at).toBeGreaterThan(plain.at + 110 * MIN)
+    expect(wait.ms).toBeGreaterThan(20 * MIN)
+    expect(wait.ms).toBeLessThan(31 * MIN)
+    expect(waited.at).toBeGreaterThan(plain.at + 20 * MIN)
+    // Nine share two checks: a stack holds eight at most.
+    for (let i = 0; i < 3; i++) line.push({ label: 'land', owner: 'a' })
+    r.clock.now += 2_000
+    const nine = queueWait(r.etas.eta(meta))!
+    expect(nine.ms).toBeGreaterThan(wait.ms + 15 * MIN)
+    expect(nine.ms).toBeLessThan(wait.ms + 21 * MIN)
+    line.splice(6)
+    // A batch's gate between them ends a row: the landings either side of it are two checks, and the gate a third.
+    line.splice(3, 0, { label: 'gate Batch', key: 'm/gate' })
+    r.clock.now += 2_000
+    expect(queueWait(r.etas.eta(meta))!.ms).toBeGreaterThan(wait.ms + 35 * MIN)
+    line.splice(3, 1)
     // A queue that will have run out by the time it gets there is no wait at all.
     line.splice(0, 6)
     r.clock.now += 2_000
@@ -4350,14 +4363,15 @@ describe('the line at the merge queue, for a landing still to come', () => {
   it('reads when the thread will call from its own list where the list names the landing: a queue still ahead then is counted', () => {
     // Ten minutes of work, then "Land with merge_branch" of forty by its own word: the call is ten minutes off, not
     // fifty, so a thirty-minute queue is still twenty minutes deep when it gets there.
-    const line: { label: string; owner: string }[] = []
+    const line: { label: string; owner?: string; key?: string }[] = []
     const r = rig({ gateLine: () => line })
     batch(r)
     for (let i = 0; i < 5; i++) r.etas.gateRan(10 * MIN, { label: 'land', owner: 'a' })
     const meta = started(r, 'a', { masterId: 'm' } as Partial<SessionMeta>)
     estimate(r, 'a', [5, 5, 40])
     const plain = r.etas.eta(meta)!
-    line.push({ label: 'land', owner: 'x' }, { label: 'land', owner: 'y' }, { label: 'land', owner: 'z' })
+    // Three runs that share no check (batches' gates, ten minutes each here): thirty minutes of queue.
+    line.push({ label: 'gate One', key: 'm1/gate' }, { label: 'gate Two', key: 'm2/gate' }, { label: 'gate Three', key: 'm3/gate' })
     r.clock.now += 2_000
     const eta = r.etas.eta(meta)!
     const wait = queueWait(eta)!
