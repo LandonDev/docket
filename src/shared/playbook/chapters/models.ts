@@ -12,7 +12,7 @@ One untried model for every role is how a batch went worst; try a new model on a
 
 Effort and window. High or above for everything unless he says otherwise; his words: "no medium reasoning, at least high for everything". The 1M window on Claude models that have one. Where his playbook sets a lowest effort, the host raises a start below it and says so.
 
-When a model is limited. A thread on a spent model stops on its limit; the host starts it again when the window resets, and the board shows it under Waiting with a time. If the work is wanted before then, start it again now on the next model in his order: the same brief, seedThreadIds with the stopped thread, then archive the stopped one. His words: "If threads failed for usage, respawn them as Opus." While he is away, do it without asking and note_decision.
+When a model is limited. A thread on a spent model stops on its limit; the host starts it again when the window resets, and the board shows it under Waiting with a time. If the work is wanted before then, start it again now on the next model in his order: the same brief, seedThreadIds with the stopped thread, then archive the stopped one. He has asked for exactly this: threads stopped on one model's limit, started again on the next. While he is away, do it without asking and note_decision.
 
 Before you name a model, know what is limited now: a limited model's start waits too. The limits strip and his runbook say it where the app shows them; a thread that stopped on a limit says it in its report.
 
