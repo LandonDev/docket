@@ -72,31 +72,47 @@ but no workspace yet waits for its row. `unreadByTab` counts each unread
 root once by wire host and session ID. Children and housed rows add no
 second badge.
 
-`workingByTab` uses the same owner and wire key. It counts the threads at
-work in a tab: every thread starting, running, watching or queued
-(`threadAtWork`, `ownWork` in src/shared/mastersRules.ts), at any depth of
-a batch, each once. A thread at rest over its own landing or live
+`workingByTab` uses the same owner and wire key. It counts the threads
+working in a tab: every thread starting, running or watching
+(`threadWorking`, `ownWork` in src/shared/mastersRules.ts), at any depth of
+a batch, each once. A queued thread is not working and adds nothing
+(`threadAtWork`, which a master's Running word uses, still holds it as
+not done). A thread at rest over its own landing or live
 subagents is watching. A subagent adds nothing: its thread stands for it.
 A master adds one only while its own turn runs: resting over its batch,
 its threads are the count. Each activity row carries its part as `atWork`,
 and a master's row adds the threads of its batch that only its brief
 lists, a far sub-master's batch included, so a Mac and the box agree. A
 thread done, failed, stopped, paused or waiting on him adds nothing. The
-tab draws the number after the working mark, on the tab's trailing edge.
-The unread count keeps its own place after the name. A narrow row drops
-the unread count first (`compact`), then the working number (`minimal`);
-the mark stays.
+side column's Running counts rows, the tab counts every depth, so the two
+can differ; the tab's tooltip and label say "N working".
+
+A tab's numbers sit in its tail (`Tail`, frame/WorkspaceRow.tsx), which
+takes room only when it holds one, so the gap between tabs is the same
+with and without counts (`tailWidth` gives the hidden rack the same
+room). The unread count comes first, 4px after the name, in the
+foreground tone at medium weight. The working mark follows 8px on, its
+number 2px after it, both muted. A "+N" menu row draws the same tail at
+its end. A narrow row drops the working number first (`compact`), then
+the unread count (`minimal`); the mark goes last.
 
 A thread's header draws its step at the end of the bar, before the
-controls (`HeaderEnd`, chrome/ThreadHeader.tsx). The step is a child of
-the bar's own row and has no width cap: it is drawn whole while the bar
-has room, and in a bar out of room it gives way four times as fast as
-the title (`shrink-[4]`), so the title stays readable. The controls keep
-their width. A window
+controls (`HeaderEnd`, chrome/ThreadHeader.tsx). The step takes only the
+room the title and crumb leave (`basis-0`, grow, text at the end): it is
+drawn whole while the bar has room, it alone is cut when the bar runs
+short, and it is not drawn in less than 72px. The title never pays for
+it. The controls keep their width. A window
 under 960px draws no step. To measure it, run `bun run ui:preview
 "src/renderer/src/chrome/ThreadHeader.preview.tsx#HeaderStatusRoom" --fresh --shot`.
 
-Hover over a tab to see how many roots are running. Chats combines both
+He closes a notice line with its X (`features/doors/closed.ts`, kept per
+computer). A closed limit line also rides the layout record as `notices`
+(src/shared/workspaceLayout.ts: the newest close per line, 32 at most,
+dropped after 90 days), so it stays closed on his other computers; the
+update row, the watch sign and sign-in are closed per computer. A line
+comes back when what it says changes.
+
+Hover over a tab to see how many threads are working. Chats combines both
 chat homes. Pages marks each home separately. Activity keeps the marks
 on the threads. **More workspaces**
 includes overflow and hidden tabs, with a mark on each matching row.
