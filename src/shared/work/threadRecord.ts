@@ -121,6 +121,16 @@ export function heldWords(items: readonly Pick<OutboxItem, 'kind'>[]): string | 
   return `${items.length} ${items.length === 1 ? one : many} to ${verb}`
 }
 
+/**
+ * A thread's waiting sends as one line, wherever one is said (its outcome, its row, the line over its composer): a
+ * send that failed first, since that is the one to fix, else what is held ("2 mails to send"). Null for none.
+ */
+export function sendWords(items: readonly Pick<OutboxItem, 'kind' | 'state'>[]): { words: string; tone: 'failed' | 'held' } | null {
+  if (items.some((i) => i.state === 'failed')) return { words: "Couldn't send", tone: 'failed' }
+  const words = heldWords(items)
+  return words ? { words, tone: 'held' } : null
+}
+
 /** A thread's open requests for his press (`outbox_request`), as the outcome line says them: "1 request to approve"; null for none. */
 export const requestWords = (n: number): string | null => (n > 0 ? `${n} ${n === 1 ? 'request' : 'requests'} to approve` : null)
 

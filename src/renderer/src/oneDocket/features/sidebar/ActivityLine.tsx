@@ -77,7 +77,7 @@ export const ActivityLine = memo(function ActivityLine({
   const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
   const status = row.heldBy
     ? noFinishWords(row.heldBy)
-    : wait || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : (eta && stageWords(row.job?.now)) || null);
+    : wait || (state === "waiting" && row.heldNeed) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : (eta && stageWords(row.job?.now)) || null);
   const detail = [row.latestStep, row.currentTask].find(
     (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
   );

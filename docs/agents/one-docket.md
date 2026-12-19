@@ -342,6 +342,19 @@ project's heading carries it beside the count. Neither says Running or
 any other state. The arrow keys step from a section's last row to the next
 section's first, over a folded one (`useRowKeys`, in every tab).
 
+A thread whose own sends wait in the Outbox reads Needs you, master or
+not (`withHeldSends`, `features/activity/heldSends.ts`; `needsHim` picks
+the items). Its row says what waits after the mark, in the host's words
+(`sendWords`, src/shared/work/threadRecord.ts: "2 mails to send", "3
+items to approve", "Couldn't send" once one failed), carried as
+`heldNeed`; the last task falls to the row's second line. Overview's
+panel, tile and Peek say the same words as the row's detail
+(`features/overview/facts.ts`), in place of a count of Outbox items. The
+open thread names them once above the composer with Open (`HeldNeed`,
+docs/DESIGN.md "The slot above the composer"), so a Needs you row of a
+plain thread leads to the thing it needs. The need ends when the last
+item is sent, discarded, scheduled or dismissed.
+
 Workspace lists and Overview share `visibleByDefault` in
 `features/activity/membership.ts`. Keep working, queued and waiting threads,
 open questions and approvals, unseen failures, every master and the open

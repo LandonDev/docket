@@ -4,7 +4,7 @@ import { errorText, needsHim, WORK_HOME, type CanvasSource } from '@shared/work'
 import {
   doneWords,
   failedWords,
-  heldWords,
+  sendWords,
   isMadeKind,
   madeWords,
   requestWords,
@@ -70,10 +70,9 @@ const working = (root: OutcomeMeta): boolean => root.status === 'running' || roo
 export function outcomeOf(root: OutcomeMeta, held: readonly HeldFacts[], results: readonly ResultFacts[], requests = 0): ThreadOutcome | null {
   if (asks(root)) return { words: 'Asks you', tone: 'asks' }
   if (failed(root)) return { words: failedWords(root.failure?.kind), tone: 'failed' }
-  const waiting = held.filter((i) => needsHim(i))
-  const sendFailed = waiting.filter((i) => i.state === 'failed')
-  if (sendFailed.length) return { words: "Couldn't send", tone: 'failed' }
-  const words = heldWords(waiting) ?? requestWords(requests)
+  const sends = sendWords(held.filter((i) => needsHim(i)))
+  if (sends) return sends
+  const words = requestWords(requests)
   if (words) return { words, tone: 'held' }
   if (working(root)) return { words: workingWords(root.statusDetail), tone: 'working' }
   const last = newest(results.filter((r) => r.undoneAt === null))

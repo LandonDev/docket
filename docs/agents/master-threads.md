@@ -1049,6 +1049,14 @@ this is the short one.
   master's row says Watching and its family's section Needs you. One Docket's rows, the Masters
   page's `working` and `restWords` (Working, not "Waiting on its batch")
   and the menu bar read it. The phone's MastersPage.swift does not yet.
+- **A plain thread's Needs you says what it needs.** A thread outside any
+  batch has no board to state its need. Its question, approval and failure
+  are cards at the transcript's end. Its sends held in the Outbox raised
+  One Docket's Needs you with nothing in the open thread naming them (the
+  Work head lists them above the first message, off screen in a long
+  thread). The row now says them ("Needs you 2 mails to send") and the
+  thread's empty slot above the composer names them with Open
+  (surfaces/transcript/HeldNeed.tsx, drawn by WorkingStrip.tsx; one-docket.md).
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
   paused, `queueAdd` whispers it into the live turn as a `<user-steer>`

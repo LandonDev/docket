@@ -4,13 +4,10 @@ import { reducedMotion } from "../../lib/motion";
 import { makeFunctionReference } from "convex/server";
 import type { ThreadRecord, RecordMade, RecordWait, RecordWork } from "@shared/work/threadRecord";
 import { kindOfEntry } from "@shared/work/files";
-import { Outbox, X } from "../../chrome/icons";
-import { Button } from "../../components/ui/button";
-import { Sheet, SheetClose, SheetContent } from "../../components/ui/sheet";
+import { Outbox } from "../../chrome/icons";
 import { StatusMark } from "../../components/ui/status";
 import { loadToast } from "../../components/ui/toaster";
 import { cn } from "../../lib/cn";
-import { useEnvironments } from "../../lib/connection";
 import { openUrl } from "../../lib/native";
 import { useSessionMetaValue } from "../../lib/tcserver/store";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
@@ -24,11 +21,11 @@ import { useLifeosSession } from "../../work/shell/lifeos";
 import { readThreadRecord } from "../../work/threads/record";
 import { resultsStamp, subscribeResults } from "../../work/outbox/results";
 import { useMinute } from "../../work/tasks/minute";
-import { HeldDetail, rememberOutboxTab } from "../../work/outbox/OutboxView";
 import { KindGlyph, rowWords } from "../../work/outbox/parts";
 import { useOutbox, wantOutboxItem, type HostItem } from "../../work/outbox/store";
 import { heldWhen } from "../../work/outbox/when";
 import { useTranscriptHost } from "../transcriptSession";
+import { HeldItemSheet } from "./HeldNeed";
 
 /**
  * The head of a Work thread's transcript: what waits on him (a question, a
@@ -254,8 +251,6 @@ function openMade(env: string, made: RecordMade): (() => void) | undefined {
 export function WorkHeadView({ record, environmentId: env, now = Date.now(), behind = null }: { record: ThreadRecord; environmentId: string; now?: number; behind?: number | null }) {
   const [heldKey, setHeldKey] = useState<string | null>(null);
   const outbox = useOutbox().waiting;
-  const workspaces = useWorkspaces();
-  const environments = useEnvironments();
   const tasks = record.works.filter((w) => w.table === "tasks");
   // The task it came from: the first it was linked to (its first send's chip). Said over the first message only when
   // the head has no row for it (a task now done): an open task is the head's own row, and nothing is said twice.
@@ -301,32 +296,7 @@ export function WorkHeadView({ record, environmentId: env, now = Date.now(), beh
         </section>
       ) : null}
       {from ? <FromTask title={from.title} onOpen={openTask(from)} /> : null}
-      <Sheet open={shownItem !== null} onOpenChange={(open) => (open ? undefined : setHeldKey(null))}>
-        <SheetContent side="right" width={520} showCloseButton={false} aria-label={shownItem?.summary ?? "Held item"} data-work-head-held>
-          <div className="flex h-10 shrink-0 items-center justify-end border-b border-border ps-8 pe-6">
-            <SheetClose aria-label="Close" render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" />}>
-              <X />
-            </SheetClose>
-          </div>
-          {shownItem ? (
-            <HeldDetail
-              key={heldKey}
-              item={shownItem}
-              workspace={workspaces.find((w) => w.environmentId === env && w.id === shownItem.workspaceId)?.name ?? "Work Chats"}
-              host={environments.find((e) => e.id === env)?.name ?? "A host"}
-              alone
-              via="outbox"
-              onOpenSession={() => setHeldKey(null)}
-              onPressed={() => setHeldKey(null)}
-              onReview={() => {
-                setHeldKey(null);
-                rememberOutboxTab("done");
-                shell.openOutbox();
-              }}
-            />
-          ) : null}
-        </SheetContent>
-      </Sheet>
+      <HeldItemSheet item={shownItem} onClose={() => setHeldKey(null)} />
     </>
   );
 }
@@ -427,3 +397,5 @@ function FromTask({ title, onOpen }: { title: string; onOpen?: () => void }) {
 
 /** The title bar's crumb rides this chunk too (chrome/ThreadHeader.tsx). */
 export { WorkCrumb } from "../../chrome/WorkCrumb";
+/** So does the composer's line for its waiting sends (threads/WorkingStrip.tsx). */
+export { HeldNeed } from "./HeldNeed";

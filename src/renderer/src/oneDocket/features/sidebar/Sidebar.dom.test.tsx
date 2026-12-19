@@ -469,6 +469,14 @@ it("marks failures and requests with the cause, omits a lone computer and dates 
   expect(screen.getByText("Read this").closest("button")?.textContent).toMatch(/\d+:\d{2}/);
 });
 
+it("says what a held send needs after Needs you, and keeps the last task on the second line", () => {
+  const { ports } = setup([row("Draft", { status: "idle", needsYou: true, actionPending: true, heldNeed: "2 mails to send", latestStep: "Wrote both replies" })]);
+  render(<Sidebar ports={ports} />);
+  const mark = screen.getByText("2 mails to send").closest('[data-state="waiting"]');
+  expect(mark?.textContent).toBe("Needs you2 mails to send");
+  expect(screen.getAllByText("2 mails to send")).toHaveLength(1);
+});
+
 it("uses the rail rename handler on a double click while the thread’s computer is linked", async () => {
   const { registry } = await import("../../../lib/connection");
   const holds = vi.spyOn(registry, "holds").mockReturnValue(true);

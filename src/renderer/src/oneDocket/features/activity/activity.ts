@@ -76,6 +76,8 @@ export type ActivityRow = Pick<
   job?: EtaSummary['job']
   needsYou: boolean
   actionPending?: boolean
+  /** Its waiting Outbox sends as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
+  heldNeed?: string
   stalled: boolean
   activeElapsed: number | null
   estimatedPercent: number | null

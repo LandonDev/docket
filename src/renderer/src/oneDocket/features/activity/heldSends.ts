@@ -1,4 +1,5 @@
 import { needsHim } from '@shared/work/outboxCount'
+import { sendWords } from '@shared/work/threadRecord'
 import type { HostItem } from '../../../work/outbox/store'
 import { threadWorkspace, type WorkspaceIdentity } from '../../identity'
 import { threadKey } from '../../navigation/routes'
@@ -30,6 +31,7 @@ export function withHeldSends(
     if (project) remember(JSON.stringify([project, row.ref.sessionId]), writer)
   }
   const held = new Map<string, number>()
+  const items = new Map<string, HostItem[]>()
   for (const item of waiting) {
     if (!item.sessionId || !needsHim(item)) continue
     const host = identity?.wireHost(item.environmentId) ?? item.environmentId
@@ -37,8 +39,12 @@ export function withHeldSends(
     const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
     const key = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
     held.set(key, (held.get(key) ?? 0) + 1)
+    items.set(key, [...(items.get(key) ?? []), item])
   }
   if (!held.size) return { activity, held }
-  const rows = activity.rows.map(row => held.has(threadKey(row.ref)) ? { ...row, needsYou: true, actionPending: true } : row)
+  const rows = activity.rows.map((row) => {
+    const own = items.get(threadKey(row.ref))
+    return own ? { ...row, needsYou: true, actionPending: true, heldNeed: sendWords(own)?.words } : row
+  })
   return { activity: { ...activity, rows }, held }
 }

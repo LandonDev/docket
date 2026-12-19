@@ -922,7 +922,16 @@ minutes, `minuteAge`); nothing above the composer
 repeats the working line, and no banner repeats the slot. A person's Stop
 idles the thread, the slot empties and the transcript's Stopped line says
 so once; a steer the stop held then goes in as the next turn, its bubble
-already there. A first response is said in the transcript's working line, never
+already there. A Work thread at rest whose own sends wait in the Outbox
+says so in the empty slot, the one thing an empty slot may say
+(surfaces/transcript/HeldNeed.tsx): the Outbox glyph in the `+` box, the
+host's words in muted 12px ("2 mails to send", `sendWords`), and Open, the
+raised `secondary` at the row's end, over Send; a failed send takes the
+red mark and "Couldn't send". Open shows the item in the head's own 520px
+sheet, the failed one first, else the oldest; the slot adds no Send. A
+turn's row, a pause or a queue takes the slot and the line comes back at
+rest; a batch thread's past times give way to it, one row saying one
+thing. A first response is said in the transcript's working line, never
 above the composer: Sending from the click until the host echoes the
 message, then the host's word for the wait (Starting the CLI, Initializing,
 Waiting for the provider, a retry, "Waiting for the provider, 25s"), then
@@ -4324,7 +4333,8 @@ docs/agents/work.md "What a thread left him"). It is the transcript's own top, i
 - **Made and changed**: the file's own name with its kind glyph, the verb and time as the fact; the row opens it in a
   Files tab of the job (`openInFiles`), a Google upload on the web, a link into a project on its page.
 - **A held row** opens the Outbox's own detail in a 520px sheet from the right (`HeldDetail`, as Today's sheet), with
-  its Send, Edit and Discard; the head adds no Send of its own. In the transcript a held call is one quiet line,
+  its Send, Edit and Discard; the head adds no Send of its own. The slot above the composer opens the same sheet
+  (`HeldItemSheet`, surfaces/transcript/HeldNeed.tsx), so a thread scrolled to its end still says what waits. In the transcript a held call is one quiet line,
   "Held" then the act, all muted, in the call's place.
 - **Nothing left**: no head at all, no empty line. It is drawn once its record lands, with no bones: it sits above
   the thread's start, which a returning reader is rarely scrolled to. A refresh that fails keeps what it showed,

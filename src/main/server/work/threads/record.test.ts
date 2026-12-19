@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { OutboxItem, WorkResult } from '@shared/contract-work-outbox'
 import type { SessionMeta } from '@shared/events'
-import { heldWords, requestWords } from '@shared/work/threadRecord'
+import { heldWords, requestWords, sendWords } from '@shared/work/threadRecord'
 import {
   outcomeOf,
   sourceKeyOf,
@@ -83,6 +83,12 @@ describe('the outcome line', () => {
     expect(outcomeOf(idle, [item(), item({ ref: { at: 'host', id: 'h2' } })], [])).toEqual({ words: '2 mails to send', tone: 'held' })
     expect(heldWords([{ kind: 'mail.send' }, { kind: 'file.act' }])).toBe('2 items to approve')
     expect(heldWords([{ kind: 'office.edit' }])).toBe('1 file change to approve')
+  })
+
+  it('says waiting sends in one line for the outcome, the row and the composer: a failed send first, nothing for none', () => {
+    expect(sendWords([{ kind: 'mail.send', state: 'held' }, { kind: 'mail.send', state: 'live' }])).toEqual({ words: '2 mails to send', tone: 'held' })
+    expect(sendWords([{ kind: 'mail.send', state: 'held' }, { kind: 'file.act', state: 'failed' }])).toEqual({ words: "Couldn't send", tone: 'failed' })
+    expect(sendWords([])).toBeNull()
   })
 
   it('puts a question first, over everything held', () => {

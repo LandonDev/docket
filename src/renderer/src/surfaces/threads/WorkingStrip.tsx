@@ -13,9 +13,10 @@ import { COLUMN_MAX_CLASS } from "../transcriptOutlineModel";
 import { DUR } from "../../lib/ease";
 import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
+import { useWorkSession } from "../../lib/workRow";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
-import { threadFinishChunk } from "../chunks";
+import { threadFinishChunk, workHeadChunk } from "../chunks";
 import { TruncateTip } from "@renderer/components/tip";
 
 /** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
@@ -23,6 +24,8 @@ import { TruncateTip } from "@renderer/components/tip";
 const StripFinish = threadFinishChunk.surface("StripFinish", null, () => null);
 /** The same place once a batch thread is at rest: when it finished against what was first said (ThreadFinish.tsx `StripPast`). */
 const StripPast = threadFinishChunk.surface("StripPast", null, () => null);
+/** A Work thread's waiting sends, named at rest with their one press (transcript/HeldNeed.tsx); it rides the head's chunk. */
+const HeldNeed = workHeadChunk.surface("HeldNeed", null, () => null);
 
 /** The longest a Stop spins when nothing settles it: past this, the control takes a click again. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -59,6 +62,9 @@ function sameView(a: RowView | null, b: RowView): boolean {
  * gone) with Resume, queued with the host's reason and Start now. Watching,
  * failed, done and idle leave the slot empty; a watching thread says so in
  * the transcript's closing line. Only opacity animates in and out (120ms).
+ * The one thing an empty slot may say: a Work thread whose sends wait in the
+ * Outbox names them there with Open ("2 mails to send"), since that is what
+ * its row's Needs you means and the head that lists them is a scroll away.
  */
 export const WorkingStrip = memo(function WorkingStrip({
   session,
@@ -174,6 +180,9 @@ export const WorkingStrip = memo(function WorkingStrip({
   // A batch thread at rest: its finish and how its expected times went stand where its finish stood while it
   // worked. Asked of its host only then, and only for a thread of a batch (a subagent's time is its thread's).
   const rested = !view && shown && !session.parentId && !!session.masterId && !session.busy && (status === "idle" || status === "done");
+  // A Work thread with the slot empty: its waiting sends, if it has any, are said here. A turn's own row comes first.
+  const work = useWorkSession(session);
+  const needs = work && !view && shown;
 
   // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it,
   // and stands in a column of its own (`TIME_COLUMN`), so what follows it starts on one edge whatever the time reads.
@@ -280,9 +289,15 @@ export const WorkingStrip = memo(function WorkingStrip({
         {visible ? STATUS_WORD[state] : ""}
       </span>
       {/* Over the emptied row (unseen and inert then), so a turn's row still fades in and out under it. */}
-      {rested ? (
-        <div className="absolute inset-0 flex items-center border-x border-transparent px-1.5 text-xs" data-strip-past>
-          <StripPast sessionId={session.id} environmentId={session.environmentId} on={!held} />
+      {rested || needs ? (
+        <div className="group/rest absolute inset-0 flex items-center border-x border-transparent px-1.5 text-xs" data-strip-past={rested ? "" : undefined}>
+          {/* One row, one thing: a waiting send is said in place of how the times went. */}
+          {rested ? (
+            <span className="contents group-has-[[data-held-need]]/rest:hidden">
+              <StripPast sessionId={session.id} environmentId={session.environmentId} on={!held} />
+            </span>
+          ) : null}
+          {needs ? <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} /> : null}
         </div>
       ) : null}
       <div

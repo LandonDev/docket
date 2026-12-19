@@ -6,8 +6,8 @@ import { masterFeed } from '../../../lib/masters'
 import { causeWords } from '../../../surfaces/threads/master/boardModel'
 import { liveForecast, section, type Item } from './model'
 
-export function detail({ row, state, held }: Item) {
-  if (held) return held === 1 ? '1 item in Outbox' : held + ' items in Outbox'
+export function detail({ row, state }: Item) {
+  if (row.heldNeed) return row.heldNeed
   if (row.heldBy) return noFinishWords(row.heldBy)
   if (row.wait) return causeWords(row.wait, row.model ?? '')
   return [row.latestStep, row.currentTask].find((line) => line && line !== row.title) || state

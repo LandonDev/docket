@@ -24,13 +24,13 @@ it('previews Space once and leaves chords and composition alone', () => {
 
 it('leaves the Needs you label to the group, and keeps the reason in Inspector', () => {
   const item = {
-    row: { status: 'done' }, host: { state: 'online' }, held: 2, state: 'Needs you', group: 'Needs you'
+    row: { status: 'done', heldNeed: '2 mails to send' }, host: { state: 'online' }, held: 2, state: 'Needs you', group: 'Needs you'
   } as Item
   const view = render(<Timing item={item} now={0} grouped />)
-  expect(view.container.textContent).toBe('2 items in Outbox')
+  expect(view.container.textContent).toBe('2 mails to send')
   view.rerender(<Timing item={item} now={0} />)
   expect(view.container.textContent).toContain('Needs you')
-  expect(view.container.textContent).toContain('2 items in Outbox')
+  expect(view.container.textContent).toContain('2 mails to send')
   view.unmount()
 })
 
