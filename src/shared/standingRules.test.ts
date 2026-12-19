@@ -342,3 +342,34 @@ describe('the schemas', () => {
     expect(tidyThreadRules({ conduct: {}, instructions: ' ' })).toBeNull()
   })
 })
+
+describe('a kind of review in the standing rule (shared/reviewBook.ts)', () => {
+  it('keeps a named kind and a start at rest, and drops empty ones', () => {
+    expect(cleanStanding({ review: { opus: 9, sol: 8, rounds: 2, recipe: ' Screens ', start: 'rest' } })).toEqual({ review: { opus: 9, sol: 8, rounds: 2, recipe: 'Screens', start: 'rest' } })
+    expect(cleanStanding({ review: { opus: 9, sol: 8, rounds: 2, recipe: ' ', start: 'asked' } })).toEqual({ review: { opus: 9, sol: 8, rounds: 2 } })
+  })
+
+  it('batch_rules sets a kind and lets it follow again with null, the scores kept', () => {
+    const set = patchStanding(null, { review: { recipe: 'Screens', start: 'rest' } })
+    expect(set).toEqual({ review: { opus: 9, sol: 8, rounds: 2, recipe: 'Screens', start: 'rest' } })
+    expect(patchStanding(set, { review: { opus: 10 } })).toEqual({ review: { opus: 10, sol: 8, rounds: 2, recipe: 'Screens', start: 'rest' } })
+    expect(patchStanding(set, { review: { recipe: null, start: null } })).toEqual({ review: { opus: 9, sol: 8, rounds: 2 } })
+    expect(StandingPatchSchema.safeParse({ review: { recipe: null, start: 'rest' } }).success).toBe(true)
+    expect(StandingRulesSchema.safeParse({ review: { opus: 9, sol: 8, rounds: 2, start: 'later' } }).success).toBe(false)
+  })
+
+  it('a kind he changed in the form is a change; one he left stays as the row held it', () => {
+    const edited: EffectiveRules = { ...DEFAULT_STANDING, review: { ...DEFAULT_STANDING.review, recipe: 'Screens' } }
+    expect(ownAfterEdit(null, DEFAULT_STANDING, DEFAULT_STANDING, edited)).toEqual({ review: { opus: 9, sol: 8, rounds: 2, recipe: 'Screens' } })
+    const live: StandingRules = { review: { opus: 9, sol: 8, rounds: 2, recipe: 'Council' } }
+    const scored: EffectiveRules = { ...DEFAULT_STANDING, review: { opus: 9, sol: 8, rounds: 3 } }
+    expect(ownAfterEdit(live, DEFAULT_STANDING, DEFAULT_STANDING, scored)).toEqual({ review: { opus: 9, sol: 8, rounds: 3, recipe: 'Council' } })
+  })
+
+  it('tells a thread the kind after the words the review skills read by, and the line names it', () => {
+    const rules: EffectiveRules = { ...DEFAULT_STANDING, review: { ...DEFAULT_STANDING.review, recipe: 'Screens' } }
+    expect(standingBlock(rules)).toContain('\n- Reviews (/council, /sol-loop), when your brief asks for one: the kind of review is Screens; pass when')
+    expect(standingLine(rules)).toContain('review Screens, Opus 9 and Sol 8, 2 rounds')
+    expect(changeLine(DEFAULT_STANDING, rules)).toContain('the kind of review is Screens')
+  })
+})
