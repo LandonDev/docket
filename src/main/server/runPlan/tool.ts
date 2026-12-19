@@ -1,4 +1,5 @@
-import { isAbsolute, resolve } from 'node:path'
+import { realpathSync, readFileSync, statSync } from 'node:fs'
+import { isAbsolute, resolve, sep } from 'node:path'
 import { applyOps, approve, begun, PLAN_BRIEF_MAX, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
 import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
 import type { RolePick } from '@shared/standingRules'
@@ -25,8 +26,8 @@ export interface ToolDeps {
   now(): number
   /** the checks a start makes (apptools.ts `startRefusal` and the far-host rules), at the proposal: the refusal, or null */
   check(caller: ToolCaller, thread: PlanThread): string | null
-  /** read a brief file once; null when it cannot be read */
-  readFile(path: string): string | null
+  /** read a brief file once, only inside `root` (the master's own folder); null when it cannot be read there */
+  readFile(path: string, root: string): string | null
   /** the hash his approval of a thread holds (runner.ts `facts`): the same one Start uses */
   hash(plan: RunPlan, thread: PlanThread): string
   /** his press made early: look at the plan now */
@@ -74,6 +75,23 @@ function draftOf(arg: Partial<PlanThreadArg>): ThreadDraft {
   return d
 }
 
+/**
+ * A brief file, read once, only when it is a plain file inside `root` once every link is resolved: the host reads it,
+ * so a master (a fenced Work master among them) reaches nothing through it that its own folder does not hold.
+ */
+export function readBriefFile(path: string, root: string): string | null {
+  try {
+    const base = realpathSync(root)
+    const real = realpathSync(path)
+    if (real !== base && !real.startsWith(base.endsWith(sep) ? base : base + sep)) return null
+    const st = statSync(real)
+    if (!st.isFile() || st.size > PLAN_BRIEF_MAX * 4) return null
+    return readFileSync(real, 'utf8')
+  } catch {
+    return null
+  }
+}
+
 export class ToolRefused extends Error {}
 const no = (why: string): never => {
   throw new ToolRefused(why)
@@ -93,8 +111,8 @@ export function opsOf(plan: RunPlan, args: PlanThreadsArgs, caller: ToolCaller, 
     let text = arg.brief
     if (arg.briefPath !== undefined) {
       const path = isAbsolute(arg.briefPath) ? arg.briefPath : resolve(caller.cwd, arg.briefPath)
-      const read = readFile(path)
-      if (read === null) no(`"${title}": the brief file ${path} cannot be read.`)
+      const read = readFile(path, caller.cwd)
+      if (read === null) no(`"${title}": the brief file ${path} cannot be read, or is outside your folder (${caller.cwd}).`)
       text = read!
     }
     if (text === undefined) return null
