@@ -20,7 +20,8 @@ export function readingWords(name: string, input: unknown, titleOf: (id: string)
   return 'the batch'
 }
 
-type Draft = SisterExchange & { blocks: Map<string, string>; order: string[]; seen: Set<string>; anon: number }
+/** `finals`: each block's whole text as the harness closed it; `streaming`: the pieces of blocks not closed yet. */
+type Draft = SisterExchange & { finals: string[]; streaming: Map<string, string>; seen: Set<string> }
 
 /** Rows of one session, in order, into exchanges, oldest first. `live`: her row's status now. */
 export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['status'] | null, titleOf: (id: string) => string | null): SisterExchange[] {
@@ -28,8 +29,8 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
   let cur: Draft | null = null
   const close = (): void => {
     if (!cur) return
-    const { blocks, order, seen: _seen, anon: _anon, ...ex } = cur
-    out.push({ ...ex, answer: order.map((k) => blocks.get(k) ?? '').filter(Boolean).join('\n\n') })
+    const { finals, streaming, seen: _seen, ...ex } = cur
+    out.push({ ...ex, answer: [...finals, ...streaming.values()].filter(Boolean).join('\n\n') })
     cur = null
   }
   for (const row of rows) {
@@ -38,7 +39,7 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
       close()
       cur = {
         id: row.seq, question: e.text, askedAt: row.ts, answer: '', state: 'reading', firstWordAt: null, endedAt: null, model: e.model ?? null,
-        sources: [], unknown: null, reading: null, error: null, blocks: new Map(), order: [], seen: new Set(), anon: 0
+        sources: [], unknown: null, reading: null, error: null, finals: [], streaming: new Map(), seen: new Set()
       }
       continue
     }
@@ -46,9 +47,15 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
     const c: Draft = cur
     if (e.type === 'assistant-text' && !e.parentCallId) {
       if (!e.text) continue
-      const key = e.msgId !== undefined ? `${e.msgId}:${e.blockIndex ?? 0}` : `#${e.delta ? c.anon : ++c.anon}`
-      if (!c.blocks.has(key)) c.order.push(key)
-      c.blocks.set(key, e.delta ? (c.blocks.get(key) ?? '') + e.text : e.text)
+      // A block streams as pieces, then the harness closes it with its whole text, which may carry no block id: the
+      // whole text replaces every piece still streaming, so a block is never drawn twice.
+      if (e.delta) {
+        const key = `${e.msgId ?? ''}:${e.blockIndex ?? 0}`
+        c.streaming.set(key, (c.streaming.get(key) ?? '') + e.text)
+      } else {
+        c.streaming.clear()
+        c.finals.push(e.text)
+      }
       c.firstWordAt ??= row.ts
       c.reading = null
       if (c.state === 'reading') c.state = 'answering'
@@ -80,7 +87,7 @@ export function foldExchanges(rows: readonly EventRow[], live: SessionMeta['stat
         c.endedAt = row.ts
         c.reading = null
       } else if ((e.status === 'idle' || e.status === 'done') && c.state !== 'done' && c.state !== 'failed' && c.state !== 'stopped') {
-        c.state = c.blocks.size ? 'done' : 'stopped'
+        c.state = c.finals.length || c.streaming.size ? 'done' : 'stopped'
         c.endedAt = row.ts
         c.reading = null
       }

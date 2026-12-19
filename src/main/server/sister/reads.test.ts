@@ -94,6 +94,18 @@ describe('her answers as exchanges', () => {
     expect(done[0]!.state).toBe('done')
   })
 
+  it('draws a block once: its whole text replaces the pieces it streamed, with or without a block id', () => {
+    const rows = [
+      row(1, { type: 'user-text', text: 'q' }),
+      row(2, { type: 'assistant-text', text: 'It has ', delta: true, msgId: 'm1', blockIndex: 0 }),
+      row(3, { type: 'assistant-text', text: 'landed.', delta: true, msgId: 'm1', blockIndex: 0 }),
+      row(4, { type: 'assistant-text', text: 'It has landed.', delta: false }),
+      row(5, { type: 'assistant-text', text: 'Nothing ', delta: true, msgId: 'm2', blockIndex: 0 })
+    ]
+    expect(foldExchanges(rows, 'running', () => null)[0]!.answer).toBe('It has landed.\n\nNothing ')
+    expect(foldExchanges([...rows, row(6, { type: 'assistant-text', text: 'Nothing failed.', delta: false, msgId: 'm2', blockIndex: 0 })], 'idle', () => null)[0]!.answer).toBe('It has landed.\n\nNothing failed.')
+  })
+
   it('her own words can never add a source', () => {
     const rows = [
       row(1, { type: 'user-text', text: 'q' }),
