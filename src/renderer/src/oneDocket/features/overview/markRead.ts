@@ -12,6 +12,8 @@ export function owner({ row }: Pick<Item, 'row'>) {
   return meta
 }
 
+type Listed = Pick<Item, 'row' | 'unread' | 'host'> & { children?: readonly Listed[] }
+
 /** Can Mark all read reach this row: unread, on a computer in reach. */
 export function markable(item: Pick<Item, 'unread' | 'host'>) {
   return item.unread && item.host?.state === 'online'
@@ -22,20 +24,25 @@ export function markable(item: Pick<Item, 'unread' | 'host'>) {
  * computer in reach whose record still carries the update the row was drawn
  * from. A thread that moved since it was listed is left unread. `at` is the
  * newest of those updates; the host keeps each thread's own (lib/readMarks.ts).
+ * A master's mark may be one it holds for a thread of its batch (`hushed`),
+ * so the unread threads under a listed row are taken with it.
  */
-export function unreadToMark(items: readonly Pick<Item, 'row' | 'unread' | 'host'>[]) {
-  const ids: string[] = []
+export function unreadToMark(items: readonly Listed[]) {
+  const ids = new Set<string>()
   let at = 0
-  for (const item of items) {
-    if (!markable(item) || owner(item)?.updatedAt !== item.row.updatedAt) continue
-    ids.push(item.row.ref.sessionId)
-    at = Math.max(at, item.row.updatedAt)
+  const take = (item: Listed) => {
+    if (markable(item) && owner(item)?.updatedAt === item.row.updatedAt) {
+      ids.add(item.row.ref.sessionId)
+      at = Math.max(at, item.row.updatedAt)
+    }
+    item.children?.forEach(take)
   }
-  return { ids, at }
+  items.forEach(take)
+  return { ids: [...ids], at }
 }
 
 /** One press: one write of the read marks, for the rows the list shows. */
-export function markAllRead(items: readonly Pick<Item, 'row' | 'unread' | 'host'>[]) {
+export function markAllRead(items: readonly Listed[]) {
   const { ids, at } = unreadToMark(items)
   if (ids.length) markSessionsSeen(ids, at)
   return ids.length

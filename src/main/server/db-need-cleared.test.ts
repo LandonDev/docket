@@ -117,6 +117,20 @@ describe('sessions: need_cleared', () => {
     db.close()
   })
 
+  it('keeps the record as it was through a join that keeps the time (batch.ts `joinEarlier`)', () => {
+    const store = new Store(openDb(path))
+    store.insertSession(meta('a'))
+    const cleared = store.clearSessionNeed('a', { own: 'waiting', sends: ['item-1'] })
+    const joined = store.updateSession('a', { masterId: 'm', startedBy: 'm' }, { keepTime: true })
+    expect(joined).toMatchObject({ masterId: 'm', updatedAt: 1, status: 'waiting' })
+    expect(joined?.clearedNeed).toEqual(cleared?.clearedNeed)
+    expect(store.getSession('a')?.clearedNeed).toEqual(cleared?.clearedNeed)
+    // The same join with a status that moves drops the own mark and keeps the time and the sends.
+    const moved = store.updateSession('a', { status: 'idle' }, { keepTime: true })
+    expect(moved).toMatchObject({ updatedAt: 1, clearedNeed: { sends: ['item-1'] } })
+    expect(moved?.clearedNeed?.own).toBeUndefined()
+  })
+
   it('takes a clear back', () => {
     const db = openDb(path)
     const store = new Store(db)

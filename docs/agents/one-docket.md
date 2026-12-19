@@ -831,7 +831,9 @@ of the filter row. One press marks every unread thread the filter
 lists, on every page, in the workspace scope chosen
 (`features/overview/markRead.ts`). It sends each thread’s listed
 `updatedAt`, so a thread that changed since it was listed stays unread.
-It skips a thread whose computer is out of reach and holds the button
+A listed master may hold the mark of a thread of its batch (`hushed`,
+read-and-unread.md): the unread threads under a listed row are marked
+with it. It skips a thread whose computer is out of reach and holds the button
 when none is in reach. It has no Undo, as in Classic.
 
 ### Live panels

@@ -38,6 +38,11 @@ it('leaves a read thread, one out of reach, one this window does not hold and on
     row('other', 10)
   ])).toEqual({ ids: [], at: 0 })
 })
+it('takes the unread threads under a listed master, whose mark it holds, each once', () => {
+  held({ m: { updatedAt: 10 }, kid: { updatedAt: 40 }, deep: { updatedAt: 20 }, quiet: { updatedAt: 50 } })
+  const kid = row('kid', 40, { children: [row('deep', 20), row('quiet', 50, { unread: false })] })
+  expect(unreadToMark([row('m', 10, { children: [kid] }), kid])).toEqual({ ids: ['m', 'kid', 'deep'], at: 40 })
+})
 it('writes the marks once, and not at all with nothing to mark', () => {
   const seen = vi.spyOn(marks, 'markSessionsSeen').mockImplementation(() => {})
   held({ a: { updatedAt: 10 }, b: { updatedAt: 30 } })
