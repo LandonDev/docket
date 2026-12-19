@@ -39,21 +39,27 @@ export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads' | 'runni
 export const threadAtWork = (status: string): boolean =>
   status === 'starting' || status === 'running' || status === 'watching' || status === 'queued'
 
+/** A thread working now: a turn starting or on, or watching. Narrower than `threadAtWork`: a queued thread is not
+ *  done, so its master still reads Running, but it is not working, and the count of working threads leaves it out. */
+export const threadWorking = (status: string): boolean =>
+  status === 'starting' || status === 'running' || status === 'watching'
+
 /** A batch thread's status in its master's brief: its own, or `watching` while its turn is over and `busy`, a landing
  *  of it or a subagent under it still at work. The batch does not count such a thread done, and a reader that knows
  *  only the older words lists it as at work. */
 export const batchThreadStatus = (status: string, busy: boolean | undefined): string =>
   busy && (status === 'idle' || status === 'done') ? 'watching' : status
 
-/** Does this thread count as one at work: its own turn, never a subagent's (its parent stands for it). A thread at
- *  rest over its own landing or live subagents is watching, as in its master's brief (`batchThreadStatus`). A
- *  master resting over its batch adds nothing: its threads are the count. Its own running turn adds one. */
+/** Does this thread count as one working (`threadWorking`, so never a queued one): its own turn, never a
+ *  subagent's (its parent stands for it). A thread at rest over its own landing or live subagents is watching, as
+ *  in its master's brief (`batchThreadStatus`). A master resting over its batch adds nothing: its threads are the
+ *  count. Its own running turn adds one. */
 export function ownWork(
   m: { status: string; isMaster?: boolean; parentId?: string | null; landing?: unknown; treeHasLiveWork?: boolean }
 ): number {
   if (m.parentId) return 0
   if (m.isMaster) return m.status === 'starting' || m.status === 'running' ? 1 : 0
-  return threadAtWork(batchThreadStatus(m.status, !!m.landing || m.treeHasLiveWork)) ? 1 : 0
+  return threadWorking(batchThreadStatus(m.status, !!m.landing || m.treeHasLiveWork)) ? 1 : 0
 }
 
 type BatchBrief = Pick<HeldMaster, 'id' | 'threads' | 'runningStep'>

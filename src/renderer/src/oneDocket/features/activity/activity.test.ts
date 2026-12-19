@@ -131,14 +131,14 @@ describe('activity rows', () => {
   describe('threads at work', () => {
     const atWork = (m: SessionMeta, extra: Partial<ActivityInput> = {}) => snapshot([m], extra).rows[0].atWork
 
-    it('counts a thread starting, running, watching or queued, and one at rest over a landing or live subagents', () => {
-      for (const status of ['starting', 'running', 'watching', 'queued'] as const) expect(atWork(meta('t', { status }))).toBe(1)
+    it('counts a thread starting, running or watching, and one at rest over a landing or live subagents', () => {
+      for (const status of ['starting', 'running', 'watching'] as const) expect(atWork(meta('t', { status }))).toBe(1)
       expect(atWork(meta('t', { status: 'idle', treeHasLiveWork: true }))).toBe(1)
       expect(atWork(meta('t', { status: 'done', landing: true } as Partial<SessionMeta>))).toBe(1)
     })
 
-    it('counts none done, failed, stopped, paused, at rest or waiting on him, and never a subagent', () => {
-      for (const status of ['done', 'error', 'stopped', 'paused', 'idle', 'waiting'] as const)
+    it('counts none queued, done, failed, stopped, paused, at rest or waiting on him, and never a subagent', () => {
+      for (const status of ['queued', 'done', 'error', 'stopped', 'paused', 'idle', 'waiting'] as const)
         expect(atWork(meta('t', { status }))).toBe(0)
       const rows = snapshot([meta('t'), meta('agent', { parentId: 't' })]).rows
       expect(rows.map((r) => r.atWork)).toEqual([1, 0])
@@ -154,10 +154,10 @@ describe('activity rows', () => {
       const briefs = new Map([[threadKey(ref('m')), brief]])
       const rows = (status: SessionMeta['status']) =>
         snapshot([meta('m', { isMaster: true, status }), meta('here', { masterId: 'm' })], { briefs }).rows
-      // Resting: the three far threads at work. The one with a row here counts on its own row.
-      expect(rows('idle').map((r) => r.atWork)).toEqual([3, 1])
-      expect(rows('watching')[0].atWork).toBe(3)
-      expect(rows('running')[0].atWork).toBe(4)
+      // Resting: the two far threads working, never the queued one. The one with a row here counts on its own row.
+      expect(rows('idle').map((r) => r.atWork)).toEqual([2, 1])
+      expect(rows('watching')[0].atWork).toBe(2)
+      expect(rows('running')[0].atWork).toBe(3)
     })
 
     it('counts a far sub-master by its own turn and its batch a level down', () => {

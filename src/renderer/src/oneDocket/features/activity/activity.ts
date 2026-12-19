@@ -3,7 +3,7 @@ import type { BoardDigest } from '@shared/contract-batch'
 import type { ActivityTime, EtaSummary } from '@shared/contract-eta'
 import { percentOf } from '@shared/etaPercent'
 import { etaLive } from '@shared/etaWords'
-import { finishOf, masterRunning, needsOf, ownWork, subsOf, threadAtWork, threadOut, type HeldMaster } from '@shared/mastersRules'
+import { finishOf, masterRunning, needsOf, ownWork, subsOf, threadOut, threadWorking, type HeldMaster } from '@shared/mastersRules'
 import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
@@ -224,7 +224,7 @@ export function projectActivity(
     pending.set(key, [...children.values()])
   }
   const subs = subsOf(briefs.values())
-  // A far batch has no rows here. Its master's brief says which of its threads are at work, each once.
+  // A far batch has no rows here. Its master's brief says which of its threads are working, each once.
   const told = new Set<string>()
   const farWork = (brief: HeldMaster, depth = 0): number => {
     let sum = 0
@@ -233,7 +233,7 @@ export function projectActivity(
       if (byId.has(t.id) || told.has(key)) continue
       told.add(key)
       const own = briefs.get(key)
-      if (!own) sum += threadAtWork(t.status) ? 1 : 0
+      if (!own) sum += threadWorking(t.status) ? 1 : 0
       else sum += (t.status === 'starting' || t.status === 'running' ? 1 : 0) + (depth < 8 ? farWork(own, depth + 1) : 0)
     }
     return sum

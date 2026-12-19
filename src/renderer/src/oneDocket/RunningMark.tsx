@@ -7,6 +7,7 @@ export function RunningMark() {
   return <StatusMark state="working" word={false} still={still} />;
 }
 
+/** A tab's tip: its name and how many threads are at work under it, at any depth. */
 export function runningLabel(label: string, count: number) {
-  return count ? `${label}, ${count} running` : label;
+  return count ? `${label}, ${count} working` : label;
 }
