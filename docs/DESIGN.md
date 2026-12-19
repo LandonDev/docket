@@ -6746,9 +6746,16 @@ Use one activity list for a job and its repos across computers. Show
 the step and model on each thread. Add a host glyph only when the list
 spans computers. Keep that choice through filters and folds. Chats and
 Work Chats use plain headings. An empty Work Chats list needs one muted
-line. Leave off the zero. On a finished row, put the project on the
-left and the time on the right of one line. Without a project, put a
-lone finish time under the model beside the title. Use the same continuous
+line. Leave off the zero. Head each place of a tab with its masters:
+live ones newest first, then those at rest. A master holds its place
+whatever its state and says Needs you on its own row. Leave 16px, then
+list the other threads by state. Use no state heading and no word for
+the two groups. A tab of one place has no heading. Name no code project
+on a row or on Overview's place line: name only another repo of the tab,
+with its mark, a LifeOS project, or the master of a batch thread found
+alone. A master takes no colour. On a finished row that names a place,
+put it on the left and the time on the right of one line. Without one,
+put a lone finish time under the model beside the title. Use the same continuous
 progress bar as Overview. Drop full bars on finished rows and keep the
 batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a
@@ -6776,7 +6783,7 @@ explain why when the repo has no local copy. Workspace, chat tab and
 keyboard moves take effect without animation.
 
 In Workspaces, put the model beside the title and the time beside
-the project. Give a running clock its own line. In Catch-up, pair the
+the place a row names, when it names one. Give a running clock its own line. In Catch-up, pair the
 workspace with the time or status. In Timeline, align the model mark
 with the title text and end the Now rule above the step. In narrow
 Inspector and Timeline rows, give the title the full width for up to two

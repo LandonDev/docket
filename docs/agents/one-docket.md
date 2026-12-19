@@ -410,19 +410,34 @@ dialogs and menus in charge of their own keys.
 threads in a single list. A batch has one root. Expand it to see the
 whole batch. The master board keeps every thread.
 
-A tab with one project lists by state: Needs you, Running, Unread,
-Waiting, Review later, Recent. A tab with several projects lists by
-project instead (`projects` in the scope's answer): the job's own
-threads under the job's name, then each linked repo under its name, in
+Every tab lists by place. A tab of one place (a job with no repo, or one
+repo) has one group and no heading: the tab already names it. A tab with
+several projects lists them (`projects` in the scope's answer): the job's
+own threads under the job's name, then each linked repo under its name, in
 the order the repos were linked (`tab.code`, by the link's `madeAt`).
 That order never follows activity, so an update cannot move a project.
-Inside a project the rows keep the state order above, and each row says
-its own state; there are no state headings. A root runs under the project
-of its own workspace, else under the job. A master's threads stay under
-the master, and a row names its project only when that differs from its
-section's. A project with nothing to show takes no room. Folding and the
-40 row page work one project at a time. Folds last as long as the window.
-Chats lists are unchanged.
+
+In each place the masters come first, in one block (`.local-masters`):
+live masters, newest made first, then masters at rest by their last
+update (`rested`, scope.ts: a master that is a quiet row once read, so
+reading one moves nothing). A master's state moves it nowhere. It says
+Needs you, its count or its time on its own row, and the tab and Overview
+raise what needs him. 16px under the masters come the other threads in
+state order: Needs you, Running, Unread, Waiting, Review later, Recent.
+Each row says its own state. No tab has a state heading, and nothing
+says "Masters" or "Threads". A root runs under the project of its own
+workspace, else under the job. A master's threads stay under the master.
+A project with nothing to show takes no room. Folding works one project at
+a time. The 40 row page counts a place's other threads alone, so no master
+waits behind Show more threads. Folds last as long as the window. A title
+search lists its hits flat, with no gap. Chats lists keep their order by
+last update.
+
+No row names a code project: the tab and the heading say it. A row names
+a place only when it runs in another repo than its section's, as a
+master's thread in another repo does: it keeps that repo's mark and name.
+A Work thread filed under a LifeOS project names it (`lifeosProject` on
+the row, activity.ts); a thread in another repo names the repo first.
 
 Each project has a colour and an image of its own (`ProjectMark`,
 `features/layout/ProjectMark.tsx`): a small filled tile in its colour
@@ -466,8 +481,8 @@ computer without the checkout shows what another knows. A glyph he
 picked for a repo replaces its image. The mark shows only where the
 project's name is written: the side column's project heading, a row
 under another project's heading beside its project word, Pages' Code
-rows, the footer's New thread in rows, and Overview's place line,
-before the project word, in panels, briefs and rows (overview/Place.tsx). He chooses in three places, all opening the tab's own
+rows, the footer's New thread in rows, and Overview's place line where it
+names a repo, in panels, briefs and rows (overview/Place.tsx). He chooses in three places, all opening the tab's own
 Customize dialog (`customizeIntent`, workspaceMenu/actions.ts): the
 heading's menu (right-click, the menu key or Shift+F10, `projectMenu`),
 the mark itself in Pages' Code rows, and Customize… under each project
@@ -554,7 +569,7 @@ name in the muted ink and regular weight, and the time on the right.
 no action pending, and no section but Review later. The card draws it
 from `data-dormant` (sidebar.css). A dormant row drops the model name,
 the step lines and the clock; it keeps a second muted line only for
-another project's name, a computer, or a checklist it rested short of,
+another repo's name, a LifeOS project, a computer, or a checklist it rested short of,
 and a master at rest keeps its "57 threads" fold. The open row keeps its
 name in the full ink. A dormant row and a card stand 8px further apart
 where they meet, whichever comes first. Nothing here animates. A bar is work under way: a thread that
@@ -598,7 +613,7 @@ children without changing that choice.
 Show a computer glyph only if
 the list spans computers. A fold or filter does not change that choice.
 When one computer holds every thread and goes offline, the list uses
-`awaySentence` once. Finished rows share a line for project and time.
+`awaySentence` once. A finished row that names a place shares one line for it and the time.
 Only a batch keeps its count when all tasks finish.
 
 **All chats** starts in the current workspace. The other filters search
@@ -654,8 +669,15 @@ children fit. The board makes no batch request.
 
 `Place.tsx` names whose a thread is on one line under its title, the same
 in a panel, a brief and a row: the workspace’s glyph in the title’s icon
-column, its name, then the project. Under a workspace’s own heading the
-line names the project alone, and a thread with no project has no line.
+column, then its name. A second name follows the slash only when it adds
+something: another repo of the tab with its mark (a tab of several
+places), a Work thread's LifeOS project, or its master's title for a batch
+thread listed apart from its batch (`apart`, set by `select` in model.ts
+when a search or a save finds the thread on its own). A code project's
+name is on no line, though the search still finds a thread by it (`filed`).
+Under a workspace’s own heading the line holds that second name alone, and
+a thread with none has no line. Overview keeps its own order and its state
+headings: it sorts by need, and the tab holds still.
 The line is muted, so the title leads and the glyph carries the identity.
 The glyph is the tab’s: `SpaceGlyph` reads the tab row from `SpaceLooks`
 (`workspaceRows`, as the tab bar does) and the synced look from
