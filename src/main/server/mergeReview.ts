@@ -37,6 +37,7 @@ import {
   treeAt,
   treeMoved,
   treesDirOf,
+  tryRebase,
   unpushedOn,
   worktreeOf,
   ShuttingDown,
@@ -116,6 +117,8 @@ export interface MergeReviewGit {
   targetMoved: typeof targetMoved
   /** The rebase a landing runs in the branch's worktree when the target moved. */
   rebaseOnto: typeof rebaseOnto
+  /** The rebase a landing would make, tried in a checkout of the app's own with no branch moved: a conflict is found at the call. */
+  tryRebase: typeof tryRebase
   /** The branch's head now: a landing merges only the head it reviewed and gated. */
   headOf(cwd: string, branch: string): Promise<string>
   /** Does origin's target hold a commit now (one fetch)? A held commit the target here already holds is pushed only when origin lacks it. */
@@ -375,6 +378,7 @@ const defaultGit: MergeReviewGit = {
   hasOrigin,
   targetMoved,
   rebaseOnto,
+  tryRebase,
   headOf: revParse,
   originHolds,
   changedPaths,
@@ -1180,6 +1184,9 @@ export class MergeReviews {
       const kept = await this.harnessFiles(repoCwd, target, bundle.head)
       if (kept.length) return notLanded(landsNoHarnessFiles(branch, target, kept))
     }
+    // A conflict is found now, before the review and the line, not after them.
+    const early = await this.conflictsNow(session, { cwd: repoCwd, branch, target, head: bundle.head })
+    if (early) return early
     const { settings } = this.deps.registry.effectiveReview(projectId)
     if (!settings.beforeMerge && !projectLanding(session)) {
       return this.mergeAndRow(session, flight, {
@@ -1215,6 +1222,31 @@ export class MergeReviews {
       return this.mergeAndRow(session, flight, passed, 'pass', 'already reviewed')
     }
     return this.review(session, flight, bundle, settings, push)
+  }
+
+  /**
+   * What the landing's own rebase would refuse, found at the call (docs/agents/review-before-merge.md "Conflicts are
+   * found at the call"). A landing used to learn of a conflict only when its turn in its repo's line came, a median
+   * 21 minutes in. The rebase is tried here in a checkout of the app's own (`try`, one per repo, beside the gate's,
+   * which only the line's holder may point), from the commit the call read, onto the target as it stands: no branch
+   * moves and the thread's worktree is not touched. A conflict, or a rebase that is not the merge that was to be
+   * reviewed, answers at once. Anything else (the checkout cannot be made, git fails) is no verdict: the landing goes
+   * on, and the rebase under the lock decides as before. A project thread's landing never rebases: a target that
+   * moved refuses it, and it hears that now too. Null: nothing found.
+   */
+  private async conflictsNow(session: SessionMeta, landing: { cwd: string; branch: string; target: string; head: string }): Promise<Outcome | null> {
+    const { cwd, branch, target, head } = landing
+    if (branch === target) return null
+    try {
+      if (!(await this.git.targetMoved(cwd, branch, target))) return null
+      if (projectLanding(session)) return notLanded('refused: The target moved. Rebase the branch and call merge_branch again for a fresh review.')
+      const trees = await this.git.treesDirOf(this.treesRoot, cwd)
+      await this.oneAtATime(trees, () => this.git.tryRebase(cwd, join(trees, 'try'), branch, target, head))
+    } catch (err) {
+      if (!(err instanceof MergeRefusal) || !(err.conflicts?.length || err.flattened)) return null
+      return notLanded(`refused: ${err.message} This was found at the call, before any review or wait in line: nothing was checked and nothing merged.`)
+    }
+    return null
   }
 
   /** The review, tried twice. A review that gives no report (its reviewer could not be started or briefed, or ended

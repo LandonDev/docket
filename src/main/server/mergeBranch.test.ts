@@ -22,7 +22,8 @@ import {
   treeMoved,
   treeOff,
   treesDirOf,
-  treesRootOf
+  treesRootOf,
+  tryRebase
 } from './mergeBranch'
 
 const env = {
@@ -410,6 +411,77 @@ describe('the fast-forward', () => {
     expect(await branchOf(repo)).toBe('master')
     expect(await defaultBranchOf(repo)).toBe('master')
     expect(await branchOf(root)).toBeNull()
+  })
+})
+
+describe('the rebase tried at the call, before any wait', () => {
+  const tree = (): string => join(root, 'trees', 'try')
+  /** The feature branch in its own worktree with work in progress, and master moved on by one commit. */
+  async function moved(): Promise<string> {
+    const wt = join(root, 'wt-feature')
+    git(repo, 'worktree', 'add', wt, 'feature')
+    await writeFile(join(wt, 'notes.txt'), 'work in progress\n')
+    await writeFile(join(repo, 'c.txt'), 'master moved\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-m', 'master moved')
+    return wt
+  }
+
+  it('answers the rebased commit and moves nothing: the branch, its worktree and the target are as they were', async () => {
+    const wt = await moved()
+    const [head, master] = [git(repo, 'rev-parse', 'feature'), git(repo, 'rev-parse', 'master')]
+    const r = await tryRebase(repo, tree(), 'feature', 'master', head)
+    expect(r.rebased).toBe(true)
+    expect(r.base).toBe(master)
+    expect(r.head).not.toBe(head)
+    expect(git(repo, 'rev-parse', `${r.head}^`)).toBe(master)
+    expect(git(repo, 'show', `${r.head}:b.txt`)).toBe('new')
+    expect(git(repo, 'rev-parse', 'feature')).toBe(head)
+    expect(git(repo, 'rev-parse', 'master')).toBe(master)
+    expect(git(wt, 'rev-parse', 'HEAD')).toBe(head)
+    expect(git(wt, 'status', '--porcelain')).toBe('?? notes.txt')
+  })
+
+  it('is no rebase when the target has not moved, and makes no checkout for it', async () => {
+    const head = git(repo, 'rev-parse', 'feature')
+    expect(await tryRebase(repo, tree(), 'feature', 'master', head)).toEqual({ head, base: git(repo, 'rev-parse', 'master'), rebased: false })
+    expect(existsSync(tree())).toBe(false)
+  })
+
+  it('a conflict is refused with its files, and nothing of the thread is touched; the next try in the same checkout refuses the same way', async () => {
+    const wt = await moved()
+    await writeFile(join(repo, 'a.txt'), 'one\nconflict\n')
+    git(repo, 'commit', '-am', 'master edits a.txt too')
+    const head = git(repo, 'rev-parse', 'feature')
+    const refusal = await tryRebase(repo, tree(), 'feature', 'master', head).catch((err: unknown) => err)
+    expect(refusal).toBeInstanceOf(MergeRefusal)
+    expect((refusal as MergeRefusal).conflicts).toEqual(['a.txt'])
+    expect((refusal as MergeRefusal).message).toMatch(/rebasing feature onto master \([0-9a-f]{10}\) hit conflicts in a\.txt; the branch is as it was/)
+    expect(git(repo, 'rev-parse', 'feature')).toBe(head)
+    expect(git(wt, 'rev-parse', 'HEAD')).toBe(head)
+    expect(git(wt, 'status', '--porcelain')).toBe('?? notes.txt')
+    await expect(tryRebase(repo, tree(), 'feature', 'master', head)).rejects.toThrow(/hit conflicts in a\.txt/)
+  })
+
+  it('rebases onto a commit that is not the target yet: a second branch stacked on the first one\'s rebased commit', async () => {
+    await moved()
+    git(repo, 'branch', 'second', 'master~1')
+    const wt2 = join(root, 'wt-second')
+    git(repo, 'worktree', 'add', wt2, 'second')
+    await writeFile(join(wt2, 'd.txt'), 'second\n')
+    git(wt2, 'add', '.')
+    git(wt2, 'commit', '-m', 'second: add d')
+    const [first, second] = [git(repo, 'rev-parse', 'feature'), git(repo, 'rev-parse', 'second')]
+    const one = await tryRebase(repo, tree(), 'feature', 'master', first)
+    const two = await tryRebase(repo, tree(), 'second', 'master', second, one.head)
+    expect(two.base).toBe(one.head)
+    expect(git(repo, 'rev-parse', `${two.head}^`)).toBe(one.head)
+    expect(git(repo, 'show', `${two.head}:b.txt`)).toBe('new')
+    expect(git(repo, 'show', `${two.head}:c.txt`)).toBe('master moved')
+    expect(git(repo, 'show', `${two.head}:d.txt`)).toBe('second')
+    // Neither branch moved: the commits are the app's own until a landing takes them.
+    expect(git(repo, 'rev-parse', 'feature')).toBe(first)
+    expect(git(repo, 'rev-parse', 'second')).toBe(second)
   })
 })
 
