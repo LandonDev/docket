@@ -605,6 +605,32 @@ describe.runIf(linux)('the sweep of dead runs', { timeout: 60000 }, () => {
     }
   })
 
+  it('scrubs a finished window’s profile left behind, once nothing of its run holds the lock', () => {
+    const base = scratch('sweep-scrub')
+    try {
+      for (const name of ['window-19643', 'window-19644', 'window-19645']) {
+        mkdirSync(join(base, name, 'data'), { recursive: true })
+        writeFileSync(join(base, name, 'revoked.json'), '{}')
+        writeFileSync(join(base, name, 'evidence.json'), '{}')
+        writeFileSync(join(base, name + '.lock'), '')
+      }
+      rmSync(join(base, 'window-19645.lock'))
+      const held = lockNow(join(base, 'window-19644.lock'))
+      expect(sweep(base, () => true)).toEqual([])
+      // Free lock: scrubbed. Held lock: left for later. No lock file: never made, left alone.
+      expect(existsSync(join(base, 'window-19643/data'))).toBe(false)
+      expect(existsSync(join(base, 'window-19643/evidence.json'))).toBe(true)
+      expect(existsSync(join(base, 'window-19644/data'))).toBe(true)
+      expect(existsSync(join(base, 'window-19645/data'))).toBe(true)
+      expect(existsSync(join(base, 'window-19645.lock'))).toBe(false)
+      closeSync(held!)
+      sweep(base, () => true)
+      expect(existsSync(join(base, 'window-19644/data'))).toBe(false)
+    } finally {
+      rmSync(base, { recursive: true })
+    }
+  })
+
   it('scrubs a revoked window’s profile and keeps its evidence', () => {
     const dir = scratch('scrub')
     try {

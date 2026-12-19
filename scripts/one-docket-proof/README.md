@@ -388,7 +388,9 @@ every new window until a sweep succeeds.
 
 Once a window's key is revoked, the keeper or the sweep removes its profile
 (`data`, `home`, `aliax`): the app's cached copies of his mail, files and
-threads. The run's evidence stays until `clean`.
+threads. The run's evidence stays until `clean`. A finished window whose
+profile is still there, because its keeper died or a scrub failed, is scrubbed
+by the next sweep once its run lock is free.
 
 ## Check the result
 

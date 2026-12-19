@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { closeSync, existsSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { checkRun, unfinished } from './audit.mjs'
 import { read, root, runMode, save, servicePid } from './data.mjs'
 import { lockNow, lockWait, note } from './line.mjs'
@@ -35,9 +35,10 @@ export function finishDead(base, name, how = 'swept') {
 // them. Evidence (run, audit, revoked, evidence, pictures, log) stays. Only a
 // holder of the free run lock calls it (the keeper, the sweep), so no app of
 // the run is alive to write there.
+const PROFILE = ['data', 'home', 'aliax']
 export function scrub(dir) {
   if (!existsSync(dir + '/revoked.json')) throw Error('Scrub follows revocation')
-  for (const folder of ['data', 'home', 'aliax']) rmSync(dir + '/' + folder, { recursive: true, force: true, maxRetries: 3 })
+  for (const folder of PROFILE) rmSync(dir + '/' + folder, { recursive: true, force: true, maxRetries: 3 })
 }
 
 // Every window whose runner died before it recorded its revocation. Live runs
@@ -54,6 +55,28 @@ export function sweep(base = root, finish = finishDead, say = console.error) {
       if (finish(base, name)) swept.push(name)
     } catch (error) {
       say(new Date().toISOString() + ' ' + name + ': ' + error.message)
+    } finally {
+      closeSync(fd)
+    }
+  }
+  // A finished window whose profile is still there: its keeper died before the
+  // scrub, or a scrub failed. Remove it once nothing of the run holds its lock.
+  for (const item of readdirSync(base, { withFileTypes: true })) {
+    const dir = base + '/' + item.name
+    if (!/^window-[1-9]\d{3,4}$/.test(item.name) || !item.isDirectory()) continue
+    if (!existsSync(dir + '/revoked.json') || !PROFILE.some((f) => existsSync(dir + '/' + f))) continue
+    let fd
+    try {
+      fd = lockNow(dir + '.lock', { create: false })
+    } catch (error) {
+      if (error.code === 'ENOENT') continue // No lock to prove the run is over: left alone.
+      throw error
+    }
+    if (fd === null) continue
+    try {
+      scrub(dir)
+    } catch (error) {
+      say(new Date().toISOString() + ' ' + item.name + ': ' + error.message)
     } finally {
       closeSync(fd)
     }
