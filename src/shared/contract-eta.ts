@@ -184,7 +184,11 @@ export const PlannedThreadSchema = z.object({
   /** what it waits for, in the master's words: titles of threads or steps */
   after: z.array(z.string()).optional(),
   /** the master's own estimate of its length */
-  minutes: z.number().optional()
+  minutes: z.number().optional(),
+  /** a run plan's thread (runPlan/): its round's name, "Round 2" where it has none; absent in a one-round plan */
+  round: z.string().optional(),
+  /** a run plan's thread that names its own model: read for its length in place of the recipe's */
+  pick: z.object({ model: z.string(), reasoning: z.string().optional() }).optional()
 })
 export type PlannedThread = z.infer<typeof PlannedThreadSchema>
 
@@ -197,6 +201,8 @@ export const ComingSchema = z.object({
   id: z.string(),
   title: z.string(),
   threadType: z.string().optional(),
+  /** a run plan's thread: the round it starts in, as `PlannedThread.round` (an old build ignores it) */
+  round: z.string().optional(),
   /** a step's kind (`BatchStepSpec.kind`) */
   stepKind: z.string().optional(),
   after: z.array(z.string()).optional(),
@@ -259,9 +265,18 @@ export const PLAN_THREADS_TOOL = 'plan_threads'
 /** The most threads a master may hold as planned. */
 export const PLANNED_MAX = 40
 export const PLAN_THREADS_DESCRIPTION =
-  'Master only. Name the threads you will start and have not: the whole list each call (an empty list clears it). The board shows them as what is coming, each with a time, and the batch\'s finish counts them. An entry leaves the list when a thread with its title starts.'
+  "Master only. Your run plan: the threads you will start, in rounds, each with its brief, model, review and computer where they differ from your rules. It waits for his Start; then the host starts each thread itself, in order, and tells you its id. Titles with no brief only list what is coming on the board."
+/** Its params' words, shared by the claude tool (contract-runplan.ts `PLAN_THREADS_SHAPE`) and the bridge's copy. */
 export const PLAN_THREADS_PARAMS = {
-  threads: 'Each thread you will start: its title as you will give it, its type, your estimate of its length in minutes, and the titles it waits for.'
+  basedOn: 'The plan rev you last read. Refused when he changed the plan after it: the answer carries his changes.',
+  threads:
+    'The whole plan: every thread still to start. Each: title, threadType, brief (its first message) or briefPath (a file read once), and where it differs from your rules: round, model with reasoning, review, computer, after (ids or titles it waits for), minutes.',
+  rounds: 'With threads: the rounds in order, each {id, name, begins: landed | rest | press}. None: one round.',
+  changes: 'In place of threads: add, drop, set, move, addRound, setRound, dropRound. By id, as the last answer gave them.',
+  end: 'The end steps you propose, as batch_rules takes them. They wait for his Start with the rest.',
+  note: 'One line on why this shape.',
+  atOnce: 'At most this many of the plan threads live at once.',
+  ifLimited: 'The model to use when one is out.'
 } as const
 
 // ── how a finished thread's times went ───────────────────────────────
@@ -477,13 +492,5 @@ export const EtaRequestSchemas = [
   //   `step/<kind>` (a batch step), `command/<its first words>`.
   request('eta.usual', z.object({ kind: z.string().min(1).max(200) })),
   // → EtaReportResult: how good this host's times have been, over 7 and 30 days (Settings, a computer's page).
-  request('eta.report', z.object({})),
-  // The bridge's plan_threads (scripts/app-mcp-bridge.mjs): the same body as the claude tool.
-  request(
-    'app.planThreads',
-    z.object({
-      sessionId: z.string(),
-      threads: z.array(z.object({ title: z.string(), type: z.string().optional(), minutes: z.number().optional(), after: z.array(z.string()).optional() })).max(PLANNED_MAX)
-    })
-  )
+  request('eta.report', z.object({}))
 ] as const

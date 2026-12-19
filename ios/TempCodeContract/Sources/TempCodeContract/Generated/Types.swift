@@ -3507,18 +3507,20 @@ public struct Coming: Codable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let threadType: String?
+    public let round: String?
     public let stepKind: String?
     public let after: [String]?
     public let landing: Landing?
     public let startAt: Int?
     public let eta: Eta?
 
-    public init(kind: Kind, from: String? = nil, id: String, title: String, threadType: String? = nil, stepKind: String? = nil, after: [String]? = nil, landing: Landing? = nil, startAt: Int? = nil, eta: Eta? = nil) {
+    public init(kind: Kind, from: String? = nil, id: String, title: String, threadType: String? = nil, round: String? = nil, stepKind: String? = nil, after: [String]? = nil, landing: Landing? = nil, startAt: Int? = nil, eta: Eta? = nil) {
         self.kind = kind
         self.from = from
         self.id = id
         self.title = title
         self.threadType = threadType
+        self.round = round
         self.stepKind = stepKind
         self.after = after
         self.landing = landing

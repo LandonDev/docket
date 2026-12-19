@@ -205,6 +205,8 @@ env -u ELECTRON_RUN_AS_NODE \
 - **The sister** — a master's second session that only answers, from host-run reads of
   its batch; she starts, changes and sends nothing, and no list holds her.
   [sister.md](docs/agents/sister.md)
+- [Run plans](docs/agents/run-plan.md) — `plan_threads` kept per master (runPlan/), started by the host on his
+  press (`hisPress`).
 - **Work editors** — what the document, sheet and deck kinds share: keys, Print and
   Export, Preview, fonts. [work-editors.md](docs/agents/work-editors.md)
 - **Saved Excel details** — `src/shared/work/excelView/index.ts`; keep saved objects

@@ -33,6 +33,7 @@ import { plansFor, whyAt, type PlanWhy } from './plans'
 import { BRIEF_MIN, classLine, jobBrief, MASTER_AGAIN, MASTER_GIVE, roleWords, SUB_ROLE_MIN, subBrief } from './brief'
 import { etaReport } from './report'
 import { leftOf, Model, phiInv, subKey, SubModel, type Stats } from './model'
+import type { RunPlan } from '@shared/runPlan'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
 import { askLine, askNow, askedNow, RESUMED_MS, SCOPE_CHARS, type AskEvent, type Asked } from './restate'
@@ -2683,7 +2684,8 @@ export class Etas {
 
   private plannedLength(p: PlannedThread, master: SessionMeta | null) {
     const type = p.threadType ?? 'implementation'
-    const pick = recipeFor(type, master, id => this.deps.meta(id))
+    // A run plan's thread that names its own model is timed on it; the rest on the recipe's row.
+    const pick = p.pick ?? recipeFor(type, master, id => this.deps.meta(id))
     const history = jobLength(this.model, type, pick)
     if (p.minutes) return { whole: this.masterLength(type, p.minutes, history), from: 'master' as const }
     const whole = history ?? this.classOf(type) ?? this.model.read(`runAll/${type}`)
@@ -3665,6 +3667,37 @@ export class Etas {
     this.setPlanned(masterId, list.filter((p) => p !== entry))
     this.bound.set(key, entry.title)
     if (entry.minutes) this.plannedMinutes.set(sessionId, entry.minutes)
+  }
+
+  /**
+   * A master's run plan (runPlan/): its threads still to start are the batch's planned list, in place of the titles
+   * plan_threads named before. Their waits are said by title, as the outlook reads them; a round's name rides
+   * along. A thread the host has started leaves the list and hands its minutes to its session. Written only when the
+   * list moved, so a runner's mark does not restart the batch's count.
+   */
+  setRunPlan(masterId: string, plan: RunPlan): void {
+    const live = plan.threads.filter((t) => !t.dropped)
+    const title = new Map(live.map((t) => [t.id, t.title]))
+    for (const t of live) for (const run of t.runs) if (t.minutes && !this.plannedMinutes.has(run.sessionId)) this.plannedMinutes.set(run.sessionId, t.minutes)
+    const rounds = plan.rounds.length > 1 ? new Map(plan.rounds.map((r, i) => [r.id, r.name ?? `Round ${i + 1}`])) : null
+    const before = this.planned.get(masterId) ?? []
+    const next: Planned[] = live
+      .filter((t) => !t.runs.length && !t.starting)
+      .map((t) => {
+        const after = (t.after ?? []).flatMap((id) => (title.has(id) ? [title.get(id)!] : []))
+        return {
+          id: t.id,
+          title: t.title,
+          threadType: t.threadType,
+          ...(after.length ? { after } : {}),
+          ...(t.minutes ? { minutes: t.minutes } : {}),
+          ...(rounds?.get(t.round) ? { round: rounds.get(t.round) } : {}),
+          ...(t.pick ? { pick: { model: t.pick.model, ...(t.pick.reasoning ? { reasoning: t.pick.reasoning } : {}) } } : {}),
+          at: before.find((b) => b.id === t.id)?.at ?? t.at
+        }
+      })
+    const shape = (list: readonly Planned[]): string => JSON.stringify(list.map(({ at: _at, ...p }) => p))
+    if (shape(next) !== shape(before)) this.setPlanned(masterId, next)
   }
 
   /** The master's planned threads (the board's menu may show or clear them). */

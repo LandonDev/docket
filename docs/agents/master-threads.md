@@ -2,6 +2,11 @@
 
 docs/master-threads.md is the long account (why, the wire, the proofs);
 this is the short one.
+- **The run plan.** `plan_threads` with briefs, rounds or changes is the
+  master's run plan, kept by its host; it waits for his Start, then the host
+  starts each thread itself (docs/agents/run-plan.md). Titles alone stay the
+  board's list of what is coming. A master may still start threads itself
+  until slice P3.
 - **Archive and restore.** The host handles a direct archive in
   `sessions.ts` and `masterArchive.ts`. It checks each batch root, including
   sub-masters and members on other computers. The desktop and phone ask for

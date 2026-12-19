@@ -219,6 +219,12 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'plan.implement': 'link',
   'projectPlan.get': 'link',
   'projectPlan.linkOf': 'link',
+  // a master's run plan on the computer that keeps it: a window or the phone reaches a Mac's through the box
+  'runPlan.get': 'link',
+  'runPlan.brief': 'link',
+  'runPlan.start': 'link',
+  'runPlan.release': 'link',
+  'runPlan.sendGo': 'link',
   'batch.get': 'link',
   // a Mac's master on the phone's board: the answer, and the relayed lane then hears that master's board pushes
   'batch.board': 'link',

@@ -499,14 +499,14 @@ export function outlook(input: OutlookInput): Outlook {
     if (!pick) {
       for (const p of pending) {
         unknown.add(p.id)
-        coming.push({ kind: 'planned', ...(p.from ? { from: p.from } : {}), id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) })
+        coming.push({ kind: 'planned', ...(p.from ? { from: p.from } : {}), id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.round ? { round: p.round } : {}), ...(p.after?.length ? { after: p.after } : {}) })
       }
       break
     }
     const { p, waits, direct, before } = pick
     let start = pick.start
     pending = pending.filter((x) => x !== p)
-    const entry: Coming = { kind: 'planned', ...(p.from ? { from: p.from } : {}), id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.after?.length ? { after: p.after } : {}) }
+    const entry: Coming = { kind: 'planned', ...(p.from ? { from: p.from } : {}), id: p.id, title: p.title, ...(p.threadType ? { threadType: p.threadType } : {}), ...(p.round ? { round: p.round } : {}), ...(p.after?.length ? { after: p.after } : {}) }
     if (!p.whole) lengthless.push(p.id)
     if (p.whole && start !== null) {
       waitsOf.set(`planned:${p.id}`, direct)
