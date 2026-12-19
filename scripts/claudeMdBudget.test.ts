@@ -53,6 +53,20 @@ describe('CLAUDE.md, the index', () => {
     expect(text).toContain('docs/agents/index-names.md')
   })
 
+  it('keeps in the loaded index the rules a thread must know before it acts, which no subject entry sends it to', () => {
+    for (const rule of [
+      'Master only adds to the database (new tables, defaulted columns)',
+      'a second SQLite writer on his data',
+      "Only his window's press clears a Needs you",
+      'Never store `own` on a key row',
+      'No browser page is refused',
+      'never kill, restart, build into or swap the installed app',
+      'No AI attribution trailers in commits',
+      'Away releases nothing'
+    ])
+      expect(text, rule).toContain(rule)
+  })
+
   it('links only files that exist', () => {
     const missing = links.filter((l) => !existsSync(join(ROOT, l)))
     expect(missing, `CLAUDE.md links files that are not there. ${WHERE}`).toEqual([])

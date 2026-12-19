@@ -223,7 +223,7 @@ function clip(text: string, max: number, fromEnd: boolean): string {
   const lines = text.split('\n')
   const kept: string[] = []
   let used = 0
-  for (const line of fromEnd ? lines.reverse() : lines) {
+  for (const line of fromEnd ? [...lines].reverse() : lines) {
     const n = bytesOf(line) + 1
     if (used + n > max) break
     kept.push(line)
@@ -231,7 +231,8 @@ function clip(text: string, max: number, fromEnd: boolean): string {
   }
   if (kept.length) return (fromEnd ? kept.reverse() : kept).join('\n')
   // One line longer than the room: its characters, whole ones.
-  const chars = Array.from(fromEnd ? lines[0] : lines[0])
+  // The one line that does not fit: the last line from the end, else the first.
+  const chars = Array.from(fromEnd ? lines[lines.length - 1] : lines[0])
   let out = ''
   for (const ch of fromEnd ? chars.reverse() : chars) {
     if (bytesOf(out) + bytesOf(ch) > max) break

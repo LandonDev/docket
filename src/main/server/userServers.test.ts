@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, write
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { claudeExtraArgs, SKILL_LISTING_DESC_CHARS } from './drivers/claude'
+import { claudeExtraArgs, skillClauseEnd, SKILL_LISTING_DESC_CHARS } from './drivers/claude'
+import clauses from './drivers/fixtures/skill-clauses.json'
 import { codexServerConfig, refusedServer } from './drivers/codex'
 import { USER_SERVERS_SETTING, UserServerRules, configureUserServers, declaredIn, userServersHeldBack } from './userServers'
 
@@ -147,12 +148,30 @@ describe('what each app is told', () => {
     expect(claudeExtraArgs(session, [])).toEqual(claudeExtraArgs(session))
   })
 
-  it("cuts each skill's listed description for every thread, a Work thread's too: the skill stays listed and invocable", () => {
+  it("cuts each skill's listed description only past its last trigger or never clause, for every thread, a Work thread's too", () => {
     const session = { model: 'claude-opus-5-5' }
     for (const scope of ['code', 'work'] as const) expect(JSON.parse(claudeExtraArgs({ ...session, scope }).settings).skillListingMaxDescChars).toBe(SKILL_LISTING_DESC_CHARS)
     // No override takes a skill off the listing or out of reach.
     expect(JSON.parse(claudeExtraArgs(session, ['convex']).settings)).not.toHaveProperty('skillOverrides')
-    expect(SKILL_LISTING_DESC_CHARS).toBeLessThanOrEqual(160)
+    // Every description of the box's real listing keeps its clauses under the cap (measured; the words of his own skills are left out).
+    const { skills } = clauses as { skills: { name: string; length: number; clauseEnd: number; description?: string }[] }
+    expect(skills.length).toBeGreaterThan(70)
+    const cut = skills.filter((s) => s.clauseEnd > SKILL_LISTING_DESC_CHARS).map((s) => `${s.name}: a clause ends at ${s.clauseEnd}`)
+    expect(cut, 'a cap that cuts into a "Use when", "only" or "never" clause drops an instruction').toEqual([])
+    // The measures are the finder's own: where a description is public, it reads the same end from the words.
+    for (const s of skills.filter((x) => x.description)) {
+      expect(s.description!.length, s.name).toBe(s.length)
+      expect(skillClauseEnd(s.description!), s.name).toBe(s.clauseEnd)
+    }
+    // The cap stays under the CLI's own 1,536: it is the cut, never a raise.
+    expect(SKILL_LISTING_DESC_CHARS).toBeLessThanOrEqual(1_536)
+  })
+
+  it("finds where a description's last trigger or never clause ends", () => {
+    expect(skillClauseEnd('Polish the UI. Use when the user asks for polish. Covers radius and depth.')).toBe('Polish the UI. Use when the user asks for polish.'.length)
+    expect(skillClauseEnd('Build a page. Only runs when explicitly invoked; it does not trigger on its own')).toBe('Build a page. Only runs when explicitly invoked; it does not trigger on its own'.length)
+    expect(skillClauseEnd('A glossary of motion words.')).toBe(0)
+    expect(skillClauseEnd('Review a diff. Never use the max level on your own judgment. Pass --fix to apply.')).toBe('Review a diff. Never use the max level on your own judgment.'.length)
   })
 
   it('turns the held servers off in a Codex thread\'s config and keeps the app\'s bridge', () => {

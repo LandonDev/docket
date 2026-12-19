@@ -20,7 +20,9 @@ account in the linked file: read both before changing a subject.
 Never launch anything against the prod userData (no `bun run dev` without
 TEMP_CODE_USER_DATA; `bun run dev:prod` is his command, not ours), never send
 into his threads, never kill, restart, build into or swap the installed app.
-`stable` and ~/IdeaProjects/temp-code-prod are retired: nothing reads them.
+Master only adds to the database (new tables, defaulted columns): the installed app
+and `dev:prod` take turns on it. `stable` and ~/IdeaProjects/temp-code-prod are
+retired: nothing reads them.
 
 ## Testing: an isolated dev instance
 ```bash
@@ -29,7 +31,8 @@ env -u ELECTRON_RUN_AS_NODE \
   TEMP_CODE_DEBUG_PORT=9224 bun run dev
 ```
 - Each session needs its OWN userData dir and debug port (temp-code-dev2 / 9226, …):
-  a dev build without TEMP_CODE_USER_DATA exits, and each dir takes one instance.
+  a dev build without TEMP_CODE_USER_DATA exits (a second SQLite writer on his data
+  freezes his live threads), and each dir takes one instance.
   Set `TEMP_CODE_ALIAX_DATA_DIR` too unless the run needs his accounts.
   `env -u ELECTRON_RUN_AS_NODE` is required.
 - CDP on the debug port; `window.__app`, `window.__docket`. The renderer must be
@@ -92,7 +95,8 @@ env -u ELECTRON_RUN_AS_NODE \
   `docket://setup`). [pc-setup.md](docs/agents/pc-setup.md)
 - **Several computers** — the window reaches Macs and PCs through the box: placement
   (`pickHost`), relayed starts and moves, `devices.kind` (giver, own, given, managed)
-  and `mayAct` at both ends. Never store `own` on a key row.
+  and `mayAct` at both ends. Never store `own` on a key row. `keeper.set` (keep
+  running) takes a test label in a test.
   [Several computers](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities, pairing,
   `/ui`, the path fence. [remote-access.md](docs/agents/remote-access.md)
@@ -135,8 +139,8 @@ env -u ELECTRON_RUN_AS_NODE \
   [skills.md](docs/agents/skills.md)
 - **Computer use** — `tc-computer` (Swift; Rust on Windows), the `computer_*` tools,
   confirmations. A one-time code is his and never in a record; screen proofs run at
-  night under Away. [computer-use.md](docs/agents/computer-use.md),
-  [capture's aim](docs/agents/capture-aim-handoff.md)
+  night under Away. No browser page is refused (§25.12).
+  [computer-use.md](docs/agents/computer-use.md), [capture's aim](docs/agents/capture-aim-handoff.md)
 - **Live video** — the computer an agent drives as H.264 on the NSL1 wire: `video.*`,
   who may watch (`mayWatch`). [live-video.md](docs/agents/live-video.md)
 - **Load** — each computer's CPU and memory, Docket's part (`load.get`); host facts.
@@ -200,6 +204,7 @@ env -u ELECTRON_RUN_AS_NODE \
   [navigation.md](docs/agents/navigation.md)
 - [One Docket](docs/agents/one-docket.md) — Classic by default, a restart switch in
   Settings; one tab per job or standalone repo; Classic imports nothing from it.
+  Only his window's press clears a Needs you (`needClear.ts`).
   [524 pilot](docs/agents/one-docket-pilot.md)
 - **work-kit** — the private package shared with LifeOS, pinned by sha as a
   devDependency (scripts/workKitPin.test.ts). [work-kit.md](docs/agents/work-kit.md)

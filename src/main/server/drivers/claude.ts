@@ -608,13 +608,32 @@ export function claudeSkillEnv(
 export const SKILL_RELOAD_MS = 10_000
 
 /**
- * How much of each skill's description the CLI lists to the model, in characters (its `skillListingMaxDescChars`;
- * the CLI's own default is 1,536). Every skill stays listed by name and stays invocable, and its body loads when it is
- * invoked; only the listing's words are cut, each ending in an ellipsis the CLI explains. Measured on the box on
- * 2026-12-19 with the real CLI and his 82 skills: 30,106 bytes of listing at the default, 10,760 at 120, in every
- * request of every thread (docs/agents/prompt-overhead.md).
+ * The words in a skill's description that tell the model when to call it and when not to: "Use when", "Only runs
+ * when explicitly invoked", "never", "not for", "Triggers on". A cut must keep every one of them: the model picks a
+ * skill from the listing, as it picks a tool by its description.
  */
-export const SKILL_LISTING_DESC_CHARS = 120
+export const SKILL_CLAUSE = /\b(only|never|not|use (?:it |this )?when|use for|triggers?|do not|don't|instead|skip)\b/gi
+
+/** Where a description's last such clause ends, in characters: the end of the sentence that holds it. 0 with none. */
+export function skillClauseEnd(description: string): number {
+  let last = 0
+  for (const m of description.matchAll(SKILL_CLAUSE)) {
+    const after = description.slice(m.index + m[0].length)
+    const stop = /[.;!?](\s|$)/.exec(after)
+    last = Math.max(last, m.index + m[0].length + (stop ? stop.index + 1 : after.length))
+  }
+  return last
+}
+
+/**
+ * How much of each skill's description the CLI lists to the model, in characters (its `skillListingMaxDescChars`;
+ * the CLI's own default is 1,536). Set to keep every trigger and "never"/"only" clause of the descriptions his
+ * listing carries (the farthest ends at 1,436, Claude Code's own dataviz skill; measured 2026-12-19 over the 78
+ * skills of the box's listing, held by drivers/fixtures/skill-clauses.json), so a cut takes only words past the last
+ * such clause. A lower cap (120 was tried) dropped "Use when" and "Only runs when explicitly invoked" from 35 of
+ * them. The listing's real saving is a skill scoped to the workspace that uses it (docs/agents/prompt-overhead.md).
+ */
+export const SKILL_LISTING_DESC_CHARS = 1_460
 
 /**
  * `held` are the servers of his own .claude.json this thread is not to start (userServers.ts): the CLI drops a server

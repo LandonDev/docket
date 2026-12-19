@@ -160,7 +160,7 @@ describe('the pieces', () => {
     const over = overBudget({ ...r, input: 82_100 }, { 'Tool schemas': 100, Memory: 1_000_000 }, REAL_REQUEST_TOKENS)
     expect(over).toHaveLength(2)
     expect(over[0]).toMatch(/^Tool schemas: [\d,]+ bytes of 100$/)
-    expect(over[1]).toBe('the whole request: 82,100 input tokens of 60,000')
+    expect(over[1]).toBe('the whole request: 82,100 input tokens of 67,000')
     // Every budgeted group is one the tables name.
     for (const group of Object.keys(REAL_REQUEST_BUDGET)) expect(GROUP_ORDER as readonly string[]).toContain(group)
   })

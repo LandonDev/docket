@@ -106,11 +106,16 @@ export const REAL_REQUEST_BUDGET = {
   'System prompt': 24_576,
   'Tool schemas': 49_152,
   'Deferred tool names': 12_288,
-  'Skills listing': 14_336,
+  // His skills' descriptions keep every trigger and never clause (drivers/claude.ts SKILL_LISTING_DESC_CHARS): 30,265 measured, as before the cut.
+  'Skills listing': 34_816,
   'Instruction files': 26_624,
   Memory: 21_504,
   'First message': 22_528
 } as const satisfies Record<string, number>
 
-/** The whole first request of a Claude build thread in this repo, in input tokens. */
-export const REAL_REQUEST_TOKENS = 60_000
+/**
+ * The whole first request of a Claude build thread in this repo, in input tokens: about 61k measured after the cut
+ * for a batch build (docs/agents/prompt-overhead.md), plus 10%. These budgets are read by
+ * `measure-real-first-request --budget` alone: no test or gate runs it, since a real thread's record is needed.
+ */
+export const REAL_REQUEST_TOKENS = 67_000

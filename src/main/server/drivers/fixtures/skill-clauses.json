@@ -1,0 +1,409 @@
+{
+ "measured": "2026-12-19",
+ "source": "the box's Claude listing (his store skills, plugins, Claude Code's own); his skills' words left out, the repo is public",
+ "skills": [
+  {
+   "name": "skill-1",
+   "length": 472,
+   "clauseEnd": 364
+  },
+  {
+   "name": "skill-2",
+   "length": 523,
+   "clauseEnd": 490
+  },
+  {
+   "name": "skill-3",
+   "length": 424,
+   "clauseEnd": 424
+  },
+  {
+   "name": "skill-4",
+   "length": 425,
+   "clauseEnd": 425
+  },
+  {
+   "name": "skill-5",
+   "length": 400,
+   "clauseEnd": 335
+  },
+  {
+   "name": "skill-6",
+   "length": 423,
+   "clauseEnd": 423
+  },
+  {
+   "name": "skill-7",
+   "length": 104,
+   "clauseEnd": 104
+  },
+  {
+   "name": "skill-8",
+   "length": 284,
+   "clauseEnd": 284
+  },
+  {
+   "name": "skill-9",
+   "length": 224,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-10",
+   "length": 663,
+   "clauseEnd": 663
+  },
+  {
+   "name": "skill-11",
+   "length": 373,
+   "clauseEnd": 237
+  },
+  {
+   "name": "skill-12",
+   "length": 511,
+   "clauseEnd": 511
+  },
+  {
+   "name": "skill-13",
+   "length": 137,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-14",
+   "length": 487,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-15",
+   "length": 767,
+   "clauseEnd": 558
+  },
+  {
+   "name": "skill-16",
+   "length": 40,
+   "clauseEnd": 40
+  },
+  {
+   "name": "skill-17",
+   "length": 155,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-18",
+   "length": 82,
+   "clauseEnd": 82
+  },
+  {
+   "name": "skill-19",
+   "length": 358,
+   "clauseEnd": 358
+  },
+  {
+   "name": "skill-20",
+   "length": 303,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-21",
+   "length": 927,
+   "clauseEnd": 927
+  },
+  {
+   "name": "skill-22",
+   "length": 809,
+   "clauseEnd": 763
+  },
+  {
+   "name": "skill-23",
+   "length": 203,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-24",
+   "length": 42,
+   "clauseEnd": 42
+  },
+  {
+   "name": "skill-25",
+   "length": 42,
+   "clauseEnd": 42
+  },
+  {
+   "name": "skill-26",
+   "length": 231,
+   "clauseEnd": 231
+  },
+  {
+   "name": "skill-27",
+   "length": 341,
+   "clauseEnd": 171
+  },
+  {
+   "name": "skill-28",
+   "length": 412,
+   "clauseEnd": 193
+  },
+  {
+   "name": "skill-29",
+   "length": 401,
+   "clauseEnd": 401
+  },
+  {
+   "name": "skill-30",
+   "length": 313,
+   "clauseEnd": 141
+  },
+  {
+   "name": "skill-31",
+   "length": 296,
+   "clauseEnd": 133
+  },
+  {
+   "name": "skill-32",
+   "length": 589,
+   "clauseEnd": 589
+  },
+  {
+   "name": "skill-33",
+   "length": 560,
+   "clauseEnd": 466
+  },
+  {
+   "name": "skill-34",
+   "length": 711,
+   "clauseEnd": 711
+  },
+  {
+   "name": "skill-35",
+   "length": 878,
+   "clauseEnd": 817
+  },
+  {
+   "name": "skill-36",
+   "length": 447,
+   "clauseEnd": 447
+  },
+  {
+   "name": "skill-37",
+   "length": 685,
+   "clauseEnd": 685
+  },
+  {
+   "name": "skill-38",
+   "length": 40,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-39",
+   "length": 501,
+   "clauseEnd": 501
+  },
+  {
+   "name": "skill-40",
+   "length": 599,
+   "clauseEnd": 424
+  },
+  {
+   "name": "skill-41",
+   "length": 291,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-42",
+   "length": 77,
+   "clauseEnd": 77
+  },
+  {
+   "name": "skill-43",
+   "length": 813,
+   "clauseEnd": 813
+  },
+  {
+   "name": "skill-44",
+   "length": 298,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-45",
+   "length": 332,
+   "clauseEnd": 332
+  },
+  {
+   "name": "skill-46",
+   "length": 34,
+   "clauseEnd": 34
+  },
+  {
+   "name": "skill-47",
+   "length": 115,
+   "clauseEnd": 115
+  },
+  {
+   "name": "skill-48",
+   "length": 410,
+   "clauseEnd": 410
+  },
+  {
+   "name": "skill-49",
+   "length": 741,
+   "clauseEnd": 675
+  },
+  {
+   "name": "skill-50",
+   "length": 546,
+   "clauseEnd": 546
+  },
+  {
+   "name": "skill-51",
+   "length": 482,
+   "clauseEnd": 482
+  },
+  {
+   "name": "skill-52",
+   "length": 102,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-53",
+   "length": 90,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-54",
+   "length": 62,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-55",
+   "length": 64,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-56",
+   "length": 61,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-57",
+   "length": 61,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-58",
+   "length": 44,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-59",
+   "length": 81,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-60",
+   "length": 143,
+   "clauseEnd": 0
+  },
+  {
+   "name": "skill-61",
+   "length": 505,
+   "clauseEnd": 459
+  },
+  {
+   "name": "skill-62",
+   "length": 436,
+   "clauseEnd": 436
+  },
+  {
+   "name": "dataviz",
+   "length": 1436,
+   "clauseEnd": 1436,
+   "description": "Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium — an HTML or React artifact, inline SVG, plotting code in any library (matplotlib, plotly, d3, Recharts, …), an image/PNG you will render and upload, or a chart shared into Slack. Read it BEFORE writing the first line of chart code, choosing chart colors, building a stat tile / meter / KPI row, or laying out a dashboard. When the destination is a first-party document connector (host-designated, never self-described) that renders live charts, hand it the rows (inline, or as an uploaded data file the chart cites) rather than a rendered PNG/SVG — a picture of a chart loses hover, data inspection and per-value comments. Produces visualizations that read as one system — elegant, accessible, consistent in light and dark — using a brand-neutral placeholder palette you swap for your own. Teaches a design-system-agnostic method: a form heuristic, a color formula with a runnable validator, mark specs, and interaction rules. A validated default palette is documented in `references/palette.md` — swap that file's values for your brand's. Triggers on: \"chart\", \"graph\", \"plot\", \"data viz\", \"visualization\", \"dashboard\", \"analytics\", \"visualize data\", \"categorical colors\", \"sequential / diverging palette\", \"stat tile\", \"sparkline\", \"heatmap\", \"legend\", \"axis\", \"tooltip\", \"chart colors\", \"color by series\"."
+  },
+  {
+   "name": "update-config",
+   "length": 764,
+   "clauseEnd": 543,
+   "description": "Use this skill to configure the Claude Code harness via settings.json. Automated behaviors (\"from now on when X\", \"each time X\", \"whenever X\", \"before/after X\") require hooks configured in settings.json - the harness executes these, not Claude, so memory/preferences cannot fulfill them. Also use for: permissions (\"allow X\", \"add permission\", \"move permission to\"), auto mode (\"what does auto mode approve\", \"where do I manage approvals\"), env vars (\"set X=Y\"), hook troubleshooting, or any changes to settings.json/settings.local.json files. Examples: \"allow npm commands\", \"add bq permission to global settings\", \"move permission to user settings\", \"set DEBUG=true\", \"when claude stops show X\". For simple settings like theme/model, suggest the /config command."
+  },
+  {
+   "name": "keybindings-help",
+   "length": 228,
+   "clauseEnd": 127,
+   "description": "Use when the user wants to customize keyboard shortcuts, rebind keys, add chord bindings, or modify ~/.claude/keybindings.json. Examples: \"rebind ctrl+s\", \"add a chord shortcut\", \"change the submit key\", \"customize keybindings\"."
+  },
+  {
+   "name": "code-review",
+   "length": 1060,
+   "clauseEnd": 999,
+   "description": "Review the current diff, or a PR number/branch/path target, for correctness bugs (plus, from medium up on most models, broken CLAUDE.md rules; for cleanups, see /simplify) at the effort level given first, before any target (low|medium|high|xhigh|max: from few high-confidence findings to many, some uncertain); with no level given, it reuses the level you typed last. Pass --comment to post findings as inline PR comments, or --fix to apply them to the working tree after the review. Pass --max-findings <n> to report up to n findings, or --max-findings all for every finding. The choice stays until you pass --max-findings default. On Fable and on Opus 5.5 or later, at every level but max, nits and bugs that predate the change are left out unless you pass --include-nits or --include-pre-existing. - Use the max level only when the user, or instructions such as CLAUDE.md or a skill, explicitly ask for it, never on your own judgment: it is the costliest level and starts many reviewer subagents. Pass --stack when asked to review a whole stack of branches."
+  },
+  {
+   "name": "simplify",
+   "length": 176,
+   "clauseEnd": 149,
+   "description": "Review the changed code for reuse, simplification, efficiency, and altitude cleanups, then apply the fixes. Quality only — it does not hunt for bugs; use /code-review for that."
+  },
+  {
+   "name": "fewer-permission-prompts",
+   "length": 163,
+   "clauseEnd": 163,
+   "description": "Scan your transcripts for common read-only Bash and MCP tool calls, then add a prioritized allowlist to project .claude/settings.json to reduce permission prompts."
+  },
+  {
+   "name": "loop",
+   "length": 336,
+   "clauseEnd": 336,
+   "description": "Run a prompt or slash command on a recurring interval (e.g. /loop 5m /foo). Omit the interval to let the model self-pace. - When the user wants to set up a recurring task, poll for status, or run something repeatedly on an interval (e.g. \"check the deploy every 5 minutes\", \"keep running /babysit-prs\"). Do NOT invoke for one-off tasks."
+  },
+  {
+   "name": "claude-api",
+   "length": 150,
+   "clauseEnd": 0,
+   "description": "Reference for the Claude API / Anthropic SDK — model ids, pricing, params, streaming, tool use, MCP, agents, caching, token counting, model migration."
+  },
+  {
+   "name": "workflow-authoring",
+   "length": 230,
+   "clauseEnd": 230,
+   "description": "Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+  },
+  {
+   "name": "run",
+   "length": 361,
+   "clauseEnd": 176,
+   "description": "Launch and drive this project's app to see a change working. Use when asked to run, start, or screenshot the app, or to confirm a change works in the real app (not just tests). First looks for a project skill that already covers launching the app; otherwise falls back to built-in patterns per project type (CLI, server, TUI, Electron, browser-driven, library)."
+  },
+  {
+   "name": "plugin-authoring",
+   "length": 255,
+   "clauseEnd": 0,
+   "description": "Make a mod: a change to Claude's own interface or behaviour, such as a theme, a panel or pane that stays beside the chat and updates, a band, status line, toast, slash command, or hook on tool calls. Use to make, change or debug a mod or its hooks module."
+  },
+  {
+   "name": "init",
+   "length": 59,
+   "clauseEnd": 0,
+   "description": "Initialize a new CLAUDE.md file with codebase documentation"
+  },
+  {
+   "name": "security-review",
+   "length": 71,
+   "clauseEnd": 0,
+   "description": "Complete a security review of the pending changes on the current branch"
+  },
+  {
+   "name": "skill-76",
+   "length": 259,
+   "clauseEnd": 259
+  },
+  {
+   "name": "skill-77",
+   "length": 242,
+   "clauseEnd": 242
+  },
+  {
+   "name": "skill-78",
+   "length": 159,
+   "clauseEnd": 0
+  }
+ ]
+}
