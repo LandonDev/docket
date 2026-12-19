@@ -1001,3 +1001,20 @@ it("clears a folded batch's needs from the row that carries their mark, and leav
   expect(screen.queryByRole("button", { name: "Clear Needs you for Release" })).toBeNull();
   expect(screen.getByRole("button", { name: "Clear Needs you for Child ask" })).toBeTruthy();
 });
+
+it("holds the workspace's thread controls in one menu at its head, and none on the chat lists", async () => {
+  const { model, at } = linked();
+  const made = setup([row("Api build", at("api")), row("Mail", { ...at("job"), scope: "work" })]);
+  const workspaceLinks = { identity: model, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  const view = render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
+  fireEvent.click(screen.getByRole("button", { name: "Thread actions" }));
+  expect(await screen.findByRole("menu", { name: "Lab thread actions" })).toBeTruthy();
+  expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual([
+    "Mark all read", "Pause all…", "Resume all", "Stop all…", "Archive done…", "Archive dormant threads…",
+  ]);
+  view.unmount();
+  render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "chats", workspaceKey: "chats" }) } as FramePorts} />);
+  expect(screen.queryByRole("button", { name: "Thread actions" })).toBeNull();
+});

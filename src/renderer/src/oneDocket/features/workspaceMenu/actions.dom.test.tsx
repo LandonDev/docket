@@ -20,7 +20,7 @@ import { workspaceLayout } from "../layout";
 import { projectStore } from "../../../stores/project";
 import { workspaceIdentity } from "../../identity";
 import { WorkspaceDialog } from "./WorkspaceDialog";
-import { customizeIntent, projectMenu, removeWorkspace, runWorkspaceAction, workspaceMenu } from "./actions";
+import { customizeIntent, projectMenu, removeWorkspace, runWorkspaceAction, threadRows, workspaceMenu } from "./actions";
 
 const base = { git: true, createdAt: 1, environmentId: "box" };
 const job = { ...base, kind: "work", name: "Shop", sector: "shop", path: "/shop", id: "j" };
@@ -149,6 +149,52 @@ it("marks the job and both copies of its repo, leaving the other project's threa
   const sales = both.tabs.find(t => t.key === "job:sales")!;
   runWorkspaceAction(nested("read"), sales, both, vi.fn());
   expect(mark.mock.calls[2][0]).toEqual(["other"]);
+});
+
+it("runs the tab's own switches over the tab's threads by membership, a master's batch with them, and names the tab", () => {
+  const other = { ...job, sector: "sales", id: "j2", path: "/sales" };
+  const both = workspaceIdentity({ workspaces: [job, other, repo, twin], primary: "local", box: "box",
+    workOn: new Set(["box"]), reachable: new Set(["box", "local"]), ownOrder: [],
+    links: [...links, { ...links[0], workWorkspaceId: other.id, workSector: other.sector, id: "second" }] });
+  const common = { status: "running", updatedAt: 1, cwd: "/elsewhere" };
+  sessionStore.hydrate([
+    { environmentId: "box", sessions: [
+      { ...common, id: "work", workspaceId: job.id, scope: "work" },
+      { ...common, id: "code", workspaceId: repo.id, isMaster: true },
+      { ...common, id: "built", workspaceId: repo.id, masterId: "code" },
+      { ...common, id: "child", workspaceId: repo.id, parentId: "code" },
+      { ...common, id: "other", workspaceId: repo.id, linkFrom: { host: "box", workspaceId: other.id } },
+      { ...common, id: "archived", workspaceId: repo.id, archived: true },
+    ], cursor: null, writtenAt: 1 },
+    { environmentId: "local", sessions: [{ ...common, id: "twin", workspaceId: twin.id }], cursor: null, writtenAt: 1 },
+  ]);
+  const request = vi.spyOn(batch, "requestThreadBatch").mockResolvedValue(undefined);
+  runWorkspaceAction("batch-stop", tab, both, vi.fn());
+  const scope = request.mock.calls[0][1] as { kind: string; ids: string[]; name: string };
+  expect(request.mock.calls[0][0]).toBe("stop");
+  expect(scope).toMatchObject({ kind: "threads", name: "Shop" });
+  expect([...scope.ids].sort()).toEqual(["built", "code", "twin", "work"]);
+  // The rows count the same threads, and the tab's menu and the side column's head give the same rows.
+  const rows = threadRows(tab, { ...model, identity: both });
+  expect(rows.map(row => row.kind === "item" && row.id)).toEqual(
+    ["read", "batch-pause", "batch-resume", "batch-stop", "batch-archiveDone", "dormant"]);
+  expect(rows.find(row => row.kind === "item" && row.id === "batch-stop")).toMatchObject({ disabled: false });
+  expect(rows.find(row => row.kind === "item" && row.id === "batch-resume")).toMatchObject({ disabled: true });
+  expect(workspaceMenu(tab, { ...model, identity: both }, [], true)).toEqual(expect.arrayContaining(rows));
+});
+
+it("gives no thread controls where this window may operate none of the tab's computers, and holds them out of reach", () => {
+  vi.spyOn(access, "linkMay").mockImplementation((_host, method) => method !== "session.batch");
+  expect(threadRows(tab, model)).toEqual([]);
+  const request = vi.spyOn(batch, "requestThreadBatch").mockResolvedValue(undefined);
+  runWorkspaceAction("batch-stop", tab, identity, vi.fn());
+  expect(request).not.toHaveBeenCalled();
+  vi.spyOn(access, "linkMay").mockReturnValue(true);
+  vi.spyOn(offline, "hostsHeld").mockReturnValue("offline");
+  expect(threadRows(tab, model).every(row => row.kind === "item" && row.disabled && row.reason === "This workspace is out of reach.")).toBe(true);
+  runWorkspaceAction("batch-stop", tab, identity, vi.fn());
+  runWorkspaceAction("read", tab, identity, vi.fn());
+  expect(request).not.toHaveBeenCalled();
 });
 
 function dialog(id: string) {

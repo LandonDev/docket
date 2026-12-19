@@ -39,17 +39,56 @@ export function scopeOf(group: WorkspaceGroup): BatchScope {
 const revealLabel = IS_MAC ? "Reveal in Finder" : /Win/.test(navigator.platform) ? "Reveal in File Explorer" : "Open containing folder";
 const unavailable = "This workspace is out of reach.";
 
+/** May this window run the fleet switches on these computers, and is one of them in reach. */
+function reach(hosts: readonly string[]) {
+  const linked = hosts.filter(id => registry.holds(id));
+  return {
+    linked,
+    operate: !linked.length || linked.some(id => linkMay(id, "session.batch")),
+    batchHeld: linked.length && !hostsHeld(linked) ? null : unavailable,
+  };
+}
+
 function access(group: WorkspaceGroup) {
   const row = nativeRow(group);
-  const hosts = group.copies.map(copy => copy.environmentId);
-  const linked = hosts.filter(id => registry.holds(id));
+  const { linked, operate, batchHeld } = reach(group.copies.map(copy => copy.environmentId));
   const target = row && registry.holds(row.environmentId) ? row.environmentId : null;
   return {
     edit: target ? linkMay(target, "workspace.rename") : !linked.length || linked.some(id => linkMay(id, "workspace.rename")),
-    operate: !linked.length || linked.some(id => linkMay(id, "session.batch")),
+    operate,
     held: target && !hostsHeld([target]) ? null : unavailable,
-    batchHeld: linked.length && !hostsHeld(linked) ? null : unavailable,
+    batchHeld,
   };
+}
+
+const groupsOf = (tab: WorkspaceTab): readonly WorkspaceGroup[] => tab.job ? [tab.job, ...tab.code] : tab.code;
+/** The whole tab: the job and its repos, on every computer that holds a copy. */
+const tabReach = (tab: WorkspaceTab) =>
+  reach(groupsOf(tab).flatMap(group => group.copies.map(copy => copy.environmentId)));
+
+/** The tab's own threads for a fleet switch, by the side column's rule and not by folder: the job's and its
+ *  repos', a master's batch threads with them, on each computer this window may operate. Fixed at the press. */
+function tabScope(identity: WorkspaceIdentity, tab: WorkspaceTab): BatchScope {
+  const ids = workspaceThreads(identity, tab, undefined, true).members.filter(meta => !meta.parentId && !meta.archived).map(meta => meta.id);
+  return { kind: "threads", ids, name: tab.label };
+}
+
+/** May this window run a thread control on one of the tab's computers: the side column's head shows its menu on that. */
+export const operatesThreads = (tab: WorkspaceTab) => tabReach(tab).operate;
+
+/** The tab's thread controls, for its menu and the side column's head: read marks, the fleet switches and the
+ *  dormant archive over every thread of the tab. Empty where this window may operate none of its computers. */
+export function threadRows(tab: WorkspaceTab, model: WorkspaceLinks, active?: string): MenuRow[] {
+  const { operate, batchHeld } = tabReach(tab);
+  if (!operate) return [];
+  const counts = batchCounts(sessionStore.metas(), selectionFor(tabScope(model.identity, tab)));
+  return heldRows([
+    { kind: "item", id: "read", label: "Mark all read", icon: ListChecks,
+      disabled: !unreadOf(model.identity, tab).ids.length },
+    ...batchMenuRows(counts),
+    { kind: "item", id: "dormant", label: "Archive dormant threads…", icon: Archive,
+      disabled: !dormantRoots(model.identity, tab, undefined, active).length },
+  ], batchHeld);
 }
 
 export const ownsName = (group: WorkspaceGroup) =>
@@ -114,13 +153,16 @@ function verbs(tab: WorkspaceTab, model: WorkspaceLinks, group: WorkspaceGroup, 
   if (place === "tab") rows.push(...schemeRows(tab.key), ...awayRows(tab.key));
   if (localCopy(group)) rows.push({ kind: "item", id: "reveal", label: revealLabel, icon: FolderOpen });
   if (place === "tab" && order.length) rows.push({ kind: "sep" }, ...order);
-  if (operate && place !== "heading") {
+  // The tab's own rows reach the whole tab; a repo nested in it keeps to that repo.
+  const whole = place === "tab" ? threadRows(tab, model, active) : [];
+  if (whole.length) rows.push({ kind: "sep" }, ...whole);
+  if (operate && nested) {
     const counts = batchCounts(sessionStore.metas(), selectionFor(scopeOf(group)));
     rows.push({ kind: "sep" }, ...heldRows([
       { kind: "item", id: "read", label: "Mark all read", icon: ListChecks },
       ...batchMenuRows(counts),
       { kind: "item", id: "dormant", label: "Archive dormant threads…", icon: Archive,
-        disabled: !dormantRoots(model.identity, tab, nested ? group : undefined, active).length },
+        disabled: !dormantRoots(model.identity, tab, group, active).length },
     ], batchHeld));
   }
   if (nested && tab.job) {
@@ -174,13 +216,14 @@ export function workspaceMenu(tab: WorkspaceTab, model: WorkspaceLinks, order: M
 // Use the badge's ownership rule. Two projects can share a repo, and
 // two hosts can have unrelated folders at the same path. The read-mark
 // queue sends each selected thread to its own host.
-function workspaceThreads(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup) {
+// `housedToo`: a fleet switch takes a master's batch threads with it; a read mark leaves them, having none.
+function workspaceThreads(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup, housedToo = false) {
   const catalog = workspaceStore.getSnapshot();
   const metas = sessionStore.metas();
   const byId = new Map(metas.map(m => [m.id, m]));
-  const housed = housedIds(metas);
+  const housed = housedToo ? null : housedIds(metas);
   const members = metas.filter(meta => {
-    if (housed.has(meta.id)) return false;
+    if (housed?.has(meta.id)) return false;
     let root = meta;
     for (let depth = 0; root.parentId && depth < 64; depth++) {
       const parent = byId.get(root.parentId);
@@ -200,6 +243,12 @@ function workspaceThreads(identity: WorkspaceIdentity, tab: WorkspaceTab, nested
   return { members, catalog, metas };
 }
 
+/** What Mark all read would take in the tab now. */
+function unreadOf(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup) {
+  const { members, catalog } = workspaceThreads(identity, tab, nested);
+  return threadsToMarkRead(members, catalog, null);
+}
+
 function dormantRoots(identity: WorkspaceIdentity, tab: WorkspaceTab, nested?: WorkspaceGroup, active?: string) {
   const { members, metas } = workspaceThreads(identity, tab, nested);
   const roots = members.filter(m => !m.archived && !m.parentId && linkMay(m.environmentId, "session.archive"));
@@ -213,7 +262,10 @@ export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: Work
   const action = split === -1 ? id : id.slice(0, split);
   const group = split === -1 ? tab.job ?? tab.code[0] : tab.code.find(code => code.key === id.slice(split + 1));
   if (!group) return;
-  const { edit, held, operate, batchHeld } = access(group);
+  const { edit, held } = access(group);
+  const nested = split === -1 ? undefined : group;
+  // A bare id is the tab's own row: its thread controls reach the whole tab.
+  const { operate, batchHeld } = nested ? access(group) : tabReach(tab);
   if (action === "reveal") {
     const copy = localCopy(group);
     if (copy) void revealPath(copy.path);
@@ -225,12 +277,10 @@ export function runWorkspaceAction(id: string, tab: WorkspaceTab, identity: Work
     if (action === "rename" && !ownsName(group)) return;
     if (edit && !held && (action !== "delete" || (split === -1 && removable(group)))) open({ action, group, tab });
   } else if (operate && !batchHeld) {
-    const scope = scopeOf(group);
+    const scope = nested ? scopeOf(group) : tabScope(identity, tab);
     const batch = batchActionOfMenuId(action);
-    const nested = split === -1 ? undefined : group;
     if (action === "read") {
-      const { members, catalog } = workspaceThreads(identity, tab, nested);
-      const { ids, at } = threadsToMarkRead(members, catalog, null);
+      const { ids, at } = unreadOf(identity, tab, nested);
       if (ids.length) markSessionsSeen(ids, at);
     } else if (action === "dormant") {
       archiveDormantThreads(dormantRoots(identity, tab, nested, active), active);

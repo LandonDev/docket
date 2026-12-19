@@ -20,9 +20,9 @@ export function scopePhrase(scope: BatchScope): string {
     case "project":
     case "projects":
       return `in ${scope.name}`;
-    // He picked them himself: the count says which.
+    // He picked them himself: the count says which. A named list says where.
     case "threads":
-      return "";
+      return scope.name ? `in ${scope.name}` : "";
   }
 }
 
@@ -53,7 +53,9 @@ export function batchConfirm(
   // A scope with no words of its own leaves no space before the question mark.
   const where = phrase ? ` ${phrase}` : "";
   // The board's own word for a thread its host counts done.
-  const noun = scope.kind === "threads" && action === "archiveDone" ? "done" : v.noun;
+  // A master board's own pick, not a place's whole list.
+  const picked = scope.kind === "threads" && !scope.name;
+  const noun = picked && action === "archiveDone" ? "done" : v.noun;
   if (count === 0) {
     return {
       title: `Nothing to ${v.imperative.toLowerCase()}${where}`,
@@ -77,7 +79,7 @@ export function batchConfirm(
         ? PAUSE_ALL_BODY
         : action === "stop"
           ? "Their turns end now; each keeps its history."
-          : scope.kind === "threads"
+          : picked
             ? "The master stays."
             : "Idle, read and waiting on nothing.";
   return {

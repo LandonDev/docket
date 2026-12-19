@@ -32,8 +32,9 @@ export type BatchScope =
    *  now, the batch's own rule, which Archive done takes in place of the read-and-idle rule (a row that just landed
    *  is done there). It is asked again for the confirm's count and at the press, so a thread the host stopped
    *  counting meanwhile is left, as is one no longer at rest (`atRest`). Only the threads whose own host this
-   *  window's key may operate are reached, read at the same moments. */
-  | { kind: "threads"; ids: readonly string[]; done?: () => readonly string[] };
+   *  window's key may operate are reached, read at the same moments. `name`: the ids are a place's whole list
+   *  and not his pick, so the confirm says where ("in Release") and words Archive done as a project's. */
+  | { kind: "threads"; ids: readonly string[]; done?: () => readonly string[]; name?: string };
 
 /** Idle for at least this long before Archive done takes a thread. */
 export const ARCHIVE_DONE_AGE_MS = 10 * 60_000;

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronRight } from "../../../chrome/icons";
+import { ChevronRight, MoreHorizontal } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { saveFinished, showsFinished } from "../activity/reveal";
 import { visibleByDefault } from "../activity/membership";
@@ -32,7 +32,7 @@ import { Button } from "../../../components/ui/button";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { workspaceLayout } from "../layout";
 import { ProjectMark } from "../layout/ProjectMark";
-import { projectMenu, runWorkspaceAction, type Intent } from "../workspaceMenu/actions";
+import { operatesThreads, projectMenu, runWorkspaceAction, threadRows, type Intent } from "../workspaceMenu/actions";
 import { WorkspaceDialog } from "../workspaceMenu/WorkspaceDialog";
 import type { WorkspaceGroup } from "../../identity";
 import "./sidebar.css";
@@ -301,6 +301,8 @@ function List({
       </section>,
     );
   }
+  // The workspace's own thread controls, where this window may run one: the tab's menu holds the same rows.
+  const controls = !!tab && operatesThreads(tab);
   const searchable = query || hidden || (!chats && hasChildren) || [...groups.values()].some((items) => items.length > PAGE_SIZE);
   const interest = ports.interest;
   const ids = JSON.stringify(visible ? refs : []);
@@ -311,19 +313,32 @@ function List({
         <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
           <div className="p-2">
             {offline && <p className="p-2 text-xs text-muted-foreground">{offline}</p>}
-            {searchable && (
-              <Input
-                className="mb-2"
-                type="search"
-                aria-label="Filter activity by title"
-                placeholder="Filter"
-                value={query}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                  setSearchFolds({});
-                  setLimits({});
-                }}
-              />
+            {(searchable || controls) && (
+              <div className="mb-2 flex items-center justify-end gap-1">
+                {searchable && (
+                  <Input
+                    type="search"
+                    aria-label="Filter activity by title"
+                    placeholder="Filter"
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setSearchFolds({});
+                      setLimits({});
+                    }}
+                  />
+                )}
+                {controls && tab && (
+                  <RowsMenu
+                    label={tab.label + " thread actions"}
+                    align="end"
+                    tip={{ label: "Thread actions" }}
+                    rows={() => threadRows(tab, ports.workspaceLinks, current())}
+                    trigger={<Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label="Thread actions"><MoreHorizontal /></Button>}
+                    onPick={id => runWorkspaceAction(id, tab, ports.identity, setIntent, current())}
+                  />
+                )}
+              </div>
             )}
             {hidden > 0 && (
               <ItemButton

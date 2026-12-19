@@ -166,6 +166,12 @@ describe("batchConfirm", () => {
   it("speaks in the singular, and of a project or everywhere", () => {
     expect(batchConfirm("stop", 1, { kind: "project", path: "/x", name: "temp-code" }).title).toBe("Stop 1 running thread in temp-code?");
     expect(batchConfirm("archiveDone", 3, { kind: "all" }).title).toBe("Archive 3 finished threads everywhere?");
+    // A place's whole list by id is said like a project; a board's own pick keeps its words.
+    const list = { kind: "threads", ids: ["a", "b"], name: "Shop" } as const;
+    expect(batchConfirm("stop", 2, list).title).toBe("Stop 2 running threads in Shop?");
+    expect(batchConfirm("archiveDone", 2, list).title).toBe("Archive 2 finished threads in Shop?");
+    expect(batchConfirm("archiveDone", 2, list).body).toBe("Idle, read and waiting on nothing.");
+    expect(batchConfirm("archiveDone", 2, { kind: "threads", ids: ["a", "b"] }).body).toBe("The master stays.");
     expect(batchConfirm("stop", 1, box).danger).toBe(true);
     // Archiving loses nothing: a batch archive never deletes anything (I R15).
     expect(batchConfirm("archiveDone", 3, box).danger).toBe(false);
