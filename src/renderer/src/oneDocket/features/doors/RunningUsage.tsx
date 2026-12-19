@@ -17,8 +17,8 @@ export function useRunningLines(now: number): RunningLine[] {
   return runningLines(keys, snapshots, now);
 }
 
-/** The columns every list of lines shares: mark, name, bar, words. The name and the words take what they need and the bar the rest. */
-export const LINE_COLUMNS = "grid grid-cols-[1rem_minmax(0,auto)_minmax(1.5rem,1fr)_auto] items-center gap-x-2 gap-y-1.5";
+/** The columns every list of lines shares: mark, name, bar, words. The name and the words take what they need and the bar the rest, down to nothing in a narrow column. */
+export const LINE_COLUMNS = "grid grid-cols-[1rem_minmax(0,auto)_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5";
 
 /**
  * One model at work: its provider's mark, its short name, the bar of the
