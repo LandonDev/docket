@@ -13,7 +13,7 @@ import { FIRST_OUTPUT_SILENCE } from './drivers/silence'
 import { Batches, masterEditRefusal, setBatches, SUB_MASTER_BATCH_RULES, type StoredBatch } from './batch'
 import { cancelMirrors } from './mirror'
 import { BootResumer } from './resumeAfterBoot'
-import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, MASTER_TOOLS_DEFERRED, SUB_MASTER_MECHANICS, chatPinsItself, setBatchOwnerLookup } from './orchestration'
+import { orchCheckAgent, orchListAgents, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry, isMasterSession, mechanicsFor, MASTER_MECHANICS, masterToolsDeferred, SUB_MASTER_MECHANICS, chatPinsItself, setBatchOwnerLookup } from './orchestration'
 import { appStartThread, batchToolsFor, bridgeMcpConfig, setAppBridge, setAppToolsRegistry } from './apptools'
 import { writeFileSync } from 'node:fs'
 import { SendStoodDown, SteerUncertain, type DriverCtx, type DriverHandle, type SendOpts } from './drivers/types'
@@ -2164,6 +2164,9 @@ async function chatMidTurn(provider: 'claude' | 'codex' = 'claude'): Promise<{ p
 const startFrom = (id: string, over: Partial<Parameters<typeof appStartThread>[2]> = {}): ReturnType<typeof appStartThread> =>
   appStartThread(registry, registry.get(id)!, { threadType: 'implementation', provider: 'claude', model: 'claude-haiku-5-5', firstMessage: 'fix it', ...over })
 
+/** Where a code chat that pinned itself is told its batch tools are: every one, by name. */
+const MASTER_TOOLS_DEFERRED = masterToolsDeferred(batchToolsFor({ master: false, fenced: false, mayPin: true }))
+
 describe('a chat pins itself (docs/master-threads.md)', () => {
   it("a code chat's first app_start_thread pins it: the thread carries its id, the turn hears <master-pinned> with where its batch tools are, and its next turn boots a master's harness", async () => {
     const { chat } = await chatMidTurn()
@@ -2327,13 +2330,21 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
     expect(whispers.get(t.id)?.at(-1)).not.toContain(MASTER_TOOLS_DEFERRED)
   })
 
-  it('who never pins itself: a Work chat, a marked code thread, a chat in a batch, a chat with no project, another type, a subagent', async () => {
+  it('who never pins itself: a marked code thread, a chat in a batch, a code chat with no project, another type, a subagent; a Work chat does, with a project or none', async () => {
     const chat = { threadType: 'chat', parentId: null, isMaster: false, masterId: null, projectId: 'p' } as const
     expect(chatPinsItself(chat)).toBe(true)
-    expect(chatPinsItself({ ...chat, scope: 'work' })).toBe(false)
     expect(chatPinsItself({ ...chat, linkFrom: { by: 'thread' } as SessionMeta['linkFrom'] })).toBe(false)
+    expect(chatPinsItself({ ...chat, linkFrom: { by: 'thread', projectSector: 'x' } as SessionMeta['linkFrom'] })).toBe(false)
     expect(chatPinsItself({ ...chat, masterId: 'm' })).toBe(false)
     expect(chatPinsItself({ ...chat, projectId: null })).toBe(false)
+    // A Work chat's batch runs in no checkout: it needs no project (a job's chat, a Work Chat), and the same walls hold.
+    const work = { ...chat, scope: 'work' } as const
+    expect(chatPinsItself(work)).toBe(true)
+    expect(chatPinsItself({ ...work, projectId: null })).toBe(true)
+    expect(chatPinsItself({ ...work, projectId: null, masterId: 'm' })).toBe(false)
+    expect(chatPinsItself({ ...work, projectId: null, threadType: 'research' })).toBe(false)
+    expect(chatPinsItself({ ...work, projectId: null, parentId: 'x' })).toBe(false)
+    expect(chatPinsItself({ ...work, projectId: null, isMaster: true })).toBe(false)
     expect(chatPinsItself({ ...chat, threadType: 'implementation' })).toBe(false)
     expect(chatPinsItself({ ...chat, parentId: 'x' })).toBe(false)
     expect(chatPinsItself({ ...chat, isMaster: true })).toBe(false)
@@ -2364,8 +2375,14 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
     expect(batchToolsFor({ master: true, fenced: true, mayPin: false })).toEqual(['batch_rules', 'adopt_thread', 'archive_threads', 'restart_elsewhere', 'needs_you'])
     expect(batchToolsFor({ master: false, fenced: false, mayPin: true })).toEqual(all)
     expect(batchToolsFor({ master: false, fenced: false, mayPin: false })).toEqual([])
-    // The notice names every one of them for tool search.
+    // A Work chat that may pin itself is listed what a Work master is, never the gate, the deploy watch or the move.
+    expect(batchToolsFor({ master: false, fenced: true, mayPin: true })).toEqual(batchToolsFor({ master: true, fenced: true, mayPin: false }))
+    expect(batchToolsFor({ master: false, fenced: true, mayPin: false })).toEqual([])
+    // The notice names every one of them for tool search, and for a Work chat only its own.
     for (const name of all) expect(MASTER_TOOLS_DEFERRED).toContain(`mcp__app__${name}`)
+    const workNotice = masterToolsDeferred(batchToolsFor({ master: false, fenced: true, mayPin: true }))
+    for (const name of ['batch_gate', 'deploy_watch', 'move_thread']) expect(workNotice).not.toContain(name)
+    expect(workNotice).toContain('mcp__app__batch_rules')
   })
 
   it('a Codex chat pins itself too and hears it with no word of tool search: its bridge lists every tool', async () => {

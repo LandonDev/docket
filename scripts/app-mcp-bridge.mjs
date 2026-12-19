@@ -34,7 +34,7 @@
  *                      'marked' for a code thread a job's thread started: batch_gate
  *                      and deploy_watch are not listed
  *   TEMP_CODE_MASTER   '1' for a master: the batch's tools, needs_you and plan_threads are listed
- *   TEMP_CODE_MAY_PIN  '1' for a code chat that may pin itself by starting a thread: the
+ *   TEMP_CODE_MAY_PIN  '1' for a chat that may pin itself by starting a thread (a code chat, a Work chat): the
  *                      batch's tools are listed (BATCH_TOOLS)
  *   TEMP_CODE_REVIEWER '1' for a reviewer thread: report_findings is listed
  *   TEMP_CODE_WORK_TOKEN  set only for a thread whose Work scope has tools at
@@ -81,7 +81,7 @@ const MARKED_SCOPE = process.env.TEMP_CODE_SCOPE === 'marked'
 const LINKED = process.env.TEMP_CODE_LINKED === '1'
 /** The thread is a master (apptools.ts): only then are needs_you and plan_threads listed, and the batch's tools. */
 const MASTER = process.env.TEMP_CODE_MASTER === '1'
-/** A code chat that may pin itself by starting a thread (apptools.ts): the batch's tools are listed for the turn the pin lands in. */
+/** A chat that may pin itself by starting a thread (apptools.ts): the batch's tools are listed for the turn the pin lands in. */
 const MAY_PIN = process.env.TEMP_CODE_MAY_PIN === '1'
 /** A reviewer (a merge review's, apptools.ts): only then is report_findings listed. */
 const REVIEWER = process.env.TEMP_CODE_REVIEWER === '1'
@@ -1027,16 +1027,17 @@ export const ADDON_CALL_TOOLS = [
 /** The code tools a Work thread is not listed (apptools.ts WORK_HIDDEN_METHODS on the app's side). */
 export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'batch_gate', 'deploy_watch', 'batch_rules', 'move_thread'])
 
-/** Whether a Work thread is not listed a tool: the code tools, but for a Work master its batch's rules. */
-const workHides = (name, { master, reviewer, opened }) => WORK_HIDDEN.has(name) &&
-  !(master && name === 'batch_rules') && !(reviewer && name === 'report_findings') &&
+/** Whether a Work thread is not listed a tool: the code tools, but for a Work master, and a Work chat that may pin itself, its batch's rules. */
+const workHides = (name, { master, mayPin, reviewer, opened }) => WORK_HIDDEN.has(name) &&
+  !((master || mayPin) && name === 'batch_rules') && !(reviewer && name === 'report_findings') &&
   !(opened && !reviewer && name === 'merge_branch')
 /** What a marked code thread is not listed of a code thread's tools: the gate early and the box's deploy (apptools.ts workBridgeRefusal). */
 const MARKED_HIDDEN = new Set(['batch_gate', 'deploy_watch', 'move_thread'])
 
 /**
- * A batch's tools (apptools.ts batchToolsFor): listed to a master (TEMP_CODE_MASTER) and to a code chat that may pin
- * itself by starting a thread (TEMP_CODE_MAY_PIN, orchestration.ts chatPinsItself), whose pin lands mid-turn; no other
+ * A batch's tools (apptools.ts batchToolsFor): listed to a master (TEMP_CODE_MASTER) and to a chat that may pin
+ * itself by starting a thread (TEMP_CODE_MAY_PIN, orchestration.ts chatPinsItself: a code chat, and a Work chat, which is
+ * listed what a Work master is), whose pin lands mid-turn; no other
  * thread pays for them. A thread pinned later hears it and gets them at its next harness (sessions.ts heardPin, pinMoved).
  */
 export const BATCH_TOOLS = [
@@ -1296,7 +1297,7 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
     }
   }
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
-  return work ? tools.filter((t) => !workHides(t.name, { master, reviewer, opened })) : tools
+  return work ? tools.filter((t) => !workHides(t.name, { master, mayPin, reviewer, opened })) : tools
 }
 
 /** One Work tool as MCP lists it: the app's name, words and input schema, and its read-only word as an annotation. */

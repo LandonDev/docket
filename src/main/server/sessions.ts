@@ -209,7 +209,7 @@ import {
   threadPreamble
 } from './threads'
 import { batchContext } from './batchContext'
-import { computerMechanicsFor, reachesAppTools } from './apptools'
+import { batchToolsFor, computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
 import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
@@ -242,7 +242,7 @@ import { composePreambled, decidePreamble, normalizePreamble } from './projectPr
 import { MasterRules } from './masterRules'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
-import { batchMayHold, checkLinked, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, readReach, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, readReach, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -4269,7 +4269,19 @@ export class SessionRegistry {
     this.store.setSetting(masterDeclinedKey(sessionId), master ? null : '1')
     if (next) this.notifyMeta(next)
     this.heardPin(thread, master)
+    if (master) this.bringIn(sessionId)
     for (const listener of this.pinListeners) listener(sessionId, master)
+  }
+
+  /** A Work chat pinned as a master, by him or by its own start (selfPin), takes the threads it started before the
+   *  pin into its batch: `earlierStarts` picks them inside its fence (work/scope.ts) and the engine joins them with
+   *  no end and no report (batch.ts `joinEarlier`). A code master takes none. Returns the ids that joined. */
+  private bringIn(masterId: string): string[] {
+    const master = this.store.getSession(masterId)
+    const engine = batches()
+    if (!master || !engine) return []
+    const starts = earlierStarts(this.scopeFacts(), master, this.store.listSessions())
+    return starts.length ? engine.joinEarlier(masterId, starts.map((t) => t.id)) : []
   }
 
   private readonly pinListeners = new Set<(sessionId: string, master: boolean) => void>()
@@ -4310,20 +4322,22 @@ export class SessionRegistry {
       this.whisper(
         sessionId,
         // The batch tools are behind tool search only on a harness that listed them deferred: a chat that could pin itself (apptools.ts batchToolsFor).
-        masterPinNotice(master, { self: opts.self, deferred: thread.provider === 'claude' && chatPinsItself(thread), mechanics: masterMechanicsFor(thread) })
+        masterPinNotice(master, { self: opts.self, ...(thread.provider === 'claude' && chatPinsItself(thread) ? { deferred: batchToolsFor({ master: false, fenced: fencedSession(thread), mayPin: true }) } : {}), mechanics: masterMechanicsFor(thread) })
       )
   }
 
-  /** A code chat that starts a thread is a master from that start
+  /** A chat that starts a thread is a master from that start
    *  (docs/master-threads.md "A chat pins itself"): since November every
    *  chat that started a thread was one, pinned by hand. Called by
    *  app_start_thread before the create, so the new thread carries the
    *  chat's id; the pin is on the row at once, told to the thread only
    *  once the start went through (`started`), and taken back when it did not
-   *  (`refused`), so a refused start leaves a chat a chat. Null when the
-   *  rule does not hold: a Work chat or a marked one, a chat that is itself
-   *  in a batch (its starts follow that batch), one with no project (a
-   *  batch runs its steps on a project), and one he unpinned. */
+   *  (`refused`), so a refused start leaves a chat a chat. Told, a Work
+   *  chat takes in what it started before (`bringIn`). Null when the rule
+   *  does not hold (`chatPinsItself`): a marked code chat, a chat that is
+   *  itself in a batch (its starts follow that batch), a code chat with no
+   *  project (its batch runs its steps on a project; a Work master's runs
+   *  none), and one he unpinned. */
   selfPin(sessionId: string): { started(): void; refused(): void } | null {
     let pending = this.selfPins.get(sessionId)
     const thread = pending?.thread ?? this.store.getSession(sessionId)
@@ -4347,6 +4361,7 @@ export class SessionRegistry {
       pin.told = true
       this.notifyMeta(now)
       this.heardPin(thread, true, { self: true })
+      this.bringIn(sessionId)
     }
     const settled = (): void => {
       if (--pin.out === 0 && this.selfPins.get(sessionId) === pin) this.selfPins.delete(sessionId)

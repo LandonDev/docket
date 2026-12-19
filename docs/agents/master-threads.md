@@ -71,19 +71,23 @@ this is the short one.
   carrying the change), `registry.isMaster(id)` in the registry,
   `isMasterThread` (lib/masterThread.ts) in the renderer. The master's
   prompt carries `MASTER_MECHANICS` through `mechanicsFor`.
-- **A chat pins itself.** The first `app_start_thread` from a code chat
+- **A chat pins itself.** The first `app_start_thread` from a chat
   pins it before the create (`SessionRegistry.selfPin`, the rule
   `chatPinsItself` in orchestration.ts; told on `started`, taken back on
   `refused` when the chat has no batch thread), so the new thread carries its id:
-  a root chat with a project, no master of its own, not a Work chat or a
-  marked thread. A chat in a batch keeps handing its starts to that batch;
-  one asked for `master: true` hands the batch to the new master and stays
-  a chat; a start across a workspace link pins nothing. The turn hears
-  `<master-pinned>` (`masterPinNotice { self }`) with the mechanics, and on
-  Claude where its batch tools are: a chat that may pin itself lists
-  `batch_rules`, `batch_gate`, `adopt_thread` and `archive_threads`
-  deferred at its spawn (`batchToolsFor`), each still checking the pin at
-  the call. A handle that sat through a pin or an unpin mid-turn is put
+  a root chat with no master of its own that is a code chat with a project
+  or a Work chat (in a job, with a project or none, or in Work Chats). A
+  marked code chat never pins itself. A chat in a batch keeps handing its
+  starts to that batch; one asked for `master: true` hands the batch to the
+  new master and stays a chat; a start across a workspace link pins nothing.
+  The turn hears `<master-pinned>` (`masterPinNotice { self }`) with the
+  mechanics, and on Claude where its batch tools are: a chat that may pin
+  itself lists `batch_rules`, `adopt_thread` and `archive_threads`, and a
+  code chat `batch_gate` too, deferred at its spawn (`batchToolsFor`; the
+  notice names the ones that thread has, `masterToolsDeferred`), each still
+  checking the pin at the call. A Work chat that pins itself is a Work
+  master as he makes one: the same fence, the tools below and no more, the
+  land step alone (see "A Work chat's earlier starts"). A handle that sat through a pin or an unpin mid-turn is put
   down at its next turn start (`pinMoved`), never while its own background
   tasks live, so that turn's harness is a master's. "Remove as master"
   stays his and is remembered (`master-declined:<id>` in settings): that
@@ -96,6 +100,24 @@ this is the short one.
   alone does not. Steps nobody wrote skip a gate or release whose script
   (`scripts/gate.ts`, `scripts/release.ts`) the checkout lacks, with the
   reason, never red.
+- **A Work chat's earlier starts.** A Work chat that becomes a master, by
+  its own start or by his Make master (one path: `SessionRegistry.bringIn`
+  from `setMaster` and from `selfPin` once its start went through), takes
+  into its batch the threads it started before the pin. `earlierStarts`
+  (work/scope.ts) picks them: root Work threads whose `startedBy` is the
+  chat, of its own job (`batchMayHold`), unarchived, in no batch and no
+  masters themselves. The engine's door checks each again
+  (`Batches.joinEarlier`, then `setBatchMembership`), so an id from outside
+  the fence joins nothing. A thread that would hold the batch (failed,
+  stopped, paused, no finished turn) stays out. Threads that joined done
+  run no end and send the master no report: the pin wakes nobody. One still
+  at work joins and the batch ends on it as on any member. A code master
+  takes none, since its end lands and gates branches; nor does a master in
+  another's batch; a marked code thread a Work chat started joins by its
+  start alone, never here. Nothing runs at boot: an old chat changes only
+  when he presses Make master or it starts a thread. The thread menu
+  offers Make master on a Work thread with no project
+  (lib/threadMenu.ts). Tests: work/chatMaster.test.ts.
 - **The master edits until a thread is live.** The claude driver no
   longer denies a master Edit, MultiEdit, Write and NotebookEdit at its
   spawn. A PreToolUse hook asks at each of those calls

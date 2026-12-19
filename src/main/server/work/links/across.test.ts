@@ -508,6 +508,13 @@ describe('the fence a marked code thread runs inside', () => {
     expect(batchMayHold(facts, codeThread, { ...codeThread, id: 'recipient', projectPress: true })).toBe(false)
     expect(batchMayHold(facts, codeThread, { ...m, linkFrom: { ...m.linkFrom!, projectSector: 'purdue' } })).toBe(false)
     expect(batchMayHold(facts, registry.get(workThread.id)!, registry.get(codeThread.id)!)).toBe(false)
+    // A pin brings in Work threads under a Work master alone (`earlierStarts`): never the marked thread a Work chat
+    // started across the link, though its batch may hold it, and nothing under a marked master.
+    const { earlierStarts } = await import('../scope')
+    const w = registry.get(workThread.id)!
+    expect(earlierStarts(facts, { ...w, isMaster: true }, [{ ...m, startedBy: w.id }])).toEqual([])
+    expect(batchMayHold(facts, m, w)).toBe(true)
+    expect(earlierStarts(facts, { ...m, isMaster: true }, [{ ...w, startedBy: m.id }])).toEqual([])
     emits.get(m.id)?.({ type: 'turn-complete' } as AgentEvent)
     emits.get(m.id)?.({ type: 'status', status: 'idle' })
     await new Promise((r) => setTimeout(r, 0))

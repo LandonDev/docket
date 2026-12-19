@@ -84,6 +84,7 @@ const bridge = (await import(bridgePath)) as {
   MASTER_TOOLS: BridgeTool[]
   BATCH_TOOLS: BridgeTool[]
   PROTOTYPE_TOOLS: BridgeTool[]
+  WORK_HIDDEN: Set<string>
   listedTools: (macToken: string, addons: boolean, work: boolean, linked: boolean, master: boolean, marked?: boolean, prototype?: boolean, mayPin?: boolean, reviewer?: boolean) => BridgeTool[]
   METHOD_FOR: Record<string, string>
   clientTimeoutMs: (name: string, args?: unknown) => number
@@ -905,5 +906,16 @@ describe('app-mcp-bridge move_thread', () => {
     expect(bridge.listedTools('', false, false, false, true).some((x) => x.name === MOVE_THREAD_TOOL_NAME)).toBe(true)
     expect(bridge.listedTools('', false, true, false, true).some((x) => x.name === MOVE_THREAD_TOOL_NAME)).toBe(false)
     expect(bridge.METHOD_FOR.move_thread).toBe('app.moveThread')
+  })
+
+  it('a Work chat that may pin itself is listed what a Work master is of a batch, and no code tool (orchestration.ts chatPinsItself)', () => {
+    const names = (master: boolean, mayPin: boolean): string[] => bridge.listedTools('', false, true, false, master, false, false, mayPin).map((x) => x.name)
+    const batch = (list: string[]): string[] => list.filter((n) => bridge.BATCH_TOOLS.some((t) => t.name === n))
+    const chat = names(false, true)
+    expect(batch(chat)).toEqual(batch(names(true, false)))
+    expect(batch(chat)).toContain('batch_rules')
+    for (const name of bridge.WORK_HIDDEN) if (name !== 'batch_rules') expect(chat, name).not.toContain(name)
+    // A Work thread that is no chat at the root is listed none of them.
+    expect(batch(names(false, false))).toEqual([])
   })
 })

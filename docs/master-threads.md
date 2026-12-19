@@ -106,7 +106,7 @@ harnesses resume their own session and never read a prompt again).
 Since November no plain chat started a root thread: every chat that
 started threads was a master, pinned by hand, and 15 of 51 masters acted
 as one from their first message. So the first `app_start_thread` from a
-code chat sets the pin (`SessionRegistry.selfPin`, called in
+chat sets the pin (`SessionRegistry.selfPin`, called in
 `startThreadAs` before the create, so the new thread carries the chat's
 id and its settles reach it; the row is pinned at once, the chat is told
 only when a start went through (`started`), and the starts of one turn
@@ -114,11 +114,18 @@ share the pin: it is taken back only when every one of them failed and
 the chat has no batch thread (`refused`; a thread made that failed its
 first turn keeps the chat a master and tells it), so a refused start
 leaves a chat a chat). `chatPinsItself` (orchestration.ts) is the
-rule: a root chat with a project that is no master and in no batch. Left
-out: a Work chat and a marked code thread (none ever started a root, and
-their batch tools are hidden); a chat that is itself a batch thread (the
-batch follows the starter, so its starts stay in the batch above it); a
-chat with no project (a batch runs its steps on one); a chat asked to
+rule: a root chat that is no master and in no batch, and is a code chat
+with a project or a Work chat. A Work chat joined the rule on 2026-12-19:
+on his data one Work chat had started 57 root threads that no master held.
+It is a Work master as he makes one, under its birth fence, with a Work
+master's batch tools and the land step alone, so its pin runs nothing in a
+repo; with a project or none, in a job or in Work Chats. At its pin it
+takes in the Work threads of its own job that it started before
+(docs/agents/master-threads.md "A Work chat's earlier starts"). Left
+out: a marked code thread (its steps are his to write); a chat that is
+itself a batch thread (the batch follows the starter, so its starts stay
+in the batch above it); a code chat with no project (a batch runs its
+steps on one); a chat asked to
 start a master (`master: true`: it hands the batch to that master and
 stays a chat, or the new master would be born a sub-master that lands
 only); a start across a workspace link. The pin lands mid-turn, so the
@@ -126,8 +133,9 @@ chat hears `<master-pinned>` in that turn, saying it started a thread and
 is a master for it, with `MASTER_MECHANICS` and a line that steps are
 for threads that will land code. Two things make the pinned
 turn work. Its tool set was fixed at spawn, so every chat that may pin
-itself lists the four batch tools deferred behind tool search
-(`batchToolsFor`; four names in its prompt, no descriptions), the notice
+itself lists its batch tools deferred behind tool search
+(`batchToolsFor`: four for a code chat, three for a Work chat, which has
+no `batch_gate`; names in its prompt, no descriptions), the notice
 tells a Claude chat how to load them, and each call checks the pin as
 before. And its next turn starts on a fresh harness (`pinMoved`),
 whose prompt carries the master block and whose batch tools are listed

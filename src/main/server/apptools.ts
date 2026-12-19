@@ -504,7 +504,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // A master is listed its batch's tools, needs_you and plan_threads (the bridge's BATCH_TOOLS, MASTER_TOOLS), a Work master of
       // the code tools only batch_rules; fixed at spawn like the rest. A pin later puts the harness down for the next turn (sessions.ts heardPin).
       ...(row && isMaster(row) ? { TEMP_CODE_MASTER: '1' } : {}),
-      // A code chat that may pin itself is listed the batch's tools, as Claude's lists them deferred: its pin lands mid-turn (batchToolsFor).
+      // A chat that may pin itself (a code chat, a Work chat) is listed the batch's tools, as Claude's lists them deferred: its pin lands mid-turn (batchToolsFor).
       ...(row && chatPinsItself(row) ? { TEMP_CODE_MAY_PIN: '1' } : {}),
       // report_findings, a merge reviewer's alone: known on the row at create, before the eager boot (mergeReview.ts).
       ...(row?.agentType === 'reviewer' ? { TEMP_CODE_REVIEWER: '1' } : {}),
@@ -1155,7 +1155,7 @@ async function startThread(
     if (args.after) return AFTER_HERE_ONLY
     // A Work plan is a file of this host's Work folder, which no other host reads: the build would start with no plan, and say nothing of it.
     if (work && args.threadType === 'implementation' && (args.planPath || (caller.threadType === 'planning' && caller.planPath))) return WORK_PLAN_STAYS
-    // A code chat that starts a thread is a master from that start (sessions.ts selfPin), told once the far host took it.
+    // A chat that starts a thread is a master from that start (sessions.ts selfPin), told once the far host took it.
     const pin = reg.selfPin(caller.id)
     const callerNow = reg.get(caller.id) ?? caller
     // The project whose link facts ride along: the one named when this host
@@ -1204,7 +1204,7 @@ async function startThread(
     (!work || caller.threadType === 'planning')
       ? caller.planPath
       : undefined)
-  // A code chat that starts a thread is a master from that start (sessions.ts
+  // A chat that starts a thread is a master from that start (sessions.ts
   // selfPin): pinned before the create, so the thread carries its id, and
   // told only once the start went through. Asked to start a master, it hands
   // the batch over and stays a chat.
@@ -1755,13 +1755,14 @@ export const ARCHIVE_THREADS_SHAPE = {
   threadIds: z.array(z.string()).max(100).optional().describe(ARCHIVE_THREADS_PARAMS.threadIds)
 }
 
-/** The batch tools a thread's `app` server lists at its spawn: a master's
- *  (one whose batch came from a job, a Work master or a marked code one,
- *  has no early gate and no deploy watch), and every one for a code chat
- *  that may yet pin itself, which lists them deferred (appToolsMcp). */
+/** The batch tools a thread's `app` server lists at its spawn: a master's,
+ *  and the same ones for a chat that may yet pin itself, which lists them
+ *  deferred (appToolsMcp). A thread inside the fence (a Work thread, a
+ *  marked code one) has no early gate, no deploy watch and no move, pinned
+ *  or not: a Work chat that pins itself is listed what a Work master is. */
 export function batchToolsFor(t: { master: boolean; fenced: boolean; mayPin: boolean }): string[] {
   if (!t.master && !t.mayPin) return []
-  return [BATCH_RULES_TOOL_NAME, ...(t.master && t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, ...(t.fenced ? [] : [MOVE_THREAD_TOOL_NAME]), NEEDS_YOU_TOOL_NAME]
+  return [BATCH_RULES_TOOL_NAME, ...(t.fenced ? [] : [BATCH_GATE_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME]), ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, ...(t.fenced ? [] : [MOVE_THREAD_TOOL_NAME]), NEEDS_YOU_TOOL_NAME]
 }
 
 /** A master thread (the pin on its row), which alone gets the batch tools. */
@@ -2003,7 +2004,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       // batch, and threads taken out of it. A Work master keeps the ones that
       // manage its threads and its batch's rules, for the code threads it
       // started across a link (the land step alone, batch.ts); the gate is
-      // a code batch's. A code chat that is no master yet lists them all
+      // a code batch's. A chat that is no master yet lists the same ones
       // deferred: it pins itself mid-turn by starting a thread (sessions.ts
       // selfPin), and the tool set is fixed at spawn; each call still checks
       // the pin (batch.ts refusal).

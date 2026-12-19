@@ -756,14 +756,16 @@ const text = (t: string): { content: [{ type: 'text'; text: string }] } => ({
 // the same way — never by shelling out to another CLI.
 
 /** May this thread pin itself as a master by starting a thread
- *  (sessions.ts selfPin)? A code chat at the root, with a project, that is
- *  no master and in no batch. A Work chat and a marked code thread are left
- *  out: none ever started a root, and their batch tools are hidden. */
+ *  (sessions.ts selfPin)? A chat at the root that is no master and in no
+ *  batch: a code chat with a project (its batch runs its steps on one), and
+ *  a Work chat, in a job or in Work Chats (a Work master's batch runs in no
+ *  checkout, so it needs no project: batch.ts JOB_BATCH_RULES). A marked
+ *  code thread is left out: a job's thread started it, and the batch it
+ *  works in is that job's. */
 export function chatPinsItself(thread: Pick<SessionMeta, 'parentId' | 'threadType' | 'isMaster' | 'masterId' | 'projectId' | 'scope' | 'linkFrom'>): boolean {
-  return thread.threadType === 'chat' && !thread.parentId && !thread.isMaster && !thread.masterId && !!thread.projectId && !fencedSession(thread)
+  if (thread.threadType !== 'chat' || thread.parentId || thread.isMaster || thread.masterId) return false
+  return sessionScopeOf(thread) === 'work' || (!!thread.projectId && !fencedSession(thread))
 }
-
-/** The setting that remembers his "Remove as master" on a thread: it does not pin itself again. */
 export const masterDeclinedKey = (sessionId: string): string => `master-declined:${sessionId}`
 
 /** Is this session a master thread (CLAUDE.md "Master threads")? The pin
@@ -2056,23 +2058,25 @@ export function masterMechanicsFor(session: Pick<SessionMeta, 'id' | 'parentId' 
   return `${instructions}${fencedSession(live) ? `\n\n${JOB_MASTER_NOTE}` : ''}${isSubMaster({ ...live, isMaster: true }) ? `\n\n${SUB_MASTER_MECHANICS}` : ''}`
 }
 
-/** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude: they are listed deferred on an unpinned root, apptools.ts). */
-export const MASTER_TOOLS_DEFERRED =
-  'Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:mcp__app__batch_rules,mcp__app__batch_gate,mcp__app__deploy_watch,mcp__app__adopt_thread,mcp__app__archive_threads,mcp__app__restart_elsewhere,mcp__app__move_thread,mcp__app__needs_you).'
+/** Where a chat that pinned itself mid-turn finds its batch tools until its next turn boots a master's harness (claude:
+ *  they are listed deferred on an unpinned root, apptools.ts): the names `batchToolsFor` listed it, a Work chat's without
+ *  the gate, the deploy watch and the move. */
+export const masterToolsDeferred = (tools: readonly string[]): string =>
+  `Your batch tools are behind tool search until your next turn: load them with ToolSearch (select:${tools.map((t) => `mcp__app__${t}`).join(',')}).`
 
 /** What a thread hears when it is pinned as a master, or unpinned, while
  *  its harness is up: the harness's prompt was built at its spawn
  *  (mechanicsFor), so until the next spawn carries the change the
  *  mechanics ride the conversation, into the live turn or ahead of the
  *  next message (sessions.ts setMaster). `self`: the chat pinned itself by
- *  starting a thread (apptools.ts); `deferred`: its batch tools were listed
+ *  starting a thread (apptools.ts); `deferred`: the batch tools listed
  *  deferred at its spawn. */
-export function masterPinNotice(master: boolean, opts: { self?: boolean; deferred?: boolean; mechanics?: string } = {}): string {
+export function masterPinNotice(master: boolean, opts: { self?: boolean; deferred?: readonly string[]; mechanics?: string } = {}): string {
   const why = opts.self
     ? 'This chat started a thread, so it is now a master thread and that thread is its batch (the person can remove the pin). Write steps with batch_rules only when your threads will land code: a thread that only reads or plans needs none.'
     : "This thread was just pinned as its project's master thread."
   return master
-    ? `<master-pinned>\n${why} From here on:\n\n${opts.mechanics ?? MASTER_MECHANICS}${opts.deferred ? `\n\n${MASTER_TOOLS_DEFERRED}` : ''}\n</master-pinned>`
+    ? `<master-pinned>\n${why} From here on:\n\n${opts.mechanics ?? MASTER_MECHANICS}${opts.deferred?.length ? `\n\n${masterToolsDeferred(opts.deferred)}` : ''}\n</master-pinned>`
     : '<master-unpinned>\nThis thread is no longer a master thread: it has no batch, the batch tools refuse it, and it works as an ordinary thread again.\n</master-unpinned>'
 }
 

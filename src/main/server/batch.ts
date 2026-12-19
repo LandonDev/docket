@@ -1335,6 +1335,41 @@ export class Batches {
     return { adopted, refused, state: this.get(masterId) }
   }
 
+  /**
+   * A new Work master takes in the threads it started before its pin (sessions.ts `bringIn` picks them, inside its
+   * fence; `setBatchMembership` checks the fence again). Unlike `adopt` this opens no end: work done before the pin
+   * runs no step and sends the master no report, so a pin wakes nobody. A thread that would hold the batch now (failed,
+   * stopped, paused, no completed turn) stays out: the engine would tell the master to fix it, a turn nobody asked for.
+   * A thread still at work joins, and the batch ends on it as on any other. Returns the ids that joined.
+   */
+  joinEarlier(masterId: string, sessionIds: readonly string[]): string[] {
+    const master = this.deps.registry.get(masterId)
+    if (this.disposed || !master?.isMaster || master.parentId || master.masterId || this.jobMaster(masterId) !== 'work') return []
+    const joined: string[] = []
+    for (const id of new Set(sessionIds)) {
+      const s = this.deps.registry.get(id)
+      if (!s || s.id === masterId || s.parentId || s.isMaster || s.archived || s.masterId) continue
+      if (blockOf(this.asMember(s), (m) => this.noTurn(m), (m) => this.interrupted(m))) continue
+      try {
+        this.deps.registry.setBatchMembership?.(id, masterId)
+      } catch {
+        continue
+      }
+      if (this.deps.registry.get(id)?.masterId === masterId) joined.push(id)
+    }
+    if (!joined.length) return joined
+    const row = this.row(masterId)
+    const members = this.members(masterId)
+    // One that joined done is work of no cycle; one still at work is left for the review, which arms the end on it.
+    const rested = members.filter((m) => joined.includes(m.id) && this.memberDone(m)).map((m) => m.id)
+    if (row.ranChildren) row.ranChildren = [...new Set([...row.ranChildren, ...rested])]
+    // The batch holds nothing else and all of it is done: there is no end to run.
+    if (members.every((m) => rested.includes(m.id))) row.armed = false
+    this.save(row)
+    this.schedule(masterId)
+    return joined
+  }
+
   /** `batch.adopt` over ids of this host and `<envId>:<sessionId>` ids of other hosts (adopted there over the link). Never throws. */
   async adoptAll(masterId: string, sessionIds: readonly string[]): Promise<BatchAdoptResult> {
     const remote = sessionIds.filter((id) => isRemoteAgentId(id))

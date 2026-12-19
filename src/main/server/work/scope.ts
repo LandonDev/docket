@@ -471,6 +471,20 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
   return !marked(master) || (marked(thread) && oneJob(master, thread))
 }
 
+/**
+ * The threads a new Work master takes into its batch at its pin (SessionRegistry.bringIn): the root threads it
+ * started itself that are Work's, of its own job, unarchived, with no master and no pin of their own. Only its own
+ * starts, so no thread gets a thread above it that it did not have. A code master takes none: its end lands and
+ * gates branches, and old ones would land by themselves. Nor a marked code thread: that joins by its start alone.
+ * A master inside another's batch takes none either.
+ */
+export function earlierStarts(facts: ScopeFacts, master: SessionMeta, sessions: readonly SessionMeta[]): SessionMeta[] {
+  if (!master.isMaster || master.parentId || master.masterId || master.archived || sessionScopeOf(master) !== 'work') return []
+  return sessions.filter(
+    (t) => t.startedBy === master.id && t.id !== master.id && !t.parentId && !t.masterId && !t.isMaster && !t.archived && sessionScopeOf(t) === 'work' && batchMayHold(facts, master, t)
+  )
+}
+
 /** Why a Work thread may not reach `other`, in the words a model reads. */
 export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work thread reaches only the threads of its own workspace and of the code workspaces linked to it"
 /** Why a code thread may not reach a Work thread: no link joins their workspaces. */

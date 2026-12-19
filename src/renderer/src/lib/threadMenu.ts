@@ -236,7 +236,9 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
   if (facts.play && !facts.draft) rows.push({ kind: "item", id: "save-play", label: "Save as a play…", icon: ListPlus });
   // Drawn only with something to remove: most threads hold none, and a row that can only be refused is noise.
   if (facts.removable) rows.push({ kind: "item", id: "resources", label: "Resources…", icon: Blocks, hint: String(facts.removable) });
-  if (facts.projectId && !facts.parentId)
+  // A Work thread with no project (a Work chat of a job, or one in Work Chats) is pinned here too: the host takes the
+  // threads it started into its batch (sessions.ts `bringIn`).
+  if ((facts.projectId || facts.work) && !facts.parentId)
     rows.push({
       kind: "item",
       id: "master",

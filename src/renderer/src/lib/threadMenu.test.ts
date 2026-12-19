@@ -144,11 +144,15 @@ describe("threadMenuRows: Goal…", () => {
 });
 
 describe("threadMenuRows: the master pin", () => {
-  it("only on a root thread in a project, with the other word on a master", () => {
+  it("only on a root thread in a project or of Work, with the other word on a master", () => {
     expect(row(threadMenuRows(facts()), "master")).toMatchObject({ label: "Make master thread" });
     expect(row(threadMenuRows(facts({ master: true })), "master")).toMatchObject({ label: "Remove as master" });
     expect(ids(threadMenuRows(facts({ projectId: null })))).not.toContain("master");
     expect(ids(threadMenuRows(facts({ parentId: "root" })))).not.toContain("master");
+    // A Work thread needs no project: a Work chat of a job, or one in Work Chats, is pinned from here.
+    expect(row(threadMenuRows(facts({ projectId: null, work: true })), "master")).toMatchObject({ label: "Make master thread" });
+    expect(row(threadMenuRows(facts({ projectId: null, work: true, master: true })), "master")).toMatchObject({ label: "Remove as master" });
+    expect(ids(threadMenuRows(facts({ projectId: null, work: true, parentId: "root" })))).not.toContain("master");
     // A draft the host has never seen cannot be pinned yet: the row says why.
     expect(row(threadMenuRows(facts({ draft: true })), "master")).toMatchObject({
       label: "Make master thread",
