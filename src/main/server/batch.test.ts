@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_WATCH_MS, type BatchBoard, type BatchPushState, type BatchState } from '@shared/contract-batch'
 import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { Batches, RELEASE_NOTES_MAX, batchTally, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
+import { Batches, RELEASE_NOTES_MAX, batchTally, withPointer, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
 import { FocusSet } from './focus'
@@ -730,6 +730,8 @@ describe('Batches: the end of the batch', () => {
     expect(steps(b.get('m'))).toEqual({ land: ['passed', '1 of 2 landed, 1 left out'] })
     expect(w.reports.map((r) => r.status)).toEqual(['done'])
     expect(w.reports[0].text).toContain('The batch is done: 1 of 2 landed, 1 left out.')
+    // The done report points at the playbook's chapter for a batch's end.
+    expect(w.reports[0].text).toContain('then end your turn. (playbook: ending)\n</batch-report>')
   })
 
   it('nothing landed (research only): the built-in steps are skipped even when the master wrote them, and a shell step still runs', async () => {
@@ -2564,6 +2566,15 @@ describe('Batches: batch_gate', () => {
   })
 })
 
+describe("a batch report's playbook pointer", () => {
+  it('points a failed or blocked report at trouble unless it names its chapter, and a done one at none', () => {
+    expect(withPointer('failed', 'The step FAILED.')).toBe('The step FAILED. (playbook: trouble)')
+    expect(withPointer('blocked', 'A thread stopped.')).toBe('A thread stopped. (playbook: trouble)')
+    expect(withPointer('blocked', 'Out of reach. (playbook: computers)')).toBe('Out of reach. (playbook: computers)')
+    expect(withPointer('done', 'The box deploy of master passed in 0s.')).toBe('The box deploy of master passed in 0s.')
+  })
+})
+
 describe('Batches: deploy_watch', () => {
   it('refused off a master; no deploy running says the last outcome', async () => {
     const w = world({ master: 'z' })
@@ -2596,7 +2607,7 @@ describe('Batches: deploy_watch', () => {
     await b.deployWatchTool(w.sessions.get('m')!)
     w.deploy.line('error: npm ci failed')
     w.deploy.exit(1)
-    expect(w.reports.at(-1)).toEqual({ to: 'm', status: 'failed', text: '<batch-report>\nThe box deploy of v1.0.3 FAILED (exit 1) in 0s: error: npm ci failed.\n</batch-report>' })
+    expect(w.reports.at(-1)).toEqual({ to: 'm', status: 'failed', text: '<batch-report>\nThe box deploy of v1.0.3 FAILED (exit 1) in 0s: error: npm ci failed. (playbook: trouble)\n</batch-report>' })
   })
 
   it('the watch is kept on the row: after the restart the deploy makes, the exit file closes it', async () => {
@@ -3172,6 +3183,9 @@ describe('Batches: children on other hosts', () => {
     expect(b.get('m').children?.[1].linkDown).toBe(true)
     expect(b.open('m')).toBe(true)
     expect(w.reports).toEqual([{ to: 'm', status: 'blocked', text: expect.stringContaining(`"Far x1" (${MACID}:x1) on Landon Mac was last seen done, but its host is out of reach`) }])
+    // A dropped computer points at the computers chapter, not at trouble.
+    expect(w.reports[0].text).toMatch(/\(playbook: computers\)\n<\/batch-report>$/)
+    expect(w.reports[0].text).not.toContain('(playbook: trouble)')
     expect(w.reports[0].text).toContain("The batch's steps run once the host answers and every thread is done.")
     expect(w.marks).toEqual([])
     // Told once, and nothing runs while the host stays away, however often the watch looks.
@@ -3983,7 +3997,7 @@ describe('the stall watch', () => {
     // A stall wakes the master but is no outcome: it stays read.
     expect(w.marks).toEqual([])
     expect(w.reports[0].text).toBe(
-      '<batch-report>\nNo batch thread has moved for 31 min: "A" (a) working (last event 31 min ago), "B" (b) queued (waiting for "A"), "C" (c) done.\n</batch-report>'
+      '<batch-report>\nNo batch thread has moved for 31 min: "A" (a) working (last event 31 min ago), "B" (b) queued (waiting for "A"), "C" (c) done. (playbook: trouble)\n</batch-report>'
     )
     // Still quiet: told already.
     w.tick(10 * 60_000)
@@ -4472,7 +4486,7 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     const out = await gateAndReport(w, b)
     expect(out.status).toBe('failed')
     expect(out.text).toBe(
-      'passed on h5cccccccc in 1m 12s (the gate went again twice: master moved after it), but master moved after it 3 times running (now h6cccccccc): a commit came in from outside the queue (a push from another host, or one made by hand) that the gate did not judge, so nothing was tagged. Call batch_gate again.'
+      'passed on h5cccccccc in 1m 12s (the gate went again twice: master moved after it), but master moved after it 3 times running (now h6cccccccc): a commit came in from outside the queue (a push from another host, or one made by hand) that the gate did not judge, so nothing was tagged. Call batch_gate again. (playbook: trouble)'
     )
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'gate', 'gate'])
     expect(steps(b.get('m')).release).toEqual(['pending', ''])
@@ -4504,7 +4518,7 @@ describe('Batches: batch_gate and the head it judged (R1-O1, R1-O2, R1-O11)', ()
     const red = await gateAndReport(w2, b2)
     expect(ran).toEqual([])
     expect(red.status).toBe('failed')
-    expect(red.text).toBe('nothing ran: /repo could not be brought up to origin/master, which holds what a thread on another host landed: not a fast-forward. Put that right, then call batch_gate again.')
+    expect(red.text).toBe('nothing ran: /repo could not be brought up to origin/master, which holds what a thread on another host landed: not a fast-forward. Put that right, then call batch_gate again. (playbook: trouble)')
   })
 
   it('a batch_gate run lost to a restart is told to call batch_gate again, not to set the rules', async () => {
@@ -5406,7 +5420,7 @@ describe('Batches: the steps run on the commit they name, in a checkout others s
     const out = await asked
     expect(w.runs).toEqual([])
     expect(out.status).toBe('failed')
-    expect(out.text).toBe('nothing ran: the checkout at /repo is on elsewhere, not master. Put it back on master, then call batch_gate again.')
+    expect(out.text).toBe('nothing ran: the checkout at /repo is on elsewhere, not master. Put it back on master, then call batch_gate again. (playbook: trouble)')
   })
 
   it('a checkout switched while the gate ran: no pass, and no release; the release names the head the gate judged', async () => {
@@ -5422,7 +5436,7 @@ describe('Batches: the steps run on the commit they name, in a checkout others s
     b.landed(w.landed('a'))
     const out = await gateReport(w, b)
     expect(w.runs.map((r) => r.step)).toEqual(['gate'])
-    expect(out.text).toBe(`no pass: the checkout at /repo left master at ${head.slice(0, 10)} while the gate ran (it is on elsewhere at ${head.slice(0, 10)}). Put it back on master, then call batch_gate again.`)
+    expect(out.text).toBe(`no pass: the checkout at /repo left master at ${head.slice(0, 10)} while the gate ran (it is on elsewhere at ${head.slice(0, 10)}). Put it back on master, then call batch_gate again. (playbook: trouble)`)
     // Back on master: the gate passes and the release is bound to the head it judged.
     git(dir, 'checkout', '-q', 'master')
     move = false

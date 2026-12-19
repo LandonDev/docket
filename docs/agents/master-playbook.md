@@ -1,0 +1,86 @@
+# The master's playbook
+
+What a master knows when it starts, and where it looks up the rest. Plan: `.temp-code/plans/r7-playbook.md`
+(round seven, part B). Built so far: slice 0 (the measure) and slice 1 (the core, the chapters and the tool). His own
+page (slice 2), the ledger of past batches (slice 5) and the looks (slice 3) are later builds.
+
+The rule over all of it: the playbook is what a master knows, never a limit on a thread. Nothing here refuses a call
+or tells a thread how to work; the few things that must hold are held by the host in other plans (the run plan's
+Start, the Outbox's press).
+
+## The core
+
+`playbookCore(job)` (src/shared/playbook/core.ts) is the master's block: `MASTER_MECHANICS` and
+`masterMechanicsFor` (orchestration.ts) are the core and Away's report line, with `JOB_MASTER_NOTE` and
+`SUB_MASTER_MECHANICS` after it as before. It says, in this order: what a master is; real work goes to real
+threads (`app_start_thread`), `spawn_agent` is for its own errands; open with the plan (`plan_threads`, and where
+the plan waits for his Start, end the turn); let reports wake it, a question is not a go; what is its own (no code
+while a thread is live, archive never delete, its tools before his hands, the end steps through `batch_rules`); how
+to tell him (`post_status`, `needs_you`, times from reports); his word wins; and the list of chapters, each with
+the moment to open it.
+
+- **Where it rides.** Claude reads it in the system prompt, now **before** the subagent block (`mechanicsFor`), so
+  "real threads" is read before `spawn_agent`. agy reads it in its system-prompt append, Codex and Muse once in
+  their first message, after their type's words, as before. Its words name no position ("below"), so each order
+  reads true.
+- **The list comes from the table** (`chaptersFor`), so the core and the chapters cannot drift. A master whose batch
+  came from a job (`fencedSession`) is listed the `work` chapter too.
+- **Budget.** `playbook.core` (src/shared/promptBudget.ts) holds the core and Away's line to the 3,293 bytes of the
+  block it replaced; it is 2,941.
+
+## The chapters
+
+`CHAPTERS` (src/shared/playbook/chapters.ts), each its own file under `chapters/`, each at most 4,096 bytes
+(`playbook.chapter`). Written from master-threads.md and the research of 2026-12-19
+(`.temp-code/reports/r7-how-masters-ran-work.md`): what each thing is, when it is right, and what masters did by
+hand in its place.
+
+| Chapter | Open when |
+|---|---|
+| `rounds` | before the first `plan_threads`: threads or subagents, how many, what waits, plan first or build |
+| `show` | before a build that changes what he sees: a look round, pictures on his data before a release |
+| `models` | before naming a model, and when one is limited |
+| `computers` | before work goes to a Mac or PC, and when one drops: `list_hosts`, `needs`, `restart_elsewhere` |
+| `reviews` | before ordering or judging a review |
+| `trouble` | a limit, an error, a stalled thread, a failed step: each `<batch-report>` and the next move |
+| `ending` | before `batch_rules`, and at the last landing: steps by kind of project, what done means |
+| `talking` | status, Needs you, Away, a night run, his questions |
+| `handover` | the window fills, or the batch is done: notes, a successor with `from`, sub-masters |
+| `tools` | every tool a master has, and what each replaces by hand |
+| `work` | a batch that came from a job (listed to such a master alone) |
+
+## The tool
+
+`playbook { chapter? }`, read-only, master only (src/shared/playbook/tool.ts `playbookAnswer`, orchestration.ts
+`playbookFor`). A chapter's text; no chapter, or an unknown one, answers the list; a thread that is no master now is
+refused. `job` comes from the live row, so a Work master reads `work` and a code master is told no such chapter.
+
+- **Claude:** the `app` server lists it beside `plan_threads` (apptools.ts), loaded for a master, deferred for a
+  chat that may pin itself, and allowed in `APP_TOOLS`.
+- **The bridge:** `MASTER_TOOLS` in scripts/app-mcp-bridge.mjs (a master alone, never a chat that may pin),
+  `METHOD_FOR.playbook` → `app.playbook` (contract.ts, capabilities.ts `local`, index.ts). app-bridge.test.ts holds
+  the bridge's words to the shared ones.
+- **Room for it.** `batch_rules`' description lost its long account to the `ending` chapter (both paths), and
+  Claude's `standing` parameter lists as an open object, as the bridge's does: `Batches.rulesTool` checks it against
+  `StandingPatchSchema` and refuses with the field's path, as before. Claude's `batch_rules` went from 6,243 to
+  3,255 bytes.
+
+## Pointers where the need is
+
+A `<batch-report>` names the chapter for its moment (batch.ts `pointer`, `withPointer`): a failed or blocked report
+ends `(playbook: trouble)`, a thread whose host dropped `(playbook: computers)`, the done report
+`(playbook: ending)`. Other done reports carry none.
+
+## Measured
+
+`bun scripts/measure-first-request.ts --master --reasoning high --tree <dir>` pins each thread as a master at its
+create (`session.create { master: true }`) and runs it on its own copy of the host's vault (deleted after), with
+the hub's and phone's keys stripped. The numbers are in prompt-overhead.md "A master's first request".
+
+## Tests
+
+src/shared/playbook/playbook.test.ts (the list equals the table; a job's chapter only for a job; the core and each
+chapter within budget; every tool a master is listed is named in `tools`; the answers; the rules a master must
+hear, real threads before `spawn_agent`); promptBudget.test.ts (`claude.appTools.master`, `firstMessage.codex.master`,
+`playbook.core`, `playbook.chapter`); app-bridge.test.ts (the bridge's copy); orchestration.test.ts (the block
+first on Claude); batch.test.ts (the pointers).

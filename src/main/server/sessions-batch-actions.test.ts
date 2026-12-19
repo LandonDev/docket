@@ -246,8 +246,7 @@ describe("the master's archive_threads", () => {
   })
 
   it('the master is told it archives and never deletes', () => {
-    expect(MASTER_MECHANICS).toContain('archive_threads takes threads out')
-    expect(MASTER_MECHANICS).toContain('You never delete a thread')
+    expect(MASTER_MECHANICS).toContain('You archive threads and never delete one: deleting is his.')
     expect(ARCHIVE_THREADS_TOOL_DESCRIPTION).toContain('You cannot delete a thread')
   })
 })

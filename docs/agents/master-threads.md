@@ -150,7 +150,7 @@ this is the short one.
   mid-turn and the tool set is fixed at spawn. The shell is not held, nor
   is a Codex or Muse master's native file change: under full access
   neither harness asks the host first, so the rule there is the master's
-  own words (MASTER_MECHANICS: "you do not edit code, even if you can").
+  own words (MASTER_MECHANICS: "you edit no code, even if you can").
   Under the asking policies Codex asks first, and its file-change approval
   (`item/fileChange/requestApproval`, `applyPatchApproval`) is declined
   with no card while `masterEditRefusal` refuses, the reason a `batch`
@@ -504,9 +504,13 @@ this is the short one.
   `codeChatHandoffs`) says to land it on the project's branch in the
   project's own checkout, with the merge note when the project reviews
   merges; the one handoff question is for more than a small fix.
-- **MASTER_MECHANICS' two rules for him.** "A question is not a go: answer it
-  and wait." and "Do what your tools can do (deploy, sign in by computer use,
-  ssh); never hand the person a command to run." (orchestration.ts).
+- **The master's block is the playbook's core** (2026-12-19,
+  [master-playbook.md](master-playbook.md)): `MASTER_MECHANICS` is
+  `playbookCore()` (src/shared/playbook/core.ts) and Away's report line, read
+  before the subagent tools on Claude. It keeps "A question is not a go:
+  answer it and wait." and "Do what your tools can do (deploy, sign in by
+  computer use, ssh); never hand him a command.", and lists the chapters a
+  master opens with its `playbook` tool.
 - **A research thread's settle carries its report.** The `<subagent-report>` of
   a root research thread that settles idle names `Report: <path>` and the
   report's TL;DR (its `TL;DR` section, else the frontmatter summary, 1,200

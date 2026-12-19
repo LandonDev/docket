@@ -123,6 +123,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'app.restartElsewhere': 'local',
   'app.moveThread': 'local',
   'app.needsYou': 'local',
+  'app.playbook': 'local',
   'app.pinLook': 'local',
   'app.buildLook': 'local',
   'app.addonList': 'local',

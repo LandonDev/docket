@@ -165,10 +165,9 @@ it('the words about a status ask for a post in plain words, never a rewrite at e
     expect(line).toContain('post nothing')
     expect(line).not.toMatch(/rewrite|update_notes/)
   }
-  expect(MASTER_MECHANICS).toContain('You are his one account of this batch.')
-  // Posted whenever the picture changes, not only at milestones, and never one a wake.
-  expect(MASTER_MECHANICS).toContain('Post when the picture changes')
-  expect(MASTER_MECHANICS).toContain('not only at\nmilestones, not at every wake: post_status, one plain sentence')
+  expect(MASTER_MECHANICS).toContain('You are his one account of it.')
+  // Posted whenever the picture changes, one plain sentence (the playbook's talking chapter has the rest).
+  expect(MASTER_MECHANICS).toContain('post_status when the picture changes (a part done, something broke, a time moved, he is needed): one plain sentence')
   expect(MASTER_MECHANICS).not.toMatch(/rewrite your status|At every wake/)
 })
 

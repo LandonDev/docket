@@ -108,7 +108,7 @@ describe('the tools a Work thread is listed', () => {
     // A Work chat at the root may pin itself (orchestration.ts chatPinsItself), in a job or in Work Chats: it is listed what a Work
     // master is of a batch, each one refused until the pin (batch.ts refusal), and no gate, deploy watch or move. This code chat has
     // no project, so it lists none.
-    const mayPin = ['adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'restart_elsewhere']
+    const mayPin = ['adopt_thread', 'archive_threads', 'batch_rules', 'needs_you', 'plan_threads', 'playbook', 'restart_elsewhere']
     expect(names(work)).toEqual([...fenced, ...mayPin].sort())
     expect(names(chat)).toEqual(names(work))
     for (const name of ['batch_gate', 'deploy_watch', 'move_thread']) expect(names(work)).not.toContain(name)
