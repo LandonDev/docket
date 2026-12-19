@@ -1,6 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { gaveUpReport } from '@shared/limitResume'
-import { isTrial, trialSpawn } from './modelTests/fence'
+import { isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
@@ -1231,7 +1231,14 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   if (!registry) return 'orchestration registry not ready'
   const parentNow = registry.get(parent.id) ?? parent
   // A model-test attempt's helpers run on its own seat, here, in its folder (modelTests/fence.ts).
-  if (isTrial(parent.id)) asked = trialSpawn(asked, parentNow)
+  // His setting, on by default: off, they run as asked, still fenced (the mark follows them).
+  if (isTrial(parent.id)) {
+    if (ownModelHelpers(parent.id)) asked = trialSpawn(asked, parentNow)
+    else {
+      const { environmentId: _e, needs: _n, ...here } = asked
+      asked = { ...here, useWorktree: false, ...(asked.agents ? { agents: asked.agents.map(({ environmentId: _x, needs: _y, ...a }) => ({ ...a, useWorktree: false })) } : {}) }
+    }
+  }
   // `mac` and `needs` are placed once, here: the catalog check and the start read the host it picked.
   const job = sessionScopeOf(parentNow) === 'work' && workHomeOfSession(scopeFactsOf(registry), parentNow)
   if (job && typeof job !== 'string' && job.sector && crossHost?.placeJob && needsJobPlacement(job.home, asked)) {

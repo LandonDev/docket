@@ -2,7 +2,8 @@ import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { TestStore } from './modelTests/store'
 import { configureTrials, loadTrialMarks } from './modelTests/fence'
-import { Runner, type RunnerRegistry } from './modelTests/runner'
+import { Runner, trialWallHost, type RunnerRegistry } from './modelTests/runner'
+import { findBwrap } from './modelTests/wall'
 import { handleTests, type TestsRpcDeps } from './modelTests/rpc'
 import { Judge } from './modelTests/judge'
 import { emptyConfigOf, scratchRootOf } from './modelTests/scratch'
@@ -284,7 +285,7 @@ import { markOwnWindow, needClearRefusal } from './needClear'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
-import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
+import { configureAgyPath, doctorVersions, forgetLoginPath, harnessEnv, installProvider, resolveBinary, onAppVersions, resolveAppBridgeLaunch, runDoctor, updateProvider, withOlderThreads } from './drivers/binaries'
 import { HeldUpdates } from './drivers/heldUpdate'
 import { configureAntigravityProfiles, configureAntigravitySkills } from './antigravityProfiles'
 import { agyPathState, antigravitySignIn } from './antigravitySignIn'
@@ -4225,13 +4226,21 @@ export async function startServer(
   registry.admission = admission
   // Model tests (docs/agents/model-tests.md): the runner on this host, and what an attempt's fence reads.
   const testsDataDir = options.dataDir ?? dirname(dbPath)
+  // The wall reads his workspaces at each spawn; bubblewrap is found once the codex binary is resolved, and until then
+  // no attempt starts (wallRefusal).
+  const trialWorkspaces = (): string[] => [...store.listWorkspaces().map((w) => w.path), ...store.listProjects().map((p) => p.cwd)].filter(Boolean)
   configureTrials({
     empty: emptyConfigOf(scratchRootOf(testsDataDir)),
     addons: (attemptId) => {
       const attempt = testStore.attempt(attemptId)
       return attempt ? (testStore.task(attempt.taskId)?.addons ?? []) : []
-    }
+    },
+    wall: trialWallHost(testStore, { bwrap: null, dataDir: testsDataDir, workspaces: trialWorkspaces })
   })
+  void resolveBinary('codex').then(
+    (codex) => configureTrials({ wall: trialWallHost(testStore, { bwrap: findBwrap(codex), dataDir: testsDataDir, workspaces: trialWorkspaces }) }),
+    () => {}
+  )
   const testPushes = new Set<(push: ModelTestsPush) => void>()
   const testRoom = (seat: Seat): SeatRoom => seatRoomOf(accounts.snapshot(), seat, (provider, model) => accounts.opensAt(provider, model))
   const testRunner = new Runner({

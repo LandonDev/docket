@@ -134,28 +134,6 @@ function stringAfter(line: string, inside: string | null): string | null {
 }
 
 /**
- * Every server his Codex config.toml names, whatever its transport (a `url` one too), enabled or not: what a
- * model-test attempt turns off whole (modelTests/fence.ts). Sub-tables (`[mcp_servers.x.http_headers]`) are not
- * servers.
- */
-export function codexServerNames(toml: string): string[] {
-  const out = new Set<string>()
-  let inside: string | null = null
-  for (const line of toml.split(/\r?\n/)) {
-    if (inside) {
-      inside = stringAfter(line, inside)
-      continue
-    }
-    inside = stringAfter(line, null)
-    if (inside) continue
-    const header = line.match(/^\s*\[([^\]]+)\]\s*(#.*)?$/)
-    const server = header?.[1]!.trim().match(/^mcp_servers\.(?:"([^"\\]+)"|'([^']+)'|([A-Za-z0-9_-]+))$/)
-    if (server) out.add(server[1] ?? server[2] ?? server[3]!)
-  }
-  return [...out]
-}
-
-/**
  * The stdio servers of a ~/.codex/config.toml: each `[mcp_servers.<name>]`
  * table with a `command`, but one the file itself turns off (`enabled =
  * false`). Read by line, tables only, with the lines of a multi-line string

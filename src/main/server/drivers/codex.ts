@@ -32,8 +32,10 @@ import { harnessRoot } from '../skills/claudeRoots'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf } from '../work/narrowing'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
-import { userServerNames, userServersHeldBack } from '../userServers'
-import { harnessEnvFor, isTrial } from '../modelTests/fence'
+import { userServersHeldBack } from '../userServers'
+import { harnessEnvFor, isTrial, trialNetwork } from '../modelTests/fence'
+import { trialLaunch } from '../modelTests/wall'
+import { trialCodexHome } from '../modelTests/codexHome'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, parseShotLine } from '@shared/computer/tools'
 import { addonCallOf } from '@shared/addonNames'
 
@@ -812,12 +814,15 @@ export const codexDriver: HarnessDriver = {
     // A model-test attempt runs inside its own fence (modelTests/fence.ts): no credential in its env, no plugin, app or
     // hook of his, none of his servers, never a warm process.
     const trial = isTrial(session.id)
-    const env: NodeJS.ProcessEnv = { ...harnessEnvFor(session.id, await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}) }
+    // A model-test attempt runs under a Codex home of its own (modelTests/codexHome.ts): no config, server, plugin,
+    // skill or AGENTS.md of his, signed in through the gateway; nothing of his ~/.codex is read to decide what loads.
+    const trialHome = trial ? trialCodexHome(session.id) : null
+    const env: NodeJS.ProcessEnv = { ...harnessEnvFor(session.id, await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}), ...(trialHome ? { CODEX_HOME: trialHome.home } : {}) }
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
-    if (workHome) delete env.CODEX_SQLITE_HOME
+    if (workHome || trialHome) delete env.CODEX_SQLITE_HOME
     // No sign-in file on this computer: the process is pointed at the gateway and signed in in memory (codexSignIn.ts).
     // A Meta row brings its own provider block and key.
-    const routedSignIn = !isMetaModel(session.provider, session.model) && !codexSignInFile()
+    const routedSignIn = !isMetaModel(session.provider, session.model) && (trialHome ? !trialHome.signInFile : !codexSignInFile())
 
     const computerImages = codexComputerImages()
     let pictureSeq = 0
@@ -1620,7 +1625,10 @@ export const codexDriver: HarnessDriver = {
         noteWarmAdopted(warm.id, session.id)
       } else {
         if (warm) warm.proc.kill()
-        conn = new AppServerConn(binPath, env, session.cwd, onNotify, onRequest, onExit, routed?.url ? [...codexRoutedArgs(routed.url), ...spec.args] : spec.args)
+        const args = routed?.url ? [...codexRoutedArgs(routed.url), ...spec.args] : spec.args
+        // A model-test attempt's app-server starts inside the outer wall (modelTests/wall.ts).
+        const launch = trial ? trialLaunch({ sessionId: session.id, cwd: session.cwd, harness: 'codex', command: binPath, args, env, config: trialHome!.home }) : null
+        conn = new AppServerConn(launch?.command ?? binPath, env, session.cwd, onNotify, onRequest, onExit, launch?.args ?? args)
       }
       // The send's span says whether the app-server was adopted warm or spawned cold.
       ctx.mark?.('handle', warm?.proc.alive ? 'warm' : 'cold')
@@ -1658,12 +1666,14 @@ export const codexDriver: HarnessDriver = {
         const narrow = work ? codexNarrowing(harnessDeniedOf(session.id)) : null
         // His own servers this thread is not to start (userServers.ts), turned off in the thread's config, which is
         // read over his config.toml. A fenced thread's home holds none of his.
-        const held = work ? [] : trial ? userServerNames('codex') : userServersHeldBack('codex', session)
+        const held = work || trial ? [] : userServersHeldBack('codex', session)
         const threadParams = {
           cwd: session.cwd,
           model: session.model,
-          approvalPolicy: narrow?.approvalPolicy ?? APPROVAL_POLICY[session.permission],
-          sandbox: narrow?.sandbox ?? SANDBOX[session.permission],
+          // A model-test attempt's commands run in Codex's own sandbox, whatever its access: writes in its folder, no
+          // network unless his task allows it, never asking (modelTests/wall.ts, the inner wall).
+          approvalPolicy: trial ? 'never' : (narrow?.approvalPolicy ?? APPROVAL_POLICY[session.permission]),
+          sandbox: trial ? 'workspace-write' : (narrow?.sandbox ?? SANDBOX[session.permission]),
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
           ...(work ? { developerInstructions: WORK_STANDING_RULE } : {}),
           config: {
@@ -1695,7 +1705,8 @@ export const codexDriver: HarnessDriver = {
             ...(bridgeEntry || held.length ? { mcp_servers: codexServerConfig(bridgeEntry, held) } : {}),
             // A research tree in a worktree project writes its report and
             // angle files at the workspace root, outside this cwd.
-            ...(writeRoots.length ? { sandbox_workspace_write: { writable_roots: writeRoots } } : {}),
+            ...(writeRoots.length || trial ? { sandbox_workspace_write: { ...(writeRoots.length ? { writable_roots: writeRoots } : {}), ...(trial ? { network_access: trialNetwork(session.id) } : {}) } } : {}),
+            ...(trial && !trialNetwork(session.id) ? { web_search: 'disabled' } : {}),
             ...metaCodexConfig(session, endpoint),
             // The large window he turned on for this thread, billed at twice the rate past the normal one.
             ...largeWindowConfig(session)

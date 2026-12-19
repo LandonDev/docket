@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
-import { harnessEnvFor, isTrial, TRIAL_DENIED_BUILTINS, trialToolRefusal } from '../modelTests/fence'
+import { harnessEnvFor, isTrial, TRIAL_DENIED_BUILTINS, TRIAL_NETWORK_TOOLS, trialNetwork, trialToolRefusal } from '../modelTests/fence'
+import { trialLaunch, trialShellPrefix } from '../modelTests/wall'
 import type {
   CanUseTool,
   HookInput,
@@ -743,17 +744,37 @@ export function fenceWorkOptions(
  * list refuses any app tool but its few and any server but the app's and the orchestrator's, and Claude's own
  * schedules, messages and invisible lanes are denied. A hook runs in every permission mode.
  */
-export function fenceTrialOptions(options: Options): Options {
+export function fenceTrialOptions(options: Options, wall: { prefix: string; network: boolean }): Options {
   const fence = async (hookInput: unknown): Promise<HookJSONOutput> => {
     const toolName = (hookInput as { tool_name?: unknown }).tool_name
-    const why = typeof toolName === 'string' ? trialToolRefusal(toolName) : 'This tool is not available to a model-test attempt.'
+    const why = typeof toolName === 'string' ? trialToolRefusal(toolName, wall.network) : 'This tool is not available to a model-test attempt.'
     if (!why) return { continue: true }
     return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
   }
   options.strictMcpConfig = true
-  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }
+  // Every shell command (and hook) runs inside the inner wall (modelTests/wall.ts): set in the process env and again in
+  // the flag settings, which outrank any settings file the attempt could write in its folder.
+  options.env = { ...(options.env ?? {}), ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_SHELL_PREFIX: wall.prefix }
+  const flags = (() => {
+    try {
+      return JSON.parse(options.extraArgs?.settings ?? '{}') as Record<string, unknown>
+    } catch {
+      return {}
+    }
+  })()
+  const permissions = (flags.permissions as Record<string, unknown> | undefined) ?? {}
+  options.extraArgs = {
+    ...(options.extraArgs ?? {}),
+    settings: JSON.stringify({
+      ...flags,
+      disableClaudeAiConnectors: true,
+      env: { ...((flags.env as Record<string, string> | undefined) ?? {}), CLAUDE_CODE_SHELL_PREFIX: wall.prefix },
+      // The file tools write in its folder alone; the shell is held there by the inner wall.
+      permissions: { ...permissions, blockWritesOutsideWorkingDirectories: true }
+    })
+  }
   options.hooks = { ...(options.hooks ?? {}), PreToolUse: [{ hooks: [fence] }, ...(options.hooks?.PreToolUse ?? [])] }
-  options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...TRIAL_DENIED_BUILTINS])]
+  options.disallowedTools = [...new Set([...(options.disallowedTools ?? []), ...TRIAL_DENIED_BUILTINS, ...(wall.network ? [] : TRIAL_NETWORK_TOOLS)])]
   return options
 }
 
@@ -2207,7 +2228,7 @@ export const claudeDriver: HarnessDriver = {
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, session.scope === 'work' ? harnessDeniedOf(session.id) : [])
     // The fence around a model-test attempt and its helpers (modelTests/fence.ts), last as the Work fence is.
-    if (isTrial(session.id)) fenceTrialOptions(options)
+    if (isTrial(session.id)) fenceTrialOptions(options, { prefix: trialShellPrefix(session.id, session.cwd), network: trialNetwork(session.id) })
     // Every CLI spawn goes through the warm pool (claudeWarm.ts): a fresh
     // thread whose traffic our own gateway routes (the owner's, or no shim)
     // adopts the warm process of the SDK's exact spec when one waits, and
@@ -2223,8 +2244,12 @@ export const claudeDriver: HarnessDriver = {
     const warmable = !fencedSession(session) && !isTrial(session.id) && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
     options.spawnClaudeCodeProcess = (spawnOpts) => {
       state.mcpStartedAt = performance.now()
+      // A model-test attempt's CLI starts inside the outer wall (modelTests/wall.ts), its own folder and config alone in reach.
+      const launch = isTrial(session.id)
+        ? trialLaunch({ sessionId: session.id, cwd: session.cwd, harness: 'claude', command: spawnOpts.command, args: spawnOpts.args, env: spawnOpts.env, config: spawnOpts.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude') })
+        : null
       const spawned = spawnOrAdoptClaude(
-        { command: spawnOpts.command, args: spawnOpts.args, cwd: spawnOpts.cwd, env: spawnOpts.env },
+        { command: launch?.command ?? spawnOpts.command, args: launch?.args ?? spawnOpts.args, cwd: spawnOpts.cwd, env: spawnOpts.env },
         (spawnOpts as { signal?: AbortSignal }).signal,
         { thread: session.id, scope: ctx.route ? { thread: session.id, ...ctx.route, model: session.model } : null, warmable }
       )

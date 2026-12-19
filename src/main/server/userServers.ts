@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { codexServerNames,
+import {
   claudeUserServers,
   codexUserServers,
   defaultUserServerRule,
@@ -155,19 +155,6 @@ export function configureUserServers(next: UserServerRules | null): void {
 export function userServersHeldBack(app: UserServerApp, session: ThreadPlace): string[] {
   try {
     return configured?.heldBack(app, session) ?? []
-  } catch {
-    return []
-  }
-}
-
-/**
- * Every server his Codex config names, any transport, read from the file itself and not through his rules (which
- * list stdio servers alone and may not be configured): what a model-test attempt turns off whole.
- */
-export function userServerNames(app: 'codex', home: string = process.env.CODEX_HOME || join(homedir(), '.codex')): string[] {
-  void app
-  try {
-    return codexServerNames(readFileSync(join(home, 'config.toml'), 'utf8'))
   } catch {
     return []
   }

@@ -24,7 +24,7 @@ beforeEach(() => {
   store = new TestStore(db)
   judge = new Judge(store, out, () => 1_000, () => 0.3)
   store.putTask(taskFrom({ title: 'Answer', kind: 'written answer', brief: 'Why?' }, 1, 't1'))
-  store.putRun({ id: 'r1', title: 'r', taskIds: ['t1'], lineup: seats, settings: { atOnce: 2, yields: true, share: 0.5, minutes: null }, state: 'running', skipped: [], roomAtStart: {}, createdAt: 1, endedAt: null })
+  store.putRun({ id: 'r1', title: 'r', taskIds: ['t1'], lineup: seats, settings: { atOnce: 2, yields: true, share: 0.5, minutes: null, ownModelHelpers: true }, state: 'running', skipped: [], roomAtStart: {}, createdAt: 1, endedAt: null })
   store.addAttempts('r1', seats.map((seat, i) => ({ id: `a${i}`, taskId: 't1', seat })))
 })
 afterEach(() => {

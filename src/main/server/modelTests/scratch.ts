@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -53,7 +53,7 @@ export class ScratchError extends Error {}
  * `--shared` borrows his object store read-only through git's alternates, so a large repo is a copy of its files
  * alone; git never writes into an alternate.
  */
-export async function makeScratch(repo: string, commit: string, dir: string): Promise<string> {
+export async function makeScratch(repo: string, commit: string, dir: string, keepConfigAt?: string): Promise<string> {
   const known = await git(repo, ['cat-file', '-e', `${commit}^{commit}`])
   if (!known.ok) throw new ScratchError(`${commit} is not a commit of ${repo}`)
   const full = (await git(repo, ['rev-parse', `${commit}^{commit}`])).out.trim()
@@ -71,8 +71,37 @@ export async function makeScratch(repo: string, commit: string, dir: string): Pr
   // An attempt's commits are its own: authored by no one of his.
   await git(dir, ['config', 'user.name', 'Model test'])
   await git(dir, ['config', 'user.email', 'model-test@localhost'])
+  // The host's own copy of the clone's config, where the attempt cannot reach it: capture puts it back (`sealForCapture`).
+  if (keepConfigAt) {
+    mkdirSync(join(keepConfigAt, '..'), { recursive: true })
+    copyFileSync(join(dir, '.git', 'config'), keepConfigAt)
+  }
   return full
 }
+
+/**
+ * Before the host runs git in a folder the model had: its git dir must still be the clone's own folder (not a
+ * `gitdir:` pointer or a link to another repo), its config goes back to the host's copy, and what could make git run
+ * a command or read elsewhere goes (attributes, hooks, a common dir). A reason when it cannot be made safe.
+ */
+export function sealForCapture(dir: string, keptConfig: string | null): string | null {
+  const gitDir = join(dir, '.git')
+  try {
+    if (!lstatSync(gitDir).isDirectory()) return 'the attempt replaced its .git with a pointer elsewhere'
+  } catch {
+    return 'the attempt removed its .git'
+  }
+  for (const name of ['info/attributes', 'hooks', 'commondir', 'gitdir', 'config.worktree']) rmSync(join(gitDir, name), { recursive: true, force: true })
+  if (keptConfig) {
+    rmSync(join(gitDir, 'config'), { recursive: true, force: true })
+    copyFileSync(keptConfig, join(gitDir, 'config'))
+  }
+  return null
+}
+
+/** git as capture runs it in a folder the model had: no fsmonitor, transport, hook, pager or external diff. */
+export const CAPTURE_GIT: readonly string[] = ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', '-c', 'core.hooksPath=/dev/null', '-c', 'core.pager=cat', '-c', 'diff.external=', '-c', 'core.attributesFile=/dev/null']
+const DIFF_SAFE: readonly string[] = ['--no-ext-diff', '--no-textconv']
 
 /** The task's setup command in the scratch copy, under the host's own environment, lowered; its exit and last lines. */
 export function runSetup(dir: string, command: string, env: NodeJS.ProcessEnv, timeoutMs = 20 * 60_000): Promise<{ exit: number | null; tail: string }> {
@@ -80,9 +109,10 @@ export function runSetup(dir: string, command: string, env: NodeJS.ProcessEnv, t
 }
 
 /** One shell line in `dir` under nice, cut at `timeoutMs`: its exit (null when cut) and its last 40 lines. */
-export function runCommand(dir: string, command: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<{ exit: number | null; tail: string }> {
+export function runCommand(dir: string, command: string, env: NodeJS.ProcessEnv, timeoutMs: number, wall: readonly string[] = []): Promise<{ exit: number | null; tail: string }> {
   return new Promise((resolve) => {
-    const child = spawn('nice', ['-n', '10', '/bin/bash', '-c', command], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    // `wall`: the bubblewrap argv a command the model wrote runs inside (wall.ts `checkWall`).
+    const child = spawn('nice', ['-n', '10', ...wall, '/bin/bash', '-c', command], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     let out = ''
     const take = (b: Buffer): void => {
       out = (out + b.toString()).slice(-64_000)
@@ -136,24 +166,25 @@ const pathspec = (): string[] => ['--', '.', ...HARNESS_PATHS.map((p) => `:(excl
  * thread's own is never touched. A folder that holds none takes the largest change of a branch or a worktree the
  * thread made inside the clone, and says which.
  */
-export async function diffOf(dir: string, base: string): Promise<ScratchDiff> {
+export async function diffOf(dir: string, base: string, env: NodeJS.ProcessEnv = GIT_ENV()): Promise<ScratchDiff> {
+  const run = (args: string[], extra: NodeJS.ProcessEnv = {}) => git(dir, [...CAPTURE_GIT, ...args], { env: { ...env, ...extra, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' } })
   const scratchIndex = join(mkdtempSync(join(tmpdir(), 'trial-index-')), 'index')
   try {
-    const env = { ...GIT_ENV(), GIT_INDEX_FILE: scratchIndex }
-    await git(dir, ['read-tree', base], { env })
-    await git(dir, ['add', '-A', ...pathspec()], { env })
-    const patch = (await git(dir, ['diff', '--cached', '--binary', base, ...pathspec()], { env })).out
-    const stat = statOf((await git(dir, ['diff', '--cached', '--numstat', base, ...pathspec()], { env })).out)
+    const withIndex = { GIT_INDEX_FILE: scratchIndex }
+    await run(['read-tree', base], withIndex)
+    await run(['add', '-A', ...pathspec()], withIndex)
+    const patch = (await run(['diff', ...DIFF_SAFE, '--cached', '--binary', base, ...pathspec()], withIndex)).out
+    const stat = statOf((await run(['diff', ...DIFF_SAFE, '--cached', '--numstat', base, ...pathspec()], withIndex)).out)
     if (stat.files) return { patch, ...stat }
   } finally {
     rmSync(join(scratchIndex, '..'), { recursive: true, force: true })
   }
   let best: ScratchDiff | null = null
-  const refs = (await git(dir, ['for-each-ref', '--format=%(refname)', 'refs/heads'])).out.split('\n').filter(Boolean)
+  const refs = (await run(['for-each-ref', '--format=%(refname)', 'refs/heads'])).out.split('\n').filter(Boolean)
   for (const ref of refs) {
-    const stat = statOf((await git(dir, ['diff', '--numstat', `${base}..${ref}`, ...pathspec()])).out)
+    const stat = statOf((await run(['diff', ...DIFF_SAFE, '--numstat', `${base}..${ref}`, ...pathspec()])).out)
     if (stat.files && (!best || stat.additions + stat.deletions > best.additions + best.deletions)) {
-      best = { patch: (await git(dir, ['diff', '--binary', `${base}..${ref}`, ...pathspec()])).out, ...stat, from: ref.replace(/^refs\/heads\//, '') }
+      best = { patch: (await run(['diff', ...DIFF_SAFE, '--binary', `${base}..${ref}`, ...pathspec()])).out, ...stat, from: ref.replace(/^refs\/heads\//, '') }
     }
   }
   return best ?? { patch: '', files: 0, additions: 0, deletions: 0 }

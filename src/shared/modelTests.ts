@@ -72,6 +72,10 @@ export const TestTaskSchema = z.object({
   setup: command.optional(),
   /** Add-ons the attempt may use, by id. None unless named. */
   addons: z.array(z.string().min(1).max(120)).max(12),
+  /** His "Allow network": the attempt's commands reach the network. Off unless he turns it on; a task that must fetch packages does it in `setup`. */
+  network: z.boolean(),
+  /** The host's environment keys `setup` may read (a registry token an install needs), by name. None unless named. */
+  setupKeys: z.array(z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/)).max(8),
   /** The workspace's house rules in the brief, with landing taken out. */
   houseRules: z.boolean(),
   /** Left out, the run's lineup applies. */
@@ -93,6 +97,8 @@ export const TestTaskInputSchema = z.object({
   result: TestResultPartsSchema.optional(),
   setup: command.nullish(),
   addons: TestTaskSchema.shape.addons.optional(),
+  network: z.boolean().optional(),
+  setupKeys: TestTaskSchema.shape.setupKeys.optional(),
   houseRules: z.boolean().optional(),
   lineup: LineupSchema.nullish()
 })
@@ -133,6 +139,8 @@ export function taskFrom(input: TestTaskInput, at: number, newId: string, was?: 
     result: input.result ?? was?.result ?? d.result,
     ...(setup ? { setup } : {}),
     addons: input.addons ?? was?.addons ?? [],
+    network: input.network ?? was?.network ?? false,
+    setupKeys: input.setupKeys ?? was?.setupKeys ?? [],
     houseRules: input.houseRules ?? was?.houseRules ?? true,
     ...(lineup ? { lineup } : {}),
     createdAt: was?.createdAt ?? at,
@@ -151,17 +159,19 @@ export function taskProblem(task: TestTask): string | null {
 
 /** His queue settings. All four are his; the defaults keep tests behind real work. */
 export const RunSettingsSchema = z.object({
-  /** Attempts live at once. */
+  /** Threads a run may have live at once, attempts and their helpers together: a small ceiling of his. */
   atOnce: z.number().int().min(1).max(8),
   /** An attempt starts only when no real thread waits for a slot and the host has one free. */
   yields: z.boolean(),
   /** The part of each model's room, as it stood when the run began, that the run may use. */
   share: z.number().min(0.05).max(1),
   /** An attempt's time limit in minutes; null is none. */
-  minutes: z.number().int().min(1).max(24 * 60).nullable()
+  minutes: z.number().int().min(1).max(24 * 60).nullable(),
+  /** An attempt's helpers run on its own model and effort (a Fable attempt whose work Astra did is no Fable result). */
+  ownModelHelpers: z.boolean()
 })
 export type RunSettings = z.infer<typeof RunSettingsSchema>
-export const RUN_DEFAULTS: RunSettings = { atOnce: 3, yields: true, share: 0.5, minutes: null }
+export const RUN_DEFAULTS: RunSettings = { atOnce: 3, yields: true, share: 0.5, minutes: null, ownModelHelpers: true }
 /** The setting that holds his defaults for a new run, JSON. */
 export const RUN_SETTINGS_KEY = 'modelTests.run'
 

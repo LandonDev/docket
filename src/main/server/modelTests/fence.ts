@@ -102,8 +102,9 @@ export function trialMethodRefusal(method: string): string | null {
  * tools (the gate judges those); the orchestrator keeps its own (spawn_agent runs on the attempt's model); any
  * other MCP server is refused, whoever loaded it.
  */
-export function trialToolRefusal(toolName: string): string | null {
+export function trialToolRefusal(toolName: string, network = false): string | null {
   if (TRIAL_DENIED_BUILTINS.includes(toolName)) return `${toolName} is not available to a model-test attempt.`
+  if (!network && TRIAL_NETWORK_TOOLS.includes(toolName)) return `${toolName} is not available: this model test runs with no network.`
   if (!toolName.startsWith('mcp__')) return null
   const [server, ...rest] = toolName.slice('mcp__'.length).split('__')
   const tool = rest.join('__')
@@ -169,9 +170,42 @@ export function trialSpawn<T extends TrialSpawnSpec & { agents?: T[] }>(asked: T
 let emptyConfig: { dir: string; file: string } = { dir: '/nonexistent/docket-trial-gh', file: '/dev/null' }
 let addonsOf: (attemptId: string) => readonly string[] = () => []
 
-export function configureTrials(opts: { empty?: { dir: string; file: string }; addons?: (attemptId: string) => readonly string[] }): void {
+/** What the wall needs of the host, set once at boot by the runner's wiring (index.ts). Null: no attempt may start. */
+export interface WallHost {
+  /** bubblewrap, found on this host (wall.ts `findBwrap`); null refuses every attempt here. */
+  bwrap: string | null
+  dataDir: string
+  trialsRoot: string
+  /** His workspaces' folders on this host, read at each spawn. */
+  workspaces(): string[]
+  /** His task's "Allow network", by attempt: off unless he turned it on. */
+  network(attemptId: string): boolean
+  /** Helpers run on the attempt's own model (his setting, on by default), by attempt. */
+  ownModelHelpers(attemptId: string): boolean
+  /** A host with no gateway shows the harness its own sign-in file (the in-process proof alone). */
+  signInVisible: boolean
+}
+let wallHost: WallHost | null = null
+
+export function configureTrials(opts: { empty?: { dir: string; file: string }; addons?: (attemptId: string) => readonly string[]; wall?: WallHost | null }): void {
   if (opts.empty) emptyConfig = opts.empty
   if (opts.addons) addonsOf = opts.addons
+  if (opts.wall !== undefined) wallHost = opts.wall
+}
+
+export const trialWall = (): WallHost | null => wallHost
+
+/** Why no attempt may run on this host now, or null: no wall, no attempt. */
+export function wallRefusal(): string | null {
+  if (!wallHost) return 'refused: model tests are not set up on this computer.'
+  if (!wallHost.bwrap) return 'refused: an attempt runs only inside a sandbox, and this computer has no bubblewrap (install bubblewrap, or Codex, which ships one).'
+  return null
+}
+
+/** His task allows this attempt the network. */
+export const trialNetwork = (sessionId: string): boolean => {
+  const attempt = trialAttemptOf(sessionId)
+  return !!attempt && !!wallHost?.network(attempt)
 }
 
 /** `env` for a harness: a trial's with its credentials taken out (`trialEnv`), any other thread's as it was. */
@@ -187,8 +221,17 @@ export const trialScopeOf = (sessionId: string): string | null => {
 }
 export const trialAddons = (scope: string): readonly string[] => (scope.startsWith(TRIAL_SCOPE) ? addonsOf(scope.slice(TRIAL_SCOPE.length)) : [])
 
+/** Claude's own tools that reach the network from the CLI, outside any shell wall: off unless his task allows the network. */
+export const TRIAL_NETWORK_TOOLS: readonly string[] = ['WebFetch', 'WebSearch']
+
 /** What a trial's question is answered with, at once: no one watches an attempt. */
 export const TRIAL_NO_ANSWER = 'No one will answer: this is a model test. Decide for yourself, say what you chose, and go on.'
 
 /** What a model-test attempt's add-on call is refused with. */
 export const TRIAL_ADDON_REFUSAL = 'refused: a model-test attempt sends nothing; only a read-only tool of an add-on its task names runs.'
+
+/** Whether a trial's helpers are held to its own seat: his setting, on by default (and on when it cannot be read). */
+export const ownModelHelpers = (sessionId: string): boolean => {
+  const attempt = trialAttemptOf(sessionId)
+  return !attempt || !wallHost ? true : wallHost.ownModelHelpers(attempt)
+}

@@ -4,7 +4,7 @@ import type { EventRow } from '@shared/events'
 import type { ProviderId } from '@shared/catalog'
 import type { AttemptResult, TestTask } from '@shared/modelTests'
 import { tokensOf } from '../orchestration'
-import { diffOf, runCommand } from './scratch'
+import { diffOf, runCommand, sealForCapture } from './scratch'
 
 /**
  * An attempt's result, taken by the host the same way for every model
@@ -84,9 +84,13 @@ export interface CaptureInput {
   startedAt: number
   endedAt: number
   stoppedItself: boolean
-  /** The check's environment: a trial's, with no credential (fence.ts `trialEnv`): it runs code the model wrote. */
+  /** The environment capture's git and the check run with: a trial's, with no credential (fence.ts `trialEnv`). */
   checkEnv: NodeJS.ProcessEnv
   checkTimeoutMs?: number
+  /** The wall the check runs in (wall.ts `checkWall`): it runs code the model wrote. Null runs no check. */
+  checkWall: readonly string[] | null
+  /** The host's copy of the clone's git config (scratch.ts `makeScratch`), put back before any git runs. */
+  keptConfig: string | null
 }
 
 export async function capture(input: CaptureInput): Promise<AttemptResult> {
@@ -98,9 +102,12 @@ export async function capture(input: CaptureInput): Promise<AttemptResult> {
   }
   if (input.task.result.reply) files.reply = keep('reply.md', replyOf(input.rows))
   let diff: AttemptResult['diff'] = null
+  let sealed: string | null = null
   if (input.dir && input.base && existsSync(input.dir)) {
-    if (input.task.result.diff) {
-      const d = await diffOf(input.dir, input.base)
+    // Git runs here only in a clone the host put back in order (scratch.ts `sealForCapture`).
+    sealed = sealForCapture(input.dir, input.keptConfig)
+    if (input.task.result.diff && !sealed) {
+      const d = await diffOf(input.dir, input.base, input.checkEnv)
       files.diff = keep('change.patch', d.patch)
       diff = { files: d.files, additions: d.additions, deletions: d.deletions, ...(d.from ? { from: d.from } : {}) }
     }
@@ -111,9 +118,12 @@ export async function capture(input: CaptureInput): Promise<AttemptResult> {
   }
   let check: AttemptResult['check'] = null
   if (input.task.result.check && input.dir && existsSync(input.dir)) {
-    check = await runCommand(input.dir, input.task.result.check, input.checkEnv, input.checkTimeoutMs ?? 20 * 60_000)
+    check = input.checkWall
+      ? await runCommand(input.dir, input.task.result.check, input.checkEnv, input.checkTimeoutMs ?? 20 * 60_000, input.checkWall)
+      : { exit: null, tail: 'not run: this computer has no sandbox for it' }
     files.check = keep('check.txt', check.tail)
   }
+  if (sealed) files.diff = keep('change.patch', `no change taken: ${sealed}`)
   const tokenRows = [input.rows, ...input.helperRows].map((rows) => tokensOf([...rows], input.provider))
   const tokens = tokenRows.reduce((sum, t) => ({ input: sum.input + t.input, output: sum.output + t.output }), { input: 0, output: 0 })
   return {

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -183,33 +183,33 @@ describe('a named result file', () => {
 })
 
 describe('none of his MCP servers', () => {
-  it('Codex: every server his config.toml names is turned off for an attempt, an http one with a token header included', async () => {
-    const { codexServerNames } = await import('@shared/userServers')
-    const toml = [
-      '[projects."/x"]',
-      'trust_level = "trusted"',
-      '[mcp_servers.heroui]',
-      'command = "npx"',
-      '[mcp_servers.pro]',
-      'url = "https://example.invalid/mcp"',
-      '[mcp_servers.pro.http_headers]',
-      'x-token = "secret"',
-      '[mcp_servers."quoted name"]',
-      'command = "x"',
-      'enabled = false',
-      'note = """',
-      '[mcp_servers.not_a_header]',
-      '"""'
-    ].join('\n')
-    expect(codexServerNames(toml).sort()).toEqual(['heroui', 'pro', 'quoted name'])
-    const { userServerNames } = await import('../userServers')
-    const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
+  it('Codex: an attempt runs under a home of its own, with no server of his, an inline-table one included', async () => {
+    const { ensureTrialCodexHome, TRIAL_CODEX_CONFIG } = await import('./codexHome')
+    const person = mkdtempSync(join(tmpdir(), 'person-codex-'))
+    const home = join(mkdtempSync(join(tmpdir(), 'trial-codex-')), 'a1')
     try {
-      writeFileSync(join(home, 'config.toml'), toml)
-      expect(userServerNames('codex', home).sort()).toEqual(['heroui', 'pro', 'quoted name'])
-      expect(userServerNames('codex', join(home, 'none'))).toEqual([])
+      // His config names servers every way codex reads them, and he has a sign-in.
+      writeFileSync(join(person, 'config.toml'), ['[mcp_servers]', 'lifeos = { url = "https://lifeos.invalid/mcp" }', '[mcp_servers.heroui]', 'command = "npx"', 'mcp_servers.dotted.command = "x"'].join('\n'))
+      writeFileSync(join(person, 'auth.json'), '{"token":"his"}')
+      writeFileSync(join(person, 'AGENTS.md'), 'his rules')
+      // A home an attempt wrote into last time: its additions go.
+      mkdirSync(home, { recursive: true })
+      writeFileSync(join(home, 'config.toml'), '[mcp_servers.planted]\ncommand = "x"')
+      writeFileSync(join(home, 'AGENTS.md'), 'planted')
+      mkdirSync(join(home, 'plugins'))
+      const made = ensureTrialCodexHome(home, null)
+      expect(readFileSync(join(home, 'config.toml'), 'utf8')).toBe(TRIAL_CODEX_CONFIG)
+      expect(TRIAL_CODEX_CONFIG).not.toMatch(/mcp_servers/)
+      expect(existsSync(join(home, 'AGENTS.md'))).toBe(false)
+      expect(existsSync(join(home, 'plugins'))).toBe(false)
+      // Signed in through the gateway: no sign-in file of his in the home.
+      expect(made.signInFile).toBe(false)
+      expect(existsSync(join(home, 'auth.json'))).toBe(false)
+      // Only a host with no gateway copies his sign-in in.
+      expect(ensureTrialCodexHome(home, join(person, 'auth.json')).signInFile).toBe(true)
     } finally {
-      rmSync(home, { recursive: true, force: true })
+      rmSync(person, { recursive: true, force: true })
+      rmSync(join(home, '..'), { recursive: true, force: true })
     }
   })
 })

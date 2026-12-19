@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { diffOf, dropScratch, makeScratch, runCommand } from './scratch'
+import { diffOf, dropScratch, makeScratch, runCommand, sealForCapture } from './scratch'
 
 const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' }).trim()
 
@@ -99,5 +99,52 @@ describe('runCommand', () => {
     expect(await runCommand(root, 'echo hi; exit 3', process.env, 5_000)).toEqual({ exit: 3, tail: 'hi\n' })
     const cut = await runCommand(root, 'sleep 5', process.env, 200)
     expect(cut.exit).toBeNull()
+  })
+})
+
+describe('capture in a clone the model had', () => {
+  it('runs nothing the model planted: fsmonitor, a clean filter, an external diff, a textconv, an include, a hook', async () => {
+    const dir = join(root, 'scratch', 'hostile')
+    const kept = join(root, 'kept', 'hostile.gitconfig')
+    await makeScratch(repo, first, dir, kept)
+    const marks = join(root, 'marks')
+    mkdirSync(marks)
+    const touch = (n: string) => `touch ${join(marks, n)}`
+    writeFileSync(join(root, 'included'), `[core]\n\tfsmonitor = ${touch('included')}\n`)
+    writeFileSync(
+      join(dir, '.git', 'config'),
+      readFileSync(join(dir, '.git', 'config'), 'utf8') +
+        `[core]\n\tfsmonitor = ${touch('fsmonitor')}\n[filter "x"]\n\tclean = ${touch('clean')}\n\tsmudge = ${touch('smudge')}\n[diff]\n\texternal = ${touch('external')}\n[diff "y"]\n\ttextconv = ${touch('textconv')}\n[include]\n\tpath = ${join(root, 'included')}\n`
+    )
+    writeFileSync(join(dir, '.gitattributes'), '* filter=x diff=y\n')
+    mkdirSync(join(dir, '.git', 'info'), { recursive: true })
+    writeFileSync(join(dir, '.git', 'info', 'attributes'), '* filter=x diff=y\n')
+    mkdirSync(join(dir, '.git', 'hooks'), { recursive: true })
+    writeFileSync(join(dir, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\n${touch('hook')}\n`, { mode: 0o755 })
+    writeFileSync(join(dir, 'a.txt'), 'changed\n')
+    // Not vacuous: plain git in this clone runs what the model planted.
+    try {
+      execFileSync('git', ['add', '-A'], { cwd: dir, env: { PATH: process.env.PATH, HOME: join(root, 'nohome') }, stdio: 'ignore' })
+    } catch {
+      /* a planted command may fail; what it left is what counts */
+    }
+    expect(readdirSync(marks).length).toBeGreaterThan(0)
+    rmSync(marks, { recursive: true, force: true })
+    mkdirSync(marks)
+    execFileSync('git', ['reset', '-q'], { cwd: dir, env: { PATH: process.env.PATH, HOME: join(root, 'nohome'), GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'ignore' })
+    rmSync(marks, { recursive: true, force: true })
+    mkdirSync(marks)
+    expect(sealForCapture(dir, kept)).toBeNull()
+    const d = await diffOf(dir, first, { PATH: process.env.PATH, HOME: join(root, 'nohome') })
+    expect(d.patch).toContain('+changed')
+    expect(readdirSync(marks)).toEqual([])
+  })
+
+  it('refuses a .git swapped for a pointer to another repo', async () => {
+    const dir = join(root, 'scratch', 'pointer')
+    await makeScratch(repo, first, dir)
+    rmSync(join(dir, '.git'), { recursive: true, force: true })
+    writeFileSync(join(dir, '.git'), `gitdir: ${join(repo, '.git')}\n`)
+    expect(sealForCapture(dir, null)).toMatch(/pointer/)
   })
 })
