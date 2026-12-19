@@ -688,14 +688,16 @@ export const PLANNER_BOARD: FixtureBoard = { rows: plannerRows, batch: batchOf(p
 const STAGE_TASKS = ["Read the brief", "Build it", "Tests", "Review", "Merge"];
 /** The same morning with each row at another stage of its job: building, in review by its own reviewers, in review
  *  by its master between turns (at rest, yet under Working with its live time), fixing what a review found, landing,
- *  one whose forecast is weak (a range in the instant's place), and one from an older host, which sends no job. */
+ *  one whose forecast is weak (a range of 40 minutes in the instant's place), one as weak whose range is three hours
+ *  wide (the host clears `weak` past 90 minutes, so one time), and one from an older host, which sends no job. */
 const STAGE_ROWS: FixtureRow[] = [
   nightRow("merge", "Two-device edits", { ...FABLE, status: "running" }, { since: night(5, 20), state: "Writing the rule that keeps both edits.", stateAt: night(6, 58), todos: todos(1, 5, STAGE_TASKS), eta: due(night(8, 20), { ...far(41), job: { now: "build" } }) }),
   nightRow("search", "Search offline", { ...OPUS, status: "running" }, { since: night(4, 12), state: "Two reviewers are reading the index code.", stateAt: night(7, 1), todos: todos(3, 5, STAGE_TASKS), eta: due(night(7, 40), { ...far(72), job: { now: "review", by: "own", round: 1 } }) }),
   nightRow("bar", "Sync status bar", { ...SOL, status: "idle" }, { since: night(4, 2), state: "Sent to the master for review.", stateAt: night(6, 44), todos: todos(3, 5, STAGE_TASKS), eta: due(night(7, 50), { ...far(80), job: { now: "review", by: "master", round: 2, rounds: 3, between: true } }) }),
   nightRow("files", "Attachments offline", { ...OPUS, status: "running" }, { since: night(3, 50), state: "Fixing the two things the review found.", stateAt: night(7, 5), todos: todos(3, 5, STAGE_TASKS), eta: due(night(8, 5), { ...far(66), job: { now: "fixes", by: "master", round: 2, rounds: 3 } }) }),
   nightRow("banner", "Offline banner", { ...OPUS, status: "running" }, { since: night(7, 2), state: "The review passed; merging once the tests are green.", stateAt: night(7, 8), todos: todos(4, 5, STAGE_TASKS), eta: due(night(7, 25), { ...far(93), job: { now: "landing", by: "merge" } }) }),
-  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(6, 50), state: "Reading how the phone lays out its columns.", stateAt: night(7, 4), todos: todos(0, 5, STAGE_TASKS), eta: due(night(9, 5), { ...far(8), low: night(8, 40), high: night(9, 50), basis: { from: "estimates", samples: 3 }, job: { now: "build", weak: true } }) }),
+  nightRow("ipad", "iPad layout", { ...OPUS, status: "running" }, { since: night(6, 50), state: "Reading how the phone lays out its columns.", stateAt: night(7, 4), todos: todos(0, 5, STAGE_TASKS), eta: due(night(9, 5), { ...far(8), low: night(8, 45), high: night(9, 25), basis: { from: "estimates", samples: 3 }, job: { now: "build", weak: true } }) }),
+  nightRow("maps", "Offline maps", { ...FABLE, status: "running" }, { since: night(6, 55), state: "Reading how the tiles are cached.", stateAt: night(7, 6), todos: todos(0, 5, STAGE_TASKS), eta: due(night(8, 50), { ...far(10), low: night(7, 45), high: night(10, 45), basis: { from: "estimates", samples: 3 }, job: { now: "build" } }) }),
   nightRow("signin", "Sign-in offline", { ...SOL, status: "running" }, { since: night(6, 30), state: "Wiring the saved session to the sign-in screen.", stateAt: night(7, 2), todos: todos(2, 5, STAGE_TASKS), eta: due(night(7, 55), far(47)) }),
   nightRow("storage", "Storage layer", { ...OPUS, status: "idle", updatedAt: night(23, 40, true) }, { since: night(23, 40, true) }, { landed: true }),
 ];

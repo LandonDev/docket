@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import {
+  ends,
   jobCause,
   firstChance,
   forecastJob,
@@ -10,7 +11,7 @@ import {
   type JobRound,
   type JobInput
 } from './job'
-import { Model } from './model'
+import { Model, phiInv } from './model'
 import { phaseKey, tailOf, workLeft, type WorkFacts } from './work'
 
 const min = 60000
@@ -220,4 +221,36 @@ it('keeps remaining tasks after a self-review pass without adding another read',
   expect(active.left).toBeLessThan(30 * min)
   const done: WorkFacts = { ...plan, steps: [{ ...plan.steps[0], status: 'completed' }] }
   expect(forecastJob(done, m, { ...pass, turnLeft: 30 * min })!.left).toBe(bare.left)
+})
+
+it('puts the range at the 10th and 90th points of past misses on each side, from the nearest level with ten', () => {
+  const m = new Model()
+  const key = 'calib/job/landing/a/own'
+  // No misses: the lean's spread both ways.
+  const none = ends(m, key, 60 * min)
+  expect(none.high / (60 * min)).toBeCloseTo(Math.exp(1.28))
+  expect(none.low / (60 * min)).toBeCloseTo(Math.exp(-1.28))
+  // Six long and four short at the job level: the long side holds more of the finishes and spreads wider.
+  for (let k = 0; k < 6; k++) m.add('calibUp/job/build-a/a/likely/w0', Math.exp(0.5))
+  for (let k = 0; k < 4; k++) m.add('calibDown/job/build-a/a/likely/w0', Math.exp(0.2))
+  const parent = ends(m, key, 60 * min)
+  const up = 0.5 * Math.sqrt(Math.PI / 2) * phiInv(1 - 0.05 / 0.6)
+  const down = 0.2 * Math.sqrt(Math.PI / 2) * phiInv(1 - 0.05 / 0.4)
+  expect(Math.log(parent.high / (60 * min))).toBeCloseTo(up, 3)
+  expect(Math.log(parent.low / (60 * min))).toBeCloseTo(-down, 3)
+  // The bucket's own ten win over the parent's; a side with a tenth or less of them adds nothing.
+  for (let k = 0; k < 10; k++) m.add('calibUp/job/landing/a/own/w15', Math.exp(0.3))
+  const own = ends(m, key, 60 * min)
+  expect(Math.log(own.high / (60 * min))).toBeCloseTo(0.3 * Math.sqrt(Math.PI / 2) * 1.6449, 3)
+  expect(own.low).toBe(60 * min)
+})
+
+it('calls a forecast weak for thin evidence alone, however wide its range', () => {
+  const m = model()
+  const thin = forecastJob(f, m, i)!
+  expect(thin.stage.weak).toBe(true)
+  for (let k = 0; k < 20; k++) m.add('calibUp/job/build-a/a/likely/w0', Math.exp(3))
+  const wide = forecastJob(f, m, i)!
+  expect(wide.high - wide.low).toBeGreaterThan(wide.left)
+  expect(wide.stage.weak).toBe(thin.stage.weak)
 })

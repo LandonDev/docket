@@ -1862,7 +1862,12 @@ fresh batches before drawing conclusions about a model or effort.
   `FinishWords`' `range`), on the row (two lines, broken after "to", in the
   clock column), the strip, the sidebar and the overview; the hover then
   leaves out "Likely <range>", and ends that read as one time fall back to
-  the instant. The batch's own finish (the head, the Masters page, the menu)
+  the instant. `job.weak` means "show the range": the host sets it for thin
+  evidence alone and clears it when the range is wider than 90 minutes
+  (estimate.ts `rangeShown`, in `settle`), so a wide range is one time on
+  every surface with the range in the hover; the ends are the 10th and 90th
+  points of past misses (job.ts `ends`, etas-forecast.md "The range"). An
+  older host still sends `weak` on a wide range. The batch's own finish (the head, the Masters page, the menu)
   has no weak flag on the wire and stays one instant. A row from a host that
   sends no `job` draws as before, to the pixel (board.preview.tsx
   `BoardOlderHost`). The phone says the same from the digest:

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadEta } from '@shared/contract-eta'
-import { earliest, hold, moved, settle, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
+import { earliest, hold, moved, settle, WEAK_RANGE_MAX, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
 import type { TrackStep } from './track'
 import { RANGE_UP_Z, type WorkLeft } from './work'
 
@@ -146,6 +146,21 @@ describe('what is shown', () => {
     expect(hold(NOW + 10 * MIN, NOW + 11 * MIN, NOW)).toBe(NOW + 10 * MIN)
     expect(hold(NOW + 10 * MIN, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
     expect(hold(undefined, NOW + 13 * MIN, NOW)).toBe(NOW + 13 * MIN)
+  })
+
+  it('shows a weak job range only while it is at most 90 minutes wide, on a fresh time and on a held one', () => {
+    const job = { now: 'build' as const, by: 'own' as const, round: 0, rounds: 0, weak: true, ends: { landing: NOW + 60 * MIN } }
+    const narrow = { ...eta(60), low: NOW + 40 * MIN, high: NOW + 80 * MIN, job }
+    const wide = { ...eta(60), low: NOW + 30 * MIN, high: NOW + 210 * MIN, job }
+    expect(settle(undefined, narrow, 1, NOW)!.eta.job?.weak).toBe(true)
+    expect(settle(undefined, wide, 1, NOW)!.eta.job?.weak).toBe(false)
+    expect(settle(undefined, { ...narrow, high: narrow.low + WEAK_RANGE_MAX }, 1, NOW)!.eta.job?.weak).toBe(true)
+    expect(settle(undefined, { ...narrow, high: narrow.low + WEAK_RANGE_MAX + MIN }, 1, NOW)!.eta.job?.weak).toBe(false)
+    // A held time keeps the range it was shown with, and the rule reads that range.
+    const first = settle(undefined, wide, 1, NOW)!
+    expect(settle(first, { ...narrow, at: NOW + 61 * MIN }, 1, NOW)!.eta.job?.weak).toBe(false)
+    // A forecast the host stands behind shows its time however narrow its range.
+    expect(settle(undefined, { ...narrow, job: { ...job, weak: false } }, 1, NOW)!.eta.job?.weak).toBe(false)
   })
 
   it('keeps a held time range unless what the answer rests on changed: the start table giving way to the running answer', () => {

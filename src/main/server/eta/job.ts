@@ -1,6 +1,6 @@
 /** The same stage calculation runs on the host and at each dated replay reading.
  * Only the worked part enters progress. See docs/agents/etas-forecast.md. */
-import { leftOf, type Model } from './model'
+import { leftOf, phiInv, type Model } from './model'
 import type { RoundRow } from './rounds'
 import { stageOf, stagedOf } from './staged'
 import {
@@ -162,6 +162,38 @@ function correction(m: Model, key: string) {
   return Math.max(0.4, Math.min(2.5, Math.exp(log)))
 }
 
+/** How many judged readings a level needs before its two sides are believed. */
+const SIDE_MIN = 10
+
+/**
+ * The range around a reading: the 10th and 90th points of where real
+ * finishes fell against readings of its kind (calibrate, work.ts, keeps
+ * each miss on its side of the time shown). A side holds its share of the
+ * finishes and spreads as a half-normal over its mean distance, so a kind
+ * that runs long gets the longer far end. The bucket's own misses when it
+ * has enough, else the nearest parent's; with none, the lean's spread on
+ * both sides.
+ */
+export function ends(m: Model, key: string, left: number): { low: number; high: number } {
+  const path = key.split('/')
+  for (let i = path.length; i >= 2; i--) {
+    const at = path.slice(1, i).join('/')
+    const up = m.get('calibUp/' + at)
+    const down = m.get('calibDown/' + at)
+    const n = (up?.n ?? 0) + (down?.n ?? 0)
+    if (n < SIDE_MIN) continue
+    const side = (stat: typeof up) => {
+      const share = (stat?.n ?? 0) / n
+      // The 10% beyond the end is all on this side: the share of it a side's half-normal leaves out.
+      if (!stat || share <= 0.1) return 0
+      return stat.mean * Math.sqrt(Math.PI / 2) * phiInv(1 - 0.05 / share)
+    }
+    return { low: left * Math.exp(-side(down)), high: left * Math.exp(side(up)) }
+  }
+  const spread = m.read(key)?.sd ?? 1
+  return { low: left * Math.exp(-1.28 * spread), high: left * Math.exp(1.28 * spread) }
+}
+
 /** For a sum use the mean, limiting the effect of a few very long waits.
  * For a read in flight use the conditional median. */
 function duration(m: Model, key: string, seed: number, said: number, elapsed?: number) {
@@ -255,8 +287,7 @@ export function forecastJob(
   const land = duration(m, landingKey(now), 2, plan.landing * level, f.phase?.land)
   let review = 0,
     wait = 0,
-    expected = rounds.length,
-    far = 0
+    expected = rounds.length
   let weak = land.n < 5 || (building && (base?.samples ?? 0) < 5)
   const parts = counting === 'all' ? [''] : ['score-', 'burst-']
   for (const prefix of parts) {
@@ -273,7 +304,7 @@ export function forecastJob(
     let chance = r
       ? nextChance(m, w, reviewer, n, r.ended_at === null ? undefined : r, prefix)
       : (last ? 1 : p1) * present
-    const durations = new Map<string, { ms: number; wait: number; far: number }>()
+    const durations = new Map<string, { ms: number; wait: number }>()
     function add(k: number, p: number, current?: JobRound) {
       const where = path(w, reviewer, k)
       const cacheKey = where + (k <= Math.max(n, 1) + stated - 1 ? 'listed' : '')
@@ -281,7 +312,6 @@ export function forecastJob(
       if (cached) {
         review += p * cached.ms
         wait += p * cached.wait
-        if (p >= 0.1) far += cached.far
         return
       }
       const elapsed = current
@@ -312,10 +342,9 @@ export function forecastJob(
           : odds(m, key + 'fixes/' + reviewer + '/' + place(k), 0.75)
       const cost = readMs + fails * fix.ms
       if (!current)
-        durations.set(cacheKey, { ms: cost, wait: own ? 0 : readMs, far: readMs + fix.ms })
+        durations.set(cacheKey, { ms: cost, wait: own ? 0 : readMs })
       review += p * cost
       if (!own) wait += p * readMs
-      if (p >= 0.1) far += readMs + fix.ms
       if (p >= 0.1 && (reading.n < 5 || fix.n < 5)) weak = true
     }
     if (r && r === last) add(n, 1, r)
@@ -410,9 +439,7 @@ export function forecastJob(
     left = weigh({ median: stageLeft, sd: m.read(key)?.sd ?? 1 }, { median: turn, sd: 1 }).median
   }
   const factor = left / raw
-  const spread = m.read(key)?.sd ?? 1
-  const high = Math.max((base?.high ?? 0) + far + land.ms, left * Math.exp(1.28 * spread))
-  const low = left * Math.exp(-1.28 * spread)
+  const { low, high } = ends(m, key, left)
   const count = Math.max(rounds.length, Math.round(expected))
   const steps =
     base?.steps.map((s) => ({
@@ -453,7 +480,7 @@ export function forecastJob(
       rounds: count,
       cap: cap !== undefined && count <= cap ? cap : undefined,
       between: between || undefined,
-      weak: weak || high - low > left
+      weak
     },
     tail: {
       ...(review && !stages.includes('review')

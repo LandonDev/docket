@@ -36,9 +36,37 @@ separate count for other checks.
 
 `calib/job` learns the ratio of time left to the stage sum. Each stage
 borrows from its own history. The host also checks work left against
-similar lists. Sparse samples or a wide range mark a forecast weak.
+similar lists. Sparse samples alone mark a forecast weak; a wide range
+does not.
 `Etas.jobMoveCause` gives the schedule a round result or a later
 restatement with the thread's reason when available.
+
+## The range
+
+`job.ts` `ends` sets the range's two ends at the 10th and 90th points of
+where past builds truly finished against this forecast at this stage.
+Each job end teaches `calibUp/<key>` and `calibDown/<key>` one sample a
+quarter: how far the shown time missed, on its own side (work.ts
+`calibrate`). `ends` reads the nearest level of the key with ten samples
+on the two sides together, splits the 10% outside the range by each
+side's share, and turns each side's mean miss into its point as a
+half-normal would. With fewer than ten at every level, it falls back to
+the key's own spread at ±1.28. The sum of each stage's worst case is
+gone; it made ranges ten hours wide.
+
+The host shows a weak forecast's range in the time's place only while it
+is at most 90 minutes wide (estimate.ts `rangeShown`, `WEAK_RANGE_MAX`,
+applied in `settle`). Past that, it clears `job.weak` before the wire,
+so every surface shows one time and keeps the range in the hover. No
+client changed: an older desktop or phone reads the cleared flag as
+before, and an older host still sends `weak` with a wide range.
+
+`fitJobs` fits the side keys in a second pass over the leaned model, so
+they judge the time as the host shows it. `jobGuard.test.ts`
+`rangeFailures` holds every cell of at least 30 builds to 70–92% held
+and to a median `high/left` of 4 at the first reading, 3.5 at a quarter
+and three quarters, and 3.3 at half. On the old code it fails eleven
+cells: the old `high/left` ran 6.6 to 10.6 after the first reading.
 
 ## Progress
 
@@ -57,12 +85,15 @@ these commands through the heavy queue from the checkout.
 ```sh
 NODE_ENV=test .temp-code/bin/heavy node_modules/.bin/vite-node --config vitest.config.ts scripts/eta-job-evidence.ts
 .temp-code/bin/heavy bun scripts/eta-job-replay.ts --compare --seed all
+.temp-code/bin/heavy bun scripts/eta-job-replay.ts --ranges
 ```
 
 The first command adds dated plan and round facts without prompts. The
 second fits each model before the final seven days, compares both with
 the recorded board and writes the all-round seed. Omit `--seed all` to
-compare without writing. A replay reading cannot see a later verdict,
+compare without writing. `--ranges` prints, for each mark, how often
+the range held the real finish and the median `high/left` and `low/left`
+(`jobReplay.ts` `rangeScore`); `--seed all` scores the committed seed. A replay reading cannot see a later verdict,
 fix or sibling finish. The replay uses the recorded turn estimate when
 the job model has no review to price. It keeps the old wait evidence
 and cannot reconstruct every tick or message the host sent.
@@ -133,7 +164,8 @@ model dropped the plan after a pass. Across 16 such readings the median
 forecast ran 21.41 minutes short. For six jobs fixing a master's findings it
 counted possible future reads too soon and ran long by a median 34.25
 minutes. The host now uses the active fix list through landing and keeps
-possible master reads in the range until a new wait starts.
+possible master reads in the time until a new wait starts. Since
+December 19 the range comes from past misses instead (see The range).
 
 | Reviewed jobs | Board 75% | Before | Now | Board last | Before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -166,3 +198,30 @@ in the fixed traces. The last turn can follow a landing or end before it.
 | One identity for a workspace | 32.2 | 31.2 | 22.8 | 22.9 |
 | Combine a job with code | 17.2 | 32.2 | 46.6 | 72.2 |
 | Median | 32.2 | 32.2 | 37.6 | 44.5 |
+
+## December 19 replay: the range
+
+The same fixture, model fitted before December 10, 19:10 UTC, scoring
+every build that lands. "Held" is the share whose real finish fell in
+the range; `high/left` is the median far end over the time left.
+
+| Builds | Mark | Jobs | Held before | Held now | high/left before | high/left now |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| All | First | 195 | 78% | 73% | 3.70 | 3.93 |
+| All | Quarter | 77 | 86% | 74% | 6.78 | 3.29 |
+| All | Half | 88 | 89% | 73% | 8.22 | 3.14 |
+| All | Three quarters | 95 | 91% | 78% | 10.10 | 3.25 |
+| Reviewed | First | 72 | 94% | 86% | 5.06 | 3.50 |
+| Reviewed | Quarter | 50 | 96% | 80% | 6.64 | 3.32 |
+| Reviewed | Half | 63 | 95% | 81% | 7.98 | 3.19 |
+| Reviewed | Three quarters | 71 | 96% | 85% | 10.58 | 3.32 |
+
+Held falls a little short of 75% across all builds because the final
+week ran longer than the fit (truth over time left 1.21 to 1.74). Half
+sits at 3.14 against a goal of 3; a narrower far end lost more held than
+it gained. The time itself is unchanged: the job guard's misses and the
+batch replay's finish (first, halfway and last) are the same before and
+after. The middle runs short (truth over time left 1.19 to 1.90) only in
+the held-out week and among reviewed builds; a looser correction did not
+move it, so it stays as it was.
+

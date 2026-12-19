@@ -5,7 +5,7 @@ import type { EtaJobScore } from '@shared/contract-eta'
 import { jobAccuracy } from './accuracy'
 import baseline from './baseline.json'
 import jobSeed from './jobSeed.json'
-import { replayJob, type JobResult } from './jobReplay'
+import { rangeMarks, rangeScore, replayJob, type JobResult } from './jobReplay'
 import { trialResults, type Trial } from './jobTrial'
 
 const fixture: Trial = JSON.parse(
@@ -86,4 +86,25 @@ it('catches a late loss on reviewed builds even when the total holds', () => {
     'lands-reviewed threeQuarter: 10.00 → 12.00',
     'lands-reviewed last: 9.00 → 10.00'
   ])
+})
+
+/** Every range cell of the fixture's builds that misses its bounds: held the real finish 70–92% of the time, far end at most 3.5 times the time left (4 at the first reading, 3.3 at the half mark). */
+export function rangeFailures(results: JobResult[]) {
+  const lands = results.filter((r) => r.job.scope === 'lands')
+  const failures: string[] = []
+  if (rangeScore(lands).first.jobs < 30) failures.push('no ranges measured')
+  for (const [label, rs] of [['all', lands], ['reviewed', lands.filter((r) => r.reviews?.length)]] as const) {
+    const score = rangeScore(rs)
+    for (const mark of rangeMarks) {
+      const c = score[mark]
+      if (c.jobs < 30) continue
+      if (c.held < 0.7 || c.held > 0.92) failures.push(`${label} ${mark} held ${(100 * c.held).toFixed(0)}%`)
+      if (c.high > { first: 4, quarter: 3.5, half: 3.3, threeQuarter: 3.5 }[mark]) failures.push(`${label} ${mark} high/left ${c.high.toFixed(2)}`)
+    }
+  }
+  return failures
+}
+
+it('keeps each build range narrow and true at every mark', () => {
+  expect(rangeFailures(trialResults(fixture, 'all', jobSeed))).toEqual([])
 })

@@ -31,16 +31,22 @@ export function fitJobs(trial: Trial, counting: Counting) {
     learnJob(add, { ...j, project: t.project! }, j.worked, t.rounds!, true)
   }
   // Take the first reading per stage in each quarter of the job, as on the host.
-  trialResults(
-    { ...trial, traces: trial.traces.filter((t) => t.job.ended_at! <= cutoff(trial)) },
-    counting,
-    m.dump(),
-    false,
-    m
+  const past = { ...trial, traces: trial.traces.filter((t) => t.job.ended_at! <= cutoff(trial)) }
+  trialResults(past, counting, m.dump(), false, m)
+  // The range's two sides judge readings as the host shows them, the lean
+  // already applied: a second pass on the leaned model keeps only its sides.
+  const leaned = Object.fromEntries(
+    Object.entries(m.dump()).filter(([k]) => /^(job|calib\/job)/.test(k))
   )
-  return Object.fromEntries(
-    Object.entries(m.dump()).filter(([k]) => k.startsWith('job') || k.startsWith('calib/job'))
-  )
+  const sides = new Model()
+  const keep = (key: string, value: number) => {
+    if (/^calib(Up|Down)\//.test(key)) sides.add(key, value)
+  }
+  trialResults(past, counting, leaned, false, { add: keep } as Model)
+  return {
+    ...leaned,
+    ...Object.fromEntries(Object.entries(sides.dump()).filter(([k]) => /^calib(Up|Down)\/job/.test(k)))
+  }
 }
 
 export function visibleRounds(rs: JobRound[], now: number) {
@@ -182,7 +188,13 @@ export function trialResults(
         total: s.worked + (remove ? raw : work.workLeft),
         rate: 0
       }
-      return { left, percent: percentOf(progress, s.at, s.at), total: progress.total }
+      return {
+        left,
+        percent: percentOf(progress, s.at, s.at),
+        total: progress.total,
+        low: before.eta.low - s.at,
+        high: before.eta.high - s.at
+      }
     })
   })
 }

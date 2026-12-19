@@ -202,6 +202,21 @@ export function hold(shown: number | undefined, next: number, now: number): numb
   return Math.abs(next - shown) < Math.max(HOLD_MIN_MS, HOLD_SHARE * (shown - now)) ? shown : next
 }
 
+/** The widest range a row shows in place of its time. */
+export const WEAK_RANGE_MAX = 90 * MIN
+
+/**
+ * A job's `weak` on the wire says "show the range": the forecast rests on
+ * thin evidence and its range is narrow enough to read. A wider one says
+ * no more than the time itself, so the time stands and the range stays in
+ * the hover (docs/agents/etas.md "A range while the forecast is weak").
+ */
+export function rangeShown<E extends Eta>(eta: E): E {
+  const job = (eta as unknown as ThreadEta).job
+  if (!job?.weak || eta.high - eta.low <= WEAK_RANGE_MAX) return eta
+  return { ...eta, job: { ...job, weak: false } }
+}
+
 /** What the host last showed for one thread or batch, and the time it stands by. */
 export interface Shown<E extends Eta = Eta> {
   eta: E
@@ -236,7 +251,7 @@ export interface SettleOpts {
  */
 export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null, run: number, now: number, opts: SettleOpts = {}): Shown<E> | null {
   if (!next) return null
-  if (!prev || prev.run !== run) return { eta: next, run, promise: next.at, promisedAt: now }
+  if (!prev || prev.run !== run) return { eta: rangeShown(next), run, promise: next.at, promisedAt: now }
   const passed = now >= prev.promise
   // A time held from before stands only inside what the host knows: never before the earliest the waits allow
   // (`floor`: then the fresh one, which counts them), and for work gone quiet never sooner than it was (`noSooner`).
@@ -294,7 +309,7 @@ export function settle<E extends Eta>(prev: Shown<E> | undefined, next: E | null
   }
   // Before it passes, the promise follows only a move worth telling; after, it stands until the result.
   const repromise = !passed && moved({ at: prev.promise, asOf: prev.promisedAt }, { at })
-  return { eta, run, promise: repromise ? at : prev.promise, promisedAt: repromise ? now : prev.promisedAt }
+  return { eta: rangeShown(eta), run, promise: repromise ? at : prev.promise, promisedAt: repromise ? now : prev.promisedAt }
 }
 
 // ── a move worth a line in the timeline ───────────────────────────────

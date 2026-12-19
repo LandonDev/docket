@@ -430,11 +430,11 @@ export function BoardTimes({ state = "late", narrow = false, from }: { state?: k
 
 /** Each stage of a job on its row, said once under the finish on the Done by edge: nothing while it builds, "In
  *  review" (by its own reviewers at work, and at rest between turns while its master reviews: still under Working,
- *  with its live time), "Fixing", "Landing"; a weak forecast as a range in the instant's place; and a row with no job.
- *  `ui:preview …board.preview.tsx#BoardStages --props '{"width":400}'` for the narrow pane. */
-export function BoardStages({ width = 800 }: { width?: number }) {
+ *  with its live time), "Fixing", "Landing"; a weak forecast as a range in the instant's place, one whose range is too wide as one time; and a row with no job.
+ *  `ui:preview …board.preview.tsx#BoardStages --props '{"width":400,"height":1700}'` for the narrow pane. */
+export function BoardStages({ width = 800, height = 900 }: { width?: number; height?: number }) {
   return (
-    <div data-board-shot className="flex h-[820px] max-w-full flex-col bg-background" style={{ width }}>
+    <div data-board-shot className="flex max-w-full flex-col bg-background" style={{ width, height }}>
       <BoardPreview board={STAGE_BOARD} from="working" />
     </div>
   );

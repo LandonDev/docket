@@ -40,7 +40,8 @@ export interface JobState {
   left: number | null
   percent: number | null
 }
-export type JobForecast = (state: JobState) => { left: number; percent: number | null; total?: number } | null
+/** `low` and `high` are the range's two ends as time left from the reading, when the forecaster has a range. */
+export type JobForecast = (state: JobState) => { left: number; percent: number | null; total?: number; low?: number; high?: number } | null
 export const recorded: JobForecast = (state) => (state.left === null ? null : { left: state.left, percent: state.percent })
 
 function read<T extends { session_id: string }>(db: ReadDb, table: string, projection: string, ids: string[], suffix = '') {
@@ -144,6 +145,35 @@ export interface JobResult {
   forecasts: Record<Checkpoint, number>
   progress: { point: number; miss: number }[]
   reviews?: string[]
+  /** The range shown at each mark, as time left from its reading (`left` the time itself), and the real time left. */
+  ranges?: Partial<Record<RangeMark, { left: number; low: number; high: number; truth: number }>>
+}
+
+export const rangeMarks = ['first', 'quarter', 'half', 'threeQuarter'] as const
+export type RangeMark = (typeof rangeMarks)[number]
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : NaN
+}
+
+/** How often the real finish fell inside the range at each mark, and the middle of `high / left` and `low / left`. */
+export function rangeScore(results: JobResult[]) {
+  return Object.fromEntries(
+    rangeMarks.map((mark) => {
+      const rs = results.flatMap((r) => (r.ranges?.[mark] ? [r.ranges[mark]!] : []))
+      const span = (r: { left: number }) => Math.max(r.left, 60_000)
+      return [
+        mark,
+        {
+          jobs: rs.length,
+          held: rs.length ? rs.filter((r) => r.low <= r.truth && r.truth <= r.high).length / rs.length : NaN,
+          high: median(rs.map((r) => r.high / span(r))),
+          low: median(rs.map((r) => r.low / span(r))),
+          truth: median(rs.map((r) => r.truth / span(r)))
+        }
+      ]
+    })
+  ) as Record<RangeMark, { jobs: number; held: number; high: number; low: number; truth: number }>
 }
 
 /** The host trims eta_observations by count. A closed job keeps its
@@ -253,11 +283,18 @@ export function replayJob(trace: JobTrace, forecast: JobForecast = recorded): Jo
     silent: said.reduce((ms, s, i) => ms + (s.guess === null ? (said[i + 1]?.at ?? end) - s.at : 0), 0)
   }
   const progress: JobResult['progress'] = []
+  const ranges: NonNullable<JobResult['ranges']> = {}
+  const range = (name: RangeMark, s: (typeof said)[number] | undefined) => {
+    const g = s?.guess
+    if (g?.low !== undefined && g.high !== undefined) ranges[name] = { left: g.left, low: g.low, high: g.high, truth: end - s!.at }
+  }
+  range('first', first)
   function mark(point: number): number {
     const at = start + (span * point) / 100
     const index = said.findLastIndex((s) => s.at <= at)
     const s = said[index]
     const guess = s?.guess
+    if (point !== 100) range(point === 25 ? 'quarter' : point === 50 ? 'half' : 'threeQuarter', s)
     if (guess?.percent != null && job.worked && job.scope !== 'master') {
       const index = clocks.findLastIndex((c) => c.at <= at)
       const a = clocks[index],
@@ -270,5 +307,5 @@ export function replayJob(trace: JobTrace, forecast: JobForecast = recorded): Jo
   }
   const forecasts = { first: record.first_eta ?? start, quarter: mark(25), half: mark(50), threeQuarter: mark(75), last: record.last_eta ?? start }
   record.half_eta = forecasts.half
-  return { job, record, source, forecasts, progress, reviews }
+  return { job, record, source, forecasts, progress, reviews, ...(Object.keys(ranges).length ? { ranges } : {}) }
 }

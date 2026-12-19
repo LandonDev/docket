@@ -5,6 +5,7 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { jobAccuracy } from '../src/main/server/eta/accuracy'
 import {
+  rangeScore,
   readJobs,
   recorded,
   replayJob,
@@ -35,7 +36,24 @@ export function replay(db: Database, at: number, days: number, forecast: JobFore
   return { at, days, jobs: jobAccuracy(results), traces, results, coverage }
 }
 
-if (import.meta.main && process.argv.includes('--compare')) {
+if (import.meta.main && process.argv.includes('--ranges')) {
+  // The range at each mark of a batch build: how often it held the real finish, and its two ends over the time.
+  const { trialResults, fitJobs, cutoff } = await import('../src/main/server/eta/jobTrial')
+  const trial: import('../src/main/server/eta/jobTrial').Trial = JSON.parse(
+    gunzipSync(readFileSync(new URL('../src/main/server/eta/jobReplay.fixture.json.gz', import.meta.url))).toString()
+  )
+  const seed = option('seed', 'fit')
+  const stats = seed === 'fit' ? fitJobs(trial, 'all') : (await import('../src/main/server/eta/jobSeed.json')).default
+  const results = trialResults(trial, 'all', stats).filter((r) => r.job.scope === 'lands')
+  console.log('| Builds | Period | Mark | Jobs | Held | high/left | low/left | truth/left |')
+  console.log('| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |')
+  for (const period of ['full', 'fit', 'week'] as const) {
+    const a = results.filter((d) => period === 'full' || (period === 'week') === d.job.ended_at! > cutoff(trial))
+    for (const [label, data] of [['all', a], ['reviewed', a.filter((x) => x.reviews?.length)]] as const)
+      for (const [mark, c] of Object.entries(rangeScore(data)))
+        console.log(`| ${label} | ${period} | ${mark} | ${c.jobs} | ${(100 * c.held).toFixed(0)}% | ${c.high.toFixed(2)} | ${c.low.toFixed(2)} | ${c.truth.toFixed(2)} |`)
+  }
+} else if (import.meta.main && process.argv.includes('--compare')) {
   const { trialResults, fitJobs, cutoff } = await import('../src/main/server/eta/jobTrial')
   const trial: import('../src/main/server/eta/jobTrial').Trial = JSON.parse(
     gunzipSync(
