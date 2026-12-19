@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { sessionScopeOf, WORK_SETTING_KEY } from '@shared/work'
-import { appStartThread, appToolsMcp, batchToolsFor, setAppCrossHost, setAppToolsRegistry, workBridgeRefusal } from '../apptools'
+import { appStartThread, appToolsMcp, batchToolsFor, bridgeMcpConfig, setAppBridge, setAppCrossHost, setAppToolsRegistry, workBridgeRefusal } from '../apptools'
 import { Batches, setBatches } from '../batch'
 import { loadClaudeSdk } from '../claudeSdk'
 import { openDb, Store } from '../db'
@@ -85,6 +85,8 @@ beforeEach(() => {
 afterEach(async () => {
   process.env.HOME = realHome
   setAppCrossHost(null)
+  setAppBridge(null)
+  vi.restoreAllMocks()
   setLinkSource({ host: '', rows: () => [] })
   cancelMirrors()
   setBatches(null)
@@ -437,6 +439,219 @@ describe('a new Work master takes in the threads it started', () => {
     store.updateSession(chat, { masterId: null })
     expect(batches.joinEarlier(chat, [mine, mine])).toEqual([mine])
     expect(master(mine)).toBe(chat)
+  })
+})
+
+describe('a thread brought in keeps its own time and its unread mark', () => {
+  const HOUR = 60 * 60_000
+  /** The clock an hour on, as the press comes long after the work: a write that takes the time of the press shows. */
+  const anHourOn = (): number => {
+    const real = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + HOUR)
+    return real() + HOUR
+  }
+  const unread = (id: string): boolean => get(id).updatedAt > (get(id).readAt ?? 0)
+
+  it("the join writes no time: each row keeps its updatedAt, so his read mark, the order by last activity and the Archive done age stay; adopt still takes the time of the act", async () => {
+    const { job, chat } = await world()
+    const seen = await earlier(chat)
+    await settle(5)
+    const unseen = await earlier(chat)
+    const byHand = await registry.startWith({ threadType: 'research', workspaceId: job.id }, 'on its own')
+    await settle()
+    finish(byHand.id)
+    await rest(chat)
+    registry.markRead([{ sessionId: seen }])
+    expect([unread(seen), unread(unseen)]).toEqual([false, true])
+    const before = { seen: { ...get(seen) }, unseen: { ...get(unseen) }, byHand: { ...get(byHand.id) } }
+    const order = (): string[] => [seen, unseen].sort((a, b) => get(b).updatedAt - get(a).updatedAt)
+    const was = order()
+    const at = anHourOn()
+    registry.setMaster(chat, true)
+    await settle(80)
+    expect([master(seen), master(unseen)]).toEqual([chat, chat])
+    expect(get(seen).updatedAt).toBe(before.seen.updatedAt)
+    expect(get(unseen).updatedAt).toBe(before.unseen.updatedAt)
+    expect(get(seen).readAt).toBe(before.seen.readAt)
+    expect([unread(seen), unread(unseen)]).toEqual([false, true])
+    expect(order()).toEqual(was)
+    // Archive done (lib/threadBatch.ts `qualifies`) takes a thread ten minutes at rest, by its updatedAt: each row's age is the hour it was.
+    for (const [id, row] of [[seen, before.seen], [unseen, before.unseen]] as const) expect(at - get(id).updatedAt, id).toBe(at - row.updatedAt)
+    expect(at - get(seen).updatedAt).toBeGreaterThan(HOUR - 60_000)
+    // His own add from the board is an act of now, as it was.
+    expect((await batches.adoptAll(chat, [byHand.id])).adopted).toEqual([byHand.id])
+    expect(get(byHand.id).updatedAt).toBeGreaterThan(before.byHand.updatedAt + HOUR / 2)
+  })
+
+  it('after his Remove as master, a thread he had read is still read and one he had not is still unread', async () => {
+    const { chat } = await world()
+    const seen = await earlier(chat)
+    const unseen = await earlier(chat)
+    await rest(chat)
+    registry.markRead([{ sessionId: seen }])
+    anHourOn()
+    registry.setMaster(chat, true)
+    await settle(80)
+    expect([master(seen), master(unseen)]).toEqual([chat, chat])
+    registry.setMaster(chat, false)
+    await settle()
+    expect([unread(seen), unread(unseen)]).toEqual([false, true])
+  })
+
+  it('a thread that joined settled is marked unreported, the master never heard its result; one still at work is not', async () => {
+    const { chat } = await world()
+    const done = await earlier(chat)
+    const busy = await earlier(chat, {}, true)
+    await rest(chat)
+    expect(get(done).unreported ?? false).toBe(false)
+    registry.setMaster(chat, true)
+    await settle(80)
+    expect([master(done), master(busy)]).toEqual([chat, chat])
+    expect(get(done).unreported).toBe(true)
+    expect(get(busy).unreported ?? false).toBe(false)
+    expect(registry.list().find((s) => s.id === done)?.unreported).toBe(true)
+    // Kept across a restart of the host: a second registry on the same store reads the same mark.
+    const again = new SessionRegistry(store)
+    expect(again.get(done)?.unreported).toBe(true)
+    await again.close()
+  })
+
+  it('a thread his board adds, or the master starts, is never unreported: the master hears its end', async () => {
+    const { job, chat } = await world()
+    const child = await started(chat)
+    const byHand = await registry.startWith({ threadType: 'research', workspaceId: job.id }, 'on its own')
+    await settle()
+    finish(byHand.id)
+    await settle()
+    expect((await batches.adoptAll(chat, [byHand.id])).adopted).toEqual([byHand.id])
+    expect(get(child.id).unreported ?? false).toBe(false)
+    expect(get(byHand.id).unreported ?? false).toBe(false)
+  })
+
+  it('the mark goes at its next turn, whose end the master hears, when it leaves the batch, and with the thread', async () => {
+    const { chat } = await world()
+    const runs = await earlier(chat)
+    const leaves = await earlier(chat)
+    const gone = await earlier(chat)
+    await rest(chat)
+    registry.setMaster(chat, true)
+    await settle(80)
+    expect([runs, leaves, gone].map((id) => get(id).unreported)).toEqual([true, true, true])
+    await registry.send(runs, 'one more thing')
+    await settle()
+    expect(get(runs).unreported ?? false).toBe(false)
+    registry.leaveBatch(leaves, chat)
+    expect(get(leaves).unreported ?? false).toBe(false)
+    expect(store.getSetting(`batchUnreported:${leaves}`)).toBe(null)
+    expect(store.getSetting(`batchUnreported:${gone}`)).toBe('1')
+    await registry.delete(gone)
+    expect(store.getSetting(`batchUnreported:${gone}`)).toBe(null)
+  })
+})
+
+describe("a Work master's model adopts only its own starts", () => {
+  /** A done Work thread he started by hand in the job. */
+  const byHand = async (at: Record<string, unknown>): Promise<string> => {
+    const t = await registry.startWith({ threadType: 'research', ...at } as never, 'on its own')
+    await settle()
+    finish(t.id)
+    await settle()
+    return t.id
+  }
+
+  it('adopt_thread refuses a thread of its job it did not start, takes one it started, and his board still adds any', async () => {
+    const { job, chat } = await world()
+    await started(chat)
+    const his = await byHand({ workspaceId: job.id })
+    const otherChat = await registry.create({ threadType: 'chat', workspaceId: job.id })
+    const theirs = await earlier(otherChat.id)
+    registry.setMaster(chat, false)
+    const mine = await earlier(chat)
+    store.setSetting(`master-declined:${chat}`, null)
+    store.updateSession(chat, { isMaster: true })
+    const now = get(chat)
+    expect(now.isMaster).toBe(true)
+    await expect(batches.adoptTool(now, { threadId: his })).resolves.toBe('refused: a Work master adopts only a thread it started; the person adds any other from the board')
+    await expect(batches.adoptTool(now, { threadId: theirs })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
+    await expect(batches.adoptTool(now, { threadId: 'nope' })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
+    await expect(batches.adoptTool(now, { threadId: `env_far:${his}` })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
+    expect([master(his), master(theirs)]).toEqual([null, null])
+    await expect(batches.adoptTool(now, { threadId: mine })).resolves.not.toMatch(/^refused/)
+    expect(master(mine)).toBe(chat)
+    // The board's door is his: the job's whole reach, as before.
+    expect((await batches.adoptAll(chat, [his, theirs])).adopted.sort()).toEqual([his, theirs].sort())
+    expect([master(his), master(theirs)]).toEqual([chat, chat])
+  })
+
+  it('a Work Chat master, in no job, is held to its own starts the same way', async () => {
+    const chat = await registry.create({ scope: 'work', threadType: 'chat' })
+    await registry.send(chat.id, 'look into these')
+    await settle()
+    await started(chat.id)
+    const his = await byHand({ scope: 'work' })
+    await expect(batches.adoptTool(get(chat.id), { threadId: his })).resolves.toMatch(/^refused: a Work master adopts only a thread it started/)
+    expect(master(his)).toBe(null)
+  })
+
+  it('a code master adopts as it did: a thread of its project that it never started', async () => {
+    const { project } = await world()
+    const chat = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'mind the code')
+    await settle()
+    const his = await byHand({ threadType: 'implementation', projectId: project.id })
+    registry.setMaster(chat.id, true)
+    await settle()
+    await expect(batches.adoptTool(get(chat.id), { threadId: his })).resolves.not.toMatch(/^refused/)
+    expect(master(his)).toBe(chat.id)
+  })
+})
+
+describe('a chat he unpinned is listed no batch tool', () => {
+  const env = (id: string): Record<string, string> => bridgeMcpConfig(id)!.env as Record<string, string>
+  const BATCH = ['batch_rules', 'adopt_thread', 'archive_threads', 'restart_elsewhere', 'needs_you', 'batch_gate', 'deploy_watch', 'move_thread']
+
+  it('a Work chat: listed before, not after his Remove as master, on Claude and on the bridge', async () => {
+    setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+    const { chat } = await world()
+    expect(registry.mayPinItself(get(chat))).toBe(true)
+    expect(env(chat).TEMP_CODE_MAY_PIN).toBe('1')
+    expect(toolNames(get(chat))).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
+    await started(chat)
+    registry.setMaster(chat, false)
+    expect(chatPinsItself(get(chat))).toBe(true)
+    expect(registry.mayPinItself(get(chat))).toBe(false)
+    expect(env(chat).TEMP_CODE_MAY_PIN).toBeUndefined()
+    expect(env(chat).TEMP_CODE_MASTER).toBeUndefined()
+    expect(toolNames(get(chat)).filter((name) => BATCH.includes(name))).toEqual([])
+    // His Make master gives them back, as a master's.
+    registry.setMaster(chat, true)
+    expect(env(chat).TEMP_CODE_MASTER).toBe('1')
+    expect(toolNames(get(chat))).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads']))
+  })
+
+  it('a code chat the same', async () => {
+    setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
+    const { project } = await world()
+    const chat = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'mind the code')
+    await settle()
+    expect(env(chat.id).TEMP_CODE_MAY_PIN).toBe('1')
+    expect(toolNames(get(chat.id))).toContain('batch_gate')
+    registry.setMaster(chat.id, true)
+    registry.setMaster(chat.id, false)
+    expect(env(chat.id).TEMP_CODE_MAY_PIN).toBeUndefined()
+    expect(toolNames(get(chat.id)).filter((name) => BATCH.includes(name))).toEqual([])
+  })
+
+  it('his Make master on a chat that listed none says nothing of tool search: its next harness lists them whole', async () => {
+    const { chat } = await world()
+    await started(chat)
+    registry.setMaster(chat, false)
+    await settle()
+    whispers.clear()
+    registry.setMaster(chat, true)
+    await settle()
+    const heard = whispers.get(chat)?.at(-1) ?? ''
+    expect(heard).toContain('<master-pinned>')
+    expect(heard).not.toContain(masterToolsDeferred(batchToolsFor({ master: false, fenced: true, mayPin: true })))
   })
 })
 

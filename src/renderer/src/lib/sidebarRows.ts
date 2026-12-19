@@ -9,6 +9,7 @@ import { marksAtRest, settledWithAgents } from "./threadStripModel";
 import { SESSION_LIST_PAGE, sessionListWindow } from "./sessionListWindow";
 import {
   housedIds,
+  hushed,
   threadRow,
   type ProjectGroup,
   type ThreadRow,
@@ -231,12 +232,12 @@ export function groupMark<T extends GroupRow>(roots: readonly T[]): GroupMark<T>
   return null;
 }
 
-type UnreadInput = RowStateInput & { unread?: boolean; housed?: boolean; isMaster?: boolean };
+type UnreadInput = RowStateInput & { unread?: boolean; housed?: boolean; unreported?: boolean; isMaster?: boolean };
 
 /** Does a root read unread: unseen, quiet (or a master watching its batch),
- *  and not inside a master. The one rule behind a row's dot, a card's and the Dock's count. */
+ *  and not read for him by a master (`hushed`). The one rule behind a row's dot, a card's and the Dock's count. */
 export function rowUnread(r: UnreadInput): boolean {
-  if (!r.unread || r.housed) return false;
+  if (!r.unread || hushed(r.housed, r)) return false;
   const state = rowState(r);
   return !marksAtRest(state) || (state === "watching" && !!r.isMaster);
 }
@@ -280,7 +281,8 @@ export function shareMarks(prev: Map<string, WorkspaceMark> | null, next: Map<st
 /**
  * One mark per workspace path: the roots of every unarchived project (and the
  * loose chats) folded into `groupMark` and `groupUnread`. A thread inside a
- * master (`housedIds`) still lights the word, never the unread dot.
+ * master (`housedIds`) still lights the word, and the unread dot only when its
+ * master never heard its last result (`hushed`).
  * `keyOf` folds a workspace's copies on other hosts into its leader's path
  * (lib/linkedRail.ts `aliasKeys`), so a linked row reads every copy as one.
  */
@@ -403,7 +405,8 @@ export function masterBlocks(
 ): MasterBlock[] {
   const out: MasterBlock[] = [];
   for (const root of roots) {
-    const block = masterBlock(root, isUnread(root.id));
+    // The block reads unread for a batch thread that does: only one its master never heard from can (`hushed`).
+    const block = masterBlock(root, isUnread(root.id) || !!root.batch?.some((b) => isUnread(b.id)));
     if (block) out.push(block);
   }
   return out;

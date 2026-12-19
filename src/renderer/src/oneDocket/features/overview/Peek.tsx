@@ -27,7 +27,7 @@ import type { FramePorts, ResultRef } from '../../ports'
 import { PendingStatus } from '../PendingStatus'
 import type { ResultsSnapshot } from '../results/entry'
 import { useLivePeek } from './live'
-import type { Item } from './model'
+import { flatten, type Item } from './model'
 import { peekKey } from './SideList'
 import { Title } from './Thread'
 import './peek.css'
@@ -146,7 +146,9 @@ function ResultActions({
       {item.unread && item.host?.state === 'online' && (
         <Button size="sm" variant="ghost" aria-label="Mark read" onClick={() => {
           const meta = owner(item)
-          if (meta) markSessionsSeen([row.ref.sessionId], meta.updatedAt)
+          // A master's mark may be one it holds for a thread of its batch (`hushed`): reading the master reads those too.
+          const held = flatten(item.children).filter((c) => c.unread && c.row.ref.host === row.ref.host)
+          if (meta) markSessionsSeen([row.ref.sessionId, ...held.map((c) => c.row.ref.sessionId)], Math.max(meta.updatedAt, ...held.map((c) => c.row.updatedAt)))
           else say('This thread changed. Check the latest update.')
         }}>
           <Check /><span className="ov-action-label">Mark read</span>

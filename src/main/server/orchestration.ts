@@ -766,6 +766,7 @@ export function chatPinsItself(thread: Pick<SessionMeta, 'parentId' | 'threadTyp
   if (thread.threadType !== 'chat' || thread.parentId || thread.isMaster || thread.masterId) return false
   return sessionScopeOf(thread) === 'work' || (!!thread.projectId && !fencedSession(thread))
 }
+/** The setting that remembers his "Remove as master" on a thread: it does not pin itself again (sessions.ts mayPinItself). */
 export const masterDeclinedKey = (sessionId: string): string => `master-declined:${sessionId}`
 
 /** Is this session a master thread (CLAUDE.md "Master threads")? The pin

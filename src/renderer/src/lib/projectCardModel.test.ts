@@ -35,6 +35,17 @@ describe("projectCardStatus", () => {
     );
     expect(status.dormant).toBe(1);
   });
+  it("counts a housed thread unread only when its master never heard from it", () => {
+    const threads = [
+      thread("heard", { status: "done", housed: true, updatedAt: 200 }),
+      thread("late", { status: "done", housed: true, unreported: true, updatedAt: 200 }),
+      thread("late-read", { status: "done", housed: true, unreported: true, updatedAt: 200 }),
+    ];
+    const status = projectCardStatus(threads, null, { "late-read": 200 }, 100);
+    expect(ids(status.unread)).toEqual(["late"]);
+    // Still said by its master's block, never as dormant.
+    expect(status.dormant).toBe(0);
+  });
   it("counts a thread watching its background work or batch as running", () => {
     const status = projectCardStatus([thread("w", { status: "watching" })], null, {});
     expect(ids(status.running)).toEqual(["w"]);

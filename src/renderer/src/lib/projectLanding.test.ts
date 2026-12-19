@@ -100,6 +100,21 @@ describe("landingOf: 2. unread", () => {
   });
 });
 
+describe("landingOf: 2. unread, a thread its master never heard from", () => {
+  it("is unread by its own mark and lands on its master", () => {
+    const master = meta({ id: "m", isMaster: true, updatedAt: 10, lastEventAt: 10 });
+    const late = meta({ id: "late", masterId: "m", updatedAt: 300, lastEventAt: 300, unreported: true });
+    const plain = meta({ id: "plain", updatedAt: 900, lastEventAt: 900 });
+    const seenTo = (at: number): Seen => ({ lastSeen: { m: 10, plain: 900, late: at }, floor: 0 });
+    // The newer read thread does not win: the master holds an unread one.
+    expect(land([master, late, plain], "p1", seenTo(0))).toBe("m");
+    // Read, it is dormant as any thread of the batch.
+    expect(land([master, late, plain], "p1", seenTo(300))).toBe("plain");
+    // One the master heard is never unread, whatever its own time.
+    expect(land([master, { ...late, unreported: undefined }, plain], "p1", seenTo(0))).toBe("plain");
+  });
+});
+
 describe("landingOf: 3. the most recently active dormant thread", () => {
   it("takes the newest unarchived root, idle, done, stopped or failed alike", () => {
     for (const status of ["idle", "done", "stopped", "error"] as const) {

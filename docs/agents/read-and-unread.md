@@ -60,8 +60,21 @@
   `useSyncExternalStore` snapshot, and `shareMarks` keeps each unchanged
   row's object, so one thread's flip re-renders the one row
   (chrome/WorkspaceRowMarks.push.dom.test.tsx).
-- **A master's batch.** Nothing inside a master is unread (`housedIds`).
-  The master is unread for four things only, each set on its host:
+- **A master's batch.** Nothing inside a master is unread (`housedIds`),
+  with one exception: a thread that joined the batch for work it did
+  before (a Work chat's earlier starts, master-threads.md) and has not run
+  since. Its master never heard that result, so the host marks it
+  `unreported` (`SessionMeta.unreported`) and every client keeps its own
+  unread mark (`hushed`, lib/workspaceSessions.ts: housed and not
+  unreported). The master's row reads unread while it holds one: the
+  Classic row (`cachedRow`), the project card's block (`masterBlocks`),
+  the One Docket item and its tab's count (`activityRoots`), the Dock's
+  count as that one row, and the phone's row (`ThreadGroups.group`).
+  Reading the thread clears its mark as for any thread; "Mark all read"
+  takes it; the overview peek's Mark read on a master reads the ones it
+  holds. The host drops `unreported` at the thread's next turn start, so
+  from then on its master speaks for it like any other member.
+  Apart from those, the master is unread for four things only, each set on its host:
   1. A turn that his own message or steer started ends.
   2. It needs him (waiting on a question or an approval) or it failed.
   3. Its batch reached an outcome: done with its end steps run, blocked,

@@ -96,6 +96,20 @@ it('pins only the durable event and marks read only on request', async () => {
   expect(hold).toHaveBeenLastCalledWith(ref.sessionId, false, owner)
 })
 
+it('reads the unread threads a master holds with it, by the newest time, and none of another computer', () => {
+  const child = (sessionId: string, updatedAt: number, unread: boolean, at = ref.host, children: Item[] = []) =>
+    ({ key: threadKey({ host: at, sessionId }), row: { ...row, ref: { host: at, sessionId }, updatedAt }, unread, children }) as unknown as Item
+  const children = [
+    child('late', 1400, true),
+    child('read', 1900, false),
+    child('far', 2000, true, 'elsewhere'),
+    child('sub', 900, true, ref.host, [child('inner', 1600, true)])
+  ]
+  mount({ item: { ...item, pins: [], children } })
+  fireEvent.click(screen.getByLabelText('Mark read'))
+  expect(marks.markSessionsSeen).toHaveBeenCalledWith([ref.sessionId, 'late', 'sub', 'inner'], 1600)
+})
+
 it('rejects a stale owner before marking or offering a result', async () => {
   const { meta, save, refresh } = mount({ item: { ...item, pins: [], state: 'Running' } })
   meta.mockReturnValue({ ...row, environmentId: 'elsewhere' } as never)

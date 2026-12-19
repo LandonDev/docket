@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeCount } from "./dockBadge";
+import { badgeCount, countingFacts } from "./dockBadge";
 import type { SessionMeta } from "./tcserver/types";
 
 const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
@@ -55,6 +55,24 @@ describe("badgeCount", () => {
     const live = [meta("m", { isMaster: true, status: "watching" }), meta("k1", { masterId: "m" }), meta("k2", { masterId: "m", status: "running" })];
     expect(badgeCount(live, none, { ...seenAt(live), m: 0 })).toBe(1);
     expect(badgeCount(live, none, { ...seenAt(live), m: 200 })).toBe(0);
+  });
+
+  it("counts a master once for the threads it never heard from, however many, until he reads them", () => {
+    const metas = [
+      meta("m", { isMaster: true }),
+      meta("k1", { masterId: "m", unreported: true }),
+      meta("k2", { masterId: "m", unreported: true }),
+      meta("heard", { masterId: "m" }),
+    ];
+    const read = { ...seenAt(metas), m: 200 };
+    // The master is read; two threads it holds are not: one row wants him, the master's.
+    expect(badgeCount(metas, none, read)).toBe(1);
+    expect(badgeCount(metas, none, { ...read, k1: 200 })).toBe(1);
+    expect(badgeCount(metas, none, { ...read, k1: 200, k2: 200 })).toBe(0);
+    // Heard by the master, they say nothing of their own.
+    expect(badgeCount(metas.map((m) => ({ ...m, unreported: undefined })), none, read)).toBe(0);
+    // The mark is a fact the count reads: a push that moves it runs a pass.
+    expect(countingFacts(metas[1])).not.toBe(countingFacts({ ...metas[1], unreported: undefined }));
   });
 
   it("never counts a batch child on another host: its master there stands in", () => {

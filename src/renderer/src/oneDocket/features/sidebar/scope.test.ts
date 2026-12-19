@@ -81,6 +81,32 @@ it("keeps a thread sent back for fixes in the pass, and a failed one out of what
   expect(batchPass(item)).toMatchObject({ done: 1, total: 3, all: 4 });
 });
 
+it("reads a master unread for a thread it never heard from, up through a sub-master, until he reads that thread", () => {
+  const sub = { host: "box", sessionId: "sub" };
+  const quiet = { isMaster: true, status: "idle" as const, readAt: 200 };
+  const rows = (late: Partial<ActivityRow>) => [
+    row("m", { ...quiet, master: undefined }),
+    row("heard", { housed: true }),
+    row("sub", { ...quiet, housed: true }),
+    row("late", { master: sub, housed: true, ...late }),
+  ];
+  const marks = (item: ReturnType<typeof root>) => {
+    const under = item.children.find((child) => child.row.ref.sessionId === "sub")!;
+    return {
+      m: item.unread,
+      heard: item.children.find((child) => child.row.ref.sessionId === "heard")!.unread,
+      sub: under.unread,
+      late: under.children[0]!.unread,
+    };
+  };
+  // Brought in settled and unread: its own row keeps the mark, and each master over it shows it holds one.
+  expect(marks(root(rows({ unreported: true })))).toEqual({ m: true, heard: false, sub: true, late: true });
+  // The same thread once its master was told: quiet, as every housed thread is.
+  expect(marks(root(rows({})))).toEqual({ m: false, heard: false, sub: false, late: false });
+  // Read: the marks go with it, the master's too.
+  expect(marks(root(rows({ unreported: true, readAt: 200 })))).toEqual({ m: false, heard: false, sub: false, late: false });
+});
+
 // One thread of its own, read unless the test says otherwise.
 function alone(extra: Partial<ActivityRow> = {}, rows: ActivityRow[] = [], pins: number[] = []) {
   const own = row("t", { master: undefined, readAt: 200, ...extra });

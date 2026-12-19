@@ -153,6 +153,18 @@ describe("threadMenuRows: the master pin", () => {
     expect(row(threadMenuRows(facts({ projectId: null, work: true })), "master")).toMatchObject({ label: "Make master thread" });
     expect(row(threadMenuRows(facts({ projectId: null, work: true, master: true })), "master")).toMatchObject({ label: "Remove as master" });
     expect(ids(threadMenuRows(facts({ projectId: null, work: true, parentId: "root" })))).not.toContain("master");
+    // A Work master is a chat or research thread (work-scope.md): no other Work type is offered the pin, with a
+    // project or without; one that holds it keeps the way out, and a repo's thread of any type keeps the row.
+    for (const projectId of [null, "p1"]) {
+      for (const threadType of ["chat", "research"] as const)
+        expect(row(threadMenuRows(facts({ work: true, projectId, threadType })), "master"), threadType).toMatchObject({ label: "Make master thread" });
+      for (const threadType of ["planning", "project-plan", "implementation", "prototype"] as const) {
+        expect(ids(threadMenuRows(facts({ work: true, projectId, threadType }))), threadType).not.toContain("master");
+        expect(row(threadMenuRows(facts({ work: true, projectId, threadType, master: true })), "master"), threadType).toMatchObject({ label: "Remove as master" });
+      }
+    }
+    for (const threadType of ["planning", "project-plan", "implementation", "prototype"] as const)
+      expect(ids(threadMenuRows(facts({ threadType }))), threadType).toContain("master");
     // A draft the host has never seen cannot be pinned yet: the row says why.
     expect(row(threadMenuRows(facts({ draft: true })), "master")).toMatchObject({
       label: "Make master thread",
@@ -187,6 +199,19 @@ describe("threadMenuRows: the master pin", () => {
     for (const over of [{}, { master: true, parentId: "root" }, { master: true, draft: true }]) expect(ids(threadMenuRows(facts(over)))).not.toContain("batch-rules");
     // A master with no project (a Work master in Work Chats) still holds rules for its batch.
     expect(ids(threadMenuRows(facts({ master: true, projectId: null })))).toContain("batch-rules");
+  });
+
+  it("a Work master with no project adds an existing thread by hand, and starts none from here", () => {
+    const got = ids(threadMenuRows(facts({ master: true, projectId: null, work: true })));
+    const at = got.indexOf("master");
+    expect(got.slice(at, at + 3)).toEqual(["master", "batch-adopt", "batch-rules"]);
+    expect(got).not.toContain("batch-new");
+    for (const over of [{ parentId: "root" }, { draft: true }, { master: false }])
+      expect(ids(threadMenuRows(facts({ master: true, projectId: null, work: true, ...over })))).not.toContain("batch-adopt");
+    // A Work master in a project keeps both rows.
+    expect(ids(threadMenuRows(facts({ master: true, work: true })))).toEqual(expect.arrayContaining(["batch-new", "batch-adopt"]));
+    // The key's capability gates the row as it does a repo master's.
+    expect(ids(threadMenuRows(facts({ master: true, projectId: null, work: true, may: (method) => method !== "batch.adopt" })))).not.toContain("batch-adopt");
   });
 
   it("New master from this… is a master root's, in a project or in Work Chats, once sent, for a key that may start threads", () => {

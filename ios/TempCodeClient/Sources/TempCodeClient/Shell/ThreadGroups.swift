@@ -201,7 +201,10 @@ public enum ThreadGroups {
                 if let projectId { archivedCount[projectId, default: 0] += 1 }
                 continue
             }
-            let item = ThreadItem(meta: meta, unseen: isUnseen(meta, seen: seen, floor: floor), children: kids[meta.id] ?? [])
+            let own = kids[meta.id] ?? []
+            // A master holds the unread mark of a batch thread it never heard from (`SessionMeta.unreported`).
+            let holds = own.contains { $0.unseen && $0.meta.unreported == true }
+            let item = ThreadItem(meta: meta, unseen: holds || isUnseen(meta, seen: seen, floor: floor), children: own)
             if let projectId {
                 byProject[projectId, default: []].append(item)
             } else {

@@ -81,11 +81,15 @@ this is the short one.
   starts to that batch; one asked for `master: true` hands the batch to the
   new master and stays a chat; a start across a workspace link pins nothing.
   The turn hears `<master-pinned>` (`masterPinNotice { self }`) with the
-  mechanics, and on Claude where its batch tools are: a chat that may pin
-  itself lists `batch_rules`, `adopt_thread` and `archive_threads`, and a
-  code chat `batch_gate` too, deferred at its spawn (`batchToolsFor`; the
-  notice names the ones that thread has, `masterToolsDeferred`), each still
-  checking the pin at the call. A Work chat that pins itself is a Work
+  mechanics, and on Claude where its batch tools are, deferred at its spawn
+  (`batchToolsFor`; the notice names the ones that thread has,
+  `masterToolsDeferred`), each still checking the pin at the call. A code
+  chat lists `batch_rules`, `batch_gate`, `deploy_watch`, `adopt_thread`,
+  `archive_threads`, `restart_elsewhere`, `move_thread` and `needs_you`; a
+  Work chat lists `batch_rules`, `adopt_thread`, `archive_threads`,
+  `restart_elsewhere` and `needs_you`. The bridge lists the same but
+  `needs_you`, a master's there. A chat he unpinned lists none
+  (`mayPinItself`, sessions.ts; no `TEMP_CODE_MAY_PIN` on its bridge). A Work chat that pins itself is a Work
   master as he makes one: the same fence, the tools below and no more, the
   land step alone (see "A Work chat's earlier starts"). A handle that sat through a pin or an unpin mid-turn is put
   down at its next turn start (`pinMoved`), never while its own background
@@ -115,9 +119,27 @@ this is the short one.
   takes none, since its end lands and gates branches; nor does a master in
   another's batch; a marked code thread a Work chat started joins by its
   start alone, never here. Nothing runs at boot: an old chat changes only
-  when he presses Make master or it starts a thread. The thread menu
-  offers Make master on a Work thread with no project
-  (lib/threadMenu.ts). Tests: work/chatMaster.test.ts.
+  when he presses Make master or it starts a thread. A thread that joins
+  this way keeps its own `updatedAt` (`updateSession { keepTime }`, passed
+  by `setBatchMembership { earlier }` alone; `adopt` writes the time as
+  before), so its place by last activity, its read mark and its "Archive
+  done" age do not move. One that joined settled is marked `unreported`
+  (`SessionMeta.unreported`, the setting `batchUnreported:<id>`): its
+  master never heard that result, so it keeps its own unread mark under
+  the master and the master's row reads unread for it
+  (read-and-unread.md "A master's batch"). The mark goes at the thread's
+  next turn start, when it leaves the batch, or with the thread. The
+  thread menu offers Make master on a Work chat or research thread, with a
+  project or none (lib/threadMenu.ts); a pinned Work thread of any type
+  keeps Remove as master. Tests: work/chatMaster.test.ts.
+- **What a Work master adopts.** Its model's `adopt_thread` takes only a
+  thread that master started (`Batches.adoptTool`: `startedBy`), so a
+  thread he started by hand in the job, a thread on another host and an
+  unknown id are refused. He adds any thread of the job himself: the
+  board's Add existing thread and the thread menu's row both call
+  `batch.adopt`, which keeps the job's whole reach (`batchMayHold`). A
+  Work master with no project is offered its job's Work threads with no
+  project on its host (`adoptCandidates`, master/boardActions.ts).
 - **The master edits until a thread is live.** The claude driver no
   longer denies a master Edit, MultiEdit, Write and NotebookEdit at its
   spawn. A PreToolUse hook asks at each of those calls

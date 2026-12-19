@@ -462,7 +462,7 @@ export interface BatchesDeps {
     onPin?(listener: (sessionId: string, master: boolean) => void): () => void
     onRemoved?(listener: (sessionIds: string[]) => void): () => void
     /** adopt: an existing root thread takes the master's id (and startedBy when it had none) */
-    setBatchMembership?(sessionId: string, masterId: string): void
+    setBatchMembership?(sessionId: string, masterId: string, opts?: { earlier?: boolean }): void
     /** archive: the fleet's own action over many threads. It removes no resources (I R15). */
     batch?(action: SessionBatchAction, ids: readonly string[]): Promise<SessionBatchResult>
     /** the master's standing rules (masterRules.ts): read as its threads obey them, and set by `batch_rules`' standing fields */
@@ -1351,7 +1351,7 @@ export class Batches {
       if (!s || s.id === masterId || s.parentId || s.isMaster || s.archived || s.masterId) continue
       if (blockOf(this.asMember(s), (m) => this.noTurn(m), (m) => this.interrupted(m))) continue
       try {
-        this.deps.registry.setBatchMembership?.(id, masterId)
+        this.deps.registry.setBatchMembership?.(id, masterId, { earlier: true })
       } catch {
         continue
       }
@@ -1383,10 +1383,14 @@ export class Batches {
     return { adopted: [...local.adopted, ...far.adopted], refused: [...local.refused, ...far.refused], state: this.get(masterId) }
   }
 
-  /** The `adopt_thread` tool: one thread into the caller's batch, here or (`<envId>:<sessionId>`) on another host. Never throws. */
+  /** The `adopt_thread` tool: one thread into the caller's batch, here or (`<envId>:<sessionId>`) on another host. Never throws.
+   *  A Work master's model takes only a thread that master started: one he started by hand in the job is his to add
+   *  (the board's `batch.adopt` keeps the job's whole reach). */
   async adoptTool(master: SessionMeta, args: { threadId: string }): Promise<string> {
     const refusal = this.refusal(master, ADOPT_THREAD_TOOL_NAME)
     if (refusal) return refusal
+    if (sessionScopeOf(master) === 'work' && this.deps.registry.get(args.threadId)?.startedBy !== master.id)
+      return 'refused: a Work master adopts only a thread it started; the person adds any other from the board'
     const result = await this.adoptAll(master.id, [args.threadId])
     if (result.refused.length) return `refused: ${result.refused[0].why}`
     const title = isRemoteAgentId(args.threadId) ? this.members(master.id).find((m) => m.id === args.threadId)?.title : this.deps.registry.get(args.threadId)?.title

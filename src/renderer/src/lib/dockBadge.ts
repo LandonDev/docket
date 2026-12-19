@@ -67,6 +67,7 @@ export function countingFacts(m: SessionMeta): string {
     m.isMaster ? 1 : 0,
     m.updatedAt,
     m.readAt ?? "",
+    m.unreported ? 1 : 0,
     m.treeHasPaused ? 1 : 0,
     m.treeCanContinue ? 1 : 0,
     m.treeHasLiveWork ? 1 : 0,

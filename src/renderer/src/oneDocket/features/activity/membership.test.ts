@@ -15,6 +15,9 @@ it.each(["idle", "done"] as const)("keeps only unread standalone %s results unti
   expect(visibleByDefault(item({ status }, true))).toBe(true);
   expect(visibleByDefault(item({ status }))).toBe(false);
   expect(visibleByDefault(item({ status, housed: true }, true))).toBe(false);
+  // One its master never heard from is his to read: it stays until he does.
+  expect(visibleByDefault(item({ status, housed: true, unreported: true }, true))).toBe(true);
+  expect(visibleByDefault(item({ status, housed: true, unreported: true }))).toBe(false);
   expect(visibleByDefault(item({ status, isMaster: true, housed: true }))).toBe(true);
   expect(visibleByDefault(item({ status, needsYou: true }))).toBe(true);
 });

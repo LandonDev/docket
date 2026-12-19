@@ -83,10 +83,10 @@ also sends `notifications/tools/list_changed`. On resume the host sets
 at dispatch. Only the reviewer may report findings.
 
 `listedTools` uses the flags that `bridgeMcpConfig` sets at spawn for the batch's tools (`BATCH_TOOLS`: `batch_rules`,
-`batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`) to a master
+`batch_gate`, `deploy_watch`, `adopt_thread`, `archive_threads`, `restart_elsewhere`, `move_thread`) to a master
 (`TEMP_CODE_MASTER`) and to a chat that may pin itself by starting a
-thread (`TEMP_CODE_MAY_PIN`, `chatPinsItself`), as Claude's `batchToolsFor`
-lists them, a Work chat's without the code ones (`workHides`: `batch_rules`
+thread (`TEMP_CODE_MAY_PIN`, sessions.ts `mayPinItself`: `chatPinsItself` and no unpin of his remembered), as Claude's `batchToolsFor`
+lists them, a Work chat's without the code ones (`workHides` drops `batch_gate`, `deploy_watch` and `move_thread`; `batch_rules`
 stays, as for a Work master); `needs_you` and `plan_threads` to a master alone; `report_findings`
 to a reviewer (`TEMP_CODE_REVIEWER`, the row's `agentType`); `pin_look` and
 `build_look` to a prototype; `ask_user_question` to a harness with no question

@@ -502,7 +502,9 @@ A Work chat that starts a thread is a master from that start, as a code
 chat is, so it leads its place with the threads it started under it and
 none of them stays at the top of the tab (master-threads.md "A Work
 chat's earlier starts"). A chat he pins with Make master thread takes
-in the threads it started the same way. In Work Chats the list keeps its
+in the threads it started the same way. A thread brought in this way
+keeps its unread mark until he reads it or it runs again, and the folded
+master reads unread while it holds one (read-and-unread.md). In Work Chats the list keeps its
 order by last update and the threads still fold under their master.
 A project with nothing to show takes no room. Folding works one project at
 a time. The 40 row page counts a place's other threads alone, so no master

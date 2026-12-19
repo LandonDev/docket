@@ -14,8 +14,8 @@ private func project(_ id: String, _ workspaceId: String, archived: Bool = false
     ProjectMeta(id: id, workspaceId: workspaceId, name: id, mode: .worktree, branch: "tc/\(id)", cwd: "/wt/\(id)", archived: archived, accountPins: nil, createdAt: createdAt)
 }
 
-private func meta(_ id: String, parentId: String? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String = "/repo/a", status: SessionStatus = .idle, archived: Bool = false, pinned: Bool = false, agentType: AgentType = .implementer, createdAt: Int = 1, updatedAt: Int = 100, pausedAt: Int? = nil, treeHasLiveWork: Bool? = nil, isMaster: Bool? = nil, masterId: String? = nil, scope: SessionScope? = nil) -> SessionMeta {
-    SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: agentType, title: id, cwd: cwd, status: status, pinned: pinned, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: pausedAt, frozenActiveElapsed: nil, nativeId: nil, account: nil, activity: nil, activityKind: nil, tasks: nil, goal: nil, context: nil, canContinue: nil, treeCanContinue: nil, treeHasLiveWork: treeHasLiveWork, treeHasPaused: nil, treeFrozenActiveElapsed: nil, threadRules: nil, isMaster: isMaster, masterId: masterId, scope: scope, createdAt: createdAt, updatedAt: updatedAt)
+private func meta(_ id: String, parentId: String? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String = "/repo/a", status: SessionStatus = .idle, archived: Bool = false, pinned: Bool = false, agentType: AgentType = .implementer, createdAt: Int = 1, updatedAt: Int = 100, pausedAt: Int? = nil, treeHasLiveWork: Bool? = nil, isMaster: Bool? = nil, masterId: String? = nil, unreported: Bool? = nil, scope: SessionScope? = nil) -> SessionMeta {
+    SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: agentType, title: id, cwd: cwd, status: status, pinned: pinned, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: pausedAt, frozenActiveElapsed: nil, nativeId: nil, account: nil, activity: nil, activityKind: nil, tasks: nil, goal: nil, context: nil, canContinue: nil, treeCanContinue: nil, treeHasLiveWork: treeHasLiveWork, treeHasPaused: nil, treeFrozenActiveElapsed: nil, threadRules: nil, isMaster: isMaster, masterId: masterId, unreported: unreported, scope: scope, createdAt: createdAt, updatedAt: updatedAt)
 }
 
 private let workspaces = [ws("wa", "/repo/a"), ws("wb", "/repo/b")]
@@ -86,6 +86,24 @@ private let projects = [project("p1", "wa"), project("p2", "wa"), project("pb", 
         let plain = ThreadGroups.group([meta("chat", workspaceId: "wa", updatedAt: 200, scope: .work), loose] + starts, projects: projects, workspaces: workspaces, workspaceId: "wa")
         #expect(plain.chats.map(\.id).sorted() == ["chat", "loose", "s-done", "s-run"])
         #expect(plain.chats.allSatisfy { $0.children.isEmpty })
+    }
+
+    @Test func `a master reads unseen for a batch thread it never heard from, until he reads that thread`() {
+        func row(_ late: SessionMeta, seen: [String: SeenMark]) -> ThreadItem? {
+            let metas = [meta("chat", workspaceId: "wa", updatedAt: 200, isMaster: true, scope: .work), meta("heard", workspaceId: "wa", updatedAt: 250, masterId: "chat", scope: .work), late]
+            return ThreadGroups.group(metas, projects: projects, workspaces: workspaces, workspaceId: "wa", seen: seen).chats.first
+        }
+        let read = ["chat": SeenMark(at: 200, seq: 0)]
+        let late = meta("late", workspaceId: "wa", updatedAt: 300, masterId: "chat", unreported: true, scope: .work)
+        // The master's own row is read; the thread brought in settled is not: both rows say so.
+        let held = row(late, seen: read)
+        #expect(held?.unseen == true)
+        #expect(held?.children.first { $0.id == "late" }?.unseen == true)
+        // One its master was told about does not mark the master, read or not.
+        #expect(row(meta("late", workspaceId: "wa", updatedAt: 300, masterId: "chat", scope: .work), seen: read)?.unseen == false)
+        // Read, or at work again, it marks nothing.
+        #expect(row(late, seen: read.merging(["late": SeenMark(at: 300, seq: 0)]) { $1 })?.unseen == false)
+        #expect(row(meta("late", workspaceId: "wa", status: .running, updatedAt: 300, masterId: "chat", unreported: true, scope: .work), seen: read)?.unseen == false)
     }
 
     @Test func `treats a thread whose project is unknown as a loose chat`() {

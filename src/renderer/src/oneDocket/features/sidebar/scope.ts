@@ -240,5 +240,15 @@ export function activityRoots(
     const owner = roots.get(id) ?? members.get(id);
     if (owner) owner.children.push(child);
   }
+  // A master holds its threads' unread marks: one it never heard from reads unread, and so does every master over it.
+  for (const child of members.values()) {
+    if (!child.unread) continue;
+    for (let at = child, hops = 0; at.row.master && hops < 8; hops++) {
+      const owner = roots.get(threadKey(at.row.master)) ?? members.get(threadKey(at.row.master));
+      if (!owner) break;
+      owner.unread = true;
+      at = owner;
+    }
+  }
   return roots;
 }

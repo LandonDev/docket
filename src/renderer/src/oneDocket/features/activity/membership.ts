@@ -1,6 +1,7 @@
 import { watchesPreview } from "@shared/lookWork";
 import { threadKey } from "../../navigation/routes";
 import { spansHosts } from "../../../lib/hostSpan";
+import { hushed } from "../../../lib/workspaceSessions";
 import { threadWorkspace, type WorkspaceIdentity, type WorkspaceKey } from "../../identity";
 import type { ActivityRow } from "./activity";
 
@@ -27,7 +28,7 @@ export function visibleByDefault(
   if (row.isMaster || (openKey && openKey === threadKey(row.ref))) return true;
   if (row.actionPending || row.wait || row.heldBy || row.treeHasPaused) return true;
   if (row.status === "error" || row.status === "stopped") return unseen || !!row.treeHasLiveWork;
-  if (row.needsYou || row.forecast || orphanResult || (unread && !row.housed)) return true;
+  if (row.needsYou || row.forecast || orphanResult || (unread && !hushed(row.housed, row))) return true;
   if (watchesPreview(row)) return false;
   return !!row.treeHasLiveWork || (row.status !== "done" && row.status !== "idle");
 }

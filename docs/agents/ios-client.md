@@ -168,7 +168,8 @@
   the branch line and the mode, then needs you and failed roots as lines
   (never counted), master blocks with `lead`, working and watching, paused,
   unread (never the thread on screen, `EnvironmentClient.visibleThread`, nor
-  a housed one), a page of 32 then "N more", and "N dormant", "N archived"
+  a housed one, but a master holding an unseen `unreported` batch thread
+  reads unseen itself, `ThreadGroups.group`), a page of 32 then "N more", and "N dormant", "N archived"
   or "No threads"; a pin earns no line; on the group fill, `Surface.group`
   and `CardMetrics` in Tokens.swift; a needs-you or failed detail drawn as
   plain words, `InlineMarkdown.plain`; a line opens its thread in its shell,

@@ -93,6 +93,34 @@ describe("the board's menus", () => {
     expect(adoptCandidates(metas, { ...master, projectId: null })).toEqual([]);
   });
 
+  it("offers a Work master with no project its own job's Work threads with no project, on its host, and nothing else", () => {
+    const work = (over: Partial<SessionMeta>) => meta({ projectId: null, workspaceId: "job", scope: "work", ...over });
+    const metas = [
+      work({ id: "a", createdAt: 5 }),
+      work({ id: "b", createdAt: 2 }),
+      work({ id: "m", isMaster: true }),
+      work({ id: "other-job", workspaceId: "job-2" }),
+      work({ id: "home", workspaceId: null }),
+      work({ id: "far", environmentId: "box" }),
+      work({ id: "in-project", projectId: "p1" }),
+      work({ id: "code", scope: "code" }),
+      work({ id: "marked", scope: undefined }),
+      work({ id: "in-batch", masterId: "other-master" }),
+      work({ id: "a-master", isMaster: true }),
+      work({ id: "sub", parentId: "a" }),
+      work({ id: "gone", archived: true }),
+    ];
+    const job = { id: "m", environmentId: "local", projectId: null, workspaceId: "job", scope: "work" as const };
+    expect(adoptCandidates(metas, job).map((m) => m.id)).toEqual(["b", "a"]);
+    // The paired copies are a project's: they add nothing to a job's list.
+    expect(adoptCandidates(metas, job, new Set(["p1"])).map((m) => m.id)).toEqual(["b", "a"]);
+    // A Work Chats master (no workspace) is offered the Work Chats threads alone.
+    expect(adoptCandidates(metas, { ...job, workspaceId: null }).map((m) => m.id)).toEqual(["home"]);
+    // A code master with no project is offered nothing, as before.
+    expect(adoptCandidates(metas, { ...job, scope: "code" })).toEqual([]);
+    expect(adoptCandidates(metas, { ...job, scope: undefined })).toEqual([]);
+  });
+
   it("finds the project's paired copies on the other hosts by repo, else by folder name", () => {
     const workspaces = [
       { id: "w1", environmentId: "local", path: "/Users/me/IdeaProjects/app", githubRepo: "me/app", name: "app" },

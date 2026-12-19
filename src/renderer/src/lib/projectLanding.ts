@@ -3,7 +3,7 @@ import { aliasKeys } from "./linkedRail";
 import { loadLastSeen, seenFloor, type SeenMap } from "./sessionSeen";
 import { rowState } from "./sidebarRows";
 import type { SessionMeta } from "./tcserver/types";
-import { housedIds } from "./workspaceSessions";
+import { housedIds, hushed } from "./workspaceSessions";
 
 /** The states a person comes back to a project for: running or needing them. */
 const ACTIVE = new Set(["working", "waiting", "paused", "queued", "watching"]);
@@ -16,9 +16,9 @@ export const seenNow = (): Seen => ({ lastSeen: loadLastSeen(), floor: seenFloor
 const recency = (meta: SessionMeta) => meta.lastEventAt ?? meta.busySince ?? meta.updatedAt ?? meta.createdAt;
 
 /** Unread exactly as the rail has it (`threadRow`): a settled thread updated
- *  since it was last seen, never one inside a master (`housedIds`). */
+ *  since it was last seen, never one its master reads for him (`hushed`). */
 const isUnread = (meta: SessionMeta, seen: Seen, housed: ReadonlySet<string>) =>
-  !housed.has(meta.id) &&
+  !hushed(housed.has(meta.id), meta) &&
   (meta.status === "idle" || meta.status === "done") &&
   meta.updatedAt > (seen.lastSeen[meta.id] ?? seen.floor);
 

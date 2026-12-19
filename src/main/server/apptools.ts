@@ -505,7 +505,7 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // the code tools only batch_rules; fixed at spawn like the rest. A pin later puts the harness down for the next turn (sessions.ts heardPin).
       ...(row && isMaster(row) ? { TEMP_CODE_MASTER: '1' } : {}),
       // A chat that may pin itself (a code chat, a Work chat) is listed the batch's tools, as Claude's lists them deferred: its pin lands mid-turn (batchToolsFor).
-      ...(row && chatPinsItself(row) ? { TEMP_CODE_MAY_PIN: '1' } : {}),
+      ...(row && mayPin(row) ? { TEMP_CODE_MAY_PIN: '1' } : {}),
       // report_findings, a merge reviewer's alone: known on the row at create, before the eager boot (mergeReview.ts).
       ...(row?.agentType === 'reviewer' ? { TEMP_CODE_REVIEWER: '1' } : {}),
       // ask_user_question, for a harness with no question tool of its own (asksThroughBridge).
@@ -1755,6 +1755,10 @@ export const ARCHIVE_THREADS_SHAPE = {
   threadIds: z.array(z.string()).max(100).optional().describe(ARCHIVE_THREADS_PARAMS.threadIds)
 }
 
+/** A chat that may still pin itself by starting a thread: the rule, and no "Remove as master" of his on it
+ *  (sessions.ts mayPinItself). One he unpinned is listed no batch tool: every call would refuse. */
+const mayPin = (row: SessionMeta): boolean => registry?.mayPinItself?.(row) ?? chatPinsItself(row)
+
 /** The batch tools a thread's `app` server lists at its spawn: a master's,
  *  and the same ones for a chat that may yet pin itself, which lists them
  *  deferred (appToolsMcp). A thread inside the fence (a Work thread, a
@@ -1826,7 +1830,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
   // Opening a linked repo adds only merge_branch. The Work scope stays fixed.
   // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
   const master = isMaster(session)
-  const batchTools = batchToolsFor({ master, fenced: fencedSession(session), mayPin: chatPinsItself(session) })
+  const batchTools = batchToolsFor({ master, fenced: fencedSession(session), mayPin: mayPin(session) })
   const batchTool = <T extends { _meta?: Record<string, unknown> }>(def: T): T => (master ? def : deferredTool(def))
   const server = createSdkMcpServer({
     name: 'app',

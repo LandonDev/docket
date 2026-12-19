@@ -237,8 +237,9 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
   // Drawn only with something to remove: most threads hold none, and a row that can only be refused is noise.
   if (facts.removable) rows.push({ kind: "item", id: "resources", label: "Resources…", icon: Blocks, hint: String(facts.removable) });
   // A Work thread with no project (a Work chat of a job, or one in Work Chats) is pinned here too: the host takes the
-  // threads it started into its batch (sessions.ts `bringIn`).
-  if ((facts.projectId || facts.work) && !facts.parentId)
+  // threads it started into its batch (sessions.ts `bringIn`). A Work master is a chat or research thread
+  // (docs/agents/work-scope.md), so no other Work type is offered the pin; one that holds it can still lose it.
+  if ((facts.work ? facts.master || type === "chat" || type === "research" : !!facts.projectId) && !facts.parentId)
     rows.push({
       kind: "item",
       id: "master",
@@ -249,9 +250,10 @@ export function threadMenuRows(facts: ThreadMenuFacts, extra: ThreadMenuExtra = 
     });
   // A master fills its batch from here too, so one with no board yet (an
   // empty batch is its transcript alone) can start the first child.
-  if (facts.projectId && !facts.parentId && facts.master && !facts.draft)
+  // A Work master with no project adds its job's threads by hand here: its model takes only its own starts (batch.ts `adoptTool`).
+  if ((facts.projectId || facts.work) && !facts.parentId && facts.master && !facts.draft)
     rows.push(
-      { kind: "item", id: "batch-new", label: "New batch thread…", icon: MessageSquarePlus },
+      ...(facts.projectId ? [{ kind: "item", id: "batch-new", label: "New batch thread…", icon: MessageSquarePlus } as const] : []),
       { kind: "item", id: "batch-adopt", label: "Add existing thread…", icon: ListPlus },
     );
   // The rules every thread of the batch obeys, and the steps when they are done (master/RulesDialog.tsx): a master

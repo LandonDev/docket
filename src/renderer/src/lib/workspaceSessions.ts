@@ -55,8 +55,10 @@ export type ThreadRow = {
   batch?: ThreadRow[];
   /** Inside a master (`housedIds`): a batch thread, or a subagent of the
    *  master or of one of its threads. The master reads these; they are
-   *  never unread and never count toward an unread sum. */
+   *  never unread and never count toward an unread sum (`hushed`). */
   housed?: boolean;
+  /** A batch thread whose last result its master never heard (`SessionMeta.unreported`): it keeps its own unread mark. */
+  unreported?: boolean;
   /** A master thread: watching its batch, it still reads unread (`unreadCanShow`). */
   isMaster?: boolean;
   /** A root of a master's batch: the master's id (CLAUDE.md "Master threads"). */
@@ -189,14 +191,21 @@ function cachedRow(
     return hit.row;
   }
   const base = threadRow(meta, lastSeen, floor, housed);
-  const built = kids || batch ? { ...base, ...(kids ? { children: kids } : {}), ...(batch ? { batch } : {}) } : base;
+  // A master holds its batch's unread marks: only a thread it never heard from has one (`hushed`).
+  const holds = !base.unread && !!batch?.some((b) => b.unread);
+  const built = kids || batch ? { ...base, ...(holds ? { unread: true } : {}), ...(kids ? { children: kids } : {}), ...(batch ? { batch } : {}) } : base;
   const row = hit && sameRow(hit.row, built) ? hit.row : built;
   next?.set(meta.id, { meta, seen, floor, housed, kids, batch, row });
   return row;
 }
 
+/** Does its master read this thread for him, so that it is never unread on its own: every thread inside a master
+ *  (`housedIds`) but one the master never heard the last result of (`SessionMeta.unreported`: it joined the batch for
+ *  work it did before). That one keeps its own mark, and its master shows it holds one. */
+export const hushed = (housed: boolean | undefined, t: { unreported?: boolean }): boolean => !!housed && !t.unreported;
+
 /** `floor`: threads with no lastSeen entry count as seen up to this time.
- *  `housed`: the thread sits inside a master (`housedIds`), never unread. */
+ *  `housed`: the thread sits inside a master (`housedIds`), unread only when `unreported`. */
 export function threadRow(
   meta: SessionMeta,
   lastSeen: Record<string, number>,
@@ -215,9 +224,10 @@ export function threadRow(
     failed: meta.status === "error",
     failure: meta.failure?.summary ?? null,
     needsYou: meta.status === "waiting",
-    unread: !housed && unreadCanShow(meta) && meta.updatedAt > (lastSeen[meta.id] ?? floor),
+    unread: !hushed(housed, meta) && unreadCanShow(meta) && meta.updatedAt > (lastSeen[meta.id] ?? floor),
     ...(meta.isMaster ? { isMaster: true } : {}),
     ...(housed ? { housed: true } : {}),
+    ...(meta.unreported ? { unreported: true } : {}),
     busySince: meta.busySince ?? null,
     threadType: meta.threadType,
     frozenActiveElapsed: meta.frozenActiveElapsed ?? null,

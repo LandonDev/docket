@@ -7,6 +7,7 @@ import type { ProjectMeta, SessionMeta } from "../../../lib/tcserver/types";
 import type { SessionBatchResult } from "@server/shared/contract";
 import { hasRunningTurn, type BatchAction } from "../../../lib/threadBatch";
 import { THREAD_MENU_ICONS } from "../threadTypes";
+import { sessionScopeOf } from "@shared/work/ids";
 
 /**
  * The board's title-bar actions (docs/LAYOUT.md "Master"), pure: which
@@ -138,20 +139,25 @@ export function archiveCopy(which: ArchiveWhich, count: number): { title: string
  * and are no master themselves, oldest first. On another host the project
  * is its paired copy (`pairedProjectIds`: the same repo, else the same
  * folder name, lib/projectPairs.ts), so a thread there has that copy's id.
+ * A Work master with no project (a Work chat of a job, or one in Work
+ * Chats) is offered its own job's Work threads with no project, on its
+ * host; the host's fence judges each one again (work/scope.ts `batchMayHold`).
  */
 export function adoptCandidates(
   metas: readonly SessionMeta[],
-  master: Pick<SessionMeta, "id" | "environmentId" | "projectId">,
+  master: Pick<SessionMeta, "id" | "environmentId" | "projectId" | "workspaceId" | "scope">,
   pairedProjectIds: ReadonlySet<string> = new Set(),
 ): SessionMeta[] {
-  if (!master.projectId) return [];
+  const job = !master.projectId && sessionScopeOf(master) === "work";
+  if (!master.projectId && !job) return [];
   const projectIds = new Set([master.projectId, ...pairedProjectIds]);
   return metas
     .filter(
       (m) =>
         m.id !== master.id &&
-        !!m.projectId &&
-        projectIds.has(m.projectId) &&
+        (job
+          ? !m.projectId && sessionScopeOf(m) === "work" && m.environmentId === master.environmentId && (m.workspaceId ?? null) === (master.workspaceId ?? null)
+          : !!m.projectId && projectIds.has(m.projectId)) &&
         !m.parentId &&
         !m.archived &&
         !m.masterId &&

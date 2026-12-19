@@ -5,6 +5,7 @@ import {
   cardThreads,
   groupWorkspaceSessions,
   housedIds,
+  hushed,
   keepRowCaches,
   rowCache,
   rowCacheFor,
@@ -208,6 +209,48 @@ describe("groupWorkspaceSessions", () => {
     // Mark all read neither marks nor counts what the master reads.
     expect(threadsToMarkRead(metas, catalog, "/repo/a").ids.sort()).toEqual(["master", "orphan", "plain"]);
     expect(threadsToMarkReadOnHost(metas, "local").ids.sort()).toEqual(["master", "orphan", "plain"]);
+  });
+
+  it("a batch thread its master never heard from keeps its unread mark, and the master shows it holds one", () => {
+    expect([hushed(true, {}), hushed(true, { unreported: true }), hushed(false, {}), hushed(undefined, { unreported: true })]).toEqual([true, false, false, false]);
+    const metas = [
+      meta("master", { projectId: "p1", cwd: "/wt/p1", isMaster: true, updatedAt: 100 }),
+      meta("heard", { projectId: "p1", cwd: "/wt/p1", masterId: "master", updatedAt: 300 }),
+      meta("late", { projectId: "p1", cwd: "/wt/p1", masterId: "master", updatedAt: 300, unreported: true }),
+      meta("late-read", { projectId: "p1", cwd: "/wt/p1", masterId: "master", updatedAt: 150, unreported: true }),
+      meta("late-sub", { parentId: "late", updatedAt: 300 }),
+    ];
+    // He has read the master and one of the two it never heard from.
+    const seen = { master: 200, "late-read": 200 };
+    const catalog = { workspaces, projects };
+    const read = (list: SessionMeta[], marks: Record<string, number>) => {
+      const master = groupWorkspaceSessions(list, projects, workspaces, "wa", marks).projects[0].threads[0];
+      return { master, batch: Object.fromEntries((master.batch ?? []).map((b) => [b.id, b.unread])) };
+    };
+
+    const held = read(metas, seen);
+    expect(held.batch).toEqual({ heard: false, late: true, "late-read": false });
+    // The master's own time is read: its mark is the one it holds for `late`.
+    expect(threadRow(metas[0], seen, 0, false).unread).toBe(false);
+    expect(held.master.unread).toBe(true);
+    // A subagent of that thread stays the thread's to read.
+    expect(held.master.batch?.find((b) => b.id === "late")?.children?.[0]).toMatchObject({ unread: false, housed: true });
+    expect(workspaceMarks(metas, catalog, seen).get("/repo/a")).toEqual({ mark: null, unread: true });
+    // The card counts the thread itself, by its own time and mark.
+    expect(projectCardStatus(cardThreads([held.master]), null, seen).unread.map((t) => t.id)).toEqual(["late"]);
+    // Mark all read reaches the thread itself, so the mark can go.
+    expect(threadsToMarkRead(metas, catalog, "/repo/a").ids.sort()).toEqual(["late", "late-read", "master"]);
+    expect(threadsToMarkReadOnHost(metas, "local").ids.sort()).toEqual(["late", "late-read", "master"]);
+
+    // Read, it is quiet again, and so is its master.
+    const after = read(metas, { ...seen, late: 400 });
+    expect(after.batch.late).toBe(false);
+    expect(after.master.unread).toBe(false);
+    expect(workspaceMarks(metas, catalog, { ...seen, late: 400 }).has("/repo/a")).toBe(false);
+    // Once its master has heard it (the host drops `unreported`), the master reads it as it reads the rest.
+    const told = read(metas.map((m) => ({ ...m, unreported: undefined })), seen);
+    expect(told.batch).toEqual({ heard: false, late: false, "late-read": false });
+    expect(told.master.unread).toBe(false);
   });
 
   it("a waiting thread inside a master still reads as needing you", () => {

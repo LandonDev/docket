@@ -8,9 +8,11 @@ import {
   groupMark,
   groupUnread,
   masterBlock,
+  masterBlocks,
   nextPage,
   projectCardAriaLabel,
   rowState,
+  rowUnread,
   sessionItemIndex,
   shareMarks,
   sidebarItems,
@@ -299,6 +301,16 @@ describe("groupUnread", () => {
     expect(groupUnread([row("a", { status: "done", updatedAt: 50, treeHasLiveWork: true }, { a: 10 })])).toBe(false);
   });
 
+  it("reads a housed thread only when its master never heard from it", () => {
+    const late = (seen: number, extra: Partial<SessionMeta> = {}) => row("a", { status: "done", updatedAt: 50, masterId: "m", unreported: true, ...extra }, { a: seen }, true);
+    expect(rowUnread(late(10))).toBe(true);
+    expect(rowUnread(late(90))).toBe(false);
+    expect(rowUnread(late(10, { unreported: undefined }))).toBe(false);
+    // The rule reads the two facts, whatever built the row.
+    expect(rowUnread({ status: "done", unread: true, housed: true })).toBe(false);
+    expect(rowUnread({ status: "done", unread: true, housed: true, unreported: true })).toBe(true);
+  });
+
   it("reads a master watching its batch, and no other watching thread", () => {
     expect(groupUnread([row("m", { status: "watching", isMaster: true, updatedAt: 50 }, { m: 0 })])).toBe(true);
     expect(groupUnread([row("m", { status: "watching", isMaster: true, updatedAt: 50 }, { m: 90 })])).toBe(false);
@@ -335,6 +347,16 @@ describe("masterBlock", () => {
     const master = { ...row("m", { isMaster: true }), batch: [row("d", { status: "done", masterId: "m" }, {}, true)] };
     expect(masterBlock(master, false)).toBeNull();
     expect(masterBlock(master, true)).not.toBeNull();
+  });
+
+  it("a block reads unread for a batch thread that does, and only then", () => {
+    const b = (id: string, extra: Partial<SessionMeta> = {}) => row(id, { status: "done", masterId: "m", ...extra }, {}, true);
+    const master = { ...row("m", { isMaster: true }, { m: 200 }), batch: [b("heard"), b("late", { unreported: true })] };
+    const unread = (id: string) => id === "late";
+    expect(masterBlocks([master], unread).map((block) => [block.master.id, block.unread])).toEqual([["m", true]]);
+    // Nothing unread in it, and the master seen and settled: no block at all.
+    expect(masterBlocks([master], () => false)).toEqual([]);
+    expect(masterBlocks([{ ...master, batch: [b("heard")] }], unread)).toEqual([]);
   });
 
   describe("lead", () => {

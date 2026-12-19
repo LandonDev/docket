@@ -834,6 +834,9 @@ type AwayDelivery = false | 'quiet' | 'normal'
 const OPEN_CARDS_PREFIX = 'openCards:'
 /** A thread adopted into a batch after its first message: its batch block rides its next delivered message (batchContext.ts). */
 const BATCH_OWED_PREFIX = 'batchContextOwed:'
+/** A thread taken into a batch settled, for work it did before (batch.ts `joinEarlier`): its master never heard its last
+ *  result, so it keeps its own unread mark (`unreported`) until its next turn begins, whose end the master does hear. */
+const BATCH_UNREPORTED_PREFIX = 'batchUnreported:'
 /** The threads `startWith` made whose first message is not on disk yet (`oweBrief`). */
 const OWED_BRIEFS = 'startWith.owedBriefs'
 /** The statuses that end a turn, or start the next: a question asked before one is no longer waited on (openQuestions). */
@@ -4265,10 +4268,12 @@ export class SessionRegistry {
     if (!thread) throw new Error(`unknown session: ${sessionId}`)
     if (thread.parentId) throw new Error(`session ${sessionId} is a subagent; only a root thread can be a master`)
     if (!!thread.isMaster === master) return
+    // Read before the mark moves: what this thread's harness listed at its spawn.
+    const listed = this.mayPinItself(thread)
     const next = this.store.updateSession(sessionId, { isMaster: master })
     this.store.setSetting(masterDeclinedKey(sessionId), master ? null : '1')
     if (next) this.notifyMeta(next)
-    this.heardPin(thread, master)
+    this.heardPin(thread, master, { listed })
     if (master) this.bringIn(sessionId)
     for (const listener of this.pinListeners) listener(sessionId, master)
   }
@@ -4304,7 +4309,7 @@ export class SessionRegistry {
    *  line. Without this the master's model was never told what a batch
    *  thread is and called an adopted thread "not part of my batch" (V1
    *  M4). `thread` is the row before the change. */
-  private heardPin(thread: SessionMeta, master: boolean, opts: { self?: boolean } = {}): void {
+  private heardPin(thread: SessionMeta, master: boolean, opts: { self?: boolean; listed?: boolean } = {}): void {
     const sessionId = thread.id
     const booted = this.handles.has(sessionId)
     const up = booted || this.starting.has(sessionId)
@@ -4321,9 +4326,15 @@ export class SessionRegistry {
     if ((up && !dropped) || resumes)
       this.whisper(
         sessionId,
-        // The batch tools are behind tool search only on a harness that listed them deferred: a chat that could pin itself (apptools.ts batchToolsFor).
-        masterPinNotice(master, { self: opts.self, ...(thread.provider === 'claude' && chatPinsItself(thread) ? { deferred: batchToolsFor({ master: false, fenced: fencedSession(thread), mayPin: true }) } : {}), mechanics: masterMechanicsFor(thread) })
+        // The batch tools are behind tool search only on a harness that listed them deferred: a chat that could pin itself (`listed`, apptools.ts batchToolsFor).
+        masterPinNotice(master, { self: opts.self, ...(thread.provider === 'claude' && opts.listed ? { deferred: batchToolsFor({ master: false, fenced: fencedSession(thread), mayPin: true }) } : {}), mechanics: masterMechanicsFor(thread) })
       )
+  }
+
+  /** May this chat still pin itself by starting a thread: the rule (`chatPinsItself`) and no "Remove as master" of
+   *  his on it. Its harness lists the batch tools only then (apptools.ts `mayPin`). */
+  mayPinItself(thread: SessionMeta): boolean {
+    return chatPinsItself(thread) && !this.store.getSetting(masterDeclinedKey(thread.id))
   }
 
   /** A chat that starts a thread is a master from that start
@@ -4343,7 +4354,7 @@ export class SessionRegistry {
     const thread = pending?.thread ?? this.store.getSession(sessionId)
     if (!thread) return null
     if (!pending) {
-      if (!chatPinsItself(thread) || this.store.getSetting(masterDeclinedKey(sessionId))) return null
+      if (!this.mayPinItself(thread)) return null
       this.store.updateSession(sessionId, { isMaster: true })
       this.selfPins.set(sessionId, (pending = { thread, out: 0, told: false }))
     }
@@ -4360,7 +4371,7 @@ export class SessionRegistry {
       if (!now || pin.told) return
       pin.told = true
       this.notifyMeta(now)
-      this.heardPin(thread, true, { self: true })
+      this.heardPin(thread, true, { self: true, listed: true })
       this.bringIn(sessionId)
     }
     const settled = (): void => {
@@ -4382,16 +4393,33 @@ export class SessionRegistry {
       }
     }
   }
+  /** Whether each thread carries the unreported mark (BATCH_UNREPORTED_PREFIX), read once a thread. */
+  private readonly unreportedIds = new Map<string, boolean>()
+  private isUnreported(sessionId: string): boolean {
+    let marked = this.unreportedIds.get(sessionId)
+    if (marked === undefined) this.unreportedIds.set(sessionId, (marked = this.store.getSetting(BATCH_UNREPORTED_PREFIX + sessionId) !== null))
+    return marked
+  }
+  private setUnreported(sessionId: string, marked: boolean): void {
+    if (this.isUnreported(sessionId) === marked) return
+    this.unreportedIds.set(sessionId, marked)
+    this.store.setSetting(BATCH_UNREPORTED_PREFIX + sessionId, marked ? '1' : null)
+  }
+
   /** A chat's pin while the starts that set it are still out (selfPin): the row before the pin, how many starts are out, whether the thread was told. */
   private selfPins = new Map<string, { thread: SessionMeta; out: number; told: boolean }>()
 
   /** An existing root thread joins a master's batch (batch.ts adopt): its
-   *  masterId, and its startedBy when it had none. */
-  setBatchMembership(sessionId: string, masterId: string): void {
+   *  masterId, and its startedBy when it had none. `earlier` is the join for work done before the pin (batch.ts
+   *  `joinEarlier`): the thread did nothing now and its master hears nothing of it, so its row keeps its own time
+   *  (its unread mark, its place by last activity, its age) and the row is marked as never reported. */
+  setBatchMembership(sessionId: string, masterId: string, opts?: { earlier?: boolean }): void {
     const thread = this.store.getSession(sessionId)
     if (!thread) throw new Error(`unknown session: ${sessionId}`)
     this.assertBatchScope(thread, masterId)
-    const next = this.store.updateSession(sessionId, { masterId, ...(thread.startedBy ? {} : { startedBy: masterId }) })
+    const next = this.store.updateSession(sessionId, { masterId, ...(thread.startedBy ? {} : { startedBy: masterId }) }, { keepTime: !!opts?.earlier })
+    // Settled when it joined: nobody told the master its result. One still at work ends in front of the master.
+    if (opts?.earlier && (thread.status === 'idle' || thread.status === 'done')) this.setUnreported(sessionId, true)
     if (next) this.notifyMeta(next)
     // It ran before it joined: at its next turn it hears the master's standing rules whole (masterRules.ts).
     this.masterRules.adopted(sessionId)
@@ -4417,6 +4445,7 @@ export class SessionRegistry {
    *  from here, with no master to hold or review its landing. Only while it still names that master. */
   leaveBatch(sessionId: string, masterId: string): void {
     if (this.store.getSession(sessionId)?.masterId !== masterId) return
+    this.setUnreported(sessionId, false)
     const next = this.store.updateSession(sessionId, { masterId: null })
     if (next) this.notifyMeta(next)
   }
@@ -8210,6 +8239,8 @@ export class SessionRegistry {
       this.notedDecisions.delete(id)
       // Per-turn and per-spawn facts that outlive a turn but not the thread (sessions-leak.test.ts).
       if (this.store.getSetting(QUIET_AWAY_PREFIX + id) !== null) this.store.setSetting(QUIET_AWAY_PREFIX + id, null)
+      this.setUnreported(id, false)
+      this.unreportedIds.delete(id)
       for (const facts of [this.awayToldAs, this.halts, this.lastUserSeq, this.outputs, this.pendingTitles, this.spawnedWith, this.steerEra, this.turnBy]) facts.delete(id)
       const meta = all.find((s) => s.id === id)
       if (meta) removeMirror(this, meta) // mirrors die with the thread
@@ -9373,6 +9404,8 @@ export class SessionRegistry {
     const turnCompleted = turnEnds && takeCompletion(sessionId)
     const turnWentThrough = !stoppedSettle && !this.erroredTurns.has(sessionId)
     if (event.type === 'status' && event.status === 'starting') this.compactionTimes.delete(sessionId)
+    // A new turn: its end is told to the master, so the thread is one of the batch like any other (`unreported`).
+    if (event.type === 'status' && (event.status === 'starting' || event.status === 'running')) this.setUnreported(sessionId, false)
     if (event.type === 'status') {
       // The stop outlives a question's or an approval's `running` cleanup
       // and a `waiting`: the CLI's result still has to arrive.
@@ -12435,7 +12468,8 @@ export class SessionRegistry {
       treeHasLiveWork: tree.hasLiveWork || this.nudgingUnder(root.id),
       ...(this.landingProbe?.(session.id) ? { landing: true } : {}),
       treeHasPaused: tree.hasPaused,
-      treeFrozenActiveElapsed: tree.frozenActiveElapsed
+      treeFrozenActiveElapsed: tree.frozenActiveElapsed,
+      ...(session.masterId && !session.parentId && this.isUnreported(session.id) ? { unreported: true } : {})
     }
     if (session.scope !== 'work') return decorated
     // A Work subagent's record, as ids and kinds (work/working.ts); absent when it keeps none.

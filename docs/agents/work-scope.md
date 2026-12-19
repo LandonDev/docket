@@ -119,6 +119,9 @@ off; nothing new of Work is made. A code create gets `null` from
   pinned by that start or by his Make master takes in the Work threads of its
   own job that it started before (`earlierStarts`, work/scope.ts;
   master-threads.md "A Work chat's earlier starts"; work/chatMaster.test.ts).
+  The menu offers Make master thread on a Work chat or research thread
+  alone. A Work master's model adopts only a thread it started
+  (`adoptTool`, batch.ts); he adds any other of the job from the board.
   Orchestration is retired everywhere; `create` and `retype` refuse it.
   **The type moves nothing of the fence.** `scopeAtBirth` settles the scope, the workspace and the link from the
   workspace, the parent and the starter, and reads the type last, as a membership check. A window, stale or not

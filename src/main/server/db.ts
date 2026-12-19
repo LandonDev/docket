@@ -1191,7 +1191,10 @@ export class Store {
         | 'masterId'
         | 'after'
       >
-    >
+    >,
+    // `keepTime`: the row keeps its own time. A thread taken into a batch for work it did before (batch.ts
+    // `joinEarlier`) did nothing now: its unread mark, its place by last activity and its age stay as they were.
+    opts?: { keepTime?: boolean }
   ): SessionMeta | null {
     const cur = this.getSession(id)
     if (!cur) return null
@@ -1199,7 +1202,7 @@ export class Store {
     // tune route sends { fast, context1m } with only one of them set, and
     // `undefined ? 1 : 0` below would zero the other.
     const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))
-    const next = { ...cur, ...defined, updatedAt: Date.now() }
+    const next = { ...cur, ...defined, updatedAt: opts?.keepTime ? cur.updatedAt : Date.now() }
     this
       .stmt(
         `UPDATE sessions SET status = ?, title = ?, native_id = ?, archived = ?, pinned = ?, provider = ?, model = ?, reasoning = ?, permission = ?, fast = ?, ultrafast = ?, context_1m = ?, busy_since = ?, paused_at = ?, frozen_active_elapsed = ?, thread_type = ?, plan_path = ?, agent_type = ?, thread_rules = ?, account_current = ?, plan_completed_at = ?, implementation_id = ?, plan_thread_id = ?, started_by = ?, is_master = ?, master_id = ?, after_id = ?, updated_at = ? WHERE id = ?`

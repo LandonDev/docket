@@ -873,6 +873,9 @@ export interface SessionMeta {
   readAt?: number
   /** Changes on explicit Mark unread, even when readAt was already zero. */
   unreadVersion?: number
+  /** A batch thread whose last result its master never heard: it joined for work it did before the master was one
+   *  (batch.ts `joinEarlier`), until its next turn begins. It keeps its own unread mark; no other batch thread does. */
+  unreported?: boolean
   /** Work (src/shared/work/ids.ts): 'work' on a Work thread, stamped once at
    *  create and kept across a move; absent on a code thread, so a code
    *  thread's meta is what it was before the column. */

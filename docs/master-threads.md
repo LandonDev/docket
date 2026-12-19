@@ -134,13 +134,19 @@ is a master for it, with `MASTER_MECHANICS` and a line that steps are
 for threads that will land code. Two things make the pinned
 turn work. Its tool set was fixed at spawn, so every chat that may pin
 itself lists its batch tools deferred behind tool search
-(`batchToolsFor`: four for a code chat, three for a Work chat, which has
-no `batch_gate`; names in its prompt, no descriptions), the notice
+(`batchToolsFor`; names in its prompt, no descriptions). A code chat
+lists `batch_rules`, `batch_gate`, `deploy_watch`, `adopt_thread`,
+`archive_threads`, `restart_elsewhere`, `move_thread` and `needs_you`. A
+Work chat lists `batch_rules`, `adopt_thread`, `archive_threads`,
+`restart_elsewhere` and `needs_you`: no gate, no deploy watch, no move.
+A chat he unpinned (`master-declined:<id>`) lists none (`mayPinItself`):
+every call would refuse. The notice
 tells a Claude chat how to load them, and each call checks the pin as
 before. And its next turn starts on a fresh harness (`pinMoved`),
 whose prompt carries the master block and whose batch tools are listed
 whole. Codex and Muse list every tool through the bridge, so they hear
-the notice alone. "Remove as master" stays his: the unpin is remembered
+the notice alone; the bridge lists a chat that may pin itself the same
+tools but `needs_you`, which it lists to a master. "Remove as master" stays his: the unpin is remembered
 (`master-declined:<id>`, gone with the thread), and that chat does not
 pin itself at its next start; his own pin clears it. It starts with the
 steps any master has (land, gate, release), one default for every top

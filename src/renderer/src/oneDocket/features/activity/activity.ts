@@ -67,6 +67,8 @@ export type ActivityRow = Pick<
   linkFrom: NonNullable<SessionMeta['linkFrom']> | null
   isMaster: boolean
   housed: boolean
+  /** `SessionMeta.unreported`: a batch thread its master never heard the last result of keeps its own unread mark. */
+  unreported?: boolean
   pendingChildren: readonly { ref: ThreadRef; title: string; status: string }[]
   /** Threads at work that this row stands for (`ownWork`), plus, on a master, those of its batch the window holds
    *  no row for, at any depth. A sum over the rows counts each thread once. */
@@ -365,6 +367,7 @@ export function projectActivity(
         linkFrom: m.linkFrom ?? root.linkFrom ?? null,
         isMaster: !!m.isMaster,
         housed: housed.has(m.id),
+        ...(m.unreported ? { unreported: true } : {}),
         pendingChildren: pending.get(key) ?? [],
         atWork: ownWork(m) + (brief ? farWork(brief) : 0),
         title: m.title,

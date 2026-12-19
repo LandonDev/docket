@@ -1,6 +1,7 @@
 import { watchesPreview } from "@shared/lookWork";
 import type { SessionMeta } from "./tcserver/types";
 import { unreadCanShow } from "./threadStripModel";
+import { hushed } from "./workspaceSessions";
 
 /**
  * The sidebar project card's tree-aware status, as temp-code's ProjectRow
@@ -30,8 +31,9 @@ export type CardThread = Pick<
       | "isMaster"
     >
   > & {
-    /** Inside a master (lib/workspaceSessions.ts `housedIds`): never unread. */
+    /** Inside a master (lib/workspaceSessions.ts `housedIds`): never unread, but one its master never heard from (`hushed`). */
     housed?: boolean;
+    unreported?: boolean;
   };
 
 export type ProjectCardStatus<T extends CardThread = CardThread> = {
@@ -70,7 +72,7 @@ export function projectCardStatus<T extends CardThread>(
   );
   const unread = threads.filter(
     (t) =>
-      !t.housed &&
+      !hushed(t.housed, t) &&
       !isPaused.has(t) &&
       unreadCanShow(t) &&
       !t.treeCanContinue &&
