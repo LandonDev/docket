@@ -59,6 +59,8 @@ export type ThreadNeed = {
   line: (turn: boolean, also: readonly LineNeed[]) => ReactNode;
 };
 
+const itself = (from: HTMLElement): HTMLElement => from;
+
 /**
  * What the thread waits on him for, read only while `on`. `detail` is its strip's words for a failure; `bare`, a
  * thread with no rows, whose failure has no card to show; `at` finds the card a Show names from the press (the top
@@ -73,7 +75,7 @@ export function useThreadNeed({
   axis,
   onOpenSession,
   onOpenSends,
-  at = (from) => from,
+  at = itself,
 }: {
   session: Session;
   state: string;
