@@ -1,0 +1,286 @@
+import { isAbsolute, resolve } from 'node:path'
+import { applyOps, approve, begun, PLAN_BRIEF_MAX, PlanRefused, type PlanOp, type PlanThread, type RunPlan, type ThreadDraft } from '@shared/runPlan'
+import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
+import type { RolePick } from '@shared/standingRules'
+import type { ThreadType } from '@shared/domain'
+import { briefSha, StaleRev, type RunPlanStore } from './store'
+
+/**
+ * `plan_threads` in its run plan form (docs/agents/run-plan.md "The master's side"): a master proposes its plan, or
+ * changes to it, and the tool answers at once. Nothing starts here: the plan waits for his Start (`runPlan.start`),
+ * or for a go he gave with his own message before it (`RunPlan.go`, set only by the host from his press).
+ *
+ * A call in today's form (titles, types, minutes and waits by title, no brief) is not a run plan: it stays the ETA's
+ * list of what is coming, as before (eta/host.ts `planThreads`), and the caller sends it there.
+ */
+
+export interface ToolCaller {
+  id: string
+  isMaster?: boolean
+  cwd: string
+}
+
+export interface ToolDeps {
+  store: RunPlanStore
+  now(): number
+  /** the checks a start makes (apptools.ts `startRefusal` and the far-host rules), at the proposal: the refusal, or null */
+  check(caller: ToolCaller, thread: PlanThread): string | null
+  /** read a brief file once; null when it cannot be read */
+  readFile(path: string): string | null
+  /** the hash his approval of a thread holds (runner.ts `facts`): the same one Start uses */
+  hash(plan: RunPlan, thread: PlanThread): string
+  /** his press made early: look at the plan now */
+  started?(masterId: string): void
+}
+
+/** Whether a call is a run plan at all: a brief anywhere, rounds, changes or a rev. Else it is today's list. */
+export function isRunPlanCall(args: PlanThreadsArgs): boolean {
+  return !!(args.changes || args.rounds || args.basedOn !== undefined || args.end || args.atOnce || args.ifLimited || args.threads?.some((t) => t.brief !== undefined || t.briefPath !== undefined || t.id !== undefined))
+}
+
+const slug = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'thread'
+
+const norm = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** A new id for a thread: its words, made unique in the plan. */
+function newId(taken: Set<string>, title: string): string {
+  const base = slug(title)
+  let id = base
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+  taken.add(id)
+  return id
+}
+
+/** The draft fields an argument names; `brief` is filled by the caller from the text it keeps. */
+function draftOf(arg: Partial<PlanThreadArg>): ThreadDraft {
+  const d: ThreadDraft = {}
+  if (arg.title !== undefined) d.title = arg.title.replace(/\s+/g, ' ').trim()
+  const type = arg.threadType ?? arg.type
+  if (type !== undefined) d.threadType = type as ThreadType
+  if (arg.master !== undefined) d.master = arg.master ? true : undefined
+  if (arg.role !== undefined) d.role = arg.role
+  if (arg.model !== undefined) {
+    const pick: RolePick = { model: arg.model, ...(arg.provider ? { provider: arg.provider } : {}), ...(arg.reasoning ? { reasoning: arg.reasoning } : {}), ...(arg.context1m ? { context1m: true } : {}) }
+    d.pick = pick
+  }
+  for (const f of ['review', 'computer', 'needs', 'afterWhen', 'minutes', 'projectId', 'workspaceId', 'linkedTask', 'planPath', 'seedThreadIds'] as const) if (arg[f] !== undefined) (d as Record<string, unknown>)[f] = arg[f]
+  if (arg.thenBuild !== undefined) d.thenBuild = arg.thenBuild ? true : undefined
+  if (arg.screen !== undefined) d.screen = arg.screen ? true : undefined
+  return d
+}
+
+export class ToolRefused extends Error {}
+const no = (why: string): never => {
+  throw new ToolRefused(why)
+}
+
+/**
+ * Turn the call into operations on the plan as it stands, with the brief texts to keep. Ids and titles in `after`
+ * are read against the plan and the call; a title that names nothing is refused here, not left to wait forever.
+ */
+export function opsOf(plan: RunPlan, args: PlanThreadsArgs, caller: ToolCaller, readFile: ToolDeps['readFile']): { ops: PlanOp[]; briefs: { itemId: string; text: string }[] } {
+  const ops: PlanOp[] = []
+  const briefs: { itemId: string; text: string }[] = []
+  const taken = new Set(plan.threads.map((t) => t.id))
+  const live = plan.threads.filter((t) => !t.dropped)
+  const briefOf = (arg: Partial<PlanThreadArg>, title: string): { sha: string; chars: number; text: string } | null => {
+    if (arg.brief !== undefined && arg.briefPath !== undefined) no(`"${title}": give brief or briefPath, not both.`)
+    let text = arg.brief
+    if (arg.briefPath !== undefined) {
+      const path = isAbsolute(arg.briefPath) ? arg.briefPath : resolve(caller.cwd, arg.briefPath)
+      const read = readFile(path)
+      if (read === null) no(`"${title}": the brief file ${path} cannot be read.`)
+      text = read!
+    }
+    if (text === undefined) return null
+    if (!text.trim()) no(`"${title}": its brief is empty.`)
+    if (text.length > PLAN_BRIEF_MAX) no(`"${title}": a brief is at most ${PLAN_BRIEF_MAX} characters; put the rest in a file the thread reads.`)
+    return { sha: briefSha(text), chars: text.length, text }
+  }
+
+  /** Titles and ids by which `after` may name a thread: the plan's, then this call's. */
+  const names = new Map<string, string>()
+  for (const t of live) {
+    names.set(t.id, t.id)
+    names.set(norm(t.title), t.id)
+  }
+
+  if (args.threads) {
+    if (args.changes) no('give threads (the whole plan) or changes, not both.')
+    // Rounds first: the call's own, else what the plan has, else one.
+    // A round named by no id is the plan's round at its place, else a new one.
+    const rounds = args.rounds?.map((r, i) => ({ ...r, id: r.id ?? plan.rounds[i]?.id ?? `r${i + 1}` }))
+    if (rounds) {
+      for (const [i, r] of rounds.entries()) {
+        const had = plan.rounds.find((x) => x.id === r.id)
+        if (had) ops.push({ op: 'setRound', id: r.id, ...(r.name !== undefined ? { name: r.name } : {}), ...(r.note !== undefined ? { note: r.note } : {}), ...(r.begins && r.begins !== had.begins ? { begins: r.begins } : {}) })
+        else ops.push({ op: 'addRound', id: r.id, ...(r.name ? { name: r.name } : {}), ...(r.note ? { note: r.note } : {}), begins: r.begins ?? (i === 0 ? 'rest' : 'landed') })
+      }
+    } else if (!plan.rounds.length) ops.push({ op: 'addRound', id: 'r1', begins: 'rest' })
+    const roundIds = rounds?.map((r) => r.id) ?? (plan.rounds.length ? plan.rounds.map((r) => r.id) : ['r1'])
+    const defaultRound = rounds ? roundIds[0] : roundIds[roundIds.length - 1]
+    // Each thread of the call: one already in the plan (by id, else by title) is set; a new one is added.
+    const kept = new Set<string>()
+    const resolved: { arg: PlanThreadArg; id: string; existing: PlanThread | undefined }[] = []
+    for (const arg of args.threads) {
+      const existing = arg.id ? live.find((t) => t.id === arg.id) : live.find((t) => norm(t.title) === norm(arg.title))
+      if (arg.id && !existing && taken.has(arg.id)) no(`"${arg.title}": the id "${arg.id}" is a dropped thread's.`)
+      const id = existing?.id ?? (arg.id ? (taken.add(arg.id), arg.id) : newId(taken, arg.title))
+      if (kept.has(id)) no(`"${arg.title}" is named twice in the call.`)
+      kept.add(id)
+      names.set(id, id)
+      names.set(norm(arg.title), id)
+      resolved.push({ arg, id, existing })
+    }
+    // What the plan held that the call leaves out goes, unless it has begun.
+    for (const t of live) if (!kept.has(t.id) && !begun(t)) ops.push({ op: 'drop', id: t.id })
+    for (const { arg, id, existing } of resolved) {
+      const brief = briefOf(arg, arg.title)
+      if (!existing && !brief) no(`"${arg.title}": every thread of a run plan needs a brief or a briefPath.`)
+      if (brief) briefs.push({ itemId: id, text: brief.text })
+      const after = arg.after?.map((a) => names.get(a) ?? names.get(norm(a)) ?? no(`"${arg.title}" waits for "${a}", which names no thread of this plan or this call.`))
+      const draft: ThreadDraft = { ...draftOf(arg), ...(brief ? { brief: { sha: brief.sha, chars: brief.chars } } : {}), ...(after ? { after } : {}) }
+      const round = arg.round ?? existing?.round ?? defaultRound
+      if (!roundIds.includes(round)) no(`"${arg.title}" names round "${round}", which is not in the plan.`)
+      if (existing && begun(existing)) continue
+      if (existing) {
+        ops.push({ op: 'set', id, fields: draft })
+        ops.push({ op: 'move', id, round })
+      } else ops.push({ op: 'add', id, round, thread: { threadType: 'implementation', ...draft } })
+    }
+    // Rounds the call no longer names, holding nothing and not begun, go.
+    if (rounds) for (const r of plan.rounds) if (!roundIds.includes(r.id) && !r.releasedAt && !plan.threads.some((t) => t.round === r.id && (begun(t) || kept.has(t.id)))) ops.push({ op: 'dropRound', id: r.id })
+  } else if (args.rounds) no('rounds come with threads (the whole plan); to change one round use changes.')
+
+  for (const c of args.changes ?? []) ops.push(...changeOps(c, plan, taken, names, briefs, briefOf))
+
+  if (args.note !== undefined || args.atOnce !== undefined || args.ifLimited !== undefined || args.end !== undefined)
+    ops.push({ op: 'plan', ...(args.note !== undefined ? { note: args.note } : {}), ...(args.atOnce !== undefined ? { atOnce: args.atOnce } : {}), ...(args.ifLimited !== undefined ? { ifLimited: args.ifLimited } : {}), ...(args.end !== undefined ? { end: args.end } : {}) })
+  return { ops, briefs }
+}
+
+function changeOps(
+  c: PlanChangeArg,
+  plan: RunPlan,
+  taken: Set<string>,
+  names: Map<string, string>,
+  briefs: { itemId: string; text: string }[],
+  briefOf: (arg: Partial<PlanThreadArg>, title: string) => { sha: string; chars: number; text: string } | null
+): PlanOp[] {
+  const need = (v: string | undefined, what: string): string => v ?? no(`${c.op} needs ${what}.`)
+  const after = (arg: Partial<PlanThreadArg>, title: string): string[] | undefined => arg.after?.map((a) => names.get(a) ?? names.get(norm(a)) ?? no(`"${title}" waits for "${a}", which names no thread of this plan.`))
+  switch (c.op) {
+    case 'add': {
+      const arg = c.thread ?? no('add needs a thread.')
+      const title = arg.title ?? no('add needs a thread with a title.')
+      const id = arg.id && !taken.has(arg.id) ? (taken.add(arg.id), arg.id) : arg.id ? no(`a thread with the id "${arg.id}" is in the plan already.`) : newId(taken, title)
+      names.set(id, id)
+      names.set(norm(title), id)
+      const brief = briefOf(arg, title) ?? no(`"${title}": every thread of a run plan needs a brief or a briefPath.`)
+      briefs.push({ itemId: id, text: brief.text })
+      const w = after(arg, title)
+      return [{ op: 'add', id, ...(arg.round ? { round: arg.round } : {}), ...(c.before ? { before: c.before } : {}), thread: { threadType: 'implementation', ...draftOf(arg), brief: { sha: brief.sha, chars: brief.chars }, ...(w ? { after: w } : {}) } }]
+    }
+    case 'set': {
+      const id = need(c.id, 'the thread\'s id')
+      const arg = c.thread ?? no('set needs the fields to set, in thread.')
+      const title = arg.title ?? plan.threads.find((t) => t.id === id)?.title ?? id
+      const brief = briefOf(arg, title)
+      if (brief) briefs.push({ itemId: id, text: brief.text })
+      const w = after(arg, title)
+      const ops: PlanOp[] = [{ op: 'set', id, fields: { ...draftOf(arg), ...(brief ? { brief: { sha: brief.sha, chars: brief.chars } } : {}), ...(w ? { after: w } : {}) } }]
+      if (arg.round) ops.push({ op: 'move', id, round: arg.round })
+      return ops
+    }
+    case 'drop':
+      return [{ op: 'drop', id: need(c.id, 'the thread\'s id') }]
+    case 'move':
+      return [{ op: 'move', id: need(c.id, 'the thread\'s id'), ...(c.round ? { round: c.round } : {}), ...(c.before ? { before: c.before } : {}) }]
+    case 'addRound':
+      return [{ op: 'addRound', id: c.id ?? `r${plan.rounds.length + 1}-${taken.size}`, ...(c.name ? { name: c.name } : {}), ...(c.note ? { note: c.note } : {}), ...(c.begins ? { begins: c.begins } : {}), ...(c.before ? { before: c.before } : {}) }]
+    case 'setRound':
+      return [{ op: 'setRound', id: need(c.id, 'the round\'s id'), ...(c.name !== undefined ? { name: c.name } : {}), ...(c.note !== undefined ? { note: c.note } : {}), ...(c.begins ? { begins: c.begins } : {}) }]
+    case 'dropRound':
+      return [{ op: 'dropRound', id: need(c.id, 'the round\'s id') }]
+  }
+}
+
+/** The answer's line for each thread: id, title, round, kind, where it differs, and its state in words. */
+function lineOf(plan: RunPlan, t: PlanThread): string {
+  const round = plan.rounds.length > 1 ? `, round ${plan.rounds.findIndex((r) => r.id === t.round) + 1}` : ''
+  const pick = t.pick ? `, ${[t.pick.model, t.pick.reasoning].filter(Boolean).join(' ')}` : ''
+  const where = t.computer ? `, on ${t.computer}` : ''
+  const after = t.after?.length ? `, after ${t.after.join(', ')}` : ''
+  const state = t.runs.length ? ` (started: ${t.runs[t.runs.length - 1].sessionId})` : t.starting ? ' (starting)' : t.held ? ` (held: ${t.held.why})` : ''
+  return `- ${t.id}: "${t.title}" ${t.threadType}${round}${pick}${where}${after}${state}`
+}
+
+/**
+ * Propose or change the master's plan. Returns the tool's answer in words. A refusal changes nothing.
+ * `basedOn` is the rev the master last read: when he changed the plan after it, the call is refused with his changes.
+ */
+export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThreadsArgs): string {
+  if (!caller.isMaster) return 'refused: only a master keeps a run plan.'
+  const masterId = caller.id
+  const before = deps.store.get(masterId)
+  const read = args.basedOn ?? before?.masterSaw ?? 0
+  if (before && (before.hisRev ?? 0) > read) {
+    const his = deps.store.changes(masterId, read).filter((c) => c.by === 'him')
+    return [`refused: he changed the plan after rev ${read}; it is at rev ${before.rev}. Read his changes, then call again with basedOn: ${before.rev}.`, ...his.map((c) => `- rev ${c.rev}: ${c.op}`)].join('\n')
+  }
+  let plan: RunPlan
+  let approvedByGo: string[] = []
+  try {
+    const { ops, briefs } = opsOf(before ?? { masterId, rev: 0, rounds: [], threads: [] }, args, caller, deps.readFile)
+    if (!ops.length) return `noted: nothing changed. The plan is at rev ${before?.rev ?? 0}.`
+    const now = deps.now()
+    plan = deps.store.write(masterId, { by: 'master', via: 'tool', op: summary(ops), briefs }, (p) => {
+      const next = applyOps(p, ops, 'master', now).plan
+      // Every thread not begun is checked as its start would check it.
+      for (const t of next.threads) {
+        if (t.dropped || begun(t)) continue
+        const why = deps.check(caller, t)
+        if (why) throw new PlanRefused(`"${t.title}": ${why.replace(/^refused:\s*/, '')}`)
+      }
+      return next
+    })
+    // A go he gave with his message before this proposal: his press, made early, spent here.
+    if (plan.go) {
+      const go = plan.go
+      plan = deps.store.write(masterId, { by: 'him', via: `go:${go.via}`, op: 'Start all, by the go he sent with his message' }, (p) => {
+        const out = approve(p, 'all', (t) => deps.hash(p, t), now, 'him', `go:${go.via}`)
+        approvedByGo = out.approved
+        const { go: _go, ...rest } = out.plan
+        return rest
+      })
+    }
+  } catch (err) {
+    if (err instanceof PlanRefused || err instanceof ToolRefused || err instanceof StaleRev) return `refused: ${err.message}`
+    throw err
+  }
+  if (approvedByGo.length) deps.started?.(masterId)
+  const live = plan.threads.filter((t) => !t.dropped)
+  const head = `noted: run plan rev ${plan.rev}, ${live.length} thread${live.length === 1 ? '' : 's'}${plan.rounds.length > 1 ? ` in ${plan.rounds.length} rounds` : ''}. Use these ids to change it (changes) and pass basedOn: ${plan.rev}.`
+  const tail = approvedByGo.length
+    ? `He said go with his message: the host starts ${approvedByGo.length === 1 ? 'it' : 'them'} now, in order, and tells you their ids.`
+    : 'It waits for his Start. End your turn; the host tells you when it starts them.'
+  return [head, ...live.map((t) => lineOf(plan, t)), tail].join('\n')
+}
+
+function summary(ops: readonly PlanOp[]): string {
+  const count = (op: PlanOp['op']): number => ops.filter((o) => o.op === op).length
+  const parts = [
+    count('add') && `added ${count('add')}`,
+    count('set') && `changed ${count('set')}`,
+    count('drop') && `dropped ${count('drop')}`,
+    count('move') && `moved ${count('move')}`,
+    count('addRound') + count('setRound') + count('dropRound') && 'rounds',
+    count('plan') && 'the plan\'s own fields'
+  ].filter(Boolean)
+  return parts.join(', ') || 'no change'
+}
