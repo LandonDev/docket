@@ -22,11 +22,10 @@ import { RecipeDialog, seatsLine } from "./RecipeDialog";
 /** Each kind of work's row, in the order they are drawn. */
 type Tabled = (typeof TABLED_KINDS)[number];
 const WORK_ROW: Record<Tabled, string> = { screens: "reviews.work.screens", plumbing: "reviews.work.plumbing", security: "reviews.work.security", plan: "reviews.work.plan", docs: "reviews.work.docs" };
-const WORK_LINE: Record<Tabled, string> = {
+const WORK_LINE: Partial<Record<Tabled, string>> = {
   screens: "A change to the app's windows or the phone",
   plumbing: "Any other change",
   security: "When a thread or master asks for one",
-  plan: "A plan",
   docs: "A change to docs alone",
 };
 
@@ -58,7 +57,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
           <PageRowsSkeleton rows={[{ description: true, control: "none" }, { description: true, control: "none" }]} />
         </SettingSection>
         <SettingSection of="reviews.work.screens">
-          <PageRowsSkeleton rows={[{ description: true }, { description: true }, { description: true }, { description: true }, { description: true }, { description: true, control: "none" }]} />
+          <PageRowsSkeleton rows={[{ description: true }, { description: true }, { description: true }, {}, { description: true }, { description: true, control: "none" }]} />
         </SettingSection>
       </>
     );
@@ -81,7 +80,7 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
         }
       >
         {book.recipes.map((recipe) => (
-          <PageRow key={recipe.id} data-recipe={recipe.id} title={recipe.name} description={seatsLine(recipe, environmentId)} openLabel={recipe.name} onOpen={() => setOpen({ book, id: recipe.id, fresh: false })}>
+          <PageRow key={recipe.id} data-recipe={recipe.id} title={recipe.name} description={seatsLine(recipe)} openLabel={recipe.name} onOpen={() => setOpen({ book, id: recipe.id, fresh: false })}>
             <OpenCue />
           </PageRow>
         ))}
