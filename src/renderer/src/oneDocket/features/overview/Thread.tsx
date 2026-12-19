@@ -12,6 +12,9 @@ import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
 import { attention, detail, timingStatus, facts, quietNeed, useMasterNeed } from './facts'
 import { needMark } from '../needMark'
+import { ClearNeed, useClear } from '../clearNeed'
+import { reveal, yields } from '../../../components/ui/reveal'
+import { cn } from '../../../lib/cn'
 export { attention, detail } from './facts'
 import { liveForecast, timeline, type Item, type View } from './model'
 import { Place } from './Place'
@@ -130,8 +133,11 @@ export function Thread({
   // The place line names the project. A batch thread's row falls back to its master.
   const step = busy || status || (grouped && item.master !== row.title ? item.master : undefined)
   const percent = liveForecast(item) ? row.estimatedPercent : undefined
+  // Clear stands where the amber mark stands: an Overview row speaks for the threads under it.
+  const clear = useClear(item, item.state === 'Needs you')
   return (
-    <div className="ov-line" data-active={active || undefined}>
+    <div className={cn('ov-line', clear && 'group/row')} data-active={active || undefined}>
+      <div className="ov-main">
       <ItemButton
         className="ov-row"
         data-resting={(grouped && !context && item.state === 'Finished' && !clocked(row)) || undefined}
@@ -143,7 +149,7 @@ export function Thread({
         <Title item={item} />
         <Place item={item} grouped={grouped} />
         <span className="ov-model">
-          <ModelMark meta={row} />
+          <ModelMark meta={row} className={clear ? yields('row') : undefined} />
         </span>
         {mark && shown ? (
           <span className="ov-detail">
@@ -162,6 +168,12 @@ export function Thread({
           <span className="ov-progress" aria-hidden><span style={{width: percent + '%'}} /></span>
         )}
       </ItemButton>
+      {clear && (
+        <span className={cn('ov-clear', reveal('row', { row: true, overlay: true }))}>
+          <ClearNeed targets={clear} title={title} />
+        </span>
+      )}
+      </div>
       <Button tabIndex={-1} size="icon-sm" variant="ghost" aria-label={'Preview ' + title} onClick={preview}>
         <PanelRight />
       </Button>

@@ -29,7 +29,7 @@ import { resetClosed } from "./closed";
 import { workspaceLayout } from "../layout";
 import { Notices } from "./Notices";
 import { SideFoot } from "./SideFoot";
-import { navigationRows } from "./ThreadActions";
+import { navigationRows, withClear } from "./ThreadActions";
 import { doorKey } from "./shortcut";
 
 const toast = vi.hoisted(() => vi.fn());
@@ -191,6 +191,15 @@ it("reserves computer destinations for the thread menu, away from navigation", (
     { kind: "item", id: "moving", label: "Moving" },
   ]);
   expect(actions).toEqual([{ kind: "item", id: "rename", label: "Rename" }]);
+});
+
+it("puts Clear first in a thread's menu, parted from its verbs, and only for a need he may put away", () => {
+  const rows = [{ kind: "item" as const, id: "rename", label: "Rename" }];
+  expect(withClear(rows, null)).toBe(rows);
+  expect(withClear(rows)).toBe(rows);
+  const made = navigationRows(withClear(rows, [{ ref: { host: "box", sessionId: "s1" }, own: "waiting" }]));
+  expect(made.map(row => row.kind === "item" ? row.id : row.kind)).toEqual(["clear-need", "sep", "rename"]);
+  expect(made[0]).toMatchObject({ kind: "item", label: "Clear Needs you" });
 });
 
 it.each(["p", "j"] as const)("uses shifted %s and leaves native keys, repeats and editors alone", key => {

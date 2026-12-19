@@ -315,6 +315,14 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     linkDown: ["surfaces/threads/master/BoardRows.dom.test.tsx", "holds Dismiss while the master's host is away"],
   },
   {
+    method: "session.clearNeed",
+    need: "approve",
+    control: "One Docket's Clear on a thread that needs him: its row, its menu, Overview and the line above the composer",
+    file: "oneDocket/features/clearNeed.tsx",
+    readKey: ["oneDocket/features/clearNeed.dom.test.tsx", "draws no Clear for a key that may not approve"],
+    linkDown: ["oneDocket/features/clearNeed.dom.test.tsx", "holds Clear with the computer's words while its link is down"],
+  },
+  {
     method: "batch.seen",
     need: "operate",
     control: "the Updates' Mark seen, on the board's rule (R1-S12)",

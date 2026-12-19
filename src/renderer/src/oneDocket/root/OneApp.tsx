@@ -4,6 +4,7 @@ import { openWorkView } from "../../lib/workSwitch";
 import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
 import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
+import { bindNeedLine } from "../features/clearNeed";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import Frame from "../frame/Frame";
 
@@ -73,6 +74,8 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
 // during render, before any layout effect can run.
 const releaseActivity = bindActivityCommand();
 import.meta.hot?.dispose(releaseActivity);
+const releaseNeedLine = bindNeedLine();
+import.meta.hot?.dispose(releaseNeedLine);
 
 export default function OneApp() {
   return <AppShell Layout={OneLayout} />;

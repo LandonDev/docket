@@ -12,6 +12,7 @@ import { detailText, legacyDetail, plainStatus } from "@shared/statusWords";
 import { olderWatchLine } from "@shared/runWords";
 import { GROUP_LABEL, GROUP_ORDER, groupOf, type MasterGroupId } from "../threadGroups";
 import { askWords, waitingUnder } from "./askNeed";
+import { needLinePort } from "./needLinePort";
 import { sendWriters } from "./sendWriters";
 
 /**
@@ -590,7 +591,9 @@ export function useAskNeed(rootId: string | null): AskNeed | null {
     [rootId],
   );
   return useSyncExternalStore(subscribe, () => {
-    const askers = rootId ? waitingUnder(sessionStore.childrenOf, rootId) : [];
+    const quiet = needLinePort.adds?.askQuiet;
+    const waiting = rootId ? waitingUnder(sessionStore.childrenOf, rootId) : [];
+    const askers = quiet ? waiting.filter((asker) => !quiet(asker)) : waiting;
     const words = askWords(askers);
     const old = cache.current;
     const same = old ? old.words === words && old.ids.length === askers.length && old.ids.every((id, i) => id === askers[i].id) : !words;

@@ -15,6 +15,7 @@ import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { subagentPort } from "../../lib/subagentPort";
 import { useAskNeed, useHoldsSend } from "../../lib/threads/agents";
+import { needLinePort } from "../../lib/threads/needLinePort";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
 import { threadFinishChunk, workHeadChunk } from "../chunks";
@@ -203,9 +204,18 @@ export const WorkingStrip = memo(function WorkingStrip({
   const sends = useHoldsSend(shown ? session.id : null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const openDetail = useOpenAgentDetail();
+  const Clear = needLinePort.adds?.Clear;
   const need = (turn: boolean): ReactNode =>
     ask ? (
-      <NeedLine tone="asks" words={ask.words} label="Open the agent that waits" onOpen={() => subagentPort.openChild(ask.ids[0], openDetail ?? onOpenSession)} turn={turn} axis={ON_PLUS_AXIS} />
+      <NeedLine
+        tone="asks"
+        words={ask.words}
+        label="Open the agent that waits"
+        onOpen={() => subagentPort.openChild(ask.ids[0], openDetail ?? onOpenSession)}
+        turn={turn}
+        axis={ON_PLUS_AXIS}
+        clear={Clear ? <Clear needs={ask.ids.map((sessionId) => ({ sessionId }))} title={session.title || "this thread"} /> : undefined}
+      />
     ) : sends ? (
       <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} />
     ) : null;

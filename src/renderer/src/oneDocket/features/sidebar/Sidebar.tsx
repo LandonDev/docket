@@ -27,6 +27,7 @@ import { scope, section as stateOf, type Item } from "./scope";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
+import { clearTargets, useClearable } from "../clearNeed";
 import { Button } from "../../../components/ui/button";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { workspaceLayout } from "../layout";
@@ -157,9 +158,15 @@ function List({
     const key = threadKey(item.row.ref);
     setFolds(old => ({ ...old, [key]: !expanded(key) }));
   });
+  const canClear = useClearable();
+  // Clear stands where the amber mark stands: a row's own need, or its family's while the row hides them.
+  const clears = new Map<string, ReturnType<typeof canClear>>();
   function line(item: Item, section: string): React.ReactNode {
     const { ref } = item.row;
     const key = threadKey(ref);
+    const needs = !item.row.needsYou && !expanded(key) && stateOf(item) === "Needs you";
+    const clear = item.row.needsYou || needs ? canClear(clearTargets(item, needs)) : null;
+    clears.set(ref.sessionId, clear);
     const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);
     return (
@@ -168,7 +175,8 @@ function List({
           item={item}
           rename={env && registry.holds(env) && linkMay(env, "session.rename") && ports.rail?.onRenameSession ? rename : undefined}
           section={section}
-          needs={!item.row.needsYou && !expanded(key) && stateOf(item) === "Needs you"}
+          needs={needs}
+          clear={clear}
           offline={isOffline(hosts.get(ref.host))}
           showHost={showHost}
           current={key === selected}
@@ -299,7 +307,7 @@ function List({
   useEffect(() => interest(JSON.parse(ids)), [interest, ids]);
   return (
     <aside ref={container} data-chat-lists={groups.has("Chats") || undefined} className="local-activity" aria-label="Workspace activity">
-      <ThreadActions rail={ports.rail}>
+      <ThreadActions rail={ports.rail} clear={(id) => clears.get(id)}>
         <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
           <div className="p-2">
             {offline && <p className="p-2 text-xs text-muted-foreground">{offline}</p>}

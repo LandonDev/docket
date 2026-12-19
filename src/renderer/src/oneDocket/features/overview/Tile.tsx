@@ -15,6 +15,9 @@ import { Title, previewKeyDown } from './Thread'
 import { MiniBoard } from './MiniBoard'
 import { Place } from './Place'
 import { facts, timingStatus, useMasterNeed } from './facts'
+import { ClearNeed, useClear } from '../clearNeed'
+import { reveal } from '../../../components/ui/reveal'
+import { cn } from '../../../lib/cn'
 
 export type TileProps = {
   item: Item
@@ -74,9 +77,11 @@ export const Tile = memo(
     const need = useMasterNeed(item, now, visible)
     const lines = facts(item, need, status)
     const preview = () => inspect(row.ref)
+    // Clear stands where the amber mark stands: a tile speaks for the threads under it.
+    const clear = useClear(item, item.state === 'Needs you')
     return (
       <div
-        className="ov-tile"
+        className={cn('ov-tile', clear && 'group/row')}
         data-panel={!!children || undefined}
         data-two={twoRows || undefined}
         data-active={active || undefined}
@@ -94,9 +99,16 @@ export const Tile = memo(
           <div id={id}>
             <Title item={item} />
           </div>
-          <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + row.title} onClick={preview}>
-            <PanelRight />
-          </Button>
+          <div className="ov-acts">
+            {clear && (
+              <span className={reveal('row', { row: true })}>
+                <ClearNeed targets={clear} title={row.title || 'Untitled thread'} />
+              </span>
+            )}
+            <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + row.title} onClick={preview}>
+              <PanelRight />
+            </Button>
+          </div>
           <div className="ov-place">
             <Place item={item} />
             <ModelMark meta={row} />

@@ -8,6 +8,8 @@ import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { StatusMark, STATUS_WORD, threadStateOf } from "../../../components/ui/status";
+import { reveal, yields } from "../../../components/ui/reveal";
+import { ClearNeed } from "../clearNeed";
 import { needMark } from "../needMark";
 import { dayTime } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
@@ -15,7 +17,7 @@ import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { causeWords } from "../../../surfaces/threads/master/boardModel";
 import { tallyRender } from "../../../lib/devRenders";
 import { sameData } from "../../../lib/keptValue";
-import { clocked, type ActivityHost } from "../activity/activity";
+import { clocked, type ActivityHost, type NeedTarget } from "../activity/activity";
 import { Elapsed } from "../activity/Elapsed";
 import { ProjectMark } from "../layout/ProjectMark";
 import { batchPass, dormant, finished, passWords, type Item } from "./scope";
@@ -62,6 +64,7 @@ export const ActivityLine = memo(function ActivityLine({
   showHost,
   section,
   needs,
+  clear,
   expanded,
   toggle,
   open,
@@ -74,6 +77,8 @@ export const ActivityLine = memo(function ActivityLine({
   section: string;
   /** A thread under this row needs him while the row hides it and its heading does not say so. */
   needs?: boolean;
+  /** The needs the row's amber mark stands for that he may put away from this window. */
+  clear?: readonly NeedTarget[] | null;
   expanded: boolean;
   toggle?: (item: Item) => void;
   open: (item: Item, anchor?: number) => void;
@@ -116,7 +121,7 @@ export const ActivityLine = memo(function ActivityLine({
   );
   return (
     <>
-      <div className="local-entry" data-thread-row="" data-dormant={quiet || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
+      <div className={cn("local-entry", clear && "group/row relative")} data-thread-row="" data-dormant={quiet || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
         <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(item)}>
           <span className="local-pair local-heading" data-resting={besideTitle || undefined}>
             {row.isMaster ? (
@@ -127,7 +132,7 @@ export const ActivityLine = memo(function ActivityLine({
             <TruncateTip text={title}>
               <span className={cn("local-title", unread ? "font-semibold" : quiet ? "font-normal" : "font-medium")}>{title}</span>
             </TruncateTip>
-            {!quiet && <ModelMark meta={row} />}
+            {!quiet && <ModelMark meta={row} className={clear ? yields("row") : undefined} />}
             {besideTitle && finishTime}
           </span>
           <span className="local-details">
@@ -195,6 +200,11 @@ export const ActivityLine = memo(function ActivityLine({
             <Counts item={item} />
             <ChevronRight className={cn(DISCLOSURE_CHEVRON, expanded && "rotate-90")} />
           </ItemButton>
+        )}
+        {clear && (
+          <span className={cn("absolute top-1.5 right-1.5", reveal("row", { row: true, overlay: true }))}>
+            <ClearNeed targets={clear} title={title} />
+          </span>
         )}
       </div>
       {pins.map((seq, index) => (

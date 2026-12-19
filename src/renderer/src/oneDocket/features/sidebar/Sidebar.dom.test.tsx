@@ -4,6 +4,7 @@ import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { unreadByTab, workspaceIdentity } from "../../identity";
 import { workspaceLayout } from "../layout";
 import { registry } from "../../../lib/connection";
+import { sessionStore } from "../../../lib/tcserver/store";
 import * as linkAccess from "../../../lib/linkMay";
 import * as native from "../../../lib/native";
 import { devRenders } from "../../../lib/devRenders";
@@ -949,4 +950,54 @@ it("never cuts a master at the 40-row page: the page counts the other threads", 
   expect(interest).toHaveBeenLastCalledWith([...masters, ...rows.slice(0, 40)].map((item) => item.ref));
   fireEvent.click(screen.getByRole("button", { name: "Show more threads" }));
   expect(titles()).toHaveLength(48);
+});
+
+it("offers Clear on a row that needs him, sends that need alone and never opens the thread", async () => {
+  const request = vi.fn(async () => ({}));
+  vi.spyOn(registry, "holds").mockReturnValue(true);
+  vi.spyOn(registry, "link").mockReturnValue({ request } as never);
+  vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
+  const ask = row("Ask", { status: "waiting", needsYou: true });
+  ask.clear = [{ ref: ask.ref, own: "waiting" }];
+  const { ports, openThread } = setup([ask, row("Build")]);
+  render(<Sidebar ports={ports} />);
+  expect(screen.queryByRole("button", { name: "Clear Needs you for Build" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Ask" }));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledWith("session.clearNeed", { items: [{ sessionId: "Ask", own: "waiting" }] }, { retry: false });
+  expect(openThread).not.toHaveBeenCalled();
+});
+
+it("offers no Clear for a need on a computer this window does not link to, or one with nothing he may put away", () => {
+  const holds = vi.spyOn(registry, "holds").mockReturnValue(false);
+  vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
+  const ask = row("Ask", { status: "waiting", needsYou: true });
+  ask.clear = [{ ref: ask.ref, own: "waiting" }];
+  // A master's raised item marks the row and is the board's to dismiss.
+  const raised = row("Raised", { needsYou: true, isMaster: true });
+  const { ports } = setup([ask, raised]);
+  const view = render(<Sidebar ports={ports} />);
+  expect(screen.queryByRole("button", { name: /^Clear Needs you/ })).toBeNull();
+  holds.mockReturnValue(true);
+  view.rerender(<Sidebar ports={{ ...ports }} />);
+  expect(screen.getByRole("button", { name: "Clear Needs you for Ask" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
+});
+
+it("clears a folded batch's needs from the row that carries their mark, and leaves an open batch's to its own rows", async () => {
+  const request = vi.fn(async () => ({}));
+  vi.spyOn(registry, "holds").mockReturnValue(true);
+  vi.spyOn(registry, "link").mockReturnValue({ request } as never);
+  vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
+  const { at, show } = linked();
+  const master = row("Release", { ...at("api"), isMaster: true });
+  const child = row("Child ask", { ...at("api"), master: master.ref, housed: true, status: "waiting", needsYou: true });
+  child.clear = [{ ref: child.ref, own: "waiting" }];
+  show([master, child]);
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Release" }));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledWith("session.clearNeed", { items: [{ sessionId: "Child ask", own: "waiting" }] }, { retry: false });
+  fireEvent.click(screen.getByLabelText("Threads in Release"));
+  expect(screen.queryByRole("button", { name: "Clear Needs you for Release" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Clear Needs you for Child ask" })).toBeTruthy();
 });

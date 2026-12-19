@@ -24,6 +24,7 @@ import { useSessionActions, useThreadChat } from '../../../surfaces/threadChat'
 import { ChatColumn } from '../../../surfaces/threads/chatSlots'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import type { FramePorts, ResultRef } from '../../ports'
+import { ClearNeed, useClear } from '../clearNeed'
 import { PendingStatus } from '../PendingStatus'
 import type { ResultsSnapshot } from '../results/entry'
 import { useLivePeek } from './live'
@@ -141,8 +142,10 @@ function ResultActions({
   }
   const offer = canEdit && latest !== undefined && !pins.some(p => p.ref.seq === latest)
   const label = <><Pin /><span className="ov-action-label">Review later</span></>
+  const clear = useClear(item, item.state === 'Needs you')
   return (
     <>
+      {clear && <ClearNeed words targets={clear} title={row.title || 'Untitled thread'} />}
       {item.unread && item.host?.state === 'online' && (
         <Button size="sm" variant="ghost" aria-label="Mark read" onClick={() => {
           const meta = owner(item)

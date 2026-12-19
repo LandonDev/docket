@@ -3,6 +3,8 @@ import '../../../lib/tcserver/workspaces'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { tooltipChunk, warmTooltips } from '../../../components/ui/tooltip'
+import { registry } from '../../../lib/connection'
+import { sessionStore } from '../../../lib/tcserver/store'
 import type { Item } from './model'
 import { previewKeyDown, Thread, Timing } from './Thread'
 
@@ -128,4 +130,32 @@ it('puts a repo’s mark before the project word of the place line, and none on 
   view.rerender(<Thread item={{ ...item, mark: undefined }} view="Workspaces" {...props} />)
   expect(view.container.querySelector('[data-project-mark]')).toBeNull()
   view.unmount()
+})
+
+it('stands Clear beside a row that needs him, apart from the row that opens it, and on no other row', () => {
+  const holds = vi.spyOn(registry, 'holds').mockReturnValue(true)
+  const where = vi.spyOn(sessionStore, 'environmentOf').mockReturnValue('box')
+  const ref = { host: 'box', sessionId: 'ask' }
+  const item = {
+    key: 'ask', state: 'Needs you', pins: [], children: [], space: { name: 'Home' }, host: { state: 'online' },
+    row: { ref, status: 'waiting', title: 'Ask', needsYou: true, clear: [{ ref, own: 'waiting' }] }
+  } as unknown as Item
+  const props = { now: 0, scale: 60, active: false, visible: true, open: vi.fn(), preview: vi.fn() }
+  const view = render(<Thread item={item} view="Inspector" {...props} />)
+  try {
+    const clear = view.getByRole('button', { name: 'Clear Needs you for Ask' })
+    // A sibling of the row's button, never inside it: a press on one is not a press on the other.
+    expect(clear.closest('.ov-row')).toBeNull()
+    expect(clear.closest('.ov-main')?.querySelector('.ov-row')).not.toBeNull()
+    view.rerender(<Thread item={{ ...item, state: 'Waiting' }} view="Inspector" {...props} />)
+    expect(view.queryByRole('button', { name: /^Clear Needs you/ })).toBeNull()
+    holds.mockReturnValue(false)
+    view.rerender(<Thread item={{ ...item }} view="Inspector" {...props} />)
+    expect(view.queryByRole('button', { name: /^Clear Needs you/ })).toBeNull()
+    expect(props.open).not.toHaveBeenCalled()
+  } finally {
+    view.unmount()
+    holds.mockRestore()
+    where.mockRestore()
+  }
 })

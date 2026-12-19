@@ -8,6 +8,7 @@ import { Sheet, SheetClose, SheetContent } from "../../components/ui/sheet";
 import { useEnvironments } from "../../lib/connection";
 import { sessionStore } from "../../lib/tcserver/store";
 import { writtenUnder } from "../../lib/threads/agents";
+import { needLinePort } from "../../lib/threads/needLinePort";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { shell } from "../../stores/shell";
 import { HeldDetail, rememberOutboxTab } from "../../work/outbox/OutboxView";
@@ -59,7 +60,9 @@ export function HeldItemSheet({ item, onClose }: { item: HostItem | null; onClos
  */
 function useTreeSends(sessionId: string): HostItem[] {
   const waiting = useOutbox().waiting;
-  const pick = (): HostItem[] => waiting.filter((item) => needsHim(item) && !!item.sessionId && writtenUnder(item.sessionId, sessionId));
+  const quiet = needLinePort.adds?.sendQuiet;
+  const pick = (): HostItem[] =>
+    waiting.filter((item) => needsHim(item) && !!item.sessionId && writtenUnder(item.sessionId, sessionId) && !quiet?.(item.sessionId, `${item.ref.at}:${item.ref.id}`));
   const subscribe = useCallback(
     (listener: () => void) =>
       sessionStore.onMetaChange((changes) => {
@@ -117,7 +120,18 @@ export function HeldNeed({ sessionId, axis, turn = false, onOpen }: { sessionId:
   const need = sendWords(mine);
   const first = mine.find((item) => item.state === "failed") ?? mine.reduce<HostItem | null>((old, item) => (!old || item.createdAt < old.createdAt ? item : old), null);
   if (!need || !first || shown) return null;
-  return <NeedLine tone={need.tone} words={need.words} label={need.tone === "failed" ? "Open the send that failed" : `Open ${need.words}`} onOpen={() => onOpen(keyOf(first))} turn={turn} axis={axis} />;
+  const Clear = needLinePort.adds?.Clear;
+  return (
+    <NeedLine
+      tone={need.tone}
+      words={need.words}
+      label={need.tone === "failed" ? "Open the send that failed" : `Open ${need.words}`}
+      onOpen={() => onOpen(keyOf(first))}
+      turn={turn}
+      axis={axis}
+      clear={Clear ? <Clear needs={mine.map((item) => ({ sessionId: item.sessionId!, send: `${item.ref.at}:${item.ref.id}` }))} title={sessionStore.metaOf(sessionId)?.title || "this thread"} /> : undefined}
+    />
+  );
 }
 
 /** The sheet for the line's press, mounted once by the strip so it outlives a turn's start or end under it. */

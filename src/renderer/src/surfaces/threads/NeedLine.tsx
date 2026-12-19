@@ -1,4 +1,5 @@
 // The one thing a thread waits on him for, said in the slot above its composer (docs/DESIGN.md "A thread's head").
+import type { ReactNode } from "react";
 import { Outbox } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { StatusMark, statusToneClass } from "../../components/ui/status";
@@ -22,6 +23,7 @@ export function NeedLine({
   onOpen,
   turn = false,
   axis,
+  clear,
 }: {
   tone: NeedTone;
   words: string;
@@ -31,6 +33,9 @@ export function NeedLine({
   turn?: boolean;
   /** The strip's class that puts a status glyph in the `+` button's box. */
   axis?: string;
+  /** A layout's control that puts the need away (lib/threads/needLinePort.ts). It stands after the words of the
+   *  slot's own row, the row's width from Open; the turn's quiet button has none, beside Stop. */
+  clear?: ReactNode;
 }) {
   const state = tone === "failed" ? "failed" : "waiting";
   if (turn)
@@ -54,6 +59,7 @@ export function NeedLine({
       ) : (
         <StatusMark state={state} word={words} className={axis} />
       )}
+      {clear}
       <Button variant="secondary" size="xs" className="ml-auto shrink-0" aria-label={label} onClick={onOpen}>
         Open
       </Button>

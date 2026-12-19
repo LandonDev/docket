@@ -31,10 +31,12 @@ vi.mock("../chunks", () => ({
 }));
 
 import { newSession, type Session } from "../../lib/session";
+import { needLinePort } from "../../lib/threads/needLinePort";
 import { WorkingStrip } from "./WorkingStrip";
 
 afterEach(() => {
   cleanup();
+  needLinePort.adds = null;
   h.holds = true;
   h.ask = null;
   h.detail = null;
@@ -114,6 +116,22 @@ describe("WorkingStrip: an agent that waits on him", () => {
     expect(need()?.tagName).toBe("BUTTON");
     expect(need()?.textContent).toBe("An agent has a question");
     expect(need()?.getAttribute("aria-label")).toBe("Open the agent that waits");
+  });
+
+  it("hands the layout's Clear the agents that wait, in the slot's own row and never beside Stop", () => {
+    needLinePort.adds = {
+      askQuiet: () => false,
+      sendQuiet: () => false,
+      Clear: ({ needs, title }) => <span data-testid="clear" data-needs={JSON.stringify(needs)}>{title}</span>,
+    };
+    h.ask = { words: "An agent has a question", ids: ["kid", "other"] };
+    strip({ status: "idle", title: "Report" });
+    expect(need()?.textContent).toBe("An agent has a questionReportOpen");
+    expect(screen.getByTestId("clear").getAttribute("data-needs")).toBe(JSON.stringify([{ sessionId: "kid" }, { sessionId: "other" }]));
+    cleanup();
+    strip({ status: "running", busy: true, busySince: Date.now(), title: "Report" });
+    expect(need()?.textContent).toBe("An agent has a question");
+    expect(screen.queryByTestId("clear")).toBeNull();
   });
 
   it("is said with no send in the Outbox", () => {

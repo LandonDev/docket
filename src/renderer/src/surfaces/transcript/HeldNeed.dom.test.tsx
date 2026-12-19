@@ -19,6 +19,7 @@ vi.mock("../../lib/tcserver/workspaces", () => ({ useWorkspaces: () => [] }));
 vi.mock("../../lib/connection", () => ({ useEnvironments: () => [] }));
 vi.mock("../../lib/tcserver/store", () => ({
   sessionStore: {
+    metaOf: () => undefined,
     ancestorsOf: (id: string) => {
       const out: string[] = [];
       for (let at: string | undefined = id; at && !out.includes(at); at = h.parents[at]) out.push(at);
@@ -31,10 +32,12 @@ vi.mock("../../lib/tcserver/store", () => ({
   },
 }));
 
+import { needLinePort } from "../../lib/threads/needLinePort";
 import { HeldNeed, HeldNeedSheet, useHeldRowsInView } from "./HeldNeed";
 
 afterEach(() => {
   cleanup();
+  needLinePort.adds = null;
   h.waiting = [];
   h.parents = {};
   vi.unstubAllGlobals();
@@ -67,6 +70,24 @@ describe("HeldNeed", () => {
     expect(line()?.querySelector("[data-state]")).toBeNull();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("button").getAttribute("aria-label")).toBe("Open 2 mails to send");
+  });
+
+  it("leaves out a send the layout's port calls put away, and stands its Clear after the words of the slot's own row", () => {
+    needLinePort.adds = {
+      askQuiet: () => false,
+      sendQuiet: (writerId, sendId) => writerId === "chat" && sendId === "host:a",
+      Clear: ({ needs, title }) => <span data-testid="clear" data-needs={JSON.stringify(needs)}>{title}</span>,
+    };
+    const view = show(item("a"), item("b"));
+    expect(line()?.textContent).toBe("1 mail to sendthis threadOpen");
+    expect(screen.getByTestId("clear").getAttribute("data-needs")).toBe(JSON.stringify([{ sessionId: "chat", send: "host:b" }]));
+    view.unmount();
+    render(<Both turn />);
+    expect(line()?.textContent).toBe("1 mail to send");
+    expect(screen.queryByTestId("clear")).toBeNull();
+    cleanup();
+    show(item("a"));
+    expect(line()).toBeNull();
   });
 
   it("draws nothing for a thread with no send that waits on him", () => {

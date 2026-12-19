@@ -469,3 +469,22 @@ it.each([true, false])('restores the starting offset only if the last peeked row
     expect(nearest).toHaveBeenCalledWith({ block: 'nearest' })
   }
 })
+
+it('says Clear Needs you in words in the head of a thread that needs him, and sends the need without marking it read', async () => {
+  const need = { ...item, state: 'Needs you', row: { ...row, status: 'waiting', needsYou: true, clear: [{ ref, own: 'waiting' }] } } as unknown as Item
+  vi.spyOn(registry, 'holds').mockReturnValue(true)
+  vi.spyOn(sessionStore, 'environmentOf').mockReturnValue(ref.host)
+  const ask = vi.fn(async () => ({}))
+  vi.spyOn(registry, 'link').mockReturnValue({ request: ask } as never)
+  const { refresh, open, close } = mount()
+  expect(screen.queryByRole('button', { name: /^Clear Needs you/ })).toBeNull()
+  refresh({ item: need })
+  const clear = screen.getByRole('button', { name: 'Clear Needs you for Proof sheet' })
+  expect(clear.textContent).toBe('Clear Needs you')
+  fireEvent.click(clear)
+  await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+  expect(ask).toHaveBeenCalledWith('session.clearNeed', { items: [{ sessionId: ref.sessionId, own: 'waiting' }] }, { retry: false })
+  expect(marks.markSessionsSeen).not.toHaveBeenCalled()
+  expect(open).not.toHaveBeenCalled()
+  expect(close).not.toHaveBeenCalled()
+})

@@ -120,6 +120,22 @@
   margin-top: 4px;
   color: var(--muted-foreground);
 }
+/* The row's button and what lies over its top right corner (Clear, over the model mark). */
+.ov-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.ov-clear {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+/* Timeline's title runs the row's whole width: it stops short of Clear. */
+.ov[data-view='Timeline'] .ov-main:has(.ov-clear) .ov-title {
+  margin-inline-end: 24px;
+}
 .ov-line[data-active] {
   background: var(--sidebar-group-selected);
 }
@@ -666,6 +682,11 @@
   align-items: center;
   column-gap: 8px;
   padding: 8px 8px 0 16px;
+}
+.ov-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .ov-head .ov-title > span:first-of-type {
   -webkit-line-clamp: 1;

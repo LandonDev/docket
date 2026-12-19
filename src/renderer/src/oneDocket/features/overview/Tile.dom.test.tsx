@@ -2,7 +2,9 @@
 import '../../../lib/tcserver/workspaces'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { registry } from '../../../lib/connection'
 import { masterFeed } from '../../../lib/masters'
+import { sessionStore } from '../../../lib/tcserver/store'
 import { threadKey } from '../../navigation/routes'
 import type { Item } from './model'
 import { Tile } from './Tile'
@@ -86,6 +88,29 @@ it('shows a forecast only while connected and leaves actions on separate buttons
   view.rerender(<Tile {...props} item={{ ...a, host: undefined }} />)
   expect(view.queryByText('45%')).toBeNull()
   expect(view.getByText('Offline')).toBeTruthy()
+})
+
+it('seats Clear before Preview in the head of a brief and a panel that need him, for the whole family', async () => {
+  const request = vi.fn(async () => ({}))
+  vi.spyOn(registry, 'holds').mockReturnValue(true)
+  vi.spyOn(registry, 'link').mockReturnValue({ request } as never)
+  vi.spyOn(sessionStore, 'environmentOf').mockReturnValue('server')
+  const a = item('Guide')
+  const kid = item('Kid', 'waiting')
+  kid.row.clear = [{ ref: kid.row.ref, own: 'waiting' }]
+  a.children = [kid]
+  const open = vi.fn()
+  const view = render(<Tile {...props} open={open} item={a} />)
+  expect(view.queryByRole('button', { name: /^Clear Needs you/ })).toBeNull()
+  for (const Shape of [Tile, Panel]) {
+    view.rerender(<Shape {...props} open={open} item={{ ...a, state: 'Needs you' }} />)
+    const clear = view.getByRole('button', { name: 'Clear Needs you for Guide' })
+    expect(clear.compareDocumentPosition(view.getByLabelText('Preview Guide')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+  fireEvent.click(view.getByRole('button', { name: 'Clear Needs you for Guide' }))
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+  expect(request).toHaveBeenCalledWith('session.clearNeed', { items: [{ sessionId: 'Kid', own: 'waiting' }] }, { retry: false })
+  expect(open).not.toHaveBeenCalled()
 })
 
 it('uses three briefs for the first read and replaces the bones with the answer', async () => {
