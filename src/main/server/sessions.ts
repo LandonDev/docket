@@ -1687,6 +1687,7 @@ export class SessionRegistry {
       onRemoved: (l) => this.onRemoved(l),
       liveIds: () => this.liveIds(),
       blocked: () => this.blockedOnHelpers(),
+      stuck: () => this.stuckOnHelpers(),
       awaited: () => this.awaitedNow(),
       cap: () => this.admission?.cap() ?? Number.POSITIVE_INFINITY,
       reclaimIdle: (n) => this.reclaimIdle(n),
@@ -1746,12 +1747,15 @@ export class SessionRegistry {
           return Promise.resolve()
         }
         return new Promise<void>((resolve) => {
+          // Given in the call: its line never said it waited, so nothing to push.
+          let asked = false
           const cancel = this.scheduler.retake(parentId, () => {
             wait.back = null
             drop()
             resolve()
-            this.pushRow(parentId)
+            if (asked) this.pushRow(parentId)
           })
+          asked = true
           // Given at once: nothing to cancel and no line to show.
           if (!this.helperWaits.get(parentId)?.has(wait)) return
           wait.back = () => {
@@ -1791,6 +1795,44 @@ export class SessionRegistry {
       if (![...waits].some((w) => !w.stale)) continue
       if (this.watching.get(id)?.length || this.runsInFlight.items(id, now, 0).length) continue
       out.add(id)
+    }
+    return out
+  }
+
+  /** How many of the agents a thread's wait names are queued, as its line last said it (`queuedMoved`). */
+  private readonly awaitQueued = new Map<string, number>()
+
+  /** Did the count of queued agents a thread's wait names move since its line last said it? Keeps the new count. */
+  private queuedMoved(parentId: string): boolean {
+    const rows = this.indexOf().byId
+    const ids = this.awaiting.get(parentId)
+    const n = ids ? [...ids.keys()].filter((id) => rows.get(id)?.status === 'queued').length : 0
+    if (this.awaitQueued.get(parentId) === n) return false
+    if (n === 0 && !ids) this.awaitQueued.delete(parentId)
+    else this.awaitQueued.set(parentId, n)
+    return true
+  }
+
+  /**
+   * Of the threads blocked on their helpers, those whose wait cannot return now (the scheduler's `stuck`): every agent
+   * it names is a row here, and none can run: paused, or queued behind a tree he paused or a sibling paused. An agent
+   * this host does not hold (another host's) may still answer, so a wait naming one is never stuck.
+   */
+  stuckOnHelpers(): Set<string> {
+    const out = new Set<string>()
+    const index = this.indexOf()
+    const halted = (id: string): boolean => {
+      const meta = index.byId.get(id)
+      if (!meta) return false
+      if (meta.status === 'paused') return true
+      if (meta.status !== 'queued') return false
+      if (this.restartRefusal(id) !== null) return true
+      const after = this.scheduler.afterState(meta)
+      return !after.met && after.why === 'paused'
+    }
+    for (const id of this.blockedOnHelpers()) {
+      const ids = [...(this.awaiting.get(id)?.keys() ?? [])]
+      if (ids.length && ids.every(halted)) out.add(id)
     }
     return out
   }
@@ -10987,6 +11029,8 @@ export class SessionRegistry {
       if (!kept || (kept.endedAt !== null && now - kept.endedAt > 60_000)) this.awaitSince.set(parentId, { since: now, endedAt: null })
       else kept.endedAt = null
     } else if (kept && kept.endedAt === null) kept.endedAt = now
+    // The line pushed now says the count as it stands: later pushes go when it moves from here.
+    this.queuedMoved(parentId)
     const meta = this.row(parentId)
     if (meta) this.notifyMeta(meta)
   }
@@ -12925,8 +12969,9 @@ export class SessionRegistry {
         const decoratedParent = this.decorate(parent, index)
         for (const l of this.metaListeners) l(decoratedParent, producer)
       }
-    } else if (session.masterId && this.awaiting.get(session.masterId)?.has(session.id)) {
-      // A master waiting on this batch thread counts the ones still queued: a start re-words its line.
+    } else if (session.masterId && this.awaiting.get(session.masterId)?.has(session.id) && this.queuedMoved(session.masterId)) {
+      // A master waiting on this batch thread counts the ones still queued: pushed when that count moves, never on
+      // every change of a batch thread at work.
       const master = index.byId.get(session.masterId)
       if (master) {
         const decoratedMaster = this.decorate(master, index)

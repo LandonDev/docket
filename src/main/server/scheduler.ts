@@ -78,6 +78,9 @@ export interface SchedulerRegistry {
   blocked?(): ReadonlySet<string>
   /** The ids a wait in flight of a running thread names (its subagents, a master's batch threads). */
   awaited?(): ReadonlySet<string>
+  /** Of the threads blocked on their helpers, those whose wait cannot return now: every thread it names is here and
+   *  none can run (paused, or queued behind a paused tree or sibling). They hold no place in the waiting room. */
+  stuck?(): ReadonlySet<string>
   /** The running cap (admission.ts); absent: no cap. */
   cap?(): number
   /** A watching thread the idle sweep parked (sessions.ts `parked`): its wake takes back the slot it gave up. */
@@ -113,6 +116,9 @@ export const LINE_GAP_MS = 15_000
 /** A thread held at the cap this long ranks with the helpers: one busy tree never starves another master's roots. */
 export const ROOT_FLOOR_MS = 20 * 60_000
 
+/** Past the floor, a row goes through the waiting room while fewer than this many times the cap wait on helpers. */
+export const ROOM_FLOOR_TIMES = 2
+
 export type AfterState =
   | { met: true }
   | { met: false; title: string; why: 'running' | 'errored' | 'stopped' | 'paused' | 'queued' }
@@ -143,6 +149,8 @@ export class ThreadScheduler {
   lineGapMs = LINE_GAP_MS
   /** When each queued thread was first held at the cap, for the floor (ROOT_FLOOR_MS). In memory: a restart starts it again. */
   private readonly cappedSince = new Map<string, number>()
+  /** A pass when the next row held at the cap reaches ROOT_FLOOR_MS: a host whose threads all wait has no change to run one. */
+  private floorTimer: ReturnType<typeof setTimeout> | null = null
   /** The threads whose wait on their helpers ended and that wait for their slot back, in the order they asked. */
   private readonly backs: Array<{ id: string; grant: () => void }> = []
   /** The clock; tests set their own. */
@@ -232,6 +240,14 @@ export class ThreadScheduler {
     if (this.held || this.reg.memoryLow?.()) return false
     if (this.reg.queued().length > 0) return false
     return this.slots() < this.cap()
+  }
+
+  /** The threads up and waiting on helpers that hold a place in the waiting room: blocked, live, and not stuck. */
+  private waitingUp(live: ReadonlySet<string>): number {
+    const stuck = this.reg.stuck?.() ?? new Set<string>()
+    let n = 0
+    for (const id of this.reg.blocked?.() ?? []) if (live.has(id) && !this.inFlight.has(id) && !stuck.has(id)) n++
+    return n
   }
 
   /**
@@ -324,19 +340,32 @@ export class ThreadScheduler {
     // A free slot is owed first to a thread back from its wait (`retake`), and goes to no thread that no one waits
     // for while as many threads as the cap wait on helpers (`waitingRoom`).
     const taken = this.slots(live)
-    if (!this.reg.memoryLow?.() && this.backs.length === 0 && taken < this.cap() && this.waitingRoom(sessionId, live.size - taken)) return true
+    if (!this.reg.memoryLow?.() && this.backs.length === 0 && taken < this.cap() && this.waitingRoom(sessionId, this.waitingUp(live))) return true
     return this.focusedOver(sessionId, live)
   }
 
   /**
-   * The bound on processes: working threads never pass the cap, and the threads up but waiting on helpers never
-   * pass it either through a thread no one waits for. A helper is never held by this (its parent would wait on it
-   * for good); helpers go deepest first, which keeps each level of a tree within the cap on its own.
+   * The bound on processes: while as many threads as the cap wait on helpers (a wait that cannot return not
+   * counted), a thread no one waits for starts only once it has been held ROOT_FLOOR_MS, and then only while
+   * fewer than ROOM_FLOOR_TIMES the cap wait. A helper is never held by this (its parent would wait on it for good);
+   * helpers go deepest first, which keeps each level of a tree within the cap on its own.
    */
   private waitingRoom(sessionId: string, waiting: number): boolean {
-    if (waiting < this.cap()) return true
+    if (waiting < this.cap() || this.throughRoom(sessionId, waiting)) return true
     const s = this.reg.session(sessionId)
     return !!s && this.helper(s, this.reg.awaited?.() ?? new Set<string>())
+  }
+
+  /** A row held ROOT_FLOOR_MS goes through a full waiting room, up to ROOM_FLOOR_TIMES the cap waiting: the way out of
+   *  waits the host cannot see will not return (a far agent on a host asleep, an `all` wait on one child he paused). */
+  private throughRoom(sessionId: string, waiting: number): boolean {
+    return this.pastFloor(sessionId) && waiting < this.cap() * ROOM_FLOOR_TIMES
+  }
+
+  /** Held at the cap or the waiting room ROOT_FLOOR_MS: it goes first, and through the waiting room. A wait that never
+   *  returns (on a child he paused, a far host asleep) would otherwise hold every new thread for good. */
+  private pastFloor(sessionId: string): boolean {
+    return (this.cappedSince.get(sessionId) ?? Infinity) <= this.now() - ROOT_FLOOR_MS
   }
 
   /** The focused thread's exemption: he is looking at it, and up to FOCUSED_OVER_CAP such run past the cap. */
@@ -430,7 +459,6 @@ export class ThreadScheduler {
   private ranked(): { queued: SessionMeta[]; helpers: Set<string> } {
     const queued = this.reg.queued()
     const awaited = this.reg.awaited?.() ?? new Set<string>()
-    const floor = this.now() - ROOT_FLOOR_MS
     const helpers = new Set<string>()
     const rank = new Map<string, number>()
     for (const s of queued) {
@@ -438,7 +466,7 @@ export class ThreadScheduler {
         helpers.add(s.id)
         // Deeper sorts sooner: 1 for the deepest this host could hold, toward 2 for a root someone waits for.
         rank.set(s.id, 2 - Math.min(this.depth(s), 16) / 16)
-      } else rank.set(s.id, (this.cappedSince.get(s.id) ?? Infinity) <= floor ? 0 : 3)
+      } else rank.set(s.id, this.pastFloor(s.id) ? 0 : 3)
     }
     queued.sort(
       (a, b) =>
@@ -482,8 +510,8 @@ export class ThreadScheduler {
     let free = low ? 0 : cap - taken
     // The threads up and waiting on their helpers: no thread that no one waits for starts while they are as many
     // as the cap (`waitingRoom`).
-    let waiting = live.size - taken
-    let ceiled = 0
+    let waiting = this.waitingUp(live)
+    const ceiled: string[] = []
     const starts: SessionMeta[] = []
     const capped: string[] = []
     const lines = new Map<string, QueuedLine>()
@@ -517,9 +545,10 @@ export class ThreadScheduler {
       }
       // A slot is free, and as many threads as the cap already wait on helpers: one more that no one waits for
       // would only be one more process up. The helpers behind it take the slot.
-      if (!helpers.has(s.id) && waiting >= cap) {
-        lines.set(s.id, SLOT_WAIT)
-        ceiled++
+      // Held this long, it goes through: a wait that never returns must not hold every new thread for good.
+      if (!helpers.has(s.id) && waiting >= cap && !this.throughRoom(s.id, waiting)) {
+        if (!this.cappedSince.has(s.id)) this.cappedSince.set(s.id, this.now())
+        ceiled.push(s.id)
         continue
       }
       if (!helpers.has(s.id)) waiting++
@@ -529,7 +558,8 @@ export class ThreadScheduler {
     }
     // Rows still wait on the cap: idle harnesses give their slots up, and
     // the next pass starts the rows behind them.
-    const wanted = back + (low ? 0 : capped.length + ceiled)
+    // A row the waiting room holds cannot use a freed slot: no harness is put down for it.
+    const wanted = back + (low ? 0 : capped.length)
     if (wanted > 0 && this.reg.reclaimIdle) {
       const { freed, nextAt } = this.reg.reclaimIdle(wanted)
       if (freed > 0) this.schedule()
@@ -545,6 +575,8 @@ export class ThreadScheduler {
     for (const s of starts) this.inFlight.add(s.id)
     const running = taken + starts.length
     capped.forEach((id, at) => lines.set(id, capLine(running, cap, low, back + at)))
+    for (const id of ceiled) lines.set(id, roomLine(running, cap, waiting))
+    this.armFloor([...capped, ...ceiled])
     for (const s of starts) {
       this.lines.delete(s.id)
       void this.reg
@@ -562,7 +594,7 @@ export class ThreadScheduler {
     }
     // Lines: push only what changed, drop what left the queue. A place in line moves with every start, for every row
     // behind it: a row that already says one takes its new one once per `lineGapMs`, a new reason at once.
-    const places = low ? new Set<string>() : new Set(capped)
+    const places = low ? new Set<string>() : new Set([...capped, ...ceiled])
     const now = Date.now()
     const wait = this.placesAt + this.lineGapMs - now
     let moved = false
@@ -596,6 +628,22 @@ export class ThreadScheduler {
     }
   }
 
+  /** A pass when the first of these rows reaches the floor, unless one is already set for sooner. */
+  private armFloor(held: readonly string[]): void {
+    let next = Infinity
+    for (const id of held) {
+      const since = this.cappedSince.get(id)
+      if (since !== undefined && !this.pastFloor(id)) next = Math.min(next, since + ROOT_FLOOR_MS)
+    }
+    if (next === Infinity || this.disposed) return
+    if (this.floorTimer) clearTimeout(this.floorTimer)
+    this.floorTimer = setTimeout(() => {
+      this.floorTimer = null
+      this.schedule()
+    }, Math.max(0, next - this.now()))
+    this.floorTimer.unref?.()
+  }
+
   /** Why a queued row waits, as it stands now (the line before a pass has pushed one). */
   describe(session: Pick<SessionMeta, 'id' | 'after'>): QueuedLine {
     if (this.atCallerCap(session.id)) return SLOT_WAIT
@@ -620,6 +668,8 @@ export class ThreadScheduler {
     this.order.clear()
     this.placed.clear()
     this.cappedSince.clear()
+    if (this.floorTimer) clearTimeout(this.floorTimer)
+    this.floorTimer = null
     // No thread is left waiting on a scheduler that is gone.
     for (const b of this.backs.splice(0)) b.grant()
     if (this.placesTimer) clearTimeout(this.placesTimer)
@@ -646,6 +696,11 @@ const SLOT_WAIT: QueuedLine = queuedLine(SLOT_WAIT_WORDS)
 function queuedLine(detail: string): QueuedLine {
   // The legacy line kept its detail lower-case after the word.
   return { line: legacyActivity('Queued', detail[0]!.toLowerCase() + detail.slice(1)), detail }
+}
+
+/** A row the waiting room holds (`waitingRoom`): slots are free, but as many threads as the cap wait on helpers. */
+function roomLine(running: number, cap: number, waiting: number): QueuedLine {
+  return queuedLine(`${running} of ${cap} running, ${waiting} waiting on helpers`)
 }
 
 /** A wait on the cap: how many run, and the row's place among the threads the next free slots go to (`ahead`,

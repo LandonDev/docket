@@ -1498,7 +1498,14 @@ async function waitForAgent(
   // it is answered at once, and what had settled stays uncollected for the next wait.
   const raced = async <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> => {
     const got = await ended(p)
-    if (!slot || steered(got) || wasAborted(got)) return got
+    if (!slot || wasAborted(got)) return got
+    if (steered(got)) {
+      // Another thread's word (a master's, the starter's) takes the slot back as an answer does: the turn goes on to
+      // act on it. The person's own message, and a board order (his press), wait for nothing.
+      const heard = got[STEERED]
+      if (heard.from && !heard.order) await Promise.race([slot.back(), aborted])
+      return got
+    }
     const back = await ended(slot.back())
     return steered(back) || wasAborted(back) ? back : got
   }
