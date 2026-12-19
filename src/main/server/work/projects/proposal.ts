@@ -1,0 +1,125 @@
+import type { ProjectEdit, ProjectMember, ProjectProposal, ProjectReview, WorkspaceProject } from '@shared/work/workspaceProjects'
+import type { LifeosProject } from './mirrors'
+import { count, digest, emptyMember, listOf, revision, type Inventory } from './catalog'
+
+export function projectRules(text: string, workspace: string[]): string {
+  const lines = new Set(workspace.flatMap(block => block.split(/\r?\n/).map(line => line.trim())))
+  const rules = text.split(/\r?\n/).filter(line => !lines.has(line.trim())).join('\n').trim()
+  if (Buffer.byteLength(rules) > 2048) throw new Error('Project rules can use up to 2,048 bytes.')
+  return rules
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+const byKey = (a: ProjectMember, b: ProjectMember) => a.kind === b.kind && a.ref === b.ref
+const lifeId = (members: ProjectMember[]) => members.find(m => m.kind === 'lifeos')?.ref ?? null
+
+function draft(sector: string, name: string, m: ProjectMember): WorkspaceProject {
+  return {
+    id: digest([sector, m.kind, m.ref]), name, lifeosProjectId: lifeId([m]), homeLinkId: m.homeLinkId,
+    branch: m.branch, state: 'active', steps: [], rules: '', updatedAt: 0, members: [m], threads: m.threads, pending: []
+  }
+}
+
+/** Edits name only rows in this server-built list. A client never supplies a grant, a LifeOS id to adopt or a checkout. */
+export function editProjects(data: Inventory, projects: WorkspaceProject[], edits: ProjectEdit[]): void {
+  function get(id: string) {
+    const p = projects.find(item => item.id === id)
+    if (!p) throw new Error('Review the project list again.')
+    if (p.pending.length) throw new Error('This project is still syncing. Try again when both sides are ready.')
+    return p
+  }
+  for (const edit of edits) {
+    const p = get(edit.projectId)
+    switch (edit.op) {
+      case 'rename': p.name = edit.name; break
+      case 'rules': p.rules = projectRules(edit.rules, data.workspaceRules); break
+      case 'archive': p.state = edit.archived ? 'archived' : 'active'; break
+      case 'setHome': {
+        if (edit.homeLinkId && !data.repos.some(r => r.homeLinkId === edit.homeLinkId))
+          throw new Error('Choose a repo linked to this workspace.')
+        p.homeLinkId = edit.homeLinkId
+        p.branch = p.homeLinkId ? edit.branch : null
+        break
+      }
+      case 'merge': {
+        const into = get(edit.into)
+        if (p === into) throw new Error('Choose another project to merge into.')
+        into.members.push(...p.members)
+        into.lifeosProjectId ??= p.lifeosProjectId
+        into.threads = count(into)
+        projects.splice(projects.indexOf(p), 1)
+        break
+      }
+      case 'moveOut': {
+        const m = p.members.find(row => row.kind === edit.member.kind && row.ref === edit.member.ref)
+        if (!m || p.members.length < 2) throw new Error('Choose a member of a merged project.')
+        p.members = p.members.filter(row => row !== m)
+        p.lifeosProjectId = lifeId(p.members)
+        p.threads = count(p)
+        const separate = draft(data.sector, edit.name, m)
+        separate.id = digest([p.id, 'move', m.kind, m.ref, p.updatedAt, projects.map(item => item.id)])
+        projects.push(separate)
+        break
+      }
+    }
+  }
+  const seen = new Set<string>()
+  for (const p of projects) for (const m of p.members) {
+    const key = m.kind + ':' + m.ref
+    if (seen.has(key)) throw new Error('This row belongs to two projects. Review its links.')
+    seen.add(key)
+  }
+}
+
+export function propose(data: Inventory, life: LifeosProject[], review: ProjectReview, now: number): ProjectProposal {
+  const cutoff = now - (review.days ?? 120) * 86_400_000
+  const earlier: ProjectProposal['earlier'] = []
+  const projects = structuredClone(data.projects)
+  const used = (row: ProjectMember) => projects.some(p => p.members.some(m => byKey(row, m)))
+  const candidates: ProjectMember[] = []
+  const code = data.rows.filter(m => m.kind === 'code')
+  for (const m of code) {
+    if (used(m)) continue
+    if (m.archived || m.lastUsed === null || m.lastUsed < cutoff) {
+      earlier.push({ ...m, reason: m.archived ? 'archived' : 'idle' })
+    } else candidates.push(m)
+  }
+  const repoName = (m: ProjectMember) => data.repos.find(r => r.homeLinkId === m.homeLinkId)?.name
+  const added = candidates.map(m => {
+    const alone = code.filter(other => other.homeLinkId === m.homeLinkId && !other.archived).length === 1
+    return draft(data.sector, alone ? repoName(m) ?? m.name : m.name, m)
+  })
+  projects.push(...added)
+  const mirrors = data.rows.filter(m => m.kind === 'lifeos')
+  for (const row of life) {
+    const mirror = mirrors.find(m => m.ref === row._id)
+    const member = mirror ?? emptyMember('lifeos', row._id, row.name)
+    if (used(member) || row.status !== 'active') continue
+    // A shared repo name alone does not identify one of its branches.
+    const names = added.filter(p => same(p.members[0]!.name, row.name))
+    const matches = names.length ? names : added.filter(p => same(repoName(p.members[0]!) ?? '', row.name))
+    const match = matches.length === 1 ? matches[0] : undefined
+    if (match && !match.lifeosProjectId) {
+      match.members.push(member)
+      match.name = row.name
+      match.lifeosProjectId = row._id
+      match.threads = count(match)
+    } else {
+      const project = draft(data.sector, row.name, member)
+      if (mirror?.archived || code.some(m => m.archived && same(m.name, row.name))) project.state = 'done'
+      projects.push(project)
+    }
+  }
+  for (const m of mirrors) {
+    if (used(m)) continue
+    // Keep a mirror with its own LifeOS identity even when the project is finished.
+    const project = draft(data.sector, m.name, m)
+    project.state = 'done'
+    projects.push(project)
+  }
+  editProjects(data, projects, review.edits ?? [])
+  const list = { ...listOf(data), projects }
+  const toCreate = projects.filter(p => !p.lifeosProjectId && p.state === 'active' && !p.pending.length)
+    .map(p => ({ projectId: p.id, name: p.name }))
+  return { ...list, revision: digest([revision(list), data.revision, review, toCreate]), earlier, toCreate }
+}
