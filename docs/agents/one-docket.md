@@ -756,8 +756,10 @@ A cleared thread reads its true state without the mark (`needMark`,
 `features/needMark.ts`): a thread waiting on a question or approval
 reads **Waiting** in muted ink and stays under Overview’s Waiting
 filter, a failed one Failed, a stopped one Stopped. The tab’s count, the
-side column and Overview’s counts drop with it. A master’s raised items
-and failed steps keep the board’s own Dismiss.
+side column and Overview’s counts drop with it. A master’s own failed
+turn is its thread’s need: the same record clears it, here and in the
+brief (`ClearedOfMaster.failure`, `needsOf`), until the status moves. A
+master’s raised items and failed steps keep the board’s own Dismiss.
 
 Two limits. Two asks under one unchanged status are one clear. The
 phone and Classic receive the record and do not read it yet.

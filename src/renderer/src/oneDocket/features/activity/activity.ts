@@ -96,8 +96,8 @@ export type ActivityRow = Pick<
   clear?: readonly NeedTarget[]
   /** Its held sends he cleared, by id: `withHeldSends` leaves them out. */
   clearedSends?: readonly string[]
-  /** A master's questions he cleared, for `needsOf`: its own and its agents', and its batch threads' by id. */
-  clearedOfMaster?: { ask: boolean; threads: readonly string[] }
+  /** What he cleared of a master, for `needsOf`: its own question and its agents', its batch threads' by id, its own failed turn. */
+  clearedOfMaster?: { ask: boolean; threads: readonly string[]; failure: boolean }
   /** What the agents under it wait on him for ("An agent has a question"), unless the thread itself waits. */
   askNeed?: string
   /** Its waiting Outbox sends, its agents' too, as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
@@ -358,14 +358,16 @@ export function projectActivity(
             (!t.asks || agentsCleared(t.id))
           )
         })
-        .map((t) => t.id)
+        .map((t) => t.id),
+      // Its own failed turn is its own need: the record that clears the row clears it in the brief too.
+      failure: cleared
     }
     const needsYou =
       (ownNeed && !cleared) ||
       !!asking ||
       (!!brief &&
         !!clearedOfMaster &&
-        needsOf(brief, now, { ask: clearedOfMaster.ask, thread: (t) => clearedOfMaster.threads.includes(t.id) }).length > 0)
+        needsOf(brief, now, { ask: clearedOfMaster.ask, thread: (t) => clearedOfMaster.threads.includes(t.id), failure: clearedOfMaster.failure }).length > 0)
     const clear: NeedTarget[] = [
       ...(ownNeed && !cleared ? [{ ref, own: m.status }] : []),
       ...(asking ?? []).map((asker) => ({ ref: refOf(asker), own: asker.status }))
@@ -444,7 +446,7 @@ export function projectActivity(
         ...(cleared ? { needCleared: true } : {}),
         ...(clear.length ? { clear } : {}),
         ...(m.clearedNeed?.sends?.length ? { clearedSends: m.clearedNeed.sends } : {}),
-        ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length) ? { clearedOfMaster } : {}),
+        ...(clearedOfMaster && (clearedOfMaster.ask || clearedOfMaster.threads.length || clearedOfMaster.failure) ? { clearedOfMaster } : {}),
         askNeed: (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,

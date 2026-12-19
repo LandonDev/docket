@@ -145,21 +145,22 @@ export type MasterNeed =
 /**
  * What he cleared by hand of a master's needs (`needCleared`, src/shared/needEnds.ts), as a reader that
  * holds the threads' records says it: `ask` when the master's own question and its agents' are all
- * cleared, `thread` for a batch thread whose question is. A raised item, a failed step and a failed
- * turn are never cleared this way: they keep the board's own Dismiss and seen marks.
+ * cleared, `thread` for a batch thread whose question is, `failure` when the master's own failed turn
+ * is: that turn is the thread's own need, so the thread's record covers it until its status moves.
+ * A raised item and a failed step are never cleared this way: they keep the board's own Dismiss and seen marks.
  */
-export type ClearedOfMaster = { ask?: boolean; thread?: (thread: HeldMaster['threads'][number]) => boolean }
+export type ClearedOfMaster = { ask?: boolean; thread?: (thread: HeldMaster['threads'][number]) => boolean; failure?: boolean }
 
 /**
  * Every thing only he can do for a master, in the order `needsHim` says them: the menu says the first, the Masters page lists them all.
- * `cleared` leaves out the questions he cleared by hand; a reader that gives none lists them all.
+ * `cleared` leaves out the questions and the failed turn he cleared by hand; a reader that gives none lists them all.
  */
 export function needsOf(brief: HeldMaster, now: number, cleared?: ClearedOfMaster): MasterNeed[] {
   const needs: MasterNeed[] = openNeeds(brief.needs, now).map((n) => ({ kind: 'item', id: n.id, title: n.title, ...(n.detail ? { detail: n.detail } : {}), at: n.at }))
   if (!needEnds.question(brief.status, brief.asks) && !cleared?.ask) needs.push({ kind: 'ask' })
   for (const t of brief.threads) if (!needEnds.question(t.status, t.asks) && !cleared?.thread?.(t)) needs.push({ kind: 'thread', id: t.id, host: t.host, title: t.title })
   if (brief.failedStep && brief.seen?.step !== stepToken(brief)) needs.push({ kind: 'step', name: brief.failedStep.name, at: brief.failedStep.at })
-  if (brief.failure && !brief.failure.cap && brief.seen?.turn !== turnToken(brief)) needs.push({ kind: 'failure', summary: brief.failure.summary, ...(brief.failure.at !== undefined ? { at: brief.failure.at } : {}) })
+  if (brief.failure && !brief.failure.cap && brief.seen?.turn !== turnToken(brief) && !cleared?.failure) needs.push({ kind: 'failure', summary: brief.failure.summary, ...(brief.failure.at !== undefined ? { at: brief.failure.at } : {}) })
   return needs
 }
 

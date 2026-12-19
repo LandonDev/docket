@@ -33,7 +33,7 @@ export function useMasterNeed(item: Item, now: number, visible: boolean) {
     const { host, sessionId } = item.row.ref
     const brief = masterFeed.getSnapshot().masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
     const cleared = item.row.clearedOfMaster
-    const need = brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id) })[0]
+    const need = brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })[0]
     return need && needWords(need)
   })
 }

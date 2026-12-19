@@ -112,6 +112,18 @@ describe('needsOf', () => {
     expect(needsOf(b, NOW, { ask: true, thread: (t) => t.id === 'c1' }).map(needWords)).toEqual(['Pick a board look', 'Lane C needs you', 'Tests failed'])
     expect(needsOf(b, NOW, {})).toEqual(needsOf(b, NOW))
   })
+
+  it('leaves out its own failed turn once he cleared it, and keeps a raised item and a failed step', () => {
+    const b = brief({
+      status: 'error',
+      needs: [{ id: 'n1', title: 'Pick a board look', at: NOW }],
+      failedStep: { name: 'Gate', at: NOW - MIN },
+      failure: { summary: 'The harness died mid-turn', cap: false }
+    })
+    expect(needsOf(b, NOW).map((n) => n.kind)).toEqual(['item', 'step', 'failure'])
+    expect(needsOf(b, NOW, { failure: true }).map((n) => n.kind)).toEqual(['item', 'step'])
+    expect(needsOf(b, NOW, { ask: true }).map((n) => n.kind)).toEqual(['item', 'step', 'failure'])
+  })
 })
 
 describe('ackMaster', () => {

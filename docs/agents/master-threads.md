@@ -1221,8 +1221,9 @@ this is the short one.
   src/shared/needEnds.ts; src/main/server/needClear.ts; one-docket.md
   "Clearing a Needs you"). The line takes the record through
   lib/threads/needLinePort.ts, which Classic leaves empty. A master's
-  raised items and failed steps keep the board's Dismiss
-  (`batch.clearNeed`).
+  own failed turn is cleared with its thread's record (`needsOf`'s
+  `cleared.failure`); its raised items and failed steps keep the board's
+  Dismiss (`batch.clearNeed`).
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
   paused, `queueAdd` whispers it into the live turn as a `<user-steer>`

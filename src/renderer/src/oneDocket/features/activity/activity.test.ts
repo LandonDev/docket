@@ -536,11 +536,27 @@ describe('a need he cleared by hand', () => {
       expect(row).toMatchObject({ needsYou: true, clear: [{ ref: ref('d'), own: 'waiting' }], clearedOfMaster: { threads: ['c'] } })
     })
 
-    it('clears its own question, and never a failed turn', () => {
+    it('clears its own question', () => {
       const own = shown([master({ status: 'waiting', clearedNeed: { at, own: 'waiting' } })])
       expect(own).toMatchObject({ needsYou: false, needCleared: true, clearedOfMaster: { ask: true } })
-      const failed = shown([master({ status: 'error', failure: { summary: 'The harness died', at: now - 9 } as SessionMeta['failure'] })])
-      expect(failed.needsYou).toBe(true)
+    })
+
+    it('clears its own failed turn with the same record, until its status moves', () => {
+      const failure = { summary: 'The harness died', at: now - 9 } as SessionMeta['failure']
+      const failed = shown([master({ status: 'error', failure })])
+      expect(failed).toMatchObject({ needsYou: true, clear: [{ ref: ref('m'), own: 'error' }] })
+      const cleared = shown([master({ status: 'error', failure, clearedNeed: { at, own: 'error' } })])
+      expect(cleared).toMatchObject({ needsYou: false, needCleared: true, clearedOfMaster: { failure: true } })
+      expect(cleared.clear).toBeUndefined()
+      // A record of another status is none: the host drops `own` when the status moves, and a stale one clears nothing.
+      const stale = shown([master({ status: 'error', failure, clearedNeed: { at, own: 'waiting' } })])
+      expect(stale.needsYou).toBe(true)
+    })
+
+    it('keeps a batch thread that asks after he cleared the failed turn', () => {
+      const failure = { summary: 'The harness died', at: now - 9 } as SessionMeta['failure']
+      const row = shown([master({ status: 'error', failure, clearedNeed: { at, own: 'error' } }), meta('c', { masterId: 'm', status: 'waiting' })])
+      expect(row).toMatchObject({ needsYou: true, clear: [{ ref: ref('c'), own: 'waiting' }] })
     })
   })
 })
