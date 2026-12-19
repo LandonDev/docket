@@ -4,7 +4,7 @@ import { Jobs, type JobRow } from '../eta/jobs'
 import { Rounds } from '../eta/rounds'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import type { Principal } from '@shared/capabilities'
-import { FILLED_KEY, Ledger, beforeHereFor, factsOfWorkspace, firstLandingOf, isHisCall, startLedger } from './ledger'
+import { FILLED_KEY, Ledger, type FillResult, beforeHereFor, factsOfWorkspace, firstLandingOf, isHisCall, startLedger } from './ledger'
 import type { LedgerRow } from './facts'
 
 const DAY = 86_400_000
@@ -239,7 +239,7 @@ describe('the fill', () => {
     // A row made before the born columns: its model is not invented.
     db.prepare(`UPDATE sessions SET born_model=NULL, born_reasoning=NULL WHERE id='b'`).run()
     const l = ledger()
-    const done = await new Promise<{ rows: number; full: boolean }>((resolve) => l.fill(resolve))
+    const done = await new Promise<FillResult>((resolve) => l.fill(resolve))
     expect(done).toMatchObject({ rows: 2, full: true })
     expect(JSON.parse(String((db.prepare('SELECT value FROM settings WHERE key=?').get(FILLED_KEY) as { value: string }).value))).toMatchObject({ rows: 2 })
     expect(rows().map((r) => [r.session_id, r.end, r.born_model, r.tier])).toEqual([
@@ -247,9 +247,18 @@ describe('the fill', () => {
       ['b', 'given-up', null, 'high/fable-5-2']
     ])
     expect(l.fillNow(NOW - 90 * DAY)).toBe(0)
-    const again = await new Promise<{ rows: number; full: boolean }>((resolve) => l.fill(resolve))
-    expect(again).toEqual({ rows: 0, ms: expect.any(Number), full: false })
+    const again = await new Promise<FillResult>((resolve) => l.fill(resolve))
+    expect(again).toEqual({ rows: 0, ms: expect.any(Number), longest: expect.any(Number), full: false })
     expect(rows()).toHaveLength(2)
+  })
+
+  it('says when it stops on an error, and writes no marker so the next boot tries again', async () => {
+    db.exec('CREATE TABLE eta_jobs (id INTEGER PRIMARY KEY)')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const done = await new Promise<FillResult>((resolve) => ledger().fill(resolve))
+    warn.mockRestore()
+    expect(done).toMatchObject({ rows: 0, full: true, error: expect.stringContaining('no such column') })
+    expect(db.prepare('SELECT 1 FROM settings WHERE key=?').get(FILLED_KEY)).toBeUndefined()
   })
 
   it('reads a workspace’s rows and masters, and gives fewer cases when a batch setting is gone', () => {
@@ -262,12 +271,16 @@ describe('the fill', () => {
     }
     store.insertSession(meta('gone', { isMaster: true }))
     store.setSetting('batch:m', JSON.stringify({ rules: { land: 'as-they-finish' }, steps: [{ id: 'land', kind: 'land' }, { id: 'gate', kind: 'gate' }, { id: 'ship', kind: 'shell' }], finishedAt: NOW }))
-    db.prepare(`INSERT INTO batch_timeline (master_id, at, kind, session_id, payload) VALUES ('m', ?, 'step', NULL, ?)`).run(NOW, JSON.stringify({ stepId: 'gate', stepStatus: 'failed' }))
+    const step = db.prepare(`INSERT INTO batch_timeline (master_id, at, kind, session_id, payload) VALUES (?, ?, 'step', NULL, ?)`)
+    step.run('m', NOW, JSON.stringify({ stepId: 'gate', stepStatus: 'failed' }))
+    // A step the batch no longer names, and a batch whose setting is gone: counted nowhere.
+    step.run('m', NOW, JSON.stringify({ stepId: 'old', stepStatus: 'failed' }))
+    step.run('gone', NOW, JSON.stringify({ stepId: 'gate', stepStatus: 'passed' }))
     expect(l.rows('code:wl_2')).toHaveLength(8)
     expect(l.rows('code:wl_2', { days: 0.5 })).toHaveLength(0)
     const masters = l.masters('code:wl_2')
     expect(masters.find((m) => m.masterId === 'm')).toEqual({ masterId: 'm', steps: ['as-they-finish', 'gate', 'a shell step'], runs: { gate: { passed: 0, failed: 1 } }, threads: 4, finishedAt: NOW })
-    expect(masters.find((m) => m.masterId === 'gone')).toMatchObject({ steps: null, finishedAt: null })
+    expect(masters.find((m) => m.masterId === 'gone')).toMatchObject({ steps: null, runs: {}, finishedAt: null })
     expect(l.facts('code:wl_2').map((f) => f.id)).toEqual(['first-landing', 'models', 'changes'])
     expect(l.beforeHere('code:wl_3')).toBe('')
     expect(l.beforeHere('code:wl_2', { now: ['Limited now: none.'] }).split('\n')[2]).toBe('Limited now: none.')
