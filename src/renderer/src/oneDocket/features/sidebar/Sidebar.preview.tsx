@@ -10,7 +10,7 @@ import { Sidebar } from "./Sidebar";
 // The preview's fresh app stylesheet omits feature sheets loaded by the renderer.
 const styles = readFileSync(new URL("./sidebar.css", import.meta.url), "utf8");
 
-type Scene = "loading" | "empty" | "project" | "chats" | "offline" | "mixed" | "states" | "projects";
+type Scene = "loading" | "empty" | "project" | "chats" | "offline" | "mixed" | "states" | "projects" | "job" | "many";
 const box = "preview-box";
 const mac = "preview-mac";
 const identity = workspaceIdentity({
@@ -35,10 +35,21 @@ const linked = workspaceIdentity({
   })),
 });
 
+// A job with no repo: one place, so no heading, and its threads may be filed under a LifeOS project.
+const solo = workspaceIdentity({
+  primary: box, box, ownOrder: [], workOn: new Set([box]), reachable: new Set([box]), links: [],
+  workspaces: [
+    { environmentId: box, id: "job", kind: "work", sector: "guide", name: "Trail guide", path: "/guide", git: false, createdAt: 1 },
+  ] as Parameters<typeof workspaceIdentity>[0]["workspaces"],
+});
+
 /** Every state a card can be in, with enough resting rows to judge the list by. */
-function states(now: number, row: (title: string, props?: Partial<ActivityRow>) => ActivityRow, places: string[]) {
+function states(now: number, row: (title: string, props?: Partial<ActivityRow>) => ActivityRow, places: string[], more = 0) {
   const at = (index: number) => {
     const workspaceId = places[index % places.length];
+    // A code project's name is on no row. A job's thread may sit in a LifeOS project, which its row names.
+    if (workspaceId === "job") return { workspace: { host: box, workspaceId }, scope: "work" as const,
+      ...(index ? { projectName: "Spring edition", lifeosProject: true } : { projectName: undefined }) };
     return { workspace: { host: box, workspaceId }, projectName: workspaceId === "site" ? "Site" : "Maps" };
   };
   const ago = (minutes: number) => now - minutes * 60000;
@@ -58,6 +69,8 @@ function states(now: number, row: (title: string, props?: Partial<ActivityRow>) 
     ...["Old index", "Old glossary", "Old credits", "Old captions"].map((title, index) =>
       child(title, { createdAt: ago(1600), updatedAt: ago(1400 + index) })),
     child("Resize the photos", { createdAt: ago(40), updatedAt: ago(12) }),
+    // The folded master says this thread needs him. With a second repo it runs there and keeps that repo's mark.
+    child("Pick the title font", { ...at(1), createdAt: ago(40), status: "waiting", latestStep: "Serif or sans for the chapter titles?" }),
     ...["Review the captions", "Check the map links", "Set the page order", "Proof the index"].map((title, index) =>
       child(title, { createdAt: ago(40), ...working(38 - index, "Reading chapter " + (index + 2)) })),
     row("Redraw the ridge trail map", { ...at(1), ...working(17, "Tracing the switchbacks above the lake", 64), done: 3, total: 5 }),
@@ -72,6 +85,8 @@ function states(now: number, row: (title: string, props?: Partial<ActivityRow>) 
     row("Compare the two ferry routes", { ...at(1), ...rested(260, "The evening route is shorter"), threadType: "chat" }),
     row("Price the print run", { ...at(0), ...rested(1300, "Two quotes in the notes") }),
     row("Draft the back cover", { ...at(1), ...rested(1700, "Three drafts to choose from") }),
+    ...Array.from({ length: more }, (_, index) =>
+      row("Proof page " + (index + 1), { ...at(0), ...rested(1800 + index * 7, "Read and marked") })),
   ];
 }
 
@@ -90,7 +105,10 @@ function sample(scene: Scene): ActivitySnapshot {
     forecast: { at: now + 120000 } as ActivityRow["forecast"], estimatedPercent: 60,
   });
   const recent = row("Correct the trail names", { done: 7, total: 7 });
-  const rows = scene === "states" || scene === "projects" ? states(now, row, scene === "states" ? ["site"] : ["site", "maps"])
+  const rows = scene === "states" ? states(now, row, ["site"])
+  : scene === "projects" ? states(now, row, ["site", "maps"])
+  : scene === "job" ? states(now, row, ["job"])
+  : scene === "many" ? states(now, row, ["site"], 45)
   : scene === "empty" ? [] : scene === "chats" ? [
     row("Plan a weekend walk", { workspace: null, projectName: undefined }),
     row("Find the park hours", { workspace: null, projectName: undefined, scope: "work" }),
@@ -119,10 +137,10 @@ export function SidebarPreview({ scene = "project", selected, finished = false }
     return () => { registry.remove(mac); registry.remove(box); };
   }, [scene]);
   const snapshot = sample(scene);
-  const workspaceKey = scene === "projects" ? "job:guide" : "code:wl_site";
+  const workspaceKey = scene === "projects" || scene === "job" ? "job:guide" : "code:wl_site";
   saveFinished("sidebar", workspaceKey, finished);
   const ports = {
-    identity: scene === "projects" ? linked : identity, activity: scene === "loading" ? null : { getSnapshot: () => snapshot },
+    identity: scene === "projects" ? linked : scene === "job" ? solo : identity, activity: scene === "loading" ? null : { getSnapshot: () => snapshot },
     interest: () => () => {}, navigate: () => {}, openThread: () => {},
     getRoute: () => scene === "chats"
       ? { version: 2, kind: "chats", workspaceKey: "workChats" }
