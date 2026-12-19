@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ServerPush } from '@shared/contract'
@@ -151,6 +152,27 @@ export class MacPublish {
 }
 
 export const hasReleaseCheckout = (cwd: string): boolean => existsSync(join(cwd, '.git'))
+
+/** `security find-identity -v -p codesigning`'s list names a Developer ID Application identity. */
+export const hasSigningIdentity = (listed: string): boolean => /"Developer ID Application: [^"]+"/.test(listed)
+
+let signing: boolean | undefined
+/**
+ * Whether this Mac can sign a release: a "Developer ID Application" identity is in its Keychain, as
+ * release-publish.sh looks for one (`security find-identity -v -p codesigning`, which lists identities by name and
+ * reads no key). Asked once per process and kept; said in peer.register so the box never asks a Mac that cannot sign
+ * (remote/macChoice.ts `canPublish`). Undefined off a Mac, and when the question itself failed: not known.
+ */
+export function canSign(platform: NodeJS.Platform = process.platform, run: (cmd: string, args: string[]) => string = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })): boolean | undefined {
+  if (platform !== 'darwin') return undefined
+  if (signing !== undefined) return signing
+  try {
+    signing = hasSigningIdentity(run('security', ['find-identity', '-v', '-p', 'codesigning']))
+  } catch {
+    return undefined
+  }
+  return signing
+}
 
 /** A Windows host never offers to publish (docs/agents/windows-host.md); the Mac, and a Linux instance standing in for it in a proof, do. */
 export const macPublishOffers = (platform: NodeJS.Platform = process.platform): string[] =>

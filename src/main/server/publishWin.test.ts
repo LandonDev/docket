@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { WIN_COMMAND, WindowsHalf } from './publishWin'
+
+const SHA = 'c0ffee0000000000000000000000000000000000'
+
+function rig(opts: { tagAt?: string; exit?: number; lines?: string[] } = {}) {
+  const gits: string[] = []
+  const shells: { run: string; cwd: string }[] = []
+  const removed: string[] = []
+  const half = new WindowsHalf({
+    root: '/data/gates/abc/publish',
+    git: async (args) => {
+      gits.push(args.join(' '))
+      return args[0] === 'rev-parse' ? `${opts.tagAt ?? SHA}\n` : ''
+    },
+    shell: (run, cwd, onLine) => {
+      shells.push({ run, cwd })
+      for (const l of opts.lines ?? []) onLine(l)
+      return { done: Promise.resolve({ code: opts.exit ?? 0, signal: null }), stop: () => {} }
+    },
+    remove: async (dir) => void removed.push(dir)
+  })
+  return { half, gits, shells, removed }
+}
+
+describe("the Windows half built from the release's tag", () => {
+  it('runs release-publish-win.sh in a clean tree of its own at the tag, then removes the tree', async () => {
+    const r = rig({ lines: ['phase › windows', 'windows: temp-code-1.0.537-setup.exe: uploaded and checked', 'phase ✓ windows 4m02s'] })
+    const lines: string[] = []
+    const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, (l) => lines.push(l)).done
+    expect(out).toEqual({ ok: true, text: 'temp-code-1.0.537-setup.exe: uploaded and checked' })
+    expect(r.gits[0]).toBe('fetch -q --no-tags origin +refs/tags/v1.0.537:refs/tags/v1.0.537')
+    expect(r.gits).toContain('worktree add --detach --force /data/gates/abc/publish/windows-1.0.537 v1.0.537')
+    expect(r.shells).toEqual([{ run: WIN_COMMAND, cwd: '/data/gates/abc/publish/windows-1.0.537' }])
+    expect(WIN_COMMAND).toMatch(/nice -n 10 sh scripts\/release-publish-win\.sh$/)
+    // Removed after, however it ended.
+    expect(r.gits.at(-2)).toBe('worktree remove --force /data/gates/abc/publish/windows-1.0.537')
+    expect(r.removed.at(-1)).toBe('/data/gates/abc/publish/windows-1.0.537')
+    expect(lines[0]).toBe('== the Windows files of v1.0.537, built here from a clean tree at the tag')
+  })
+
+  it('builds nothing when the tag names another commit than the release', async () => {
+    const r = rig({ tagAt: 'beef'.repeat(10) })
+    const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done
+    expect(out).toEqual({ ok: false, text: "the tag v1.0.537 names beefbeefbe, not the release's commit c0ffee0000" })
+    expect(r.shells).toEqual([])
+  })
+
+  it("says the script's own reason when it fails", async () => {
+    const r = rig({ exit: 1, lines: ['proof ✗ windows the upload of latest.yml failed 6 times: GitHub answered 503, log /x/windows.log'] })
+    const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done
+    expect(out).toEqual({ ok: false, text: 'the upload of latest.yml failed 6 times: GitHub answered 503, log /x/windows.log' })
+    expect(r.removed).toContain('/data/gates/abc/publish/windows-1.0.537')
+  })
+})

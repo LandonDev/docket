@@ -403,7 +403,9 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, handleBatch, setBatches, stepRunKey } from './batch'
+import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
+import { WindowsHalf } from './publishWin'
+import { releaseState } from '@shared/releaseFeed'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, looks as currentLooks, pressRefusal, previewCallsOf, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
@@ -424,7 +426,7 @@ import { gateQueue, lineName } from './gateQueue'
 import { STATUS_STALE_LINE } from './notesPrompts'
 import { StatusWake } from './statusWake'
 import { BoardWatch } from './boardWatch'
-import { hasReleaseCheckout, LocalPublish, MacPublish } from './remote/macPublish'
+import { canSign, hasReleaseCheckout, LocalPublish, MacPublish } from './remote/macPublish'
 import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
@@ -1863,7 +1865,8 @@ export async function startServer(
     registration: (envId) => ({
       ...relayServer.registration(envId),
       ...machineSaid(options.machine),
-      hasReleaseCheckout: hasReleaseCheckout(hostJobs.publish.checkout())
+      hasReleaseCheckout: hasReleaseCheckout(hostJobs.publish.checkout()),
+      canSign: canSign()
     }),
     registerFailed: (envId, why) => {
       linkRefusals.note(envId, `host=${envId}`, 'peer.register', why ?? 'no answer')
@@ -3660,6 +3663,17 @@ export async function startServer(
     publish: onMac ? localPublish : peerPublish,
     announce: (version) => releaseAnnouncer.announce(version),
     version: build.version,
+    // The publish step reads the feed before it asks a Mac and before it says failed (shared/releaseFeed.ts), and
+    // here, off the Mac, builds a release's Windows files from its tag when the Mac's pass left them out (publishWin.ts).
+    releaseState: (version) => releaseState(version),
+    ...(onMac
+      ? {}
+      : {
+          windowsHalf: new WindowsHalf({
+            root: join(treesRootOf(options.dataDir ?? dirname(dbPath)), 'publish'),
+            shell: (run, cwd, onLine) => spawnShellStep(run, cwd, onLine)
+          })
+        }),
     // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
     landing: (id) => mergeReviews()?.landing(id) ?? null,
     // A branch the batch held lands at its end as a landing does: rebased and gated again once an earlier one has moved the target.

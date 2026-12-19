@@ -36,3 +36,26 @@ export interface PublishRun {
   version: string | null
   text: string
 }
+
+/**
+ * No Mac that can publish is reachable now (remote/peerPublish.ts `resolveMac`): the publish step waits for `mac`
+ * and starts by itself when it is linked again (batch.ts), instead of failing or falling to a Mac that cannot sign.
+ * `why` is the reason in a few words: "it is not linked", "it has no signing identity".
+ */
+export class PublishWaits extends Error {
+  constructor(
+    readonly mac: string,
+    readonly why: string
+  ) {
+    super(`waiting for ${mac}: ${why}`)
+    this.name = 'PublishWaits'
+  }
+}
+
+/** The Mac dropped off the link while its publish ran: the release may be out all the same, so the feed is read. */
+export class MacWentOffline extends Error {
+  constructor() {
+    super('the Mac went offline during the publish')
+    this.name = 'MacWentOffline'
+  }
+}

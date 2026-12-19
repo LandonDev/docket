@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { macChoice } from './macChoice'
 
 /** A registry of who registered: platform (none for an older build) and the key each socket proved. */
-function calls(hosts: Record<string, { platform?: string; hasReleaseCheckout?: boolean; key: string | null }>) {
+function calls(hosts: Record<string, { platform?: string; hasReleaseCheckout?: boolean; canSign?: boolean; key: string | null }>) {
   return {
-    info: (id: string) => (id in hosts ? ({ hasReleaseCheckout: hosts[id].hasReleaseCheckout, build: hosts[id].platform ? { platform: hosts[id].platform } : null } as never) : null),
+    info: (id: string) => (id in hosts ? ({ hasReleaseCheckout: hosts[id].hasReleaseCheckout, canSign: hosts[id].canSign, build: hosts[id].platform ? { platform: hosts[id].platform } : null } as never) : null),
     registrantOf: (id: string) => hosts[id]?.key,
     registeredIds: () => Object.keys(hosts)
   }
@@ -54,7 +54,7 @@ describe('macChoice', () => {
     expect(noGiver.release(['env_0'])).toBeNull()
   })
 
-  it('skips missing checkouts even on the thread and giver Macs, unless pinned', () => {
+  it('skips a Mac with no checkout or no signing identity, on the thread, the giver and his pick alike', () => {
     const deps = {
       calls: calls({
         mini: { key: 'mini', hasReleaseCheckout: false },
@@ -66,6 +66,11 @@ describe('macChoice', () => {
     const online = deps.calls.registeredIds()
     expect(macChoice(deps).release(online, 'mini')).toBe('old')
     expect(macChoice(deps).release(['mini', 'giver'], 'mini')).toBeNull()
-    expect(macChoice({ ...deps, releaseMac: () => 'mini' }).release(online)).toBe('mini')
+    // His pick that cannot publish is passed over for a Mac that can; with none, the publish waits.
+    expect(macChoice({ ...deps, releaseMac: () => 'mini' }).release(online)).toBe('old')
+    expect(macChoice({ ...deps, releaseMac: () => 'mini' }).release(['mini', 'giver'])).toBeNull()
+    const signing = { calls: calls({ pro: { key: 'pro', canSign: false }, air: { key: 'air', canSign: true } }), giverKey: () => 'pro', releaseMac: () => 'pro' }
+    expect(macChoice(signing).release(['pro', 'air'])).toBe('air')
+    expect(macChoice(signing).canPublish('pro')).toBe(false)
   })
 })
