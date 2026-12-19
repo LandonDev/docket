@@ -7,11 +7,12 @@ export type ComposerDraft = { segments: ComposerSegment[]; attachments: Attachme
 
 const drafts = new Map<string, ComposerDraft>()
 
+function isEmpty(draft: ComposerDraft): boolean {
+  return draft.attachments.length === 0 && draft.segments.every((s) => 'text' in s && s.text.trim().length === 0)
+}
+
 export function saveComposerDraft(sessionId: string, draft: ComposerDraft): void {
-  const empty =
-    draft.attachments.length === 0 &&
-    draft.segments.every((s) => 'text' in s && s.text.trim().length === 0)
-  if (empty) drafts.delete(sessionId)
+  if (isEmpty(draft)) drafts.delete(sessionId)
   else drafts.set(sessionId, draft)
 }
 
@@ -67,11 +68,20 @@ export function draftField(id: string): DraftField | undefined {
 }
 
 // Run before the new field mounts and release after its layout cleanup
-// saves the edited draft. A send leaves no draft to restore.
+// saves the edited draft. A send leaves no draft to restore. A draft the
+// store already holds stays, before the owner's: an empty owner must not
+// delete it.
 export function borrowComposerDraft(id: string) {
   const owner = draftField(id)
   if (!owner?.take) return
-  saveComposerDraft(id, owner.take())
+  const mine = owner.take()
+  const stored = drafts.get(id)
+  if (!stored) saveComposerDraft(id, mine)
+  else if (!isEmpty(mine))
+    drafts.set(id, {
+      segments: [...stored.segments, { text: '\n\n' }, ...mine.segments],
+      attachments: [...stored.attachments, ...mine.attachments]
+    })
   return () => {
     if (draftField(id) !== owner) return
     const edited = takeComposerDraft(id)

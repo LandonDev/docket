@@ -491,8 +491,9 @@ No field shows for an archived thread, a computer that is not online, a
 link that may not send, or a harness the computer lacks
 (`useComposerAsks`). When one of these turns true under words he typed,
 the field stays, read-only, with the reason under the hairline: Archived,
-the computer’s state in `hostWords`, or the refusal. The words stay in
-the thread’s draft.
+the computer’s state in `hostWords`, the refusal, or “Not available”
+when the computer is in no named state. The words stay in the thread’s
+draft.
 
 ### Peek
 

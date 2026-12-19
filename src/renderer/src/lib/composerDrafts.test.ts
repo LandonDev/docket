@@ -49,3 +49,21 @@ it("keeps edits for the next mount when the covered owner closes during a handof
   expect(draftField("handoff")).toBeUndefined();
   expect(takeComposerDraft("handoff")).toEqual(edited);
 });
+
+it("keeps a stored draft when a borrow finds the owner empty, and puts it before an owner's words", () => {
+  const stored = { segments: [{ text: "stored" }], attachments: [zip] };
+  let mine = { segments: [{ text: "" }], attachments: [] as Attachment[] };
+  const close = registerDraftField("merge", { take: () => mine, hasChips: () => false, restore: () => {} });
+  saveComposerDraft("merge", stored);
+  borrowComposerDraft("merge");
+  expect(takeComposerDraft("merge")).toEqual(stored);
+
+  mine = { segments: [{ text: "mine" }], attachments: [] };
+  saveComposerDraft("merge", stored);
+  borrowComposerDraft("merge");
+  expect(takeComposerDraft("merge")).toEqual({
+    segments: [{ text: "stored" }, { text: "\n\n" }, { text: "mine" }],
+    attachments: [zip],
+  });
+  close();
+});

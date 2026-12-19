@@ -89,15 +89,12 @@ function Field({ id, compactable, actions, live, blocked, chips, onOpen }: Field
     }
     // The store may hold words the peek or the full thread just saved, and
     // the thread's own composer may stay mounted under Overview with words
-    // of its own. Take the stored draft first: the borrow writes the
-    // composer's draft over the store's, and an empty one would delete it.
-    const stored = takeComposerDraft(id)
+    // of its own: the borrow leaves both in the store, the stored one first.
     const release = borrowComposerDraft(id)
-    const borrowed = takeComposerDraft(id)
-    if (stored) show(stored)
-    if (borrowed) show(borrowed)
+    const saved = takeComposerDraft(id)
+    if (saved) show(saved)
     const unregister = registerDraftField(id, {
-      hasChips: () => false,
+      hasChips: () => !!held.current,
       take: () => {
         const taken = draft()
         held.current = undefined
