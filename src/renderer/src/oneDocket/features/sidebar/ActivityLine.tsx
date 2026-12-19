@@ -8,13 +8,14 @@ import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { StatusMark, STATUS_WORD, threadStateOf } from "../../../components/ui/status";
-import { dayTime, duration } from "../../../lib/duration";
+import { dayTime } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { causeWords } from "../../../surfaces/threads/master/boardModel";
 import { tallyRender } from "../../../lib/devRenders";
 import { sameData } from "../../../lib/keptValue";
-import type { ActivityHost } from "../activity/activity";
+import { clocked, type ActivityHost } from "../activity/activity";
+import { Elapsed } from "../activity/Elapsed";
 import { ProjectMark } from "../layout/ProjectMark";
 import { finished, type Item } from "./scope";
 
@@ -86,8 +87,8 @@ export const ActivityLine = memo(function ActivityLine({
   lines.delete(title);
   lines.delete(section);
   const done = finished(item);
-  const besideTitle = done && !item.project && !showHost && row.activeElapsed == null;
-  const finishTime = done && <span className={cn("shrink-0 tabular-nums", (!showHost || row.activeElapsed != null) && "ml-auto")}>{dayTime(row.updatedAt)}</span>;
+  const besideTitle = done && !item.project && !showHost && !clocked(row);
+  const finishTime = done && <span className={cn("shrink-0 tabular-nums", (!showHost || clocked(row)) && "ml-auto")}>{dayTime(row.updatedAt)}</span>;
   if (editing && rename) return (
     <div className="px-2 py-2" data-thread-row="">
       <InlineRename
@@ -134,9 +135,9 @@ export const ActivityLine = memo(function ActivityLine({
                 );
               })
             )}
-            {(row.activeElapsed != null || eta) && (
+            {(clocked(row) || eta) && (
               <span className="local-pair flex-wrap">
-                {row.activeElapsed != null && <span>{duration(row.activeElapsed)}</span>}
+                <Elapsed row={row} />
                 {finishTime}
                 {eta && (
                   <span className="ml-auto inline-flex gap-1">
@@ -168,7 +169,7 @@ export const ActivityLine = memo(function ActivityLine({
                     <HostGlyph environmentId={row.environmentId} />
                   </span>
                 )}
-                {row.activeElapsed == null && finishTime}
+                {!clocked(row) && finishTime}
               </span>
             )}
             {!batch && <Counts item={item} />}

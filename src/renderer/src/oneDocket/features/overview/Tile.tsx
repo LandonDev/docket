@@ -4,7 +4,9 @@ import { PanelRight } from '../../../chrome/icons'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
 import { StatusMark } from '../../../components/ui/status'
-import { duration, dayTime } from '../../../lib/duration'
+import { dayTime } from '../../../lib/duration'
+import { clocked } from '../activity/activity'
+import { Elapsed } from '../activity/Elapsed'
 import { sameData } from '../../../lib/keptValue'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import type { ThreadRef } from '../../ports'
@@ -41,7 +43,7 @@ function Finish({ item, now, elapsed, panel }: Pick<TileProps, 'item' | 'now'> &
   return (
     <div className="ov-finish">
       {state && <span>{state}</span>}
-      {elapsed && <span>{duration(row.activeElapsed!)}</span>}
+      {elapsed && <Elapsed row={row} />}
       {percent != null && (
         <>
           <strong className="text-foreground">{percent}%</strong>
@@ -109,10 +111,10 @@ export const Tile = memo(
                 <div className="ov-busy">
                   <StatusMark state="working" word={false} />
                   <span className="truncate">{lines.busy}</span>
-                  {row.activeElapsed != null && <span>{duration(row.activeElapsed)}</span>}
+                  <Elapsed row={row} />
                 </div>
               )}
-              <Finish item={item} now={now} panel={!!children} elapsed={!lines.busy && row.activeElapsed != null} />
+              <Finish item={item} now={now} panel={!!children} elapsed={!lines.busy && clocked(row)} />
             </div>
             {row.isMaster && <MiniBoard {...{ item, now, inspect }} panel={!!children} />}
           </div>

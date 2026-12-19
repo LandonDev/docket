@@ -8,6 +8,7 @@ import * as linkAccess from "../../../lib/linkMay";
 import * as native from "../../../lib/native";
 import { devRenders } from "../../../lib/devRenders";
 import { dayTime } from "../../../lib/duration";
+import { clockForTest } from "../../../lib/turnClock";
 import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
 import { mixedWorkspaces } from "../activity/membership";
 import type { FramePorts, Route } from "../../ports";
@@ -565,6 +566,38 @@ it("drops a newly read result without rendering its neighbor and uses the latest
   expect(devRenders.activityLine).toBe(before);
   fireEvent.click(screen.getByText("First"));
   expect(next.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: first.ref }));
+});
+
+it("moves a running row's time each second without rendering the row, and leaves a still row alone", () => {
+  vi.useFakeTimers();
+  try {
+    const start = Date.UTC(2026, 0, 1, 12);
+    vi.setSystemTime(start);
+    const { ports } = setup([
+      row("Build", { activeSince: start - 59_000, activeElapsed: null }),
+      row("Held", { status: "paused", activeSince: null, activeElapsed: 30_000 }),
+    ]);
+    const view = render(<Sidebar ports={ports} />);
+    const times = () => [...view.container.querySelectorAll("[data-thread-row]")].map(el => /\d+m \d+s|\d+[ms]/.exec(el.textContent ?? "")?.[0]);
+    expect(times()).toEqual(["59s", "30s"]);
+    const rows = devRenders.activityLine;
+    const leaves = devRenders.activityElapsed;
+    const seen: unknown[] = [];
+    for (let i = 0; i < 10; i++) {
+      act(() => void vi.advanceTimersByTime(1000));
+      seen.push(times()[0]);
+    }
+    expect(seen).toEqual(["1m", "1m 1s", "1m 2s", "1m 3s", "1m 4s", "1m 5s", "1m 6s", "1m 7s", "1m 8s", "1m 9s"]);
+    expect(times()[1]).toBe("30s");
+    expect(devRenders.activityLine).toBe(rows);
+    // Ten ticks, one leaf: the paused row's time read no clock.
+    expect(devRenders.activityElapsed - leaves).toBe(10);
+    expect(clockForTest.listeners()).toBe(1);
+    view.unmount();
+    expect(clockForTest.listeners()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows an unread result when the master is missing without adding a tab badge", () => {

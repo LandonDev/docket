@@ -7,7 +7,7 @@ import type { ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import { visibleByDefault } from '../activity/membership'
 import { withHeldSends } from '../activity/heldSends'
-import type { ActivityHost, ActivityRow, ActivitySnapshot } from '../activity/activity'
+import { elapsedAt, type ActivityHost, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
 
 export const views = ['Workspaces', 'Catch-up', 'Inspector', 'Timeline'] as const
@@ -218,7 +218,7 @@ export function liveForecast({ row, host }: Item) {
 /** Keep the same third of the axis for the future, even when an estimate expires. */
 export function timeline(item: Item, now: number, minutes: number) {
   const span = minutes * 60000
-  const elapsed = item.row.activeElapsed
+  const elapsed = elapsedAt(item.row, now)
   const eta = liveForecast(item)
   const end = item.state === 'Running' && eta ? eta.at : now
   return {

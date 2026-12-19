@@ -9,7 +9,7 @@ import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
 import { displayStatus } from '../displayStatus'
 import { askWords } from '../../../lib/threads/askNeed'
-import { turnElapsed } from '../../../lib/turnClock'
+import { isTurnActive, turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
 import { boardGroupOf, waitOf } from '../../../surfaces/threads/master/boardModel'
 
@@ -85,9 +85,22 @@ export type ActivityRow = Pick<
   /** Its waiting Outbox sends, its agents' too, as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
   heldNeed?: string
   stalled: boolean
+  /** When its running stretch began, while its clock runs on a computer in reach: a leaf reads the
+   *  second hand against it (`elapsedAt`), so the time moves without a new row. Null for a still span. */
+  activeSince: number | null
+  /** A span that stands still: a paused stretch, or what a computer out of reach last counted. */
   activeElapsed: number | null
   estimatedPercent: number | null
 }
+
+type Clocked = Pick<ActivityRow, 'activeSince' | 'activeElapsed'>
+
+/** A row's working time at `now`: the running clock, else its still span, else none. */
+export const elapsedAt = (row: Clocked, now: number): number | null =>
+  row.activeSince != null ? Math.max(0, now - row.activeSince) : row.activeElapsed
+
+/** Whether the row shows a working time at all. */
+export const clocked = (row: Clocked): boolean => row.activeSince != null || row.activeElapsed != null
 
 export type ActivitySnapshot = {
   version: 1
@@ -117,23 +130,23 @@ function timed(row: ActivityRow, host: ActivityHost | undefined, now: number): A
   const { status, busySince, treeFrozenActiveElapsed, frozenActiveElapsed, pausedAt } = row
   const frozen =
     frozenActiveElapsed ?? (pausedAt != null && busySince != null ? pausedAt - busySince : null)
-  const activeElapsed =
-    busySince == null && status !== 'paused'
-      ? null
-      : turnElapsed(
-          { status, busySince, treeFrozenActiveElapsed, frozenActiveElapsed: frozen, blocks: [] },
-          at
-        )
+  const clock = { status, busySince, treeFrozenActiveElapsed, frozenActiveElapsed: frozen, blocks: [] }
+  const timedNow = busySince != null || status === 'paused'
+  // A running stretch on a computer in reach is a start, not a span: a span would make a new row
+  // on every refresh, and the time would move only when one came.
+  const activeSince = timedNow && !disconnected && isTurnActive(clock) ? busySince! : null
+  const activeElapsed = timedNow && activeSince == null ? turnElapsed(clock, at) : null
   const stalled =
     !!row.busyWith?.notStarted || row.busyWith?.quietSince != null || isStaleWatch(row, at)
   if (
     forecast === row.forecast &&
     estimatedPercent === row.estimatedPercent &&
+    activeSince === row.activeSince &&
     activeElapsed === row.activeElapsed &&
     stalled === row.stalled
   )
     return row
-  return { ...row, forecast, estimatedPercent, activeElapsed, stalled }
+  return { ...row, forecast, estimatedPercent, activeSince, activeElapsed, stalled }
 }
 
 /** Select once per native thread, even when its workspace is also its link origin. */
@@ -369,6 +382,7 @@ export function projectActivity(
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,
         stalled: false,
+        activeSince: null,
         activeElapsed: null,
         estimatedPercent: null,
         busySince: m.busySince,

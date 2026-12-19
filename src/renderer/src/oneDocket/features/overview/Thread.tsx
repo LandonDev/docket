@@ -4,7 +4,9 @@ import { Tip, TruncateTip } from '../../../components/tip'
 import { StatusMark, STATUS_WORD } from '../../../components/ui/status'
 import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
-import { clockTime, dayTime, duration } from '../../../lib/duration'
+import { clockTime, dayTime } from '../../../lib/duration'
+import { clocked } from '../activity/activity'
+import { Elapsed } from '../activity/Elapsed'
 import { chordKey } from '../../../lib/keys'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
@@ -55,9 +57,9 @@ export function Timing({ item, now, grouped = false, compact = false, showNoEsti
         />
       )}
       {status && <span className="truncate">{status}</span>}
-      {showElapsed && row.activeElapsed != null && (
+      {showElapsed && clocked(row) && (
         <span className="ov-duration">
-          {duration(row.activeElapsed)}
+          <Elapsed row={row} />
           {noEstimate && <span className={compact ? 'sr-only' : undefined}>, no estimate</span>}
         </span>
       )}
@@ -72,7 +74,7 @@ export function Timing({ item, now, grouped = false, compact = false, showNoEsti
           <span>{dayTime(row.updatedAt, now)}</span>
         </Tip>
       ) : (
-        noEstimate && row.activeElapsed == null && <span>No estimate</span>
+        noEstimate && !clocked(row) && <span>No estimate</span>
       )}
     </span>
   )
@@ -131,7 +133,7 @@ export function Thread({
     <div className="ov-line" data-active={active || undefined}>
       <ItemButton
         className="ov-row"
-        data-resting={(grouped && !context && item.state === 'Finished' && row.activeElapsed == null) || undefined}
+        data-resting={(grouped && !context && item.state === 'Finished' && !clocked(row)) || undefined}
         data-overview-key={item.key}
         aria-keyshortcuts="Space"
         onClick={open}

@@ -3,6 +3,7 @@ import type { HeldMaster } from '@shared/mastersRules'
 import { briefOfMeta, foldMasterPush, type MastersByHost } from '@shared/mastersMenu'
 import type { SessionMeta } from '../../../lib/tcserver/types'
 import {
+  elapsedAt,
   projectActivity,
   selectActivity,
   threadKey,
@@ -72,8 +73,10 @@ describe('activity rows', () => {
       done: null,
       forecast: null,
       estimatedPercent: null,
-      activeElapsed: 100
+      activeSince: now - 100,
+      activeElapsed: null
     })
+    expect(elapsedAt(rows[0], now)).toBe(100)
     expect(rows[1]).toMatchObject({
       ref: ref('b'),
       model: 'opus',
@@ -118,10 +121,9 @@ describe('activity rows', () => {
       estimatedPercent: 70,
       latestStep: 'Checking the result'
     })
-    expect(selectActivity(s, {}, now + 500)[0]).toMatchObject({
-      estimatedPercent: 99,
-      activeElapsed: 600
-    })
+    const later = selectActivity(s, {}, now + 500)[0]
+    expect(later).toMatchObject({ estimatedPercent: 99, activeSince: now - 100 })
+    expect(elapsedAt(later, now + 500)).toBe(600)
     expect(selectActivity(s, {}, now + 300_000)[0]).toMatchObject({
       estimatedPercent: null,
       forecast: null
@@ -228,6 +230,16 @@ describe('activity rows', () => {
       selectActivity(s, { project: { host: 'box', workspaceId: 'repo', projectId: 'p' } }, now)
     ).toHaveLength(2)
     expect(selectActivity(s, { host: 'mac' }, now)).toHaveLength(1)
+  })
+
+  it('keeps a running row the same row as time passes, so its time alone moves', () => {
+    const s = snapshot([meta('a')])
+    const [first] = selectActivity(s, {}, now)
+    const [later] = selectActivity(s, {}, now + 5000)
+    expect(later).toBe(first)
+    expect([elapsedAt(first, now), elapsedAt(first, now + 5000)]).toEqual([100, 5100])
+    // A clock ahead of the host's start never reads below zero.
+    expect(elapsedAt(first, now - 1000)).toBe(0)
   })
 
   it('freezes clocks and distinguishes a known wait from a stalled item', () => {
