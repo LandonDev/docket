@@ -2,6 +2,7 @@ import { memo, useContext, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { isCompactCommand, isQueuedCommand } from '@shared/compactCommand'
 import { refusalWords } from '../../../chrome/Composer'
 import { SendButton } from '../../../chrome/ComposerBar'
+import { Button } from '../../../components/ui/button'
 import { useComposerAsks } from '../../../chrome/composerAsks'
 import { COMPACTING_HARNESSES, decideComposerAction } from '../../../lib/composerAction'
 import { borrowComposerDraft, type ComposerDraft, registerDraftField, saveComposerDraft, takeComposerDraft } from '../../../lib/composerDrafts'
@@ -13,6 +14,7 @@ import { asHarness, isOpenStatus, sessionStore, useSessionMetaValue } from '../.
 import type { SessionMeta } from '../../../lib/tcserver/types'
 import { hasPendingQuestion } from '../../../lib/threadStripModel'
 import { type SessionActions, SessionActionsContext } from '../../../surfaces/threadChat'
+import type { ThreadRef } from '../../ports'
 import type { Item } from './model'
 
 // The field shows words alone. A draft with files or chips stays whole
@@ -37,7 +39,20 @@ const statusOf = (meta: SessionMeta) => meta.status
 const harnessOf = (meta: SessionMeta) => asHarness(meta.provider)
 const archivedOf = (meta: SessionMeta) => !!meta.archived
 
-function Field({ id, compactable, actions }: { id: string; compactable: boolean; actions: SessionActions }) {
+type FieldProps = {
+  id: string
+  compactable: boolean
+  actions: SessionActions
+  // The panel holds a live transcript: an empty field shows only then.
+  live: boolean
+  // Why he cannot send now. A field that holds words stays, read-only.
+  blocked: string | null
+  // Chips wait for this thread: the draft is the full composer's to show.
+  chips: boolean
+  onOpen: () => void
+}
+
+function Field({ id, compactable, actions, live, blocked, chips, onOpen }: FieldProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   // A draft the field cannot show, kept as it came.
   const held = useRef<ComposerDraft>(undefined)
@@ -53,23 +68,34 @@ function Field({ id, compactable, actions }: { id: string; compactable: boolean;
     const el = field.current
     const draft = (): ComposerDraft =>
       held.current ?? { segments: el?.value ? [{ text: el.value }] : [], attachments: [] }
+    // Put a draft before what the field holds.
     function show(saved: ComposerDraft) {
+      const base = held.current
       const text = el?.value ?? ''
-      if (plain(saved) && el) {
+      if (!base && plain(saved) && el) {
         const more = segmentsText(saved.segments)
         el.value = text && more ? more + '\n\n' + text : more || text
         setFilled(!!el.value.trim())
         return
       }
-      held.current = text ? { ...saved, segments: [...saved.segments, { text: '\n\n' + text }] } : saved
+      const rest = base?.segments ?? (text ? [{ text: '\n\n' + text }] : [])
+      held.current = {
+        segments: [...saved.segments, ...rest],
+        attachments: [...saved.attachments, ...(base?.attachments ?? [])]
+      }
       if (el) el.value = ''
+      setFilled(false)
       setRich(true)
     }
-    // The thread's own composer may stay mounted under Overview with the
-    // draft in it: borrow it, and give it back below once ours is saved.
+    // The store may hold words the peek or the full thread just saved, and
+    // the thread's own composer may stay mounted under Overview with words
+    // of its own. Take the stored draft first: the borrow writes the
+    // composer's draft over the store's, and an empty one would delete it.
+    const stored = takeComposerDraft(id)
     const release = borrowComposerDraft(id)
-    const saved = takeComposerDraft(id)
-    if (saved) show(saved)
+    const borrowed = takeComposerDraft(id)
+    if (stored) show(stored)
+    if (borrowed) show(borrowed)
     const unregister = registerDraftField(id, {
       hasChips: () => false,
       take: () => {
@@ -77,6 +103,7 @@ function Field({ id, compactable, actions }: { id: string; compactable: boolean;
         held.current = undefined
         if (el) el.value = ''
         setFilled(false)
+        setRich(false)
         return taken
       },
       restore: (refused, reason) => {
@@ -96,12 +123,15 @@ function Field({ id, compactable, actions }: { id: string; compactable: boolean;
     }
   }, [id])
 
+  // Files or chips: the draft opens whole in the peek.
+  const whole = rich || chips
+
   function send(invert: boolean, compactFirst = false) {
     const el = field.current
     const text = el?.value.trim()
     const session = sessionStore.get(id)
     const meta = sessionStore.metaOf(id)
-    if (!el || !text || !meta) return
+    if (!el || !text || !meta || blocked || whole) return
     const intent = decideComposerAction({
       busy: isOpenStatus(meta.status),
       paused: meta.status === 'paused',
@@ -120,15 +150,26 @@ function Field({ id, compactable, actions }: { id: string; compactable: boolean;
     setNote(undefined)
   }
 
-  if (rich) return null
+  const shown = whole ? live || rich || filled : filled || (live && !blocked)
+  // The textarea stays mounted through every state: it holds his words.
   return (
-    <div className="ov-reply" data-filled={filled || undefined}>
-      {note && <p className="ov-reply-note" role="status">{note}</p>}
+    <div className="ov-reply" hidden={!shown} data-filled={(filled && !blocked && !whole) || undefined}>
+      {whole ? (
+        <Button variant="ghost" size="xs" className="ov-reply-open font-normal text-muted-foreground hover:text-foreground" onClick={onOpen}>
+          Open draft
+        </Button>
+      ) : blocked ? (
+        <p className="ov-reply-note" data-quiet role="status">{blocked}</p>
+      ) : note && (
+        <p className="ov-reply-note" role="status">{note}</p>
+      )}
       <textarea
         ref={field}
         rows={1}
         aria-label="Reply"
         placeholder="Reply"
+        hidden={whole}
+        readOnly={!!blocked}
         onInput={event => {
           setFilled(!!event.currentTarget.value.trim())
           setNote(undefined)
@@ -151,13 +192,15 @@ function Field({ id, compactable, actions }: { id: string; compactable: boolean;
           }
         }}
       />
-      <SendButton
-        intent={decideComposerAction({ busy, paused, hasText: true, invert: false, midTurnDefault })}
-        compactable={compactable}
-        disabled={!filled}
-        onSubmit={send}
-        onPause={() => {}}
-      />
+      {!whole && (
+        <SendButton
+          intent={decideComposerAction({ busy, paused, hasText: true, invert: false, midTurnDefault })}
+          compactable={compactable}
+          disabled={!filled || !!blocked}
+          onSubmit={send}
+          onPause={() => {}}
+        />
+      )}
     </div>
   )
 }
@@ -165,9 +208,16 @@ function Field({ id, compactable, actions }: { id: string; compactable: boolean;
 /**
  * One line at the foot of a live panel that grows as he types. It holds the
  * thread's one draft while the panel shows: the same words open in the peek
- * and the full thread. A thread he cannot write to has none.
+ * and the full thread. A thread he cannot write to has none, but a field
+ * that holds words never leaves: it turns read-only and says why.
  */
-export const Reply = memo(function Reply({ item }: { item: Item }) {
+export const Reply = memo(function Reply({ item, live, away, onOpen }: {
+  item: Item
+  live: boolean
+  // The computer's state in words, while it is out of reach.
+  away?: string
+  onOpen: (ref: ThreadRef) => void
+}) {
   const { environmentId, ref } = item.row
   const id = ref.sessionId
   const actions = useContext(SessionActionsContext)
@@ -175,6 +225,11 @@ export const Reply = memo(function Reply({ item }: { item: Item }) {
   const archived = useSessionMetaValue(id, archivedOf)
   const asks = useComposerAsks(environmentId, harness, false)
   const chips = useSyncExternalStore(chipPort.subscribe, () => chipPort.get()?.count(id) ?? 0)
-  if (!actions || archived || item.host?.state !== 'online' || asks.refusal || chips) return null
-  return <Field key={id} id={id} actions={actions} compactable={COMPACTING_HARNESSES.has(harness) && asks.mayCompact} />
+  if (!actions) return null
+  const blocked = archived ? 'Archived' : away ?? (item.host?.state !== 'online' ? 'Not available' : asks.refusal)
+  return (
+    <Field key={id} id={id} actions={actions} live={live} blocked={blocked} chips={chips > 0}
+      onOpen={() => onOpen(ref)}
+      compactable={COMPACTING_HARNESSES.has(harness) && asks.mayCompact} />
+  )
 })

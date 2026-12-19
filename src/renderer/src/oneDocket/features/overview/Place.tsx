@@ -1,19 +1,22 @@
-import { createContext, useContext } from 'react'
-import { WorkspaceGlyph, workspaceLook } from '../../../chrome/WorkspaceGlyph'
+import { createContext, useContext, useSyncExternalStore } from 'react'
+import { WorkspaceGlyph } from '../../../chrome/WorkspaceGlyph'
 import { MessageMultiple } from '../../../chrome/icons'
 import { TruncateTip } from '../../../components/tip'
+import type { Row } from '../../frame/rows'
+import { workspaceLayout } from '../layout'
+import { tabAppearance } from '../layout/appearance'
 import type { Item } from './model'
 
-/** The key a workspace's look is saved under: a linked copy draws its leader's. */
-export const GlyphKey = createContext<(workspaceId: string) => string>((id) => id)
+/** Each workspace's tab row, by its key: where the tab bar reads a look from. */
+export const SpaceLooks = createContext<ReadonlyMap<string, Pick<Row, 'glyph' | 'repoId'>>>(new Map())
 
-/** A workspace's glyph as its tab draws it; the home's chats have none of their own. */
+/** A workspace's glyph, the one its tab draws; the home's chats have none of their own. */
 export function SpaceGlyph({ space }: { space: Item['space'] }) {
-  const keyOf = useContext(GlyphKey)
-  const workspaceId = space.target?.workspaceId
-  if (!workspaceId) return <MessageMultiple aria-hidden />
-  const key = keyOf(workspaceId)
-  return <WorkspaceGlyph {...workspaceLook(key)} projectKey={key} workspaceId={workspaceId} />
+  const row = useContext(SpaceLooks).get(space.key)
+  const layout = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot)
+  if (!space.target) return <MessageMultiple aria-hidden />
+  const look = tabAppearance(space.key, row?.glyph ?? space.key, layout.look?.(space.key))
+  return <WorkspaceGlyph {...look.glyph} projectKey={space.key} workspaceId={row?.repoId} />
 }
 
 /**

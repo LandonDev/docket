@@ -11,10 +11,12 @@ import { useProjects, useWorkspaces } from '../../../lib/tcserver/workspaces'
 import { loadHost, useOutbox } from '../../../work/outbox/store'
 import { useOutboxWaiting, useWorkHosts } from '../../../lib/workSwitch'
 import { registry } from '../../../lib/connection'
+import { normalizeProjectPath } from '../../../lib/recents'
 import { useLastSeen, useSeenFloor } from '../../../lib/sessionSeen'
 import { useMinuteClock } from '../../../lib/turnClock'
 import { provisional } from '../../navigation/host'
 import { threadKey } from '../../navigation/routes'
+import { workspaceRows } from '../../frame/rows'
 import type { FramePorts, Store, ThreadRef } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
 import type { ResultsSnapshot } from '../results/entry'
@@ -30,7 +32,7 @@ import { dataset, flatten, groupBy, initial, section, select, views, type Criter
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { Peek } from './Peek'
 import { Panel } from './Panel'
-import { GlyphKey, SpaceGlyph } from './Place'
+import { SpaceGlyph, SpaceLooks } from './Place'
 import { keyOf, SideList, usePeekList, type SideRow } from './SideList'
 import { previewKeyDown, Thread } from './Thread'
 import { bareKey } from '../../../lib/keys'
@@ -153,6 +155,15 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const now = useMemo(() => minute || Date.now(), [minute])
   const workspaces = useWorkspaces()
   const aliases = useMemo(() => aliasKeys(workspaces), [workspaces])
+  // The tab bar's own rows, for every workspace: a place line draws its tab's look.
+  const looks = useMemo(() => {
+    const tabs = ports.identity?.tabs ?? []
+    const paths = new Set(tabs.map(tab =>
+      normalizeProjectPath((tab.job ? tab.job.home ?? tab.job.copies[0]! : tab.code[0]!.leader).path)))
+    return new Map(ports.identity
+      ? workspaceRows(ports.identity, paths, new Set(), new Map(), {}).map(row => [row.key as string, row])
+      : [])
+  }, [ports.identity])
   const data = useMemo(
     () => (activity ? dataset(activity, ports.identity, results, seen, floor, projects, waiting) : { items: [], spaces: [] }),
     [activity, ports.identity, results, seen, floor, projects, waiting]
@@ -488,7 +499,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
   }
   const filtered = data.items.length > 0 && !sameData(criteria, initial)
   return (
-    <GlyphKey value={aliases.workspaceId}>
+    <SpaceLooks value={looks}>
     <div className="ov" data-view={view}>
       <Controls {...{ view, choose, criteria, edit, scale, resize }} counts={counts} spaces={data.spaces} />
       <div className="ov-body" ref={body} {...peek.handlers}>
@@ -608,6 +619,6 @@ export function Overview({ ports }: { ports: FramePorts }) {
         )}
       </div>
     </div>
-    </GlyphKey>
+    </SpaceLooks>
   )
 }

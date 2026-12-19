@@ -70,13 +70,24 @@
 }
 .ov-reply textarea::placeholder { color: var(--muted-foreground) }
 .ov-reply:focus-within { border-top-color: var(--ring) }
-.ov-reply button {
+.ov-reply button:not(.ov-reply-open) {
   margin-bottom: 4px;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.ov-reply:not([data-filled]) button { opacity: 0 }
+.ov-reply:not([data-filled]) button:not(.ov-reply-open) { opacity: 0 }
+.ov-reply[hidden] { display: none }
+.ov-reply textarea:read-only { color: var(--muted-foreground) }
 .ov-reply-note {
   grid-column: 1 / -1;
   padding-top: 8px;
   color: var(--destructive);
+}
+/* Why a field that holds words cannot send now. */
+.ov-reply-note[data-quiet] { color: var(--muted-foreground) }
+/* A draft with files or chips: one muted line that opens it whole. */
+.ov-reply-open {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-block: 6px;
+  margin-left: -8px;
 }

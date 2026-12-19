@@ -95,7 +95,7 @@ const Transcript = memo(function Transcript(props: Props) {
   )
 })
 
-export function Tail({ item, visible, onStatus }: TailProps) {
+export function Tail({ item, visible, inspect, onStatus }: TailProps) {
   const panel = useRef<HTMLDivElement>(null)
   const paged = useRef<string | null>(null)
   const { environmentId, ref } = item.row
@@ -115,7 +115,7 @@ export function Tail({ item, visible, onStatus }: TailProps) {
       ) : visible && !matches && (offline || owner ? (
         <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
       ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}
-      {slot && slot !== snapshot && <Reply item={item} />}
+      {slot && <Reply item={item} live={slot !== snapshot} away={offline} onOpen={inspect} />}
     </div>
   )
 }

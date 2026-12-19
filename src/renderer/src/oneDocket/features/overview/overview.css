@@ -190,9 +190,6 @@
 .ov-space > .truncate {
   min-width: 0;
 }
-.ov-space-name {
-  color: var(--foreground);
-}
 /* Under a workspace's heading the icon column stays free for the project's glyph. */
 .ov-space[data-grouped] {
   margin-left: 24px;

@@ -425,6 +425,11 @@ children fit. The board makes no batch request.
 in a panel, a brief and a row: the workspace’s glyph in the title’s icon
 column, its name, then the project. Under a workspace’s own heading the
 line names the project alone, and a thread with no project has no line.
+The line is muted, so the title leads and the glyph carries the identity.
+The glyph is the tab’s: `SpaceGlyph` reads the tab row from `SpaceLooks`
+(`workspaceRows`, as the tab bar does) and the synced look from
+`workspaceLayout`, then draws `tabAppearance` of the two. The Workspaces
+headings draw the same glyph.
 The project’s own glyph goes before `.ov-project`, where the comment says.
 
 Tiles keep their places within a section. Filter, search, sort, workspace
@@ -457,14 +462,18 @@ new pages and pushes. A panel makes no extra request for status.
 A panel holding a live slot ends in one line, **Reply** (`Reply.tsx`).
 It is always there, muted under a hairline, and grows up to 132px as he
 types. The send control shows once there are words. A panel waiting for a
-slot, a brief and a row have none: Peek is their composer.
+slot, a brief and a row have none: Peek is their composer. A panel that
+loses its slot while its field holds words keeps the field until they go.
 
 The field holds the thread’s one draft from `lib/composerDrafts.ts` while
-the panel shows. One layout effect borrows the draft from a composer
-mounted underneath, takes the saved one and registers as the draft’s
-field. Its cleanup saves the words and hands them back, so Peek and the
+the panel shows. One layout effect takes the saved draft, then borrows
+from a composer mounted underneath and takes what that gave, and
+registers as the draft’s field. The order matters: a borrow saves the
+parked composer’s draft over the stored one, and an empty draft deletes
+it. Its cleanup saves the words and hands them back, so Peek and the
 full thread open with them. The field shows words alone. A draft with
-files or chips shows no field and stays whole for the thread’s composer.
+files or chips stays whole for the thread’s composer: the line reads
+**Open draft**, and a press opens the peek on it.
 
 A send goes through `SessionActions.onSubmit`, as the composer’s does,
 with the intent from `decideComposerAction`: Enter sends, Shift+Enter
@@ -480,7 +489,10 @@ document. A panel that leaves saves its words to its own thread.
 
 No field shows for an archived thread, a computer that is not online, a
 link that may not send, or a harness the computer lacks
-(`useComposerAsks`).
+(`useComposerAsks`). When one of these turns true under words he typed,
+the field stays, read-only, with the reason under the hairline: Archived,
+the computer’s state in `hostWords`, or the refusal. The words stay in
+the thread’s draft.
 
 ### Peek
 
