@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyHarness, harnessIdentity, pickHarness } from './harness'
+import { applyHarness, debugPort, harnessIdentity, pickHarness } from './harness'
 
 describe('harness overrides', () => {
   it('keeps only the known keys, numbers as strings', () => {
@@ -23,6 +23,32 @@ describe('harness overrides', () => {
     const env: NodeJS.ProcessEnv = { TEMP_CODE_USER_DATA: '/env/userData' }
     applyHarness(env, { TEMP_CODE_USER_DATA: '/baked/userData', TEMP_CODE_DEBUG_PORT: '9230' })
     expect(env).toEqual({ TEMP_CODE_USER_DATA: '/env/userData', TEMP_CODE_DEBUG_PORT: '9230' })
+  })
+})
+
+describe('the debug port', () => {
+  const port = { TEMP_CODE_DEBUG_PORT: '9224' }
+  const isolated = { ...port, TEMP_CODE_USER_DATA: '/tmp/x/userData' }
+
+  it('opens in a dev build as it is given', () => {
+    expect(debugPort(isolated, false)).toBe('9224')
+    expect(debugPort(port, false)).toBe('9224')
+    expect(debugPort({}, false)).toBeNull()
+  })
+
+  it('opens in a packaged app only beside an isolated data folder', () => {
+    // The installed app on his own data: whoever holds the port presses as him.
+    expect(debugPort(port, true)).toBeNull()
+    expect(debugPort({ ...port, TEMP_CODE_USER_DATA: '' }, true)).toBeNull()
+    expect(debugPort(isolated, true)).toBe('9224')
+    expect(debugPort({ TEMP_CODE_USER_DATA: '/tmp/x/userData' }, true)).toBeNull()
+  })
+
+  it('opens in a packaged test copy whose bundle bakes both', () => {
+    // The updater's relaunch comes up with a clean environment: the baked block fills it before the rule reads it.
+    const env: NodeJS.ProcessEnv = {}
+    applyHarness(env, pickHarness({ TEMP_CODE_USER_DATA: '/tmp/x/userData', TEMP_CODE_DEBUG_PORT: 9230 }))
+    expect(debugPort(env, true)).toBe('9230')
   })
 })
 

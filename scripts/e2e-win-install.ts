@@ -180,7 +180,8 @@ async function run(): Promise<void> {
   }
 
   // ── the app on the desktop, with a debug port of its own ──
-  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', '${GUEST_CDP}', 'User')`)
+  // An installed app opens a debug port only beside a named data folder (src/main/harness.ts `debugPort`): the proof names the one the app takes on its own.
+  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', '${GUEST_CDP}', 'User'); [Environment]::SetEnvironmentVariable('TEMP_CODE_USER_DATA', '${DATA_DIR}', 'User')`)
   const started = await guest([vm('run-in-session'), app.exe], 120_000)
   check("the app starts on the standard user's desktop", started.code === 0, started.out.slice(0, 200))
   const openTunnel = (forwards: string[]): ReturnType<typeof Bun.spawn> =>
@@ -275,7 +276,7 @@ try {
     )
     check('the lent sign-in and the app data are gone from the guest', gone.out.trim().split('\n').pop() === 'False', gone.out.slice(-80))
   }
-  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', $null, 'User')`).catch(() => null)
+  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', $null, 'User'); [Environment]::SetEnvironmentVariable('TEMP_CODE_USER_DATA', $null, 'User')`).catch(() => null)
   tunnel?.kill()
   for (const t of extraTunnels) t.kill()
   if (startedRig) await guest([vm('down')], 300_000)

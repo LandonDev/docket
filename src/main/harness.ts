@@ -59,6 +59,17 @@ export function applyHarness(env: NodeJS.ProcessEnv, baked: Harness): void {
   }
 }
 
+/**
+ * The CDP port this boot opens, if any. A dev build takes the one it is given. A packaged app takes one only as an
+ * isolated instance (one with TEMP_CODE_USER_DATA, as every test seam asks): whoever holds the port drives the
+ * window, and so presses as him, so the installed app on his own data opens none whatever its environment says.
+ */
+export function debugPort(env: NodeJS.ProcessEnv, packaged: boolean): string | null {
+  const port = env.TEMP_CODE_DEBUG_PORT
+  if (!port || (packaged && !env.TEMP_CODE_USER_DATA)) return null
+  return port
+}
+
 /** Beside a test build's userData: what the build says it is, for a proof to read. */
 export const HARNESS_IDENTITY_FILE = 'harness-identity.json'
 

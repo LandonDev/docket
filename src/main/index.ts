@@ -87,9 +87,8 @@ if (process.env.TEMP_CODE_USER_DATA) {
   const ballastMb = Number(process.env.TEMP_CODE_E2E_BALLAST_MB ?? 0)
   if (ballastMb > 0) (globalThis as { __tcBallast?: Buffer }).__tcBallast = Buffer.alloc(ballastMb * 1024 * 1024, 1)
 }
-if (process.env.TEMP_CODE_DEBUG_PORT) {
-  app.commandLine.appendSwitch('remote-debugging-port', process.env.TEMP_CODE_DEBUG_PORT)
-}
+const cdpPort = debugPort(process.env, app.isPackaged)
+if (cdpPort) app.commandLine.appendSwitch('remote-debugging-port', cdpPort)
 // No page asks the resolver for a name by a hint: a live look's one way past its session's proxy (lookLive.ts).
 app.commandLine.appendSwitch('blink-settings', LOOK_BLINK_SETTINGS)
 // The renderer soak's window: shown inactive and never throttled (soakWindow.ts).

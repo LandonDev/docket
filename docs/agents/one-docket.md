@@ -786,8 +786,16 @@ and only Clear is refused.
 
 This guards one call. Every other local call still trusts the local
 socket as it did, the Outbox’s `mustBePerson` among them; asking the
-same mark there is a follow-up. A dev build with a debug port lets a
-local process drive the window itself; the installed app opens none.
+same mark there is a follow-up.
+
+Whoever holds a window’s debug port drives the window, and so presses
+as him. A dev build opens the port it is given. A packaged app opens
+one only as an isolated instance, with `TEMP_CODE_USER_DATA` set
+(`debugPort`, `src/main/harness.ts`), so the installed app on his data
+opens none from `TEMP_CODE_DEBUG_PORT` alone. The guard holds for the
+boot it runs in. A thread that changes the app or the way it starts
+before a restart is outside it: its files, both variables in its
+environment, or Chromium’s own `--remote-debugging-port` switch.
 
 A cleared thread reads its true state without the mark (`needMark`,
 `features/needMark.ts`): a thread waiting on a question or approval

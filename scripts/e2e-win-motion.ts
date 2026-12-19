@@ -190,7 +190,8 @@ async function run(): Promise<void> {
   rmSync(lent, { force: true })
   if (!check('a Claude sign-in is lent to the guest', sent.code === 0, sent.out.slice(0, 120))) return
 
-  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', '${GUEST_CDP}', 'User'); Get-Process ${APP_PROCESSES} -EA 0 | Stop-Process -Force -EA 0; Start-Sleep 3`)
+  // An installed app opens a debug port only beside a named data folder (src/main/harness.ts `debugPort`): the proof names the one the app takes on its own.
+  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', '${GUEST_CDP}', 'User'); [Environment]::SetEnvironmentVariable('TEMP_CODE_USER_DATA', '${DATA_DIR}', 'User'); Get-Process ${APP_PROCESSES} -EA 0 | Stop-Process -Force -EA 0; Start-Sleep 3`)
   const start = async (): Promise<Cdp> => {
     await guest([vm('run-in-session'), exe], 120_000)
     await sleep(4000)
@@ -223,7 +224,7 @@ try {
     `Get-Process ${APP_PROCESSES},claude,tc-computer -EA 0 | Stop-Process -Force -EA 0; Start-Sleep 3; Remove-Item -Force "$env:USERPROFILE\\.claude\\.credentials.json" -EA 0; Remove-Item -Recurse -Force '${DATA_DIR}', "$env:USERPROFILE\\.aliax" -EA 0; Test-Path "$env:USERPROFILE\\.claude\\.credentials.json"`,
   )
   check('the lent sign-in and the app data are gone from the guest', gone.out.trim().split('\n').pop() === 'False', gone.out.slice(-80))
-  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', $null, 'User')`).catch(() => null)
+  await ps(`[Environment]::SetEnvironmentVariable('TEMP_CODE_DEBUG_PORT', $null, 'User'); [Environment]::SetEnvironmentVariable('TEMP_CODE_USER_DATA', $null, 'User')`).catch(() => null)
   for (const t of tunnels) t.kill()
 }
 console.log(failures === 0 ? 'E2E WIN MOTION: PASS' : `E2E WIN MOTION: ${failures} FAILED`)

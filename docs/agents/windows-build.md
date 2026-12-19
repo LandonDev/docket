@@ -402,6 +402,12 @@ its own CDP port (9333 old, 9335 new): the installer inherits the old app's list
 and holds it while it starts the new app. Over SSH, list a standard user's desktop processes with
 `Get-Process`; a CIM query of them is refused.
 
+An installed app opens a debug port only beside `TEMP_CODE_USER_DATA` (`debugPort`, `src/main/harness.ts`;
+one-docket.md "Clearing a Needs you"). The updater pass bakes both into its builds. `e2e-win-install.ts` and
+`e2e-win-motion.ts` drive a real install, so they set both in the guest and name the folder the app takes on
+its own; with the variable set the app is an isolated instance, which skips the `docket://` registration.
+Neither has run in the rig since that change (2026-12-19).
+
 Unit tests: `src/main/windowFrame.test.ts` (window options per platform, the data folder),
 `scripts/winRelease.test.ts` (the release file list, the config, the release check),
 `src/main/updateInstall.test.ts` (the child sweep, taskkill's arguments, the install on quit,
