@@ -1,3 +1,4 @@
+import { browserPanePort } from "../../lib/browserPanePort";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { DUR } from "../../lib/ease";
 import type { PanelMotion, RightPanelProps } from "../RightPanel";
@@ -116,6 +117,9 @@ export function ThreadView(props: ThreadViewProps) {
     own
   );
   if (!root) return view;
+  // A layout's browser pane (lib/browserPanePort.ts): One Docket seats the thread beside its pages; Classic has none.
+  const Seat = browserPanePort.Seat;
+  const seatedView = Seat ? <Seat session={session}>{view}</Seat> : view;
   return (
     // Clipped on x alone: the arriving pane never paints over a split's neighbour, and popovers still overflow up.
     <div
@@ -123,7 +127,7 @@ export function ThreadView(props: ThreadViewProps) {
       className="relative flex min-h-0 min-w-0 flex-1 overflow-x-clip"
       style={pane.drawn ? ({ "--pane-width": `${pane.width ?? panel.width}px` } as CSSProperties) : undefined}
     >
-      {view}
+      {seatedView}
       {pane.drawn ? (
         <PaneRightPanel
           pane={session}

@@ -6,6 +6,7 @@ import { LOCAL_ENVIRONMENT_ID } from './connection/registry'
 import { macBridgeStore } from './macBridge'
 import { isWebMode } from './nativeWeb'
 import { threadResourcesStore } from './threadResources'
+import { browserPanePort } from './browserPanePort'
 
 /**
  * Where a dev server opens from this machine (docs/box.md "Dev servers on the
@@ -63,4 +64,10 @@ export function useCallPortOpen(callId: string | undefined): PortOpen | null {
 /** Open a dev server's URL in the default browser (the window's open handler hands it to the system). */
 export function openUrl(url: string): void {
   window.open(url, '_blank', 'noopener')
+}
+
+/** A port's Open: beside its thread in the browser pane where the layout has one (One Docket), else the system browser. */
+export function openPort(threadId: string | null, open: PortOpen): void {
+  if (threadId && browserPanePort.openPort?.(threadId, open.port)) return
+  openUrl(open.url)
 }

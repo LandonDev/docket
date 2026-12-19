@@ -5,6 +5,7 @@ import { AppShell, ShellBody, type ShellParts } from "../../shell/AppShell";
 import { settingsChunk } from "../../surfaces/chunks";
 import { shell, useShell } from "../../stores/shell";
 import { bindNeedLine } from "../features/clearNeed";
+import { bindBrowserPane } from "../features/browser";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import Frame from "../frame/Frame";
 
@@ -76,6 +77,8 @@ const releaseActivity = bindActivityCommand();
 import.meta.hot?.dispose(releaseActivity);
 const releaseNeedLine = bindNeedLine();
 import.meta.hot?.dispose(releaseNeedLine);
+const releaseBrowserPane = bindBrowserPane();
+import.meta.hot?.dispose(releaseBrowserPane);
 
 export default function OneApp() {
   return <AppShell Layout={OneLayout} />;

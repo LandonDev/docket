@@ -5,6 +5,11 @@ Everything here is scratch content: nothing comes from the person's own
 windows, and the repository is public. `computerFixtures.test.ts` holds every
 file to its schema and to the privacy guard.
 
+## `diff/`
+
+The observation diff (§4.4), one case a file (`{prev, next, expect}`): the TypeScript port
+(src/shared/computer/diff.ts, `diff.test.ts`) and the Mac reader (`DiffFixtureTests.swift`) read the same files.
+
 ## `wire/`
 
 Hand-written JSON-RPC frames, one file each, every one parsed by its schema

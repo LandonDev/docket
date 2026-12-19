@@ -1,0 +1,113 @@
+import { clipVisible } from '@shared/computer/diff'
+import type { ObservationLine } from '@shared/computer/observation'
+import { observationText, readTree, type IndexBook, type ReadTree } from '../../work/browser/box/ax'
+import { maskValues } from '../mask'
+import { frameNodes, pageFrames, type PageFrames } from './frames'
+import type { CdpLink } from './link'
+
+/** What one read of a page found: the observation text (masked, before any tail), and what acting on it needs. */
+export interface PageRead {
+  text: string
+  tree: ReadTree
+  frames: PageFrames
+  title: string
+  url: string
+  loading: boolean
+  width: number
+  height: number
+  /** element lines cut under the visible clip */
+  below: number
+  /** values typed in password fields now: dotted out of this and every later answer */
+  secrets: string[]
+  ms: number
+}
+
+export interface ReadOptions {
+  /** the page's key in the book: refs are `<page>:<frame>:<backend>` */
+  page: string
+  /** the header's `app` word: the page id and its address */
+  label: (url: string) => string
+  others: string[]
+  /** only this element's subtree */
+  root?: number
+  /** the whole page, not only what is on screen and near it */
+  full?: boolean
+  budget?: number
+}
+
+interface LayoutSnapshot {
+  documents: { nodes: { backendNodeId?: number[] }; layout: { nodeIndex: number[]; bounds: number[][] } }[]
+}
+
+/** Each main-frame node's box top and height in document pixels, by backend id: one call for the whole page. */
+async function rectsOf(link: CdpLink, sid: string): Promise<Map<number, { y: number; h: number }>> {
+  const out = new Map<number, { y: number; h: number }>()
+  const snap = await link.send<LayoutSnapshot>('DOMSnapshot.captureSnapshot', { computedStyles: [] }, sid).catch(() => null)
+  const doc = snap?.documents[0]
+  if (!doc) return out
+  const ids = doc.nodes.backendNodeId ?? []
+  doc.layout.nodeIndex.forEach((node, i) => {
+    const b = doc.layout.bounds[i]
+    const id = ids[node]
+    if (b && id !== undefined && !out.has(id)) out.set(id, { y: b[1]!, h: b[3]! })
+  })
+  return out
+}
+
+/** The values in the page's password fields, to be dotted out of everything the thread reads (T3's `dottedPattern`). */
+async function passwordValues(link: CdpLink, frames: PageFrames): Promise<string[]> {
+  const values: string[] = []
+  await Promise.all(
+    [...frames.passwords].map(async (key) => {
+      const cut = key.lastIndexOf(':')
+      const frame = frames.frames.find((f) => f.key === key.slice(0, cut))
+      if (!frame) return
+      try {
+        const { object } = await link.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: Number(key.slice(cut + 1)) }, frame.sid)
+        if (!object.objectId) return
+        const r = await link.send<{ result: { value?: unknown } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function () { return this.value }', returnByValue: true }, frame.sid)
+        if (typeof r.result.value === 'string' && r.result.value) values.push(r.result.value)
+      } catch {
+        // gone since the walk: nothing to hide
+      }
+    })
+  )
+  return values
+}
+
+/**
+ * One read of a page into §4.1's lines: the frames walked once, the trees of every frame, the layout and the page's
+ * facts read side by side. A page read is clipped to what is on screen, one screen above and three below, unless it
+ * asks for the whole page or a subtree.
+ */
+export async function readPage(link: CdpLink, sid: string, oopifs: ReadonlyMap<string, string>, book: IndexBook, o: ReadOptions): Promise<PageRead> {
+  const started = performance.now()
+  const frames = await pageFrames(link, sid, oopifs)
+  const clip = o.root === undefined && !o.full
+  const [nodes, metrics, state, rects, secrets] = await Promise.all([
+    frameNodes(link, frames.frames),
+    link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number; pageY: number } }>('Page.getLayoutMetrics', {}, sid),
+    link.send<{ result: { value?: { ready: string; title: string; url: string } } }>('Runtime.evaluate', { expression: '({ready: document.readyState, title: document.title, url: location.href})', returnByValue: true }, sid),
+    clip ? rectsOf(link, sid) : Promise.resolve(new Map<number, { y: number; h: number }>()),
+    passwordValues(link, frames)
+  ])
+  const facts = state.result.value ?? { ready: 'complete', title: '', url: '' }
+  let tree = readTree(nodes, book, { page: o.page, passwords: frames.passwords, ...(o.root !== undefined ? { root: o.root } : {}) })
+  const width = Math.max(1, Math.round(metrics.cssVisualViewport.clientWidth))
+  const height = Math.max(1, Math.round(metrics.cssVisualViewport.clientHeight))
+  let below = 0
+  if (clip) {
+    const byIndex = new Map<number, { y: number; h: number }>()
+    for (const k of tree.kept) {
+      const r = k.frame === '' && k.backend !== null ? rects.get(k.backend) : undefined
+      if (r) byIndex.set(k.line.index, r)
+    }
+    const lines: ObservationLine[] = tree.kept.map((k) => ({ type: 'element' as const, ...k.line }))
+    const cut = clipVisible(lines, byIndex, { top: metrics.cssVisualViewport.pageY, height })
+    const keep = new Set(cut.lines.flatMap((l) => (l.type === 'element' ? [l.index] : [])))
+    below = cut.below
+    tree = { kept: tree.kept.filter((k) => keep.has(k.line.index)), focused: tree.focused !== null && keep.has(tree.focused) ? tree.focused : null }
+  }
+  const t = observationText({ app: o.label(facts.url), window: facts.title, width, height, loading: facts.ready !== 'complete', others: o.others }, tree, null, o.budget)
+  return { text: maskValues(t.text, secrets), tree, frames, title: facts.title, url: facts.url, loading: facts.ready !== 'complete', width, height, below, secrets, ms: Math.round(performance.now() - started) }
+}

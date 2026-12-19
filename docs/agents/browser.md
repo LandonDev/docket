@@ -1,0 +1,77 @@
+# The in-app browser
+
+A browser inside Docket that every thread can use: it opens pages, reads them, clicks and types, and checks its own
+work, while he sees the page beside the thread, takes it over and hands it back. Plan:
+`.temp-code/plans/r7-browser.md` (slices B0–B9). This file says what is built. **B1, the preview pane**, is: a thread's
+own dev servers, on a Mac or PC with Docket's window, driven by Claude threads. The open web (B2), the box engine on
+the same tools (B3), 1Password (B4), capture (B5) and the Codex/Muse/Antigravity listing (B2) are not built yet.
+
+## Where it comes from
+
+T3 Code's preview browser (MIT, `THIRD-PARTY-NOTICES.md`) is the base. Taken as code: `browser/control.ts` (its
+`SessionControl`: the agent/owner lock, its queue and generation), `browser/mask.ts` (its `dottedPattern`: password
+values dotted out of every answer). Taken as design: the tool texts (browser work only when asked; refs that die on
+navigation; no picture unless asked), the agent's pointer, read first and act second. Not taken, and why: its reader
+is Playwright's `ariaSnapshot` over `connectOverCDP` against a DevTools relay, which needs a DevTools endpoint a thread
+could reach; ours reads over Electron's own debugger with the box browser's reader. Its pages are `<webview>`s that die
+with the DOM and pile up hidden (its #15579, #16567); ours are views main owns that sleep and are dropped. It sends no
+diff after an act; ours does.
+
+## The engine (src/main/server/browser/)
+
+- `desktop/engine.ts` `DesktopBrowser`: each page is a `WebContentsView` owned by main, in a live look's session fence
+  (`lookViewGrant`, `adoptLookView` in src/main/lookLive.ts): only its own thread's dev server at the listener's literal
+  loopback address, in memory, every permission and download refused, no popup, no navigation off that origin, its
+  debugger held for its life (another debugger closes it), every file chooser taken and none answered, the sweep that
+  closes it when its listener goes. Never the default session. `devTools: false` on every page; an instance with a
+  DevTools port makes no pages (`browser/refusal.ts`) unless a proof launches it with
+  `TEMP_CODE_BROWSER_ON_DEBUG_PORT=1`. Headless (the box): no pages, no tools.
+- `pageBook.ts`: every page by id with its thread, address, state and when it was used and seen. A page outlives the
+  pane, a window reload and a renderer crash. Hidden and unused 10 minutes: it sleeps (its view goes, its address
+  stays; the next read or show opens it again and says `Reloaded: the page was asleep`). Unused and unseen an hour: it
+  closes. At most 8 awake; past that the least recently used hidden page sleeps. A shown page is never touched.
+- `reader/`: the box browser's reader, moved out of `work/browser/box/` and shared: `link.ts` (`CdpLink`; the box's
+  `Cdp` fits it as it is; `debuggerLink(webContents)` for a desktop page), `frames.ts` (`pageFrames`, `frameNodes`,
+  `landsOn`), `settle.ts`, `keys.ts`; and new: `read.ts` (one read: frames, trees, layout and facts side by side, the
+  visible clip from one `DOMSnapshot` call, password values dotted out), `act.ts` (the steps). The box service reads,
+  hit-tests and settles through these; its tests are unchanged.
+- Diffs: `src/shared/computer/diff.ts` ports the Mac reader's `Diff.swift` (§4.4), held to it by the shared fixtures in
+  `src/main/server/computer/fixtures/diff/` (`DiffFixtureTests.swift` reads the same files). An act answers its step
+  lines and the diff since the last read; full again on a navigation or past 60%.
+- `browserViews.ts` (src/main): the window's IPC (`browser-view:*`, `src/shared/browserPane.ts`), every channel
+  answered only to a window's own top frame; the pushes back; the agent's pointer, a small transparent view on its own
+  in-memory session laid over the page where it acted. Keys of Docket's pressed in a page (⌘W, ⌃Tab, ⌘1–9, ⌘⇧K, ⌘,,
+  ⌘L) are stopped there and replayed to the window; ⌃⌥ alone gives the keyboard back. Main reports the page's focus.
+
+## The tools (browser/tools.ts)
+
+`browser_open {port?, path?, page?}`, `browser_read {page?, ref?, full?}`, `browser_act {page?, steps[1–20], wait?}`,
+`browser_pages {close?}` on the `app` server, Claude threads, every thread type. Deferred behind tool search unless
+the thread runs a dev server here or used the browser (`eagerBrowser`). A reviewer gets no `browser_act`. A subagent
+reaches its root's pages. While he holds a page every call on it answers "He is driving this page now…"; Hand back
+wakes the thread with one line (`browserHooks.wake`, a report from `browser`). Budget row: `browser.tools` in
+src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, bytes) goes to
+`<userData>/browser/timings.jsonl`, never to the model.
+
+## The pane (One Docket, src/renderer/src/oneDocket/features/browser/)
+
+Look A: the page left of the thread at the split he left (per thread), the thread never under 360px (`SplitShell`).
+Bar 36px: Back, Reload (Stop while loading), the address (host in foreground, path muted; pressed, a field that lists
+this thread's servers), the page count when there are several, ⋯ (Fold beside the thread, New page, Close page), and
+the one verb, Take over or Hand back. A 2px load line along the bar's foot. A failed page is the kit's empty state with
+Try again. Folded, a still of the page in the thread's corner with its title, its verb and the grow press. Under any
+layer (menu, dialog, listbox, tooltip, toast) over its rectangle the page gives way to its still. Classic reaches none
+of it: `lib/browserPanePort.ts` stays empty there and a port's Open goes to the system browser (`openPort`,
+lib/devPorts.ts).
+
+## The bench
+
+`bun run script:e2e-browser-bench [--runs 10] [--out file]`: chores 1 and 9 on a real Chromium through the shared
+reader, with each leg against §9. B7's speed pass measures against it.
+
+## Unsure, built to the plan's choice (B0 measures)
+
+- Freeze-to-still time and flicker on a Mac; `capturePage` of a hidden view for the float.
+- The pointer as an overlay view (the plan's choice) against drawing in the page.
+- Whether a view with no window lays out at its hidden 1280×800 bounds on every platform.
+- A click into a live page counts as Take over through the page's `focus`; an agent act never focuses.

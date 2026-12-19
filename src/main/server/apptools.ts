@@ -148,6 +148,7 @@ import { materialLineOf, splitRefId } from '@shared/forward'
 import type { SessionRegistry } from './sessions'
 import { MacThreadTokens, macToolsHooks, toolUseIdOf } from './macTools'
 import { COMPUTER_APP_TOOLS, computerHooks, computerTools, eagerComputer, type ComputerHost } from './computer/mcp'
+import { browserTools } from './browser/tools'
 import { computerBridgeHooks } from './computer/bridge'
 import { provenanceOf, renderComputerMechanics, wordsFor } from './computer/prompts'
 import { localComputerPlatform } from '@shared/computer/descriptions'
@@ -2128,6 +2129,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       // Computer use on a Mac thread: deferred behind tool search, or loaded for a thread that is going to use it (computer/mcp.ts).
       // Carried to a Mac from here, a Work thread gets it only when its workspace may use that Mac.
       ...(!markedId(session.id) && (computerHooks.current?.available() || farDesktopOk(session.id)) ? computerTools(session) : []),
+      // The in-app browser on a computer with Docket's window: every thread, deferred behind tool search until it is used (browser/tools.ts).
+      ...browserTools(session, (id) => registry?.get(id)),
       // The add-on registry's management tools: deferred, found by tool search like the add-on tools themselves.
       deferredTool(
         tool(ADDON_LIST_TOOL, ADDON_LIST_DESCRIPTION, {}, async () => {

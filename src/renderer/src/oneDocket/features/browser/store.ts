@@ -1,0 +1,89 @@
+import { useSyncExternalStore } from "react";
+import type { BrowserPage } from "@server/shared/browserPane";
+
+/**
+ * The browser pane's state in this window: each thread's pages as main last pushed them, and how he left each
+ * thread's pane (open, folded to its float, the page in view, the split). The pages are main's (they outlive the pane);
+ * the seat is this window's, kept across launches in localStorage.
+ */
+
+export type Seat = {
+  /** the pane is beside the thread */
+  open: boolean;
+  /** folded to the float in the thread's corner */
+  float: boolean;
+  /** the page in view */
+  page: string | null;
+  /** the page's share of the row, in percent */
+  split: number;
+};
+
+const KEY = "docket.browserPane";
+const CLOSED: Seat = { open: false, float: false, page: null, split: 62 };
+
+type State = { pages: Record<string, BrowserPage[]>; servers: Record<string, number[]>; refusal: string | null; seats: Record<string, Seat>; stills: Record<string, string> };
+
+const readSeats = (): Record<string, Seat> => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Partial<Seat>>;
+    return Object.fromEntries(Object.entries(raw).map(([id, s]) => [id, { ...CLOSED, ...s }]));
+  } catch {
+    return {};
+  }
+};
+
+let state: State = { pages: {}, servers: {}, refusal: null, seats: typeof localStorage === "undefined" ? {} : readSeats(), stills: {} };
+const listeners = new Set<() => void>();
+const set = (next: Partial<State>): void => {
+  state = { ...state, ...next };
+  for (const fn of listeners) fn();
+};
+
+export const browserStore = {
+  get: (): State => state,
+  subscribe(fn: () => void): () => void {
+    listeners.add(fn);
+    return () => void listeners.delete(fn);
+  },
+  setPages(threadId: string, pages: BrowserPage[]): void {
+    set({ pages: { ...state.pages, [threadId]: pages } });
+    const seat = state.seats[threadId];
+    // the page in view closed: the next one, else the pane shuts
+    if (seat?.page && !pages.some((p) => p.id === seat.page)) this.seat(threadId, pages.length ? { page: pages[pages.length - 1]!.id } : { open: false, float: false, page: null });
+  },
+  setServers(threadId: string, servers: number[], refusal: string | null): void {
+    set({ servers: { ...state.servers, [threadId]: servers }, refusal });
+  },
+  seatOf: (threadId: string): Seat => state.seats[threadId] ?? CLOSED,
+  /** The page as it was when the pane folded: the float's picture (a hidden page gives no still). */
+  still(pageId: string, url: string): void {
+    set({ stills: { ...state.stills, [pageId]: url } });
+  },
+  seat(threadId: string, patch: Partial<Seat>): void {
+    const seats = { ...state.seats, [threadId]: { ...(state.seats[threadId] ?? CLOSED), ...patch } };
+    set({ seats });
+    try {
+      localStorage.setItem(KEY, JSON.stringify(seats));
+    } catch {
+      // full or off: the seat lives for this launch
+    }
+  },
+};
+
+export function useBrowser<T>(pick: (s: State) => T): T {
+  return useSyncExternalStore(browserStore.subscribe, () => pick(state), () => pick(state));
+}
+
+const NONE: BrowserPage[] = [];
+export const usePages = (threadId: string): BrowserPage[] => useBrowser((s) => s.pages[threadId] ?? NONE);
+export const useSeat = (threadId: string): Seat => useBrowser((s) => s.seats[threadId] ?? CLOSED);
+
+/** A page's address as the bar draws it: the host in foreground, the path muted. */
+export function addressParts(url: string): { host: string; path: string } {
+  try {
+    const u = new URL(url);
+    return { host: u.host, path: `${u.pathname === "/" ? "" : u.pathname}${u.search}` };
+  } catch {
+    return { host: url, path: "" };
+  }
+}

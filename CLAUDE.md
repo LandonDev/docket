@@ -158,7 +158,7 @@ Read the file a task touches before changing that subject.
   serverMain.ts loads after it. Compile caches, `tempcode-app://`, lazy
   chunks (`defineChunk`), markdown's own chunk, a minified ASCII renderer, `bun run check:bundle`;
   launch facts (server/launchFacts.ts).
-  [docs/agents/launch-code-caches.md](docs/agents/launch-code-caches.md)
+  [launch-code-caches.md](docs/agents/launch-code-caches.md)
 - **Launch mirror** — the rail paints from session summaries in the app
   database (src/main/server/launchMirror.ts), frame one from
   `launch-snapshot.json`. [docs/agents/launch-mirror.md](docs/agents/launch-mirror.md)
@@ -280,13 +280,13 @@ Read the file a task touches before changing that subject.
   (lib/workReturn.ts reads, work/shell/returnRecord.ts writes, ReturnHost.tsx moves). [docs/agents/work-return.md](docs/agents/work-return.md)
 - **Search across hosts** — lib/crossHostSearch.ts, FTS5 per host (turnIndex.ts).
   lib/search/ holds shared search helpers. Work keeps its own picker.
-  [docs/agents/search-across-hosts.md](docs/agents/search-across-hosts.md)
+  [search-across-hosts.md](docs/agents/search-across-hosts.md)
 - **One project across hosts** — linked projects by `linkId`, settings homed on
   the box, one rail, host glyphs, no manual import (remote/projectLinks.ts, lib/linkedRail.ts); a far start with no checkout
   clones the repo first, `project.cloneAll` for Clone all (server/projectLinks.ts); checkouts, his pick (checkouts.ts).
-  [docs/agents/one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
+  [one-project-across-hosts.md](docs/agents/one-project-across-hosts.md)
 - **Chats outside every workspace** — a thread with no project or workspace is
-  the home's, whatever its cwd. [docs/agents/chats-outside-workspaces.md](docs/agents/chats-outside-workspaces.md)
+  the home's, whatever its cwd. [chats-outside-workspaces.md](docs/agents/chats-outside-workspaces.md)
 - **Thread notes** — `notes.md` per thread, `update_notes`, `post_status` (a status
   posted in plain words as a thing happens), the reminders, host
   lines that never start a turn (src/main/server/threadNotes.ts,
@@ -312,6 +312,7 @@ Read the file a task touches before changing that subject.
   takes `until` (§7.1); under `brief` a step that cannot work in the background takes the front for a moment
   (frontFall.ts, §26.17). The screen proofs run at night under Away, never in a publish (release-gate.md);
   the chore bench is `script:e2e-computer-chores` (§21.8). [docs/agents/computer-use.md](docs/agents/computer-use.md)
+- **In-app browser** — pages beside a thread (server/browser/). [browser.md](docs/agents/browser.md)
 - **Live video** — the computer an agent drives as H.264 video on screen-relay's NSL1 wire
   (src/shared/video/nsl1.ts): `video.open`, `.close`, `.paste`, `.copy`, `.size` (shared/video/guestSize.ts), a ticket per stream, the
   `/video/<stream>` socket and `VideoRelay` (src/main/server/video/), who may watch (`mayWatch`, then the watch rule by kind,
@@ -333,12 +334,12 @@ Read the file a task touches before changing that subject.
   one press, `/compact` queues as the command (the composer's Compact / Queue compact / Compact queued, first in the queue,
   run at the turn's end, a watch's too), ⌥⏎ compacts then sends
   (stopSteer.ts; box.md "Stop with a steer waiting").
-  [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
-- **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
+  [background-work-and-watching.md](docs/agents/background-work-and-watching.md)
+- **Review before merge** — `merge_branch`: review and gate in the app's own checkouts of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; the gate queue keeps a line per repo (`lineOf`) and a waiting landing's place across a restart. The box keeps global Reviews. [review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
   master's report fold, streaming reveal, worker markdown and file links, remote
   tail cache (`tailCache.ts`), a far jump's window (`openWindow`, LaterPager).
-  [docs/agents/desktop-transcript.md](docs/agents/desktop-transcript.md)
+  [desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **Send to thread** — a message into another thread; Report to Docket.
   [docs/agents/send-to-thread.md](docs/agents/send-to-thread.md)
 - **The interactive lane** — `session.focus`, request lanes and the push
@@ -346,7 +347,7 @@ Read the file a task touches before changing that subject.
   [docs/agents/interactive-lane.md](docs/agents/interactive-lane.md)
 - **The renderer over time** — React 19.3.1, the renderer soak and its gate
   rows, the rules that keep a push re-rendering only what it changed.
-  [docs/agents/renderer-over-time.md](docs/agents/renderer-over-time.md)
+  [renderer-over-time.md](docs/agents/renderer-over-time.md)
 - **The shape that scales** — profiling, checkpoints, the running cap (the cgroup's room), the
   stats worker; a thread's cost: no inherited fds (`spawnLowered`), quiet watches parked (`WATCH_PARK_MS`). [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
@@ -363,7 +364,7 @@ Read the file a task touches before changing that subject.
   (`WorkComments`, `WorkReview`, `ReaderFrame`), Page Preview with Print (`PagePreviewSource`), the hosted editor on a `.tcdoc`
   or `.tcsheet` kept as a file (`work.guests.ticket {at: 'item'}`, `opensOf`), a file from Files there, Ask finding or starting its
   thread (`FileAsk`), Save to TempCode (`TempCodeShare`, `ShareInbox`, `ShareUploader`), the clicker's screen. [docs/agents/work-phone-files.md](docs/agents/work-phone-files.md)
-- **Native chat source research** — lessons for the phone from chat apps. [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
+- **Native chat source research** — lessons for the phone from chat apps. [native-chat-source-research.md](docs/agents/native-chat-source-research.md)
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
   [docs/agents/menu-bar.md](docs/agents/menu-bar.md)
 - **Masters in the Mac's menu bar** — src/main/tray.ts, mastersWatch.ts. [docs/agents/menu-bar-masters.md](docs/agents/menu-bar-masters.md)
@@ -371,7 +372,7 @@ Read the file a task touches before changing that subject.
   Archive by type or batch. Git checks branch tips. [Fleet actions](docs/agents/fleet-switches.md)
 - **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [docs/agents/plans-auto-start.md](docs/agents/plans-auto-start.md)
 - **One build per plan, the project plan** — the `project-plan` thread type
-  (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
+  (docs/PROJECT-PLAN.md). [plans-project-plan.md](docs/agents/plans-project-plan.md)
 - **Prototype threads** — show looks, never land: `pin_look`, rounds, notes, Build this; a workspace's design system (shared/designSystem.ts) in
   their first message; live looks in a fenced frame (main/lookLive.ts); the Prototypes page. [docs/agents/prototype-threads.md](docs/agents/prototype-threads.md)
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`), board

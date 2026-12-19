@@ -1,3 +1,4 @@
+import { pageFocused, subscribePageFocus } from "./browserPanePort";
 import { useEffect } from "react";
 // From the state's own module: a value import of the menu tree would put every row of it in the first paint.
 import { EMPTY_MENU_STATE, sameMenuState, WORK_ONLY_IDS, type MenuState } from "@shared/menuState";
@@ -176,7 +177,7 @@ function readFacts(dock: { dockOpen: boolean; dockUsable: boolean }, caret?: Eve
     saveWord: workCommands.has("save_word"),
     share: workCommands.has("share"),
     editing: caret !== undefined ? editorHeld(caret) : typeof document === "undefined" ? [] : editorHeld(document.activeElement),
-    live: liveFocused(caret !== undefined ? caret : typeof document === "undefined" ? null : document.activeElement),
+    live: liveFocused(caret !== undefined ? caret : typeof document === "undefined" ? null : document.activeElement) || pageFocused(),
     fullScreen: fullWindowTarget() ? "open" : canFullScreen() ? "ready" : undefined,
     workThread: !!focusedId && isWorkSession(sessionStore.get(focusedId) ?? sessionStore.metaOf(focusedId), catalog.workspaces),
   };
@@ -224,6 +225,7 @@ export function publishMenuState(
     workSwitch.subscribe(schedule),
     workCommands.subscribe(schedule),
     subscribeFullWindow(schedule),
+    subscribePageFocus(schedule),
   ];
   // The caret entering or leaving a Work editor moves four keys between the menu and the page: said at once, not after
   // the throttle. Compared with what was last sent, so a state a throttled flush sent (an editor closed under the caret)

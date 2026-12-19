@@ -571,6 +571,54 @@ export function lookAttached(win: BrowserWindow, guest: WebContents): boolean {
   return true
 }
 
+/** The thread's dev servers here now, by port: what a browser page may open (browser/desktop/engine.ts). */
+export async function lookServersOf(sessionId: string): Promise<number[]> {
+  await refreshLookPorts().catch(() => undefined)
+  const dev = lookAddress(process.env['ELECTRON_RENDERER_URL'])
+  return [...new Set(lookPorts().filter((each) => each.sessionId === sessionId && each.port !== dev?.port).map((each) => each.port))].sort((a, b) => a - b)
+}
+
+/**
+ * A browser page's grant and session (src/main/server/browser/): the very fence a live look runs in, made ready
+ * before the page loads. The page is a `WebContentsView` rather than a `<webview>`, so no ticket or attach is
+ * involved; the address is held to the thread's own endpoint exactly as a ticket's is (`grantFor`), and the session
+ * is the look's own (`lookSession`): in memory, its proxy and request hook held to that one origin, no permission,
+ * no download.
+ */
+export async function lookViewGrant(url: string, sessionId: string): Promise<{ src: string; partition: string; grant: LookGrant } | string> {
+  await refreshLookPorts().catch(() => undefined)
+  const grant = store.grantFor(url, sessionId)
+  if (typeof grant === 'string') return grant
+  const partition = freshPartition(grant)
+  try {
+    await lookSession(partition, grant)
+  } catch {
+    sessions.delete(partition)
+    return NO_ADDRESS
+  }
+  return { src: grant.src, partition, grant: { host: grant.host, port: grant.port, key: grant.key } }
+}
+
+/**
+ * A browser page's contents, fenced as a look's guest is (`fenceLookGuest`, `holdGuest`) and followed by the same
+ * sweep: once its listener goes, or its grant is withdrawn, the contents are closed. False when its session is not a
+ * live look session or its debugger cannot be held: the caller closes it.
+ */
+export function adoptLookView(contents: WebContents, grant: LookGrant, partition: string, scheme: LookScheme | null): boolean {
+  if (!sessions.has(partition) || grantOf.get(contents.session) !== sessions.get(partition)!.grant) return false
+  fenceLookGuest(contents, grant)
+  if (!holdGuest(contents)) return false
+  if (scheme) setScheme(contents, scheme)
+  guests.set(contents.id, { contents, owner: -1, grant, partition })
+  contents.once('destroyed', () => guests.delete(contents.id))
+  revoker ??= setInterval(() => void sweepGrants(), LOOK_REVOKE_MS)
+  revoker.unref?.()
+  return true
+}
+
+/** A browser page's theme, as a look's: by the debugger's emulation. */
+export const setLookScheme = (contents: WebContents, scheme: LookScheme): void => setScheme(contents, scheme)
+
 /** Test seam: forget every session, guest and timer. */
 export function resetLookLive(): void {
   if (revoker) clearInterval(revoker)

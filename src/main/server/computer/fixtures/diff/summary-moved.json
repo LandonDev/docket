@@ -1,0 +1,9 @@
+{
+  "name": "summary-moved",
+  "prev": "app \"Shop\" · window \"Orders\" · 1280×1072\n[1] window \"Orders\"\n  [2] list \"Past orders\"\n    [3] text = \"Order 0\"\n    [4] text = \"Order 1\"\n    [5] text = \"Order 2\"\n    [6] text = \"Order 3\"\n    [7] text = \"Order 4\"\n    [8] text = \"Order 5\"\n    … 57 more below\n  [20] text = \"Filler paragraph 0 so the window holds some words\"\n  [21] text = \"Filler paragraph 1 so the window holds some words\"\n  [22] text = \"Filler paragraph 2 so the window holds some words\"\n  [23] text = \"Filler paragraph 3 so the window holds some words\"",
+  "next": "app \"Shop\" · window \"Orders\" · 1280×1072\n[1] window \"Orders\"\n  [2] list \"Past orders\"\n    [5] text = \"Order 2\"\n    [6] text = \"Order 3\"\n    [7] text = \"Order 4\"\n    [8] text = \"Order 5\"\n    … 50 more below, 2 above\n  [20] text = \"Filler paragraph 0 so the window holds some words\"\n  [21] text = \"Filler paragraph 1 so the window holds some words\"\n  [22] text = \"Filler paragraph 2 so the window holds some words\"\n  [23] text = \"Filler paragraph 3 so the window holds some words\"",
+  "expect": {
+    "kind": "diff",
+    "text": "app \"Shop\" · window \"Orders\" · 1280×1072 · changes since your last read\n- [3] text = \"Order 0\"\n- [4] text = \"Order 1\"\n~ [2] list \"Past orders\"\n  … 50 more below, 2 above"
+  }
+}

@@ -27,6 +27,10 @@ import { hasRoleDefault, parseKeyCombo, parseModifiers, type LineFrame, type Mod
 import { isFormsHost } from '@shared/work/msforms'
 import { ADDRESS_NAME, IndexBook, observationText, readTree, withChrome, type AxNode, type ReadTree } from './ax'
 import { Cdp } from './cdp'
+import { ReaderRefusal as Refused, refuse } from '../../../browser/reader/link'
+import { attr, frameNodes, landsOn, pageFrames, type DomNode, type FrameCtx } from '../../../browser/reader/frames'
+import { settle, sleep } from '../../../browser/reader/settle'
+import { keyOf, MODIFIER_BITS } from '../../../browser/reader/keys'
 import { PAGE_HEIGHT, PAGE_WIDTH } from './display'
 
 /**
@@ -58,14 +62,6 @@ export interface BrowserLink {
   scale?(): number
 }
 
-class Refused extends Error {
-  constructor(readonly error: ComputerError) {
-    super(error.message)
-  }
-}
-const refuse = (kind: ComputerError['kind'], message: string, more: Partial<ComputerError> = {}): never => {
-  throw new Refused({ kind, message, ...more })
-}
 
 interface Page {
   targetId: string
@@ -263,42 +259,7 @@ export const carrierLets = (targetId: string, session: string | undefined, owned
   return owner === undefined || owner === session
 }
 
-export const MODIFIER_BITS: Record<Modifier, number> = { alt: 1, ctrl: 2, super: 4, shift: 8 }
-
-/** A key as DevTools dispatches it. */
-export function keyOf(name: string): { key: string; code: string; keyCode: number; text?: string } {
-  const named: Record<string, [string, string, number, string?]> = {
-    Return: ['Enter', 'Enter', 13, '\r'],
-    Tab: ['Tab', 'Tab', 9],
-    Escape: ['Escape', 'Escape', 27],
-    BackSpace: ['Backspace', 'Backspace', 8],
-    Delete: ['Delete', 'Delete', 46],
-    space: [' ', 'Space', 32, ' '],
-    Up: ['ArrowUp', 'ArrowUp', 38],
-    Down: ['ArrowDown', 'ArrowDown', 40],
-    Left: ['ArrowLeft', 'ArrowLeft', 37],
-    Right: ['ArrowRight', 'ArrowRight', 39],
-    Home: ['Home', 'Home', 36],
-    End: ['End', 'End', 35],
-    Page_Up: ['PageUp', 'PageUp', 33],
-    Page_Down: ['PageDown', 'PageDown', 34]
-  }
-  const n = named[name]
-  if (n) return { key: n[0], code: n[1], keyCode: n[2], ...(n[3] ? { text: n[3] } : {}) }
-  if (/^F([1-9]|1[0-2])$/.test(name)) return { key: name, code: name, keyCode: 111 + Number(name.slice(1)) }
-  if ([...name].length === 1) {
-    const up = name.toUpperCase()
-    const code = /[a-z]/i.test(name) ? `Key${up}` : /\d/.test(name) ? `Digit${name}` : ''
-    return { key: name, code, keyCode: up.charCodeAt(0), text: name }
-  }
-  return refuse('invalid_key', `"${name}" is not a key this service knows`)
-}
-
-const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const t = setTimeout(resolve, ms)
-    signal?.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true })
-  })
+export { keyOf, MODIFIER_BITS } from '../../../browser/reader/keys'
 
 export interface BoxServiceOptions {
   origins?: () => TempCodeOrigins
@@ -867,50 +828,12 @@ export class BoxComputerService {
    */
   private async pageFrames(page: Page): Promise<{ frames: FrameCtx[]; passwords: Set<string>; parents: Map<string, number> }> {
     const { cdp, sid } = await this.on(page)
-    const frames: FrameCtx[] = []
-    const passwords = new Set<string>()
-    const parents = new Map<string, number>()
-    const visit = async (session: string, key: string, parent: string | null, owner: number | null, offset: [number, number], depth: number): Promise<void> => {
-      frames.push({ key, sid: session, parent, owner, offset })
-      const { root } = await cdp.send<{ root: DomNode }>('DOM.getDocument', { depth: -1, pierce: true }, session)
-      const remote: { frame: string; owner: number; parent: string }[] = []
-      const walk = (n: DomNode, at: string, up: number | null) => {
-        if (up !== null) parents.set(`${at}:${n.backendNodeId}`, up)
-        if (n.nodeName === 'INPUT' && attr(n, 'type')?.toLowerCase() === 'password') passwords.add(`${at}:${n.backendNodeId}`)
-        if (n.frameId && (n.nodeName === 'IFRAME' || n.nodeName === 'FRAME')) {
-          if (n.contentDocument) {
-            frames.push({ key: n.frameId, sid: session, axFrame: n.frameId, parent: at, owner: n.backendNodeId, offset })
-            walk(n.contentDocument, n.frameId, null)
-          } else if (this.oopifs.has(n.frameId)) remote.push({ frame: n.frameId, owner: n.backendNodeId, parent: at })
-        }
-        for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? []), ...(n.pseudoElements ?? [])]) walk(c, at, n.backendNodeId)
-      }
-      walk(root, key, null)
-      if (depth >= 3) return
-      for (const r of remote) {
-        const box = await cdp.send<{ model: { content: number[] } }>('DOM.getBoxModel', { backendNodeId: r.owner }, session).catch(() => null)
-        if (box) await visit(this.oopifs.get(r.frame)!, r.frame, r.parent, r.owner, [offset[0] + box.model.content[0]!, offset[1] + box.model.content[1]!], depth + 1).catch(() => {})
-      }
-    }
-    await visit(sid, '', null, null, [0, 0], 0)
-    return { frames, passwords, parents }
+    return pageFrames(cdp, sid, this.oopifs)
   }
 
   /** The page's tree with each frame's own read in under the element that owns it. */
-  private async frameNodes(cdp: Cdp, frames: FrameCtx[]): Promise<AxNode[]> {
-    const all: AxNode[] = []
-    const reads = await Promise.all(frames.map((f) => cdp.send<{ nodes: AxNode[] }>('Accessibility.getFullAXTree', f.axFrame ? { frameId: f.axFrame } : {}, f.sid).catch(() => ({ nodes: [] as AxNode[] }))))
-    for (const [i, f] of frames.entries()) {
-      const id = (n: string) => (f.key ? `${f.key}|${n}` : n)
-      const nodes = reads[i]!.nodes.map((n) => ({ ...n, nodeId: id(n.nodeId), childIds: (n.childIds ?? []).map(id), frame: f.key }))
-      if (f.owner !== null) {
-        const inner = new Set(nodes.flatMap((n) => n.childIds))
-        const owner = all.find((n) => n.frame === f.parent && n.backendDOMNodeId === f.owner)
-        if (owner) owner.childIds = [...(owner.childIds ?? []), ...nodes.filter((n) => !inner.has(n.nodeId)).map((n) => n.nodeId)]
-      }
-      all.push(...nodes)
-    }
-    return all
+  private frameNodes(cdp: Cdp, frames: FrameCtx[]): Promise<AxNode[]> {
+    return frameNodes(cdp, frames)
   }
 
   private session(id: string): SessionState {
@@ -1069,26 +992,8 @@ export class BoxComputerService {
 
   /** The smart wait (§7), for a page: until the document is complete and nothing moved for `quietMs`, at most `maxMs`. */
   private async settle(page: Page, w: WaitOptions, signal?: AbortSignal): Promise<WaitReport> {
-    const start = this.now()
-    await sleep(w.minMs, signal)
-    if (signal?.aborted) return { waitedMs: Math.round(this.now() - start), settled: false, busy: false, reason: 'cancelled' }
     const { cdp, sid } = await this.on(page)
-    let quietSince = this.now()
-    let last = ''
-    while (this.now() - start < w.maxMs) {
-      if (signal?.aborted) return { waitedMs: Math.round(this.now() - start), settled: false, busy: false, reason: 'cancelled' }
-      const r = await cdp
-        .send<{ result: { value?: string } }>('Runtime.evaluate', { expression: 'document.readyState + "|" + location.href + "|" + document.getElementsByTagName("*").length', returnByValue: true }, sid)
-        .catch(() => ({ result: { value: 'loading' } }))
-      const now = r.result.value ?? ''
-      if (now !== last) {
-        last = now
-        quietSince = this.now()
-      }
-      if (now.startsWith('complete') && this.now() - quietSince >= w.quietMs) return { waitedMs: Math.round(this.now() - start), settled: true, busy: false, reason: 'quiet' }
-      await sleep(50, signal)
-    }
-    return { waitedMs: Math.round(this.now() - start), settled: false, busy: false, reason: 'max' }
+    return settle(cdp, sid, w, signal, () => this.now())
   }
 
   private async shot(sessionId: string, page: Page, o: { maxEdge?: number; region?: number[]; format?: 'jpeg' | 'png' }): Promise<Shot> {
@@ -1229,43 +1134,9 @@ export class BoxComputerService {
    * hit test follows the point into each frame the read shows; a frame it
    * cannot follow (a plugin, one not attached yet) is refused.
    */
-  private async landsOn(page: Page, [x, y]: [number, number], node: { backend: number | null; frame: string } | null, index?: number): Promise<void> {
+  private async landsOn(page: Page, point: [number, number], node: { backend: number | null; frame: string } | null, index?: number): Promise<void> {
     const { cdp } = await this.on(page)
-    const { frames: inPage, parents } = await this.pageFrames(page)
-    let at = inPage[0]!
-    let hit: { backendNodeId: number; frameId?: string } | null = null
-    let where = at
-    let pseudo = false
-    for (let depth = 0; depth < 4; depth++) {
-      try {
-        // The box model, the click and the frame offsets are in the window's coordinates; the hit test reads the page's,
-        // so the frame's own scroll is added (live, 2026-11-29: Forms' builder scrolls its document 33 px, and every
-        // small button low in it, "Text" in the picker of types, read as covered by what lay 33 px above it).
-        const { cssLayoutViewport: scroll } = await cdp.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics', {}, at.sid)
-        hit = await cdp.send<{ backendNodeId: number; frameId?: string }>('DOM.getNodeForLocation', { x: Math.round(x - at.offset[0] + scroll.pageX), y: Math.round(y - at.offset[1] + scroll.pageY), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false }, at.sid)
-      } catch {
-        return refuse('out_of_bounds', `nothing on the page is at ${x},${y}`, { coordinate: [x, y] })
-      }
-      // a frame of this session's process is reached by the hit test itself; its nodes say which
-      where = inPage.find((c) => c.sid === at.sid && c.axFrame !== undefined && c.axFrame === hit!.frameId) ?? at
-      const { node: under } = await cdp.send<{ node: { nodeName: string; pseudoType?: string } }>('DOM.describeNode', { backendNodeId: hit.backendNodeId }, at.sid)
-      pseudo = under.pseudoType !== undefined
-      if (['OBJECT', 'EMBED'].includes(under.nodeName)) refuse('action_unsupported', 'that point is on an embedded plugin, which the box browser does not read')
-      if (under.nodeName !== 'IFRAME' && under.nodeName !== 'FRAME') break
-      const next = inPage.find((c) => c.owner === hit!.backendNodeId && c.parent === where.key && c.sid !== at.sid)
-      if (!next) refuse('action_unsupported', 'that point is inside an embedded frame the box browser has not read; read the window again')
-      at = next!
-    }
-    if (!node || node.backend === null || !hit) return
-    // a pseudo-element (a card's ::after laid over its input) is its element's own box, as elementFromPoint answers
-    const struck = pseudo ? parents.get(`${where.key}:${hit.backendNodeId}`) : hit.backendNodeId
-    /** whether `b` is `a` or holds it, in the target's frame */
-    const holds = (b: number, a: number): boolean => {
-      for (let n: number | undefined = a, hops = 0; n !== undefined && hops < 4096; n = parents.get(`${node.frame}:${n}`), hops++) if (n === b) return true
-      return false
-    }
-    const linked = where.key === node.frame && struck !== undefined && (holds(node.backend, struck) || holds(struck, node.backend))
-    if (!linked) refuse('action_unsupported', `something else covers ${index !== undefined ? `[${index}]` : 'that element'} at its centre; read the window again`, index !== undefined ? { element: index } : {})
+    return landsOn(cdp, await this.pageFrames(page), point, node, index)
   }
 
   /** The focus is still on the element the host judged a call's keys by, or nothing runs. */
@@ -1548,35 +1419,6 @@ export class BoxComputerService {
   }
 }
 
-/** One frame of a page (`pageFrames`): '' is the page's own. */
-interface FrameCtx {
-  key: string
-  /** the DevTools session that serves its nodes */
-  sid: string
-  /** a frame of the page's process: its id, for reading its own tree through the page's session */
-  axFrame?: string
-  /** the frame its owner element is in, and that element */
-  parent: string | null
-  owner: number | null
-  /** where its viewport's (0, 0) is on the page */
-  offset: [number, number]
-}
-
-interface DomNode {
-  nodeName: string
-  backendNodeId: number
-  frameId?: string
-  attributes?: string[]
-  children?: DomNode[]
-  shadowRoots?: DomNode[]
-  pseudoElements?: DomNode[]
-  contentDocument?: DomNode
-}
-const attr = (n: DomNode, name: string): string | undefined => {
-  const a = n.attributes ?? []
-  for (let i = 0; i < a.length; i += 2) if (a[i] === name) return a[i + 1]
-  return undefined
-}
 /** A step that sends keys to wherever the focus is. */
 const sendsKeys = (a: ComputerAction): boolean => ['type', 'paste', 'key', 'hold_key'].includes(a.action) || (a.action === 'perform' && a.name === 'confirm')
 const bits = (mods: readonly Modifier[]): number => mods.reduce((n, m) => n | MODIFIER_BITS[m], 0)

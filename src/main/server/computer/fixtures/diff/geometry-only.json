@@ -1,0 +1,9 @@
+{
+  "name": "geometry-only",
+  "prev": "app \"Chrome\" · window \"Page\" · 1280×800\n[1] window \"Page\" @0,0 1280×800\n  [2] input \"Address and search bar\" = \"https://example.com/\" @10,8 900×28\n  [3] web area \"Example\" @0,44 1280×756\n    [4] link \"More information\" @40,300 160×20\n    [5] heading \"Example Domain\" @40,200 400×40",
+  "next": "app \"Chrome\" · window \"Page\" · 1280×800\n[1] window \"Page\" @0,0 1280×800\n  [2] input \"Address and search bar\" = \"https://example.com/\" @40,8 900×28\n  [3] web area \"Example\" @0,44 1280×756\n    [4] link \"More information\" @70,300 160×20\n    [5] heading \"Example Domain\" @70,200 400×40",
+  "expect": {
+    "kind": "unchanged",
+    "text": "app \"Chrome\" · window \"Page\" · 1280×800 · no changes"
+  }
+}
