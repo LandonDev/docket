@@ -60,6 +60,8 @@ vi.mock("../lib/connection", () => ({
           const own = on ? { beforeMerge: true, provider: "codex", model: "gpt-6.1-sol", reasoning: "high", blockOn: "confirmed", maxMinutes: 15 } : null;
           return Promise.resolve({ override: own, global: null, settings: own, source: catalog.own.has(projectId) ? "project" : "global" });
         }
+        // His kinds of review (settings/reviews/ReviewKinds.tsx): today's two, as a computer answers before he saves any.
+        if (method === "reviewRecipes.get") return import("@server/shared/reviewBook").then(({ SEED_BOOK }) => ({ book: SEED_BOOK, overridden: false }));
         return method === "review.get" ? state.get!({ params, options }) : state.set(params);
       },
     }),
@@ -177,7 +179,7 @@ describe("Reviews page", () => {
     render(<ReviewsPage />);
     expect(screen.getByTestId("review-skeleton")).toBeTruthy();
     // The page's five rows in their shape: the switch, three choices, the minutes field.
-    expect([...document.querySelectorAll<HTMLElement>("[data-slot=page-row-skeleton]")].map((r) => r.dataset.control)).toEqual(["switch", "select", "select", "select", "number"]);
+    expect([...document.querySelectorAll<HTMLElement>("[data-testid=review-skeleton] [data-slot=page-row-skeleton]")].map((r) => r.dataset.control)).toEqual(["switch", "select", "select", "select", "number"]);
   });
 
   it("asks with the link's retry, so a read before the socket opens lands once it does", async () => {
@@ -246,11 +248,11 @@ describe("Reviews page", () => {
 
   it("shows one row while off and four while on", async () => {
     await renderPage();
-    expect(document.querySelectorAll("[data-slot=page-row]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-slot=review-fields] [data-slot=page-row]")).toHaveLength(1);
     cleanup();
     answer({ ...SETTINGS, beforeMerge: true });
     await renderPage();
-    expect(document.querySelectorAll("[data-slot=page-row]")).toHaveLength(4);
+    expect(document.querySelectorAll("[data-slot=review-fields] [data-slot=page-row]")).toHaveLength(4);
   });
 
   it("turns review on through review.set", async () => {
@@ -259,7 +261,7 @@ describe("Reviews page", () => {
       fireEvent.click(screen.getByRole("switch", { name: "Review before merge" }));
     });
     expect(lastSet().beforeMerge).toBe(true);
-    expect(document.querySelectorAll("[data-slot=page-row]")).toHaveLength(4);
+    expect(document.querySelectorAll("[data-slot=review-fields] [data-slot=page-row]")).toHaveLength(4);
   });
 
   it("saves Stop the merge for", async () => {
@@ -385,7 +387,7 @@ describe("Reviews page", () => {
     const row = document.querySelector("[data-setting='reviews.on']") as HTMLElement;
     expect(row.textContent).toContain("Review settings live on box; it is offline");
     expect(screen.getByRole("switch", { name: "Review before merge" }).getAttribute("aria-checked")).toBe("false");
-    expect(document.querySelectorAll("[data-slot=page-row]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-slot=review-fields] [data-slot=page-row]")).toHaveLength(1);
   });
 
   it("holds the controls while the box that keeps the set is offline", async () => {
