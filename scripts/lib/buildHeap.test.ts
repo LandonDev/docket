@@ -45,7 +45,7 @@ describe("the build's heap", () => {
   // Every caller (bun run build, the gate, release-publish.sh, box-update, the Windows build, the proofs)
   // starts electron-vite on this config; the limit holds only while the config asks first.
   it('is asked by the config every build loads, before its own export', () => {
-    expect(readFileSync('electron.vite.config.ts', 'utf8')).toMatch(/^export default buildHeapHold\(\(\) => buildHosted\(\)\) \?\? defineConfig\(\{/m)
+    expect(readFileSync('electron.vite.config.ts', 'utf8')).toMatch(/^export default buildHeapHold\(\(\) => buildHosted\(\)\) \?\? defineConfig\(onlyParts\(\{/m)
   })
 
   it("leaves the hosted pages to the rerun's parent, so they never build beside the renderer's memory", async () => {

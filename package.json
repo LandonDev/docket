@@ -8,8 +8,10 @@
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
-    "typecheck:node": "NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit -p tsconfig.node.json --composite false",
-    "typecheck:web": "NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit -p tsconfig.web.json --composite false",
+    "typecheck:node": "bun scripts/typecheck.ts node",
+    "typecheck:web": "bun scripts/typecheck.ts web",
+    "ready": "bun scripts/ready.ts",
+    "build:changed": "bun scripts/build-changed.ts",
     "typecheck": "bun scripts/typecheck.ts",
     "journeys": "bun scripts/journeys/run.ts",
     "script:docket-walk": "bun scripts/journeys/docket-walk.ts",

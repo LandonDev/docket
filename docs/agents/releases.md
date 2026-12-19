@@ -486,6 +486,8 @@ holds the export line and the callers.
 The typecheck crossed the same line on 2026-12-07: cold, the node project's
 tsc needs 4.8 GB (6,543 files, 1.48 million types), so every typecheck with
 no warm build info (merge_branch's queue, a fresh checkout) died the same
-way. `bun run typecheck` (scripts/typecheck.ts `tscEnv`) and the
-`typecheck:node` and `typecheck:web` scripts give each tsc the same 8 GB
-(BUILD_HEAP_MB), keeping a heap NODE_OPTIONS already names.
+way. `bun run typecheck` (scripts/typecheck.ts `tscEnv`), and
+`typecheck:node` and `typecheck:web`, which run one tsc of the same script,
+give each tsc the same 8 GB (BUILD_HEAP_MB), keeping a heap NODE_OPTIONS
+already names. A checkout with no build info starts from a seed
+(docs/agents/build-cache.md).
