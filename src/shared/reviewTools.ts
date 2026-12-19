@@ -9,18 +9,18 @@ export const REVIEW_READ_TOOL = 'review_read'
 export const REPORT_REVIEW_TOOL = 'report_review'
 
 export const REVIEW_REQUEST_DESCRIPTION =
-  "Ask the host to review this thread's branch: it runs a recipe's reviewers (Council by default) side by side, read-only, on a checkout of your head, and answers each reviewer's score and the findings. A reviewer that is limited or not here is skipped and named. Called again after you commit fixes, it starts the second look. A message into your turn makes it answer NOT REVIEWED YET; the result then comes as a <review-report>."
+  "Ask the host to review your branch: a recipe's reviewers (Council by default) read it side by side, read-only, and it answers each score and the findings. Call again after committing fixes for the second look."
 export const REVIEW_REQUEST_PARAMS = {
-  recipe: 'The recipe by name (Council, Screens). Defaults to Council.',
-  kind: "The kind of work: screens, plumbing, security, plan, docs or other. Read from the paths when left out.",
-  branch: "The branch to review. Defaults to the branch this thread's directory is on.",
-  note: 'Your hand-off words for the reviewers: what changed and what to look at. Passed to them as your words.',
-  thread: "A master: the id of one of its threads to review instead of its own branch.",
-  cancel: 'true: stop the review that is open.'
+  recipe: 'Recipe name; default Council.',
+  kind: 'Kind of work; read from the paths if left out.',
+  branch: "Defaults to your folder's branch.",
+  note: 'Your words to the reviewers on what changed.',
+  thread: 'A master: one of its threads to review.',
+  cancel: 'true: stop the open review.'
 } as const
 
-export const REVIEW_READ_DESCRIPTION = 'One finding of your newest review in full: its body, who raised it and its state.'
-export const REVIEW_READ_PARAMS = { id: 'The finding, as the list names it: M1, S2.', review: 'A review id; defaults to your newest.' } as const
+export const REVIEW_READ_DESCRIPTION = 'One finding of your newest review in full.'
+export const REVIEW_READ_PARAMS = { id: 'The finding: M1, S2.', review: 'Review id; default your newest.' } as const
 
 export const REPORT_REVIEW_DESCRIPTION =
   'Your whole review, once, when you are done: your score out of 10, one line, every finding, and what you checked and could not. Only this call counts; prose in your reply is not read.'
