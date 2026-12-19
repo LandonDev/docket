@@ -28,6 +28,7 @@ import {
   defaultBranchOf,
   dropTree,
   atFirstWrite,
+  bringAlong,
   fastForwardMerge,
   hasOrigin,
   originHolds,
@@ -44,7 +45,7 @@ import {
   type MergeBundle,
   type MergeResult
 } from './mergeBranch'
-import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
+import { LeftQueue, gateQueue, lineOf, type GateQueue, type GateWait, type Rider } from './gateQueue'
 import { declaresGuards, declaresGuardsAt, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
 import { suppressSettleReports, waitForSettled } from './orchestration'
@@ -119,6 +120,8 @@ export interface MergeReviewGit {
   rebaseOnto: typeof rebaseOnto
   /** The rebase a landing would make, tried in a checkout of the app's own with no branch moved: a conflict is found at the call. */
   tryRebase: typeof tryRebase
+  /** A branch and its worktree brought to the commit a rebase of it made, once that commit is in the target (a stack's landings). */
+  bringAlong: typeof bringAlong
   /** The branch's head now: a landing merges only the head it reviewed and gated. */
   headOf(cwd: string, branch: string): Promise<string>
   /** Does origin's target hold a commit now (one fetch)? A held commit the target here already holds is pushed only when origin lacks it. */
@@ -181,6 +184,10 @@ export interface MergeReviewDeps {
   /** A marked thread's link, read when it is asked: null while its code workspace is still linked to the job that
    *  started it, else the refusal (remote/crossHostThreads.ts `landingLink`). Absent: no link is read (tests). */
   linked?: (session: SessionMeta) => Promise<string | null>
+  /** Whether `hold` would hold this thread's landing now, asked with nothing recorded: a landing its batch may hold
+   *  for its end shares no check with others (`landStack`) and lands by itself, as before. Absent: any batch
+   *  thread's may be held wherever `hold` is given. */
+  mayHold?: (session: SessionMeta) => boolean
   /** Whether `hold` pushes this thread's branch before it asks, whatever `push` says: a thread of another host's batch (remote/crossHostThreads.ts `landingHold`). */
   pushesFirst?: (session: SessionMeta) => boolean
   /** a thread's landing is over, however it ended: `landing(id)` now answers null (the batch looks at the child again).
@@ -209,6 +216,8 @@ interface GateVerdict {
   note?: string
   /** the step passed, but its checkout did not stay the commit while it ran (`treeMoved`): no pass, and no row */
   off?: string
+  /** a shared check's (`landStack`) green typecheck row's log, the guards line with it: each landing rows its own */
+  row?: string
 }
 
 /** What one run under the landing lock came to. */
@@ -217,7 +226,15 @@ type Landing =
   | { kind: 'refused'; why: string; gate: GateVerdict | null; rebased: boolean; /** `unpushed`: the commit is in the target here and only the push failed; `unknown`: git failed and the target could not be read */ merge?: 'unpushed' | 'unknown' }
   | { kind: 'gate'; gate: GateVerdict; rebased: boolean }
   | { kind: 'held'; text: string; gate: GateVerdict; rebased: boolean }
-  | { kind: 'landed'; result: MergeResult; gate: GateVerdict; rebased: boolean }
+  | {
+      kind: 'landed'
+      result: MergeResult
+      gate: GateVerdict
+      rebased: boolean
+      /** it landed in a stack of waiting landings that shared one check: how many, the commit the target moved to, and
+       *  why its own branch could not be brought along to its landed commit, when it could not */
+      stack?: { size: number; top: string; left?: string }
+    }
 
 /** Where a landing stands, for the call that lets go of it and the call that joins it. */
 type Stage =
@@ -278,6 +295,11 @@ interface Flight {
   reviewTree: { cwd: string; trees: string; dir: string } | null
   /** the calls that wait on it, told the moment it must wait its turn behind another run: each lets go (`inLine`) */
   onLine: Set<() => void>
+  /** a check it shared with other waiting landings failed, or it was checked with them and one fell out: it lands
+   *  by itself from here, neither leading a stack nor riding one */
+  alone?: true
+  /** how many landings shared the check that failed before it was checked alone: its answer says so */
+  fellBack?: number
   /** what the call asked: a landing rebuilt after a restart asks it again (`rearm`) */
   push?: boolean
   /** what the landing that waited before the restart owed its thread, when the thread landed again before the boot
@@ -325,6 +347,30 @@ export interface ReviewRun {
   /** when the call that began this landing was made (its flight's start): the turn the landing belongs to (`Landed.askedAt`) */
   askedAt?: number
 }
+
+/** A landing in its repo's line, or holding it: what the landing whose turn comes needs to take it along (`landStack`). */
+interface Seat {
+  session: SessionMeta
+  flight: Flight
+  run: ReviewRun
+  step: GateStep
+  /** where its branch is checked out (`branchTree`) */
+  cwd: string
+  line: string
+}
+/** One landing of a stack: the commit the call read, and the commit its rebase onto the one below it made. */
+interface Member {
+  seat: Seat
+  /** null for the landing whose turn it is */
+  rider: Rider | null
+  from: string
+  head: string
+  /** the commit it was rebased onto: the target's head for the first, the member below for the rest */
+  base: string
+}
+/** How many landings share one check at most: the one whose turn it is and those it takes with it. A stack that
+ *  fails costs its one check more than landing each alone, and the odds of that grow with its size. */
+export const STACK_MAX = 8
 
 /** The subjects of a bundle's `%h %s%n%b` log. */
 export function subjectsOf(commits: string): string[] {
@@ -384,6 +430,7 @@ const defaultGit: MergeReviewGit = {
   targetMoved,
   rebaseOnto,
   tryRebase,
+  bringAlong,
   headOf: revParse,
   originHolds,
   changedPaths,
@@ -412,6 +459,8 @@ export class MergeReviews {
   private readonly reports = new Map<string, (r: ReportFindings) => void>()
   /** the landing each thread has in flight: one at a time, a second call joins it */
   private readonly flights = new Map<string, Flight>()
+  /** the landings in a repo's line or holding it, by thread: the one whose turn comes takes those behind it along */
+  private readonly seats = new Map<string, Seat>()
   /** his Merge anyway presses from their press to their end, by thread: the branch each lands. They have no flight,
    *  and a batch's end waits for them as for one (`landing`). */
   private readonly pressed = new Map<string, string>()
@@ -1808,6 +1857,7 @@ ${bundle.diff}
     let landing: Landing
     // Its repo's line: a landing waits on another only where both land on one repo.
     const line = await lineOf(run.cwd)
+    this.seats.set(session.id, { session, flight, run, step, cwd, line })
     try {
       landing = await this.queue.run(
         `land ${run.branch}`,
@@ -1824,6 +1874,8 @@ ${bundle.diff}
     } catch (err) {
       if (!(err instanceof LeftQueue)) throw err
       landing = { kind: 'cancelled' }
+    } finally {
+      this.seats.delete(session.id)
     }
     if (landing.kind === 'cancelled') {
       // A passed review stands for the next call; nothing else is kept.
@@ -1840,11 +1892,13 @@ ${bundle.diff}
     }
     const gate = landing.gate
     const note = gate.note ? ` ${gate.note}` : ''
+    // A check it shared with other waiting landings failed first: this one is its own, and the time says why.
+    const fell = flight.fellBack ? ` A check shared with ${flight.fellBack - 1} other waiting ${flight.fellBack === 2 ? 'landing' : 'landings'} failed first, so this branch was then checked by itself.` : ''
     const gateText = gate.ok
-      ? `${gate.line} in ${fmtMs(gate.ms)}${waited}.${note}`
+      ? `${gate.line} in ${fmtMs(gate.ms)}${waited}.${note}${fell}`
       : gate.notOurs
-        ? `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.\n\n${gate.quote}\n\n${notOursWords(gate.notOurs)} Call ${MERGE_BRANCH_TOOL_NAME} again once it is.`
-        : `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.${note}\n\n${gate.quote}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
+        ? `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.${fell}\n\n${gate.quote}\n\n${notOursWords(gate.notOurs)} Call ${MERGE_BRANCH_TOOL_NAME} again once it is.`
+        : `HELD: ${lowerFirst(gate.line)} in ${fmtMs(gate.ms)}${waited}; the merge did not run.${note}${fell}\n\n${gate.quote}\n\nIt ran on commit ${run.head.slice(0, 10)} in a clean checkout, not in your worktree: a file you have not committed is not in it. Fix it on ${run.branch}, commit, and call ${MERGE_BRANCH_TOOL_NAME} again.`
     if (landing.kind === 'gate') {
       if (run.state === 'done') this.forget(run)
       return { ...notLanded(gateText), redGate: true }
@@ -1870,8 +1924,11 @@ ${bundle.diff}
     const minor = run.minor.length ? this.findingsText('Minor findings (not blocking)', run.minor) : ''
     // A branch that IS the target lands the commit that was checked and no later one: what it holds past that is said.
     const now = run.branch === run.target ? await this.git.headOf(run.cwd, run.target).catch(() => result.sha) : result.sha
-    const where =
-      now === result.sha
+    const stack = landing.stack
+    const others = stack ? `${stack.size - 1} other waiting ${stack.size === 2 ? 'landing' : 'landings'}` : ''
+    const where = stack
+      ? `${run.branch} is in ${run.target} as ${result.sha.slice(0, 10)}${result.pushed ? ', pushed to origin' : ''}: it landed with ${others} on one shared check, each rebased onto the one before (${run.target} is at ${stack.top.slice(0, 10)}).${stack.left ? ` ${run.branch} itself was not moved to that commit (${stack.left}). Its work is in ${run.target}: run git rebase ${run.target} in its worktree before you go on there.` : ''}`
+      : now === result.sha
         ? `${run.target} is at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed to origin' : ''}${landing.rebased ? ` (rebased onto ${run.target} first)` : ''}.`
         : `${result.sha.slice(0, 10)}, the commit that was checked, is ${result.pushed ? `pushed to origin/${run.target}` : `in ${run.target}`}. ${run.target} has moved past it since (${now.slice(0, 10)} now): what came after was not checked and not pushed. Call ${MERGE_BRANCH_TOOL_NAME} again to land it.`
     return landedAs(`${reviewLine(notice, label(run.provider, run.model))}. ${where} ${gateText}${minor}`)
@@ -1883,6 +1940,11 @@ ${bundle.diff}
     const stop = flight.cancel.signal
     if (stop.aborted) return { kind: 'cancelled' }
     this.stage(flight, { at: 'gate', step, since: this.now() })
+    // The landings waiting right behind it share its check (`landStack`). Null: it lands by itself, as below.
+    const lead = this.seats.get(session.id)
+    const shared = lead ? await this.landStack(lead) : null
+    if (shared) return shared
+    if (stop.aborted) return { kind: 'cancelled' }
     const isMarked = markedLanding(session)
     // A marked thread's access and link are read again under the lock, before any git of the landing runs, and before
     // each step after that runs something as the app or moves something: he may lower the access or unlink at any
@@ -1981,6 +2043,241 @@ ${bundle.diff}
       const merge = err instanceof MergeRefusal ? (err.unknown ? ('unknown' as const) : err.merged ? ('unpushed' as const) : null) : null
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased, ...(merge ? { merge } : {}) }
     }
+  }
+
+  // ── A stack: the landings that wait share one check ───────────────
+
+  /** Whether the batch would hold this landing for its end, asked with nothing recorded (`MergeReviewDeps.mayHold`). */
+  private mayHold(session: SessionMeta): boolean {
+    if (this.deps.pushesFirst?.(session)) return true
+    if (this.deps.mayHold) return this.deps.mayHold(session)
+    return !!this.deps.hold && !!session.masterId
+  }
+
+  /**
+   * Whether a landing may share a check with others. Not one that fell out of a shared check (`alone`), a cancelled
+   * one, a branch that is the target, a project thread's (its review is of one head on one base, and a rebase would
+   * change the diff its reviewer read), or one its batch may hold for its end or pushes for another host's batch (a
+   * hold names one checked commit, standing on the target alone).
+   */
+  private stacks(seat: Seat): boolean {
+    const { session, flight, run } = seat
+    return !flight.alone && !flight.cancel.signal.aborted && run.branch !== run.target && !projectLanding(session) && !this.mayHold(session)
+  }
+
+  /** A landing's own reads when its turn comes, before any git of it runs, as `land` makes them: a marked thread's
+   *  access and link, the branch still at the head that was checked, and none of his commits to push. Why not, or null. */
+  private async firstReads(seat: Seat): Promise<string | null> {
+    const { session, run } = seat
+    if (markedLanding(session)) {
+      const barred = await this.markedBar(session)
+      if (barred) return barred.replace(/^refused: /, '')
+    }
+    const moved = await this.movedSince(run)
+    if (moved) return moved
+    if (markedLanding(session) && run.push) {
+      const ahead = await this.git.unpushedOn(run.cwd, run.target)
+      if (ahead) return markedUnpushedWords(run.target, ahead).replace(/^refused: /, '')
+    }
+    return null
+  }
+
+  /**
+   * The landing whose turn it is takes the landings waiting right behind it in its repo's line, and they share one
+   * check (docs/agents/review-before-merge.md "Landings that wait share one check"). A landing used to wait for
+   * every check ahead of it, one at a time: 63 of 131 sampled landings queued a median 10.5 minutes behind one other.
+   *
+   * In order, under the lock:
+   * - Each landing's own first reads, as its own turn would make them (`firstReads`).
+   * - Each is rebased onto the one before it, the first onto the target, in the gate's checkout and nowhere else
+   *   (`tryRebase`): no branch moves and no thread's worktree is touched until the stack has landed. Each rebased
+   *   commit must be the tree a plain merge of the checked head gives, as a lone landing's must. One that conflicts
+   *   with the target is refused now, with the files. One that conflicts only with a landing ahead of it in the
+   *   stack goes back to its place in line: if those land, its own turn refuses it; if they do not, it never did.
+   * - The step runs once, on the top commit, in the gate's checkout pointed at it.
+   * - Green: each landing's last reads (its branch still at the head that was checked, a marked thread's paths and
+   *   access), then one fast-forward of the target to the top commit, which holds each landing's own commit, and one
+   *   push. The target never rests on a commit the step did not run on. Each landing answers its own commit. Only
+   *   then is each branch brought along to its commit, which is in the target by then; one that cannot be (work not
+   *   committed in the way, a commit made meanwhile) has landed all the same, and its answer says what to do.
+   * - Red, or a landing fell out after the check (it moved, was cancelled, may no longer land): nothing merges and no
+   *   branch has moved. Each goes back to its place in line and lands by itself, as before this was built
+   *   (`Flight.alone`), so the bad branch alone is held, by its own check and its own row.
+   *
+   * Null: this landing goes on by itself, as `land` does below the call (no one to take, or the stack was given up).
+   */
+  private async landStack(lead: Seat): Promise<Landing | null> {
+    const { session, flight, run, step } = lead
+    if (!this.stacks(lead)) return null
+    const all = this.queue.line(lead.line)
+    const picks: Seat[] = []
+    for (const waiting of all.slice(all.findIndex((r) => r.owner === session.id) + 1)) {
+      const seat = waiting.owner ? this.seats.get(waiting.owner) : undefined
+      // The first run that cannot share ends it: the line's order holds, and nothing passes a batch's gate or release.
+      if (!seat || seat.flight.stage.at !== 'queue' || !this.stacks(seat) || seat.step !== step || seat.run.cwd !== run.cwd || seat.run.target !== run.target || seat.run.push !== run.push) break
+      picks.push(seat)
+      if (picks.length === STACK_MAX - 1) break
+    }
+    if (!picks.length) return null
+    const stop = flight.cancel.signal
+    const members: Member[] = []
+    let tree: string
+    let trees: string
+    let onto: string
+    try {
+      // A landing that cannot go on takes no one with it: its own turn, below, says why.
+      if (await this.firstReads(lead)) return null
+      trees = await this.git.treesDirOf(this.treesRoot, run.cwd)
+      const dir = (tree = join(trees, 'gate'))
+      onto = await this.git.headOf(run.cwd, run.target)
+      const at = onto
+      const first = await this.oneAtATime(trees, () => this.git.tryRebase(run.cwd, dir, run.branch, run.target, run.head, at))
+      members.push({ seat: lead, rider: null, from: run.head, head: first.head, base: onto })
+    } catch {
+      return null
+    }
+    if (stop.aborted || this.closed) return null
+    const riders = new Map(this.queue.take(lead.line, session.id, picks.map((seat) => seat.session.id)).map((rider) => [rider.owner, rider]))
+    const since = this.now()
+    /** Out of the stack and back in its place in line, where its own turn decides. */
+    const back = (seat: Seat, rider: Rider, alone: boolean): void => {
+      if (alone) seat.flight.alone = true
+      if (!seat.flight.cancel.signal.aborted) this.stage(seat.flight, { at: 'queue', since, ahead: [`land ${run.branch}`] })
+      rider.back()
+    }
+    for (const seat of picks) {
+      const rider = riders.get(seat.session.id)
+      // It left the line in the instant before it was taken.
+      if (!rider) continue
+      this.stage(seat.flight, { at: 'gate', step, since })
+      if (seat.flight.cancel.signal.aborted) {
+        rider.done({ kind: 'cancelled' } satisfies Landing)
+        continue
+      }
+      const below = members[members.length - 1].head
+      try {
+        const why = await this.firstReads(seat)
+        if (why) {
+          rider.done({ kind: 'refused', why, gate: null, rebased: false } satisfies Landing)
+          continue
+        }
+        const rebased = await this.oneAtATime(trees, () => this.git.tryRebase(run.cwd, tree, seat.run.branch, seat.run.target, seat.run.head, below))
+        members.push({ seat, rider, from: seat.run.head, head: rebased.head, base: below })
+      } catch (err) {
+        const refusal = err instanceof MergeRefusal && (err.conflicts?.length || err.flattened) ? err : null
+        // Against the target itself it is refused now; against a landing ahead of it in the stack it waits for that one to land.
+        const own = !refusal ? null : below === onto ? refusal : await this.oneAtATime(trees, () => this.git.tryRebase(run.cwd, tree, seat.run.branch, seat.run.target, seat.run.head, onto)).then(() => null, (alone: unknown) => (alone instanceof MergeRefusal && (alone.conflicts?.length || alone.flattened) ? alone : null))
+        if (own) rider.done({ kind: 'refused', why: own.message, gate: null, rebased: false } satisfies Landing)
+        else back(seat, rider, false)
+      }
+    }
+    if (members.length < 2) return null
+    const top = members[members.length - 1]
+    // One member cancelled stops the check all of them share: the rest stack again without it.
+    const shared = new AbortController()
+    const offs = members.map((m) => {
+      const signal = m.seat.flight.cancel.signal
+      const abort = (): void => shared.abort()
+      if (signal.aborted) abort()
+      else signal.addEventListener('abort', abort, { once: true })
+      return () => signal.removeEventListener('abort', abort)
+    })
+    /** The stack is given up: each landing it still holds goes back to its place, a cancelled one ends cancelled,
+     *  and the landing whose turn it is goes on by itself (null) unless it was cancelled. `alone`: the check ran and
+     *  the stack failed it, so each lands by itself from here. */
+    const giveUp = (alone: boolean): Landing | null => {
+      for (const m of members) {
+        if (alone) m.seat.flight.alone = true
+        if (!m.rider) continue
+        if (m.seat.flight.cancel.signal.aborted) m.rider.done({ kind: 'cancelled' } satisfies Landing)
+        else back(m.seat, m.rider, alone)
+      }
+      return stop.aborted ? { kind: 'cancelled' } : null
+    }
+    /** One member ends here with its own answer, and the stack is given up around it. */
+    const fall = (m: Member, landing: Landing): Landing | null => {
+      m.rider?.done(landing)
+      const rest = giveUp(false)
+      return m.rider ? rest : landing
+    }
+    try {
+      try {
+        await this.oneAtATime(trees, () => this.git.treeAt(run.cwd, tree, top.head, lead.cwd))
+      } catch {
+        return giveUp(false)
+      }
+      // The checkout took a while, and the step runs each branch's own scripts as the app: a marked thread's access and link, again.
+      for (const m of members) {
+        if (shared.signal.aborted || this.closed) return giveUp(false)
+        const barred = markedLanding(m.seat.session) ? await this.markedBar(m.seat.session) : null
+        if (barred) return fall(m, { kind: 'refused', why: barred.replace(/^refused: /, ''), gate: null, rebased: false })
+      }
+      if (shared.signal.aborted || this.closed) return giveUp(false)
+      // Each landing's line says what runs: the guards are known only now, from the checkout of the top commit.
+      if (this.guarded(step, tree)) for (const m of members) if (m.seat.flight.stage.at === 'gate') this.stage(m.seat.flight, { ...m.seat.flight.stage, guards: true })
+      const gate = await this.gate(session, { branch: run.branch, base: onto, cwd: run.cwd, target: run.target }, step, tree, top.head, shared.signal, true)
+      // Cut short, or run on a checkout that did not stay the commit: no verdict on any of them.
+      if (!gate || gate.off) return giveUp(false)
+      if (!gate.ok) {
+        for (const m of members) m.seat.flight.fellBack = members.length
+        return giveUp(true)
+      }
+      for (const m of members) {
+        if (m.seat.flight.cancel.signal.aborted || this.closed) return giveUp(false)
+        let why: string | null
+        try {
+          why = await this.lastReads(m)
+        } catch (err) {
+          why = err instanceof Error ? err.message : String(err)
+        }
+        if (why) return fall(m, { kind: 'refused', why, gate: { ...gate, line: gateLine({ step, branch: m.seat.run.branch, ok: true, log: gate.row ?? '', at: this.now() }) }, rebased: false })
+      }
+      // The last place a cancel, a close or a batch's new rule stops it, with no await between here and the merge's
+      // start: nothing below is left half done. A batch that now lands all at once holds its own, by its own landing.
+      if (shared.signal.aborted || this.closed || members.some((m) => this.mayHold(m.seat.session))) return giveUp(false)
+      const verdicts = new Map(members.map((m) => [m, { ...gate, line: this.gateRow(m.seat.session.id, step, m.seat.run.branch, gate.row ?? '') } satisfies GateVerdict]))
+      for (const m of members) this.stage(m.seat.flight, { at: 'merge' })
+      let landings: Map<Member, Landing>
+      try {
+        // One move of the target, to the commit the step ran on, which holds each landing's own commit; by the commit, never a name.
+        const result = await this.git.fastForwardMerge(run.cwd, top.seat.run.branch, run.target, run.push, top.head)
+        landings = new Map()
+        for (const m of members) {
+          let left: string | undefined
+          // Its commit is in the target: its branch and worktree may follow now. One that cannot has landed all the same.
+          if (m.head !== m.from) {
+            try {
+              await this.git.bringAlong(m.seat.cwd, m.seat.run.branch, run.target, m.from, m.head)
+            } catch (err) {
+              left = firstSentence(err instanceof Error ? err.message : String(err)).replace(/[.;:]$/, '')
+            }
+          }
+          m.seat.run.head = m.head
+          m.seat.run.base = m.base
+          landings.set(m, { kind: 'landed', result: { sha: m.head, merged: result.merged, pushed: result.pushed }, gate: verdicts.get(m)!, rebased: m.head !== m.from, stack: { size: members.length, top: top.head, ...(left ? { left } : {}) } })
+        }
+      } catch (err) {
+        const merge = err instanceof MergeRefusal ? (err.unknown ? ('unknown' as const) : err.merged ? ('unpushed' as const) : null) : null
+        const why = err instanceof Error ? err.message : String(err)
+        landings = new Map(members.map((m) => [m, { kind: 'refused', why: m === top ? why : `${why} (${m.seat.run.branch} was stacked under ${top.seat.run.branch} and shares that merge: ${members.length} waiting landings went as one.)`, gate: verdicts.get(m)!, rebased: false, ...(merge ? { merge } : {}) } satisfies Landing]))
+      }
+      for (const m of members) if (m.rider) m.rider.done(landings.get(m)!)
+      return landings.get(members[0])!
+    } finally {
+      for (const off of offs) off()
+    }
+  }
+
+  /** A stack member's reads after the check passed, as `land` makes them: its branch still at the head that was
+   *  checked, and for a marked thread the paths of its own change (against the member below it) and its access. */
+  private async lastReads(m: Member): Promise<string | null> {
+    const { session, run } = m.seat
+    const moved = await this.movedSince(run)
+    if (moved) return moved
+    if (!markedLanding(session)) return null
+    const kept = await this.harnessFiles(run.cwd, m.base, m.head)
+    if (kept.length) return landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, '')
+    return (await this.markedBar(session))?.replace(/^refused: /, '') ?? null
   }
 
   /**
@@ -2086,8 +2383,9 @@ ${bundle.diff}
    *  both run to their end, so one answer names every break. Red guards land a row of their own (a `gate` row
    *  that failed at guards: the gate's guards row is what ran); green, they are a line at the end of the typecheck
    *  row's log, since "Gate passed" would say the whole gate ran. `stop` aborting ends the run: a run cut short is
-   *  no verdict and lands no row (null). */
-  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base' | 'cwd' | 'target'>, step: GateStep, cwd: string, sha: string, stop?: AbortSignal): Promise<GateVerdict | null> {
+   *  no verdict and lands no row (null). `shared`: a check several waiting landings share (`landStack`) lands no row
+   *  here; its green typecheck row's log is the verdict's `row`, which each landing rows as its own once it lands. */
+  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base' | 'cwd' | 'target'>, step: GateStep, cwd: string, sha: string, stop?: AbortSignal, shared = false): Promise<GateVerdict | null> {
     const signal = stop ? AbortSignal.any([stop, this.closing.signal]) : this.closing.signal
     const guarded = this.guarded(step, cwd)
     const steps: RunStep[] = guarded ? [step, 'guards'] : [step]
@@ -2099,6 +2397,18 @@ ${bundle.diff}
     ])
     if (stop?.aborted || this.closed) return null
     const guards = steps.indexOf('guards')
+    // A check several landings share lands no row here, green or red, and runs no guard again on the target: a red
+    // one may be any member's and is no landing's verdict (each is then checked by itself, where its own check does
+    // that); a green one rows each landing's own once the stack lands.
+    if (shared) {
+      const ok = results.every((r) => r.ok)
+      const ms = results.length > 1 ? Math.max(this.now() - began, ...results.map((r) => r.ms)) : results[0].ms
+      const ran = steps.join(' and ')
+      const off = ok ? await this.git.treeMoved(cwd, sha) : null
+      if (off) return { ok: false, off, line: '', ms, quote: '', what: ran }
+      const beside = guards >= 0 && results[guards].ok ? `\nguards passed in ${fmtMs(results[guards].ms)}` : dropped ? `\nThe guards did not run: this branch takes out the \`guards\` script that ${run.target}'s package.json has.` : ''
+      return { ok, line: '', ms, quote: '', what: ran, row: `${results[0].log}${beside}` }
+    }
     // A red guard is run once more on the target, with the same dependencies: red there too, it is not the branch's.
     const there = guards >= 0 && !results[guards].ok ? await this.guardsOnTarget(run, cwd, signal) : null
     if (stop?.aborted || this.closed) return null
@@ -2159,6 +2469,13 @@ ${bundle.diff}
     if (signal.aborted || !this.declaresGuards(dir)) return null
     const result = await this.runGate({ cwd: dir, step: 'guards', branch: run.target, signal })
     return result.ok || signal.aborted ? null : result
+  }
+
+  /** The green gate row of a landing that passed in a shared check, and its line. */
+  private gateRow(sessionId: string, step: GateStep, branch: string, log: string): string {
+    const notice: GateNotice = { step, branch, ok: true, log, at: this.now() }
+    if (!this.closed) this.deps.registry.append(sessionId, { type: 'notice', kind: 'gate', message: gateLine(notice), gate: notice })
+    return gateLine(notice)
   }
 
   private heldText(run: ReviewRun): string {

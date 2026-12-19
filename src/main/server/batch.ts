@@ -2240,6 +2240,15 @@ export class Batches {
     else delete row.landingDebts
   }
 
+  /** Whether `hold` would hold this child's landing now, asked with nothing recorded: a landing its batch may hold
+   *  for its end shares no check with other waiting landings (mergeReview.ts `landStack`). A closed engine says yes,
+   *  so nothing is stacked past a batch it cannot read. */
+  wouldHold(session: SessionMeta): boolean {
+    if (!session.masterId) return false
+    if (this.disposed) return true
+    return this.liveRow(session.masterId)?.rules.land === 'all-at-once'
+  }
+
   /** merge_branch asks before a batch child's fast-forward: under
    *  all-at-once the landing is recorded and held, and the answer is the
    *  text the child reads; under as-they-finish, null (merge now). */
