@@ -1,3 +1,4 @@
+import { outboxHostOf } from '../outbox/ctx'
 import { registerMoveModule } from '../../sessionMove'
 import { StandInGuidance } from './guidance'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -21,7 +22,11 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   // MoveImports resolves this module before accepting the rows. Older hosts
   // refuse the unknown module even if the connection changes after the probe.
   registerMoveModule(deps.db, { id: 'project', land: () => {} })
-  registry.prepareRepoTools = id => repos.prepare(id)
+  registry.prepareRepoTools = async id => {
+    const row = registry.rowOf(id)
+    const job = rowOf(row?.linkFrom?.projectSector ? row.linkFrom.workspaceId : work.ctx.scopeOf(id)?.workspaceId)
+    await Promise.all([repos.prepare(id), job && outboxHostOf(work.ctx)?.servers.refresh(job)])
+  }
   registry.checkOpenedRepo = session => repos.check(session)
   const rowOf = (id?: string | null) => id ? registry.listWorkspaces().find(w => w.id === id && w.kind === 'work' && w.home) : undefined
   const forThread = (id: string) => rowOf(work.ctx.scopeOf(id)?.workspaceId)
