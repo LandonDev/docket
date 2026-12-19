@@ -19,6 +19,7 @@ import { clearedAfterMove, clearNeedRecord, type NeedClear } from '@shared/needE
 
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
 import type { StartOn } from '@shared/defaults'
+import type { FableFall } from '@shared/fableReturn'
 import { DesignSystemSchema, type DesignSystem } from '@shared/designSystem'
 import type { GithubInboxRepo } from '@shared/contract-github'
 import { ACCOUNT_PROVIDERS, type AccountPins } from '@shared/accounts'
@@ -266,6 +267,17 @@ export function openDb(path: string): DatabaseSync {
       at      INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS limit_resumes_root ON limit_resumes (root_id, at);
+    -- A thread the Fable fallback moved to Opus 5.5 (shared/fableReturn.ts): the Fable it goes back to, when it fell,
+    -- the reset of the stop behind the fall, whether it fell again after a return, and when it went back. Gone when he
+    -- picks a model himself or the thread goes.
+    CREATE TABLE IF NOT EXISTS fable_falls (
+      session_id  TEXT PRIMARY KEY,
+      model       TEXT NOT NULL,
+      fell_at     INTEGER NOT NULL,
+      resets_at   INTEGER,
+      again       INTEGER NOT NULL DEFAULT 0,
+      returned_at INTEGER
+    );
     -- What his Pause wrote on each row it paused, once (sessions.ts pauseTree): cut = 1 when the row was live (its
     -- frozen time on the row), 0 when it stood only for its tree; and the status it found. His Resume continues only a
     -- cut row, and puts any other back as it found it.
@@ -1697,10 +1709,12 @@ export class Store {
     const delStop = this.stmt(`DELETE FROM limit_stops WHERE session_id = ?`)
     const delHeard = this.stmt(`DELETE FROM limit_heard WHERE session_id = ?`)
     const delPause = this.stmt(`DELETE FROM pause_records WHERE session_id = ?`)
+    const delFall = this.stmt(`DELETE FROM fable_falls WHERE session_id = ?`)
     const delOwed = this.stmt(`DELETE FROM owed_starts WHERE session_id = ?`)
     const delSaved = this.stmt(`DELETE FROM saved_queues WHERE session_id = ?`)
     for (const sid of ids) {
       delPause.run(sid)
+      delFall.run(sid)
       delOwed.run(sid)
       delSaved.run(sid)
       delEvents.run(sid)
@@ -2169,6 +2183,38 @@ export class Store {
   putPauseRecord(sessionId: string, record: { cut: boolean; was: SessionStatus } | null): void {
     if (record === null) this.stmt(`DELETE FROM pause_records WHERE session_id = ?`).run(sessionId)
     else this.stmt(`INSERT OR REPLACE INTO pause_records (session_id, cut, was) VALUES (?, ?, ?)`).run(sessionId, record.cut ? 1 : 0, record.was)
+  }
+
+  /** The Fable fallback's record of a thread (shared/fableReturn.ts), or null when it has none. */
+  fableFall(sessionId: string): FableFall | null {
+    const row = this.stmt(`SELECT model, fell_at, resets_at, again, returned_at FROM fable_falls WHERE session_id = ?`).get(sessionId) as
+      | { model: string; fell_at: number; resets_at: number | null; again: number; returned_at: number | null }
+      | undefined
+    return row ? { model: row.model, fellAt: row.fell_at, resetsAt: row.resets_at, again: row.again === 1, returnedAt: row.returned_at } : null
+  }
+
+  /** When the thread's newest notice row with these words was written, at or after `since`; null with none. Reads the
+   *  hot table alone: a row moved to the cold file is older than any `since` asked. */
+  noticeAt(sessionId: string, words: string, since: number): number | null {
+    const like = `%"message":"${words.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+    const row = this.stmt(`SELECT ts FROM events WHERE session_id = ? AND ts >= ? AND payload LIKE ? ESCAPE '\\' AND payload LIKE '%"type":"notice"%' ORDER BY seq DESC LIMIT 1`).get(sessionId, since, like) as
+      | { ts: number }
+      | undefined
+    return row?.ts ?? null
+  }
+
+  /** Writes a thread's fall record; null drops it. */
+  putFableFall(sessionId: string, fall: FableFall | null): void {
+    if (fall === null) this.stmt(`DELETE FROM fable_falls WHERE session_id = ?`).run(sessionId)
+    else
+      this.stmt(`INSERT OR REPLACE INTO fable_falls (session_id, model, fell_at, resets_at, again, returned_at) VALUES (?, ?, ?, ?, ?, ?)`).run(
+        sessionId,
+        fall.model,
+        fall.fellAt,
+        fall.resetsAt,
+        fall.again ? 1 : 0,
+        fall.returnedAt
+      )
   }
 
   /** The start the scheduler owes a queued thread, or null when it owes none. */

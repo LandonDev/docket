@@ -216,6 +216,32 @@ describe("Threads on a computer", () => {
     expect(screen.getByText("Saved")).toBeTruthy();
   });
 
+  it("draws the switch back to Fable from a computer that knows it, and saves a flip there", async () => {
+    answers = {
+      "admission.get": admission(),
+      "remote.status": status(),
+      "attachment.settings": { maxBytes: 200 * 1024 * 1024 },
+      "limits.settings": { resume: true, fableFallback: true, fableReturn: true },
+      "limits.settings.set": (params: { fableReturn?: boolean }) => ({ resume: true, fableFallback: true, fableReturn: params.fableReturn ?? true }),
+    };
+    const { container, unmount } = render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    const back = screen.getByLabelText("Switch back to Fable when it has room");
+    expect(container.querySelector("[data-setting='pc.fableReturn']")).not.toBeNull();
+    expect(back.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(back);
+    await flush();
+    expect(requests.filter((r) => r.method === "limits.settings.set")).toEqual([{ env: "env_box", method: "limits.settings.set", params: { fableReturn: false } }]);
+    expect(screen.getByLabelText("Switch back to Fable when it has room").getAttribute("aria-checked")).toBe("false");
+    unmount();
+    // A computer on a Docket from before the switch sends none: no row.
+    answers = { ...answers, "limits.settings": { resume: true, fableFallback: true } };
+    const older = render(<ThreadsRows host={hostOf("env_box", "The box")} rows="pc" />);
+    await flush();
+    expect(older.container.querySelector("[data-setting='pc.fableFallback']")).not.toBeNull();
+    expect(older.container.querySelector("[data-setting='pc.fableReturn']")).toBeNull();
+  });
+
   it("says On or Off to a key that may not change the switches, and leaves them out on a computer that cannot answer", async () => {
     answers = { "admission.get": admission({ running: 2, cap: 6, queued: 0 }), "attachment.settings": { maxBytes: 1 }, "limits.settings": { resume: true, fableFallback: false } };
     const first = render(<ThreadsRows host={hostOf("env_pc", "PURDUE-LT", false)} rows="pc" />);

@@ -185,8 +185,8 @@ function AttachmentRow({
 
 /**
  * What a thread on this computer does at a usage limit (docs/agents/provider-traffic.md "Threads resume by
- * themselves"): go on by itself once the limit resets or after a turn the provider dropped, and switch to Opus 5.5
- * when Fable runs out. Both on until he turns one off. A third, where the computer offers Antigravity, moves a
+ * themselves"): go on by itself once the limit resets or after a turn the provider dropped, switch to Opus 5.5
+ * when Fable runs out, and switch back once Fable has room (shared/fableReturn.ts). All three on until he turns one off. A fourth, where the computer offers Antigravity, moves a
  * thread to another Google account signed in there when its own runs out: off until he turns it on. A computer on a Docket from before these rows does not know
  * the method, and has no such rows: they are absent there. Any other failed read is said, with Retry.
  */
@@ -197,11 +197,14 @@ function LimitRows({ host, rows, manage }: { host: Host; rows: "here" | "pc"; ma
   const limits = useComputerRead<LimitSettings>(host, "limits.settings");
   if (limits.value === undefined && lacksMethod(limits.error)) return null;
   return (
-    <SectionRead read={limits} computer={host.environmentId} rows={[{ description: true, control: "switch" }, { control: "switch" }]}>
+    <SectionRead read={limits} computer={host.environmentId} rows={[{ description: true, control: "switch" }, { control: "switch" }, { control: "switch" }]}>
       {(value) => (
         <>
           <LimitRow host={host} id={`${rows}.resume`} field="resume" label="Resume after a usage limit or a dropped turn" description={RESUME_CAP_WORDS} settings={value} onSettings={limits.set} manage={manage} />
           <LimitRow host={host} id={`${rows}.fableFallback`} field="fableFallback" label="Switch to Opus 5.5 when Fable runs out" settings={value} onSettings={limits.set} manage={manage} />
+          {value.fableReturn !== undefined && (
+            <LimitRow host={host} id={`${rows}.fableReturn`} field="fableReturn" label="Switch back to Fable when it has room" settings={value} onSettings={limits.set} manage={manage} />
+          )}
           {value.agySwitch !== undefined && harnessOffered("antigravity", host.environmentId) && (
             <LimitRow host={host} id={`${rows}.agySwitch`} field="agySwitch" label="Switch Google accounts when Antigravity runs out" description={AGY_SWITCH_WORDS} settings={value} onSettings={limits.set} manage={manage} />
           )}

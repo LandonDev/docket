@@ -999,6 +999,25 @@ routed to (aliax-core's `forward`). Two listeners:
     old figure. Sol's round-1 lead was right and Opus's was not: a reset
     the clock alone passed counted as room (sessions-limit-vouch.test.ts
     fails on the code before the fix).
+  - **Back on Fable** (src/shared/fableReturn.ts the rule and the words, `fableReturnOf` and the record in
+    sessions.ts, the `fable_falls` table). The nudge that moves a Fable thread to Opus 5.5 (the host's fallback or
+    his Resume as Opus press) records the Fable it had, when it fell, and the reset of the stop behind it. At the
+    next turn a message starts (idle, stopped or in error: never inside a turn, never a watching thread, whose
+    background command a new harness would end, never a host nudge), the thread goes back to that Fable at the
+    effort and context it has, when his switch is on, the row is still on Opus 5.5 and Fable has room the host
+    can vouch for on an account the thread may use (`roomRead` with its pin, by a read after the fall; unknown is
+    no, and the read it asks for serves the next turn). Its row says "Back on Fable 5.2". A model he names, with a
+    message or in the picker (`tune`), is his: the record goes, and nothing moves the thread back. A thread started
+    on Opus has no record. If Fable refuses again inside a night of the return, the fallback moves it once more,
+    its row adds "; it stays on Opus until Fable resets", and it waits for that stop's reset (a night with none
+    known) before it goes back again: one return per reset window, each fall counted in the resume cap as before.
+    With the fallback off nothing falls, so nothing returns; with the resume switch off a Fable stop waits for its
+    reset as before. Once per computer at the resumer's start (`seedFableFalls`, src/main/server/fableReturn.ts,
+    the setting `limits.fableReturn.seeded`), a thread still on Opus 5.5 whose row says "Resumed on Opus 5.5
+    after Fable ran out" within 48 hours gets a record for Fable 5.2: the falls of 2026-12-19 (29 threads on
+    the box's records), before falls were recorded. The record stays on the host: a thread moved to another
+    host goes back only by his pick. Tests: src/shared/fableReturn.test.ts, sessions-fable-return.test.ts.
+    Proof: `bun scripts/e2e-fable-return.ts` after a build.
   - **An Antigravity thread counts its own account alone.** No gateway
     moves its request, so its own row's room is the whole answer, read
     from agy's own usage and never vouched as above; its Google account
@@ -1009,7 +1028,7 @@ routed to (aliax-core's `forward`). Two listeners:
     Opus 5.5 has room on some account: the thread's model becomes
     `claude-opus-5-5` at the effort and context it had once its nudge is in, and it continues;
     its one notice row says "Resumed on Opus 5.5 after Fable ran out, 1 of
-    3 in 12 hours". It stays on Opus: nothing moves it back when Fable returns. The fallback has its
+    3 in 12 hours". It goes back by itself only through "Back on Fable" below. The fallback has its
     own switch and goes with the resume switch off; it counts against the
     same cap. It is held to the press's standard (`resumeStops`): the
     same per-thread claim (`holdingNudge`); the model it had, the switch
@@ -1207,11 +1226,12 @@ routed to (aliax-core's `forward`). Two listeners:
   through it (`limitLinesOf`, the reader's clock; the host writes no clock
   time into a row). A `quota` stop carries `limit` even with no window
   and no reset known ("Usage is out").
-  Settings → Threads has the two switches for each computer, both on by default:
+  Settings → Threads has the three switches for each computer, all on by default:
   "Resume after a usage limit or a dropped turn" (under it "Up to 3 times
-  in 12 hours") and "Switch to Opus 5.5 when Fable runs out" (`limits.settings`, `limits.settings.set`, admin;
-  src/shared/contract-limits.ts; the settings rows `limits.resume` and
-  `limits.fableFallback`). Where agy is offered a third row, on until he turns
+  in 12 hours"), "Switch to Opus 5.5 when Fable runs out" and under it "Switch back to Fable when it has room"
+  (`limits.settings`, `limits.settings.set`, admin; src/shared/contract-limits.ts; the settings rows
+  `limits.resume`, `limits.fableFallback` and `limits.fableReturn`; a host from before the last sends none and
+  draws no row). Where agy is offered a fourth row, on until he turns
   it off: "Switch Google accounts when Antigravity runs out" (`limits.agySwitch`,
   antigravity.md "Holding and switching"). A switch turned off lets go of what its waiting
   stops held back (`switched`). A computer on an older Docket does not
