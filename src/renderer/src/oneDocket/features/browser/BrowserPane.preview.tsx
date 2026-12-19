@@ -7,9 +7,9 @@ import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { Session } from "../../../lib/session";
 import { BrowserSeat } from "./BrowserSeat";
 import { browserStore } from "./store";
-import { SamplePage } from "./BrowserPane.preview.fixtures";
+import { SamplePage, STILL } from "./BrowserPane.preview.fixtures";
 
-type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow";
+type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "float" | "narrow" | "narrowFloat";
 
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "preview", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
@@ -50,7 +50,8 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   useLayoutEffect(() => {
     window.tcBrowser = fake(pages) as never;
     browserStore.setPages("preview", pages);
-    browserStore.seat("preview", { open: true, float: scene === "float", page: "p1" });
+    browserStore.seat("preview", { open: true, float: scene === "float" || scene === "narrowFloat", page: "p1" });
+    if (scene === "float" || scene === "narrowFloat") browserStore.still("p1", STILL);
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
@@ -62,12 +63,17 @@ export function BrowserPanePreview({ scene = "beside" }: { scene?: Scene }) {
   if (!ready) return null;
   return (
     <TooltipProvider>
-      <div className="flex bg-background text-foreground" style={{ height: 720, width: scene === "narrow" ? 600 : "100%" }}>
-        <BrowserSeat session={{ id: "preview" } as Session}>
+      <div className="flex bg-background text-foreground" style={{ height: 720 }}>
+        <BrowserSeat session={{ id: "preview" } as Session} narrow={scene === "narrow" || scene === "narrowFloat"}>
           <Thread />
         </BrowserSeat>
       </div>
       {surface && scene !== "failed" && scene !== "loading" ? createPortal(<SamplePage />, surface) : null}
     </TooltipProvider>
   );
+}
+
+/** The same seat in a row that holds the page alone (a 390px window). */
+export function BrowserPaneNarrowPreview({ scene = "narrow" }: { scene?: Scene }) {
+  return <BrowserPanePreview scene={scene} />;
 }
