@@ -281,7 +281,9 @@ it("folds past three models to the tightest two and a count, and lists the folde
   fireEvent.click(door);
   const folded = (await screen.findByRole("dialog", { name: "Usage" })).querySelector("[data-folded]")!;
   expect([...folded.querySelectorAll("[data-line]")].map(line => line.getAttribute("data-line"))).toEqual(["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-9 Nova"]);
-  expect(folded.nextElementSibling).toBeTruthy();
+  // What follows pools every account, and says so: a line's share is its own accounts' alone.
+  expect(folded.nextElementSibling!.textContent).toBe("All accounts");
+  expect(folded.nextElementSibling!.nextElementSibling).toBeTruthy();
 });
 
 it("reserves computer destinations for the thread menu, away from navigation", () => {

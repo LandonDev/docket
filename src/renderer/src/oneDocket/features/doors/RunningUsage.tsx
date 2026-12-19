@@ -32,7 +32,8 @@ export function ModelLine({ line, now }: { line: RunningLine; now: number }) {
     <span data-line={line.model} className="col-span-full grid grid-cols-subgrid items-center">
       <HarnessIcon harness={line.provider} className="size-4 text-muted-foreground" />
       <span className="truncate text-[13px] text-foreground">{line.model}</span>
-      <Progress aria-hidden value={Math.round(line.share * 100)} fill={warn ? "warning" : "muted"} />
+      {/* The track is a wash of foreground, not the muted fill: it holds on the button's hovered and open ground, which muted matches in dark. */}
+      <Progress aria-hidden className="[&_[data-slot=progress-track]]:bg-(--track)" value={Math.round(line.share * 100)} fill={warn ? "warning" : "muted"} />
       <span className={warn ? "text-end text-xs whitespace-nowrap text-warning tabular-nums" : "text-end text-xs whitespace-nowrap text-muted-foreground tabular-nums"}>{words}</span>
     </span>
   );

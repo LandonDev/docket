@@ -63,6 +63,8 @@ export function FootUsage({ place, sessionId }: { place: "lines" | "word"; sessi
             {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
           </div>
         )}
+        {/* The lines above count the accounts their threads spend from; what follows pools every account. */}
+        {lines.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
         {meters.map(row => (
           <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
             <Usage {...row} />
