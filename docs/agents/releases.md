@@ -307,6 +307,49 @@ Never build into or swap /Applications/Docket.app (TempCode.app before the
 rename, docs/agents/name-and-icon.md) yourself: the installed
 app replaces itself from the feed, and only from the feed.
 
+## A publish that checks before it says failed
+
+A batch's publish step (src/main/server/batch.ts, `publishAct` and the methods after it) holds the feed to be the
+truth of a release. In two weeks of December 2026, 4 of 13 publishes reported failed had shipped, 11 failures were
+the signing Mac offline or the step falling to a Mac with no checkout and no signing identity ("spawn /bin/zsh
+ENOENT"), and two masters published at once twice. Each false failure made a master run the whole end again.
+
+- **The feed** (src/shared/releaseFeed.ts `releaseState`): the version `releases/latest/download/latest-mac.yml`
+  serves, and each half of the release apart: the Mac's (`latest-mac.yml` of the release and the zip it names, at
+  its size) and the Windows (`latest.yml` and the installer). A draft's files answer 404, so a draft reads absent; a
+  5xx or no network reads unknown, never absent or live. `shipped` is the Mac half live with the feed naming this
+  version or a later one.
+- **Before any Mac is asked**, the step reads the feed: already shipped, it passes at once ("v1.0.N was already live
+  when the publish was asked for", the halves named); a later release live, it is skipped with why, since
+  publishing the older one would take Latest from it (2026-11-23).
+- **Before it says failed**, it reads the feed again (`feedAfterFailure`): now and a minute later (`FEED_REREAD_MS`),
+  and while the release's own files are public and only the feed lags, five times more. Shipped, the step passes and
+  says the Mac's failure and what the feed serves; not, the failure stands with what was found. A Mac that dropped
+  off the link mid-publish (`MacWentOffline`), or answered "a publish is already running", with the release not out,
+  is asked again, three times at most (`PUBLISH_ASKS`).
+- **A restart during the publish**: the process that asked the Mac is gone, and the step found running at boot reads
+  the feed (`publishLostAtBoot`): live, passed and the master told that the steps after it did not run; else failed
+  as before, with what the feed serves.
+- **Only a Mac that can publish** (several-computers.md, `canPublish`): with none linked, `resolveMac` throws
+  `PublishWaits` and the step WAITS, its line "waiting for MacBook Pro: it is not linked" and its time counted from
+  the wait's start, kept across a restart (`publishWait`). It looks again when any computer registers
+  (`PublishLike.onMacs`) and every 15 s, and reads the feed every 5 minutes, since another computer may have
+  published meanwhile. Stop ends the wait. Which Mac signs stays his ("Releases run on"): nothing here changes a
+  setting, sets up signing or reads a key.
+- **One publish at a time on a host** (src/main/server/publishLock.ts): a second master publishing the same version
+  joins the first (its line "v1.0.N, with the publish "…" started") and reports that result; another version waits
+  its turn, then reads the feed first. The lock is in memory: a restart empties it, and each step found running then
+  reads the feed by itself.
+- **Each half apart**: the step passes on the Mac half. Once the Mac's own run is over (its Windows pass and proofs
+  included), the step reads the release; the Windows half missing, the box builds it from the release's tag
+  (windows-build.md "When the Mac's pass fails"), and the master hears how it ended. `winOwed` keeps that debt across
+  a restart.
+- `bun run release:publish` asked for a version that is already published and served by the feed says so and
+  exits 0 at once, building nothing; a draft, or a release the feed does not serve, is still refused.
+- Proofs: src/shared/releaseFeed.test.ts, batch.test.ts "a publish that checks before it says failed", publishLock,
+  publishWin, peerPublish and macChoice tests, and scripts/releaseUpload.test.ts against a stand-in for GitHub on
+  loopback (a 408 on the installer then success; the feed file last). No real release is read or touched by them.
+
 ## The keeper and an update
 
 A Mac with "Open at login and keep running" on (src/main/keeper.ts, several-computers.md "Keep Docket running") has a

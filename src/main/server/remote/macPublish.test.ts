@@ -271,3 +271,18 @@ describe('LocalPublish', () => {
     expect(publisher.stop).toHaveBeenCalled()
   })
 })
+
+describe('canSign', () => {
+  it('reads the identities by name off a Mac, and says nothing elsewhere', async () => {
+    const { canSign, hasSigningIdentity } = await import('./macPublish')
+    expect(hasSigningIdentity('  1) ABC "Developer ID Application: L (TEAM1)"\n     1 valid identities found\n')).toBe(true)
+    expect(hasSigningIdentity('     0 valid identities found\n')).toBe(false)
+    expect(canSign('linux', () => '')).toBeUndefined()
+    expect(canSign('win32', () => '')).toBeUndefined()
+    // A failed question is not known, and not kept.
+    expect(canSign('darwin', () => { throw new Error('security: not found') })).toBeUndefined()
+    expect(canSign('darwin', () => '  1) ABC "Apple Development: x (T1)"\n     1 valid identities found\n')).toBe(false)
+    // Kept once known: asked once per process.
+    expect(canSign('darwin', () => '  1) ABC "Developer ID Application: L (TEAM1)"\n')).toBe(false)
+  })
+})

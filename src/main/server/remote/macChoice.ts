@@ -12,15 +12,20 @@ export interface MacChoice {
   /** The default Mac among these online hosts (the PCs left out); null when none is a Mac. */
   pick(online: readonly string[]): string | null
   /**
-   * The Mac a release runs on among these online hosts: the one he set ("Releases run on") when online, else
-   * among Macs that haven't reported a missing checkout, `own` (the thread's own Mac) when online, else the giver's Mac, else the default Mac.
+   * The Mac a release runs on among these online hosts, of those that can publish (`canPublish`): the one he set
+   * ("Releases run on") when it can, else `own` (the thread's own Mac), else the giver's Mac, else the default Mac.
+   * Null when no Mac online can publish: the publish waits (peerPublish.ts).
    */
   release(online: readonly string[], own?: string | null): string | null
+  /** Whether a registered Mac can publish: it has not said it lacks the release checkout or a signing identity. An
+   *  older Mac that says nothing of either is taken at its word as before. */
+  canPublish(envId: string): boolean
 }
 
 /** Every host a Mac, no order, no giver: a test's and an older caller's choice. */
 export const ANY_MAC: MacChoice = {
   isMac: () => true,
+  canPublish: () => true,
   pick: (online) => defaultMac([], online, null),
   release: (online, own) => (own && online.includes(own) ? own : defaultMac([], online, null))
 }
@@ -44,14 +49,20 @@ export function macChoice(deps: MacChoiceDeps): MacChoice {
     return deps.calls.registeredIds().filter((id) => deps.calls.registrantOf(id) === key && isMac(id)).sort()[0] ?? null
   }
   const pick = (online: readonly string[]): string | null => defaultMac(deps.order?.() ?? [], online.filter(isMac), giverMac())
+  const canPublish = (id: string): boolean => {
+    const info = deps.calls.info(id)
+    return info?.hasReleaseCheckout !== false && info?.canSign !== false
+  }
   return {
     isMac,
     pick,
+    canPublish,
     release: (online, own) => {
-      const linked = online.filter(isMac)
+      // A Mac with no checkout or no signing identity is never asked, his pick included: it fails in two seconds
+      // ("spawn /bin/zsh ENOENT"), and the step would call the release failed.
+      const macs = online.filter(isMac).filter(canPublish)
       const pinned = deps.releaseMac?.()
-      if (pinned && linked.includes(pinned)) return pinned
-      const macs = linked.filter((id) => deps.calls.info(id)?.hasReleaseCheckout !== false)
+      if (pinned && macs.includes(pinned)) return pinned
       const first = [own ?? null, giverMac()].find((id) => id && macs.includes(id))
       return first ?? pick(macs)
     }

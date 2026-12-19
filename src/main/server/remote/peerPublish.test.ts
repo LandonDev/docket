@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { PublishRun } from '@shared/contract-publish'
+import { PublishWaits, type PublishRun } from '@shared/contract-publish'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 import { PeerPublish } from './peerPublish'
 import { defaultMac } from '@shared/hostOrder'
@@ -11,7 +11,7 @@ const result: PublishRun = { ok: true, exit: 0, version: args.version, text: 'Pu
 /** `giver` is the giver's Mac; an id starting `pc` is a PC. */
 const isMac = (id: string): boolean => !id.startsWith('pc')
 const pick = (online: readonly string[]): string | null => defaultMac([], online.filter(isMac), 'giver')
-const macs: MacChoice = { isMac, pick, release: (online, own) => (own && isMac(own) && online.includes(own) ? own : pick(online)) }
+const macs: MacChoice = { isMac, pick, canPublish: () => true, release: (online, own) => (own && isMac(own) && online.includes(own) ? own : pick(online)) }
 
 function setup(ids = ['mac'], bridge: string | null = null) {
   let resolve!: (value: PublishRun) => void
@@ -47,21 +47,42 @@ function setup(ids = ['mac'], bridge: string | null = null) {
 }
 
 describe('PeerPublish', () => {
-  it('names the offline Mac and the linked Mac without a checkout before sending a call', () => {
+  it('waits for the offline Mac, or names each linked Mac that cannot publish, before sending a call', () => {
     const calls = new PeerCalls('box', () => {})
     const send = vi.fn()
     calls.register({ connection: 1, keyId: 'mini', send }, {
       from: 'env_mini', offers: ['publish'], name: "Landon's Mac Mini", hasReleaseCheckout: false
     })
-    const peer = new PeerPublish({
+    const peer = (offline: string | null) => new PeerPublish({
       environmentId: 'box', calls, macPeerOf: () => null,
       macs: macChoice({ calls, giverKey: () => 'giver' }),
-      offlineMac: () => 'MacBook Pro'
+      offlineMac: () => offline
     })
-    expect(() => peer.start('thread', args, vi.fn())).toThrow(
-      "No linked Mac can publish. MacBook Pro is not linked. Landon's Mac Mini has no checkout to publish from."
-    )
+    const waited = (p: PeerPublish): PublishWaits => {
+      try {
+        p.start('thread', args, vi.fn())
+      } catch (err) {
+        if (err instanceof PublishWaits) return err
+        throw err
+      }
+      throw new Error('no wait')
+    }
+    expect(waited(peer('MacBook Pro'))).toMatchObject({ mac: 'MacBook Pro', why: 'it is not linked' })
+    expect(waited(peer(null))).toMatchObject({ mac: 'a Mac that can publish', why: "Landon's Mac Mini has no checkout to publish from" })
+    calls.register({ connection: 2, keyId: 'air', send }, { from: 'env_air', offers: ['publish'], name: 'MacBook Air', hasReleaseCheckout: true, canSign: false })
+    expect(waited(peer(null)).why).toBe("Landon's Mac Mini has no checkout to publish from; MacBook Air has no signing identity")
     expect(send).not.toHaveBeenCalled()
+    // No Mac known at all: no wait would end, so the step fails.
+    const none = new PeerPublish({ environmentId: 'box', calls: new PeerCalls('box', () => {}), macPeerOf: () => null })
+    expect(() => none.resolveMac('thread')).toThrow('No linked Mac can publish (no Mac paired).')
+  })
+
+  it('a Mac that can sign and has the checkout is asked', () => {
+    const calls = new PeerCalls('box', () => {})
+    calls.register({ connection: 1, keyId: 'pro', send: vi.fn() }, { from: 'env_pro', offers: ['publish'], name: 'MacBook Pro', hasReleaseCheckout: true, canSign: true })
+    calls.register({ connection: 2, keyId: 'mini', send: vi.fn() }, { from: 'env_mini', offers: ['publish'], name: 'Mac Mini', hasReleaseCheckout: true, canSign: false })
+    const peer = new PeerPublish({ environmentId: 'box', calls, macPeerOf: () => 'env_mini', macs: macChoice({ calls, giverKey: () => null }) })
+    expect(peer.resolveMac('thread')).toBe('env_pro')
   })
 
   it('picks the thread bridge peer when it offers publish, else the only registered publisher', () => {

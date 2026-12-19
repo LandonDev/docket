@@ -1,0 +1,126 @@
+/**
+ * The Windows half of a release, built on this host when the Mac's publish left the release without it
+ * (docs/agents/windows-build.md "When the Mac's pass fails"). The Mac builds the Windows files after its own half
+ * is live; that pass failed on three of four releases in December 2026 (GitHub 408 and 503, the Mac dropping off the
+ * link), and a master then built them by hand, once from the box. This is that hand's work:
+ *
+ *   1. the release's tag fetched, and held to the commit the release named;
+ *   2. a clean tree of its own at that tag (a git worktree under the app's folder, never the project checkout);
+ *   3. scripts/release-publish-win.sh there: its own install and build, the files checked, uploaded one at a time
+ *      and read back (it leaves a release that already has its Windows files alone);
+ *   4. the tree removed, however it ended: an install and a dist are gigabytes.
+ *
+ * It never fails a release: its outcome is a line beside the live Mac half (batch.ts `windowsTail`).
+ */
+import { execFile } from 'node:child_process'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+
+export interface WinBuild {
+  /** the project checkout: the repo the tag is fetched into and the tree is made from */
+  cwd: string
+  version: string
+  /** the commit the release named: the tag must be there */
+  sha: string
+}
+
+export interface WinOutcome {
+  ok: boolean
+  /** one line: what the script said last, or why it did not run */
+  text: string
+}
+
+/** What the publish step needs of it (batch.ts). */
+export interface WindowsHalfLike {
+  build(job: WinBuild, onLine: (line: string) => void): { done: Promise<WinOutcome>; stop: () => void }
+}
+
+export interface WindowsHalfDeps {
+  /** where the clean tree is made: a folder of the app's own */
+  root: string
+  /** `git <args>` in `cwd` → stdout; the default runs git with no prompt */
+  git?: (args: string[], cwd: string) => Promise<string>
+  /** `run` through the login shell in `cwd`, below the server (batch.ts `spawnShellStep`) */
+  shell: (run: string, cwd: string, onLine: (line: string) => void) => { done: Promise<{ code: number | null; signal: string | null }>; stop: () => void }
+  remove?: (dir: string) => Promise<void>
+}
+
+/** The script, niced, with bun's cache allowed its bare repositories for this one command (a moved git pin's fetch is
+ *  refused on the box otherwise). */
+export const WIN_COMMAND = 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all nice -n 10 sh scripts/release-publish-win.sh'
+
+export class WindowsHalf implements WindowsHalfLike {
+  /** one build at a time: each is an install and an electron-builder run */
+  private line: Promise<unknown> = Promise.resolve()
+
+  constructor(private readonly deps: WindowsHalfDeps) {}
+
+  build(job: WinBuild, onLine: (line: string) => void): { done: Promise<WinOutcome>; stop: () => void } {
+    let stopped = false
+    let stopRun: (() => void) | null = null
+    const run = async (): Promise<WinOutcome> => {
+      if (stopped) return { ok: false, text: 'stopped before it began' }
+      const git = this.deps.git ?? runGit
+      const tag = `v${job.version}`
+      const tree = join(this.deps.root, `windows-${job.version}`)
+      const remove = this.deps.remove ?? ((dir: string) => rm(dir, { recursive: true, force: true }))
+      const drop = async (): Promise<void> => {
+        await git(['worktree', 'remove', '--force', tree], job.cwd).catch(() => undefined)
+        await remove(tree).catch(() => undefined)
+        await git(['worktree', 'prune'], job.cwd).catch(() => undefined)
+      }
+      try {
+        await git(['fetch', '-q', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], job.cwd)
+        const at = (await git(['rev-parse', '-q', '--verify', `${tag}^{commit}`], job.cwd)).trim()
+        if (at.toLowerCase() !== job.sha.toLowerCase()) return { ok: false, text: `the tag ${tag} names ${at.slice(0, 10)}, not the release's commit ${job.sha.slice(0, 10)}` }
+        // A tree a build before this one left (the host restarted under it) goes first.
+        await drop()
+        await git(['worktree', 'add', '--detach', '--force', tree, tag], job.cwd)
+      } catch (err) {
+        await drop()
+        return { ok: false, text: `no clean tree at ${tag}: ${lastLine(err instanceof Error ? err.message : String(err))}` }
+      }
+      try {
+        onLine(`== the Windows files of ${tag}, built here from a clean tree at the tag`)
+        let said = ''
+        let why = ''
+        const child = this.deps.shell(WIN_COMMAND, tree, (line) => {
+          onLine(line)
+          if (line.startsWith('windows: ')) said = line.slice('windows: '.length)
+          if (line.startsWith('proof ✗ windows ')) why = line.slice('proof ✗ windows '.length)
+        })
+        stopRun = child.stop
+        if (stopped) child.stop()
+        const { code } = await child.done
+        if (stopped) return { ok: false, text: 'stopped' }
+        return code === 0 ? { ok: true, text: said || 'the Windows files are on the release' } : { ok: false, text: why || `release-publish-win.sh exited ${code ?? 'without a status'}` }
+      } finally {
+        stopRun = null
+        await drop()
+      }
+    }
+    const done = this.line.then(run, run)
+    this.line = done.catch(() => undefined)
+    return {
+      done,
+      stop: () => {
+        stopped = true
+        stopRun?.()
+      }
+    }
+  }
+}
+
+const lastLine = (text: string): string =>
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1) ?? text
+
+const runGit = (args: string[], cwd: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5 * 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) =>
+      err ? reject(new Error(`${err.message}${stderr ? `\n${stderr}` : ''}`)) : resolve(stdout)
+    )
+  })

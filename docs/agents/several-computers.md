@@ -359,11 +359,16 @@ more.
     (crossHostAgents.ts `resolveHost`; `hostsOnline` gives the alias `mac` to
     that one host, and a PC is reached by its id);
   - a publish from the box (remote/peerPublish.ts `resolveMac`, through
-    `release`: the Mac he set for releases when online, else the asking
-    thread's own Mac, else the giver's, else the default Mac. Only the
-    Mac he set can win after reporting `hasReleaseCheckout: false` on
-    `peer.register`. It then checks the folder itself and explains any
-    refusal. Older Macs omit the field and keep their place);
+    `release`: among the Macs that can publish (`canPublish`), the Mac he set
+    for releases when online, else the asking thread's own Mac, else the
+    giver's, else the default Mac. A Mac that reports `hasReleaseCheckout:
+    false` or `canSign: false` on `peer.register` is never asked, his pick
+    included; `canSign` is whether `security find-identity -v -p codesigning`
+    lists a Developer ID Application identity (macPublish.ts, asked once per
+    process; it reads names, no key). Older Macs omit both and keep their
+    place. With no Mac that can publish linked, `resolveMac` throws
+    `PublishWaits` naming the Mac and why, and the batch's publish step waits
+    for it (releases.md "A publish that checks before it says failed");
   - an add-on sign-in from the box (addons/signInPeer.ts `macFor`).
   A bridged peer that is a PC is passed over for `mac`, and the default Mac
   runs it.

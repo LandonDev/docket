@@ -49,6 +49,10 @@ import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME
 import { startAgainNow } from './startAgain'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, redProofsNotice } from '@shared/releasePhases'
 import type { DrainHold } from '@shared/updateDrain'
+import { MacWentOffline, PublishWaits } from '@shared/contract-publish'
+import { foundWords, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
+import { PublishLock, type Entered, type PublishResult } from './publishLock'
+import type { WindowsHalfLike } from './publishWin'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
@@ -317,6 +321,12 @@ export interface StoredBatch {
    *  the branch's head as the release left it, read in its own turn at the queue: what a publish ships and what a
    *  deploy of the branch is bound to */
   released?: string
+  /** the publish step waits for a Mac that can publish: which, and since when. Kept across a restart, so the time the
+   *  board counts from stays the wait's start */
+  publishWait?: { version: string; mac: string; since: number }
+  /** the Mac half of this version went live and its Windows files were not yet seen on the release: looked at once
+   *  the Mac's own pass is over, built here when they are missing (`windowsTail`), and again after a restart */
+  winOwed?: { version: string; sha: string; since: number; tries: number }
   /** the ref the deploy trigger was fired with, until the step closes */
   deployRef: string | null
   /** the id that deploy was asked for under, written with deployRef before the trigger fires: its follower closes on that deploy's statuses alone */
@@ -407,7 +417,11 @@ export interface PublishRun {
 
 /** What the engine needs of the publish job: remote/peerPublish.ts on the box, remote/macPublish.ts's LocalPublish on the Mac. */
 export interface PublishLike {
+  /** The Mac the publish runs on. Throws `PublishWaits` when none that can publish is reachable now (the step waits
+   *  for it), any other error when none ever will be (the step fails with its words). */
   resolveMac(sessionId: string): string
+  /** told when a computer links again: a waiting publish looks at once, not at its next poll */
+  onMacs?: (listener: () => void) => () => void
   start(
     sessionId: string,
     args: { sha: string; branch: string; version: string; notes: string },
@@ -532,6 +546,18 @@ export interface BatchesDeps {
   announce?: (version: string) => void
   /** this host's running version ("1.0.N"): a publish step found running at boot passed when the host restarted into its version */
   version?: string
+  /** what a release has live, read from where an install reads it (shared/releaseFeed.ts `releaseState`): the publish
+   *  step asks it before it asks a Mac and before it says failed. Absent (a test, a host kept off the network), the
+   *  feed is never read and a failure is a failure */
+  releaseState?: (version: string) => Promise<ReleaseState>
+  /** the Windows half built on this host from the release's tag when the Mac's publish left it out (publishWin.ts); absent where it cannot be built */
+  windowsHalf?: WindowsHalfLike
+  /** ms between two looks while a publish waits for its Mac (PUBLISH_POLL_MS) */
+  publishPollMs?: number
+  /** ms between two reads of the feed before a publish is called failed (FEED_REREAD_MS) */
+  feedRereadMs?: number
+  /** ms the Mac's own Windows pass is given after a restart before this host builds the files (WIN_GRACE_MS) */
+  winGraceMs?: number
   /** a shell step's process; the default runs `run` through the login shell in `cwd`, its own process group */
   shell?: (run: string, cwd: string, onLine: (line: string) => void) => ShellRun
   now?: () => number
@@ -643,6 +669,23 @@ export function spawnShellStep(run: string, cwd: string, onLine: (line: string) 
 
 type StepsOutcome = 'done' | 'failed' | 'handed-off' | 'deferred'
 
+/** How often a publish that waits for its Mac looks again; a computer linking wakes it sooner (`PublishLike.onMacs`). */
+export const PUBLISH_POLL_MS = 15_000
+/** The feed is read again this often while a publish waits for its Mac: another computer may have published it. */
+const FEED_EVERY_POLLS = 20
+/** The wait between two reads of the feed before a publish is called failed: GitHub's latest redirect lagged past a
+ *  minute for 1.0.485. */
+export const FEED_REREAD_MS = 60_000
+/** Reads after the first while the release's own files are public and only the feed lags; one when they are not. */
+const FEED_REREADS_LIVE = 5
+/** How many times one step asks a Mac for the same publish: a Mac that drops off the link mid-publish is asked
+ *  again when it is back, but not without end. */
+export const PUBLISH_ASKS = 3
+/** How many times this host builds one release's Windows files: a build a restart cut is run once more, a build that fails is not looped. */
+const WIN_TRIES = 2
+/** After a restart, how long the Mac's own Windows pass is given before this host builds the files itself. */
+export const WIN_GRACE_MS = 12 * 60_000
+
 export class Batches {
   private readonly rows = new Map<string, StoredBatch>()
   /** The children each master's last state named: a removal among them re-pushes the state. */
@@ -679,6 +722,12 @@ export class Batches {
   private readonly archiveTold = new Map<string, Set<string>>()
   /** the publish in flight per master, for Stop */
   private readonly publishing = new Map<string, { stop: () => Promise<void> }>()
+  /** one publish at a time on this host, across masters (publishLock.ts) */
+  private readonly publishLock = new PublishLock()
+  /** masters whose release's Windows half is being looked at or built (`windowsTail`): one at a time each */
+  private readonly winTails = new Set<string>()
+  /** the Windows builds in flight, stopped at dispose */
+  private readonly winBuilds = new Set<{ stop: () => void }>()
   /** the shell steps in flight: `<master>/<step>` → Stop */
   private readonly shells = new Map<string, { stop: () => void; stopped: boolean }>()
   /** the each-landing runs per master, serialized */
@@ -773,6 +822,24 @@ export class Batches {
       const master = this.deps.registry.get(row.masterId)
       if (this.pruneNeeds(row, master)) this.save(row)
       const publish = this.byKind(row, 'publish')
+      // A publish that waited for its Mac when the host went down waits on: the end resumes at it (the run's record
+      // owes it), and its board line keeps the wait's start.
+      if (publish && this.step(row, publish.id).status === 'running' && row.publishWait && row.phase?.at === 'steps' && this.runRecord(row) && master && !this.gone(row.masterId)) {
+        this.gating.add(row.masterId)
+        this.logLine(row, publish.id, `== host restarted while the publish waited for ${row.publishWait.mac}; it waits on`)
+        void this.resumeSteps(row)
+        continue
+      }
+      // A Windows half owed when the host went down (its build cut, or not yet looked at) is looked at again.
+      if (row.winOwed && master) {
+        const owed = row.winOwed
+        const stepId = publish?.id ?? 'publish'
+        const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
+        if (project) {
+          const left = Math.max(0, owed.since + (this.deps.winGraceMs ?? WIN_GRACE_MS) - this.now())
+          void this.pause(left).then(() => this.windowsTail(master, row, stepId, project.cwd))
+        }
+      }
       if (publish && this.step(row, publish.id).status === 'running') {
         if (row.version && this.deps.version === row.version) {
           // The Mac restarted into the release its own publish step made: the step is done, the rest waits for a message.
@@ -784,10 +851,16 @@ export class Batches {
           publishTold.add(row.masterId)
           continue
         }
+        // The process that asked the Mac is gone: the feed says how the publish ended (publishLostAtBoot).
+        publishTold.add(row.masterId)
+        delete row.publishWait
+        if (master && row.version && this.deps.releaseState) {
+          void this.publishLostAtBoot(master, row, publish.id)
+          continue
+        }
         this.end(row, publish.id, 'failed', 'the host restarted during the publish; its outcome is on the Mac')
         this.save(row)
         if (master) this.tell(master, 'failed', `The batch's publish was running on the Mac when this host restarted; check the Mac's publish log, then call batch_rules to run the end of the batch again.`)
-        publishTold.add(row.masterId)
         continue
       }
       // It waited on a host out of reach, and the watch that read the host again was the old process's: the new one
@@ -2989,6 +3062,421 @@ export class Batches {
     } else if (phases.times.has('proofs')) this.logLine(row, stepId, `== the proofs after v${version} are green in ${formatDuration(phases.times.get('proofs')!)}`)
   }
 
+  // ── the publish step ─────────────────────────────────────────────────
+  // docs/agents/releases.md "A publish that checks before it says failed": the feed is the truth of a release, read
+  // before a Mac is asked and before the step says failed; a Mac that cannot be reached is waited for; one publish
+  // at a time on this host; each half of the release, the Mac's and the Windows files, reported apart.
+
+  /** What the release has live, or null where the feed is not read (no `releaseState`, or it threw). */
+  private async releaseFound(version: string): Promise<ReleaseState | null> {
+    if (!this.deps.releaseState) return null
+    return this.deps.releaseState(version).catch(() => null)
+  }
+
+  /** A timer that holds nothing open: a wait of the publish step's. */
+  private pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms)
+      timer.unref?.()
+    })
+  }
+
+  private supersededWords(version: string, later: string): string {
+    return `not published: v${later}, a later release, is live and holds everything v${version} has; publishing the older one now would take Latest from it`
+  }
+
+  /** The step passes on what the feed serves: the Mac half is out. Its Windows files, when they are not seen there,
+   *  are owed (`windowsTail`). */
+  private passLive(master: SessionMeta, row: StoredBatch, stepId: string, found: ReleaseState, sha: string, cwd: string, words: string): void {
+    const version = found.version
+    this.logLine(row, stepId, `== ${words}`)
+    this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
+    this.end(row, stepId, 'passed', `v${version} is live${found.windows === 'live' ? ', Mac and Windows' : ' for the Mac'}`)
+    delete row.publishWait
+    if (found.windows !== 'live') row.winOwed = { version, sha, since: this.now(), tries: 0 }
+    this.save(row)
+    this.deps.announce?.(version)
+    if (row.winOwed) void this.windowsTail(master, row, stepId, cwd)
+  }
+
+  /** The feed, read before a publish is called failed: now, and again a minute later when it does not serve the
+   *  release; while the release's own files are public and only the feed lags, a few times more. */
+  private async feedAfterFailure(row: StoredBatch, stepId: string, version: string): Promise<ReleaseState | null> {
+    let found = await this.releaseFound(version)
+    const wait = this.deps.feedRereadMs ?? FEED_REREAD_MS
+    for (let n = 1; found && !shipped(found) && !superseded(found) && n <= (found.mac === 'live' ? FEED_REREADS_LIVE : 1); n++) {
+      if (this.disposed) return found
+      this.logLine(row, stepId, `== reported failed; the feed was read before saying so: ${foundWords(found)}. Read again in ${formatDuration(wait)}`)
+      await this.pause(wait)
+      found = await this.releaseFound(version)
+    }
+    return found
+  }
+
+  /** The publish itself, under the host's lock: a publish of the version another master's step is already publishing
+   *  joins it and reports its result; one of another version waits its turn. */
+  private async publishAct(master: SessionMeta, row: StoredBatch, stepId: string, cwd: string, target: string, sha: string): Promise<PublishResult['status'] | 'deferred'> {
+    const version = row.version!
+    const entered = this.publishLock.enter(version, master.id)
+    if (entered.joined) return this.publishJoined(master, row, stepId, version, entered)
+    let ended: PublishResult['status'] | 'deferred' = 'deferred'
+    try {
+      ended = await this.publishOwn(master, row, stepId, cwd, target, sha, entered)
+      return ended
+    } finally {
+      if (ended !== 'deferred' && !this.disposed) {
+        const detail = this.step(row, stepId).detail
+        entered.settle({ status: ended, detail, text: detail })
+      }
+      entered.leave()
+    }
+  }
+
+  /** A step that can be stopped while it waits (for a turn, for a Mac, for the publish it joined): `stopped` reads
+   *  true after Stop, and `woken` resolves at Stop or at `wake()`. */
+  private waiter(masterId: string): { stopped: () => boolean; wake: () => void; woken: () => Promise<void>; off: () => void } {
+    let stopped = false
+    let wake = (): void => {}
+    const held = {
+      stop: async (): Promise<void> => {
+        stopped = true
+        wake()
+      }
+    }
+    this.publishing.set(masterId, held)
+    return {
+      stopped: () => stopped,
+      wake: () => wake(),
+      woken: () => new Promise<void>((resolve) => (wake = resolve)),
+      off: () => void (this.publishing.get(masterId) === held && this.publishing.delete(masterId))
+    }
+  }
+
+  private async publishJoined(master: SessionMeta, row: StoredBatch, stepId: string, version: string, entered: Extract<Entered, { joined: Promise<PublishResult> }>): Promise<PublishResult['status']> {
+    const title = this.deps.registry.get(entered.by)?.title ?? 'another master'
+    this.begin(row, stepId, `v${version}, with the publish "${title}" started`)
+    this.logLine(row, stepId, `== v${version} is already being published for "${title}": this step starts nothing, and reports that publish's result`)
+    this.save(row)
+    const wait = this.waiter(master.id)
+    let result: PublishResult | null
+    try {
+      result = await Promise.race([entered.joined, wait.woken().then(() => null)])
+    } finally {
+      wait.off()
+    }
+    if (this.disposed) return 'failed'
+    if (!result) {
+      this.fail(master, row, stepId, `The publish of v${version} was stopped here. The one "${title}" started goes on, and its master hears how it ends.`)
+      return 'failed'
+    }
+    if (result.status === 'failed') {
+      this.fail(master, row, stepId, `The publish of v${version} that "${title}" started, which this step joined, failed: ${result.text}`)
+      return 'failed'
+    }
+    this.logLine(row, stepId, `== the publish "${title}" started ended: ${result.detail}`)
+    if (result.status === 'passed') this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
+    this.end(row, stepId, result.status, result.status === 'passed' ? `${result.detail}, by the publish "${title}" started` : result.detail)
+    this.save(row)
+    return result.status
+  }
+
+  /** This master's own publish, once the lock is its: wait a turn behind another version's, then ask a Mac that can
+   *  publish, waiting for one when none is reachable; the feed is read before any failure is said. */
+  private async publishOwn(
+    master: SessionMeta,
+    row: StoredBatch,
+    stepId: string,
+    cwd: string,
+    target: string,
+    sha: string,
+    entered: Extract<Entered, { joined?: undefined }>
+  ): Promise<PublishResult['status'] | 'deferred'> {
+    const version = row.version!
+    const publish = this.deps.publish!
+    let begun = false
+    /** The step runs, under this line. Its log starts once: a wait's lines stay when the publish begins. */
+    const show = (detail: string): void => {
+      if (!begun) {
+        this.begin(row, stepId, detail)
+        begun = true
+      } else {
+        const step = this.step(row, stepId)
+        step.detail = detail
+        step.at = this.now()
+        delete step.progress
+      }
+      this.save(row)
+    }
+    /** What the feed serves ends the step: the release is out, or a later one is. Null when neither. */
+    const byFeed = (found: ReleaseState | null, words: string): PublishResult['status'] | null => {
+      if (found && shipped(found)) {
+        if (!begun) show(`v${version} is live`)
+        this.passLive(master, row, stepId, found, sha, cwd, `${words}: ${foundWords(found)}`)
+        return 'passed'
+      }
+      const later = found && superseded(found)
+      if (!later) return null
+      delete row.publishWait
+      this.end(row, stepId, 'skipped', this.supersededWords(version, later))
+      this.save(row)
+      return 'skipped'
+    }
+
+    if (entered.behind) {
+      const title = this.deps.registry.get(entered.behind.by)?.title ?? 'another master'
+      show(`after the publish of v${entered.behind.version}`)
+      this.logLine(row, stepId, `== one publish at a time on this host: v${entered.behind.version} ("${title}") is being published; v${version} starts when it ends`)
+      const wait = this.waiter(master.id)
+      try {
+        await Promise.race([entered.turn, wait.woken()])
+      } finally {
+        wait.off()
+      }
+      if (this.disposed) return 'failed'
+      if (wait.stopped()) {
+        this.fail(master, row, stepId, `The publish of v${version} was stopped while it waited for the publish of v${entered.behind.version} to end.`)
+        return 'failed'
+      }
+      // The publish before this one may have been this release's own, or a later one's.
+      const ended = byFeed(await this.releaseFound(version), `v${version} after the publish of v${entered.behind.version}`)
+      if (this.disposed) return 'failed'
+      if (ended) return ended
+      if (!this.actStarts(row, true)) return 'deferred'
+    }
+
+    for (let asks = 0; ; ) {
+      let mac: string
+      try {
+        mac = publish.resolveMac(master.id)
+      } catch (err) {
+        if (!(err instanceof PublishWaits)) {
+          if (!begun) this.begin(row, stepId, '')
+          this.fail(master, row, stepId, `The batch's publish cannot run: ${err instanceof Error ? err.message : String(err)}`)
+          return 'failed'
+        }
+        const waited = await this.waitForMac(master, row, stepId, version, err, show, byFeed)
+        if (waited !== 'back') return waited
+        continue
+      }
+      asks++
+      show(`v${version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
+      if (row.publishWait) {
+        delete row.publishWait
+        this.logLine(row, stepId, `== ${mac === 'this Mac' ? 'this Mac' : 'the Mac'} can publish again: starting v${version}`)
+      }
+      const phases = new PhaseTracker(PUBLISH_PHASES)
+      this.progress(row, stepId, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
+      this.save(row)
+      // The step passes when the feed serves the release (the total line);
+      // the proofs that follow it report on their own, and never fail it.
+      let live!: () => void
+      const isLive = new Promise<'live'>((resolve) => (live = () => resolve('live')))
+      const run = publish.start(master.id, { sha, branch: target, version, notes: this.notes(master, row) }, (line) => {
+        this.logLine(row, stepId, line)
+        if (!phases.feed(line) || this.step(row, stepId).status !== 'running') return
+        this.progress(row, stepId, phases.progress())
+        if (phases.live) live()
+      })
+      this.publishing.set(master.id, run)
+      const settled = (): void => void (this.publishing.get(master.id) === run && this.publishing.delete(master.id))
+      let outcome: PublishRun | 'live' | null = null
+      /** why the Mac's run did not pass, as the master is told it; and whether asking again could change it */
+      let failure: string | null = null
+      let again = false
+      try {
+        outcome = await Promise.race([run.done, isLive])
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err)
+        failure = `The Mac's publish (${mac}) failed: ${why}`
+        // The Mac dropped off the link, or was busy with another publish: neither says the release did not go out.
+        again = err instanceof MacWentOffline || /went offline during the publish|a publish is already running/.test(why)
+      }
+      if (this.disposed) return 'failed'
+      if (outcome && outcome !== 'live' && !outcome.ok) {
+        failure = `The Mac's publish of v${version} FAILED (exit ${outcome.exit ?? '?'}): ${outcome.text}`
+        again = /a publish is already running/.test(outcome.text)
+      }
+      if (failure) {
+        settled()
+        // The feed before "failed": 4 of 13 failed publishes in two weeks of December 2026 had shipped.
+        const found = await this.feedAfterFailure(row, stepId, version)
+        if (this.disposed) return 'failed'
+        const ended = byFeed(found, `${failure.split('\n')[0]} But the release is out`)
+        if (ended) return ended
+        if (again && asks < PUBLISH_ASKS) {
+          this.logLine(row, stepId, `== ${failure.split('\n')[0]}${found ? `; ${foundWords(found)}` : ''}: v${version} is not out, so the Mac is asked again`)
+          await this.pause(this.deps.publishPollMs ?? PUBLISH_POLL_MS)
+          if (this.disposed) return 'failed'
+          if (!this.actStarts(row, true)) return 'deferred'
+          continue
+        }
+        this.fail(master, row, stepId, found ? `${failure}\nThe feed was read before this was called failed: ${foundWords(found)}.` : failure)
+        return 'failed'
+      }
+      const published = (outcome === 'live' ? phases.version : outcome!.version) ?? version
+      if (outcome === 'live') {
+        void run.done
+          .then(
+            () => this.proofsDone(master, row, stepId, phases, published),
+            (err) => this.logLine(row, stepId, `== the proofs after v${published} did not report: ${err instanceof Error ? err.message : String(err)}`)
+          )
+          .finally(() => {
+            settled()
+            this.save(row)
+            // The Mac's own Windows pass is over, however it ended: what the release holds now says whether it worked.
+            void this.windowsTail(master, row, stepId, cwd, phases)
+          })
+      } else settled()
+      const took = formatDuration(this.now() - (this.step(row, stepId).startedAt ?? this.now()))
+      this.logLine(row, stepId, `== v${published} published in ${took}${phases.summary() ? ` (${phases.summary()})` : ''}`)
+      this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
+      this.end(row, stepId, 'passed', `v${published} published in ${took}`)
+      if (this.deps.releaseState) row.winOwed = { version: published, sha, since: this.now(), tries: 0 }
+      this.save(row)
+      this.deps.announce?.(published)
+      if (outcome !== 'live') void this.windowsTail(master, row, stepId, cwd, phases)
+      return 'passed'
+    }
+  }
+
+  /** No Mac that can publish is reachable: the step waits, under one line that names the Mac and why, its time
+   *  counted from the wait's start (across a restart too). It looks again when a computer links and every
+   *  `publishPollMs`; the feed is read now and then, since another computer may have published meanwhile.
+   *  'back' when a Mac can be asked. */
+  private async waitForMac(
+    master: SessionMeta,
+    row: StoredBatch,
+    stepId: string,
+    version: string,
+    first: PublishWaits,
+    show: (detail: string) => void,
+    byFeed: (found: ReleaseState | null, words: string) => PublishResult['status'] | null
+  ): Promise<PublishResult['status'] | 'deferred' | 'back'> {
+    const line = (w: PublishWaits): string => `waiting for ${w.mac}: ${w.why}`
+    const since = row.publishWait?.version === version ? row.publishWait.since : this.now()
+    row.publishWait = { version, mac: first.mac, since }
+    show(line(first))
+    this.step(row, stepId).startedAt = since
+    this.logLine(row, stepId, `== v${version} is not published yet: ${line(first)}. It starts by itself when that Mac is linked again; nothing needs to be run again`)
+    this.save(row)
+    const wait = this.waiter(master.id)
+    const off = this.deps.publish!.onMacs?.(() => wait.wake())
+    try {
+      for (let polls = 1; ; polls++) {
+        await Promise.race([wait.woken(), this.pause(this.deps.publishPollMs ?? PUBLISH_POLL_MS)])
+        if (this.disposed) return 'failed'
+        if (wait.stopped()) {
+          const waitedFor = row.publishWait?.mac ?? first.mac
+          delete row.publishWait
+          this.fail(master, row, stepId, `The publish of v${version} was stopped while it waited for ${waitedFor}.`)
+          return 'failed'
+        }
+        if (!this.actStarts(row, true)) return 'deferred'
+        try {
+          this.deps.publish!.resolveMac(master.id)
+          return 'back'
+        } catch (err) {
+          if (!(err instanceof PublishWaits)) return 'back'
+          if (line(err) !== this.step(row, stepId).detail) {
+            row.publishWait = { version, mac: err.mac, since }
+            show(line(err))
+            this.step(row, stepId).startedAt = since
+            this.logLine(row, stepId, `== ${line(err)}`)
+            this.save(row)
+          }
+        }
+        if (polls % FEED_EVERY_POLLS === 0) {
+          const ended = byFeed(await this.releaseFound(version), `v${version} went out while this step waited for a Mac`)
+          if (this.disposed) return 'failed'
+          if (ended) return ended
+        }
+      }
+    } finally {
+      off?.()
+      wait.off()
+    }
+  }
+
+  /**
+   * The Windows half of a release whose Mac half is live (`winOwed`), looked at once the Mac's own pass is over:
+   * there, it is said in the step's log; missing, this host builds the files from the release's tag and adds them
+   * (publishWin.ts), and the master is told how that ended, each half apart. It never changes the step's outcome:
+   * the Mac's release is live either way. A restart during it leaves the debt, and boot looks again.
+   */
+  private async windowsTail(master: SessionMeta, row: StoredBatch, stepId: string, cwd: string, phases?: PhaseTracker): Promise<void> {
+    const owed = row.winOwed
+    if (!owed || this.disposed || this.winTails.has(row.masterId)) return
+    this.winTails.add(row.masterId)
+    const clear = (): void => {
+      if (row.winOwed === owed) delete row.winOwed
+      this.save(row)
+    }
+    try {
+      const { version } = owed
+      // A publish asked for without the Windows files has no Windows half to look for.
+      if (phases?.skipped.has('windows')) return clear()
+      let found = await this.releaseFound(version)
+      for (let n = 0; found?.windows === 'unknown' && n < 2 && !this.disposed; n++) {
+        await this.pause(this.deps.feedRereadMs ?? FEED_REREAD_MS)
+        found = await this.releaseFound(version)
+      }
+      if (this.disposed) return
+      // Unread, the debt stays for the next look (a restart's); nothing is built on a guess.
+      if (!found || found.windows === 'unknown') return void this.logLine(row, stepId, `== v${version}: the Windows files could not be looked for (the release site did not answer)`)
+      if (found.windows === 'live') {
+        this.logLine(row, stepId, `== v${version}: Mac half live, Windows half live`)
+        return clear()
+      }
+      const macSaid = phases?.proofs.find((p) => p.row === 'windows' && p.outcome === 'failed')?.note
+      const why = macSaid ? ` (the Mac's pass: ${macSaid})` : ''
+      const byHand = `To add them by hand: scripts/release-publish-win.sh in a clean tree at the tag v${version}.`
+      const step = this.step(row, stepId)
+      const say = (detail: string, text: string): void => {
+        this.logLine(row, stepId, `== ${text}`)
+        if (step.status === 'passed' && !/Windows/.test(step.detail)) step.detail = `${step.detail}; ${detail}`
+        clear()
+        this.tell(master, 'done', text)
+      }
+      if (!this.deps.windowsHalf || owed.tries >= WIN_TRIES)
+        return say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release${why}${this.deps.windowsHalf ? `, and this host's build of them was cut short ${owed.tries} times` : ', and this host cannot build them'}. The Mac's release stays live. ${byHand}`)
+      owed.tries++
+      this.logLine(row, stepId, `== v${version}: Mac half live, Windows half not there${why}. Building it here from the tag`)
+      this.save(row)
+      const started = this.now()
+      const build = this.deps.windowsHalf.build({ cwd, version, sha: owed.sha }, (line) => {
+        if (/^(?:phase|proof|windows:|==) /.test(line)) this.logLine(row, stepId, line)
+      })
+      this.winBuilds.add(build)
+      const out = await build.done.catch((err: unknown) => ({ ok: false, text: err instanceof Error ? err.message : String(err) })).finally(() => this.winBuilds.delete(build))
+      // Closed under it (a deploy's restart): the debt stays, and boot builds once more.
+      if (this.disposed) return
+      const took = formatDuration(this.now() - started)
+      if (out.ok) say(`Windows files added from this host in ${took}`, `v${version}: the Windows files were missing after the Mac's publish${why}. This host built them from the tag and added them in ${took}; both halves are live now.`)
+      else say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release: the Mac's pass left them out${why}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
+    } finally {
+      this.winTails.delete(row.masterId)
+    }
+  }
+
+  /** A publish step found running at boot with no run to resume it: the feed says how it ended. Live, it passed and
+   *  the steps after it wait for a rules call; else it failed, as before, with what the feed serves. */
+  private async publishLostAtBoot(master: SessionMeta, row: StoredBatch, stepId: string): Promise<void> {
+    const version = row.version!
+    const found = await this.feedAfterFailure(row, stepId, version)
+    if (this.disposed || this.step(row, stepId).status !== 'running') return
+    if (found && shipped(found)) {
+      const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
+      // The steps after it wait for a rules call: the end stops here.
+      delete row.phase
+      this.passLive(master, row, stepId, found, row.released ?? '', project?.cwd ?? '', `this host restarted during the publish, and v${version} is live: ${foundWords(found)}`)
+      this.tell(master, 'done', `The batch's publish of v${version} went out: this host restarted while it ran, and the feed serves it (${foundWords(found)}). The steps after it did not run. Call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again if the rules name a deploy.`)
+      return
+    }
+    this.end(row, stepId, 'failed', 'the host restarted during the publish; its outcome is on the Mac')
+    this.save(row)
+    this.tell(master, 'failed', `The batch's publish was running on the Mac when this host restarted${found ? `, and v${version} is not out (${foundWords(found)})` : ''}; check the Mac's publish log, then call ${BATCH_RULES_TOOL_NAME} to run the end of the batch again.`)
+  }
+
   private fail(master: SessionMeta, row: StoredBatch, stepId: string, text: string): void {
     // A step that already failed with its own detail (a gate's failing step
     // and its first error line) keeps it; the long sentence is the master's.
@@ -3179,19 +3667,25 @@ export class Batches {
             this.fail(master, row, spec.id, 'The batch asked for a publish, but this host has no peer link to a Mac.')
             return 'failed'
           }
-          let mac: string
-          try {
-            mac = this.deps.publish.resolveMac(master.id)
-          } catch (err) {
-            this.begin(row, spec.id, '')
-            this.fail(master, row, spec.id, `The batch's publish cannot run: ${err instanceof Error ? err.message : String(err)}`)
-            return 'failed'
-          }
           // The publish ships the commit the release named, or nothing: an older release script names none.
           if (!row.released) {
             this.begin(row, spec.id, '')
             this.fail(master, row, spec.id, `The publish was not asked for: ${NO_RELEASED_COMMIT}.`)
             return 'failed'
+          }
+          // The feed first, before any Mac is asked: a release that is already out passed (the run that made it died,
+          // or its report never came), and one a later release has passed is not published over it.
+          const found = await this.releaseFound(row.version)
+          if (this.disposed) return 'failed'
+          if (found && shipped(found)) {
+            this.begin(row, spec.id, `v${row.version} is already live`)
+            this.passLive(master, row, spec.id, found, row.released, project.cwd, `v${row.version} was already live when the publish was asked for: ${foundWords(found)}`)
+            break
+          }
+          const later = found && superseded(found)
+          if (later) {
+            skip(spec.id, this.supersededWords(row.version, later))
+            break
           }
           const now = await this.revParse(project.cwd, target!)
           if (this.disposed) return 'failed'
@@ -3213,53 +3707,8 @@ export class Batches {
             this.fail(master, row, spec.id, `The publish was not asked for: ${target} moved since the release (it is at ${now.slice(0, 10)}, the release pushed ${row.released!.slice(0, 10)}), and ${between}. Set the rules again with ${BATCH_RULES_TOOL_NAME} to gate, release and publish what is there now.`)
             return 'failed'
           }
-          const sha = row.released
-          this.begin(row, spec.id, `v${row.version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
-          const phases = new PhaseTracker(PUBLISH_PHASES)
-          this.progress(row, spec.id, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
-          this.save(row)
-          // The step passes when the feed serves the release (the total line);
-          // the proofs that follow it report on their own, and never fail it.
-          let live!: () => void
-          const isLive = new Promise<'live'>((resolve) => (live = () => resolve('live')))
-          const run = this.deps.publish.start(master.id, { sha, branch: target!, version: row.version, notes: this.notes(master, row) }, (line) => {
-            this.logLine(row, spec.id, line)
-            if (!phases.feed(line) || this.step(row, spec.id).status !== 'running') return
-            this.progress(row, spec.id, phases.progress())
-            if (phases.live) live()
-          })
-          this.publishing.set(master.id, run)
-          const settled = (): void => void (this.publishing.get(master.id) === run && this.publishing.delete(master.id))
-          let outcome: PublishRun | 'live'
-          try {
-            outcome = await Promise.race([run.done, isLive])
-          } catch (err) {
-            settled()
-            this.fail(master, row, spec.id, `The Mac's publish (${mac}) failed: ${err instanceof Error ? err.message : String(err)}`)
-            return 'failed'
-          }
-          if (this.disposed) return 'failed'
-          if (outcome === 'live') {
-            const published = phases.version ?? row.version
-            void run.done.then(
-              () => this.proofsDone(master, row, spec.id, phases, published),
-              (err) => this.logLine(row, spec.id, `== the proofs after v${published} did not report: ${err instanceof Error ? err.message : String(err)}`)
-            ).finally(() => {
-              settled()
-              this.save(row)
-            })
-          } else settled()
-          if (outcome !== 'live' && !outcome.ok) {
-            this.fail(master, row, spec.id, `The Mac's publish of v${row.version} FAILED (exit ${outcome.exit ?? '?'}): ${outcome.text}`)
-            return 'failed'
-          }
-          const version = (outcome === 'live' ? phases.version : outcome.version) ?? row.version
-          const took = formatDuration(this.now() - (this.step(row, spec.id).startedAt ?? this.now()))
-          this.logLine(row, spec.id, `== v${version} published in ${took}${phases.summary() ? ` (${phases.summary()})` : ''}`)
-          this.progress(row, spec.id, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
-          this.end(row, spec.id, 'passed', `v${version} published in ${took}`)
-          this.save(row)
-          this.deps.announce?.(version)
+          const ended = await this.publishAct(master, row, spec.id, project.cwd, target!, row.released)
+          if (ended === 'failed' || ended === 'deferred') return ended
           break
         }
         case 'deploy': {
@@ -5064,6 +5513,8 @@ export class Batches {
     this.following.clear()
     this.deployWatcher?.off()
     this.deployWatcher = null
+    for (const build of this.winBuilds) build.stop()
+    this.winBuilds.clear()
   }
 }
 

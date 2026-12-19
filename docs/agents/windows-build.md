@@ -127,21 +127,36 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   packed app checked (`check-app`), its `resources/app-update.yml` read for github LandonDev/docket,
   the four files checked against `latest.yml` (`check-files`). It exits 1 with one line saying which
   step failed.
-- `release-publish-win.sh` uploads to the live release: the installer, its blockmap and the zip, then
-  `latest.yml` alone, so a Windows install never reads a feed whose installer is not there yet; then
-  reads `latest.yml` back from the release (from `releases/latest/download/` when the release is
-  Latest) once a second for a minute. It reads Latest before and after and puts it back with
-  `gh release edit --latest` if it moved (adding files does not move it; publishing an older release
-  again did, 2026-11-23).
+- `release-publish-win.sh` uploads to the live release through `scripts/release-upload.ts`
+  (scripts/lib/releaseUpload.ts), one file at a time: the installer, its blockmap and the zip, then
+  `latest.yml` last, so a Windows install never reads a feed whose installer is not there yet. A 408,
+  a 429, a 5xx or a dropped connection is tried again after a wait that doubles (2 s to a minute, six
+  tries a file); a half-sent file a timed-out try left is removed first; each file is read back, its
+  size and sha256 held to the file's, and sent again when they differ. Any other answer fails at once
+  with GitHub's words. Then it reads `latest.yml` and the installer it names back from the release, and
+  puts Latest back if adding files moved it (adding files does not move it; publishing an older release
+  again did, 2026-11-23). A release that already has its Windows files is left alone: the script says
+  so and exits 0, building nothing. `--upload-only --dist DIR` uploads four files already made (a run
+  whose upload failed), checked against `latest.yml` first. `TEMP_CODE_RELEASE_API` and
+  `TEMP_CODE_RELEASE_WEB` point it at a stand-in for GitHub (scripts/lib/githubStandIn.ts, the proof in
+  scripts/releaseUpload.test.ts).
 - Its lines: `phase › windows`, then `phase ✓ windows 4m12s`, or `phase ✗ windows 3m02s` and
   `proof ✗ windows <why>, log <path>`. The app reads that proof line as it reads a red proof: a notice
   beside the live release ("The proofs after v1.0.N are red: windows (…). The release stays live."),
   and the publish's exit stays 0. The log is `<git-dir>/temp-code-gate/windows.log`.
 - `--no-win` (or `TEMP_CODE_WIN=0`) leaves it out: `phase – windows skipped (--no-win)`. `--win` is
   the default and kept for old callers. `--dry-run` runs it too, with nothing uploaded.
-- **A retry, or a release that went out without them:** check out its tag (`git checkout v1.0.N` in
-  a clean clone) and run `scripts/release-publish-win.sh`: it builds `out/` itself (without `--built`),
-  refuses a HEAD that is not the release's tag and a release that is still a draft, and adds the files.
+- **When the Mac's pass fails** (GitHub 408 and 503 on three of four releases in December 2026): the
+  batch's publish step reads the release once the Mac's run is over, and when its Mac half is live and
+  its Windows files are not there, the box builds them itself (src/main/server/publishWin.ts): the
+  release's tag fetched and held to the commit the release named, a clean worktree of its own at the
+  tag under the app's gates folder, `scripts/release-publish-win.sh` there (its own install and build,
+  niced), the tree removed after. The step stays passed either way; the master hears each half apart
+  ("both halves are live now", or "Windows files NOT on it" with why). A build a restart cut runs once
+  more after boot, the Mac's own pass given 12 minutes first (`winOwed`, `WIN_GRACE_MS`).
+- **By hand:** check out its tag (`git checkout v1.0.N` in a clean clone) and run
+  `scripts/release-publish-win.sh`: it builds `out/` itself (without `--built`), refuses a HEAD that is
+  not the release's tag and a release that is still a draft, and adds the files.
 - **"Restart to update" during the pass ends it**: the app's Publisher runs the script, and the
   restart stops the Publisher's process group. That release then has no Windows files until a retry
   or the next release; a Windows install's check fails quietly meanwhile.

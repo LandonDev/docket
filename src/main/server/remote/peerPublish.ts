@@ -1,4 +1,4 @@
-import { PUBLISH_OFFER, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
+import { MacWentOffline, PUBLISH_OFFER, PublishWaits, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
 import { ANY_MAC, type MacChoice } from './macChoice'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 
@@ -15,7 +15,10 @@ export interface PeerPublishDeps {
 export class PeerPublish {
   constructor(private readonly deps: PeerPublishDeps) {}
 
-  /** The Mac a thread's publish runs on: the one releases run on, else its own Mac, else the giver's (macChoice.ts `release`). */
+  /** The Mac a thread's publish runs on: the one releases run on, else its own Mac, else the giver's, among those
+   *  that can publish (macChoice.ts `release`). With none linked that can, it throws `PublishWaits` naming the Mac
+   *  the step waits for and why (the batch's step waits and looks again when a computer links); with no Mac known
+   *  at all, a plain error. */
   resolveMac(sessionId: string): string {
     const macs = this.deps.macs ?? ANY_MAC
     const { calls } = this.deps
@@ -25,13 +28,20 @@ export class PeerPublish {
     if (mac) return mac
 
     const offline = this.deps.offlineMac?.(own)
-    const reasons = offline ? [`${offline} is not linked`] : []
-    for (const id of online.filter(macs.isMac)) {
-      const name = calls.info(id)?.name ?? calls.nameOf(id) ?? id
-      reasons.push(`${name} has no checkout to publish from`)
-    }
-    if (!reasons.length) throw new Error('No linked Mac can publish (no Mac paired).')
-    throw new Error(`No linked Mac can publish. ${reasons.join('. ')}.`)
+    if (offline) return waitFor(offline, 'it is not linked')
+    const linked = online.filter(macs.isMac)
+    const nameOf = (id: string): string => calls.info(id)?.name ?? calls.nameOf(id) ?? id
+    const unable = linked.map((id) => {
+      const info = calls.info(id)
+      return `${nameOf(id)} has ${info?.hasReleaseCheckout === false ? 'no checkout to publish from' : 'no signing identity'}`
+    })
+    if (unable.length) return waitFor('a Mac that can publish', unable.join('; '))
+    throw new Error('No linked Mac can publish (no Mac paired).')
+  }
+
+  /** Told when a computer registers on a link: a publish waiting for its Mac looks again at once. */
+  onMacs(listener: () => void): () => void {
+    return this.deps.calls.onRegister(() => listener())
   }
 
   start(
@@ -53,8 +63,7 @@ export class PeerPublish {
         }
       })
       .catch((err: unknown) => {
-        if (err instanceof PeerOfflineError)
-          throw new Error('the Mac went offline during the publish')
+        if (err instanceof PeerOfflineError) throw new MacWentOffline()
         throw err
       })
       .finally(() => {
@@ -71,4 +80,8 @@ export class PeerPublish {
       }
     }
   }
+}
+
+const waitFor = (mac: string, why: string): never => {
+  throw new PublishWaits(mac, why)
 }

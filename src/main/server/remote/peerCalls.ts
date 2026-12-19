@@ -47,6 +47,8 @@ export const TWIN_PING_MS = 2_000
 
 interface Registration {
   hasReleaseCheckout?: boolean
+  /** a "Developer ID Application" identity is in its Keychain (macPublish.ts `canSign`); absent from an older Mac */
+  canSign?: boolean
   socket: PeerSocket
   offers: Set<string>
   /** The Mac's home directory, as it said in peer.register (an older Mac says nothing). */
@@ -65,6 +67,8 @@ interface Registration {
 /** What the box knows of a registered peer besides its socket (remote/relay.ts reads it). */
 export interface PeerInfo {
   hasReleaseCheckout?: boolean
+  /** a "Developer ID Application" identity is in its Keychain (macPublish.ts `canSign`); absent from an older Mac */
+  canSign?: boolean
   name: string | null
   /** The machine's stamp as it said in peer.register; null from an older host. */
   hardware: string | null
@@ -77,6 +81,8 @@ export interface PeerInfo {
 /** peer.register's params. */
 export interface PeerRegisterParams {
   hasReleaseCheckout?: boolean
+  /** a "Developer ID Application" identity is in its Keychain (macPublish.ts `canSign`); absent from an older Mac */
+  canSign?: boolean
   from: string
   offers: string[]
   home?: string
@@ -239,6 +245,7 @@ export class PeerCalls {
       socket,
       offers: new Set(params.offers),
       hasReleaseCheckout: params.hasReleaseCheckout,
+      canSign: params.canSign,
       ...(params.home ? { home: params.home } : {}),
       ...(params.name ? { name: params.name } : {}),
       ...(params.build ? { build: params.build } : {}),
@@ -359,7 +366,7 @@ export class PeerCalls {
   info(envId: string): PeerInfo | null {
     const reg = this.registered.get(envId)
     if (!reg) return null
-    return { hasReleaseCheckout: reg.hasReleaseCheckout, name: reg.name ?? null, hardware: reg.hardware ?? null, build: reg.build ?? null, presence: reg.presence ?? null, at: reg.at, lastSeenAt: reg.lastSeenAt }
+    return { hasReleaseCheckout: reg.hasReleaseCheckout, canSign: reg.canSign, name: reg.name ?? null, hardware: reg.hardware ?? null, build: reg.build ?? null, presence: reg.presence ?? null, at: reg.at, lastSeenAt: reg.lastSeenAt }
   }
 
   /** A frame arrived on a registered socket (the attach loop calls it for peer.presence too): the peer is alive. */

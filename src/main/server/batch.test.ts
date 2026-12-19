@@ -7,6 +7,8 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_WATCH_MS, type BatchBoard, type BatchPushState, type BatchState } from '@shared/contract-batch'
 import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
+import { PublishWaits, MacWentOffline } from '@shared/contract-publish'
+import type { ReleaseState } from '@shared/releaseFeed'
 import { Batches, RELEASE_NOTES_MAX, batchTally, withPointer, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
@@ -77,13 +79,15 @@ function fakeDeploy() {
   }
 }
 
-/** A fake Mac publish: lines fed by hand, the outcome resolved by hand. */
+/** A fake Mac publish: lines fed by hand, the outcome resolved by hand. `waitFor` makes the Mac unreachable (the
+ *  step waits); `macBack` links it again and tells the listeners, as a peer's registration does. */
 function fakePublish() {
   const calls: { sessionId: string; args: { sha: string; branch: string; version: string; notes: string } }[] = []
   let feed: ((line: string) => void) | null = null
   let settle: { resolve: (r: PublishRun) => void; reject: (e: Error) => void } | null = null
   let mac: string | (() => never) = 'env_mac'
   const stops: string[] = []
+  const listeners = new Set<() => void>()
   return {
     calls,
     stops,
@@ -92,15 +96,43 @@ function fakePublish() {
         throw new Error('no Mac paired')
       }
     },
+    waitFor: (name: string, why: string) => {
+      mac = () => {
+        throw new PublishWaits(name, why)
+      }
+    },
+    macBack: () => {
+      mac = 'env_mac'
+      for (const l of listeners) l()
+    },
     line: (l: string) => feed?.(l),
     finish: (r: PublishRun) => settle?.resolve(r),
-    fail: (why: string) => settle?.reject(new Error(why)),
+    fail: (why: string | Error) => settle?.reject(typeof why === 'string' ? new Error(why) : why),
     resolveMac: (_sessionId: string) => (typeof mac === 'string' ? mac : mac()),
+    onMacs: (listener: () => void) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
     start: (sessionId: string, args: { sha: string; branch: string; version: string; notes: string }, onLine: (line: string) => void) => {
       calls.push({ sessionId, args })
       feed = onLine
       const done = new Promise<PublishRun>((resolve, reject) => (settle = { resolve, reject }))
       return { done, stop: async () => void stops.push(sessionId) }
+    }
+  }
+}
+
+/** A stand-in for the feed (shared/releaseFeed.ts `releaseState`): what each read finds, changed by hand. */
+function fakeFeed(start: Partial<Omit<ReleaseState, 'version'>> = {}) {
+  const now: Omit<ReleaseState, 'version'> = { feed: '1.0.276', mac: 'absent', windows: 'absent', ...start }
+  const reads: string[] = []
+  return {
+    reads,
+    set: (patch: Partial<Omit<ReleaseState, 'version'>>) => Object.assign(now, patch),
+    live: (version = '1.0.277', windows: ReleaseState['windows'] = 'live') => Object.assign(now, { feed: version, mac: 'live', windows }),
+    releaseState: async (version: string): Promise<ReleaseState> => {
+      reads.push(version)
+      return { version, ...now }
     }
   }
 }
@@ -9488,5 +9520,190 @@ describe('Batches: move_thread (lane N5)', () => {
     fail = 'forbidden: a managed computer neither gives nor takes threads'
     expect(await b.moveTool(master, { threadId: 'a', to: PC })).toBe('refused: "Cart fix" stays where it is (forbidden: a managed computer neither gives nor takes threads)')
     expect(await b.moveTool(w.sessions.get('loose')!, { threadId: 'a', to: PC })).toMatch(/^refused: move_thread is for a master thread/)
+  })
+})
+
+describe('Batches: a publish that checks before it says failed', () => {
+  const quick = { publishPollMs: 5, feedRereadMs: 1 }
+  /** A batch of master m whose end runs land, gate, release and publish. */
+  const ending = (extra: Partial<BatchesDeps> = {}) => {
+    const w = world()
+    const b = w.make({ ...quick, ...extra })
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish] })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    return { w, b, review: () => b.review('m') }
+  }
+
+  it('passes at once, asking no Mac, when the release is already live', async () => {
+    const feed = fakeFeed()
+    feed.live('1.0.277')
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    await review()
+    expect(w.publish.calls).toEqual([])
+    expect(steps(b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live, Mac and Windows'])
+    expect(b.get('m').steps[3].log).toContain('== v1.0.277 was already live when the publish was asked for: Mac files live, Windows files live; the feed serves v1.0.277')
+    expect(w.announced).toEqual(['1.0.277'])
+  })
+
+  it('reads the feed before it says failed: a Mac that failed after the release went out passed', async () => {
+    const feed = fakeFeed()
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    feed.live('1.0.277', 'live')
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'the feed still serves 1.0.276' })
+    await run
+    expect(steps(b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live, Mac and Windows'])
+    expect(b.get('m').steps[3].log.at(-1)).toBe("== The Mac's publish of v1.0.277 FAILED (exit 1): the feed still serves 1.0.276 But the release is out: Mac files live, Windows files live; the feed serves v1.0.277")
+    expect(w.reports.filter((r) => r.status === 'failed')).toEqual([])
+  })
+
+  it('reads the feed twice (a minute apart outside tests) before a failure stands, and says what it found', async () => {
+    const feed = fakeFeed()
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    const before = feed.reads.length
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'notarization failed' })
+    await run
+    expect(feed.reads.length - before).toBe(2)
+    expect(steps(b.get('m')).publish[0]).toBe('failed')
+    expect(w.reports.at(-1)).toMatchObject({ status: 'failed', text: expect.stringContaining('The feed was read before this was called failed: Mac files not there, Windows files not there; the feed serves v1.0.276.') })
+  })
+
+  it('a publish whose own process died with the host passed when the feed serves it', async () => {
+    const feed = fakeFeed()
+    feed.live('1.0.9', 'live')
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({ masterId: 'm', rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' }, version: '1.0.9', released: 'c0ffee0000000000000000000000000000000000', steps: [{ id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }], landed: ['a'] })
+    )
+    const b = w.make({ ...quick, releaseState: feed.releaseState })
+    await b.resumeAfterBoot()
+    await until(() => steps(b.get('m')).publish[0] !== 'running')
+    expect(steps(b.get('m')).publish).toEqual(['passed', 'v1.0.9 is live, Mac and Windows'])
+    expect(w.reports.at(-1)).toMatchObject({ status: 'done', text: expect.stringContaining("The batch's publish of v1.0.9 went out: this host restarted while it ran") })
+    expect(w.publish.calls).toEqual([])
+
+    // Not out: failed as before, with what the feed serves.
+    const w2 = world()
+    w2.store.setSetting(
+      'batch:m',
+      JSON.stringify({ masterId: 'm', rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' }, version: '1.0.9', steps: [{ id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }], landed: ['a'] })
+    )
+    const b2 = w2.make({ ...quick, releaseState: fakeFeed().releaseState })
+    await b2.resumeAfterBoot()
+    await until(() => steps(b2.get('m')).publish[0] !== 'running')
+    expect(steps(b2.get('m')).publish).toEqual(['failed', 'the host restarted during the publish; its outcome is on the Mac'])
+    expect(w2.reports.at(-1)).toMatchObject({ status: 'failed', text: expect.stringContaining('v1.0.9 is not out (Mac files not there') })
+  })
+
+  it('waits for the Mac that can publish, under one line that names it, and starts by itself when it is back', async () => {
+    const feed = fakeFeed()
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    w.publish.waitFor('MacBook Pro', 'it is not linked')
+    const run = review()
+    await until(() => steps(b.get('m')).publish[0] === 'running')
+    expect(steps(b.get('m')).publish).toEqual(['running', 'waiting for MacBook Pro: it is not linked'])
+    const since = b.get('m').steps[3].startedAt
+    expect(w.publish.calls).toEqual([])
+    expect(w.reports.filter((r) => r.status === 'failed')).toEqual([])
+    // Still waiting a while later: nothing failed, nothing asked.
+    await new Promise((r) => setTimeout(r, 30))
+    expect(steps(b.get('m')).publish[1]).toBe('waiting for MacBook Pro: it is not linked')
+    w.publish.macBack()
+    await until(() => w.publish.calls.length === 1)
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 on the Mac'])
+    // One step from the wait's start: its time counts the wait too, and its log keeps the wait's lines.
+    expect(b.get('m').steps[3].startedAt).toBe(since)
+    expect(b.get('m').steps[3].log).toContain('== the Mac can publish again: starting v1.0.277')
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await run
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+  })
+
+  it('a wait can be stopped, and says what it waited for', async () => {
+    const { w, b, review } = ending({ releaseState: fakeFeed().releaseState })
+    w.publish.waitFor('MacBook Pro', 'it is not linked')
+    const run = review()
+    await until(() => steps(b.get('m')).publish[0] === 'running')
+    expect(await b.stopStep('m', 'publish')).toEqual({ stopped: true })
+    await run
+    expect(steps(b.get('m')).publish).toEqual(['failed', 'The publish of v1.0.277 was stopped while it waited for MacBook Pro.'])
+  })
+
+  it('a Mac that went offline mid-publish, with the release not out, is asked again when it is back', async () => {
+    const feed = fakeFeed()
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.fail(new MacWentOffline())
+    await until(() => w.publish.calls.length === 2)
+    expect(b.get('m').steps[3].log).toContain("== The Mac's publish (env_mac) failed: the Mac went offline during the publish; Mac files not there, Windows files not there; the feed serves v1.0.276: v1.0.277 is not out, so the Mac is asked again")
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await run
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+  })
+
+  it('does not publish an older release over a later one, and says why', async () => {
+    const feed = fakeFeed({ feed: '1.0.278', mac: 'absent' })
+    const { w, b, review } = ending({ releaseState: feed.releaseState })
+    await review()
+    expect(w.publish.calls).toEqual([])
+    expect(steps(b.get('m')).publish).toEqual(['skipped', 'not published: v1.0.278, a later release, is live and holds everything v1.0.277 has; publishing the older one now would take Latest from it'])
+    expect(w.reports.filter((r) => r.status === 'failed')).toEqual([])
+  })
+
+  it('two masters publishing one version at once: the second joins the first and reports its result', async () => {
+    const feed = fakeFeed()
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('n'), meta('c', { masterId: 'n', createdAt: 3 })] })
+    w.set('n', { isMaster: true })
+    w.registry.hasCompletedTurn = () => true
+    const b = w.make({ ...quick, releaseState: feed.releaseState })
+    for (const [m, child] of [['m', 'a'], ['n', 'c']]) {
+      b.setRules(m, { steps: [S.land, S.gate, S.release, S.publish] })
+      b.landed(w.landed(child))
+    }
+    const first = b.review('m')
+    await until(() => w.publish.calls.length === 1)
+    const second = b.review('n')
+    await until(() => steps(b.get('n')).publish[0] === 'running')
+    expect(steps(b.get('n')).publish).toEqual(['running', 'v1.0.277, with the publish "T m" started'])
+    w.publish.line('phase ✓ total 4m12s 1.0.277')
+    await first
+    await second
+    expect(w.publish.calls).toHaveLength(1)
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+    expect(steps(b.get('n')).publish).toEqual(['passed', `${steps(b.get('m')).publish[1]}, by the publish "T m" started`])
+  })
+
+  it('builds the Windows half here from the tag when the Mac half is live without it, and reports each half apart', async () => {
+    const feed = fakeFeed()
+    feed.live('1.0.277', 'absent')
+    const builds: { cwd: string; version: string; sha: string }[] = []
+    const windowsHalf = {
+      build: (job: { cwd: string; version: string; sha: string }, onLine: (line: string) => void) => {
+        builds.push(job)
+        onLine('phase ✓ windows 3m02s')
+        return { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }
+      }
+    }
+    const { w, b, review } = ending({ releaseState: feed.releaseState, windowsHalf })
+    await review()
+    await until(() => w.reports.some((r) => r.text.includes('Windows files were missing')))
+    expect(builds).toEqual([{ cwd: expect.any(String), version: '1.0.277', sha: 'c0ffee0000000000000000000000000000000000' }])
+    expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.277 is live for the Mac; Windows files added from this host in \d+s$/)
+    expect(w.reports.at(-1)!.text).toContain('This host built them from the tag and added them')
+
+    // Its build failing: the Mac's release stays live, and the master is told how to add them by hand.
+    const failing = { build: () => ({ done: Promise.resolve({ ok: false, text: 'the upload of temp-code-1.0.277-setup.exe failed 6 times: GitHub answered 503' }), stop: () => {} }) }
+    const e2 = ending({ releaseState: feed.releaseState, windowsHalf: failing })
+    await e2.review()
+    await until(() => e2.w.reports.some((r) => r.text.includes('NOT on the release')))
+    expect(steps(e2.b.get('m')).publish[0]).toBe('passed')
+    expect(e2.w.reports.at(-1)!.text).toContain("this host's build from the tag failed")
+    expect(e2.w.reports.at(-1)!.text).toContain('scripts/release-publish-win.sh in a clean tree at the tag v1.0.277')
   })
 })
