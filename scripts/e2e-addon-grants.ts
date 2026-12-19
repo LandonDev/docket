@@ -40,6 +40,8 @@
  * Nothing here touches /Applications/TempCode.app, the real Aliax vault, the
  * gateway marker or the box's live temp-code.service.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync } from 'node:fs'
@@ -129,6 +131,7 @@ const baseEnv = (): Record<string, string> =>
 function launch(inst: Inst): void {
   const env: Record<string, string> = {
     ...baseEnv(),
+    ...ownerEnv(),
     HOME: inst.home,
     TMPDIR: inst.tmp,
     WINVM_DIR: `${inst.data}/no-vm`,

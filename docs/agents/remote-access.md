@@ -4,8 +4,8 @@
   `127.0.0.1:7677` by default; the Cloudflare tunnel on the box maps
   `tempcode.landonhale.com` to it, TLS ends at Cloudflare, and
   `CF-Connecting-IP` / `X-Forwarded-Proto` are believed only from a loopback
-  socket. The renderer's random-port loopback socket is unchanged and stays
-  implicitly admin.
+  socket. The renderer's random-port loopback socket is the window's; it is his only once it proves it
+  ("The local socket: only his window presses" below).
 - `docket.landonhale.com`, the app's new name, answers beside the old one,
   which stays live for good. Both reach the same rules in the same order
   (scripts/box/ingress.yml), and every check that takes one public name
@@ -300,6 +300,52 @@
   hello and the pair page CSP) and `bun scripts/e2e-remote-ui.ts` (an
   isolated preview instance plus a real Chrome profile over CDP through
   `/pair`, `/ui`, a thread, a reply, the cookie and the CSP rewrite).
+
+## The local socket: only his window presses
+
+The app's own socket listens on `127.0.0.1` at a random port and refuses a browser page (originAllowed.ts). Every
+process on the computer can still open it, a thread's shell among them, so the port says nothing of who pressed.
+A socket is his only once it proves it (src/main/server/localCaller.ts, plan slice A1):
+
+- **His window** says this start's window secret, `#window <secret>` (windowSecret.ts, src/shared/windowProof.ts,
+  one-docket.md "Clear a Needs you"). Classic and One Docket both open it through `initServerLink`, so both say it.
+- **A proof on an isolated copy** says the copy's owner key, `#owner <key>`. The launcher names it in
+  `TEMP_CODE_OWNER_KEY`, and the app takes it only when `TEMP_CODE_USER_DATA` names a folder that is not his data
+  under any name it has had, nor the box's service folder (src/main/ownerKey.ts `hisOwnData`). Scripts get it from
+  scripts/lib/ownerKey.ts, or by importing scripts/lib/asOwner.ts first; the proof kit mints one per instance
+  (scripts/one-docket-proof/pair.mjs).
+- **On the box**, which has no window, his press comes through a paired key (the phone, a desktop's link, `/ui`).
+  An operator at the box's keyboard opens the operator's door for a few minutes:
+  `sudo touch /etc/temp-code.operator`, then `sudo rm` it. While a root-owned file no one else may write stands
+  there, every local socket acts as before (`operatorOpen`); the service's user holds no sudo, so a thread cannot
+  make it.
+
+Until then a socket is **bare**: it is judged as a key holding `read` and `operate` would be (`BARE_LOCAL_CAPS`,
+`actingCaps`), by the same table every key is judged by. Every `approve`, `admin`, `give` and local-only method is
+refused before its request is read, with one line that says why and how through (`notHisWords`). That covers every
+Outbox decision and grant, tool rules, `work.links.*`, house rules, add-ons, their grants and cards, his own
+servers, preambles, Away, moves, devices, keys, and every setting. Inside, a bare caller is `Caller.bare` to Work's
+pillars, so every `mustBePerson` (ownerAccess.ts and the pillars' own copies) refuses it too; a message it sends is
+stamped the app's, never his (userTextBy.ts), so it answers no card and starts no turn as his; it may deny an
+add-on's card and never allow one (`approverOf`).
+
+Two presses the table leaves to `operate` ask for him all the same (`ownerPressRefusal`): a batch's steps
+(`batch.setRules`) and a thread's rules (`session.setThreadRules`). His window passes, and so does a client key that
+may approve and waits for no Allow; a master sets its own batch's rules through `batch_rules`, as a thread.
+
+A bare socket keeps: every read and operation, the bridge's own calls (`app.*` with the thread's token, `mac.*`),
+and a short list of host tools that decide nothing (`BARE_LOCAL_ALSO`: `code.announce` and `host.deployStatus` for
+the release script; `remote.status` and the key and pairing lists, `doctor.profile`, `harness.warm`,
+`harness.status`, `memory.status` for an operator). It may make or end only a key or pairing no stronger than
+itself (`BARE_MINT`: the deploy probe's read-only pairing). On a copy alone it may turn Work on (`BARE_COPY_ALSO`:
+the deploy trial's probe-work.mjs, which root installs).
+
+**What this does not do.** It closes the socket and hides no file. A shell on the computer runs as the same user
+as the app, so it can still read the database, the vault key, `~/.claude.json` and his saved key to the box (the
+round-one review's S1). The strict shell (plan slice A3) is the answer to that, where it is on.
+
+Proof: localCaller.test.ts walks every method the table holds above `operate`; localCaller.server.test.ts opens a
+real server's socket bare, as a thread, with the window's secret, with a copy's owner key and with paired keys.
 
 ## His own desktop's Work verbs
 

@@ -23,6 +23,7 @@
  * Run: bun run script:e2e-launch-mirror   (build first: electron-vite build)
  * TC_LM_KEEP=1 keeps the temp root; TC_LM_DELAY_MS sets the peer delay (3000).
  */
+import './lib/asOwner'
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

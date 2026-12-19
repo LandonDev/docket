@@ -45,6 +45,8 @@
  * grants (a TEMP_CODE_ADDON_GRANTS file holds the fake values), the gateway
  * marker or the box's live temp-code.service.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -134,6 +136,7 @@ const baseEnv = (): Record<string, string> => {
 function launch(inst: Inst, opts: { platform: 'darwin' | 'linux'; isolated: boolean }): void {
   const env: Record<string, string> = {
     ...baseEnv(),
+    ...ownerEnv(),
     HOME: inst.home,
     TMPDIR: inst.tmp,
     WINVM_DIR: `${inst.data}/no-vm`,

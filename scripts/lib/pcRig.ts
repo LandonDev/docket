@@ -4,6 +4,8 @@
  * through QMP where only a native dialog listens. Nothing here touches the box's live service, its data, a real
  * HOME or vault, or the installed app.
  */
+import './asOwner'
+import { ownerEnv } from './ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, openSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -170,6 +172,7 @@ export function launch(s: StandIn, headless: boolean): void {
   )
   const env: Record<string, string> = {
     ...passed,
+    ...ownerEnv(),
     HOME: s.home,
     TMPDIR: join(s.root, 'tmp'),
     TEMP_CODE_USER_DATA: s.data,

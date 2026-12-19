@@ -9,6 +9,7 @@
  *
  * Run: bun scripts/e2e-thread-batch.ts   (build first: electron-vite build)
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'

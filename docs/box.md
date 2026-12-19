@@ -403,7 +403,7 @@ gets it on its own.
 | Secrets | `/etc/temp-code.secrets.env` (root, 600, optional, never written by the scripts); the unit reads it when present |
 | AppArmor | `/etc/apparmor.d/temp-code` grants userns to Electron in the original checkout and each release build, under `temp-code-builds/*` and `docket-builds/*` (it matches real paths); the renderer keeps its sandbox |
 | Docket's names | after scripts/box/docket-move.sh (as root, the service stopped): `docket-data`, `docket-builds` and `home/.docket` are the real folders, and each old name above is a relative link to its new one, so the env, the unit and every stored path keep working; the database is `docket.db` with `temp-code.db` a link ([docket-data-move.md](agents/docket-data-move.md) "The box") |
-| Local admin | `tc-local <method> [json]` or `tc-local --hello` (`/usr/local/bin`, runs the installed copy of `scripts/box/tc-local.mjs`) over the port in `<data>/server.json` |
+| Local client | `tc-local <method> [json]` or `tc-local --hello` (`/usr/local/bin`, runs the installed copy of `scripts/box/tc-local.mjs`) over the port in `<data>/server.json`: reads and operations; his presses only while root's `/etc/temp-code.operator` stands ([remote-access.md](agents/remote-access.md) "The local socket") |
 | Logs | `journalctl -u temp-code` |
 
 Stage `85-temp-code.sh` installs the launcher, runner, local client, unit,
@@ -444,7 +444,9 @@ session lapsed or was revoked goes to `/pair?signed-out` ("Signed out.")
 instead of reconnecting:
 
 ```sh
+sudo touch /etc/temp-code.operator   # the operator's door: a pairing that may approve is his press
 tc-local remote.pairings.create '{"name":"Landon phone","audience":"client","caps":["operate","approve"]}'
+sudo rm /etc/temp-code.operator
 ```
 
 Proof from the Mac: `bun scripts/e2e-box-remote.ts`. It mints two read-only

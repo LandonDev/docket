@@ -55,6 +55,7 @@ import { APP_NAME } from '../shared/appName'
 import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath } from './launchSnapshot'
 import { LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
 import { windowSecret } from './windowSecret'
+import { hisOwnData, ownerKeyFor } from './ownerKey'
 import type { LaunchRow } from '../shared/launchSnapshot'
 
 /**
@@ -114,6 +115,8 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
   hooks.handlersIn()
   const { headless } = hooks
   const prodData = isProdData(app.getPath('userData'), hooks.defaultUserData)
+  // His own data by any name its folder has had: where no owner key is taken and no copy's concession made (ownerKey.ts).
+  const hisData = hisOwnData(app.getPath('userData'), hooks.defaultUserData)
   // Open at login and keep running (keeper.ts): the installed app on a Mac or a PC, never a dev build or the box.
   keeper = startKeeper(
     new Keeper(
@@ -134,6 +137,9 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
     prodData,
     // What the app's own window says on the local socket to be known as his (windowSecret.ts); a headless host has no window.
     windowSecret: headless ? undefined : windowSecret,
+    // What a proof's script says there on an isolated copy (ownerKey.ts); a host on his own data has none.
+    ownerKey: ownerKeyFor(process.env, hisData),
+    copy: !!process.env.TEMP_CODE_USER_DATA && !hisData,
     // An isolated instance on the installed app's vault never removes an add-on's grant from it (addonGrants.ts).
     borrowedVault: borrowsVault({ isolated: !!process.env.TEMP_CODE_USER_DATA, prodData, vault: ALIAX_DATA_DIR, shared: SHARED_ALIAX_DATA_DIR }),
     // Counted from the code that runs, never app.getAppPath(): under a code-only update that is the

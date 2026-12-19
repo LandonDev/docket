@@ -34,6 +34,7 @@
  * Run: bun scripts/e2e-prototype-suite.ts     (build first: electron-vite build)
  * Report and pictures: /tmp/tc-prototype-suite/
  */
+import './lib/asOwner'
 import { randomBytes } from 'node:crypto'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'

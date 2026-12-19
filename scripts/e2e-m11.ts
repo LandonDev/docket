@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { startServer, type RunningServer } from '../src/main/server'
 import type { ClientRequest } from '../src/shared/contract'
 import type { LinearIssue, LinearIssueThread, LinearStatus, LinearTeam } from '../src/shared/contract-linear'
@@ -26,7 +27,7 @@ class Client {
   private sequence = 0
   private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   constructor(port: number) {
-    this.ws = new WebSocket(`ws://127.0.0.1:${port}`)
+    this.ws = asOwner(new WebSocket(`ws://127.0.0.1:${port}`))
     this.ws.on('message', (data) => {
       const text = String(data)
       this.incoming.push(text)
@@ -68,7 +69,7 @@ const step = async (label: string, run: () => Promise<void>): Promise<void> => {
 }
 
 try {
-  server = await startServer(join(root, 'temp-code.db'), { dataDir: root })
+  server = await startServer(join(root, 'temp-code.db'), { dataDir: root, ownerKey: ownerKey() })
   client = new Client(server.port)
   await client.ready()
   const c = client

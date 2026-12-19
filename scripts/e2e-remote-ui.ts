@@ -10,6 +10,7 @@
  * Run: bun scripts/e2e-remote-ui.ts   (build first: electron-vite build)
  * Nothing here touches /Applications/TempCode.app or its userData.
  */
+import './lib/asOwner'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'

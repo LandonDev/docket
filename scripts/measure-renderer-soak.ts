@@ -78,6 +78,8 @@
  * SIGTERM or SIGINT kills every process carrying the instance's
  * TEMP_CODE_USER_DATA and revokes the box key.
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, loadavg } from 'node:os'
@@ -287,6 +289,7 @@ function launchEnv(): Record<string, string> {
   }
   return {
     ...base,
+    ...ownerEnv(),
     ...(args.build === 'prod' ? { NODE_ENV: 'production' } : {}),
     WINVM_DIR: `${userData}/no-vm`,
     TEMP_CODE_USER_DATA: userData,

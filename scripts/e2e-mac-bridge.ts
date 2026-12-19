@@ -51,6 +51,7 @@
  * Nothing here touches /Applications/TempCode.app, a real HOME, the real
  * Aliax vault, the gateway marker or the box's live temp-code.service.
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import {

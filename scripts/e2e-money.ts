@@ -20,6 +20,8 @@
  * is kept and filed as its row. The print itself needs Electron and is not
  * run here: a made-up PDF stands in for the printed page.
  */
+import './lib/asOwner'
+import { ownerKey } from './lib/ownerKey'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
@@ -110,7 +112,7 @@ serviceSeamsFor.current = {
   }
 }
 
-const server = await startServer(join(data, 'app.db'), { claimShim: false, remotePort: 0 })
+const server = await startServer(join(data, 'app.db'), { claimShim: false, remotePort: 0, ownerKey: ownerKey() })
 server.store.setSetting('workspace.root', work)
 
 /** One request on the host's own socket: the window's. */

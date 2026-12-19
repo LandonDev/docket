@@ -52,6 +52,7 @@
  * Run: bun scripts/e2e-warm-start.ts     (build first: electron-vite build)
  * Report: /tmp/tc-warm-start/report.json
  */
+import './lib/asOwner'
 import { randomBytes } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'

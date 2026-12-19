@@ -21,7 +21,8 @@ export const NEED_CLEAR_NOT_HIM =
  */
 export function needClearRefusal(principal: Principal, at: { desktop: boolean; peer: boolean }): string | null {
   if (at.peer) return NEED_CLEAR_NOT_HIM
-  if (principal.kind === 'local') return principal.ownWindow === true && at.desktop ? null : NEED_CLEAR_NOT_HIM
+  // An isolated copy's owner (`ownerKey`, src/main/ownerKey.ts) presses as its window would: a proof's script, never on his data.
+  if (principal.kind === 'local') return (principal.ownWindow === true && at.desktop) || principal.ownerKey === true ? null : NEED_CLEAR_NOT_HIM
   if (principal.audience !== 'client' || principal.caps.includes('pending') || !allows(principal.caps, 'approve')) return NEED_CLEAR_NOT_HIM
   return null
 }

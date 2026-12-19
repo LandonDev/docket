@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { basename, join, resolve } from 'node:path'
 import { anonGiB, GUEST_LOCAL, installedApp, inSession, isUp, launch, openHostPorts, ps, rpc, rpcAt, sleep, standIn, stop, tunnel, until, vm, Window, type StandIn } from './pcRig'
+import { ownerEnv } from './ownerKey'
 import { APP_PROCESSES } from './winAppNames'
 import { installedVersionPs } from './winRelease'
 
@@ -210,7 +211,7 @@ export async function installPc(installer: string, log: (m: string) => void): Pr
   await ps(`Remove-Item -Force "$env:USERPROFILE\\Downloads\\${basename(installer)}" -EA 0`)
   const fw = await openHostPorts([PORT.box])
   if (fw.code !== 0) throw new Error(`the guest firewall: ${fw.out}`)
-  const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_DEBUG_PORT: String(PORT.guestCdp) }
+  const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_DEBUG_PORT: String(PORT.guestCdp), ...ownerEnv() }
   await ps(Object.entries(env).map(([k, val]) => `[Environment]::SetEnvironmentVariable('${k}', '${val}', 'User')`).join('; '))
   log(`installed ${version} as tcuser in ${Math.round((Date.now() - t0) / 1000)} s`)
   return version

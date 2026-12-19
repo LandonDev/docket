@@ -24,6 +24,7 @@
  * Its one line beginning `{` is the Mac's: `ssh` (the tunnel), `link` (Settings → Hosts → Add a host, or
  * `remote.environments.pair`), and `done` (the end, from the Mac).
  */
+import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'

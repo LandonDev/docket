@@ -8,7 +8,11 @@ import type { Capability } from '@shared/capabilities'
 import type { SessionMeta } from '@shared/events'
 import type { RunningServer } from './index'
 import { NEED_CLEAR_NOT_HIM } from './needClear'
+import { notHisWords } from './localCaller'
 import { windowText } from '@shared/windowProof'
+
+/** A local socket that proved nothing is refused at the door (localCaller.ts) before this rule is asked; a key, by the rule. */
+const notHim = (error: string): boolean => error.includes(NEED_CLEAR_NOT_HIM) || error === notHisWords('session.clearNeed')
 
 /** What the main process would hand its own window over IPC; no socket learns it from the server. */
 const SECRET = 'this-boot-window-secret'
@@ -74,10 +78,10 @@ it('lets his window clear a need and take it back, and refuses a thread and a ke
 
     // Nothing that can raise a need may hide one. A key of the MCP facade never gets this far: it cannot hold
     // approve or open this socket (remote/auth.ts); needClear.test.ts holds the audience check itself.
-    expect(await refused(shell)).toContain(NEED_CLEAR_NOT_HIM)
+    expect(await refused(shell)).toSatisfy(notHim)
     // A thread's shell that learned the word all the same is still the thread: its socket named it.
     shell.say(windowText(SECRET))
-    expect(await refused(shell)).toContain(NEED_CLEAR_NOT_HIM)
+    expect(await refused(shell)).toSatisfy(notHim)
     expect(await refused(operator)).toContain('forbidden')
     expect(server.registry.get(thread.id)?.clearedNeed).toBeUndefined()
 
@@ -126,7 +130,7 @@ it('takes the local socket for his window only once it says this boot secret', a
       const anyone = await open(path)
       const answer = await clear(anyone)
       expect(answer.ok, path).toBe(false)
-      expect(String(answer.error)).toContain(NEED_CLEAR_NOT_HIM)
+      expect(String(answer.error)).toSatisfy(notHim)
     }
     expect(server.registry.get(thread.id)?.clearedNeed).toBeUndefined()
 
@@ -134,7 +138,7 @@ it('takes the local socket for his window only once it says this boot secret', a
     const guesser = await open()
     for (const word of ['', 'guess', SECRET.slice(0, -1), `${SECRET} `, SECRET.toUpperCase()]) {
       guesser.say(windowText(word))
-      expect(String((await clear(guesser)).error), word).toContain(NEED_CLEAR_NOT_HIM)
+      expect(String((await clear(guesser)).error), word).toSatisfy(notHim)
     }
     guesser.say('#window')
     guesser.say('#no-such-word')
@@ -146,13 +150,13 @@ it('takes the local socket for his window only once it says this boot secret', a
     window.say(windowText(SECRET))
     expect(await clear(window)).toMatchObject({ ok: true })
     expect(server.registry.get(thread.id)?.clearedNeed).toMatchObject({ own: 'waiting' })
-    expect(String((await clear(await open())).error)).toContain(NEED_CLEAR_NOT_HIM)
+    expect(String((await clear(await open())).error)).toSatisfy(notHim)
 
     // A new socket of the same window (a reconnect) says it again.
     expect((await window.request('session.clearNeed', { ...press, undo: true }, 5000)).frame).toMatchObject({ ok: true })
     window.close()
     const again = await open()
-    expect(String((await clear(again)).error)).toContain(NEED_CLEAR_NOT_HIM)
+    expect(String((await clear(again)).error)).toSatisfy(notHim)
     again.say(windowText(SECRET))
     expect(await clear(again)).toMatchObject({ ok: true })
   } finally {

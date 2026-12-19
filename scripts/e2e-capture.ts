@@ -15,6 +15,7 @@
  * /tmp/capture-e2e). LifeOS is signed in with a token minted for this run
  * ("F-capture proof") and signed out after, which revokes it.
  */
+import './lib/asOwner'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

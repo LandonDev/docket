@@ -39,6 +39,7 @@
  * Nothing here touches /Applications/TempCode.app, a real HOME, the real
  * Aliax vault or the box's live temp-code.service.
  */
+import './lib/asOwner'
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'

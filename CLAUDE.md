@@ -232,9 +232,8 @@ Read the file a task touches before changing that subject.
   Screens uses `lib/screenMachines.ts`. Threads see allowed hosts and branch claims (`fleet/`).
   See `shared/manage.ts`, Open on, Copy to (`copyThere.ts`), Remove (`farewell.ts`)
   and `revokeWithMade`. [Several computers](docs/agents/several-computers.md)
-- **Remote access** — the listener behind the tunnel, keys, capabilities,
-  pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
-  Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
+- **Remote access** — the tunnel's listener, keys, pairing, `/ui`; `fenceCaller`; a local
+  socket presses once it proves him (localCaller.ts). [docs/agents/remote-access.md](docs/agents/remote-access.md)
 - **The Linux agent host (the box)** — headless mode, `box-update`, deploy
   drift, harness and memory sync, his own MCP servers started per workspace (userServers.ts), the Mac bridge, dev servers, process guard,
   threads across hosts, the relay, devices, restart resume, backups, a batch thread's work in progress as `refs/docket/wip/<thread>` (remote/wipRefs.ts); children

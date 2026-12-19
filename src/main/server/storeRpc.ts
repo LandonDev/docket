@@ -1,5 +1,5 @@
 import { addonProblem, type Writer } from '@shared/addons'
-import { allows, principalCaps, type Principal } from '@shared/capabilities'
+import { allows, actingCaps, type Principal } from '@shared/capabilities'
 import type { ClientRequest } from '@shared/contract'
 import type { AddonInput, AddonRow, AddonsList, AddonsPush, AddonStatusPush, AddonToolsAnswer, StoreHome } from '@shared/contract-addons'
 import type { Skill, SkillInput, SkillMeta, SkillsList, SkillsPush } from '@shared/contract-skills'
@@ -89,7 +89,7 @@ export function storeRpc(deps: StoreRpcDeps) {
   /** The writers a write carries: the request's own for an admin caller, else the caller as a person. */
   const stamp = <T extends { addedBy?: Writer; writtenBy?: Writer }>(input: T, principal: Principal): { input: T; writer: Writer } => {
     const writer = writerOf(principal)
-    const keep = allows(principalCaps(principal), 'admin')
+    const keep = allows(actingCaps(principal), 'admin')
     return { input: { ...input, addedBy: (keep && input.addedBy) || writer, writtenBy: (keep && input.writtenBy) || writer }, writer }
   }
 

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { sha256Hex } from './sha256'
 import type { AddonClient, AddonRedirectHost, AddonSpec } from './contract-addons'
-import type { Principal } from './capabilities'
+import { actingCaps, bareLocal, type Principal } from './capabilities'
 
 /**
  * The add-on registry's pure rules (CLAUDE.md "Add-ons and skills: one
@@ -213,8 +213,8 @@ export function mayAllow(toolName: string | null | undefined, by: ApprovalBy): b
   return false
 }
 
-/** A socket's principal as an approver: the local socket, or a remote key with its capabilities. */
-export const approverOf = (principal: Principal): ApprovalBy => (principal.kind === 'local' ? { kind: 'local' } : { kind: 'remote', caps: principal.caps })
+/** A socket's principal as an approver: his window (or the host's own call), or a key with its capabilities. A local socket that proved nothing answers as the reader and operator it is held as. */
+export const approverOf = (principal: Principal): ApprovalBy => (principal.kind === 'local' && !bareLocal(principal) ? { kind: 'local' } : { kind: 'remote', caps: actingCaps(principal) })
 
 /**
  * The guard at every place an allow reaches `registry.approve`

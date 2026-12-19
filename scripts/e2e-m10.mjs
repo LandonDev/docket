@@ -6,6 +6,9 @@
  * one must fail with a clear error and not stay running.
  *
  *   node scripts/e2e-m10.mjs [cdpPort=9228] [cwd=a throwaway git repo]
+ *
+ * Start the dev instance and this script with the same TEMP_CODE_OWNER_KEY (16+ characters): the
+ * local socket presses as the owner only after `#owner <key>` (scripts/lib/ownerKey.ts).
  */
 import http from 'node:http'
 import WebSocket from 'ws'
@@ -29,6 +32,7 @@ for (let i = 0; i < 60 && !port; i++) {
 check('server port from renderer', !!port, String(port))
 cdp.close()
 const ws = new WebSocket(`ws://127.0.0.1:${port}`); await new Promise((r) => ws.once('open', r))
+if (process.env.TEMP_CODE_OWNER_KEY) ws.send('#owner ' + process.env.TEMP_CODE_OWNER_KEY)
 let rid = 0; const pend = new Map(); const pushes = []
 ws.on('message', (raw) => { const m = JSON.parse(raw); if (m.id && pend.has(m.id)) { const q = pend.get(m.id); pend.delete(m.id); m.ok ? q.res(m.result) : q.rej(new Error(m.error)) } else pushes.push(m) })
 const rpc = (method, params) => new Promise((res, rej) => { const id = `r${++rid}`; pend.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, ...(params ? { params } : {}) })) })

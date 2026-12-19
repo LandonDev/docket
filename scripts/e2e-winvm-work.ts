@@ -22,6 +22,8 @@
  *   WINVM_DIR=/tmp/<root> WINVM_TPM_DIR=/tmp/win-vm-tpm-<name> WINVM_SSH_PORT=<port> \
  *     env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-winvm-work.ts [--out <dir>]
  */
+import './lib/asOwner'
+import { ownerEnv } from './lib/ownerKey'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -119,6 +121,7 @@ class Instance {
     const env: Record<string, string> = {
       ...Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => !/^(TEMP_CODE_|CLAUDE|ANTHROPIC_|CODEX_)/.test(k) && k !== 'ELECTRON_RUN_AS_NODE' && !(k === 'XDG_RUNTIME_DIR' && runtime && !runtime.endsWith(`/${process.getuid?.()}`)))),
       PATH: `${join(this.home, '.local', 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+      ...ownerEnv(),
       HOME: this.home,
       TMPDIR: join(this.root, 'tmp'),
       TEMP_CODE_USER_DATA: this.data,

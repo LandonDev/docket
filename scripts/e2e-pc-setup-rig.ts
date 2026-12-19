@@ -22,6 +22,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { anonGiB, GUEST_HOME, GUEST_LOCAL, inSession, installedApp, openHostPorts, ps, Record, REPO, rpc, rpcAt, sleep, tunnel, until, vm, Window } from './lib/pcRig'
+import { ownerEnv } from './lib/ownerKey'
 import { APP_PROCESSES } from './lib/winAppNames'
 import { installedVersionPs } from './lib/winRelease'
 import { DUMMY, lentSignIn, PORTS, startStandins, type Standins } from './lib/pcRigStandins'
@@ -130,7 +131,7 @@ async function run(): Promise<void> {
     const fw = await openHostPorts([PORTS.box, PORTS.lifeos, PORTS.lifeos + 1, PORTS.feed])
     rec.check("the guest's firewall lets it reach the stand-ins' ports, for this run", fw.code === 0, fw.out)
     // The harness marker and the stand-ins' addresses, honoured by the app only under TEMP_CODE_USER_DATA.
-    const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_DEBUG_PORT: String(GUEST_CDP), TEMP_CODE_LIFEOS_URL: STAND_LIFEOS, TEMP_CODE_LIFEOS_FEED: `http://10.0.2.2:${PORTS.feed}/` }
+    const env = { TEMP_CODE_USER_DATA: USER_DATA, TEMP_CODE_DEBUG_PORT: String(GUEST_CDP), TEMP_CODE_LIFEOS_URL: STAND_LIFEOS, TEMP_CODE_LIFEOS_FEED: `http://10.0.2.2:${PORTS.feed}/`, ...ownerEnv() }
     await ps(Object.entries(env).map(([k, v]) => `[Environment]::SetEnvironmentVariable('${k}', '${v}', 'User')`).join('; '))
   })
 
@@ -372,7 +373,7 @@ try {
 } catch (err) {
   rec.check('the run finished', false, err instanceof Error ? err.message : String(err))
 } finally {
-  await ps(`Get-Process ${APP_PROCESSES},LifeOS -EA 0 | Stop-Process -Force -EA 0; Remove-Item -Force "$env:USERPROFILE\\Downloads\\${basename(installer)}" -EA 0; foreach ($k in 'TEMP_CODE_USER_DATA','TEMP_CODE_DEBUG_PORT','TEMP_CODE_LIFEOS_URL','TEMP_CODE_LIFEOS_FEED') { [Environment]::SetEnvironmentVariable($k, $null, 'User') }`).catch(() => null)
+  await ps(`Get-Process ${APP_PROCESSES},LifeOS -EA 0 | Stop-Process -Force -EA 0; Remove-Item -Force "$env:USERPROFILE\\Downloads\\${basename(installer)}" -EA 0; foreach ($k in 'TEMP_CODE_USER_DATA','TEMP_CODE_DEBUG_PORT','TEMP_CODE_LIFEOS_URL','TEMP_CODE_LIFEOS_FEED','TEMP_CODE_OWNER_KEY') { [Environment]::SetEnvironmentVariable($k, $null, 'User') }`).catch(() => null)
   for (const t of tunnels) t.kill()
   pc?.close()
   mac?.close()

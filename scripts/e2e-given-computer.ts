@@ -32,6 +32,7 @@
  * Nothing here touches /Applications/TempCode.app, a real HOME or vault, or
  * the box's live temp-code.service.
  */
+import './lib/asOwner'
 import { Database } from 'bun:sqlite'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'

@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configure } from 'aliax-core'
 import { WebSocket } from 'ws'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { adoptBrief, foldMasterPush, masterRows, trayMenu, type MasterPush, type MastersByHost } from '../src/shared/mastersMenu'
 import type { MasterBriefs } from '../src/shared/contract-batch'
 import { TRAY_SEED, seedTrayMasters } from './lib/trayMastersSeed'
@@ -55,7 +56,7 @@ const dbPath = join(root, 'app.db')
 seedTrayMasters(dbPath, root)
 
 const { startServer } = await import('../src/main/server/index')
-const server = await startServer(dbPath, { claimShim: false, remotePort: 0, dataDir: root })
+const server = await startServer(dbPath, { claimShim: false, remotePort: 0, dataDir: root, ownerKey: ownerKey() })
 const { needs, works, needId } = TRAY_SEED
 
 let changes = 0
@@ -73,7 +74,7 @@ check('the menu is the two rows, a rule between, a rule, the door', menu.map((i)
 check('the idle thread outside every batch and the queued batch thread are no rows', !first.some((r) => /Design pass|Lane C/.test(r.title)))
 
 // `batch.masters` over a socket, as another host's link asks it; the socket then stays open and only folds pushes.
-const ws = new WebSocket(`ws://127.0.0.1:${server.port}/`)
+const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}/`))
 const HOST = server.environmentId
 const far: MastersByHost = new Map([[HOST, new Map()]])
 const heard: Record<string, number> = {}

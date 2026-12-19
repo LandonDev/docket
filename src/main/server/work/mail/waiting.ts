@@ -64,7 +64,7 @@ export const ROUTINE_PROMPT = [
 ].join('\n\n')
 
 function mustBePerson(by: Caller, cap: 'operate' | 'admin'): void {
-  if (by.kind === 'model' || !by.caps.includes(cap)) throw new Error(NOT_A_PERSON)
+  if (by.kind === 'model' || by.bare || !by.caps.includes(cap)) throw new Error(NOT_A_PERSON)
 }
 
 /** A Work workspace and its sector, from the frame's own row. */
