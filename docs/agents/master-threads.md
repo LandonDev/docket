@@ -196,10 +196,13 @@ this is the short one.
   the master's notes in one line (`app_read_thread <master id>`: the digest
   carries `## Notes`, no notes text is copied), and lists the batch's other
   root threads on this computer, newest first, 8 at most (`BATCH_INDEX_MAX`),
-  the rest counted. A row is the type, the title (60 characters, `<` and `>`
-  taken out), the status, the age and `app_read_thread <id>`. The block holds
-  no file path: every pointer is a tool call, which checks the reader's reach
-  when it is made.
+  the rest counted ("…and N more", or "This batch has N other threads on this
+  computer." when none is named). A counted thread gets no pointer: no tool
+  lists a batch, and the reader may not open every thread it counts. A row is
+  the type, the title (60 code points, `<` and `>` taken out, a double quote
+  made a single one so it stays inside its quotes), the status, the age and
+  `app_read_thread <id>`. The block holds no file path: every pointer is a
+  tool call, which checks the reader's reach when it is made.
   Who gets it: every root thread with a `masterId`, whatever started it (a
   Classic window, One Docket, the phone, `app_start_thread`, another
   computer); the host does not know the layout. A sub-master reads the batch
@@ -208,7 +211,15 @@ this is the short one.
   `<host>:<id>` with no title, from the owner mark (`farMasterHost`,
   orchestration.ts: the thread's own mark, else its starter's), and lists the
   batch-mates this host holds; with no mark it says only "a master on another
-  computer".
+  computer". A start the box carried for another computer (`thread.forward`)
+  names the computer that asked, never the box: the mark is the asker's.
+  Batch-mates on other computers are neither named nor counted yet.
+  A thread adopted after its first message (`setBatchMembership`) reads the
+  block once, with the next message its harness takes, after the master's
+  rules and with no project block again: the mark `batchContextOwed:<id>`
+  (settings) is set at adoption and cleared when that message is delivered,
+  so a failed send owes it still. A `/compact` command and a watchdog's
+  retry carry none. Same words, same reach rule, same budget.
   The walls: a thread is named only where `SessionRegistry.reachOf(reader,
   thread)` answers `'words'`. A `{job}` or `'state'` answer, a check that
   throws and one that takes over three seconds (`BATCH_REACH_WAIT_MS`: a slow

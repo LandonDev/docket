@@ -297,8 +297,9 @@ counts exactly.
 
 **The batch block** (2026-12-19, docs/agents/master-threads.md). A root thread with a master opens with
 `<batch-context>` after the project block: 258 bytes for a batch's first thread, 595 with the master and three
-batch-mates named, 1,586 at its fullest (a far master, eight rows, titles cut at 60 characters), under
-`firstMessage.batchContext` (1,792); src/main/server/promptBudget.test.ts measures the fullest. The project block
+batch-mates named, 1,554 at its fullest (a far master, eight rows, titles cut at 60 code points), under
+`firstMessage.batchContext` (1,792); src/main/server/promptBudget.test.ts measures the fullest. A thread adopted
+after its first message pays the same block once, in the next message its harness takes. The project block
 loses a row for each batch-mate and for the master, so a full batch's first message grows by less than the block.
 A thread with no master pays nothing: `script:measure-first-request` on the box, before (e91492b7b) and after, has
 "The first message" at 5,894 bytes for claude-fable-5-2 and 6,021 for claude-opus-5-5 both times. The whole
