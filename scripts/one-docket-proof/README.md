@@ -226,13 +226,20 @@ A fifth argument names the thread type: `chat` (the default), `research`,
 chat born pinned. A direct start also reports `row`, the thread as its host
 stored it: scope, type, the master flag, access, whether it runs in its
 job's folder and how many repos the job has. The type must change none of
-the rest.
+the rest. With `-` for a Work Chat the row says it stands outside every
+workspace, in the Work Chats folder, and a project plan there keeps a file
+of its own (`ownPlan`).
 
 ```bash
 for type in chat research planning project-plan implementation prototype master; do
   "$P" drive "$NAME" box "$job" '[]' "$type" > "$E/type-$type.json"
   jq -e '.scope=="work" and .servers==["app"] and .row.scope=="work" and .row.inJobFolder==1' "$E/type-$type.json"
 done
+for type in chat research planning project-plan implementation prototype master; do
+  "$P" drive "$NAME" box - '[]' "$type" > "$E/chat-$type.json"
+  jq -e '.scope=="work" and .servers==["app"] and .row.outside==1 and .row.inWorkChats==1' "$E/chat-$type.json"
+done
+jq -e '.row.ownPlan==1' "$E/chat-project-plan.json"
 ```
 
 `drive` accepts `box` or `own` for a direct start and `far` for a start across

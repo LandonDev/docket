@@ -34,6 +34,8 @@ function stored(base, id) {
       .prepare(
         `SELECT s.scope, s.thread_type type, s.is_master master, s.permission, s.project_id IS NOT NULL filed,
           s.link_from IS NOT NULL linked, w.kind, w.sector IS NOT NULL sectored, s.cwd = w.path inJobFolder,
+          s.workspace_id IS NULL outside, s.cwd LIKE '%/Work/Chats' inWorkChats,
+          s.plan_path LIKE '%/.temp-code/plans/project-' || s.id || '.md' ownPlan,
           (SELECT count(*) FROM work_links_rows l WHERE l.work_workspace_id = w.id) repos
         FROM sessions s LEFT JOIN workspaces w ON w.id = s.workspace_id WHERE s.id = ?`
       )
