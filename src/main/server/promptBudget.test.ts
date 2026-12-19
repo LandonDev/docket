@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { SessionMeta } from '@shared/events'
+import { z } from 'zod'
 import { PROMPT_BUDGET, type PromptPart } from '@shared/promptBudget'
 import { DS_ADDON_MAX, DS_COMMAND_MAX, DS_DOCS_MAX, DS_LABEL_MAX, DS_NAME_MAX, DS_PATH_MAX, DS_SIZES_MAX, DS_THEMES_MAX, type DesignSystem } from '@shared/designSystem'
 import { BATCH_INDEX_MAX, batchContext } from './batchContext'
@@ -30,6 +31,8 @@ import { firstGrant } from '../../../scripts/lib/firstGrant'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
 import { loadClaudeSdk } from './claudeSdk'
 import { CHAPTERS } from '@shared/playbook/chapters'
+import { browserHooks } from './browser/hooks'
+import { browserTools } from './browser/tools'
 
 vi.mock('./drivers', () => ({ BUILT_IN_DRIVERS: {} }))
 
@@ -159,6 +162,11 @@ beforeAll(async () => {
   expect([before.deferred, granted.deferred]).toEqual([0, 140])
   measured.set('grant.claudeNames', granted.claudeNames)
   measured.set('grant.bridge', Math.max(granted.bridge - before.bridge, granted.master - before.master))
+  // The browser's tools, listed as the app server lists them where pages open (a Mac or PC with Docket's window).
+  const host = { refusal: () => null, engine: () => Promise.reject(new Error('not here')) }
+  const browserListed = browserTools(impl, () => null, host).map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(z.object(t.inputSchema as z.ZodRawShape)) }))
+  measured.set('browser.tools', bytes(JSON.stringify(browserListed)))
+  void browserHooks
 
   // Every list the bridge ships (listedTools' flags), each part the widest of its variants: Work and marked threads list less.
   // `ask`: agy's threads list ask_user_question too (apptools.ts asksThroughBridge).

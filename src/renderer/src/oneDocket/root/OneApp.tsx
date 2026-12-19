@@ -9,6 +9,7 @@ import { bindReviews } from "../features/reviews/bind";
 import { bindMasterPage } from "../features/master/faces";
 import { MasterPage } from "../features/master/MasterPage";
 import { nameCleanUp } from "../../lib/threadMenu";
+import { bindBrowserPane } from "../features/browser";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import Frame from "../frame/Frame";
 
@@ -87,6 +88,8 @@ import.meta.hot?.dispose(releaseMasterPage);
 // The thread menu's clean-up row is "Clean up…" here, so Resources (features/resources) keeps his word.
 const releaseCleanUp = nameCleanUp("Clean up");
 import.meta.hot?.dispose(releaseCleanUp);
+const releaseBrowserPane = bindBrowserPane();
+import.meta.hot?.dispose(releaseBrowserPane);
 
 export default function OneApp() {
   return <AppShell Layout={OneLayout} />;

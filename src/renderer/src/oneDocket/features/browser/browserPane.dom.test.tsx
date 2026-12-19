@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BrowserPage } from "@server/shared/browserPane";
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import { browserPanePort } from "../../../lib/browserPanePort";
+import type { Session } from "../../../lib/tcserver/types";
+import { Bar, parseAddress } from "./Bar";
+import { BrowserSeat } from "./BrowserSeat";
+import { bindBrowserPane } from "./index";
+import { browserStore } from "./store";
+
+const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "t1", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
+
+const bridge = () => ({
+  state: vi.fn(async () => ({ refusal: null, pages: [page()], servers: [5173, 6006] })),
+  open: vi.fn(async () => ({ ok: true as const, pageId: "p2" })),
+  show: vi.fn(async () => {}),
+  hide: vi.fn(async () => {}),
+  freeze: vi.fn(async () => null),
+  navigate: vi.fn(async () => {}),
+  close: vi.fn(async () => {}),
+  take: vi.fn(async () => {}),
+  handBack: vi.fn(async () => {}),
+  scheme: vi.fn(async () => {}),
+  onPages: vi.fn(() => () => {}),
+  onOpened: vi.fn(() => () => {}),
+  onFocus: vi.fn(() => () => {}),
+  onKey: vi.fn(() => () => {}),
+});
+
+const noop = (): void => {};
+const bar = (more: Partial<Parameters<typeof Bar>[0]> = {}) =>
+  render(
+    <TooltipProvider>
+      <Bar page={page()} pages={[page()]} servers={[5173]} editing={false} onEdit={noop} onNavigate={noop} onOpen={noop} onPick={noop} onFold={noop} onClose={noop} onDriver={noop} {...more} />
+    </TooltipProvider>,
+  );
+
+beforeEach(() => {
+  globalThis.ResizeObserver ??= class {
+    observe(): void {}
+    disconnect(): void {}
+    unobserve(): void {}
+  } as never;
+});
+afterEach(() => {
+  cleanup();
+  delete (window as { tcBrowser?: unknown }).tcBrowser;
+});
+
+describe("the browser pane's bar", () => {
+  it("names the page by its host and path, and its one verb by who drives", () => {
+    bar();
+    expect(screen.getByRole("button", { name: "Address" }).textContent).toBe("localhost:5173/checkout");
+    expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
+    cleanup();
+    bar({ page: page({ driver: "owner" }) });
+    expect(screen.getByRole("button", { name: "Hand back" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Take over" })).toBeNull();
+  });
+
+  it("offers Stop and draws the load line while the page loads", () => {
+    const { container } = bar({ page: page({ state: "loading" }) });
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(container.querySelector(".t-load-line")).toBeTruthy();
+  });
+
+  it("shows the page count only with several pages", () => {
+    bar();
+    expect(screen.queryByRole("button", { name: "Pages" })).toBeNull();
+    cleanup();
+    bar({ pages: [page(), page({ id: "p2", title: "Coupons" })] });
+    expect(screen.getByRole("button", { name: "Pages" }).textContent).toBe("2");
+  });
+
+  it("lists the thread's servers in the empty field, and Return opens the one picked", () => {
+    const onOpen = vi.fn();
+    bar({ editing: true, servers: [5173, 6006], onOpen });
+    expect(screen.getByRole("listbox", { name: "This thread's servers" })).toBeTruthy();
+    const field = screen.getByRole("textbox", { name: "Address" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onOpen).toHaveBeenCalledWith(6006, "/", false);
+  });
+
+  it("takes only an address on one of the thread's own servers", () => {
+    expect(parseAddress("localhost:5173/checkout", [5173])).toEqual({ port: 5173, path: "/checkout" });
+    expect(parseAddress("http://127.0.0.1:5173", [5173])).toEqual({ port: 5173, path: "/" });
+    expect(parseAddress("/cart", [5173])).toEqual({ port: 5173, path: "/cart" });
+    expect(parseAddress("/cart", [5173, 6006])).toBeNull();
+    expect(parseAddress("localhost:9999", [5173])).toBeNull();
+    expect(parseAddress("example.com", [5173])).toBeNull();
+  });
+});
+
+describe("the seat beside a thread", () => {
+  const session = { id: "t1" } as Session;
+
+  it("draws only the thread until it has a page open here", async () => {
+    window.tcBrowser = bridge() as never;
+    render(<BrowserSeat session={session}>thread</BrowserSeat>);
+    expect(screen.getByText("thread")).toBeTruthy();
+    expect(document.querySelector("[data-slot=browser-bar]")).toBeNull();
+  });
+
+  it("seats the page beside the thread, and a failed page is the kit's empty state with Try again", async () => {
+    const b = bridge();
+    window.tcBrowser = b as never;
+    browserStore.setPages("t2", [page({ threadId: "t2", state: "failed" })]);
+    browserStore.seat("t2", { open: true, float: false, page: "p1" });
+    b.state.mockResolvedValueOnce({ refusal: null, pages: [page({ threadId: "t2", state: "failed" })], servers: [5173] });
+    render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t2" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    expect(document.querySelector("[data-slot=browser-bar]")).toBeTruthy();
+    expect(screen.getByText("Can't reach localhost:5173")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    expect(b.navigate).toHaveBeenCalledWith("p1", "reload");
+  });
+
+  it("folds to the float with its verb and grows back", async () => {
+    window.tcBrowser = bridge() as never;
+    browserStore.setPages("t3", [page({ threadId: "t3" })]);
+    browserStore.seat("t3", { open: true, float: true, page: "p1" });
+    render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t3" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    expect(document.querySelector("[data-slot=browser-float]")).toBeTruthy();
+    expect(document.querySelector("[data-slot=browser-bar]")).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Beside the thread" })));
+    expect(browserStore.seatOf("t3").float).toBe(false);
+  });
+});
+
+describe("the port", () => {
+  it("is empty until One Docket binds it, and empty again after", () => {
+    expect(browserPanePort.Seat).toBeNull();
+    expect(bindBrowserPane()).toBeTypeOf("function");
+    expect(browserPanePort.Seat).toBeNull();
+    window.tcBrowser = bridge() as never;
+    const release = bindBrowserPane();
+    expect(browserPanePort.Seat).toBe(BrowserSeat);
+    expect(browserPanePort.openPort?.("t1", 5173)).toBe(true);
+    release();
+    expect(browserPanePort.Seat).toBeNull();
+    expect(browserPanePort.openPort).toBeNull();
+  });
+});

@@ -1,0 +1,124 @@
+/**
+ * Every page of the in-app browser on this computer, by id: whose thread it is, where it points, who drives it, and
+ * when it was last used or seen. Pure bookkeeping: the engine owns the live view behind each entry. A page lives here,
+ * in main, not in the pane: a closed pane, a reloaded window or a renderer crash leaves it running.
+ */
+
+export type PageState = 'loading' | 'live' | 'failed' | 'asleep'
+
+export interface PageEntry {
+  id: string
+  /** the thread the page belongs to (a subagent's root) */
+  threadId: string
+  url: string
+  title: string
+  /** the dev server it was opened on */
+  port: number
+  state: PageState
+  /** why it failed, in his words */
+  failure?: string
+  /** when the thread last read or acted on it */
+  lastUse: number
+  /** while a window shows it */
+  shown: boolean
+  /** when it was last hidden */
+  hiddenAt: number
+  opened: number
+}
+
+/** His settings' defaults (`browser.maxPages`); a page he is looking at is never dropped. */
+export const PAGE_LIMITS = {
+  maxPages: 8,
+  /** hidden and unused this long: dropped to its address, opened again on the next read or show */
+  sleepMs: 10 * 60_000,
+  /** unused and unseen this long: closed */
+  closeMs: 60 * 60_000
+}
+
+export interface Sweep {
+  sleep: string[]
+  close: string[]
+}
+
+export class PageBook {
+  private readonly pages = new Map<string, PageEntry>()
+  private next = 1
+
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly limits = PAGE_LIMITS
+  ) {}
+
+  add(threadId: string, url: string, port: number): PageEntry {
+    const at = this.now()
+    const page: PageEntry = { id: `p${this.next++}`, threadId, url, title: '', port, state: 'loading', lastUse: at, shown: false, hiddenAt: at, opened: at }
+    this.pages.set(page.id, page)
+    return page
+  }
+
+  get(id: string): PageEntry | undefined {
+    return this.pages.get(id)
+  }
+
+  remove(id: string): void {
+    this.pages.delete(id)
+  }
+
+  /** A thread's pages, oldest first. */
+  of(threadId: string): PageEntry[] {
+    return [...this.pages.values()].filter((p) => p.threadId === threadId)
+  }
+
+  all(): PageEntry[] {
+    return [...this.pages.values()]
+  }
+
+  touch(id: string): void {
+    const p = this.pages.get(id)
+    if (p) p.lastUse = this.now()
+  }
+
+  setShown(id: string, shown: boolean): void {
+    const p = this.pages.get(id)
+    if (!p || p.shown === shown) return
+    p.shown = shown
+    if (!shown) p.hiddenAt = this.now()
+  }
+
+  /** The thread's page a call means: the one named, else the one it used last. */
+  pick(threadId: string, id?: string): PageEntry | undefined {
+    if (id) {
+      const p = this.pages.get(id)
+      return p?.threadId === threadId ? p : undefined
+    }
+    return this.of(threadId).sort((a, b) => b.lastUse - a.lastUse)[0]
+  }
+
+  /**
+   * What to put to sleep and what to close now: hidden and unused past `sleepMs` sleeps; unused and unseen past
+   * `closeMs` closes; and over the ceiling, the least recently used hidden live pages sleep until it holds. A shown
+   * page is never touched.
+   */
+  sweep(): Sweep {
+    const now = this.now()
+    const out: Sweep = { sleep: [], close: [] }
+    const idle = (p: PageEntry): number => now - Math.max(p.lastUse, p.hiddenAt)
+    for (const p of this.pages.values()) {
+      if (p.shown) continue
+      if (idle(p) >= this.limits.closeMs) out.close.push(p.id)
+      else if (p.state !== 'asleep' && idle(p) >= this.limits.sleepMs) out.sleep.push(p.id)
+    }
+    const gone = new Set([...out.sleep, ...out.close])
+    const awake = [...this.pages.values()].filter((p) => p.state !== 'asleep' && !gone.has(p.id))
+    const over = awake.length - this.limits.maxPages
+    if (over > 0)
+      out.sleep.push(
+        ...awake
+          .filter((p) => !p.shown)
+          .sort((a, b) => Math.max(a.lastUse, a.hiddenAt) - Math.max(b.lastUse, b.hiddenAt))
+          .slice(0, over)
+          .map((p) => p.id)
+      )
+    return out
+  }
+}

@@ -12,6 +12,7 @@ import type { RevealNavigation } from '@shared/contract-work-reveal'
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from '../shared/editor'
 import type { ShowAsk, ShowDisplay, ShowFrames } from '../shared/slidesShow'
 import type { LiveTicketAsk } from '../shared/work/officeLive'
+import { BROWSER_VIEW, type BrowserBounds, type BrowserPage, type BrowserViewState } from '../shared/browserPane'
 import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import type { Draft, DraftKey } from '../shared/work/drafts'
 import type { MastersState } from '../shared/mastersRules'
@@ -416,6 +417,47 @@ const look = {
 }
 export type LiveLookApi = typeof look
 
+/**
+ * The in-app browser's pane (src/main/browserViews.ts): a thread's pages, drawn by main as views over this window at
+ * the rectangle the pane reports. Every channel answers this page's own top frame alone.
+ */
+const browser = {
+  state: (threadId: string): Promise<BrowserViewState> => ipcRenderer.invoke(BROWSER_VIEW.state, threadId),
+  open: (threadId: string, port: number, path?: string): Promise<{ ok: true; pageId: string } | { ok: false; error: string }> => ipcRenderer.invoke(BROWSER_VIEW.open, threadId, port, path),
+  show: (pageId: string, bounds: BrowserBounds): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.show, pageId, bounds),
+  hide: (pageId: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.hide, pageId),
+  /** A still of the page for a layer to draw over; the view stays until `hide`. */
+  freeze: (pageId: string): Promise<string | null> => ipcRenderer.invoke(BROWSER_VIEW.freeze, pageId),
+  navigate: (pageId: string, how: 'back' | 'forward' | 'reload' | 'stop'): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.navigate, pageId, how),
+  close: (pageId: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.close, pageId),
+  take: (pageId: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.take, pageId),
+  handBack: (pageId: string): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.handBack, pageId),
+  scheme: (scheme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke(BROWSER_VIEW.scheme, scheme),
+  onPages: (cb: (threadId: string, pages: BrowserPage[]) => void): (() => void) => {
+    const listener = (_e: unknown, threadId: string, pages: BrowserPage[]): void => cb(threadId, pages)
+    ipcRenderer.on(BROWSER_VIEW.pages, listener)
+    return () => void ipcRenderer.removeListener(BROWSER_VIEW.pages, listener)
+  },
+  onOpened: (cb: (threadId: string, pageId: string) => void): (() => void) => {
+    const listener = (_e: unknown, threadId: string, pageId: string): void => cb(threadId, pageId)
+    ipcRenderer.on(BROWSER_VIEW.opened, listener)
+    return () => void ipcRenderer.removeListener(BROWSER_VIEW.opened, listener)
+  },
+  /** The page took or lost the keyboard: main sees it, the window cannot. */
+  onFocus: (cb: (pageId: string, focused: boolean) => void): (() => void) => {
+    const listener = (_e: unknown, pageId: string, focused: boolean): void => cb(pageId, focused)
+    ipcRenderer.on(BROWSER_VIEW.focus, listener)
+    return () => void ipcRenderer.removeListener(BROWSER_VIEW.focus, listener)
+  },
+  /** A key of Docket's pressed in a page, played to this window. */
+  onKey: (cb: (init: KeyboardEventInit) => void): (() => void) => {
+    const listener = (_e: unknown, init: KeyboardEventInit): void => cb(init)
+    ipcRenderer.on(BROWSER_VIEW.key, listener)
+    return () => void ipcRenderer.removeListener(BROWSER_VIEW.key, listener)
+  }
+}
+export type BrowserViewApi = typeof browser
+
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
@@ -424,6 +466,7 @@ if (process.contextIsolated) {
     contextBridge.exposeInMainWorld('tcShow', show)
     contextBridge.exposeInMainWorld('tcLive', live)
     contextBridge.exposeInMainWorld('tcLook', look)
+    contextBridge.exposeInMainWorld('tcBrowser', browser)
   } catch (error) {
     console.error(error)
   }
@@ -438,4 +481,6 @@ if (process.contextIsolated) {
   window.tcLive = live
   // @ts-ignore (define in dts)
   window.tcLook = look
+  // @ts-ignore (define in dts)
+  window.tcBrowser = browser
 }

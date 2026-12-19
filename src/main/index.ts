@@ -24,6 +24,7 @@ import { migrateLocalStorage } from './originMigration'
 import { isHeadless, noDisplay, quitsOnAllClosed } from './headless'
 import { LOOK_BLINK_SETTINGS } from './lookLive'
 import { registerOfficeLive } from './officeLive'
+import { registerBrowserViews } from './browserViews'
 import { registerMenu } from './menu'
 import { registerDialogs } from './dialogs'
 import { activateWindows, hasQuitSubscriber, isQuitting, openSavedWindows, registerDock, registerWindows, requestQuit } from './windows'
@@ -227,8 +228,11 @@ void bootDesktop<RunningServer>({
       rendererDir: outFile('renderer'),
       userData: app.getPath('userData')
     }),
-  // A live Office file's tickets, before any window can ask for one (officeLive.ts).
-  registerOfficeLive,
+  // A live Office file's tickets, and the browser pane's channels, before any window can ask (officeLive.ts, browserViews.ts).
+  registerOfficeLive: () => {
+    registerOfficeLive()
+    registerBrowserViews({ headless, debugPort: cdpPort })
+  },
   readMirror: async () => {
     const t0 = Date.now()
     launch = readLaunchSnapshot(app.getPath('userData'), app.getVersion())

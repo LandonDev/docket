@@ -1,0 +1,9 @@
+{
+  "name": "range-removed",
+  "prev": "app \"Tool\" · window \"Untitled\" · 1280×1072\n[1] window \"Untitled\"\n  [2]–[9] 8 × button\n  [20] text = \"Filler paragraph 0 so the window holds some words\"\n  [21] text = \"Filler paragraph 1 so the window holds some words\"\n  [22] text = \"Filler paragraph 2 so the window holds some words\"\n  [23] text = \"Filler paragraph 3 so the window holds some words\"\n  [24] text = \"Filler paragraph 4 so the window holds some words\"\n  [25] text = \"Filler paragraph 5 so the window holds some words\"",
+  "next": "app \"Tool\" · window \"Untitled\" · 1280×1072\n[1] window \"Untitled\"\n  [2] button\n  [3] button\n  [7] button\n  [8] button\n  [9] button\n  [20] text = \"Filler paragraph 0 so the window holds some words\"\n  [21] text = \"Filler paragraph 1 so the window holds some words\"\n  [22] text = \"Filler paragraph 2 so the window holds some words\"\n  [23] text = \"Filler paragraph 3 so the window holds some words\"\n  [24] text = \"Filler paragraph 4 so the window holds some words\"\n  [25] text = \"Filler paragraph 5 so the window holds some words\"",
+  "expect": {
+    "kind": "diff",
+    "text": "app \"Tool\" · window \"Untitled\" · 1280×1072 · changes since your last read\n- [4]–[6] 3 × button"
+  }
+}

@@ -1,6 +1,6 @@
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { openUrl, useCallPortOpen } from "../lib/devPorts";
+import { openPort, useCallPortOpen } from "../lib/devPorts";
 import { besideChunk } from "./chunks";
 import { useTranscriptSession } from "./transcriptSession";
 
@@ -13,6 +13,7 @@ import { useTranscriptSession } from "./transcriptSession";
  */
 export function CallPortLink({ callId }: { callId: string | undefined }) {
   const open = useCallPortOpen(callId);
+  const threadId = useTranscriptSession();
   if (!open) return null;
   return (
     <Tooltip>
@@ -24,7 +25,7 @@ export function CallPortLink({ callId }: { callId: string | undefined }) {
             data-call-port={open.port}
             onClick={(e) => {
               e.stopPropagation();
-              openUrl(open.url);
+              openPort(threadId, open);
             }}
             className="px-1 font-normal text-muted-foreground hover:text-foreground"
           />

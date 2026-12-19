@@ -1,0 +1,9 @@
+{
+  "name": "over-share",
+  "prev": "app \"Form\" · window \"Prefs\" · 800×600\n[1] window \"Prefs\"\n  [2] checkbox \"a\" unchecked\n  [3] checkbox \"b\" unchecked\n  [4] checkbox \"c\" unchecked\n  [5] checkbox \"d\" unchecked",
+  "next": "app \"Form\" · window \"Prefs\" · 800×600\n[1] window \"Prefs\"\n  [2] checkbox \"a\" checked\n  [3] checkbox \"b\" checked\n  [4] checkbox \"c\" checked\n  [5] checkbox \"d\" checked",
+  "expect": {
+    "kind": "full",
+    "reason": "tooLarge"
+  }
+}

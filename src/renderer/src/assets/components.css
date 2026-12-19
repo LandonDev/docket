@@ -187,6 +187,20 @@
   animation: glyph-fade-out var(--spinner-bars-dur) linear infinite;
 }
 
+/* The browser pane's page load (oneDocket/features/browser/Bar.tsx): a band
+   crossing the bar's 2px foot, transform alone; held still where motion is
+   reduced, so the line itself still says the page is loading. */
+.t-load-line {
+  animation: load-line calc(var(--dur-reveal) * 3) var(--ease-in-out) infinite;
+}
+@keyframes load-line {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-load-line { animation: none; }
+}
+
 
 /* The check badge (work-kit's CheckBadge): a 22px ring whose arc moves while
    the work runs (useDynamicArc), then fills with the primary and draws its

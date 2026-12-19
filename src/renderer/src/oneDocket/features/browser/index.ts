@@ -1,0 +1,37 @@
+import { browserPanePort, setPageFocused } from "../../../lib/browserPanePort";
+import { isLightScheme } from "../../../lib/appearance";
+import { BrowserSeat, openHere } from "./BrowserSeat";
+import { browserStore } from "./store";
+
+/**
+ * One Docket's browser pane (lib/browserPanePort.ts): the seat beside every root thread, a port's Open answered by the
+ * pane, and main's pushes taken in. The root binds it at load, so the old app never reads any of it. Absent the bridge
+ * (the web build), nothing binds and Open goes to the system browser.
+ */
+export function bindBrowserPane(): () => void {
+  const b = typeof window === "undefined" ? undefined : window.tcBrowser;
+  if (!b) return () => {};
+  browserPanePort.Seat = BrowserSeat;
+  browserPanePort.openPort = (threadId, port) => {
+    void openHere(threadId, port);
+    return true;
+  };
+  const scheme = (): void => void b.scheme(isLightScheme() ? "light" : "dark");
+  scheme();
+  const themes = new MutationObserver(scheme);
+  themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  const offs = [
+    b.onPages((threadId, pages) => browserStore.setPages(threadId, pages)),
+    // a thread opened a page: its pane opens beside it, on that page
+    b.onOpened((threadId, pageId) => browserStore.seat(threadId, { open: true, page: pageId })),
+    b.onFocus((_pageId, focused) => setPageFocused(focused)),
+    // a key of Docket's pressed in a page, played to the window as the page did not hear it
+    b.onKey((init) => document.body.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true, composed: true }))),
+  ];
+  return () => {
+    themes.disconnect();
+    for (const off of offs) off();
+    browserPanePort.Seat = null;
+    browserPanePort.openPort = null;
+  };
+}

@@ -2259,6 +2259,16 @@ The kinds, each a hand-made body built from components/ui:
   bar in the one primary named for the act ("Submit in Arbiter") with
   Discard as a ghost, and never counts down. The agent never types a
   password.
+- **The browser pane** (One Docket; docs/agents/browser.md) is the one live page whose address is a field: its bar,
+  36px on `background` with a hairline under it, holds Back, Reload (Stop while the page loads), the address (the
+  page's host in foreground, its path muted, a 14px globe before it; pressed, a 28px `Input` whose empty list is
+  "This thread's servers"), the page count when there are several, ⋯, and the one verb at the end (Take over as
+  `secondary` while the agent drives, Hand back as the primary while he holds it). A page loading draws a 2px accent
+  band along the bar's foot, still where motion is reduced. A page that did not load is `EmptyState`: "Can't reach
+  localhost:5173", "The dev server stopped answering.", Try again. Folded, the page is a 288px still in the thread's
+  top right on the popover fill (12px radius, the overlay shadow) over a 36px row: globe, title, the grow press, the
+  verb. Under any layer over its rectangle the live page gives way to its still. The Work canvas keeps its read-only
+  bar above until B8.
 - **Form.** Its two halves are a 24px segmented switch after the mode.
   The bar ends in the stepper while changes wait, Publish (the one
   primary) while unpublished, otherwise the live link in `accent` with

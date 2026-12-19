@@ -1,3 +1,4 @@
+import { browserHooks } from './browser/hooks'
 import { homedir, hostname, loadavg } from 'node:os'
 import { ReceivedCopies, copyHeldHere, readPiece } from './copyThere'
 import { uiOpener, type UiOpener } from './uiOpen'
@@ -3398,6 +3399,8 @@ export async function startServer(
     wake: (threadId, notice) => void registry.deliverAgentReport(threadId, { agentId: 'computer', title: 'Computer', status: 'notice', text: notice })
   })
   configureScreenDriven((threadId) => screenDrive.refusal(threadId))
+  // Hand back on a browser page wakes its thread with one line of the app's own (browser/hooks.ts).
+  browserHooks.wake = (threadId, text) => void registry.deliverAgentReport(threadId, { agentId: 'browser', title: 'Browser', status: 'notice', text })
   screenDriveRef = screenDrive
   const screenVideo = computer ? new ScreenVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote, envId: environmentId, drive: screenDrive }) : null
   const videoPublisher = new VideoPublisher({
