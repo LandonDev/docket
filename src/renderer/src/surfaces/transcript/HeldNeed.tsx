@@ -8,7 +8,7 @@ import { Sheet, SheetClose, SheetContent } from "../../components/ui/sheet";
 import { useEnvironments } from "../../lib/connection";
 import { sessionStore } from "../../lib/tcserver/store";
 import { writtenUnder } from "../../lib/threads/agents";
-import { needLinePort } from "../../lib/threads/needLinePort";
+import { needLinePort, type LineNeed } from "../../lib/threads/needLinePort";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { shell } from "../../stores/shell";
 import { HeldDetail, rememberOutboxTab } from "../../work/outbox/OutboxView";
@@ -70,9 +70,13 @@ function useTreeSends(sessionId: string): HostItem[] {
       }),
     [sessionId],
   );
-  useSyncExternalStore(subscribe, () => pick().map(keyOf).join("\n"));
-  return pick();
+  // The items are named from the snapshot, never by a second `pick()`: a built window keeps a call's answer while
+  // its inputs stand (the React Compiler), and a clear changes none of them, only the writer's record.
+  const keys = new Set(useSyncExternalStore(subscribe, () => pick().map(keyOf).join("\n")).split("\n"));
+  return waiting.filter((item) => keys.has(keyOf(item)));
 }
+
+const NONE: readonly LineNeed[] = [];
 
 /** Threads whose head shows its held rows on screen now: the line over the composer would name the same items twice. */
 const headsInView = new Set<string>();
@@ -113,14 +117,31 @@ export function useHeldRowsInView(sessionId: string | undefined, on: boolean): R
  * act on first (a failed send, else the oldest). While a turn's row holds the slot (`turn`) it is the quiet button
  * before the turn's actions. Held is muted with the Outbox's glyph, never amber. Nothing for a tree with no waiting
  * send, and nothing while the head's own held rows are on screen, which name the same items with the same press.
+ *
+ * A layout whose rows say Needs you and may clear it (`needLinePort`) keeps the line with the head's rows in view,
+ * as its Clear lives here alone, and says the state as the row does. `also` is what else the strip's row names (a
+ * stop): the one Clear puts those away with the sends, and stands by itself once no send is left to name.
  */
-export function HeldNeed({ sessionId, axis, turn = false, onOpen }: { sessionId: string; axis: string; turn?: boolean; onOpen: (key: string) => void }) {
+export function HeldNeed({
+  sessionId,
+  axis,
+  turn = false,
+  onOpen,
+  also = NONE,
+}: {
+  sessionId: string;
+  axis: string;
+  turn?: boolean;
+  onOpen: (key: string) => void;
+  also?: readonly LineNeed[];
+}) {
   const mine = useTreeSends(sessionId);
   const shown = useSyncExternalStore(subscribeHeads, () => headsInView.has(sessionId));
   const need = sendWords(mine);
   const first = mine.find((item) => item.state === "failed") ?? mine.reduce<HostItem | null>((old, item) => (!old || item.createdAt < old.createdAt ? item : old), null);
-  if (!need || !first || shown) return null;
   const Clear = needLinePort.adds?.Clear;
+  const title = sessionStore.metaOf(sessionId)?.title || "this thread";
+  if (!need || !first || (shown && !Clear)) return Clear && also.length > 0 ? <Clear needs={also} title={title} /> : null;
   return (
     <NeedLine
       tone={need.tone}
@@ -128,8 +149,9 @@ export function HeldNeed({ sessionId, axis, turn = false, onOpen }: { sessionId:
       label={need.tone === "failed" ? "Open the send that failed" : `Open ${need.words}`}
       onOpen={() => onOpen(keyOf(first))}
       turn={turn}
+      named={!!Clear}
       axis={axis}
-      clear={Clear ? <Clear needs={mine.map((item) => ({ sessionId: item.sessionId!, send: `${item.ref.at}:${item.ref.id}` }))} title={sessionStore.metaOf(sessionId)?.title || "this thread"} /> : undefined}
+      clear={Clear ? <Clear needs={[...also, ...mine.map((item) => ({ sessionId: item.sessionId!, send: `${item.ref.at}:${item.ref.id}` }))]} title={title} /> : undefined}
     />
   );
 }

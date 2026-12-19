@@ -661,8 +661,13 @@ A thread whose sends wait in the Outbox reads Needs you, master or not
 (`withHeldSends`, `features/activity/heldSends.ts`; `needsHim` picks the
 items). A send an agent wrote counts for every thread above it, as the
 host's head lists it (`rootOf`, work/threads/record.ts), so the row he
-opens is the row that says it; an agent whose meta the window has not
-loaded has no row to carry it up. A job's send is held at the job's
+opens is the row that says it. A writer with no row, an archived agent,
+is counted on the nearest thread above it that has one and on that
+thread's parents, by the store's parent links (`Lineage`, the chain the
+open thread's line reads), so the row and the line count the same
+items; a clear of such a send is still written on the writer's own
+record. A writer with no listed thread above it is counted on no row:
+its item waits in the Outbox alone. A job's send is held at the job's
 home while its thread may run on another computer: the row follows the
 writer there (in the item's job, or when one thread alone has that
 session id), and the open thread's line counts its tree's sends whatever
@@ -688,17 +693,53 @@ Overview's panel, tile and Peek say the same words as the row's detail
 (`features/overview/facts.ts`), in place of a count of Outbox items;
 in the side column's Needs you group the row draws the amber mark and the
 words, with no "Needs you" before them: the heading says it. The open thread names
-the need once above the composer with Open, at rest and while a turn
-runs (`NeedLine`, docs/DESIGN.md "The slot above the composer"), so a
-Needs you row of a plain thread leads to the thing it needs.
+the need once above the composer, at rest and while a turn runs
+(`NeedLine`, docs/DESIGN.md "The slot above the composer"), so a Needs
+you row of a plain thread leads to the thing it needs. In One Docket
+the line says the state as the row does, with one act and Clear:
+
+| The thread's need | The line | The act |
+| --- | --- | --- |
+| Sends held in the Outbox, its agents' too | Needs you, "2 mails to send" | Open: the item's own sheet |
+| A send that failed | "Couldn't send" in red | Open: that item |
+| An agent's question or approval | Needs you, "An agent has a question" | Open: that agent |
+| Its own question or approval | Needs you, "It asked you a question", "It needs your approval" | Show: its card in the transcript |
+| Its own failed turn | Failed, the reason | Show: the failure's card |
+| Stopped | the strip's own Stopped row | Resume |
+
+The thread's own need on the line and on its row is one rule read
+twice: `ownNeedOf` (`features/activity/activity.ts`) is the board's
+group rule over the record, `projectActivity` reads it with the batch's
+facts and `lineNeedOf` reads it for the open thread through
+`needLinePort`. A limit stop the host clears by itself is no need on
+either. The line reads the record alone, so three needs are the row's
+only: a thread that blocks its batch, a prototype showing looks, and a
+failure whose branch has landed (quiet on the row, still said on the
+line). `activity.test.ts` holds the two readers to one answer per kind.
+
+The words of its own question come from the open card in its
+transcript (`hasPendingQuestion`, `pendingApprovalIndex`), since the
+host's record of a wait often names neither; with no card read yet the
+line says "It waits on you". While the line names a failed or stopped
+thread's reason, the title bar draws no step (`useOwnNeed` in
+`chrome/ThreadHeader.tsx`): the layout's step falls back to that same
+reason, so it would stand twice. After a Clear the bar says it again.
+
+A thread whose host holds no messages (a start that failed before its
+brief landed) draws the same line above its composer when it has a need
+of its own (`SessionPane`'s no-rows pane). Its failed line has no Show,
+there being no card to go to, and the pane's own line then says "No
+messages yet" so the reason stands once. The old app draws no line
+there, as before.
 
 Not done: a master's board counts no waiting send. Its needs are the
 host's (`needsOf`, src/shared/mastersRules.ts), read by the board, the
 Masters page, the menu bar and the phone, so a count in the window alone
 would make them disagree; the host's brief would have to read the Outbox
-by each thread's tree. Also open: a held draft never ages and a failed
-item whose writer has no row waits for ever, and Open shows one item at
-a time where the Outbox is the better door for several.
+by each thread's tree. Also open: a held draft never ages, an item
+whose writer is archived with no listed thread above it is found in the
+Outbox alone, and Open shows one item at a time where the Outbox is the
+better door for several.
 
 A master's card counts the pass now on, not the batch's whole history
 (`batchPass` in scope.ts, over `passOf` in src/shared/batchPass.ts;
@@ -832,12 +873,22 @@ two chat homes, new drafts and closing a footer tab.
 ### Clearing a Needs you
 
 He can put a Needs you away without doing what it asks. **Clear Needs
-you** stands where the amber mark stands: a small cross at the top
-right of a row in the side column and of a thread's row in an Overview
-master block, shown on hover or focus; a seat in a panel’s and a brief's
-head; in words, at rest, on each Needs you row of Overview; first in the row’s
-menu; in words in Peek’s head, where a cross means Close; and after
-the words of the line above the composer. In the side column that is
+you** stands where the amber mark stands, in sight at rest and never on
+a hover alone: a small cross at the top right of a row in the side
+column; a seat in a panel’s and a brief’s head; in words on each Needs
+you row of Overview; first in the row’s menu; in words in Peek’s head,
+where a cross means Close; and the word Clear on the line above the
+composer, before the line’s act (in a running turn’s row, after the need
+and before Stop). One seat shows on hover or focus: the cross on a
+thread’s row inside an Overview master block, where it lies over the
+row’s end. The line’s Clear puts away what the
+line names and no more: the sends it counts, the agents that ask, the
+thread’s own question, failure or stop. A stopped thread has one Clear
+beside Resume. Where this window may not clear, the control is still
+drawn and is off, and its tooltip says why (`clearBlock`): “This window
+does not reach that thread’s computer”, “Clear it from a computer that
+manages the box”, or the link’s own words while a computer is away;
+the menu’s row is disabled with the same words. In the side column that is
 every row with the mark: a master among its place’s masters, a folded
 master for the threads it hides, and a row of a tab of one place, which
 has no heading. It hides the need and performs nothing: a held mail stays in
@@ -1225,7 +1276,13 @@ outside the repository. For a code change, run the relevant tests with
   `navigation/routes.dom.test.tsx` and `frame/Frame.dom.test.tsx`.
 - Clearing a need lives in `src/shared/needEnds.test.ts`,
   `src/main/server/needClear.server.test.ts`, `features/needMark.test.ts`
-  and `features/clearNeed.dom.test.tsx`; the window’s secret in
+  and `features/clearNeed.dom.test.tsx`; the open thread’s line in
+  `surfaces/threads/WorkingStrip.need.dom.test.tsx`,
+  `surfaces/threads/NeedLine.dom.test.tsx`,
+  `surfaces/transcript/HeldNeed.dom.test.tsx` and
+  `lib/threads/askNeedPort.dom.test.tsx`; the row and the line agreeing
+  in `features/activity/activity.test.ts`; a writer with no row in
+  `features/activity/heldSends.test.ts`; the window’s secret in
   `src/main/windowSecret.test.ts`, `src/shared/windowProof.test.ts` and
   `lib/connection/transport.test.ts`; the second card in
   `src/main/server/sessions-held-questions.test.ts`. The tab’s thread controls live in

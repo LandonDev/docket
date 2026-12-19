@@ -1073,7 +1073,7 @@ it("offers Clear on a row that needs him, sends that need alone and never opens 
   expect(openThread).not.toHaveBeenCalled();
 });
 
-it("offers no Clear for a need on a computer this window does not link to, or one with nothing he may put away", () => {
+it("holds Clear, never hides it, for a need on a computer this window does not link to, and draws none where there is nothing he may put away", () => {
   const holds = vi.spyOn(registry, "holds").mockReturnValue(false);
   vi.spyOn(sessionStore, "environmentOf").mockReturnValue("box");
   const ask = row("Ask", { status: "waiting", needsYou: true });
@@ -1082,10 +1082,15 @@ it("offers no Clear for a need on a computer this window does not link to, or on
   const raised = row("Raised", { needsYou: true, isMaster: true });
   const { ports } = setup([ask, raised]);
   const view = render(<Sidebar ports={ports} />);
-  expect(screen.queryByRole("button", { name: /^Clear Needs you/ })).toBeNull();
+  const clear = () => screen.getByRole<HTMLButtonElement>("button", { name: "Clear Needs you for Ask" });
+  expect(clear().disabled).toBe(true);
+  expect(clear().closest("[data-held]")).not.toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
+  // The control hears the registry itself; a mock moves without a word, so the column is drawn again.
+  view.unmount();
   holds.mockReturnValue(true);
-  view.rerender(<Sidebar ports={{ ...ports }} />);
-  expect(screen.getByRole("button", { name: "Clear Needs you for Ask" })).toBeTruthy();
+  render(<Sidebar ports={ports} />);
+  expect(clear().disabled).toBe(false);
   expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
 });
 

@@ -34,6 +34,7 @@ import { useShownSubagent } from "../lib/shownSubagent";
 import { isWorkThread } from "../lib/workRow";
 import { ChatFooter, COLUMN_GUTTER_CLASS, columnClass } from "./threads/chatSlots";
 import { isMasterThread } from "../lib/masterThread";
+import { useOwnNeed } from "../lib/threads/agents";
 import { useSessionActions, useThreadChat } from "./threadChat";
 import * as serverCommands from "../lib/tcserver/commands";
 import { askPreconnect, idleForPreconnect } from "../lib/preconnect";
@@ -214,12 +215,16 @@ export const SessionPane = memo(function SessionPane({
   // A footer of the focused, shown pane holds the toast stack (ChatSlots.anchor), rows or none.
   const anchor = focused && visible ? session.id : undefined;
   // The pane's word while the host holds no rows, or they are still coming.
+  // Where rows say and clear a need (lib/threads/needLinePort.ts), a thread with no rows still says its own above
+  // the composer, a failed start or a stop, with its Clear: a failure's reason stands there, so this pane's line
+  // says it no second time. The old app draws no strip here, as before.
+  const ownNeed = useOwnNeed(hostEmpty ? session.id : null);
   const quiet = hostEmpty ? (
     <>
       <div className="relative flex min-h-0 flex-1 flex-col" data-transcript-empty>
-        <NoRowsLine summary={session.failure?.summary} />
+        <NoRowsLine summary={ownNeed === "failed" ? undefined : session.failure?.summary} />
       </div>
-      <ChatFooter slots={{ transcript: null, strip: null, composer: composerOf(), anchor }} />
+      <ChatFooter slots={{ transcript: null, strip: ownNeed ? renderSlots().strip : null, composer: composerOf(), anchor }} />
     </>
   ) : waiting ? (
     <>

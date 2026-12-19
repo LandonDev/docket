@@ -57,6 +57,15 @@ function Both({ turn = false }) {
     </>
   );
 }
+/** A layout whose rows say Needs you, bound as One Docket binds it. */
+const bind = (sendQuiet: (writerId: string, sendId: string) => boolean = () => false) => {
+  needLinePort.adds = {
+    ownNeed: () => null,
+    askQuiet: () => false,
+    sendQuiet,
+    Clear: ({ needs, title }) => <span data-testid="clear" data-needs={JSON.stringify(needs)}>{title}</span>,
+  };
+};
 const show = (...waiting: HostItem[]) => {
   h.waiting = waiting;
   return render(<Both />);
@@ -73,20 +82,56 @@ describe("HeldNeed", () => {
   });
 
   it("leaves out a send the layout's port calls put away, and stands its Clear after the words of the slot's own row", () => {
-    needLinePort.adds = {
-      askQuiet: () => false,
-      sendQuiet: (writerId, sendId) => writerId === "chat" && sendId === "host:a",
-      Clear: ({ needs, title }) => <span data-testid="clear" data-needs={JSON.stringify(needs)}>{title}</span>,
-    };
+    bind((writerId, sendId) => writerId === "chat" && sendId === "host:a");
     const view = show(item("a"), item("b"));
-    expect(line()?.textContent).toBe("1 mail to sendthis threadOpen");
+    expect(line()?.textContent).toBe("Needs you1 mail to sendthis threadOpen");
+    expect(line()?.querySelector('[data-state="waiting"]')).not.toBeNull();
     expect(screen.getByTestId("clear").getAttribute("data-needs")).toBe(JSON.stringify([{ sessionId: "chat", send: "host:b" }]));
     view.unmount();
     render(<Both turn />);
     expect(line()?.textContent).toBe("1 mail to send");
-    expect(screen.queryByTestId("clear")).toBeNull();
+    expect(line()?.nextElementSibling).toBe(screen.getByTestId("clear"));
     cleanup();
     show(item("a"));
+    expect(line()).toBeNull();
+    expect(screen.queryByTestId("clear")).toBeNull();
+  });
+
+  it("puts away what else the strip's row names with the sends, in one Clear, and leaves that Clear alone once no send is left", () => {
+    bind();
+    h.parents = { kid: "chat" };
+    h.waiting = [item("a"), item("b", { sessionId: "kid" })];
+    const view = render(<HeldNeed sessionId="chat" axis="axis" onOpen={() => {}} also={[{ sessionId: "chat" }]} />);
+    expect(screen.getAllByTestId("clear")).toHaveLength(1);
+    expect(screen.getByTestId("clear").getAttribute("data-needs")).toBe(
+      JSON.stringify([{ sessionId: "chat" }, { sessionId: "chat", send: "host:a" }, { sessionId: "kid", send: "host:b" }]),
+    );
+    h.waiting = [];
+    view.rerender(<HeldNeed sessionId="chat" axis="axis" onOpen={() => {}} also={[{ sessionId: "chat" }]} />);
+    expect(line()).toBeNull();
+    expect(screen.getByTestId("clear").getAttribute("data-needs")).toBe(JSON.stringify([{ sessionId: "chat" }]));
+    cleanup();
+    needLinePort.adds = null;
+    h.waiting = [];
+    render(<HeldNeed sessionId="chat" axis="axis" onOpen={() => {}} also={[{ sessionId: "chat" }]} />);
+    expect(document.body.textContent).toBe("");
+  });
+
+  it("drops a send from the line the moment the layout's port calls it put away, with nothing else changed", () => {
+    const put = new Set<string>();
+    bind((_writer, sendId) => put.has(sendId));
+    show(item("a"), item("b"));
+    expect(line()?.textContent).toBe("Needs you2 mails to sendthis threadOpen");
+    put.add("host:a");
+    act(() => {
+      for (const listener of h.metaListeners) listener({ affected: new Set(["chat"]) });
+    });
+    expect(line()?.textContent).toBe("Needs you1 mail to sendthis threadOpen");
+    expect(screen.getByTestId("clear").getAttribute("data-needs")).toBe(JSON.stringify([{ sessionId: "chat", send: "host:b" }]));
+    put.add("host:b");
+    act(() => {
+      for (const listener of h.metaListeners) listener({ affected: new Set(["chat"]) });
+    });
     expect(line()).toBeNull();
   });
 
@@ -196,5 +241,33 @@ describe("HeldNeed", () => {
     );
     expect(disconnect).toHaveBeenCalled();
     expect(line()).not.toBeNull();
+  });
+
+  it("stays with the head's rows on screen where the layout's Clear lives on it alone", () => {
+    let seen: (entries: { isIntersecting: boolean }[]) => void = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof seen) {
+          seen = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    function Head() {
+      return <section ref={useHeldRowsInView("chat", true)} />;
+    }
+    bind();
+    h.waiting = [item("a")];
+    render(
+      <>
+        <Head />
+        <Both />
+      </>,
+    );
+    act(() => seen([{ isIntersecting: true }]));
+    expect(line()?.textContent).toBe("Needs you1 mail to sendthis threadOpen");
+    expect(screen.getByTestId("clear")).not.toBeNull();
   });
 });

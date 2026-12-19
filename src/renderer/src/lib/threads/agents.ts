@@ -12,7 +12,7 @@ import { detailText, legacyDetail, plainStatus } from "@shared/statusWords";
 import { olderWatchLine } from "@shared/runWords";
 import { GROUP_LABEL, GROUP_ORDER, groupOf, type MasterGroupId } from "../threadGroups";
 import { askWords, waitingUnder } from "./askNeed";
-import { needLinePort } from "./needLinePort";
+import { needLinePort, type OwnNeed } from "./needLinePort";
 import { sendWriters } from "./sendWriters";
 
 /**
@@ -454,6 +454,18 @@ const subscribeMeta = (listener: () => void): (() => void) => sessionStore.onMet
 
 export function useMetaById(id: string | null): SessionMeta | null {
   return useSyncExternalStore(subscribeMeta, () => (id ? sessionStore.metaOf(id) : null));
+}
+
+/**
+ * What the open thread itself needs of him, by its row's own rule (`needLinePort`'s `ownNeed`): an answer, a failed
+ * turn, a stop. Null in the old app, and once he has cleared it. The rule is read inside the snapshot, so a
+ * clear's record reaches the line with the meta's push.
+ */
+export function useOwnNeed(id: string | null): OwnNeed | null {
+  return useSyncExternalStore(subscribeMeta, () => {
+    const meta = id ? sessionStore.metaOf(id) : null;
+    return meta ? (needLinePort.adds?.ownNeed(meta) ?? null) : null;
+  });
 }
 
 // ── the live-agents cue ───────────────────────────────────────────────

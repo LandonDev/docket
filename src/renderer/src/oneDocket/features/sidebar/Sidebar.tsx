@@ -20,7 +20,7 @@ import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { provisional } from "../../navigation/host";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts, Store, ThreadRef } from "../../ports";
-import type { ActivitySnapshot } from "../activity/activity";
+import type { ActivitySnapshot, NeedTarget } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { dormant, scope, section as stateOf, type Item } from "./scope";
 import { batchRows, column, defaultFold, FOLD_WORDS, FOLDS, movePlace, nextFold, orderPlaces, type Fold } from "./column";
@@ -30,7 +30,7 @@ import { Tip } from "../../../components/tip";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
-import { clearTargets, useClearable } from "../clearNeed";
+import { clearTargets } from "../clearNeed";
 import { Button } from "../../../components/ui/button";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { workspaceLayout } from "../layout";
@@ -202,9 +202,9 @@ function List({
     const key = threadKey(item.row.ref);
     setFolds(old => ({ ...old, [key]: !expanded(item, key) }));
   });
-  const canClear = useClearable();
-  // Clear stands where the amber mark stands: a row's own need, or its family's.
-  const clears = new Map<string, ReturnType<typeof canClear>>();
+  // Clear stands where the amber mark stands: a row's own need, or its family's while the row hides them or
+  // speaks for them alone (a master whose batch thread waits). The control says where it may not clear.
+  const clears = new Map<string, NeedTarget[] | null>();
   function line(item: Item, section: string, group?: { place?: WorkspaceGroup; under?: string }): React.ReactNode {
     const { ref } = item.row;
     const key = threadKey(ref);
@@ -212,7 +212,9 @@ function List({
     // In a tab a thread that needs him stands in the group at the top and nowhere else: its master says Needs you
     // only for itself. Chats have no group, so a folded master there still speaks for its batch.
     const needs = !col && !item.row.needsYou && !shown && stateOf(item) === "Needs you";
-    const clear = item.row.needsYou || needs ? canClear(clearTargets(item, needs)) : null;
+    const own = item.row.needsYou || needs ? clearTargets(item, needs) : [];
+    const family = own.length === 0 && item.row.needsYou ? clearTargets(item, true) : own;
+    const clear = family.length > 0 ? family : null;
     clears.set(ref.sessionId, clear);
     const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);

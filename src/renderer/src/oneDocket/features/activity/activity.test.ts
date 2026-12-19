@@ -4,6 +4,8 @@ import { briefOfMeta, foldMasterPush, type MastersByHost } from '@shared/masters
 import type { SessionMeta } from '../../../lib/tcserver/types'
 import {
   elapsedAt,
+  lineNeedOf,
+  ownNeedOf,
   projectActivity,
   selectActivity,
   threadKey,
@@ -447,6 +449,43 @@ describe('a master at rest over a batch at work reads running', () => {
   it('its own turn says itself', () => {
     expect(shown([master('waiting'), kid('running')])).toBe('waiting')
     expect(shown([master('paused'), kid('running')])).toBe('paused')
+  })
+})
+
+describe("a thread's own need, on its row and on its open line", () => {
+  const at = now - 5
+  const kinds: [string, Partial<SessionMeta>, ReturnType<typeof lineNeedOf>][] = [
+    ['a question', { status: 'waiting' }, 'asks'],
+    ['a failed turn', { status: 'error' }, 'failed'],
+    ['a stop', { status: 'stopped' }, 'stopped'],
+    ['a question he cleared', { status: 'waiting', clearedNeed: { at, own: 'waiting' } }, null],
+    ['a failure he cleared', { status: 'error', clearedNeed: { at, own: 'error' } }, null],
+    ['a stop he cleared', { status: 'stopped', clearedNeed: { at, own: 'stopped' } }, null],
+    ['a failure after a cleared question', { status: 'error', clearedNeed: { at, own: 'waiting' } }, 'failed'],
+    ['a stop on a usage limit', { status: 'error', failure: { kind: 'rate_limited' } as SessionMeta['failure'] }, null],
+    ['a turn at work', { status: 'running' }, null],
+    ['a thread at rest', { status: 'idle', busySince: undefined }, null],
+    ['a queued thread', { status: 'queued', busySince: undefined }, null]
+  ]
+
+  it.each(kinds)('says %s the same in both places', (_name, extra, line) => {
+    const m = meta('t', extra)
+    const row = snapshot([m]).rows[0]!
+    expect(lineNeedOf(m)).toBe(line)
+    expect(row.needsYou).toBe(line !== null)
+    // The row's Clear names the status the line names.
+    expect(row.clear).toEqual(line ? [{ ref: ref('t'), own: m.status }] : undefined)
+  })
+
+  it('gives the line the record alone: what only a batch or a digest knows stays the row\'s', () => {
+    const idle = meta('t', { status: 'idle', busySince: undefined })
+    expect(ownNeedOf(idle, { blocked: true })).toBe(true)
+    expect(ownNeedOf(idle, { showing: true })).toBe(true)
+    expect(lineNeedOf(idle)).toBeNull()
+    const failed = meta('t', { status: 'error' })
+    expect(ownNeedOf(failed, { resolved: true })).toBe(false)
+    expect(ownNeedOf(failed, { wait: 'limit' })).toBe(false)
+    expect(lineNeedOf(failed)).toBe('failed')
   })
 })
 

@@ -33,7 +33,13 @@ vi.mock("./EmptySession", () => ({ EmptySession: () => <div data-testid="empty-s
 vi.mock("./threads/ThreadView", () => ({
   ThreadView: ({ quiet }: { quiet?: React.ReactNode }) => <div data-testid="thread-view">{quiet}</div>,
 }));
-vi.mock("./threads/WorkingStrip", () => ({ WorkingStrip: () => null }));
+vi.mock("./threads/WorkingStrip", () => ({ WorkingStrip: ({ bare }: { bare?: boolean }) => <div data-testid="strip" data-bare={String(!!bare)} /> }));
+/** The thread's own need by its row's rule: null in the old app. */
+const own = vi.hoisted(() => ({ need: null as "asks" | "failed" | "stopped" | null, asked: [] as (string | null)[] }));
+vi.mock("../lib/threads/agents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/threads/agents")>()),
+  useOwnNeed: (id: string | null) => (own.asked.push(id), id ? own.need : null),
+}));
 const focus = vi.hoisted(() => ({ pane: [] as string[] }));
 vi.mock("../lib/tcserver/commands", () => ({ focusSignal: { pane: (environmentId: string, id: string) => void focus.pane.push(`${environmentId} ${id}`), left: () => {} } }));
 vi.mock("../lib/preconnect", () => ({ askPreconnect: () => {}, idleForPreconnect: () => false }));
@@ -110,6 +116,7 @@ beforeEach(() => {
   block.degraded = null;
   store.draft = true;
   store.work = false;
+  own.need = null;
 });
 afterEach(() => {
   cleanup();
@@ -192,6 +199,32 @@ describe("the pane while a transcript loads", () => {
     const failed = { ...session({ phase: "loaded", since: NOW, attempt: 0, empty: true }), failure: { kind: "network", summary: "The provider did not answer", cause: "", account: null } } as Session;
     pane(failed);
     expect(document.querySelector("[data-no-rows]")?.textContent).toBe("The provider did not answer");
+  });
+
+  it("says a no-rows thread's own need above its composer where rows clear one: the strip, told there is no card, the reason said once", () => {
+    store.draft = false;
+    const failed = { ...session({ phase: "loaded", since: NOW, attempt: 0, empty: true }), failure: { kind: "network", summary: "The provider did not answer", cause: "", account: null } } as Session;
+    own.need = "failed";
+    const { unmount } = pane(failed);
+    expect(screen.getByTestId("strip").getAttribute("data-bare")).toBe("true");
+    expect(document.querySelector("[data-no-rows]")?.textContent).toBe("No messages yet");
+    unmount();
+    own.need = "stopped";
+    pane(failed);
+    expect(screen.getByTestId("strip")).toBeTruthy();
+    expect(document.querySelector("[data-no-rows]")?.textContent).toBe("The provider did not answer");
+  });
+
+  it("draws no strip on a no-rows thread with no need of its own, the old app's every one, and asks the rule of no thread with rows", () => {
+    store.draft = false;
+    own.asked.length = 0;
+    const { unmount } = pane(session({ phase: "loaded", since: NOW, attempt: 0, empty: true }));
+    expect(screen.queryByTestId("strip")).toBeNull();
+    expect(own.asked).toContain("s1");
+    unmount();
+    own.asked.length = 0;
+    pane(session({ phase: "loading", since: NOW, attempt: 0 }));
+    expect(own.asked.every((id) => id === null)).toBe(true);
   });
 
   it("an empty thread pinned as master opens its own view (the board), loaded or not", () => {

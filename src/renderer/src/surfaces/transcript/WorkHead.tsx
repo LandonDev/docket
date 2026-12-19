@@ -1,6 +1,5 @@
 // A Work thread's head: what it left him, at the top of its transcript (docs/DESIGN.md "A thread's head").
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { reducedMotion } from "../../lib/motion";
 import { makeFunctionReference } from "convex/server";
 import type { ThreadRecord, RecordMade, RecordWait, RecordWork } from "@shared/work/threadRecord";
 import { kindOfEntry } from "@shared/work/files";
@@ -25,6 +24,7 @@ import { KindGlyph, rowWords } from "../../work/outbox/parts";
 import { useOutbox, wantOutboxItem, type HostItem } from "../../work/outbox/store";
 import { heldWhen } from "../../work/outbox/when";
 import { useTranscriptHost } from "../transcriptSession";
+import { goToFailure, goToQuestion } from "./goToCard";
 import { HeldItemSheet, useHeldRowsInView } from "./HeldNeed";
 
 /**
@@ -211,33 +211,6 @@ function taskLine(work: RecordWork, now: number): { text: string; late: boolean 
 }
 
 const failed = (error: unknown): void => void loadToast().then((toast) => toast.error(workErrorWords(error) || "Couldn't open it"));
-
-/** A question's card or an approval's row; a failure's card (FailureCard.tsx). */
-const QUESTION = '[data-slot="question-card"], [data-approval-mark]';
-const FAILURE = "[data-failure-kind]";
-
-/**
- * The card a row names, where the transcript draws it: the last one, brought into view; else the transcript's end,
- * where a waiting card always sits. From the keyboard focus moves into it, on its first press, so he can answer
- * (a question's keys work only while focus is in its card).
- */
-function goTo(selector: string): (from: HTMLElement, keyboard: boolean) => void {
-  return (from, keyboard) => {
-    const scroller = from.closest<HTMLElement>(".agent-transcript");
-    if (!scroller) return;
-    const found = scroller.querySelectorAll<HTMLElement>(selector);
-    const last = found[found.length - 1];
-    // An approval's mark stands in its row: the row is the card.
-    const card = last?.closest<HTMLElement>('[data-slot="approval"]') ?? last;
-    // A press from the keyboard, or reduced motion, lands at once.
-    const behavior: ScrollBehavior = keyboard || reducedMotion() ? "auto" : "smooth";
-    if (card) card.scrollIntoView({ block: "center", behavior });
-    else scroller.scrollTo({ top: scroller.scrollHeight, behavior });
-    if (keyboard && card) card.querySelector<HTMLElement>("button:not(:disabled), [tabindex]:not([tabindex='-1'])")?.focus({ preventScroll: true });
-  };
-}
-const goToQuestion = goTo(QUESTION);
-const goToFailure = goTo(FAILURE);
 
 /** Where a made thing opens: a Files tab of its job, a page on the web, or its project. */
 function openMade(env: string, made: RecordMade): (() => void) | undefined {

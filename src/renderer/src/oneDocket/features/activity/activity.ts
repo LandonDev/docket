@@ -12,7 +12,8 @@ import { displayStatus } from '../displayStatus'
 import { askWords } from '../../../lib/threads/askNeed'
 import { isTurnActive, turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
-import { boardGroupOf, waitOf } from '../../../surfaces/threads/master/boardModel'
+import type { OwnNeed } from '../../../lib/threads/needLinePort'
+import { boardGroupOf, waitOf, type RowFacts } from '../../../surfaces/threads/master/boardModel'
 
 export type ThreadRef = { host: string; sessionId: string }
 export type WorkspaceRef = { host: string; workspaceId: string }
@@ -28,6 +29,22 @@ export const threadKey = ({ host, sessionId }: ThreadRef): string =>
   JSON.stringify(['thread', host, sessionId])
 /** One record a press of Clear writes on a thread's host: its own need at the status it holds, or its held sends by id. */
 export type NeedTarget = { ref: ThreadRef; own?: SessionStatus; sends?: readonly string[] }
+
+/**
+ * Whether a thread itself needs him: the one rule a row and the line above an open thread's
+ * composer both read. A row gives the facts its batch and digest hold; the line has the thread's
+ * record alone, which says a question, a failed turn, a stop and a stop on a usage limit.
+ */
+export function ownNeedOf(m: SessionMeta, facts: Partial<RowFacts> = {}): boolean {
+  const wait = facts.wait !== undefined ? facts.wait : facts.resolved ? null : (waitOf(m, undefined)?.kind ?? null)
+  return boardGroupOf(m, { ...facts, wait, blocked: !!facts.blocked }) === 'needs'
+}
+
+/** Which of its own needs an open thread's line names, unless he cleared it: the line's part of the port. */
+export function lineNeedOf(m: SessionMeta): OwnNeed | null {
+  if (!ownNeedOf(m) || needCleared.own(m)) return null
+  return m.status === 'waiting' ? 'asks' : m.status === 'error' ? 'failed' : m.status === 'stopped' ? 'stopped' : null
+}
 
 /** `status` is the state shown: a master at rest over a batch at work reads running (`masterRunning`, src/shared/mastersRules.ts). */
 export type ActivityRow = Pick<
@@ -332,14 +349,13 @@ export function projectActivity(
     const blocksBatch =
       !resolved && blocked?.id === m.id && (!blocked.host || blocked.host === ref.host) && !staleFailureBlock(blocked.why, m.status)
     // Its own need: a question, a failure, a stop, looks shown, a batch it blocks. Its agents' are `under`.
-    const ownNeed =
-      boardGroupOf(m, {
-        wait: wait?.kind ?? null,
-        resolved,
-        blocked: blocksBatch,
-        showing: digest?.looks?.showing,
-        between: (summary?.job ?? digest?.eta?.job)?.between
-      }) === 'needs'
+    const ownNeed = ownNeedOf(m, {
+      wait: wait?.kind ?? null,
+      resolved,
+      blocked: blocksBatch,
+      showing: digest?.looks?.showing,
+      between: (summary?.job ?? digest?.eta?.job)?.between
+    })
     const cleared = ownNeed && needCleared.own(m)
     const asking = under.get(m.id)
     // A brief can lag the thread's row: a question counts as cleared only where the row here says so.

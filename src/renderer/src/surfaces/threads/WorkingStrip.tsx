@@ -3,8 +3,8 @@ import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { STATUS_WORD, StatusMark } from "@renderer/components/ui/status";
 import { cn } from "@renderer/lib/cn";
 import { usePaneVisible } from "../../hooks/paneVisibility";
-import type { Session } from "../../lib/session";
-import { composerSlotOf, threadStatus } from "../../lib/threadStripModel";
+import { pendingApprovalIndex, type Session } from "../../lib/session";
+import { composerSlotOf, hasPendingQuestion, threadStatus } from "../../lib/threadStripModel";
 import { turnElapsed, useClock } from "../../lib/turnClock";
 import { isMasterThread } from "../../lib/masterThread";
 import { useSessionMetasWhen } from "../../lib/tcserver/store";
@@ -14,13 +14,15 @@ import { DUR } from "../../lib/ease";
 import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
 import { subagentPort } from "../../lib/subagentPort";
-import { useAskNeed, useHoldsSend } from "../../lib/threads/agents";
-import { needLinePort } from "../../lib/threads/needLinePort";
+import { useAskNeed, useHoldsSend, useOwnNeed } from "../../lib/threads/agents";
+import { ownAskWords } from "../../lib/threads/askNeed";
+import { needLinePort, type LineNeed } from "../../lib/threads/needLinePort";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
 import { threadFinishChunk, workHeadChunk } from "../chunks";
 import { TruncateTip } from "@renderer/components/tip";
 import { useOpenAgentDetail } from "../agentDetailContext";
+import { goToFailure, goToQuestion } from "../transcript/goToCard";
 import { NeedLine } from "./NeedLine";
 
 /** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
@@ -80,6 +82,15 @@ function sameView(a: RowView | null, b: RowView): boolean {
  * 36rem the expected finish gives it the room. That is what the row's Needs
  * you means, and the agent's card or the head that lists the sends is a
  * scroll away.
+ *
+ * A layout whose rows say Needs you and may clear it (`needLinePort`) gets
+ * the thread's own need here too, by its row's rule (`useOwnNeed`), before
+ * an agent's or a send's: its question or approval ("It asked you a
+ * question", Show, which goes to the card), its failed turn in the empty
+ * slot ("Failed <the reason>", Show, which goes to the failure and its
+ * Retry), and a stop, whose row already says Stopped with Resume. Each has
+ * the layout's Clear in sight, one to a line, and it puts away what the
+ * line names and nothing else: a need behind it shows next with its own.
  */
 export const WorkingStrip = memo(function WorkingStrip({
   session,
@@ -87,6 +98,7 @@ export const WorkingStrip = memo(function WorkingStrip({
   onResume,
   onStart,
   onOpenSession,
+  bare = false,
 }: {
   session: Session;
   /** A promise settles the Stop's busy state; without one it ends when the slot changes or at `STOP_DEADLINE_MS`. */
@@ -96,6 +108,8 @@ export const WorkingStrip = memo(function WorkingStrip({
   onStart?: () => Promise<void> | void;
   /** Open an agent's own thread: where the need's press goes when no view places the agent itself. */
   onOpenSession?: (sessionId: string) => void;
+  /** The thread shows no rows: a failed turn has no card up the transcript, so its line carries no Show. */
+  bare?: boolean;
 }) {
   const raw = session.status ?? (session.busy ? "running" : "idle");
   // A busy session whose row has not caught up still works, a send just
@@ -116,6 +130,8 @@ export const WorkingStrip = memo(function WorkingStrip({
     tasks: session.tasks,
     background: session.background,
     busyWith: session.busyWith,
+    // Why the turn failed, for the need line: a failed state draws no row of its own here.
+    failure: session.failure?.summary,
   });
   const { state } = shownStatus;
   const slot = composerSlotOf(state);
@@ -205,21 +221,61 @@ export const WorkingStrip = memo(function WorkingStrip({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const openDetail = useOpenAgentDetail();
   const Clear = needLinePort.adds?.Clear;
+  const named = !!needLinePort.adds;
+  // The thread's own need by its row's rule, named only while the strip draws that state: the record can run a
+  // push ahead of it (a send made over a failure reads running here at once).
+  const ownNeed = useOwnNeed(shown ? session.id : null);
+  const own = ownNeed === "asks" ? (state === "waiting" ? ownNeed : null) : ownNeed === state ? ownNeed : null;
+  const mine: readonly LineNeed[] = own ? [{ sessionId: session.id }] : [];
+  // A stop's row is the strip's own (Stopped, Resume), so its Clear joins whatever else the line names.
+  const also = own === "stopped" ? mine : [];
+  // Which card it waits on, read from the transcript: the record of a wait often names neither.
+  const card = own !== "asks" ? null : hasPendingQuestion(session.blocks) ? "question" : pendingApprovalIndex(session.blocks) >= 0 ? "approval" : null;
+  const clearOf = (lines: readonly LineNeed[]): ReactNode =>
+    Clear && lines.length > 0 ? <Clear needs={lines} title={session.title || "this thread"} /> : undefined;
   const need = (turn: boolean): ReactNode =>
-    ask ? (
+    own === "asks" ? (
+      <NeedLine
+        tone="asks"
+        words={ownAskWords(session, card)}
+        label="Show what it waits on"
+        press="Show"
+        onOpen={goToQuestion}
+        turn={turn}
+        named={named}
+        axis={ON_PLUS_AXIS}
+        clear={clearOf(mine)}
+      />
+    ) : own === "failed" ? (
+      turn ? null : (
+        <NeedLine
+          tone="ended"
+          words={shownStatus.detail ?? ""}
+          label="Show the failure"
+          press="Show"
+          onOpen={bare ? undefined : goToFailure}
+          named={named}
+          axis={ON_PLUS_AXIS}
+          clear={clearOf(mine)}
+        />
+      )
+    ) : ask ? (
       <NeedLine
         tone="asks"
         words={ask.words}
         label="Open the agent that waits"
         onOpen={() => subagentPort.openChild(ask.ids[0], openDetail ?? onOpenSession)}
         turn={turn}
+        named={named}
         axis={ON_PLUS_AXIS}
-        clear={Clear ? <Clear needs={ask.ids.map((sessionId) => ({ sessionId }))} title={session.title || "this thread"} /> : undefined}
+        clear={clearOf([...also, ...ask.ids.map((sessionId) => ({ sessionId }))])}
       />
     ) : sends ? (
-      <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} />
-    ) : null;
-  const needs = (!!ask || sends) && !view;
+      <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} also={also} />
+    ) : (
+      clearOf(also)
+    );
+  const needs = (own === "failed" || !!ask || sends) && !view;
 
   // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it,
   // and stands in a column of its own (`TIME_COLUMN`), so what follows it starts on one edge whatever the time reads.

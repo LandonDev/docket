@@ -247,3 +247,43 @@ it("updates the project crumb on the create reply and the workspace refresh alon
     view.unmount();
   } finally { stop(); catalog.mockRestore(); meta.mockRestore(); }
 });
+
+it("leaves a failed or stopped thread's reason to the line above its composer while that line names it", async () => {
+  const { registerWorkspacePolicy } = await import("../lib/workspacePolicy");
+  const { needLinePort } = await import("../lib/threads/needLinePort");
+  const said = (id: string) => ({ ...chip(id), thread: { ...chip(id).thread, statusDetail: "The harness is gone" } });
+  const job = { id: "job", environmentId: "box" };
+  const record = { id: "t1" };
+  // The layout's step falls back to the record's reason, as One Docket's does (oneDocket/features/project/start.ts).
+  let fromLayout: string | undefined = "The harness is gone";
+  const stop = registerWorkspacePolicy({ heading: () => job, step: () => fromLayout } as never);
+  const meta = vi.spyOn(sessionStore, "metaOf").mockImplementation(() => record as never);
+  let own: "asks" | "failed" | "stopped" | null = null;
+  needLinePort.adds = { ownNeed: () => own, askQuiet: () => false, sendQuiet: () => false, Clear: () => null };
+  const draw = () => render(
+    <ThreadHeader {...({ model: { activeId: "t1", live: [said("t1")], dormant: [] }, planReady: new Map(), archived: [], workspaceId: "w1", cost: null, running: 0, railOpen: false,
+      onSelect() {}, onRename() {}, onArchive() {}, onDelete() {}, onSetRules() {}, onRestore() {}, onNew() {}, onPauseAll: async () => {}, onToggleRail() {}, onSetType() {},
+      onShowTerminal() {}, onNewTerminal() {}, stripRef() {}, activeRef() {} } as never)} />,
+  );
+  try {
+    // No need named (the old app, or once he cleared it): the bar is the reason's one place.
+    draw();
+    expect(document.querySelector("[data-project-step]")?.textContent).toBe("The harness is gone");
+    for (const kind of ["failed", "stopped"] as const) {
+      cleanup();
+      own = kind;
+      for (const layout of ["The harness is gone", undefined]) {
+        cleanup();
+        fromLayout = layout;
+        draw();
+        expect(document.querySelector("[data-project-step]")).toBeNull();
+      }
+    }
+    fromLayout = "The harness is gone";
+    // A question's line says no reason of the record's, so the bar keeps what the record says.
+    cleanup();
+    own = "asks";
+    draw();
+    expect(document.querySelector("[data-project-step]")?.textContent).toBe("The harness is gone");
+  } finally { stop(); meta.mockRestore(); needLinePort.adds = null; }
+});

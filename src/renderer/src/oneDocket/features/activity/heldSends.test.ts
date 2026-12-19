@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HostItem } from '../../../work/outbox/store'
 import type { ActivityRow, ActivitySnapshot } from './activity'
-import { sendId, withHeldSends } from './heldSends'
+import { sendId, withHeldSends, type Lineage } from './heldSends'
 
 /** A row's waiting Outbox sends: what raises its Needs you, and the words that say which need it is. */
 
@@ -83,5 +83,61 @@ describe('withHeldSends', () => {
     const { activity, held } = marked([sent], row('chat'), { ...row('kid', 'chat'), clearedSends: [sendId(sent)] })
     expect(activity.rows.map((r) => r.needsYou)).toEqual([undefined, undefined])
     expect(held.size).toBe(0)
+  })
+})
+
+/** An archived writer has no row: the window knows only the threads above it and what he cleared on it. */
+const lineage = (above: Record<string, string[]>, cleared: Record<string, string[]> = {}): Lineage => ({
+  above: (id) => above[id] ?? [],
+  cleared: (id) => cleared[id]
+})
+const box = (id: string) => JSON.stringify(['box', id])
+
+describe('withHeldSends for a writer with no row', () => {
+  it('says an archived agent\'s send on the nearest thread above it that has a row, and on that thread\'s parents', () => {
+    const sent = item({ sessionId: 'gone' })
+    const rows = [row('chat'), row('kid', 'chat'), row('other')]
+    const { activity, held } = withHeldSends(snapshot(...rows), undefined, [sent], lineage({ gone: ['kid', 'chat'] }))
+    expect(activity.rows.map((r) => r.heldNeed)).toEqual(['1 mail to send', '1 mail to send', undefined])
+    expect(activity.rows[1]).toMatchObject({ needsYou: true, actionPending: true })
+    expect(['chat', 'kid', 'gone', 'other'].map((id) => held.get(box(id)))).toEqual([1, 1, undefined, undefined])
+  })
+
+  it('passes over a thread above it that has no row either', () => {
+    const { activity } = withHeldSends(snapshot(row('chat'), row('other')), undefined, [item({ sessionId: 'gone' })], lineage({ gone: ['mid', 'chat'] }))
+    expect(activity.rows.map((r) => r.heldNeed)).toEqual(['1 mail to send', undefined])
+  })
+
+  it('writes its clear on the writer\'s own record, never on the row that says it', () => {
+    const [mine, theirs] = [item({}), item({ sessionId: 'gone' })]
+    const { activity } = withHeldSends(snapshot(row('chat')), undefined, [mine, theirs], lineage({ gone: ['chat'] }))
+    expect(activity.rows[0]!.heldNeed).toBe('2 mails to send')
+    expect(activity.rows[0]!.clear).toEqual([
+      { ref: { host: 'box', sessionId: 'chat' }, sends: [sendId(mine)] },
+      { ref: { host: 'box', sessionId: 'gone' }, sends: [sendId(theirs)] }
+    ])
+  })
+
+  it('leaves out a send he cleared on the archived writer, and shows its next one', () => {
+    const [old, next] = [item({ sessionId: 'gone' }), item({ sessionId: 'gone' })]
+    const known = lineage({ gone: ['chat'] }, { gone: [sendId(old)] })
+    const quiet = withHeldSends(snapshot(row('chat')), undefined, [old], known)
+    expect(quiet.activity.rows[0]).toEqual(row('chat'))
+    expect(quiet.held.size).toBe(0)
+    const { activity } = withHeldSends(snapshot(row('chat')), undefined, [old, next], known)
+    expect(activity.rows[0]).toMatchObject({ heldNeed: '1 mail to send', clear: [{ ref: { host: 'box', sessionId: 'gone' }, sends: [sendId(next)] }] })
+  })
+
+  it('reads a listed writer\'s cleared sends from its row alone', () => {
+    const sent = item({})
+    const { activity } = withHeldSends(snapshot(row('chat')), undefined, [sent], lineage({}, { chat: [sendId(sent)] }))
+    expect(activity.rows[0]!.heldNeed).toBe('1 mail to send')
+  })
+
+  it('marks no row for a writer with no listed thread above it: its send stays in the Outbox alone', () => {
+    const rows = [row('chat'), row('other')]
+    const { activity, held } = withHeldSends(snapshot(...rows), undefined, [item({ sessionId: 'gone' })], lineage({ gone: ['left'] }))
+    expect(activity.rows).toEqual(rows)
+    expect(rows.map((r) => held.get(box(r.ref.sessionId)))).toEqual([undefined, undefined])
   })
 })

@@ -13,8 +13,6 @@ import { Title, previewKeyDown } from './Thread'
 import { Place } from './Place'
 import { facts, useMasterNeed } from './facts'
 import { ClearNeed, useClear } from '../clearNeed'
-import { reveal } from '../../../components/ui/reveal'
-import { cn } from '../../../lib/cn'
 
 export type TileProps = {
   item: Item
@@ -45,7 +43,7 @@ export const Tile = memo(
     const clear = useClear(item, item.state === 'Needs you')
     return (
       <div
-        className={cn('ov-tile', clear && 'group/row')}
+        className="ov-tile"
         data-panel={!!children || undefined}
         data-active={active || undefined}
       >
@@ -63,11 +61,7 @@ export const Tile = memo(
             <Title item={item} oneLine />
           </div>
           <div className="ov-acts">
-            {clear && (
-              <span className={reveal('row', { row: true })}>
-                <ClearNeed targets={clear} title={row.title || 'Untitled thread'} />
-              </span>
-            )}
+            {clear && <ClearNeed targets={clear} title={row.title || 'Untitled thread'} />}
             <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + row.title} onClick={preview}>
               <PanelRight />
             </Button>

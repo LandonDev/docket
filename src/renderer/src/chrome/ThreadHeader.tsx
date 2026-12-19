@@ -21,6 +21,7 @@ import { useThreadHost } from "./ThreadHostChip";
 import { useThreadMenu } from "./useThreadMenu";
 import { workHeadChunk } from "../surfaces/chunks";
 import { useMasterIds } from "../lib/masterThread";
+import { useOwnNeed } from "../lib/threads/agents";
 import { useWorkSessionId } from "../lib/workRow";
 import { useWorkView } from "../lib/workSwitch";
 import { shell, useShell } from "../stores/shell";
@@ -164,7 +165,11 @@ export function ThreadHeader({
   // An unsent Work draft: the bar is its crumb alone, the job's dot and its project, until it is sent.
   const draftWhere = useDraftWhere(work || job ? (activeChip?.id ?? onScreenId) : null);
   const workHeading = (work || job) && !draftWhere && activeChip;
-  const step = job && activeChip && (currentStep || activeChip.thread.busyWith?.line || activeChip.thread.statusDetail || activeChip.thread.activity);
+  // The line above the composer names a failed or stopped thread's reason while it reads Needs you: no step here,
+  // since the layout's own step (`policy.step`) and the record's fall-back would both say that reason again.
+  const ownNeed = useOwnNeed(job && activeChip ? activeChip.id : null);
+  const named = ownNeed === "failed" || ownNeed === "stopped";
+  const step = job && activeChip && !named && (currentStep || activeChip.thread.busyWith?.line || activeChip.thread.statusDetail || activeChip.thread.activity);
   // A Work view (Mail) or place (Today) over the thread: the bar names the job alone, not the thread it covers.
   const viewOver = useWorkView() !== null;
   const placeOver = useShell((s) => s.workPlace !== null);

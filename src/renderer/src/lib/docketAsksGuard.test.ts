@@ -319,7 +319,7 @@ export const DOCKET_ASKS: readonly DocketAsk[] = [
     need: "approve",
     control: "One Docket's Clear on a thread that needs him: its row, its menu, Overview and the line above the composer",
     file: "oneDocket/features/clearNeed.tsx",
-    readKey: ["oneDocket/features/clearNeed.dom.test.tsx", "draws no Clear for a key that may not approve"],
+    readKey: ["oneDocket/features/clearNeed.dom.test.tsx", "draws Clear off, never absent, for a key that may not approve, and says who can clear"],
     linkDown: ["oneDocket/features/clearNeed.dom.test.tsx", "holds Clear with the computer's words while its link is down"],
   },
   {

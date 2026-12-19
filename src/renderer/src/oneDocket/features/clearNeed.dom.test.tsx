@@ -11,8 +11,11 @@ import type { NeedTarget } from "./activity/activity";
 import {
   bindNeedLine,
   CLEAR_NEED,
+  CLEAR_NO_REACH,
   CLEAR_ROW,
   clearable,
+  clearBlock,
+  clearElsewhere,
   ClearNeed,
   clearRow,
   clearTargets,
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.spyOn(sessionStore, "metaOf").mockImplementation((id) => metas.get(id) as SessionMeta | undefined);
   vi.spyOn(sessionStore, "hostIdOf").mockImplementation(() => "host-box");
   vi.spyOn(registry, "holds").mockImplementation((id) => linked.has(id));
+  vi.spyOn(registry, "environment").mockImplementation((id) => ({ id, name: id === "env_box" ? "Box" : "Mac" }) as ReturnType<typeof registry.environment>);
   vi.spyOn(registry, "link").mockImplementation(
     (id) => (linked.has(id) ? { request: (...args: unknown[]) => request(id, ...args) } : undefined) as ReturnType<typeof registry.link>,
   );
@@ -107,20 +111,51 @@ it("places each call on its thread's computer, leaves out a thread with none and
   expect(placed.get("env_mac")![0]!.sends).toEqual(sends.slice(5));
 });
 
-it("draws no Clear for a key that may not approve", () => {
+it("draws Clear off, never absent, for a key that may not approve, and says who can clear", () => {
   h.may = false;
-  draw(<Row />);
-  expect(button()).toBeNull();
+  const onRow = vi.fn();
+  draw(<Row />, onRow);
+  expect(button()!.disabled).toBe(true);
+  expect(button()!.closest("[data-held]")).not.toBeNull();
+  expect(button()!.hasAttribute("data-clear-need")).toBe(false);
+  fireEvent.click(button()!);
+  expect(request).not.toHaveBeenCalled();
   expect(clearable([own], () => false)).toBeNull();
+  expect(clearBlock([own], () => false)).toBe(clearElsewhere("Box"));
+  expect(clearRow([own])).toMatchObject({ id: CLEAR_ROW, disabled: true, reason: clearElsewhere("Box") });
 });
 
-it("draws no Clear on a row that does not need him, or for a computer this window does not link to", () => {
+it("draws no Clear on a row that does not need him", () => {
   draw(<Row on={false} />);
   expect(button()).toBeNull();
+});
+
+it("says the window does not reach the thread's computer where it links to none, and clears what it does reach", async () => {
   linked.clear();
   expect(clearable(clearTargets(family, true))).toBeNull();
+  expect(clearBlock(clearTargets(family, true))).toBe(CLEAR_NO_REACH);
+  draw(<Row />);
+  expect(button()!.disabled).toBe(true);
+  cleanup();
   linked.add("env_mac");
   expect(clearable(clearTargets(family, true))).toEqual([{ ref: ref("b"), sends: ["mail:2"] }]);
+  expect(clearBlock(clearTargets(family, true))).toBeNull();
+  draw(<Row />);
+  fireEvent.click(button()!);
+  await waitFor(() => expect(h.toast).toHaveBeenCalled());
+  expect(request.mock.calls).toEqual([["env_mac", "session.clearNeed", { items: [{ sessionId: "b", sends: ["mail:2"] }] }, { retry: false }]]);
+});
+
+it("the row hook hands on every need the mark stands for, whatever this window may clear", () => {
+  h.may = false;
+  linked.clear();
+  let got: NeedTarget[] | null = null;
+  function Probe() {
+    got = useClear(family, true);
+    return null;
+  }
+  draw(<Probe />);
+  expect(got).toEqual(clearTargets(family, true));
 });
 
 it("holds Clear with the computer's words while its link is down", () => {
@@ -180,6 +215,20 @@ it("names the line's needs by thread and send, the status the thread has now", (
   ]);
 });
 
+it("names the open thread's own need by its row's rule, and none once he cleared it", () => {
+  const release = bindNeedLine();
+  const need = (meta: Partial<SessionMeta>) => needLinePort.adds!.ownNeed({ id: "t", type: "chat", ...meta } as SessionMeta);
+  expect(need({ status: "waiting" })).toBe("asks");
+  expect(need({ status: "error" })).toBe("failed");
+  expect(need({ status: "stopped" })).toBe("stopped");
+  expect(need({ status: "idle" })).toBeNull();
+  expect(need({ status: "running" })).toBeNull();
+  expect(need({ status: "waiting", clearedNeed: { at: 1, own: "waiting" } })).toBeNull();
+  expect(need({ status: "error", clearedNeed: { at: 1, own: "waiting" } })).toBe("failed");
+  expect(need({ status: "error", failure: { kind: "rate_limited" } as SessionMeta["failure"] })).toBeNull();
+  release();
+});
+
 it("binds One Docket's part of the line above the composer, and gives it back", () => {
   expect(needLinePort.adds).toBeNull();
   const release = bindNeedLine();
@@ -191,11 +240,12 @@ it("binds One Docket's part of the line above the composer, and gives it back", 
   expect(adds.sendQuiet("b", "mail:2")).toBe(true);
   expect(adds.sendQuiet("b", "mail:4")).toBe(false);
   draw(<adds.Clear needs={[{ sessionId: "a" }]} title="Report" />);
-  expect(button()).not.toBeNull();
+  expect(button()!.textContent).toBe("Clear");
+  expect(button()!.disabled).toBe(false);
   cleanup();
   h.may = false;
   draw(<adds.Clear needs={[{ sessionId: "a" }]} title="Report" />);
-  expect(button()).toBeNull();
+  expect(button()!.disabled).toBe(true);
   release();
   expect(needLinePort.adds).toBeNull();
 });

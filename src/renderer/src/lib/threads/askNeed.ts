@@ -16,6 +16,15 @@ export function askWords(askers: readonly Pick<Asker, 'statusDetail' | 'activity
   return 'An agent is waiting'
 }
 
+/** The same of the thread itself, said above its own composer: "It asked you a question", "It needs your approval".
+ *  `card` is the open card its transcript holds, which wins: the host's record of a wait often says neither. */
+export function ownAskWords(asker: Pick<Asker, 'statusDetail' | 'activity'>, card?: 'question' | 'approval' | null): string {
+  const said = `${asker.statusDetail ?? ''} ${asker.activity ?? ''}`
+  if (card === 'approval' || (!card && /approv/i.test(said))) return 'It needs your approval'
+  if (card === 'question' || /answer|question/i.test(said)) return 'It asked you a question'
+  return 'It waits on you'
+}
+
 /** The agents under a thread that wait on him, at any depth by `parentId`, in the tree's order. The thread's own
  *  wait is not here: its card in the transcript is that surface. */
 export function waitingUnder<T extends Asker>(childrenOf: (id: string) => readonly T[], rootId: string): T[] {

@@ -1214,8 +1214,15 @@ this is the short one.
   (`sendWriters`, lib/threads/sendWriters.ts), so a code thread
   with no send loads nothing of Work. A master shows the
   same line; its board's Needs you does not count sends (one-docket.md
-  says why). In One Docket he can clear such a need by hand, on the row
-  and on this line: `session.clearNeed` writes `clearedNeed` on the
+  says why). In One Docket the line also says the thread's own need,
+  which the cards alone said before: its question or approval ("It asked
+  you a question", Show jumps to the card), its failed turn ("Failed"
+  and the reason, Show jumps to the failure) and, beside Resume, its
+  stop (`useOwnNeed`, lib/threads/agents.ts; `lineNeedOf`,
+  oneDocket/features/activity/activity.ts, the row's own rule). In One
+  Docket he can clear such a need by hand, on the row
+  and on this line, with a Clear that is always in sight and is off
+  with its reason where his window may not clear: `session.clearNeed` writes `clearedNeed` on the
   thread that owns the need, the host drops it when that thread's
   status moves or a new question or approval card is raised, and only
   his window may make the call, known by the window's secret (`needCleared`,

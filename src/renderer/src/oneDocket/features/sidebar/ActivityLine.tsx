@@ -8,7 +8,6 @@ import { cn } from "../../../lib/cn";
 import { ItemButton } from "../../../components/ui/item";
 import { Tip, TruncateTip } from "../../../components/tip";
 import { StatusMark, STATUS_WORD, threadStateOf } from "../../../components/ui/status";
-import { reveal, yields } from "../../../components/ui/reveal";
 import { ClearNeed } from "../clearNeed";
 import { needMark } from "../needMark";
 import { dayShort, dayTime } from "../../../lib/duration";
@@ -78,7 +77,7 @@ export const ActivityLine = memo(function ActivityLine({
   section: string;
   /** A thread under this row needs him while the row hides it and its heading does not say so. */
   needs?: boolean;
-  /** The needs the row's amber mark stands for that he may put away from this window. */
+  /** The needs the row's amber mark stands for: Clear is drawn for them, off with its reason where this window may not clear. */
   clear?: readonly NeedTarget[] | null;
   expanded: boolean;
   toggle?: (item: Item) => void;
@@ -160,9 +159,9 @@ export const ActivityLine = memo(function ActivityLine({
   );
   return (
     <>
-      <div className={cn("local-entry", clear && "group/row relative")} data-thread-row="" data-dormant={quiet || undefined} data-lifted={lifted || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
+      <div className={cn("local-entry", clear && "relative")} data-thread-row="" data-dormant={quiet || undefined} data-lifted={lifted || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
         <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(item)}>
-          <span className="local-pair local-heading" data-resting={(!quiet && besideTitle) || undefined}>
+          <span className={cn("local-pair local-heading", clear && "pr-7")} data-resting={(!quiet && besideTitle) || undefined}>
             {row.isMaster ? (
               <Star aria-label="Master" className="size-4 shrink-0" />
             ) : (
@@ -171,7 +170,8 @@ export const ActivityLine = memo(function ActivityLine({
             <TruncateTip text={title}>
               <span className={cn("local-title", unread ? "font-semibold" : quiet ? "font-normal" : "font-medium")}>{title}</span>
             </TruncateTip>
-            {!quiet && <ModelMark meta={row} className={clear && !lifted ? yields("row") : undefined} />}
+            {/* Clear stands in the model's place on a row that needs him: always in sight, never over a name. */}
+            {!quiet && !clear && <ModelMark meta={row} />}
             {!quiet && besideTitle && finishTime}
             {quiet && project && (
               <span className="local-place">
@@ -273,7 +273,7 @@ export const ActivityLine = memo(function ActivityLine({
           </ItemButton>
         )}
         {clear && (
-          <span className={cn("absolute top-1.5 right-1.5", reveal("row", { row: true, overlay: true }))}>
+          <span className="absolute top-1.5 right-1.5">
             <ClearNeed targets={clear} title={title} />
           </span>
         )}

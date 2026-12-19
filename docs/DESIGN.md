@@ -946,7 +946,19 @@ sheet, the failed one first, else the oldest, and the slot adds no Send;
 Open on an agent's wait opens that agent. A batch thread's past times
 give way to the line, one row saying one thing, and the line is gone
 while the head's own held rows are on screen, since they name the same
-items. A first response is said in the transcript's working line, never
+items. In One Docket, whose rows say Needs you and may clear it
+(lib/threads/needLinePort.ts), the line is the home of every need of an
+open thread and of its Clear, so it stays with the head's rows in view
+and says the state as the thread's row does, mark and words in the
+state's colour: "Needs you 2 mails to send", "Needs you It asked you a
+question", "Failed" and the reason. Its own question and its failed
+turn take Show, a jump to that card in the transcript
+(surfaces/transcript/goToCard.ts). Clear is a ghost `xs` button that
+says Clear, before the act at the row's end and, in a turn's row, after
+the need and before Stop; a stopped thread has it beside Resume. It is
+never shown on a hover alone, and where the window may not clear it is
+off with the reason in its tooltip (docs/agents/one-docket.md "Clearing
+a Needs you"). A first response is said in the transcript's working line, never
 above the composer: Sending from the click until the host echoes the
 message, then the host's word for the wait (Starting the CLI, Initializing,
 Waiting for the provider, a retry, "Waiting for the provider, 25s"), then

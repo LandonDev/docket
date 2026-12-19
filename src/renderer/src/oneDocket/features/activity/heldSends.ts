@@ -1,5 +1,6 @@
 import { needsHim } from '@shared/work/outboxCount'
 import { sendWords } from '@shared/work/threadRecord'
+import { sessionStore } from '../../../lib/tcserver/store'
 import type { HostItem } from '../../../work/outbox/store'
 import { threadWorkspace, type WorkspaceIdentity } from '../../identity'
 import { threadKey } from '../../navigation/routes'
@@ -12,6 +13,19 @@ export function registerWaiting(read: () => readonly HostItem[]) {
   readWaiting = read
 }
 
+/**
+ * What the window knows of a writer that has no row, an archived agent: the threads above it, nearest first,
+ * and the sends he cleared on it. The need line of an open thread reads the same chain (`writtenUnder`).
+ */
+export type Lineage = {
+  above(sessionId: string): readonly string[]
+  cleared(sessionId: string): readonly string[] | undefined
+}
+const storeLineage: Lineage = {
+  above: (id) => sessionStore.ancestorsOf(id).slice(1),
+  cleared: (id) => sessionStore.metaOf(id)?.clearedNeed?.sends
+}
+
 /** A held item's name in a thread's cleared record: where it is held and its id there. */
 export const sendId = (item: Pick<HostItem, 'ref'>) => `${item.ref.at}:${item.ref.id}`
 
@@ -19,7 +33,8 @@ export const sendId = (item: Pick<HostItem, 'ref'>) => `${item.ref.at}:${item.re
 export function withHeldSends(
   activity: ActivitySnapshot,
   identity: WorkspaceIdentity | undefined,
-  waiting: readonly HostItem[] = readWaiting()
+  waiting: readonly HostItem[] = readWaiting(),
+  lineage: Lineage = storeLineage
 ) {
   // Older sends can lack a sector. Only follow the writer across
   // computers when the session ID identifies a single thread.
@@ -45,11 +60,21 @@ export function withHeldSends(
     const host = identity?.wireHost(item.environmentId) ?? item.environmentId
     const job = item.workspaceId && identity?.groupFor({ host, workspaceId: item.workspaceId })
     const project = item.sector ? 'job:' + item.sector : job && job.kind === 'job' ? job.key : null
-    const key = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
-    if (cleared.get(key)?.includes(sendId(item))) continue
+    const own = writers.get(JSON.stringify([project, item.sessionId])) ?? threadKey({ host, sessionId: item.sessionId })
+    const listed = refs.has(own)
+    if ((listed ? cleared.get(own) : lineage.cleared(item.sessionId))?.includes(sendId(item))) continue
+    // An archived writer has no row: its send is said on the nearest thread above it that has one, so the row
+    // and the opened thread's line count the same items. A clear is still written on the writer's own record.
+    const up = listed
+      ? undefined
+      : lineage
+          .above(item.sessionId)
+          .map((id) => writers.get(JSON.stringify([project, id])) ?? writers.get(JSON.stringify([null, id])))
+          .find((at) => !!at && refs.has(at))
+    const key = up ?? own
     held.set(key, (held.get(key) ?? 0) + 1)
     items.set(key, [...(items.get(key) ?? []), item])
-    writerOf.set(item, refs.get(key) ?? { host, sessionId: item.sessionId })
+    writerOf.set(item, refs.get(own) ?? { host, sessionId: item.sessionId })
   }
   if (!held.size) return { activity, held }
   // A send an agent wrote is its thread's to answer, as the host's head lists it: each
