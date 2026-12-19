@@ -38,6 +38,8 @@ export interface ReviewStore {
   /** Insert or replace one seat of one round. */
   putSeat(reviewId: string, seat: ReviewSeat): void
   addFindings(reviewId: string, findings: readonly ReviewFinding[]): void
+  /** A finding's new state (a second look closed it, he waived it). */
+  replaceFinding(reviewId: string, finding: ReviewFinding): void
   get(id: string): Review | null
   list(params: Pick<ReviewsListParams, 'scope' | 'id' | 'open' | 'limit'>): Review[]
   /** The newest review of a thread that is not over. */
@@ -226,6 +228,11 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       )
       for (const f of findings)
         put.run(reviewId, sessionId, f.id, f.kind, f.title, f.body, f.fix, f.file, f.line, f.category, f.round, JSON.stringify(f.by), f.state, f.claim ? JSON.stringify(f.claim) : null, f.closedRound, f.closedBy === null ? null : String(f.closedBy), f.why)
+    },
+    replaceFinding(reviewId, f) {
+      db.prepare('UPDATE review_findings SET state = ?, claim = ?, closed_round = ?, closed_by = ?, why = ? WHERE review_id = ? AND id = ?').run(
+        f.state, f.claim ? JSON.stringify(f.claim) : null, f.closedRound, f.closedBy === null ? null : String(f.closedBy), f.why, reviewId, f.id
+      )
     },
     get(id) {
       const row = db.prepare('SELECT * FROM reviews WHERE id = ?').get(id) as Row | undefined
