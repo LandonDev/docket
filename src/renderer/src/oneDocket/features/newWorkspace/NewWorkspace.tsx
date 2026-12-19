@@ -37,7 +37,9 @@ export function NewWorkspace({ rail, identity, close, links, addCode }: Props) {
   const home = creationHome(registry.primaryEnvironmentId, hosts, statuses);
   const allowed = home && registry.holds(home) && capsMay(statuses.get(home)?.lastHello, "workspace.create");
   const [pending, setPending] = useState(false);
-  const jobs = links?.pickFolder && addCode
+  // Only where Add code would offer the folder dialog: this window may make a workspace.
+  const mayAdd = capsMay(statuses.get(registry.primaryEnvironmentId)?.lastHello, "workspace.create");
+  const jobs = links?.pickFolder && addCode && mayAdd
     ? links.identity.tabs.flatMap(tab => tab.job && links.state(tab.job) === "ready" ? [tab.job] : [])
     : [];
   return (

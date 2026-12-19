@@ -91,6 +91,18 @@ it("offers each ready project for a code folder, none by default, and hands the 
   expect(rail.onOpenProject).toHaveBeenCalledOnce();
 });
 
+it("offers no project for a code folder where this window may not make a workspace", async () => {
+  vi.mocked(work.useWorkHosts).mockReturnValue(new Set());
+  vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("local");
+  const read = { transport: "open", lastHello: { build: { headless: false }, key: "read", caps: ["read"] } } as unknown as EnvironmentStatus;
+  vi.mocked(connection.useEnvironmentStatuses).mockReturnValue(new Map([["local", read]]));
+  const tabs = [{ key: "job:a", label: "Campus", code: [], job: { kind: "job", key: "job:a", label: "Campus" } }];
+  const links = { identity: { tabs }, state: () => "ready", pickFolder: vi.fn() } as never;
+  render(<NewWorkspace rail={rail} identity={identity} close={vi.fn()} links={links} addCode={vi.fn()} />);
+  expect(await screen.findByText("You can add it to a project later.")).toBeTruthy();
+  expect(screen.queryByLabelText("Project")).toBeNull();
+});
+
 it.each([false, true])("keeps Cancel alone in the project footer when Work is available=%s but creation is not", async enabled => {
   if (!enabled) vi.mocked(work.useWorkHosts).mockReturnValue(new Set());
   vi.mocked(registry.holds).mockReturnValue(false);

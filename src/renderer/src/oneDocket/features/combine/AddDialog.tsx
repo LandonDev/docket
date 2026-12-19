@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { FolderPlus } from "../../../chrome/icons";
 import { NewWorkspaceDialog } from "../../../chrome/ProjectDialogs";
+import { RemoteFolderDialog } from "../../../chrome/RemoteFolderDialog";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { Bones } from "../../../components/bones";
 import { TruncateTip } from "../../../components/tip";
@@ -9,7 +10,9 @@ import { Button } from "../../../components/ui/button";
 import { Checkbox } from "../../../components/ui/checkbox";
 import { RadioChoice, RadioGroup } from "../../../components/ui/radio-group";
 import { registry } from "../../../lib/connection";
+import { folderPickOn } from "../../../lib/fs";
 import { useLinkMay } from "../../../lib/linkMay";
+import { isWebMode } from "../../../lib/nativeWeb";
 import { sameProjectPath } from "../../../lib/recents";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { CodeKey, JobGroup, JobKey, WorkspaceGroup } from "../../identity";
@@ -152,14 +155,21 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
   useEffect(() => {
     if (shown) body.current?.querySelector(`[data-key="${CSS.escape(shown)}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [shown, body]);
+  // The page at /ui browses its host's folders in a dialog. It opens inside
+  // this one, as the Add workspace dialog does, so neither closes the other.
+  const browseOn = folderPickOn(undefined, registry.primaryEnvironmentId, isWebMode());
+  const [browsing, setBrowsing] = useState(false);
+  const title = `Add code to ${from.label}`;
+  function took(path: string, environmentId: string) {
+    const known = workspaceStore.workspaces.find(w => w.environmentId === environmentId && sameProjectPath(w.path, path));
+    if (known) setPicked({ host: environmentId, workspaceId: known.id, name: known.name, made: false });
+    else setFolder({ path, environmentId });
+  }
   function pick() {
     setNote(null);
     setError(null);
-    pickFolder?.(undefined, (path, environmentId) => {
-      const known = workspaceStore.workspaces.find(w => w.environmentId === environmentId && sameProjectPath(w.path, path));
-      if (known) setPicked({ host: environmentId, workspaceId: known.id, name: known.name, made: false });
-      else setFolder({ path, environmentId });
-    }, `Add code to ${from.label}`);
+    if (browseOn) setBrowsing(true);
+    else pickFolder?.(undefined, took, title);
   }
   const started = useRef(false);
   useEffect(() => {
@@ -250,6 +260,14 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
             </RadioGroup>
           </Bones>
         )}
+        {picked && (
+          <Bones label={`Adding ${picked.name}`}>
+            <label className={row + " flex gap-2 text-[13px]"}>
+              <Checkbox checked disabled aria-label={picked.name} />
+              <span className="min-w-0">{picked.name}</span>
+            </label>
+          </Bones>
+        )}
         <LinkStatus jobs={unavailable} model={model} />
         {canPick && (
           <Button data-new-folder="" size="sm" variant="ghost" disabled={pending}
@@ -268,6 +286,13 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
           </p>
         )}
         <ErrorLine error={words.join(" ") || null} />
+        {browseOn && browsing && (
+          <RemoteFolderDialog environmentId={browseOn} title={title} onClose={() => setBrowsing(false)}
+            onPick={path => {
+              setBrowsing(false);
+              took(path, browseOn);
+            }} />
+        )}
         {folder && (
           <NewWorkspaceDialog path={folder.path} environmentId={folder.environmentId} onClose={() => setFolder(null)}
             onCreated={workspace => {

@@ -692,6 +692,16 @@ can press either. If the home refuses the link, the folder stays a
 workspace with its own tab and the dialog says so in one line. Clone by
 URL and a new empty repo are not offered, because Docket has no such act.
 
+At /ui the chooser is the host's folder browser (`RemoteFolderDialog`),
+opened inside Add code as New workspace's dialog is, so Escape closes it
+alone and the ticks stay. Until Docket lists the new folder its row is a
+bone. In New workspace the **Project** select lists jobs only where this
+window may call `workspace.create`.
+
+A new folder with no remote lives on its own computer alone. Threads on
+that computer reach it. A Work thread on the box cannot: `repo_open` has
+nothing to copy it from.
+
 Under `src/renderer/src/oneDocket/`, `features/pages/ProjectCode.tsx`
 and `frame/WorkspaceRow.tsx` open `features/combine/AddDialog.tsx`.
 `useWorkspaceLinks` reads the home’s list and takes replacement pushes.

@@ -14,6 +14,20 @@ import { Button } from "../../../components/ui/button";
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 vi.mock("../../../components/ui/toaster", () => ({ loadToast: async () => toast }));
 vi.mock("../../../lib/tcserver/projects", async (real) => ({ ...await real<object>(), createWorkspace: vi.fn() }));
+// The page at /ui: its host's folders, in a dialog of the app's own.
+const web = vi.hoisted(() => ({ on: false }));
+vi.mock("../../../lib/nativeWeb", async (real) => ({ ...await real<object>(), isWebMode: () => web.on }));
+vi.mock("../../../chrome/RemoteFolderDialog", async () => {
+  const { Modal } = await import("../../../chrome/Modal");
+  const { Button } = await import("../../../components/ui/button");
+  return {
+    RemoteFolderDialog: ({ environmentId, title, onClose, onPick }: { environmentId: string; title: string; onClose(): void; onPick(path: string): void }) => (
+      <Modal title={`${title} on ${environmentId}`} onClose={onClose}>
+        <Button onClick={() => onPick("/srv/tools")}>Use this folder</Button>
+      </Modal>
+    ),
+  };
+});
 const go = vi.fn();
 const job = { id: "campus", environmentId: "box", name: "Campus", path: "/job", kind: "work", sector: "campus", git: false, createdAt: 1 } as const;
 const code = { id: "site", environmentId: "box", name: "Site", linkId: "wl_site", path: "/site", git: true, createdAt: 2 };
@@ -47,6 +61,7 @@ function Window({ data = input }: { data?: GroupInput }) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  web.on = false;
   for (const key of Object.keys(localStorage)) if (key.startsWith("docket.oneDocket.links.v1.")) localStorage.removeItem(key);
   vi.clearAllMocks();
   for (const env of registry.environments()) registry.remove(env.id);
@@ -709,6 +724,72 @@ it("hides the new folder button where this window may not make a workspace", asy
   click("Add code…");
   expect(screen.getAllByRole("checkbox").length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "New code folder…" })).toBeNull();
+});
+
+it("closes only the Add workspace dialog on Escape and returns focus to Add code", async () => {
+  const box = connect("box");
+  render(<Picker pick={picks(fresh.path)} />);
+  await reply(box, []);
+  click("Add code…");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
+  button("New code folder…").focus();
+  click("New code folder…");
+  const inner = screen.getByRole("dialog", { name: "Add tools" });
+  await waitFor(() => expect(inner.contains(document.activeElement)).toBe(true));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add tools" })).toBeNull());
+  const outer = screen.getByRole("dialog", { name: "Add code to Campus" });
+  await waitFor(() => expect(document.activeElement).toBe(button("New code folder…")));
+  expect(screen.getByRole("checkbox", { name: "Site" }).getAttribute("aria-checked")).toBe("true");
+  expect(createWorkspace).not.toHaveBeenCalled();
+});
+
+it("shows the new folder's row as a bone until Docket lists it", async () => {
+  const box = connect("box");
+  vi.mocked(createWorkspace).mockResolvedValue(fresh);
+  const view = render(<Picker pick={picks(fresh.path)} />);
+  await reply(box, []);
+  click("Add code…");
+  click("New code folder…");
+  click("Add workspace");
+  const busy = () => document.querySelector('[role="dialog"] [data-region][aria-busy="true"]');
+  await waitFor(() => expect(busy()).not.toBeNull());
+  expect(screen.queryByRole("checkbox", { name: "Tools" })).toBeNull();
+  view.rerender(<Picker pick={picks(fresh.path)} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
+  const made = await screen.findByRole("checkbox", { name: "Tools" });
+  await waitFor(() => expect(made.getAttribute("aria-checked")).toBe("true"));
+  expect(busy()).toBeNull();
+});
+
+it("browses the host's folders inside Add code at /ui and keeps what was ticked", async () => {
+  web.on = true;
+  vi.spyOn(registry, "primaryEnvironmentId", "get").mockReturnValue("box");
+  const box = connect("box");
+  const pick = vi.fn();
+  vi.mocked(createWorkspace).mockResolvedValue(fresh);
+  const view = render(<Picker pick={pick} />);
+  await reply(box, []);
+  click("Add code…");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Site" }));
+  click("New code folder…");
+  expect(pick).not.toHaveBeenCalled();
+  const outer = screen.getByText("Add code to Campus").closest<HTMLElement>('[role="dialog"]')!;
+  const browse = screen.getByRole("dialog", { name: "Add code to Campus on box" });
+  await waitFor(() => expect(browse.contains(document.activeElement)).toBe(true));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add code to Campus on box" })).toBeNull());
+  expect(outer.isConnected).toBe(true);
+  click("New code folder…");
+  click("Use this folder");
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Add tools" })).toBeTruthy());
+  click("Add workspace");
+  await waitFor(() => expect(createWorkspace).toHaveBeenCalledExactlyOnceWith("box", fresh.path));
+  view.rerender(<Picker pick={pick} data={{ ...input, workspaces: [...input.workspaces, fresh] }} />);
+  const made = await screen.findByRole("checkbox", { name: "Tools" });
+  await waitFor(() => expect(made.getAttribute("aria-checked")).toBe("true"));
+  expect(screen.getByRole("checkbox", { name: "Site" }).getAttribute("aria-checked")).toBe("true");
+  expect(outer.isConnected).toBe(true);
+  expect(box.pendingMethods()).toEqual([]);
 });
 
 it("opens on the folder dialog once when New… named the project", async () => {
