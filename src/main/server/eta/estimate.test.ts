@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadEta } from '@shared/contract-eta'
 import { earliest, hold, moved, settle, WEAK_RANGE_MAX, spreadOf, threadEta, whyMoved, type Glance, type Shown } from './estimate'
 import type { TrackStep } from './track'
-import { RANGE_UP_Z, type WorkLeft } from './work'
+import { JOB_RANGE_Z, RANGE_UP_Z, type WorkLeft } from './work'
 
 const MIN = 60_000
 const NOW = Date.UTC(2026, 11, 7, 21, 0)
@@ -134,6 +134,11 @@ describe('a thread time', () => {
     const s = spreadOf({ at: NOW + 60 * MIN, high: NOW + 180 * MIN }, NOW)
     expect(s.median).toBe(60 * MIN)
     expect(s.sd).toBeCloseTo(Math.log(3) / RANGE_UP_Z, 2)
+  })
+
+  it("reads a build job's spread off its 90th point", () => {
+    const s = spreadOf({ at: NOW + 60 * MIN, high: NOW + 180 * MIN, job: { now: 'build' } }, NOW)
+    expect(s.sd).toBeCloseTo(Math.log(3) / JOB_RANGE_Z, 2)
   })
 })
 

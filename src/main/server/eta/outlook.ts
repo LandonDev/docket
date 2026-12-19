@@ -40,7 +40,7 @@ export interface OutlookChild {
   /** it has its result: nothing is left of it */
   done: boolean
   /** its time as shown, when it is working or stopped on a limit with a known reset */
-  eta?: (Pick<Eta, 'at' | 'low' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'> }) | null
+  eta?: (Pick<Eta, 'at' | 'low' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'>; job?: unknown }) | null
   /** it has not started: the sibling it waits for (null: a free slot), and the length a thread like it runs */
   queued?: { after: string | null; whole: Length | null } | null
   /** it runs on another host: it holds and frees no slot here */

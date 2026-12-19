@@ -12,7 +12,7 @@ import {
   type JobInput
 } from './job'
 import { Model, phiInv } from './model'
-import { phaseKey, tailOf, workLeft, type WorkFacts } from './work'
+import { JOB_RANGE_Z, phaseKey, tailOf, workLeft, type WorkFacts } from './work'
 
 const min = 60000
 const f: WorkFacts = {
@@ -228,8 +228,8 @@ it('puts the range at the 10th and 90th points of past misses on each side, from
   const key = 'calib/job/landing/a/own'
   // No misses: the lean's spread both ways.
   const none = ends(m, key, 60 * min)
-  expect(none.high / (60 * min)).toBeCloseTo(Math.exp(1.28))
-  expect(none.low / (60 * min)).toBeCloseTo(Math.exp(-1.28))
+  expect(none.high / (60 * min)).toBeCloseTo(Math.exp(JOB_RANGE_Z))
+  expect(none.low / (60 * min)).toBeCloseTo(Math.exp(-JOB_RANGE_Z))
   // Six long and four short at the job level: the long side holds more of the finishes and spreads wider.
   for (let k = 0; k < 6; k++) m.add('calibUp/job/build-a/a/likely/w0', Math.exp(0.5))
   for (let k = 0; k < 4; k++) m.add('calibDown/job/build-a/a/likely/w0', Math.exp(0.2))
@@ -249,8 +249,19 @@ it('calls a forecast weak for thin evidence alone, however wide its range', () =
   const m = model()
   const thin = forecastJob(f, m, i)!
   expect(thin.stage.weak).toBe(true)
+  // Five or more of everything it reads: no longer thin, and a range wider than the time does not make it weak.
+  const seen = new Set<string>()
+  const [get, read] = [m.get.bind(m), m.read.bind(m)]
+  m.get = (key) => (seen.add(key), get(key))
+  m.read = (key) => (seen.add(key), read(key))
+  // Twice: what it learns opens the master's rounds, read only then.
+  for (const pass of [1, 2]) {
+    seen.clear()
+    forecastJob(f, m, i)
+    for (const key of seen) if (!key.startsWith('calib') && !(get(key)?.n ?? 0)) for (let k = 0; k < 10 * pass; k++) m.add(key, 5 * min)
+  }
   for (let k = 0; k < 20; k++) m.add('calibUp/job/build-a/a/likely/w0', Math.exp(3))
   const wide = forecastJob(f, m, i)!
   expect(wide.high - wide.low).toBeGreaterThan(wide.left)
-  expect(wide.stage.weak).toBe(thin.stage.weak)
+  expect(wide.stage.weak).toBe(false)
 })

@@ -42,7 +42,7 @@ if (import.meta.main && process.argv.includes('--ranges')) {
   const trial: import('../src/main/server/eta/jobTrial').Trial = JSON.parse(
     gunzipSync(readFileSync(new URL('../src/main/server/eta/jobReplay.fixture.json.gz', import.meta.url))).toString()
   )
-  const seed = option('seed', 'fit')
+  const seed = option('seed', 'fit') // `committed` (or any other value) scores jobSeed.json
   const stats = seed === 'fit' ? fitJobs(trial, 'all') : (await import('../src/main/server/eta/jobSeed.json')).default
   const results = trialResults(trial, 'all', stats).filter((r) => r.job.scope === 'lands')
   console.log('| Builds | Period | Mark | Jobs | Held | high/left | low/left | truth/left |')

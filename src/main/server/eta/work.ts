@@ -566,6 +566,8 @@ export function workLeft(f: WorkFacts, model: Model, blend?: Blend | null): Work
 export const NO_LIMIT_ROUNDS = 2
 export const RANGE_UP_Z = 1.6
 export const RANGE_DOWN_Z = 1.7
+/** A build job's range sits at its 10th and 90th points (job.ts `ends`): a reader that turns its far end back into a spread divides by this. */
+export const JOB_RANGE_Z = 1.2816
 
 /** How long a thread has worked, in three bands: the range's two sides are kept by it. */
 const workedBand = (worked: number): string => (worked < 15 * 60_000 ? 'w0' : worked < 60 * 60_000 ? 'w15' : 'w60')

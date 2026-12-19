@@ -1,7 +1,7 @@
 import { ETA_STEPS_MAX, type Eta, type EtaAfter, type EtaMoveWhy, type EtaWait, type ThreadEta } from '@shared/contract-eta'
 import type { JobWork } from './job'
 import { isWorking, type TrackStep } from './track'
-import { RANGE_UP_Z, type WorkLeft } from './work'
+import { JOB_RANGE_Z, RANGE_UP_Z, type WorkLeft } from './work'
 
 /**
  * A thread's work left as clock times (docs/agents/etas.md "The clock"):
@@ -183,11 +183,11 @@ export function earliest(t: Pick<ThreadNow, 'now' | 'status' | 'waits'>): number
   return t.status === 'queued' && t.waits?.start ? minute(Math.max(t.now, t.waits.start.at)) : agents
 }
 
-/** The middle and spread (of logs) of what is left, read back off a time and the far end of its range (work.ts `RANGE_UP_Z`), less what a review with no round limit widened it by. */
-export function spreadOf(eta: Pick<Eta, 'at' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'> }, now: number): { median: number; sd: number } {
+/** The middle and spread (of logs) of what is left, read back off a time and the far end of its range (work.ts `RANGE_UP_Z`, a build job's `JOB_RANGE_Z`), less what a review with no round limit widened it by. */
+export function spreadOf(eta: Pick<Eta, 'at' | 'high'> & { basis?: Pick<Eta['basis'], 'noLimit'>; job?: unknown }, now: number): { median: number; sd: number } {
   const median = Math.max(eta.at - now, MIN)
   const high = Math.max(eta.high - (eta.basis?.noLimit ?? 0) - now, median)
-  return { median, sd: Math.max(Math.log(high / median) / RANGE_UP_Z, 0.15) }
+  return { median, sd: Math.max(Math.log(high / median) / (eta.job ? JOB_RANGE_Z : RANGE_UP_Z), 0.15) }
 }
 
 // ── what is shown: holding a time, and saying it is late ──────────────

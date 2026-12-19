@@ -12,7 +12,8 @@ import {
   weigh,
   workLeft,
   type WorkFacts,
-  type WorkLeft
+  type WorkLeft,
+  JOB_RANGE_Z
 } from './work'
 
 const MIN = 60_000
@@ -184,14 +185,14 @@ export function ends(m: Model, key: string, left: number): { low: number; high: 
     if (n < SIDE_MIN) continue
     const side = (stat: typeof up) => {
       const share = (stat?.n ?? 0) / n
-      // The 10% beyond the end is all on this side: the share of it a side's half-normal leaves out.
+      // A tenth of all finishes lies beyond each end; a side holding a tenth or less ends on the time itself.
       if (!stat || share <= 0.1) return 0
       return stat.mean * Math.sqrt(Math.PI / 2) * phiInv(1 - 0.05 / share)
     }
     return { low: left * Math.exp(-side(down)), high: left * Math.exp(side(up)) }
   }
   const spread = m.read(key)?.sd ?? 1
-  return { low: left * Math.exp(-1.28 * spread), high: left * Math.exp(1.28 * spread) }
+  return { low: left * Math.exp(-JOB_RANGE_Z * spread), high: left * Math.exp(JOB_RANGE_Z * spread) }
 }
 
 /** For a sum use the mean, limiting the effect of a few very long waits.

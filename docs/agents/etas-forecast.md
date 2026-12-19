@@ -45,13 +45,17 @@ restatement with the thread's reason when available.
 
 `job.ts` `ends` sets the range's two ends at the 10th and 90th points of
 where past builds truly finished against this forecast at this stage.
-Each job end teaches `calibUp/<key>` and `calibDown/<key>` one sample a
-quarter: how far the shown time missed, on its own side (work.ts
-`calibrate`). `ends` reads the nearest level of the key with ten samples
-on the two sides together, splits the 10% outside the range by each
-side's share, and turns each side's mean miss into its point as a
-half-normal would. With fewer than ten at every level, it falls back to
-the key's own spread at ±1.28. The sum of each stage's worst case is
+Each job end teaches `calibUp/job/…/<band>` and `calibDown/job/…/<band>`
+one sample a quarter: how far the shown time missed, on its own side
+(work.ts `calibrate`). `ends` reads the parent levels, so the three
+worked bands pool. It takes the nearest level with ten samples on the
+two sides together. Each end leaves a tenth of past finishes beyond it;
+a side's share of the misses sets how far out its end sits, as a
+half-normal over that side's mean miss. A side with a tenth of the
+misses or fewer puts its end on the time itself. With fewer than ten at
+every level, `ends` falls back to the key's own spread at
+±`JOB_RANGE_Z` (1.2816). Readers that turn a job's far end back into a
+spread (`spreadOf`, the host's `queuedLength`) divide by the same z. The sum of each stage's worst case is
 gone; it made ranges ten hours wide.
 
 The host shows a weak forecast's range in the time's place only while it
@@ -66,7 +70,10 @@ they judge the time as the host shows it. `jobGuard.test.ts`
 `rangeFailures` holds every cell of at least 30 builds to 70–92% held
 and to a median `high/left` of 4 at the first reading, 3.5 at a quarter
 and three quarters, and 3.3 at half. On the old code it fails eleven
-cells: the old `high/left` ran 6.6 to 10.6 after the first reading.
+cells: the old `high/left` ran 6.6 to 10.6 after the first reading. The guard is in sample: the
+side keys are fitted on the same traces it scores, so it proves the
+shape, not the hold on unseen weeks. The final week of the replay, run
+long, held 73–86%.
 
 ## Progress
 
@@ -93,7 +100,8 @@ second fits each model before the final seven days, compares both with
 the recorded board and writes the all-round seed. Omit `--seed all` to
 compare without writing. `--ranges` prints, for each mark, how often
 the range held the real finish and the median `high/left` and `low/left`
-(`jobReplay.ts` `rangeScore`); `--seed all` scores the committed seed. A replay reading cannot see a later verdict,
+(`jobReplay.ts` `rangeScore`) under a fresh fit; `--ranges --seed
+committed` scores the committed seed instead. A replay reading cannot see a later verdict,
 fix or sibling finish. The replay uses the recorded turn estimate when
 the job model has no review to price. It keeps the old wait evidence
 and cannot reconstruct every tick or message the host sent.

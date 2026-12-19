@@ -119,6 +119,7 @@ export const EtaStageSchema = z.object({
   cap: z.number().int().optional(),
   between: z.boolean().optional(),
   ends: z.object({ build: z.number().int().optional(), review: z.number().int().optional(), landing: z.number().int().optional() }).optional(),
+  /** Show the range in the time's place: thin evidence and a range at most 90 minutes wide (the host's `rangeShown`). */
   weak: z.boolean().optional()
 })
 export type EtaStage = z.infer<typeof EtaStageSchema>

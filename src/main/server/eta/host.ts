@@ -49,7 +49,7 @@ import { resetOf, slotFor, waitsFor } from './waits'
 import { roundsFor, recordRound } from './rounds'
 import { EtaHistory } from './history'
 import { ESTIMATE_WORDS_VERSION, WORK_ROWS, foldRefusal, foldReviewer, foldTrack, isWorking, newTrack, prevWorkSql, REVIEW_ASK_SQL, sawWork, turnAt, workedAt, type Track, type TrackFact } from './track'
-import { calibKey, calibrate, landingKey, ownLevel, phaseKey, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
+import { calibKey, calibrate, JOB_RANGE_Z, landingKey, ownLevel, phaseKey, RANGE_UP_Z, runKey, startLength, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
 
 /**
@@ -2649,7 +2649,7 @@ export class Etas {
     const between = !!track.rest?.turned && this.between(meta, open, now)
     const job = track.run || between ? this.jobHost.forecast(meta, track, facts, now, open, between, turn?.left) : null
     const work = job?.work ?? turn
-    if (work) return { median: work.left, sd: Math.max(Math.log(Math.max(work.high, work.left) / Math.max(work.left, 1)) / RANGE_UP_Z, 0.15), n: work.samples }
+    if (work) return { median: work.left, sd: Math.max(Math.log(Math.max(work.high, work.left) / Math.max(work.left, 1)) / (job?.work ? JOB_RANGE_Z : RANGE_UP_Z), 0.15), n: work.samples }
     const minutes = this.plannedMinutes.get(meta.id)
     const type = meta.threadType ?? 'chat'
     const history = jobLength(this.model, type, meta)
