@@ -1,6 +1,7 @@
 import type { Principal } from '@shared/capabilities'
 import type { SettingsHome } from '@shared/contract'
-import { SEED_BOOK, bookProblem, type ReviewBook, type ReviewBookState } from '@shared/reviewBook'
+import { SEED_BOOK, bookProblem, forEngine, recipeFor, type ReviewBook, type ReviewBookState, type WorkKind } from '@shared/reviewBook'
+import type { Recipe } from '@shared/reviewRecipe'
 import { needClearRefusal } from '../needClear'
 
 /**
@@ -35,4 +36,28 @@ export function bookRefusal(book: ReviewBook | null): string | null {
 /** `reviewRecipes.get`'s answer: his book, or today's ways until he saves one. */
 export function bookState(stored: ReviewBook | null, home: SettingsHome | null): ReviewBookState {
   return { book: stored ?? SEED_BOOK, overridden: stored !== null, ...(home ? { home } : {}) }
+}
+
+/** Where a thread's review stands in his book: its project's and workspace's linkId, and its batch's named kind. */
+export interface BookPlaceOf {
+  project: string | null
+  workspace: string | null
+  /** The master's standing `review.recipe`, when its batch names one. */
+  batch: string | null
+}
+
+/**
+ * The engine's two doors onto his book (reviews/engine.ts `recipes`, `recipeFor`): every kind he keeps, as an engine
+ * runs it (`forEngine`: a seat that is off left out, All pass as a count), and the kind a thread's review takes when
+ * it names none, nearest first (`recipeFor`). `read` is the registry's book; null is today's ways.
+ */
+export function bookForEngine<T>(read: () => ReviewBook | null, placeOf: (thread: T) => BookPlaceOf) {
+  const book = (): ReviewBook => read() ?? SEED_BOOK
+  return {
+    recipes: (): Recipe[] => book().recipes.map((r) => forEngine(r)),
+    recipeFor: (thread: T, kind: WorkKind): string => {
+      const at = placeOf(thread)
+      return recipeFor(book(), { batch: at.batch, project: at.project, workspace: at.workspace, kind }).recipe.id
+    }
+  }
 }

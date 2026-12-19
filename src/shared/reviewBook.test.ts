@@ -6,7 +6,6 @@ import {
   addSeat,
   bookProblem,
   forEngine,
-  kindOfWork,
   moveSeat,
   onSeats,
   ownTables,
@@ -96,7 +95,7 @@ describe('his edits', () => {
     book = withDefault(book, { scope: 'workspace', linkId: 'w1' }, 'docs', 'council')
     const after = removeRecipe(book, 'screens')
     expect(after.recipes.map((r) => r.id)).toEqual(['council'])
-    expect(after.defaults).toEqual({ plumbing: 'council', plan: 'council', docs: 'council' })
+    expect(after.defaults).toEqual({ plumbing: 'council', security: 'council', plan: 'council', docs: 'council' })
     expect(after.projects).toEqual({})
     expect(after.workspaces).toEqual({ w1: { docs: 'council' } })
     expect(bookProblem(after)).toBeNull()
@@ -159,16 +158,5 @@ describe('a skip for one review', () => {
     expect(skipsProblem(council, ['codex:gpt-6.3-astra'])).toBeNull()
     expect(skipsProblem(council, ['codex:gpt-9'])).toBe('codex:gpt-9 is not a reviewer of Council')
     expect(skipsProblem(council, council.seats.map((s) => `${s.provider}:${s.model}`))).toBe('A review needs one reviewer left in')
-  })
-})
-
-describe('kind of work', () => {
-  it('reads it from the subject', () => {
-    expect(kindOfWork({ plan: true, paths: ['src/renderer/a.tsx'] })).toBe('plan')
-    expect(kindOfWork({ paths: ['src/main/a.ts', 'src/renderer/src/a.tsx'] })).toBe('screens')
-    expect(kindOfWork({ paths: ['ios/TempCode/A.swift'] })).toBe('screens')
-    expect(kindOfWork({ paths: ['docs/a.md', 'docs/agents/b.md'] })).toBe('docs')
-    expect(kindOfWork({ paths: ['docs/a.md', 'src/main/a.ts'] })).toBe('plumbing')
-    expect(kindOfWork({})).toBe('plumbing')
   })
 })

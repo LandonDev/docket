@@ -18,7 +18,7 @@ const flush = async (n = 8): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r))
 }
 
-function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; head?: () => string; files?: string[] }) {
+function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; recipes?: Recipe[]; recipeFor?: ReviewsDeps['recipeFor']; head?: () => string; files?: string[] }) {
   const db = new DatabaseSync(':memory:')
   const store = createReviewStore(db)
   const metas = new Map<string, SessionMeta>()
@@ -97,7 +97,8 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
     registry,
     canRun,
     treesRoot: '/trees',
-    recipes: () => [opts.recipe ?? COUNCIL],
+    recipes: () => opts.recipes ?? [opts.recipe ?? COUNCIL],
+    recipeFor: opts.recipeFor,
     now: () => clock,
     git: {
       branchOf: async () => 'feature',
@@ -480,5 +481,44 @@ describe('the engine\'s rules', () => {
     } as unknown as Parameters<typeof seatsAgain>[0]
     expect(seatsAgain(review)).toEqual([1, 2, 3])
     expect(seatsAgain({ ...review, recipe: { ...COUNCIL, again: { who: 'all', memory: 'fresh' } } })).toEqual([0, 1, 2, 3])
+  })
+})
+
+describe('his one-review skip and his book (slice 4)', () => {
+  it('stops a seat he skips mid-read, names it, and closes the round on the rest', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'hang' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    const review = r.store.newestFor('T')!
+    expect(r.engine.skip(review.id, 1, true)).toBeNull()
+    expect(await answer).toMatch(/^PASSED round 1 on Opus 9/)
+    const after = r.store.newestFor('T')!
+    expect(after.skips).toEqual([1])
+    expect(after.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'his-skip' })
+    expect(r.interrupted).toHaveLength(1)
+  })
+
+  it('keeps one seat in, and refuses a seat the review has not or a review that is over', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang', [ASTRA]: 'hang' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    void r.engine.request(r.thread, {})
+    await flush()
+    const id = r.store.newestFor('T')!.id
+    expect(r.engine.skip(id, 0, true)).toBeNull()
+    expect(r.engine.skip(id, 1, true)).toBe('refused: a review needs one reviewer left in')
+    expect(r.engine.skip(id, 7, true)).toBe('refused: Council has no seat 8')
+    expect(r.engine.skip(id, 0, false)).toBeNull()
+    expect(r.store.newestFor('T')!.skips).toEqual([])
+    expect(r.engine.skip('rv_none', 0, true)).toBe('refused: no such review')
+    r.engine.stop(id)
+    expect(r.engine.skip(id, 0, true)).toBe('refused: this review is over')
+  })
+
+  it('takes the kind his book gives the thread when it names none, and the named one over it', async () => {
+    const screens = { ...COUNCIL, id: 'screens', name: 'Screens', seats: [COUNCIL.seats[0]] }
+    const asked: string[] = []
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipes: [COUNCIL, screens], files: ['src/renderer/src/a.tsx'], recipeFor: (_thread, kind) => (asked.push(kind), kind === 'screens' ? 'screens' : null) })
+    await r.engine.request(r.thread, {})
+    expect(asked).toEqual(['screens'])
+    expect(r.store.newestFor('T')!.recipeId).toBe('screens')
   })
 })

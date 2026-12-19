@@ -203,6 +203,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("reviews.kinds", "reviews", "Kinds of review", "Kinds of review", "every", "box", [], "list"),
   e("reviews.work.screens", "reviews", "Kind of work", "Screens", "every", "box"),
   e("reviews.work.plumbing", "reviews", "Kind of work", "Plumbing", "every", "box"),
+  e("reviews.work.security", "reviews", "Kind of work", "Security", "every", "box"),
   e("reviews.work.plan", "reviews", "Kind of work", "Plans", "every", "box"),
   e("reviews.work.docs", "reviews", "Kind of work", "Docs", "every", "box"),
   e("reviews.places", "reviews", "Kind of work", "Workspaces and projects", "workspace", "box", [], "open"),

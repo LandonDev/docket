@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { COUNCIL, RecipeSchema, RecipeSeatSchema, SCREENS, effortAllowed, type Recipe, type RecipeSeat as Seat } from './reviewRecipe'
 import type { ReviewRule } from './standingRules'
+import { WORK_KINDS, type WorkKind } from './contract-reviews'
 
 /**
  * The book of reviews (docs/agents/reviews.md "Recipes he edits"): his kinds of review and which kind each kind of
@@ -10,9 +11,10 @@ import type { ReviewRule } from './standingRules'
  * and names a kind.
  */
 
-/** What a review looks at, read from its subject (`kindOfWork`) unless the caller says. */
-export const WORK_KINDS = ['screens', 'plumbing', 'plan', 'docs'] as const
-export type WorkKind = (typeof WORK_KINDS)[number]
+export { WORK_KINDS, type WorkKind } from './contract-reviews'
+
+/** The kinds of work he gives a kind of review in Settings, in their order: `other` (a change of no files) follows everywhere's. */
+export const TABLED_KINDS = ['screens', 'plumbing', 'security', 'plan', 'docs'] as const satisfies readonly WorkKind[]
 
 /** A seat as he keeps it: `off` takes a reviewer out without losing its row. An engine never sees an off seat. */
 export const SavedSeatSchema = RecipeSeatSchema.extend({ off: z.boolean().optional() })
@@ -39,7 +41,7 @@ export type ReviewBook = z.infer<typeof ReviewBookSchema>
 /** The book until he saves one: today's ways. Council is the four delegates; a screen gets Opus alone at 9. */
 export const SEED_BOOK: ReviewBook = {
   recipes: [COUNCIL, SCREENS],
-  defaults: { screens: 'screens', plumbing: 'council', plan: 'council', docs: 'council' },
+  defaults: { screens: 'screens', plumbing: 'council', security: 'council', plan: 'council', docs: 'council' },
   workspaces: {},
   projects: {}
 }
@@ -219,22 +221,6 @@ export function skipsProblem(recipe: SavedRecipe, skips: readonly string[]): str
   const on = onSeats(recipe).map(seatKey)
   for (const skip of skips) if (!on.includes(skip)) return `${skip} is not a reviewer of ${recipe.name}`
   return on.some((key) => !skips.includes(key)) ? null : 'A review needs one reviewer left in'
-}
-
-/** The paths that make a change a screen's, and the ones that make it docs alone. */
-const SCREEN_PATHS = ['src/renderer/', 'ios/']
-const DOC_PATHS = ['docs/']
-
-/**
- * The kind of work a subject is, when the caller did not say: a plan file is `plan`; a change that touches the
- * renderer or the phone is `screens`; one under docs alone is `docs`; else `plumbing`.
- */
-export function kindOfWork(subject: { plan?: boolean; paths?: readonly string[] }): WorkKind {
-  if (subject.plan) return 'plan'
-  const paths = subject.paths ?? []
-  if (paths.some((p) => SCREEN_PATHS.some((under) => p.startsWith(under)))) return 'screens'
-  if (paths.length && paths.every((p) => DOC_PATHS.some((under) => p.startsWith(under)))) return 'docs'
-  return 'plumbing'
 }
 
 /** The places that keep a table of their own, for "Different in N places". */

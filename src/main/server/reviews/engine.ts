@@ -55,6 +55,9 @@ export interface ReviewsDeps {
   canRun: CanRunDeps | ((thread: SessionMeta | undefined) => CanRunDeps)
   /** His recipes beside the built-in ones (slice 4); the built-in ones until then. */
   recipes?: () => readonly Recipe[]
+  /** The kind of review a thread's review gets when it names none: his book's tables for its project, workspace and
+   *  kind of work (reviews/recipes.ts `bookRecipes`). Absent: the first recipe. */
+  recipeFor?: (thread: SessionMeta, kind: WorkKind) => string | null
   /** Where each round's checkout goes: this instance's own. */
   treesRoot: string
   now?: () => number
@@ -254,6 +257,30 @@ export class Reviews {
     return [findingLine(f), '', quoted(f.body, true), '', `Raised in round ${f.round} by ${by}. ${f.state === 'open' ? 'Open.' : `${f.state} in round ${f.closedRound}.`}${f.category ? ` (${f.category})` : ''}`].join('\n')
   }
 
+  /**
+   * His press on one seat of one review (`reviews.skip`): skipped, it reads no more in this review, and a reader at
+   * work now stops and is named "skipped by you"; put back, it reads from the next round. One seat stays in. The
+   * recipe itself is not changed. A refusal is said in words; null when it is done.
+   */
+  skip(reviewId: string, seat: number, skip: boolean): string | null {
+    const review = this.deps.store.get(reviewId)
+    if (!review) return 'refused: no such review'
+    if (!reviewOpen(review.state)) return 'refused: this review is over'
+    if (!review.recipe.seats[seat]) return `refused: ${review.recipe.name} has no seat ${seat + 1}`
+    const skips = skip ? [...new Set([...review.skips, seat])].sort((a, b) => a - b) : review.skips.filter((i) => i !== seat)
+    if (skips.length >= review.recipe.seats.length) return 'refused: a review needs one reviewer left in'
+    this.deps.store.setReview(reviewId, { skips })
+    const round = review.rounds[review.rounds.length - 1]
+    const now = round?.seats.find((s) => s.seat === seat)
+    if (skip && round && now && (now.state === 'reading' || now.state === 'queued')) {
+      if (now.reviewerId) void this.deps.registry.interrupt(now.reviewerId).catch(() => {})
+      this.endSeat(reviewId, now, { state: 'skipped', why: 'his-skip' })
+      this.seatDone(reviewId, round.n)
+    }
+    this.tellChanged(reviewId)
+    return null
+  }
+
   /** Stop a review: its reviewers stop and it is over. */
   stop(reviewId: string): void {
     const review = this.deps.store.get(reviewId)
@@ -303,13 +330,14 @@ export class Reviews {
   }
 
   private async begin(caller: SessionMeta, thread: SessionMeta, args: ReviewRequest): Promise<string | { reviewId: string; round: number; bundle: MergeBundle; repo: string }> {
-    const recipe = recipeNamed(args.recipe ?? DEFAULT_RECIPE_ID, this.recipes())
-    if (!recipe) return `refused: no recipe named ${args.recipe}. Recipes here: ${this.recipes().map((r) => r.name).join(', ')}.`
-    const problems = recipeProblems(recipe)
-    if (problems.length) return `refused: the ${recipe.name} recipe cannot run: ${problems.join('; ')}.`
     const subject = await this.subjectOf(thread, args.branch)
     if (typeof subject === 'string') return subject
     const { bundle, repo } = subject
+    const workKind = args.kind ?? workKindOf(bundle.files)
+    const recipe = recipeNamed(args.recipe ?? this.deps.recipeFor?.(thread, workKind) ?? DEFAULT_RECIPE_ID, this.recipes())
+    if (!recipe) return `refused: no recipe named ${args.recipe}. Recipes here: ${this.recipes().map((r) => r.name).join(', ')}.`
+    const problems = recipeProblems(recipe)
+    if (problems.length) return `refused: the ${recipe.name} recipe cannot run: ${problems.join('; ')}.`
     const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
     const id = `rv_${randomBytes(6).toString('hex')}`
     this.deps.store.create({
@@ -325,7 +353,7 @@ export class Reviews {
       recipeId: recipe.id,
       recipe,
       skips: [],
-      workKind: args.kind ?? workKindOf(bundle.files),
+      workKind,
       builder: { provider: thread.provider, model: thread.model, effort: thread.reasoning ?? null },
       state: 'reading',
       until: null,
