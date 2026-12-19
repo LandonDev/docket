@@ -190,6 +190,11 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
     else onClose();
     onAdded(first.job.key, first.code.key);
   }
+  // One line: what became of a folder made here, then why the link failed.
+  const words: string[] = [];
+  if (alone) words.push(`${alone} was added as its own workspace.`);
+  if (showError) words.push(error.message || "Couldn’t add the repo. Try again.");
+  if (note) words.push(note);
   return (
     <>
       <ModalBody ref={body} className="min-h-0 gap-3">
@@ -260,11 +265,7 @@ function Body({ model, from, body, initialChoice, choosing, onClose, onAdded, pe
             {first && `Threads in ${first.job.label} will work in ${new Intl.ListFormat("en").format(selected.map(p => p.code.label))}.`}
           </p>
         )}
-        <ErrorLine error={[
-          alone && `${alone} was added as its own workspace.`,
-          showError && (error.message || "Couldn’t add the repo. Try again."),
-          note,
-        ].filter(Boolean).join(" ") || null} />
+        <ErrorLine error={words.join(" ") || null} />
         {folder && (
           <NewWorkspaceDialog path={folder.path} environmentId={folder.environmentId} onClose={() => setFolder(null)}
             onCreated={workspace => {
