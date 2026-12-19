@@ -102,7 +102,10 @@ export const MARKED_LANDS_AT_FULL_ACCESS =
   "refused: landing runs this branch's own typecheck and git hooks as the app, with no approval asked, and this thread is not at full access. Say in your reply that the branch is ready; he lands it, or gives this thread full access."
 
 /** The branch a marked root thread's own worktree is made on (sessions.ts create, orchestration.ts `worktreeFor`). */
-export const linkBranch = (sessionId: string): string => `tc/link-${sessionId}`
+export const linkBranch = (sessionId: string, grant?: string): string => `tc/link-${sessionId}${grant ? '-' + grant : ''}`
+
+export const ticketBranch = (t: { id: string; grant: string; keyed?: boolean }): string =>
+  linkBranch(t.id, t.keyed ? t.grant : undefined)
 
 /**
  * A marked thread lands the branch its own worktree was made on, and nothing else: never another branch of his, never

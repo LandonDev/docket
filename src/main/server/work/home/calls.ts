@@ -52,9 +52,12 @@ export function mountStandInCalls(work: Work, deps: WorkDeps): Work {
   const { of, call } = tools
   tools.of = session => {
     const mounted = of(session)
-    if (mounted && session.scope === 'work' && mounted.scope.workspaceId) {
+    if (mounted && mounted.scope.workspaceId) {
       const open = repos.tool(session.id)
-      if (open) mounted.tools.push(open)
+      if (open) {
+        mounted.tools.push(open)
+        if (session.scope !== 'work') mounted.tools.push(repos.listTool(session.id))
+      }
     }
     const row = mounted && rowOf(mounted.scope.workspaceId)
     if (mounted && row && session.scope === 'work') mounted.tools.push({

@@ -1,3 +1,4 @@
+import { ticketBranch } from '../work/links/rule'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { ClientRequest, ServerPush } from '@shared/contract'
@@ -267,7 +268,7 @@ export class SessionMover {
       if (!source) throw new Error('This computer cannot verify the project’s job and private checkout.')
       const { cwd, ticket } = source
       const wip = await snapshot(cwd)
-      if (!wip || wip.branch !== `tc/link-${rootId}` || wip.leftOut.length)
+      if (!wip || wip.branch !== ticketBranch(ticket) || wip.leftOut.length)
         throw new Error('Cannot move the whole private branch. Save any excluded changes and try again.')
       const git = host.git ?? runGit
       await git(cwd, ['update-ref', `refs/docket/wip/${rootId}`, wip.commit])

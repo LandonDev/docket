@@ -586,6 +586,69 @@ async function linkedRepo() {
   return { owner, tree, ws, thread, call, link, list }
 }
 
+it('opens two live shelf entries, reads origin HEAD and promotes only the requested repo', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const { thread, call, tree, owner, ws } = await linkedRepo()
+    const repo = join(root, 'repo')
+    localGit(root, 'clone', '-q', tree, repo)
+    const second = await peer.registry.createWorkspace(repo, 'Second', { linkId: 'wl_3456789abcd0' })
+    const firstProject = await peer.registry.createProject(second.id, 'First', 'local')
+    const home = await peer.registry.createProject(second.id, 'Newer', 'local')
+    await peer.registry.create({ projectId: home.id, threadType: 'chat' }, { eager: false })
+    const invoke = (mode: string, projectId?: string) => peer.work.tools.call(thread, 'repo_open',
+      { workspaceId: second.id, mode, projectId }, new AbortController().signal)
+    const other = addLink(box.db, { workHost: 'box', workWorkspaceId: 'elsewhere', workSector: 'cosmic',
+      workName: 'Elsewhere', codeHost: 'box', codeWorkspaceId: 'second', codeName: 'Second', codeLinkId: second.linkId! })
+    await expect(invoke('read')).rejects.toThrow(/not linked/)
+    const grant = addLink(box.db, { ...other, workWorkspaceId: owner.id, workName: owner.name, workSector: job.sector })
+    await call()
+    const first = peer.store.getSession(thread.id)!.openedRepo!
+    localGit(tree, 'commit', '--allow-empty', '-qm', 'new origin head')
+    const branches = localGit(repo, 'branch', '--list')
+    const read = await invoke('read')
+    const detached = peer.store.getSession(thread.id)!.openedRepos![1]
+    expect(read.structuredContent).toMatchObject({ mode: 'read', branch: null, repo: second.id, projectId: home.id })
+    expect(localGit(detached.cwd, 'rev-parse', 'HEAD')).toBe(localGit(tree, 'rev-parse', 'HEAD'))
+    expect(localGit(detached.cwd, 'branch', '--show-current')).toBe('')
+    expect(localGit(repo, 'branch', '--list')).toBe(branches)
+    await expect(invoke('write', firstProject.id)).rejects.toThrow(/changed/)
+    const write = await invoke('write')
+    expect(write.structuredContent).toMatchObject({ branch: `tc/link-${thread.id}-${grant.id}`, mode: 'write' })
+    const row = peer.store.getSession(thread.id)!
+    expect(row.openedRepo).toEqual(first)
+    expect(row.openedRepos?.map(r => r.workspaceId)).toEqual([ws.id, second.id])
+    expect(localGit(detached.cwd, 'branch', '--show-current')).toBe('')
+    await expect(peer.registry.projectSites!.departure(thread.id)).rejects.toThrow(/only one/)
+    dropLink(box.db, grant)
+    await expect(invoke('write')).rejects.toThrow(/not linked/)
+    await expect(call()).resolves.toHaveProperty('content')
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('a repo-side thread can open a sibling only through the live link from its own job', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const { owner, tree, ws, link } = await linkedRepo()
+    const other = join(root, 'other')
+    localGit(root, 'clone', '-q', tree, other)
+    const second = await peer.registry.createWorkspace(other, 'Other', { linkId: 'wl_3456789abcd0' })
+    const project = await peer.registry.createProject(second.id, 'Other', 'local')
+    addLink(box.db, { ...link, codeWorkspaceId: 'other', codeLinkId: second.linkId! })
+    const session = await peer.registry.create({ threadType: 'chat', scope: 'work',
+      fromJob: { host: 'box', workspaceId: owner.id }, workspaceId: ws.id }, { eager: false })
+    await peer.registry.prepareRepoTools!(session.id)
+    const run = (name: string, args: Record<string, unknown>) => peer.work.tools.call(session, name, args, new AbortController().signal)
+    expect((await run('repo_list', {})).structuredContent).toMatchObject({ repos: expect.arrayContaining([expect.objectContaining({ workspaceId: second.id })]) })
+    const opened = await run('repo_open', { workspaceId: second.id, projectId: project.id })
+    expect(opened.structuredContent).toMatchObject({ projectId: project.id, repo: second.id })
+    const now = peer.store.getSession(session.id)!
+    await peer.registry.checkOpenedRepo!(now)
+    dropLink(box.db, link)
+    await expect(peer.registry.checkOpenedRepo!(now)).rejects.toThrow(/changed/)
+  } finally { vi.unstubAllEnvs() }
+})
+
 it('keeps the first checkout for old readers and rolls back a second open during a move', async () => {
   const { thread } = await linkedRepo()
   const first = { linkId: 'a', sector: job.sector, workspaceId: 'one', projectId: null, target: 'main', base: '/a', cwd: '/read', mode: 'read' as const, branch: null }
@@ -625,7 +688,7 @@ it('opens only the live job link, keeps its private tree and press rule through 
     expect(updated).toMatchObject({ scope: 'work', cwd: thread.cwd })
     expect(repo.workspaceId).toBe(ws.id)
     expect(repo.cwd).not.toBe(tree)
-    expect(localGit(repo.cwd, 'branch', '--show-current')).toBe('tc/link-' + thread.id)
+    expect(localGit(repo.cwd, 'branch', '--show-current')).toBe(`tc/link-${thread.id}-${link.id}`)
     writeFileSync(join(repo.cwd, 'private.txt'), 'code')
     expect(localGit(tree, 'rev-parse', 'HEAD')).toBe(before)
     expect(localGit(tree, 'status', '--porcelain')).toBe('')
@@ -1052,7 +1115,8 @@ it.each([false, true])('moves a private branch and a waiting act to a fresh stan
     expect(localGit(copy, 'status', '--porcelain')).toBe('')
     expect(localGit(copy, 'rev-parse', ref)).toBe(wip.commit)
     expect(localGit(fresh, 'rev-parse', 'HEAD')).toBe(wip.head)
-    expect(localGit(fresh, 'branch', '--show-current')).toBe('tc/link-' + id)
+    expect(localGit(fresh, 'branch', '--show-current')).toBe(opened ? `tc/link-${id}-${ticket.grant}` : 'tc/link-' + id)
+    if (opened) await peer.registry.checkOpenedRepo!(row)
     expect(readFileSync(join(fresh, 'old.txt'), 'utf8')).toBe('changed')
     expect(readFileSync(join(fresh, 'new.txt'), 'utf8')).toBe('untracked')
     if (opened) {
