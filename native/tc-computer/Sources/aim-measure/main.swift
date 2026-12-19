@@ -388,6 +388,7 @@ Task { @MainActor in
     switch mode {
     case "--scratch": ScratchApp.run(secret: CommandLine.arguments.last ?? "")
     case "--proof": await Proof.run()
+    case "--wake": await Wake.run()
     default: await Measure.run()
     }
 }
@@ -646,5 +647,53 @@ enum Proof {
             }
         }
         return n > 0 ? (sum / n * 10).rounded() / 10 : -1
+    }
+}
+
+/// The display asleep, then woken as an aim begins: the aim must survive the wake's display notice.
+@MainActor
+enum Wake {
+    static func sh(_ path: String, _ args: [String]) -> Process {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        try? p.run()
+        return p
+    }
+
+    static func run() async {
+        let idle = Measure.idleSeconds()
+        guard idle >= 120 else {
+            print("skipped: the person is active (idle \(Int(idle)) s)")
+            exit(3)
+        }
+        var lines: [AimOut] = []
+        var notices = 0
+        let engine = AimEngine(options: .init(out: URL(fileURLWithPath: "/tmp/aim-wake"), watch: false)) { lines.append($0) }
+        engine.start()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { notices += 1 }
+        }
+        sh("/usr/bin/pmset", ["displaysleepnow"]).waitUntilExit()
+        await Measure.wait(6)
+        let asleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        // wake it as an aim begins
+        let wake = sh("/usr/bin/caffeinate", ["-u", "-t", "2"])
+        engine.begin(t0: EventClock.now, via: "wake")
+        await Measure.wait(5)
+        let survived = engine.session != nil
+        engine.cancel(why: "end")
+        wake.waitUntilExit()
+        let out: [String: Any] = ["displayAsleepBefore": asleep, "screenNotices": notices, "aimSurvivedWake": survived,
+                                  "lines": lines.compactMap { l -> String? in
+                                      switch l {
+                                      case .started: return "started"
+                                      case .cancelled(let why): return "cancelled \(why)"
+                                      case .refused(let why): return "refused \(why)"
+                                      default: return nil
+                                      }
+                                  }]
+        print(String(decoding: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]), as: UTF8.self))
+        exit(0)
     }
 }
