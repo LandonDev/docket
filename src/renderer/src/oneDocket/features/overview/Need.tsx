@@ -8,7 +8,9 @@ import { linkMay } from '../../../lib/linkMayCore'
 import { actionFailed } from '../../../lib/threadActionToast'
 import { rowVerb, useBusy } from '../../../surfaces/threads/master/MasterRow'
 import type { ThreadRef } from '../../ports'
-import { ClearNeed, clearTargets, useClearable } from '../clearNeed'
+import { HeldTip } from '../../../components/heldTip'
+import type { NeedTarget } from '../activity/activity'
+import { CLEAR_NEED, ClearNeed, clearHeld, clearTargets, useClearable } from '../clearNeed'
 import { facts } from './facts'
 import type { Need } from './model'
 import { owner } from './owner'
@@ -25,13 +27,26 @@ function useFix(need: Need) {
   return { verb, ...useBusy(verb ? () => verb.run().catch((error: unknown) => actionFailed(verb.failed, title, error)) : undefined) }
 }
 
+/** Clear where this window may not clear: drawn off, the reason its tip, so the row never jumps when it may. */
+function ClearOff({ targets, title }: { targets: readonly NeedTarget[]; title: string }) {
+  const why = clearHeld(targets) ?? 'This window may not clear it. Clear it from a computer that manages this one.'
+  return (
+    <HeldTip held={why}>
+      <Button variant="ghost" size="sm" disabled aria-label={`${CLEAR_NEED} for ${title}`} aria-description={why}>
+        {CLEAR_NEED}
+      </Button>
+    </HeldTip>
+  )
+}
+
 /**
- * One thread that waits on him: whose it is, what it needs in words (the
- * row's own line, the one its tab says), the one act, and Clear, plain at
- * rest. A press on the row opens the thread, where its question or its
- * held item is; Answer says so for a question. A held thread's way on is a
- * press here. Clear puts away the row's own need and performs nothing
- * (features/clearNeed.tsx).
+ * One thread that waits on him, in the side column's shape at every width: its name, and under it on the name's
+ * text edge its place and what it needs in words (the row's own line, as its tab says it); at the row's end the
+ * one act and Clear, both at rest. The view is named Needs you, so a plain ask keeps its amber mark and its
+ * words and drops the mark's word; Failed, Stopped and the rest keep theirs. A press on the row opens the
+ * thread, where its question or its held item is; a held thread's way on is a press here. Clear puts away the
+ * row's own need and performs nothing (features/clearNeed.tsx); where this window may not clear, it is drawn
+ * off with the reason in its tip.
  */
 export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   need: Need
@@ -43,9 +58,13 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   const id = useId()
   const title = row.title || 'Untitled thread'
   const lines = facts(item, words)
-  const clear = useClearable()(clearTargets(item, false))
+  const targets = clearTargets(item, false)
+  const clear = useClearable()(targets)
   const fix = useFix(need)
   const asks = row.status === 'waiting' || !!row.askNeed
+  const mark = lines.shown ?? { state: 'waiting' as const }
+  // "Needs you" is the view's name: the mark and what it needs say the rest.
+  const plain = mark.state === 'waiting' && !mark.word && !!lines.reason
   return (
     <div className="ov-need" data-thread-row="">
       <ItemButton
@@ -59,12 +78,12 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
       />
       <div className="ov-need-name">
         <div id={id}>
-          <Title item={item} />
+          <Title item={item} oneLine />
         </div>
-        <Place item={item} grouped />
-      </div>
-      <div className="ov-need-words" id={id + '-need'}>
-        {lines.shown ? <StatusMark {...lines.shown} detail={lines.reason} /> : <StatusMark state="waiting" />}
+        <div className="ov-need-words" id={id + '-need'}>
+          <Place item={item} grouped />
+          <StatusMark {...mark} word={plain ? false : mark.word} detail={lines.reason} />
+        </div>
       </div>
       <div className="ov-acts">
         {fix.verb ? (
@@ -76,7 +95,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
             {asks ? 'Answer' : 'Open'}
           </Button>
         )}
-        {clear && <ClearNeed words targets={clear} title={title} />}
+        {clear ? <ClearNeed words targets={clear} title={title} /> : targets.length > 0 && <ClearOff targets={targets} title={title} />}
         <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
           <PanelRight />
         </Button>

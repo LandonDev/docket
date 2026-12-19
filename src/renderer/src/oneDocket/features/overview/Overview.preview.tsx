@@ -41,7 +41,7 @@ export function scene(count = 12): ActivitySnapshot {
   const due = (minutes: number, worked: number, total: number) =>
     ({ at: now + minutes * minute, low: now + (minutes - 4) * minute, high: now + (minutes + 9) * minute, asOf: now,
       progress: { worked: worked * minute, total: total * minute, rate: 1 } }) as ActivityRow['forecast']
-  const running = (elapsed: number) => ({ status: 'running', activeElapsed: elapsed * minute, busySince: now - elapsed * minute }) as const
+  const running = (elapsed: number) => ({ status: 'running', atWork: 1, activeElapsed: elapsed * minute, busySince: now - elapsed * minute }) as const
   const child = (id: string, title: string, extra: Partial<ActivityRow> = {}, repo = 'catalogue') => row(id, repo, title, { master: ref('edition'), ...extra })
   const rows = [
     row('edition', 'Garden', 'Prepare the new edition', {

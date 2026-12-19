@@ -1,6 +1,6 @@
 import type { MasterNeed } from '@shared/mastersRules'
 import { SessionStatusSchema } from '@shared/events'
-import { activityRoots, batchPass, passWords, section as sidebarSection, working, type Item as ActivityItem } from '../sidebar/scope'
+import { activityRoots, batchPass, passCount, section as sidebarSection, working, type Item as ActivityItem } from '../sidebar/scope'
 import { boardGroupOf, type BoardGroupId } from '../../../surfaces/threads/master/boardModel'
 import { threadKey } from '../../navigation/routes'
 import type { ThreadRef, WorkspaceRef } from '../../ports'
@@ -33,8 +33,9 @@ export type Item = {
   pins: Pin[]
   children: Item[]
   pending: ActivityRow['pendingChildren']
-  /** What its batch row says: the pass while one runs, the whole count at rest (sidebar/scope.ts `passWords`). */
-  batch: ReturnType<typeof passWords>
+  /** A master's count on its progress line, the side column's words (sidebar/scope.ts `passCount`): "2/4 threads"
+   *  while a pass runs, the whole count between passes. */
+  count: string
   /** The pass now on, counted: its threads at rest with their result, of its threads. Zero of zero with none on. */
   pass: { done: number; total: number }
   /** The threads of the pass now on, by key: the ones a master's block asks times for. Empty with none on. */
@@ -113,7 +114,7 @@ export function dataset(
       state: group === 'Needs you' || group === 'Running' || group === 'Waiting' ? group : 'Finished',
       pins: [...(pins.get(key)?.values() ?? [])].sort((a, b) => b.ts - a.ts),
       children: [],
-      batch: passWords(pass),
+      count: passCount(pass),
       pass: { done: pass.done, total: pass.total },
       inPass: pass.total ? [...pass.ids] : []
     }
@@ -145,7 +146,7 @@ export type BatchThread = { key: string; ref: ThreadRef; title: string; group: B
 
 /**
  * A master's threads of the pass now on, in the board's own groups (`boardGroupOf`): the ones that need him, then
- * the ones at work with the soonest finish first, are drawn; the ones waiting are a count. A thread at rest is on
+ * the ones at work in the order their runs began, are drawn; the ones waiting are a count. A thread at rest is on
  * the board alone, and one finished in an earlier pass is in the whole count and nowhere here (batchPass.ts).
  */
 export function batchThreads(item: Item): { shown: BatchThread[]; waiting: number } {
@@ -163,11 +164,13 @@ export function batchThreads(item: Item): { shown: BatchThread[]; waiting: numbe
     const group = boardGroupOf({ status: status.success ? status.data : 'queued' }, { wait: null, blocked: false })
     if (group !== 'landed') rows.push({ key: threadKey(child.ref), ref: child.ref, title: child.title, group, status: child.status })
   }
+  // The one that needs him leads; the rest hold the order their runs began in, so no row moves when a finish
+  // does. A thread with no row yet has no start: it stands last.
   const rank = (row: BatchThread) => (row.group === 'needs' ? 0 : 1)
-  const due = (row: BatchThread) => (row.item && liveForecast(row.item)?.at) ?? Infinity
+  const began = (row: BatchThread) => (row.item ? row.item.row.busySince ?? row.item.row.createdAt ?? 0 : Infinity)
   const shown = rows
     .filter((row) => row.group !== 'waiting')
-    .sort((a, b) => rank(a) - rank(b) || due(a) - due(b) || a.key.localeCompare(b.key))
+    .sort((a, b) => rank(a) - rank(b) || began(a) - began(b) || a.key.localeCompare(b.key))
   return { shown, waiting: rows.length - shown.length }
 }
 
@@ -218,18 +221,22 @@ export function running(items: readonly Item[], spaces: readonly Space[]): Place
   return [...places.values()].filter((place) => place.masters.length + place.threads.length > 0)
 }
 
-/** The live transcripts Overview holds at once (live.ts shares the same four with a peek and the Work docks). */
+/** The live fields Overview holds at once: panels and masters' composers (live.ts shares the same four with a
+ *  peek and the Work docks). */
 export const LIVE_MAX = 4
 
 /**
- * Which threads are live panels: the ones he picked, newest pick first, then the threads at work with no
- * master in the page's order, four in all. A pick names a thread on the page: one that left is dropped.
+ * Which threads are live, four in all: the fields he types in (`held`: one with focus or words never gives up
+ * its slot), then his picks, newest first, then each master's own composer, then the threads at work with no
+ * master, in the page's order. A master's key is its composer under its block; any other is a panel. A key names
+ * a thread on the page: one that left is dropped. A pick that finds no room waits as a brief.
  */
-export function livePanels(picks: readonly string[], places: readonly Place[]): string[] {
+export function livePanels(picks: readonly string[], places: readonly Place[], held: readonly string[] = []): string[] {
   const loose = places.flatMap((place) => place.threads.map((item) => item.key))
+  const masters = places.flatMap((place) => place.masters.map((item) => item.key))
   const batch = places.flatMap((place) => place.masters.flatMap((master) => batchThreads(master).shown.filter((t) => t.item).map((t) => t.key)))
-  const known = new Set([...loose, ...batch])
-  return [...new Set([...picks.filter((key) => known.has(key)), ...loose])].slice(0, LIVE_MAX)
+  const known = new Set([...loose, ...masters, ...batch])
+  return [...new Set([...held, ...picks, ...masters, ...loose].filter((key) => known.has(key)))].slice(0, LIVE_MAX)
 }
 
 export type Need = { item: Item; words?: string }

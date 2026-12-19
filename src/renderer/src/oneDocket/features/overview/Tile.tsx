@@ -4,7 +4,6 @@ import { Button } from '../../../components/ui/button'
 import { ItemButton } from '../../../components/ui/item'
 import { StatusMark } from '../../../components/ui/status'
 import { clocked } from '../activity/activity'
-import { Elapsed } from '../activity/Elapsed'
 import { sameData } from '../../../lib/keptValue'
 import { ModelMark } from '../../../surfaces/threads/ModelMark'
 import type { ThreadRef } from '../../ports'
@@ -61,7 +60,7 @@ export const Tile = memo(
         />
         <div className="ov-head">
           <div id={id}>
-            <Title item={item} />
+            <Title item={item} oneLine />
           </div>
           <div className="ov-acts">
             {clear && (
@@ -87,10 +86,10 @@ export const Tile = memo(
                 <div className="ov-busy">
                   <StatusMark state="working" word={false} />
                   <span className="truncate">{lines.busy}</span>
-                  {clocked(row) && <Elapsed row={row} />}
                 </div>
               )}
-              <Finish item={item} now={now} panel={!!children} elapsed={!lines.busy && clocked(row)} />
+              {/* One progress line, the same in every panel: the time spent, the percent and bar, about when. */}
+              <Finish item={item} now={now} panel={!!children} elapsed={clocked(row)} />
             </div>
           </div>
           {children}

@@ -3,13 +3,15 @@ import '../../../lib/tcserver/workspaces'
 import { cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BatchEta } from '@server/shared/contract-eta'
-import { dueClock } from '@shared/etaWords'
+import { dueClock, noFinishWords } from '@shared/etaWords'
 import { TooltipProvider } from '../../../components/ui/tooltip'
 import { registry } from '../../../lib/connection'
 import { devRenders } from '../../../lib/devRenders'
 import { sessionStore } from '../../../lib/tcserver/store'
 import { HeadCells } from '../../../surfaces/threads/master/boardTimes'
 import { selectActivity, type ActivityRow, type ActivitySnapshot } from '../activity/activity'
+import { ActivityLine } from '../sidebar/ActivityLine'
+import { activityRoots } from '../sidebar/scope'
 import { Batch } from './Batch'
 import { dataset, needing, type Item } from './model'
 
@@ -47,24 +49,24 @@ function rows(lead: Partial<ActivityRow> = {}): ActivityRow[] {
       pendingChildren: [{ ref: ref('Cover'), title: 'Cover', status: 'running' }, { ref: ref('Errata'), title: 'Errata', status: 'queued' }],
       ...lead
     }),
-    member('Slow', { status: 'running', latestStep: 'Drawing the maps', forecast: time(40) }),
-    member('Quick', { status: 'running', latestStep: 'Checking names', forecast: time(5) }),
+    member('Slow', { status: 'running', latestStep: 'Drawing the maps', forecast: time(40), busySince: now - 30 * minute }),
+    member('Quick', { status: 'running', latestStep: 'Checking names', forecast: time(5), busySince: now - 10 * minute }),
     member('Asks', { status: 'waiting', needsYou: true, latestStep: 'Which licence?', clear: [{ ref: ref('Asks'), own: 'waiting' }] }),
     member('Queued', { status: 'queued' }),
     member('Landed'),
     member('Earlier', { updatedAt: now - 80 * minute })
   ]
 }
-function items(lead: Partial<ActivityRow> = {}) {
-  const snapshot: ActivitySnapshot = { version: 1, revision: 1, hosts: [host], rows: rows(lead) }
-  // The window's own clock on the rows, as the activity port applies it.
-  const timed = { ...snapshot, rows: selectActivity(snapshot, {}, now) }
-  return dataset(timed, undefined, undefined, {}, 0)
+// The window's own clock on the rows, as the activity port applies it.
+function snapshot(lead: Partial<ActivityRow> = {}): ActivitySnapshot {
+  const raw: ActivitySnapshot = { version: 1, revision: 1, hosts: [host], rows: rows(lead) }
+  return { ...raw, rows: selectActivity(raw, {}, now) }
 }
+const items = (lead: Partial<ActivityRow> = {}) => dataset(snapshot(lead), undefined, undefined, {}, 0)
 const acts = () => ({ open: vi.fn(), pick: vi.fn(), inspect: vi.fn() })
 function mount(item: Item, extra: Partial<React.ComponentProps<typeof Batch>> = {}) {
   const props = acts()
-  const view = render(<TooltipProvider><Batch item={item} now={now} picked={[]} {...props} {...extra} /></TooltipProvider>)
+  const view = render(<TooltipProvider><Batch item={item} now={now} visible picked={[]} bar={false} {...props} {...extra} /></TooltipProvider>)
   return { ...view, ...props, block: view.container.querySelector<HTMLElement>('.ov-batch')! }
 }
 
@@ -97,20 +99,56 @@ it('fills the bar by the host’s percent for a pass of unequal threads, not by 
   expect(block.querySelector('.ov-batch-progress strong')!.textContent).toBe('Estimated progress ' + filled)
 })
 
-it('draws no fill and no percent while the batch has no estimate, and invents no time', () => {
-  const lead = items({ forecast: null }).items[0]
-  const { block } = mount(lead)
+it('draws no bar and no percent with no estimate, and says No finish yet with why in its tip', () => {
+  // A thread of the batch has no estimate: the host holds the batch's finish.
+  const held = { title: 'Slow', more: 0, why: 'no-time' } as const
+  const { block, unmount } = mount(items({ forecast: null, heldBy: held }).items[0])
   const line = block.querySelector('.ov-batch-progress')!
-  expect(line.querySelector<HTMLElement>('.ov-bar > span')!.style.width).toBe('0%')
-  expect(line.textContent).toBe('1/7 threads')
+  // An empty track would read as nought: there is none.
+  expect(line.querySelector('.ov-bar')).toBeNull()
+  expect(line.querySelector('strong')).toBeNull()
+  expect(line.textContent).toBe('1/7 threads' + 'No finish yet')
+  expect(line.querySelector('[data-no-finish]')!.getAttribute('aria-description')).toBe(noFinishWords(held))
+  unmount()
+  // With no finish and nothing said to hold it, the line is the count alone: no time is made up.
+  const bare = mount(items({ forecast: null }).items[0])
+  expect(bare.block.querySelector('.ov-batch-progress')!.textContent).toBe('1/7 threads')
+  expect(bare.block.querySelector('.ov-bar')).toBeNull()
+  bare.unmount()
+  // A computer out of reach says its one word where the time would stand.
+  const off = mount({ ...items({ forecast: null, heldBy: held }).items[0], host: { state: 'offline' } })
+  expect(off.block.querySelector('.ov-batch-progress')!.textContent).toBe('1/7 threads' + 'Offline')
+})
+
+it('reads its progress line as the side column’s card does for the same master, word for word', () => {
+  const held = { title: 'Slow', more: 0, why: 'no-time' } as const
+  for (const lead of [{}, { forecast: null, heldBy: held }] as Partial<ActivityRow>[]) {
+    const data = items(lead)
+    const master = data.items[0]
+    const block = mount(master)
+    const said = block.block.querySelector('.ov-batch-progress')!.textContent
+    const bar = block.block.querySelector('.ov-bar')?.getAttribute('data-progress') ?? null
+    block.unmount()
+    // The same row as the tab's side column holds it.
+    const side = activityRoots(undefined, snapshot(lead), undefined, {}, 0).get(master.key)!
+    const card = render(
+      <TooltipProvider>
+        <ActivityLine item={side} offline={false} current={false} showHost={false} section="" expanded={false} toggle={() => {}} open={() => {}} />
+      </TooltipProvider>
+    )
+    const fold = card.container.querySelector('.local-batch')!
+    expect(fold.querySelector('.local-pair')!.textContent).toBe(said)
+    expect(fold.querySelector('.local-progress')?.getAttribute('data-progress') ?? null).toBe(bar)
+    card.unmount()
+  }
 })
 
 it('lists the threads at work as the board groups them, and none that wait their turn or are at rest', () => {
   const { block } = mount(items().items[0])
   const list = within(block).getByRole('list', { name: 'Threads at work in Lead' })
   const titles = [...list.querySelectorAll('.ov-chip .ov-title')].map((node) => node.textContent)
-  // The one that needs him, then the ones at work, the soonest finish first, then the one with no row yet.
-  expect(titles).toEqual(['Asks', 'Quick', 'Slow', 'Cover'])
+  // The one that needs him, then the ones at work in the order their runs began, then the one with no row yet.
+  expect(titles).toEqual(['Asks', 'Slow', 'Quick', 'Cover'])
   for (const gone of ['Queued', 'Landed', 'Earlier', 'Errata']) expect(within(block).queryByText(gone)).toBeNull()
   // Each says its step and its own time.
   const quick = within(list).getByText('Quick').closest('.ov-chip')!
@@ -164,20 +202,23 @@ it('opens the master on a press of the block, picks a thread on a press of its r
   fireEvent.click(within(block).getByText('Cover').closest('button')!)
   expect(inspect).toHaveBeenLastCalledWith(ref('Cover'))
   expect(pick).toHaveBeenCalledOnce()
-  // Picked, its row is pressed.
-  rerender(<TooltipProvider><Batch item={lead} now={now} picked={[quick.key]} open={open} pick={pick} inspect={inspect} /></TooltipProvider>)
-  expect(within(block).getByText('Quick').closest('button')!.getAttribute('aria-pressed')).toBe('true')
+  // Picked, its row is pressed and keeps its name alone: its panel under the block says the step and the time.
+  rerender(<TooltipProvider><Batch item={lead} now={now} visible picked={[quick.key]} bar={false} open={open} pick={pick} inspect={inspect} /></TooltipProvider>)
+  const pressed = within(block).getByText('Quick').closest('button')!
+  expect(pressed.getAttribute('aria-pressed')).toBe('true')
+  expect(pressed.textContent).toBe('Quick')
+  expect(within(block).getByText('Slow').closest('button')!.textContent).toContain('Drawing the maps')
 })
 
 it('draws again only for a change of its own data', () => {
   const first = items().items[0]
   const props = acts()
-  const view = render(<Batch item={first} now={now} picked={[]} {...props} />)
+  const view = render(<Batch item={first} now={now} visible picked={[]} bar={false} {...props} />)
   const before = devRenders.overviewBatch
   // The same facts in new objects, as a push that changed another thread hands over.
-  view.rerender(<Batch item={items().items[0]} now={now} picked={[]} {...props} />)
+  view.rerender(<Batch item={items().items[0]} now={now} visible picked={[]} bar={false} {...props} />)
   expect(devRenders.overviewBatch).toBe(before)
-  view.rerender(<Batch item={items({ latestStep: 'Seven chapters are set.' }).items[0]} now={now} picked={[]} {...props} />)
+  view.rerender(<Batch item={items({ latestStep: 'Seven chapters are set.' }).items[0]} now={now} visible picked={[]} bar={false} {...props} />)
   expect(devRenders.overviewBatch).toBe(before + 1)
 })
 
@@ -190,4 +231,18 @@ it('names a thread’s repo on its row only where it is another than its master�
   expect(block.querySelector('.ov-batch-facts .ov-space')!.textContent).toBe('seed-catalogue')
   expect(place('Quick')).toBeUndefined()
   expect(place('Slow')).toBe('garden-site')
+})
+
+it('says the master’s newest status line where its row has no words of its own, and the row’s where it has', () => {
+  // At rest over a working batch, with no post since its turn began: the row carries no step.
+  const quiet = items({ latestStep: null }).items[0]
+  const none = mount(quiet)
+  expect(none.block.querySelector('[data-master-line]')).toBeNull()
+  none.unmount()
+  const told = mount(quiet, { line: 'Research is in; five screen builds continue.' })
+  expect(told.block.querySelector('[data-master-line]')!.textContent).toBe('Research is in; five screen builds continue.')
+  told.unmount()
+  // With words on its row the block says those, as the side column does.
+  const own = mount(items().items[0], { line: 'An older line' })
+  expect(own.block.querySelector('[data-master-line]')!.textContent).toBe('Six chapters are set and two are in review.')
 })

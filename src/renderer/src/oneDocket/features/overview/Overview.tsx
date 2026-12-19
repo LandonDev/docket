@@ -14,6 +14,8 @@ import { useLastSeen, useSeenFloor } from '../../../lib/sessionSeen'
 import { useMinuteClock } from '../../../lib/turnClock'
 import { provisional } from '../../navigation/host'
 import { threadKey } from '../../navigation/routes'
+import { threadsAtWork } from '../../identity'
+import { draftField } from '../../../lib/composerDrafts'
 import { inWorkspaceOrder, tabOrder, workspaceRows } from '../../frame/rows'
 import type { FramePorts, Store, ThreadRef } from '../../ports'
 import type { ActivitySnapshot } from '../activity/activity'
@@ -23,7 +25,7 @@ import { returnRow, type Identity, type Result } from '../returnControls/sequenc
 import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Batch } from './Batch'
-import { alone, batchThreads, dataset, flatten, livePanels, needing, running, views, watched, type Item, type Need, type Place, type View } from './model'
+import { alone, batchThreads, dataset, flatten, LIVE_MAX, livePanels, needing, running, views, watched, type Item, type Need, type Place, type View } from './model'
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { NeedRow } from './Need'
 import { Panel } from './Panel'
@@ -52,7 +54,7 @@ const sample = ['Preparing a report', 'Review the changes', 'Check the latest re
       pins: [],
       children: [],
       pending: [],
-      batch: { count: '', all: null },
+      count: '',
       pass: { done: 0, total: 0 },
       inPass: [],
       orphanResult: false,
@@ -80,7 +82,7 @@ function Panels({ items, live, ...props }: Omit<TileProps, 'item' | 'open'> & {
       {shown.length > 0 && (
         <div className="ov-panels" data-live={shown.length}>
           {shown.map((item) => (
-            <div className="ov-cell" key={item.key}>
+            <div className="ov-cell" key={item.key} data-live-key={item.key} data-live-id={item.row.ref.sessionId}>
               <Panel {...rest} item={item} open={open} />
             </div>
           ))}
@@ -132,6 +134,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const [view, setView] = useState<View>(views[0])
   // The threads he made live panels, newest pick first.
   const [picks, setPicks] = useState<string[]>([])
+  // The live fields he types in: one with focus or words keeps its slot against a new pick.
+  const [held, setHeld] = useState<string[]>([])
   const list = useRef<HTMLDivElement>(null)
   const keys = useRowKeys(list, '[data-overview-key]')
   const returning = useRef(false)
@@ -163,20 +167,26 @@ export function Overview({ ports }: { ports: FramePorts }) {
     [data, layout.order]
   )
   const places = useMemo(() => running(data.items, spaces), [data, spaces])
+  const briefOf = (item: Item) => {
+    const { host, sessionId } = item.row.ref
+    return feed?.masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
+  }
   const needs = useMemo(() => needing(data.items, spaces, (item) => {
     if (!item.row.isMaster) return
-    const { host, sessionId } = item.row.ref
-    const brief = feed?.masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
+    const brief = briefOf(item)
     const cleared = item.row.clearedOfMaster
     return brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })
   }, needWords), [data, spaces, feed, now])
   // A master's head says a need only when the need is its own row's.
   const ownNeed = useMemo(() => new Map(needs.map((need) => [need.item.key, need])), [needs])
-  const live = useMemo(() => livePanels(picks, places), [picks, places])
+  const live = useMemo(() => livePanels(picks, places, held), [picks, places, held])
+  // Running counts threads at work, the tabs' counts summed (identity `threadsAtWork`), never the blocks on the
+  // page: the top row's button says the same number.
   const counts: Record<View, number> = {
-    Running: places.reduce((n, place) => n + place.masters.length + place.threads.length, 0),
+    Running: useMemo(() => threadsAtWork(ports.identity, data.items), [ports.identity, data]),
     'Needs you': needs.length
   }
+  const listed: Record<View, number> = { Running: places.length, 'Needs you': needs.length }
 
   // The page's order, for the peek's list, the keys and a thread's Previous and Next.
   const rows: SideRow[] = []
@@ -338,7 +348,23 @@ export function Overview({ ports }: { ports: FramePorts }) {
   const inspectRef = useRowAction(inspect)
   // A press on a thread of a batch, or on a brief, makes it a live panel; a second press on a batch's thread puts it away.
   const pick = useRowAction((key: string) =>
-    setPicks(picks.includes(key) && live.includes(key) ? picks.filter((k) => k !== key) : [key, ...picks.filter((k) => k !== key)].slice(0, 4)))
+    setPicks(picks.includes(key) ? picks.filter((k) => k !== key) : [key, ...picks].slice(0, LIVE_MAX)))
+  // A composer he is in, or one that holds words, keeps its live slot: a new pick waits as a brief.
+  function fieldOf(target: EventTarget) {
+    const box = target instanceof Element ? target.closest('.ov-composer') : null
+    const cell = box?.closest<HTMLElement>('[data-live-key]')
+    return box && cell ? { box, key: cell.dataset.liveKey!, id: cell.dataset.liveId! } : null
+  }
+  function hold(event: React.FocusEvent) {
+    const field = fieldOf(event.target)
+    if (field && !held.includes(field.key)) setHeld([...held, field.key])
+  }
+  function release(event: React.FocusEvent) {
+    const field = fieldOf(event.target)
+    if (!field || (event.relatedTarget instanceof Node && field.box.contains(event.relatedTarget))) return
+    const words = !!field.box.querySelector('[data-composer-input]')?.textContent?.trim() || !!draftField(field.id)?.hasChips()
+    if (!words && held.includes(field.key)) setHeld(held.filter((key) => key !== field.key))
+  }
   const pickItem = useRowAction((item: Item) => pick(item.key))
   const tile = { now, visible, inspect: inspectRef }
 
@@ -347,10 +373,12 @@ export function Overview({ ports }: { ports: FramePorts }) {
       <section key={place.space.key} className="ov-section">
         <Heading space={place.space} />
         {place.masters.map((master) => {
-          const shown = master.children.filter((child) => picks.includes(child.key) && live.includes(child.key)).map(alone)
+          // His picks of the batch stand under its block: live while a slot is free, else as briefs.
+          const shown = master.children.filter((child) => picks.includes(child.key)).map(alone)
           return (
             <Fragment key={master.key}>
-              <Batch item={master} own={ownNeed.get(master.key)} now={now} picked={live} open={openItem} pick={pick} inspect={inspectRef} />
+              <Batch item={master} own={ownNeed.get(master.key)} line={briefOf(master)?.line} now={now} visible={visible}
+                picked={picks} bar={live.includes(master.key)} open={openItem} pick={pick} inspect={inspectRef} />
               <Panels {...tile} items={shown} live={live} open={openItem} pick={pickItem} />
             </Fragment>
           )
@@ -373,7 +401,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
       </section>
     ))
   }
-  const empty = unavailable || counts[view] === 0
+  const empty = unavailable || listed[view] === 0
   return (
     <SpaceLooks value={looks}>
     <div className="ov" data-view={view}>
@@ -395,6 +423,8 @@ export function Overview({ ports }: { ports: FramePorts }) {
           className="ov-list"
           data-side={!!peek.current || undefined}
           onKeyDownCapture={peek.onKeyDown}
+          onFocusCapture={hold}
+          onBlurCapture={release}
           ref={list}
           tabIndex={-1}
           role="tabpanel"

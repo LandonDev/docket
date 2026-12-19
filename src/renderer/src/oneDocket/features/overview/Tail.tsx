@@ -95,9 +95,9 @@ const Transcript = memo(function Transcript(props: Props) {
   )
 })
 
-export function Tail({ item, visible, onStatus }: TailProps) {
-  const panel = useRef<HTMLDivElement>(null)
-  const paged = useRef<string | null>(null)
+/** A panel's live slot for its thread, and the words for a computer out of reach. The slot is one of the four
+ *  live.ts shares; a thread whose record this window holds under another computer gets none. */
+export function usePanelSlot(item: Pick<TailProps['item'], 'row' | 'host'>, visible: boolean, panel: RefObject<HTMLElement | null>) {
   const { environmentId, ref } = item.row
   const owner = useSessionMetaValue(visible ? ref.sessionId : null, meta => meta.environmentId)
   const matches = owner === environmentId && sessionStore.hostIdOf(environmentId) === ref.host
@@ -107,15 +107,23 @@ export function Tail({ item, visible, onStatus }: TailProps) {
   const state = visible && away ? hostStateNow(environmentId) : null
   const offline = away ? hostWords(state && state.link.is !== 'online' && state.link.is !== 'locked' ? state :
     { name: state?.name || 'The computer', own: false, link: { is: 'offline', since: null } }).sentence : undefined
+  return { slot, live: !!slot && slot !== snapshot, matches, owner, offline }
+}
+
+export function Tail({ item, visible, onStatus }: TailProps) {
+  const panel = useRef<HTMLDivElement>(null)
+  const paged = useRef<string | null>(null)
+  const { environmentId, ref } = item.row
+  const { slot, live, matches, owner, offline } = usePanelSlot(item, visible, panel)
   return (
     <div ref={panel} className="ov-live">
       {slot ? (
-        <Transcript key={item.key} id={ref.sessionId} live={slot !== snapshot}
+        <Transcript key={item.key} id={ref.sessionId} live={live}
           {...{ environmentId, offline, onStatus, paged }} />
       ) : visible && !matches && (offline || owner ? (
         <div className="ov-tail-line">{offline ?? 'Transcript unavailable'}</div>
       ) : <SurfaceSkeleton kind="transcript" label="Loading transcript" />)}
-      {slot && slot !== snapshot && <PanelComposer id={ref.sessionId} environmentId={environmentId} offline={!!offline} />}
+      {live && <PanelComposer id={ref.sessionId} environmentId={environmentId} offline={!!offline} />}
     </div>
   )
 }

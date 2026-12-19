@@ -169,7 +169,7 @@ it('draws the mark of a master’s child in the tab that holds its repo, when th
   ])
 })
 
-it("words a master's batch by its current pass, with the whole count only where it differs", () => {
+it("counts a master's batch by its current pass, in the side column's words, and the whole batch between passes", () => {
   const parent = activity('batch', { isMaster: true, status: 'idle', passFloor: 1_000 })
   const member = (id: string, extra: Partial<ActivityRow>) => activity(id, { master: parent.ref, createdAt: 2_000, ...extra })
   const rows = [
@@ -179,11 +179,11 @@ it("words a master's batch by its current pass, with the whole count only where 
     member('working', { status: 'running', updatedAt: 2_600 })
   ]
   const live = dataset({ version: 1, revision: 1, hosts: [], rows }, identity, undefined, {}, 0, [], [])
-  expect(live.items.find((item) => item.row.ref.sessionId === 'batch')?.batch).toEqual({ count: '1 of 2 threads', all: '3 total' })
+  expect(live.items.find((item) => item.row.ref.sessionId === 'batch')?.count).toBe('1/2 threads')
   expect(live.items.find((item) => item.row.ref.sessionId === 'batch')?.pass).toEqual({ done: 1, total: 2 })
   const rested = rows.map((row) => (row.status === 'running' ? { ...row, status: 'done' } : row))
   const still = dataset({ version: 1, revision: 1, hosts: [], rows: rested }, identity, undefined, {}, 0, [], [])
-  expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.batch).toEqual({ count: '3 threads', all: null })
+  expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.count).toBe('3 threads')
   expect(still.items.find((item) => item.row.ref.sessionId === 'batch')?.pass).toEqual({ done: 0, total: 0 })
 })
 
@@ -230,9 +230,9 @@ function busy() {
   const member = (id: string, extra: Partial<ActivityRow>) => activity(id, { master: master.ref, createdAt: 20, ...extra })
   return [
     master,
-    member('slow', { status: 'running', forecast: due(40) }),
-    member('quick', { status: 'running', forecast: due(5) }),
-    member('untimed', { status: 'running' }),
+    member('slow', { status: 'running', forecast: due(40), busySince: 300 }),
+    member('quick', { status: 'running', forecast: due(5), busySince: 700 }),
+    member('untimed', { status: 'running', busySince: 500 }),
     member('asks', { status: 'waiting', needsYou: true, clear: [{ ref: { ...at, sessionId: 'asks' }, own: 'waiting' }] }),
     member('queued', { status: 'queued' }),
     member('landed', { updatedAt: now - 1 }),
@@ -251,10 +251,14 @@ it('draws a master as its board only while its batch has threads out, and its th
   expect(leads(lead)).toBe(true)
   expect(leads(items.find((item) => item.row.title === 'alone')!)).toBe(false)
   const { shown, waiting } = batchThreads(lead)
-  // The one that needs him, then the ones at work with the soonest finish first; the queued are a count; the landed are nowhere.
+  // The one that needs him, then the ones at work in the order their runs began, never by finish time, with the
+  // one that has no row yet last; the queued are a count; the landed are nowhere.
   expect(shown.map((thread) => [thread.title, thread.group])).toEqual([
-    ['asks', 'needs'], ['quick', 'working'], ['slow', 'working'], ['soon', 'working'], ['untimed', 'working']
+    ['asks', 'needs'], ['slow', 'working'], ['untimed', 'working'], ['quick', 'working'], ['soon', 'working']
   ])
+  // A finish that moves swaps no rows.
+  const moved = dataset({ version: 1, revision: 2, hosts: [box], rows: busy().map((row) => ({ ...row, forecast: row.title === 'slow' ? due(1) : row.forecast })) }, identity, undefined, {}, 0)
+  expect(batchThreads(moved.items.find((item) => item.row.title === 'Lead')!).shown.map((thread) => thread.title)).toEqual(shown.map((thread) => thread.title))
   expect(waiting).toBe(2)
   const soon = shown.find((thread) => thread.title === 'soon')!
   expect([soon.item, soon.status]).toEqual([undefined, 'running'])
@@ -272,17 +276,33 @@ it('orders Running by workspace in the tab bar’s order, masters newest first, 
   expect(running(later.items, later.spaces).map((place) => place.threads.map((i) => i.row.title))).toEqual(places.map((place) => place.threads.map((i) => i.row.title)))
 })
 
-it('keeps four live panels: his picks first, then the threads with no master in the page’s order', () => {
+it('keeps four live fields: the ones he types in, his picks, each master’s composer, then the threads with no master', () => {
   const { items, spaces } = live()
   const places = running(items, spaces)
   const key = (title: string) => threadKey({ host: 'server', sessionId: title })
-  expect(livePanels([], places)).toEqual(['early start', 'alone', 'late start', 'chat'].map(key))
-  // A pick of a batch thread takes a slot from the last thread; a pick of one already live moves nothing out.
-  expect(livePanels([key('quick')], places)).toEqual(['quick', 'early start', 'alone', 'late start'].map(key))
-  expect(livePanels([key('chat'), key('quick')], places)).toEqual(['chat', 'quick', 'early start', 'alone'].map(key))
+  const keys = (...titles: string[]) => titles.map(key)
+  // The two masters' own composers come before the loose threads: most of his messages go to masters.
+  expect(livePanels([], places)).toEqual(keys('Lead', 'Older lead', 'early start', 'alone'))
+  // A pick of a batch thread comes first and takes the last slot; a pick of one already live moves nothing out.
+  expect(livePanels([key('quick')], places)).toEqual(keys('quick', 'Lead', 'Older lead', 'early start'))
+  expect(livePanels([key('chat'), key('quick')], places)).toEqual(keys('chat', 'quick', 'Lead', 'Older lead'))
   // A thread that left the page, and one with no row yet, hold no slot.
-  expect(livePanels([key('gone'), key('soon')], places)).toEqual(['early start', 'alone', 'late start', 'chat'].map(key))
-  expect(livePanels(['quick', 'slow', 'untimed', 'asks', 'chat'].map(key), places)).toHaveLength(4)
+  expect(livePanels([key('gone'), key('soon')], places)).toEqual(keys('Lead', 'Older lead', 'early start', 'alone'))
+  expect(livePanels(keys('quick', 'slow', 'untimed', 'asks', 'chat'), places)).toHaveLength(4)
+})
+
+it('never takes the slot of a field he types in: a new pick waits as a brief', () => {
+  const { items, spaces } = live()
+  const places = running(items, spaces)
+  const key = (title: string) => threadKey({ host: 'server', sessionId: title })
+  const keys = (...titles: string[]) => titles.map(key)
+  // He types in the fourth live field: a pick takes the slot before it, never its own.
+  expect(livePanels([key('quick')], places, [key('alone')])).toEqual(keys('alone', 'quick', 'Lead', 'Older lead'))
+  // With words in all four, a new pick finds no room.
+  const held = keys('Lead', 'Older lead', 'early start', 'alone')
+  expect(livePanels([key('quick')], places, held)).toEqual(held)
+  // A held field whose thread left the page holds nothing.
+  expect(livePanels([], places, [key('gone')])).toEqual(keys('Lead', 'Older lead', 'early start', 'alone'))
 })
 
 it('says each need once: a batch thread on its own row, and its master only for what the board raised', () => {

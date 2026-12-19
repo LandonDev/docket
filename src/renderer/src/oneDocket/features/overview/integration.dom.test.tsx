@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { registry, IDLE_STATUS } from '../../../lib/connection'
 import { HELLO } from '../../../lib/connection/testing'
@@ -184,8 +184,21 @@ it('uses the registered frame slots and live result and activity stores for an a
   const estimate = percent.textContent!.match(/\d+%/)![0]
   // The button counts what the page lists first: the threads at work. Unread is the tabs' to say.
   await waitFor(() => expect(screen.getByRole('button', { name: /Overview/ }).textContent).toMatch(/2 running$/))
-  fireEvent.click(screen.getByRole('button', { name: /Overview/ }))
+  // The button says the tabs' counts summed: the one tab's two threads at work.
+  expect(within(screen.getByRole('navigation', { name: 'Workspaces' })).getAllByText('2').length).toBeGreaterThan(0)
+  // The page's chunk may land after the button: a visit before it shows the plain list, and the next one the page.
+  const button = () => screen.getByRole('button', { name: /Overview/ })
+  const paged = () => within(screen.getByRole('region', { name: 'Overview' })).queryAllByRole('tab').length > 0
+  for (let tries = 0; tries < 40; tries++) {
+    fireEvent.click(button())
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+    if (paged()) break
+    fireEvent.click(button())
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+  }
+  expect(paged()).toBe(true)
   const overview = within(screen.getByRole('region', { name: 'Overview' }))
+  // The view's name says the same number as the button and the tab.
   await waitFor(() => expect(overview.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Running2', 'Needs you']))
   // The same estimate the side column said.
   expect(await overview.findByText(estimate)).toBeTruthy()

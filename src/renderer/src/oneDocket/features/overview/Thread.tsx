@@ -1,6 +1,6 @@
 import { dueClock, weakRange } from '@shared/etaWords'
 import { Pin, Star } from '../../../chrome/icons'
-import { Tip } from '../../../components/tip'
+import { Tip, TruncateTip } from '../../../components/tip'
 import { StatusMark, STATUS_WORD } from '../../../components/ui/status'
 import { clockTime, dayTime } from '../../../lib/duration'
 import { clocked } from '../activity/activity'
@@ -13,16 +13,25 @@ export { attention, detail } from './facts'
 import { estimatedPercent } from '../activity/progress'
 import { liveForecast, reachable, type Item } from './model'
 
-export function Title({ item }: { item: Item }) {
+/** A thread's type glyph and name. `oneLine` cuts the name at the end of one line, whole in its tip. */
+export function Title({ item, oneLine = false }: { item: Item; oneLine?: boolean }) {
   const { row, unread } = item
+  const title = row.title || 'Untitled thread'
+  const weight = unread ? 'font-semibold' : 'font-medium'
   return (
-    <span className="ov-title">
+    <span className="ov-title" data-one-line={oneLine || undefined}>
       {row.isMaster ? (
         <Star aria-label="Master" className="size-4 shrink-0" />
       ) : (
         <TypeGlyph type={row.threadType} className="size-4" />
       )}
-      <span className={unread ? 'font-semibold' : 'font-medium'}>{row.title || 'Untitled thread'}</span>
+      {oneLine ? (
+        <TruncateTip text={title}>
+          <span className={weight + ' truncate'}>{title}</span>
+        </TruncateTip>
+      ) : (
+        <span className={weight}>{title}</span>
+      )}
       {unread && <span className="sr-only">Unread</span>}
       {item.pins.length > 0 && <Pin aria-label="Saved" className="size-3 shrink-0 text-muted-foreground" />}
     </span>

@@ -1,4 +1,4 @@
-import { dueClock, noFinishWords, stageWords, weakRange } from "@shared/etaWords";
+import { noFinishWords, stageWords } from "@shared/etaWords";
 import { memo, useState } from "react";
 import { InlineRename } from "../../../chrome/WorkspaceSessions";
 import { HostGlyph } from "../../../chrome/HostGlyph";
@@ -19,7 +19,7 @@ import { tallyRender } from "../../../lib/devRenders";
 import { sameData } from "../../../lib/keptValue";
 import { clocked, type ActivityHost, type NeedTarget } from "../activity/activity";
 import { Elapsed } from "../activity/Elapsed";
-import { estimatedPercent } from "../activity/progress";
+import { estimatedPercent, finishOf, FinishWords, passPercent } from "../activity/progress";
 import { ProjectMark } from "../layout/ProjectMark";
 import type { WorkspaceGroup } from "../../identity";
 import { RunningMark } from "../../RunningMark";
@@ -136,32 +136,16 @@ export const ActivityLine = memo(function ActivityLine({
   // The percent and the about-time, from the one number the bar reads: on a thread's timer line, on a master's
   // progress line.
   const tasks = tasksOf(item);
-  const range = eta ? weakRange(eta, row.job?.weak, Date.now()) : null;
   // A master between passes has a count and no pass for a percent to be of: its line says no percent.
-  const measured = pass && batch && !pass.total ? null : percent;
+  const measured = pass && batch ? passPercent(percent, pass) : percent;
   // What leads a progress line, at its left: a master's threads, a thread's checklist, else its time spent. With
   // none the finish stands beside the working mark, so the line reads as one fact.
   const led = batch || !!tasks || ticking;
-  const finish = eta ? (
-    <span className={cn("inline-flex shrink-0 gap-1", led && "ml-auto")}>
-      {measured != null && (
-        <strong className="text-foreground">
-          <span className="sr-only">Estimated progress </span>
-          {measured}%
-        </strong>
-      )}
-      {/* One time on the line. A weak forecast's range is the tip's. */}
-      <Tip label={range} disabled={!range}>
-        <span aria-description={range || undefined}>
-          <span className="sr-only">Estimated finish </span>~{dueClock(eta.at, Date.now())}
-        </span>
-      </Tip>
-    </span>
-  ) : held && !offline ? (
-    // The batch has no finish while a thread of it has no estimate: said short here, which thread in the tip.
-    <Tip label={held}>
-      <span className="ml-auto shrink-0" aria-description={held}>No finish yet</span>
-    </Tip>
+  // The percent and one about-time, or that the batch has no finish yet with which thread in the tip: the one
+  // reading Overview's block says too (activity/progress.tsx).
+  const told = finishOf(row, !offline, Date.now());
+  const finish = told ? (
+    <FinishWords finish={told} percent={measured} className={"none" in told ? "ml-auto shrink-0" : cn("inline-flex shrink-0 gap-1", led && "ml-auto")} />
   ) : null;
   // Beside a count the line has room for the day alone.
   const finishTime = done && <span className={cn("shrink-0 tabular-nums", !quiet && (!showHost || ticking) && "ml-auto")}>{(ran && !ended ? dayShort : dayTime)(row.updatedAt)}</span>;

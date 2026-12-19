@@ -36,12 +36,13 @@ function item(id: string, extra: Partial<ActivityRow> = {}, workspaceId = 'Work'
   } as ActivityRow
 }
 const running = (id: string, extra: Partial<ActivityRow> = {}, workspaceId?: string) =>
-  item(id, { status: 'running', latestStep: 'Working on ' + id, activeElapsed: 240000, ...extra }, workspaceId)
+  item(id, { status: 'running', atWork: 1, latestStep: 'Working on ' + id, activeElapsed: 240000, ...extra }, workspaceId)
 const asks = (id: string, extra: Partial<ActivityRow> = {}, workspaceId?: string) =>
   item(id, { status: 'waiting', needsYou: true, latestStep: 'Which way, for ' + id + '?', clear: [{ ref: ref(id), own: 'waiting' }], ...extra }, workspaceId)
 const run = running('Compile', { estimatedPercent: 62, forecast: { at: Date.now() + 600000 } as ActivityRow['forecast'] })
 const done = item('Report')
-const lead = running('Lead', { isMaster: true })
+// A master at rest over a working batch reads running and is itself no thread at work.
+const lead = running('Lead', { isMaster: true, atWork: 0 })
 // Landed came to rest after the pass began (Build's start), so it is a thread of the pass.
 const batch = [lead, running('Build', { master: lead.ref, createdAt: 100 }), asks('Ask', { master: lead.ref }), item('Landed', { master: lead.ref })]
 
@@ -135,7 +136,7 @@ it('draws a master as its board and the threads with no master as panels, by wor
   // Its finished thread is the board's alone, and no thread of the batch is a panel until he picks it.
   expect(screen.queryByText('Landed')).toBeNull()
   expect(live()).toEqual(['Loose', 'Elsewhere'])
-  // The master counts once: one block and two panels.
+  // The count is threads at work, as the tabs count them: the batch's one and the two with no master.
   expect(tab('Running').textContent).toBe('Running3')
 })
 
@@ -214,7 +215,12 @@ it('lists every thread that needs him, across workspaces, with what it needs, th
   expect(rows.map((row) => row.querySelector('.ov-title')!.textContent).sort()).toEqual(['Ask', 'Halted', 'Question'])
   // Each says what it needs in words; the batch's thread names its master, and the master is not said again.
   const row = (name: string) => rows.find((node) => node.querySelector('.ov-title')!.textContent === name)!
-  expect(row('Question').querySelector('.ov-need-words')!.textContent).toBe('Needs youWhich way, for Question?')
+  // The view is named Needs you: a plain ask keeps its amber mark and its words, and drops the mark's word.
+  expect(row('Question').querySelector('.ov-need-words')!.textContent).toBe('Which way, for Question?')
+  expect(row('Question').querySelector('[data-slot="status-mark"]')!.getAttribute('data-state') ?? 'waiting').toBe('waiting')
+  // A stopped thread keeps its word. The need stands under the name, on its text edge, and not across the row.
+  expect(row('Halted').querySelector('.ov-need-words')!.textContent).toContain('Stopped')
+  expect(row('Question').querySelector('.ov-need-name')!.contains(row('Question').querySelector('.ov-need-words'))).toBe(true)
   expect(row('Ask').querySelector('.ov-need-name')!.textContent).toContain('Lead')
   expect(screen.queryByRole('button', { name: 'Lead' })).toBeNull()
   // Clear stands on every row at rest, in words, and writes that thread's own need.
@@ -320,4 +326,34 @@ it('holds the return offset through late forecasts until the reader scrolls', as
   fireEvent.scroll(list)
   update([run, next])
   expect(list.scrollTop).toBe(90)
+})
+
+it('counts threads at work on the view’s name, never the blocks on the page', () => {
+  // One master with six threads at work: one block, and six on the name, as its tab counts them.
+  const six = [lead, ...['a', 'b', 'c', 'd', 'e', 'f'].map((id) => running(id, { master: lead.ref }))]
+  setup(six)
+  expect(document.querySelectorAll('.ov-batch')).toHaveLength(1)
+  expect(tab('Running').textContent).toBe('Running6')
+})
+
+it('draws Clear off, with why in its tip, where this window may not clear, and keeps its place', () => {
+  // No link to the thread's computer: the read-only window's case.
+  setup([asks('Question')])
+  fireEvent.click(tab('Needs you'))
+  const row = document.querySelector<HTMLElement>('.ov-need')!
+  const clear = within(row).getByRole('button', { name: 'Clear Needs you for Question' }) as HTMLButtonElement
+  expect(clear.disabled).toBe(true)
+  expect(clear.getAttribute('aria-description')).toBeTruthy()
+  // It stands where the live control stands: after the act, before the preview.
+  const acts = [...row.querySelectorAll('.ov-acts button')].map((button) => button.getAttribute('aria-label'))
+  expect(acts).toEqual(['Answer Question', 'Clear Needs you for Question', 'Preview Question'])
+})
+
+it('keeps a picked batch thread’s row to its name while its panel says the rest', () => {
+  setup([...batch, running('Loose')])
+  const chip = () => within(document.querySelector<HTMLElement>('.ov-batch')!).getByText('Build').closest('button')!
+  expect(chip().textContent).toContain('Working on Build')
+  fireEvent.click(chip())
+  expect(chip().textContent).toBe('Build')
+  expect(document.querySelector('.ov-panels[data-live] .ov-tile')!.textContent).toContain('Working on Build')
 })

@@ -82,6 +82,15 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* A name on one line, cut at its end and whole in its tip: rows of names then hold one height. */
+.ov-title[data-one-line] {
+  min-width: 0;
+}
+.ov-title[data-one-line] > span:first-of-type {
+  display: block;
+  min-width: 0;
+  overflow-wrap: normal;
+}
 .ov-space {
   display: flex;
   gap: 8px;
@@ -172,9 +181,6 @@
   min-width: 0;
   pointer-events: none;
 }
-.ov-batch-words .ov-title > span:first-of-type {
-  -webkit-line-clamp: 1;
-}
 /* What the title's text edge holds under it: the place, a need of the master's own, its status in its own words, its progress. */
 .ov-batch-facts {
   display: grid;
@@ -202,13 +208,35 @@
 .ov-batch-progress > :not(.ov-bar) {
   flex: none;
 }
+.ov-batch-finish {
+  display: inline-flex;
+  gap: 4px;
+}
 .ov-batch-head .ov-acts {
   color: var(--muted-foreground);
+}
+/* The master's own composer under its rows, on the title's text edge and the transcript's width. */
+.ov-batch-bar {
+  max-width: 840px;
+  margin: 8px 16px 0 40px;
+}
+.ov-batch-bar:empty {
+  display: none;
+}
+.ov-batch-bar .ov-composer {
+  width: 100%;
+  margin-inline: 0;
+  padding-bottom: 0;
+}
+.ov .ov-bar-field {
+  min-height: 36px;
+  color: var(--muted-foreground);
+  cursor: text;
 }
 /* The batch's threads at work, on the title's text edge: the type, the name and the time, the step under the name. */
 .ov-threads {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
   column-gap: 8px;
   margin: 8px 8px 0 32px;
 }
@@ -223,7 +251,9 @@
   grid-template-areas: 'title time' 'step place';
   align-items: start;
   gap: 2px 12px;
+  align-content: start;
   width: 100%;
+  height: 100%;
   min-height: 36px;
   padding: 4px 8px;
   border: 0;
@@ -267,6 +297,9 @@
 @container chip (width < 400px) {
   .ov .ov-chip {
     grid-template-areas: 'title title' 'step place' 'time time';
+  }
+  .ov-chip .ov-title[data-one-line] > span:first-of-type {
+    white-space: normal;
   }
   .ov-chip .ov-time {
     justify-content: flex-start;
@@ -342,7 +375,7 @@
   border-bottom: 1px solid var(--border);
 }
 .ov-panels[data-live] > .ov-cell {
-  height: clamp(380px, 46cqh, 560px);
+  height: clamp(460px, 52cqh, 620px);
 }
 .ov-tile {
   container: tile / inline-size;
@@ -376,9 +409,6 @@
   align-items: center;
   gap: 4px;
 }
-.ov-head .ov-title > span:first-of-type {
-  -webkit-line-clamp: 1;
-}
 .ov-head button, .ov-place, .ov-finish, .ov-busy {
   color: var(--muted-foreground);
 }
@@ -411,22 +441,9 @@
   padding-block: 12px;
   gap: 4px;
 }
-.ov-busy > :last-child, .ov-finish > :last-child:not(:first-child) {
+.ov-finish > :last-child:not(:first-child) {
   margin-inline-start: auto;
   flex-shrink: 0;
-}
-.ov-bar {
-  min-width: 8px;
-  flex: 1;
-  height: 3px;
-  background: var(--border);
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-}
-.ov-bar > span {
-  display: block;
-  height: 100%;
-  background: var(--muted-foreground);
 }
 .ov-tail {
   min-height: 0;
@@ -455,29 +472,27 @@
   padding-inline: 24px 8px;
 }
 
-/* Needs you: one row a thread. Its name, what it needs in words, the act and Clear, each on its own edge. */
+/* Needs you: one row a thread, the side column's shape at every width. Its name; under it, on the name's text
+   edge, its place and what it needs; the act and Clear at the row's end. */
 .ov-need {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   column-gap: 16px;
   min-height: 44px;
   padding: 8px 8px 8px 16px;
 }
-.ov-need-name,
-.ov-need-words {
+.ov-need-name {
   position: relative;
   min-width: 0;
   pointer-events: none;
 }
-.ov-need-name .ov-title > span:first-of-type {
-  -webkit-line-clamp: 1;
-}
-.ov-need-name .ov-space {
-  margin-left: 24px;
-}
 .ov-need-words {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin-left: 24px;
   font-size: 12px;
   line-height: 16px;
   color: var(--muted-foreground);
@@ -498,13 +513,11 @@
 .ov-need .ov-acts {
   justify-content: flex-end;
 }
-@container results (width < 720px) {
+/* Too narrow for the name beside the act and Clear: they take a line of their own, on the name's text edge. */
+@container results (width < 560px) {
   .ov-need {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 4px;
-  }
-  .ov-need-words {
-    margin-left: 24px;
   }
   .ov-need .ov-acts {
     justify-content: flex-start;

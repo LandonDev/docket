@@ -1,5 +1,4 @@
-import { memo, useId } from 'react'
-import { dueClock, weakRange } from '@shared/etaWords'
+import { memo, useId, useState } from 'react'
 import { PanelRight } from '../../../chrome/icons'
 import { TruncateTip } from '../../../components/tip'
 import { Button } from '../../../components/ui/button'
@@ -10,18 +9,19 @@ import { tallyRender } from '../../../lib/devRenders'
 import { sameData } from '../../../lib/keptValue'
 import { StatusWords } from '../../../surfaces/threads/master/boardParts'
 import type { ThreadRef } from '../../ports'
-import { estimatedPercent, PassProgress } from '../activity/progress'
+import { estimatedPercent, finishOf, FinishWords, passPercent } from '../activity/progress'
 import { ClearNeed, clearTargets, useClearable } from '../clearNeed'
 import { PendingStatus } from '../PendingStatus'
-import { facts, timingStatus } from './facts'
-import { batchThreads, liveForecast, reachable, type BatchThread, type Item, type Need } from './model'
+import { MasterBar } from './Bar'
+import { detail, facts, timingStatus } from './facts'
+import { batchThreads, reachable, type BatchThread, type Item, type Need } from './model'
 import { Place } from './Place'
 import { previewKeyDown, Timing, Title } from './Thread'
 
 type Acts = {
   /** Open a thread whole. */
   open: (item: Item) => void
-  /** Make a thread of the batch a live panel, or put its panel away. */
+  /** Make a thread of the batch a live panel, or put its panel away; a master's own key makes its field live. */
   pick: (key: string) => void
   /** Peek at a thread beside the list. */
   inspect: (ref: ThreadRef) => void
@@ -30,6 +30,7 @@ type Acts = {
 function Chip({ thread, now, picked, place, pick, inspect }: {
   thread: BatchThread
   now: number
+  /** Its panel stands under the block: the panel says its step, percent and time, so the row keeps its name alone. */
   picked: boolean
   /** The place its master names: a thread in that same repo says it again nowhere. */
   place?: string
@@ -51,25 +52,31 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
       >
         {item ? (
           <>
-            <Title item={item} />
-            <Timing item={item} now={now} compact />
-            {item.project !== place && <Place item={item} grouped />}
-            {lines?.shown ? (
-              <span className="ov-chip-step">
-                <StatusMark {...lines.shown} detail={lines.reason} />
-              </span>
-            ) : (
-              step && (
-                <TruncateTip text={step}>
-                  <span className="ov-chip-step truncate">{step}</span>
-                </TruncateTip>
-              )
+            <Title item={item} oneLine />
+            {!picked && (
+              <>
+                <Timing item={item} now={now} compact />
+                {item.project !== place && <Place item={item} grouped />}
+                {lines?.shown ? (
+                  <span className="ov-chip-step">
+                    <StatusMark {...lines.shown} detail={lines.reason} />
+                  </span>
+                ) : (
+                  step && (
+                    <TruncateTip text={step}>
+                      <span className="ov-chip-step truncate">{step}</span>
+                    </TruncateTip>
+                  )
+                )}
+              </>
             )}
           </>
         ) : (
           <>
-            <span className="ov-title">
-              <span className="font-medium">{title || 'Untitled thread'}</span>
+            <span className="ov-title" data-one-line="">
+              <TruncateTip text={title || 'Untitled thread'}>
+                <span className="truncate font-medium">{title || 'Untitled thread'}</span>
+              </TruncateTip>
             </span>
             <span className="ov-time">
               <PendingStatus status={thread.status ?? 'queued'} />
@@ -88,32 +95,55 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
 
 /**
  * A master whose batch is at work, read as its board at a glance (surfaces/threads/master): its name and place,
- * its newest status in its own words, one progress line (activity/progress.tsx `PassProgress`: the bar and the
- * percent as one number, the host's estimate for the pass now on that its board prints, the pass's count, and
- * about when the batch is done), and its threads at work as rows of type, name, step and time. A thread that waits
- * on him says so on its own row, once; the master's head says a need only when it is the master's own (`own`).
- * The threads that wait their turn and the ones at rest are the board's alone. One surface: no box in it.
+ * its newest status in its own words, one progress line, its threads at work as rows of type, name, step and
+ * time, and its own composer. The progress line reads as the side column's card does for the same master, word
+ * for word: both take the count from `passCount` and the percent and finish from activity/progress.tsx
+ * (`passPercent`, `finishOf`, `FinishWords`). The bar is drawn only with a percent, from that one number; a
+ * batch with no finish says "No finish yet" with why in its tip. A thread that waits on him says so on its own
+ * row, once; the head says a need only when it is the master's own (`own`). The threads that wait their turn
+ * and the ones at rest are the board's alone. One surface: no box in it.
  */
 export const Batch = memo(function Batch({
   item,
   own,
+  line,
   now,
+  visible,
   picked,
+  bar,
   open,
   pick,
   inspect
-}: Acts & { item: Item; own?: Need; now: number; picked: readonly string[] }) {
+}: Acts & {
+  item: Item
+  own?: Need
+  /** The master's newest status line as its host holds it (the brief's `line`, the board's head sentence). */
+  line?: string | null
+  now: number
+  visible: boolean
+  /** The batch threads he picked: each has a panel under the block. */
+  picked: readonly string[]
+  /** The master's composer holds one of the four live fields. */
+  bar: boolean
+}) {
   tallyRender('overviewBatch')
   const { row } = item
   const id = useId()
   const title = row.title || 'Untitled thread'
+  const [posted, setPosted] = useState<string>()
   const lines = facts(item, own?.words)
-  // The master's own status keeps its line; a need's words stand beside its mark.
-  const status = lines.status ?? (own?.words ? undefined : lines.reason)
+  // One status line, the side column's for the same master: what holds it (a limit), else its row's newest step.
+  // Where the row has no words of the master's own (at rest over a working batch, with no post since its turn
+  // began), its newest status line as its host holds it, else its newest post from its live session, as a panel
+  // reads it. A need's words stand beside its mark.
+  const said = (row.wait && detail(item)) || lines.status || (own?.words ? undefined : lines.reason)
+  const status = said || [line, posted].find((words) => words && words !== title) || undefined
   const { shown } = batchThreads(item)
-  const eta = liveForecast(item)
-  // About when the batch is done; with no finish, why its computer or its run gives none.
-  const when = eta ? weakRange(eta, row.job?.weak, now) || '~' + dueClock(eta.at, now) : timingStatus(item)
+  const there = reachable(item)
+  const percent = passPercent(estimatedPercent(row, there), item.pass)
+  const finish = finishOf(row, there, now)
+  // The one word for a computer out of reach or a run gone quiet stands where the time would.
+  const word = finish ? undefined : timingStatus(item)
   const clear = useClearable()(own ? clearTargets(item, false) : [])
   return (
     <section className="ov-batch" aria-labelledby={id} data-batch={item.key}>
@@ -129,14 +159,20 @@ export const Batch = memo(function Batch({
         />
         <div className="ov-batch-words">
           <div id={id}>
-            <Title item={item} />
+            <Title item={item} oneLine />
           </div>
           <div className="ov-batch-facts" id={id + '-facts'}>
             <Place item={item} grouped />
             {own && lines.shown && <StatusMark {...lines.shown} detail={own.words} />}
-            {status && <StatusWords text={status} size="line" className="line-clamp-2" />}
+            {status && <StatusWords text={status} size="line" className="line-clamp-2" data-master-line="" />}
             <div className="ov-batch-progress">
-              <PassProgress pass={item.pass} percent={estimatedPercent(row, reachable(item))} when={when} barClassName="ov-bar" />
+              {percent != null && (
+                <span className="ov-bar" data-progress={percent} aria-hidden>
+                  <span style={{ width: percent + '%' }} />
+                </span>
+              )}
+              <span>{item.count}</span>
+              {finish ? <FinishWords finish={finish} percent={percent} className="ov-batch-finish" /> : word && <span>{word}</span>}
             </div>
           </div>
         </div>
@@ -154,6 +190,7 @@ export const Batch = memo(function Batch({
           ))}
         </div>
       )}
+      <MasterBar item={item} visible={visible} live={bar} pick={pick} onStatus={setPosted} />
     </section>
   )
 }, sameData)
