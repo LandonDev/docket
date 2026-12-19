@@ -64,7 +64,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
         <Place item={item} grouped />
       </div>
       <div className="ov-need-words" id={id + '-need'}>
-        {lines.shown ? <StatusMark {...lines.shown} detail={lines.reason} wrap /> : <StatusMark state="waiting" />}
+        {lines.shown ? <StatusMark {...lines.shown} detail={lines.reason} /> : <StatusMark state="waiting" />}
       </div>
       <div className="ov-acts">
         {fix.verb ? (

@@ -50,7 +50,7 @@ function Chip({ thread, now, picked, pick, inspect }: { thread: BatchThread; now
             <Place item={item} grouped />
             {lines?.shown ? (
               <span className="ov-chip-step">
-                <StatusMark {...lines.shown} detail={lines.reason} wrap />
+                <StatusMark {...lines.shown} detail={lines.reason} />
               </span>
             ) : (
               step && (
@@ -127,7 +127,7 @@ export const Batch = memo(function Batch({
           </div>
           <div className="ov-batch-facts" id={id + '-facts'}>
             <Place item={item} grouped />
-            {own && lines.shown && <StatusMark {...lines.shown} detail={own.words} wrap />}
+            {own && lines.shown && <StatusMark {...lines.shown} detail={own.words} />}
             {status && <StatusWords text={status} size="line" className="line-clamp-2" />}
             <div className="ov-batch-progress">
               <PassProgress pass={item.pass} percent={estimatedPercent(row, reachable(item))} when={when} barClassName="ov-bar" />

@@ -220,7 +220,7 @@
   gap: 2px 12px;
   width: 100%;
   min-height: 36px;
-  padding: 6px 8px;
+  padding: 4px 8px;
   border: 0;
 }
 .ov-chip .ov-title {
@@ -274,8 +274,20 @@
 .ov-panels {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 296px), 1fr));
-  overflow: clip;
+  /* One pixel wider than its section, which cuts the last column's line. */
+  width: calc(100% + 1px);
   border-top: 1px solid var(--border);
+}
+/* A grid closes with its cells' own line: what follows it draws none over it. */
+.ov-panels + .ov-panels,
+.ov-panels + .ov-batch {
+  border-top: 0;
+}
+.ov-section {
+  overflow: clip;
+}
+.ov-section > .ov-batch:last-child {
+  border-bottom: 1px solid var(--border);
 }
 /* Live panels: one column when narrow, two from 840px, three across for three from 1260px; four stand two by two.
    An odd one out takes the whole row, so no cell stands empty. */
@@ -283,7 +295,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 @container results (width >= 840px) {
-  .ov-panels[data-live]:not([data-live='1']) {
+  .ov-panels:is([data-live='2'], [data-live='3'], [data-live='4']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ov-panels[data-live='3'] > .ov-cell:last-child {
@@ -305,8 +317,6 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   overflow: clip;
-  /* The last column's line falls outside the grid, which cuts it. */
-  margin-right: -1px;
   border-inline-end: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
@@ -450,6 +460,19 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--muted-foreground);
+}
+/* What it needs is read whole: the words after the mark wrap, the mark's own word never does. */
+.ov-need-words [data-slot='status-mark'],
+.ov-chip-step [data-slot='status-mark'],
+.ov-batch-facts [data-slot='status-mark'] {
+  max-width: 100%;
+  align-items: flex-start;
+}
+.ov-need-words [data-slot='status-detail'],
+.ov-chip-step [data-slot='status-detail'],
+.ov-batch-facts [data-slot='status-detail'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .ov-need .ov-acts {
   justify-content: flex-end;
