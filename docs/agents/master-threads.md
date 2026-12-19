@@ -993,9 +993,11 @@ this is the short one.
   a pass begins when a master with nothing live gets a live thread (its
   first start, or the first after the batch was all done) and ends when
   nothing is live. Its threads are the live ones and those at rest since
-  it began. The host says when the batch was last all done: `doneAt` on
-  the stored batch, set when the end finishes and when a batch with no end
-  to run comes to rest (`restAt`, batch.ts), kept through the next landing
+  it began. The host says when the batch last came to rest: `doneAt` on
+  the stored batch, set when the end finishes, when a batch with no end
+  to run comes to rest, and when nothing is live but a failed or stopped
+  thread holds the end (`atRest`, `restAt`, batch.ts; a paused thread and
+  one on a computer out of reach are live), kept through the next landing
   (which clears `finishedAt`); `passFloor(masterId)` reads it, and it
   rides `BatchState` and `MasterBrief`. With no `doneAt` (a batch older
   than the field, an older host) the pass reaches back from the earliest
@@ -1005,9 +1007,32 @@ this is the short one.
   here (far, or not yet started) is live. With nothing live there is no
   pass and the count is the batch's whole. Readers: the host's
   "Waiting on 3 of 5 threads" (`backgroundOf`, sessions.ts), the batch's
-  percent (`batchProgress`, eta/host.ts), and in One Docket the card's
-  count and bar, Overview's panel head and its mini board
-  (`batchPass`, `passWords`, features/sidebar/scope.ts).
+  percent (`batchProgress`, eta/host.ts), the phone's Live Activity
+  (`batchTally`, batch.ts: the pass, or the whole batch with none on),
+  and in One Docket the card's count and bar, Overview's panel head and
+  its mini board (`batchPass`, `passWords`, features/sidebar/scope.ts).
+  An archived landing counts in the percent by the time it landed
+  (`archivedLandings`, from the batch's `landedAt`), never by its
+  `updatedAt`, which Archive done moves; a landing whose time was not
+  kept takes its thread's start. This "pass" is a batch's; the board's
+  **New pass** (`NewPassDialog`) is a thread's new turn.
+  Known limits, each a follow-up:
+  - A thread's rest time is its `updatedAt` (`passThread`; scope.ts in
+    the window). No stored stamp moves only with a status change:
+    `lastEventAt` lives in memory and `landedAt` covers landings alone.
+    So a rename, a pin or a model change during a pass counts an older
+    thread in it as done. The fix is a stored rest stamp on the row.
+  - A finished thread woken in a later pass is live in it and brings all
+    its recorded work into the percent: one woken thread with three
+    hours of old work beside four new half-hour threads reads about 55%
+    before anything moves. The fix is to count a woken thread's work
+    from the pass's start.
+  - A batch that last rested before `doneAt` existed has no floor until
+    it rests again, and its first landing clears `finishedAt`: its first
+    pass after the upgrade can change its count once.
+  - `batchProgress` reads a failed child at rest as live (`live:
+    !c.done`, eta/host.ts), so with no floor the pass reaches back to
+    that child's start.
 - **When the board asks.** `batch.board` goes when the board shows (on
   mount, on a new socket, every `BOARD_RENEW_MS` 45 s while it shows), and
   the far hosts' digests the same (`useShownReads` in
