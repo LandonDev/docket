@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { failedGateStep, failedTestsOf, gateFailureDetail, gateLine, gateReason, isErrorLine, typecheckErrorCount } from '@shared/gate'
-import { STOP_GRACE_MS, bunBinary, declaresGuards, declaresGuardsAt, guardsIn, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
+import { STOP_GRACE_MS, TSC_SEED_ENV, bunBinary, declaresGuards, declaresGuardsAt, guardsIn, gateCommand, gateEnv, nodeBinary, parseGateStub, runGateStep, tailOf } from './gateRun'
+import { TSC_SEED_ENV as SEED_WORD } from '../../../scripts/lib/tscSeed'
 
 describe('gateRun', () => {
   it('names each step\'s command', () => {
@@ -54,6 +55,9 @@ describe('gateRun', () => {
     expect(env.GIT_DIR).toBeUndefined()
     expect(env.GIT_INDEX_FILE).toBeUndefined()
     expect(env.KEEP).toBe('1')
+    // A green typecheck in the app's own checkout of a commit about to land leaves the seed new worktrees start from.
+    expect(env[TSC_SEED_ENV]).toBe('1')
+    expect(TSC_SEED_ENV).toBe(SEED_WORD)
     // Already on the PATH: left where it is.
     const already = ['/usr/bin', nodeDir, bin].filter(Boolean).join(':')
     expect(gateEnv({ HOME: home, PATH: already }).PATH).toBe(already)

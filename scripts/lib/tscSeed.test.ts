@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import ts from 'typescript'
 import { afterAll, describe, expect, it } from 'vitest'
-import { commonDirOf, findSeed, keepCheckoutSeed, leavesSeed, moveBuildInfo, placeOf, plantSeed, pruneSeeds, saveSeed, seedsDirOf, treesBehind, typescriptOf, warmCheckout, type Place } from './tscSeed'
+import { TSC_SEED_ENV, commonDirOf, findSeed, keepCheckoutSeed, leavesSeed, moveBuildInfo, placeOf, plantSeed, pruneSeeds, saveSeed, seedsDirOf, treesBehind, typescriptOf, warmCheckout, type Place } from './tscSeed'
 
 const repo = resolve(__dirname, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'tsc-seed-'))
@@ -244,14 +244,14 @@ describe('seeds across the worktrees of one repo', () => {
   git(repo, 'commit', '-q', '-m', 'first')
 
   it('leaves no seed from a tree with an edit or an untracked file in it', () => {
-    expect(leavesSeed(repo)).toBe(true)
+    expect(leavesSeed(repo, {})).toBe(true)
     writeFileSync(join(repo, 'src', 'extra.ts'), 'export const extra = 1\n')
-    expect(leavesSeed(repo)).toBe(false)
+    expect(leavesSeed(repo, {})).toBe(false)
     rmSync(join(repo, 'src', 'extra.ts'))
     writeFileSync(join(repo, 'src', 'alone.ts'), 'export const alone = 2\n')
-    expect(leavesSeed(repo)).toBe(false)
+    expect(leavesSeed(repo, {})).toBe(false)
     git(repo, 'checkout', '--', 'src/alone.ts')
-    expect(leavesSeed(repo)).toBe(true)
+    expect(leavesSeed(repo, {})).toBe(true)
   })
 
   it('keeps the seed of a green check on the project branch under the common git dir, by HEAD\'s tree', () => {
@@ -268,17 +268,25 @@ describe('seeds across the worktrees of one repo', () => {
     expect(warmCheckout(fresh, infoOf(fresh))).toBeNull()
   })
 
-  it("leaves no seed from a thread's branch once it has a commit of its own, and one from a detached checkout of that commit", () => {
+  it("leaves no seed from a thread's branch once it has a commit of its own, nor from a thread's detached tree of it; the landing's checkout leaves one", () => {
+    const quiet = {}
     const thread = worktree(repo, 'wt-thread', ['-b', 'thread-two'])
     // A new worktree with no commit yet is still on the project branch's commit.
-    expect(leavesSeed(thread)).toBe(true)
+    expect(leavesSeed(thread, quiet)).toBe(true)
     writeFileSync(join(thread, 'src', 'alone.ts'), 'export const alone = 3\n')
     git(thread, 'commit', '-q', '-am', 'second')
-    expect(leavesSeed(thread)).toBe(false)
-    expect(keepCheckoutSeed(thread, infoOf(thread))).toBe(false)
-    // The app's own checkout of the commit a landing is about to merge.
-    const landing = worktree(repo, 'wt-landing', ['--detach'], 'thread-two')
-    expect(leavesSeed(landing)).toBe(true)
+    expect(leavesSeed(thread, quiet)).toBe(false)
+    expect(keepCheckoutSeed(thread, infoOf(thread), quiet)).toBe(false)
+    const detached = worktree(repo, 'wt-landing', ['--detach'], 'thread-two')
+    // A thread's own detached tree of a commit not on the project branch.
+    expect(leavesSeed(detached, quiet)).toBe(false)
+    // The app's own checkout of the commit a landing is about to merge: its step says so (gateRun.ts gateEnv).
+    expect(leavesSeed(detached, { [TSC_SEED_ENV]: '1' })).toBe(true)
+    // The word holds only for a detached checkout: a thread's branch is not made a seed by it.
+    expect(leavesSeed(thread, { [TSC_SEED_ENV]: '1' })).toBe(false)
+    // A detached tree of a commit already on the project branch leaves one with no word.
+    const onMaster = worktree(repo, 'wt-on-master', ['--detach'], 'master')
+    expect(leavesSeed(onMaster, quiet)).toBe(true)
   })
 
   it('warms a worktree from the nearest commit behind it, and its check reads what changed since', () => {

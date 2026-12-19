@@ -864,9 +864,11 @@ export function parseTier(value: string | undefined): Set<Tier> {
 // Leaked into the gate they make every git command in a test act as the
 // hook's own commit (gitops.test.ts saw the wrong author), so children
 // get a plain environment.
+// A build-in-parts variable left in the shell (scripts/lib/buildParts.ts) would make the gate's build partial: it goes too.
+const PARTIAL_BUILD = new Set(['TEMP_CODE_BUILD_PARTS', 'TEMP_CODE_BUILD_SOURCES'])
 export function plainEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) if (v !== undefined && !k.startsWith('GIT_')) out[k] = v
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !k.startsWith('GIT_') && !PARTIAL_BUILD.has(k)) out[k] = v
   return out
 }
 

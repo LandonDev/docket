@@ -15,6 +15,9 @@
  *   bun run ready          do it
  *   bun run ready --own    a node_modules of its own even when the main one would do
  *                          (a proof that rebuilds native modules, a dependency you are changing)
+ *   --copy <package>       with --own: that package as real copies, not hard links, so
+ *                          editing its files in place leaves the main checkout's alone
+ *                          (a core rsynced in; may be given more than once)
  *   bun run ready --say    say what it would do, and change nothing
  *
  * It offers and forces nothing: every command works without it as before,
@@ -26,9 +29,18 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { lockDrift } from './lib/buildParts'
-import { electronWhole, installEnv, linkTree, modulesState, planDeps, type DepsPlan } from './lib/readyDeps'
+import { electronWhole, installEnv, linkTree, modulesState, planDeps, unshare, type DepsPlan } from './lib/readyDeps'
 import { warmCheckout } from './lib/tscSeed'
 import { infoDirOf } from './typecheck'
+
+/** The main checkout's node_modules, as git finds it from here. */
+function mainNodeModules(): string {
+  try {
+    return join(mainCheckoutOf(git(['rev-parse', '--path-format=absolute', '--git-common-dir'])) ?? '.', 'node_modules')
+  } catch {
+    return 'node_modules'
+  }
+}
 
 const git = (args: string[]): string => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 const say = (line: string): void => console.log(`ready: ${line}`)
@@ -65,7 +77,21 @@ function mendElectron(root: string, main: string | null): void {
   say("packages: Electron's binary linked from the main checkout (the install leaves it out)")
 }
 
-function carryOut(plan: DepsPlan, root: string, main: string | null, lock: string): boolean {
+/** The packages `--copy` names, and the arguments left: `--copy a --copy b`, `--copy=a,b`. Throws on a `--copy` with no name. */
+export function copyArgs(argv: readonly string[]): { copy: Set<string>; rest: string[] } {
+  const copy = new Set<string>()
+  const rest: string[] = []
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    const value = arg === '--copy' ? argv[++i] : arg.startsWith('--copy=') ? arg.slice('--copy='.length) : null
+    if (value === null) rest.push(arg)
+    else if (!value || value.startsWith('--')) throw new Error('--copy names a package, as node_modules holds it (aliax-core, @scope/name)')
+    else for (const name of value.split(',').map((n) => n.trim()).filter(Boolean)) copy.add(name)
+  }
+  return { copy, rest }
+}
+
+function carryOut(plan: DepsPlan, root: string, main: string | null, lock: string, copy: ReadonlySet<string>): boolean {
   const modules = join(root, 'node_modules')
   if (plan.do === 'keep' || plan.do === 'say') {
     say(`packages: ${plan.words}`)
@@ -88,8 +114,9 @@ function carryOut(plan: DepsPlan, root: string, main: string | null, lock: strin
       /* none there */
     }
     const t0 = Date.now()
-    const count = linkTree(plan.from, modules, new Set(plan.drift.map((d) => d.place)))
-    say(`packages: a node_modules of its own, ${count.linked} files hard-linked to the main checkout's and ${count.copied} native package${count.copied === 1 ? '' : 's'} copied, in ${Math.round((Date.now() - t0) / 1000)} s (${plan.words})`)
+    const count = linkTree(plan.from, modules, new Set(plan.drift.map((d) => d.place)), copy)
+    say(`packages: a node_modules of its own, ${count.linked} files hard-linked to the main checkout's and ${count.copied} package${count.copied === 1 ? '' : 's'} copied, in ${Math.round((Date.now() - t0) / 1000)} s (${plan.words})`)
+    say('packages: a hard-linked file is the main checkout\'s too: replace a file, never write it in place, or name its package with --copy')
     if (!plan.drift.length) return true
   } else say(`packages: ${plan.words}`)
   if (!existsSync(modules)) mkdirSync(modules)
@@ -109,10 +136,24 @@ function carryOut(plan: DepsPlan, root: string, main: string | null, lock: strin
 }
 
 if (import.meta.main) {
-  const args = new Set(process.argv.slice(2))
+  let copy: Set<string>
+  let args: Set<string>
+  try {
+    const parsed = copyArgs(process.argv.slice(2))
+    copy = parsed.copy
+    args = new Set(parsed.rest)
+  } catch (err) {
+    console.error(`ready: ${(err as Error).message}`)
+    process.exit(64)
+  }
   const unknown = [...args].filter((a) => !['--own', '--say'].includes(a))
-  if (unknown.length) {
-    console.error(`ready: unknown argument ${unknown.join(' ')} (--own, --say)`)
+  if (unknown.length || (copy.size && !args.has('--own'))) {
+    console.error(`ready: ${unknown.length ? `unknown argument ${unknown.join(' ')}` : '--copy goes with --own'} (--own, --copy <package>, --say)`)
+    process.exit(64)
+  }
+  const missing = [...copy].filter((name) => !existsSync(join(process.cwd(), 'node_modules', name)) && !existsSync(join(mainNodeModules(), name)))
+  if (missing.length) {
+    console.error(`ready: --copy ${missing.join(', ')}: no such package in node_modules`)
     process.exit(64)
   }
   let root: string
@@ -134,7 +175,14 @@ if (import.meta.main) {
     say('typecheck and build: run without --say to see')
     process.exit(0)
   }
-  const ok = carryOut(plan, root, main, lock)
+  let ok = carryOut(plan, root, main, lock, copy)
+  // A folder that already had its own node_modules: the packages --copy names lose their hard links in place.
+  if (ok && plan.do !== 'own' && copy.size) {
+    if (modulesState(root).kind !== 'dir') {
+      say('packages: --copy needs a node_modules of its own here; this one is a link (run with --own)')
+      ok = false
+    } else for (const name of copy) if (unshare(join(root, 'node_modules'), name)) say(`packages: ${name} is real copies now; editing it leaves the main checkout's alone`)
+  }
 
   if (existsSync(join(root, 'node_modules/typescript'))) {
     const infoDir = infoDirOf(gitDir, root)

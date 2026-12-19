@@ -1,15 +1,23 @@
 // The build in parts (scripts/lib/buildParts.ts, scripts/build-changed.ts): what moves a part's key, when a part under
 // out/ is kept, and what the store hands another worktree.
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { planParts, whyBuilt } from '../build-changed'
+import { packagesTouchedSince, planParts, takeLock, whyBuilt } from '../build-changed'
+import { plainEnv } from '../gate'
 import {
   BUILD_PARTS,
   PART_BLIND,
   PARTS_ENV,
+  PART_ENV_NAMES,
+  SOURCES_ENV,
+  installedPackage,
+  packageReads,
+  packagesMoved,
+  readsOffLock,
+  storeHas,
   buildSurroundings,
   bundleMapText,
   changedFor,
@@ -41,6 +49,13 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 const put = (root: string, path: string, text: string): void => {
   mkdirSync(dirname(join(root, path)), { recursive: true })
   writeFileSync(join(root, path), text)
+}
+/** A bundled package in `root`'s node_modules (aliax-core, as bun installs a git pin): its one source file's path. */
+const bundled = (root: string, text: string): string => {
+  put(root, 'node_modules/aliax-core/package.json', JSON.stringify({ name: 'aliax-core', version: '0.1.0' }))
+  put(root, 'node_modules/aliax-core/.bun-tag', 'Owner-aliax-core-51a2dc5')
+  put(root, 'node_modules/aliax-core/src/index.ts', `export const core = ${JSON.stringify(text)}\n`)
+  return join(root, 'node_modules/aliax-core/src/index.ts')
 }
 const git = (root: string, ...args: string[]): string => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
 
@@ -196,18 +211,66 @@ describe('what a part is blind to', () => {
 })
 
 describe('the parts a build is asked for', () => {
+  const running = mkdtempSync(join(tmpdir(), 'build-changed-'))
+  afterAll(() => rmSync(running, { recursive: true, force: true }))
+  const during = (parts: string): Record<string, string> => ({ [PARTS_ENV]: parts, [SOURCES_ENV]: running })
+
   it('is all of them when the variable is unset or empty', () => {
     expect(partsAsked({})).toBeNull()
     expect(partsAsked({ [PARTS_ENV]: ' ' })).toBeNull()
   })
 
-  it('is the named ones, in build order', () => {
-    expect(partsAsked({ [PARTS_ENV]: 'renderer, main' })).toEqual(['main', 'renderer'])
+  it('is the named ones, in build order, while build:changed runs', () => {
+    expect(partsAsked(during('renderer, main'))).toEqual(['main', 'renderer'])
   })
 
   it('refuses a name that is no part', () => {
-    expect(() => partsAsked({ [PARTS_ENV]: 'renderer,hosted' })).toThrow(/hosted/)
+    expect(() => partsAsked(during('renderer,hosted'))).toThrow(/hosted/)
   })
+
+  it('fails a build that has the list left in its shell with no build:changed running, instead of building part of the app', () => {
+    expect(() => partsAsked({ [PARTS_ENV]: 'renderer' })).toThrow(/no build:changed is running/)
+    expect(() => partsAsked({ [PARTS_ENV]: 'renderer', [SOURCES_ENV]: join(running, 'gone') })).toThrow(/unset TEMP_CODE_BUILD_PARTS/)
+  })
+
+  it("is cleared from every step the gate starts, and unset by the release, the Windows release and the box's deploy", () => {
+    const env = plainEnv({ PATH: '/bin', [PARTS_ENV]: 'renderer', [SOURCES_ENV]: running, GIT_DIR: '/x' })
+    expect(env).toEqual({ PATH: '/bin' })
+    for (const name of PART_ENV_NAMES) expect(Object.keys(env)).not.toContain(name)
+    const repo = resolve(__dirname, '../..')
+    // Each before the build it runs: the scripts' own command, and in the deploy's script the line it writes before its steps.
+    const before: Record<string, string> = {
+      'scripts/release-publish.sh': 'bunx electron-vite build',
+      'scripts/release-publish-win.sh': 'bunx electron-vite build',
+      'scripts/box/box-update-lib.sh': `printf '%s\\n' "\${steps[@]}"`
+    }
+    for (const [file, build] of Object.entries(before)) {
+      const text = readFileSync(join(repo, file), 'utf8')
+      expect(text, file).toMatch(/unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES/)
+      expect(text.indexOf(build), file).toBeGreaterThan(0)
+      expect(text.indexOf('unset TEMP_CODE_BUILD_PARTS'), file).toBeLessThan(text.indexOf(build))
+    }
+  })
+
+  it("makes the real config refuse to load with the list left over, and load whole without it", async () => {
+    const repo = resolve(__dirname, '../..')
+    const load = (env: Record<string, string>): { status: number | null; out: string } => {
+      // bun loads the config as electron-vite does, imports and all; under bun it builds in place (buildHeap.ts).
+      const run = spawnSync('bun', ['-e', "import('./electron.vite.config.ts').then(m => console.log(Object.keys(m.default).join(',')), e => { console.log('REFUSED ' + e.message); process.exit(3) })"], {
+        cwd: repo,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env }
+      })
+      return { status: run.status, out: run.stdout + run.stderr }
+    }
+    const left = load({ [PARTS_ENV]: 'renderer' })
+    expect(left.status).toBe(3)
+    expect(left.out).toMatch(/REFUSED .*no build:changed is running/)
+    const whole = load({})
+    expect(whole.out.trim().split('\n').pop()).toBe('main,preload,renderer')
+    const part = load({ [PARTS_ENV]: 'renderer', [SOURCES_ENV]: running })
+    expect(part.out.trim().split('\n').pop()).toBe('renderer')
+  }, 60_000)
 
   it('leaves only the asked parts in a config, and the whole config when none is asked', () => {
     const config = { main: 1, preload: 2, renderer: 3 }
@@ -361,18 +424,46 @@ describe("a part's files under out/", () => {
 
   it('is current only while the key holds and every file has its hash', () => {
     const out = built('current')
-    const record = { main: { key: 'k1', files: partManifest(out, 'main'), at: 1 } }
-    expect(partIsCurrent(out, 'main', 'k1', record)).toBe(true)
-    expect(partIsCurrent(out, 'main', 'k2', record)).toBe(false)
-    expect(partIsCurrent(out, 'preload', 'k1', record)).toBe(false)
+    const root = dirname(out)
+    const reads = packageReads([bundled(root, 'core')], root)
+    const record = { main: { key: 'k1', files: partManifest(out, 'main'), reads, at: 1 } }
+    expect(partIsCurrent(out, 'main', 'k1', record, root)).toBe(true)
+    expect(partIsCurrent(out, 'main', 'k2', record, root)).toBe(false)
+    expect(partIsCurrent(out, 'preload', 'k1', record, root)).toBe(false)
+    // A record from before the package reads were kept is never current.
+    expect(partIsCurrent(out, 'main', 'k1', { main: { key: 'k1', files: record.main.files, at: 1 } }, root)).toBe(false)
     // Another build wrote out/ since: the record no longer describes it.
     put(out, 'main/index.js', 'another bundle')
-    expect(partIsCurrent(out, 'main', 'k1', record)).toBe(false)
+    expect(partIsCurrent(out, 'main', 'k1', record, root)).toBe(false)
     put(out, 'main/index.js', 'main bundle')
     put(out, 'main/extra.js', 'left over')
-    expect(partIsCurrent(out, 'main', 'k1', record)).toBe(false)
+    expect(partIsCurrent(out, 'main', 'k1', record, root)).toBe(false)
     rmSync(join(out, 'main'), { recursive: true })
-    expect(partIsCurrent(out, 'main', 'k1', record)).toBe(false)
+    expect(partIsCurrent(out, 'main', 'k1', record, root)).toBe(false)
+  })
+
+  it('is not current once a bundled package it read changed in place, its version and tag the same: the part is built', () => {
+    const out = built('in-place')
+    const root = dirname(out)
+    const file = bundled(root, 'core')
+    const record = { main: { key: 'k1', files: partManifest(out, 'main'), reads: packageReads([file, `${file}?raw`, '\0virtual', 'electron', join(root, 'src/main/index.ts')], root), at: 1 } }
+    // Only the package file: a file of the tree is the key's.
+    expect(Object.keys(record.main.reads)).toEqual(['aliax-core/src/index.ts'])
+    expect(partIsCurrent(out, 'main', 'k1', record, root)).toBe(true)
+    // The core rsynced over node_modules/aliax-core/src: package.json and .bun-tag untouched.
+    writeFileSync(file, 'export const core = 2\n')
+    expect(installedPackage(join(root, 'node_modules'), 'aliax-core')).toEqual({ version: '0.1.0', tag: 'Owner-aliax-core-51a2dc5' })
+    expect(packagesMoved(record.main.reads, root)).toEqual(['aliax-core/src/index.ts'])
+    expect(partIsCurrent(out, 'main', 'k1', record, root)).toBe(false)
+    expect(whyBuilt('main', {}, new Map(), packagesMoved(record.main.reads, root))).toBe('1 package file it read changed in place: aliax-core/src/index.ts')
+    // And a package file that is gone.
+    rmSync(file)
+    expect(packagesMoved(record.main.reads, root)).toEqual(['aliax-core/src/index.ts'])
+  })
+
+  it('names the packages a part read that node_modules holds otherwise than bun.lock names', () => {
+    const reads = { 'aliax-core/src/index.ts': 'h', 'react/index.js': 'h', '/elsewhere/node_modules/x/y.js': 'h' }
+    expect(readsOffLock(reads, [{ place: 'aliax-core', words: '' }, { place: 'work-kit', words: '' }, { place: 'react-dom', words: '' }])).toEqual(['aliax-core'])
   })
 
   it('never calls an empty part current', () => {
@@ -402,31 +493,67 @@ describe("a part's files under out/", () => {
   describe('the store', () => {
     const store = join(scratch, 'store')
     const from = built('store-from')
+    const fromRoot = dirname(from)
+    const fromReads = packageReads([bundled(fromRoot, 'core')], fromRoot)
+    /** Another worktree, its own node_modules holding `core` for aliax-core's file. */
+    const other = (name: string, core = 'core'): { root: string; out: string } => {
+      const root = join(scratch, name)
+      bundled(root, core)
+      return { root, out: join(root, 'out') }
+    }
 
     it('hands another checkout the same files', () => {
       const files = partManifest(from, 'renderer')
-      expect(storePart(store, 'renderer', 'key1', from, files)).toBe(true)
-      const to = join(scratch, 'store-to', 'out')
-      put(to, 'renderer/stale.js', 'from an older build')
-      expect(takePart(store, 'renderer', 'key1', to)).toEqual(files)
-      expect(partManifest(to, 'renderer')).toEqual(files)
+      expect(storePart(store, 'renderer', 'key1', from, files, fromReads)).toBe(true)
+      const to = other('store-to')
+      put(to.out, 'renderer/stale.js', 'from an older build')
+      expect(storeHas(store, 'renderer', 'key1', to.root)).toBe(true)
+      expect(takePart(store, 'renderer', 'key1', to.out, to.root)).toEqual({ files, reads: fromReads })
+      expect(partManifest(to.out, 'renderer')).toEqual(files)
     })
 
     it('has nothing for a key nobody built', () => {
-      expect(takePart(store, 'renderer', 'key-none', join(scratch, 'store-none', 'out'))).toBeNull()
-      expect(takePart(store, 'main', 'key1', join(scratch, 'store-none', 'out'))).toBeNull()
+      const to = other('store-none')
+      expect(takePart(store, 'renderer', 'key-none', to.out, to.root)).toBeNull()
+      expect(takePart(store, 'main', 'key1', to.out, to.root)).toBeNull()
+    })
+
+    it('hands no checkout a part built from a bundled package that checkout holds otherwise, though version and tag agree', () => {
+      const files = partManifest(from, 'main')
+      expect(storePart(store, 'main', 'key-core', from, files, fromReads)).toBe(true)
+      const dev = other('store-dev-core', 'a core rsynced in for development')
+      put(dev.out, 'main/index.js', 'its own main')
+      expect(storeHas(store, 'main', 'key-core', dev.root)).toBe(false)
+      expect(takePart(store, 'main', 'key-core', dev.out, dev.root)).toBeNull()
+      // out/ untouched: the caller builds the part.
+      expect(readFileSync(join(dev.out, 'main/index.js'), 'utf8')).toBe('its own main')
+    })
+
+    it("replaces a stored part built from other package files with the newest build's", () => {
+      const files = partManifest(from, 'main')
+      const dev = other('store-dev-build', 'a core rsynced in for development')
+      const devReads = packageReads([join(dev.root, 'node_modules/aliax-core/src/index.ts')], dev.root)
+      expect(storePart(store, 'main', 'key-core', from, files, devReads)).toBe(true)
+      expect(storeHas(store, 'main', 'key-core', dev.root)).toBe(true)
+      expect(storeHas(store, 'main', 'key-core', fromRoot)).toBe(false)
+    })
+
+    it('stores no part that read a package installed otherwise than bun.lock names', () => {
+      expect(storePart(store, 'main', 'key-off', from, partManifest(from, 'main'), fromReads, ['aliax-core'])).toBe(false)
+      expect(existsSync(join(store, 'main', 'key-off'))).toBe(false)
     })
 
     it('answers null when a stored file is not what was stored: the caller builds', () => {
       const files = partManifest(from, 'main')
-      storePart(store, 'main', 'key2', from, files)
+      storePart(store, 'main', 'key2', from, files, fromReads)
       writeFileSync(join(store, 'main', 'key2', 'out', 'main', 'index.js'), 'spoiled')
-      expect(takePart(store, 'main', 'key2', join(scratch, 'store-spoiled', 'out'))).toBeNull()
+      const to = other('store-spoiled')
+      expect(takePart(store, 'main', 'key2', to.out, to.root)).toBeNull()
     })
 
     it('stores nothing when out/ is not what the caller built', () => {
       const files = { ...partManifest(from, 'preload'), 'preload/index.js': 'another hash' }
-      expect(storePart(store, 'preload', 'key3', from, files)).toBe(false)
+      expect(storePart(store, 'preload', 'key3', from, files, fromReads)).toBe(false)
       expect(readdirSync(join(store, 'preload'))).toEqual([])
     })
 
@@ -469,5 +596,48 @@ describe('the build config', () => {
     for (const part of BUILD_PARTS) expect(config).toContain(`partSources('${part}')`)
     // The hosted pages are the renderer's: built when it is, and their reads counted as its own.
     expect(config).toMatch(/hostedBuildConfig[\s\S]*partSources\('renderer'\)/)
+  })
+})
+
+describe("the folder's build lock", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('goes to one of two runs, and is taken over from a holder that is dead', () => {
+    const lock = join(dir, 'building')
+    expect(takeLock(lock, () => true)).toBeNull()
+    expect(readFileSync(lock, 'utf8')).toBe(String(process.pid))
+    // A second run while the first lives: refused, naming the holder.
+    expect(takeLock(lock, () => true)).toBe(process.pid)
+    // The holder died without its unlock.
+    expect(takeLock(lock, () => false)).toBeNull()
+  })
+
+  it('is made with O_EXCL: of many runs started at once, one takes it', async () => {
+    const lock = join(dir, 'together')
+    const script = `import { takeLock } from ${JSON.stringify(resolve(__dirname, '../build-changed.ts'))}; console.log(takeLock(${JSON.stringify(lock)}, () => true) === null ? 'took' : 'refused')`
+    const { spawn } = await import('node:child_process')
+    const runs = await Promise.all(
+      Array.from({ length: 6 }, () => new Promise<string>((done) => {
+        const child = spawn('bun', ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] })
+        let out = ''
+        child.stdout.on('data', (d) => (out += d))
+        child.on('close', () => done(out.trim()))
+      }))
+    )
+    expect(runs.filter((r) => r === 'took')).toHaveLength(1)
+    expect(runs.filter((r) => r === 'refused')).toHaveLength(5)
+  }, 60_000)
+})
+
+describe('a package file written while the build read it', () => {
+  it('is named, so the part is not kept', () => {
+    const root = join(scratch, 'touched')
+    const file = bundled(root, 'core')
+    const ids = [file, '\0virtual', join(root, 'src/main/index.ts')]
+    utimesSync(file, 1000, 1000)
+    expect(packagesTouchedSince(ids, 2_000_000)).toEqual([])
+    writeFileSync(file, 'edited while the build ran')
+    expect(packagesTouchedSince(ids, Date.now() - 60_000)).toEqual([file])
   })
 })

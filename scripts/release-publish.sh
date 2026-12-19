@@ -70,6 +70,8 @@
 #   3. With --notarize: notary credentials stored as Keychain profile "aliax".
 set -e
 cd "$(dirname "$0")/.."
+# A release is always a whole build: a build-in-parts variable left in the shell goes (scripts/lib/buildParts.ts).
+unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES
 . scripts/lib/release-notes.sh
 . scripts/lib/release-install.sh
 . scripts/lib/release-baseline.sh

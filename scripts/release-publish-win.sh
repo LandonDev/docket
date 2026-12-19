@@ -44,6 +44,8 @@
 # it moved (an older release published again took Latest on 2026-11-23).
 set -e
 cd "$(dirname "$0")/.."
+# A release is always a whole build: a build-in-parts variable left in the shell goes (scripts/lib/buildParts.ts).
+unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES
 export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
 BUILT=0
