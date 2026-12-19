@@ -131,21 +131,28 @@ export class RunPlanRunner {
    * the thread is due again under a new id; a start whose id the path never named is held for his look.
    */
   reconcile(): void {
-    for (const masterId of this.deps.store.masters()) {
-      const plan = this.deps.store.get(masterId)
-      if (!plan?.threads.some((t) => t.starting && !t.runs.length)) continue
-      this.deps.store.write(masterId, { by: 'host', via: 'boot', op: 'Settled the starts a restart cut' }, (p) => ({
-        ...p,
-        threads: p.threads.map((t) => {
-          if (!t.starting || t.runs.length) return t
-          const { starting, ...rest } = t
-          const found = starting.sessionId ? this.deps.startedAs(masterId, starting.sessionId, starting.host) : null
-          if (found) return { ...rest, runs: [{ sessionId: starting.sessionId, host: found.host, at: starting.at, by: 'host' as const }] }
-          if (!this.deps.names(t)) return { ...rest, held: { why: 'A restart cut its start, which may have gone through: look at the board before you start it again.', at: this.deps.now() } }
-          return rest
-        })
-      }))
-    }
+    for (const masterId of this.deps.store.masters()) this.settle(masterId, 'boot')
+  }
+
+  /**
+   * Settle the `starting` marks of one master that no start stands behind: after a restart, and at the head of every
+   * look, where none can be in flight (looks of one master never overlap, and a look awaits its starts). So a start
+   * whose closing write failed is read from what it left, never made again and never left `starting` for good.
+   */
+  private settle(masterId: string, via: 'boot' | 'runner'): void {
+    const plan = this.deps.store.get(masterId)
+    if (!plan?.threads.some((t) => t.starting && !t.runs.length)) return
+    this.deps.store.write(masterId, { by: 'host', via, op: via === 'boot' ? 'Settled the starts a restart cut' : 'Settled a start that was left open' }, (p) => ({
+      ...p,
+      threads: p.threads.map((t) => {
+        if (!t.starting || t.runs.length) return t
+        const { starting, ...rest } = t
+        const found = starting.sessionId ? this.deps.startedAs(masterId, starting.sessionId, starting.host) : null
+        if (found) return { ...rest, runs: [{ sessionId: starting.sessionId, host: found.host, at: starting.at, by: 'host' as const }] }
+        if (!this.deps.names(t)) return { ...rest, held: { why: 'Its start was cut and may have gone through: look at the board before you start it again.', at: this.deps.now() } }
+        return rest
+      })
+    }))
   }
 
   /**
@@ -172,6 +179,7 @@ export class RunPlanRunner {
 
   private async look(masterId: string): Promise<void> {
     if (this.held || !this.deps.masterHere(masterId)) return
+    this.settle(masterId, 'runner')
     let plan = this.deps.store.get(masterId)
     if (!plan) return
     const rounds = roundsToRelease(plan, this.facts(masterId, plan))
