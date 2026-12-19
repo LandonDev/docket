@@ -29,6 +29,8 @@ export function DraftType({
   sessionId,
   threadType,
   master,
+  lead = false,
+  work = false,
   onThreadTypeChange,
   onMasterChange,
   onClose,
@@ -37,6 +39,11 @@ export function DraftType({
   sessionId?: string;
   threadType: ThreadType;
   master: boolean;
+  /** The row's first control (a Work draft has no folder or branch before it): the track starts where a ghost
+   *  control's glyph would, 8px in, so its edge sits on the `+`'s axis and never hangs left of it. */
+  lead?: boolean;
+  /** A Work draft: the other types' hints in Work's words. */
+  work?: boolean;
   onThreadTypeChange: (type: ThreadType) => void;
   onMasterChange: (master: boolean) => void;
   onClose?: () => void;
@@ -53,7 +60,7 @@ export function DraftType({
           if (choice.master !== master) onMasterChange(choice.master);
           onClose?.();
         }}
-        className="shrink-0 gap-0"
+        className={cn("shrink-0 gap-0", lead && "ms-2")}
       >
         <TabsList aria-label="Thread type" className="relative p-0.5 group-data-[orientation=horizontal]/tabs:h-6">
           <TabsIndicator />
@@ -67,6 +74,7 @@ export function DraftType({
       <ThreadTypeChip
         value={threadType}
         types={OTHER_THREAD_TYPES}
+        work={work}
         onChange={(type) => {
           onThreadTypeChange(type);
           // One state a draft: a pin left behind would come back with the next chat.

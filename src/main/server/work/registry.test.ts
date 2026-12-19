@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAntigravityHost } from '@shared/antigravity'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_HOME, WORK_SETTING_KEY } from '@shared/work'
-import { projectPlanPathFor } from '@shared/projectPlan'
+import { ownProjectPlanPathFor, projectPlanPathFor } from '@shared/projectPlan'
 import { configureAddonScope, visibleAddons, workspaceIdOf } from '../addons/scope'
 import { appListThreads, appReadThread, appStartThread, setAppCrossHost, setAppSkillTools, setAppToolsRegistry, WORK_PLAN_STAYS, WORK_SKILL_REFUSAL, workSkillRefusal } from '../apptools'
 import { skillWrite } from '../skills/tools'
@@ -166,6 +166,35 @@ describe('with the Work switch on', () => {
     expect(chat).toMatchObject({ scope: 'work', workspaceId: null, projectId: null, cwd: join(root, 'Work', WORK_CHATS_FOLDER) })
     expect(existsSync(chat.cwd)).toBe(true)
     expect(store.getSession(chat.id)?.scope).toBe('work')
+  })
+
+  // Every Work Chat runs in the one Work Chats folder, and every chat outside a workspace in a folder it shares:
+  // a project plan there is the thread's own file, or two would overwrite each other.
+  it('gives a project plan outside every workspace a file of its own: two Work Chats, a retype, and a chat at home', async () => {
+    const chats = join(root, 'Work', WORK_CHATS_FOLDER)
+    const one = await registry.create({ scope: 'work', threadType: 'project-plan' })
+    const two = await registry.create({ scope: 'work', threadType: 'project-plan' })
+    expect(one).toMatchObject({ scope: 'work', workspaceId: null, cwd: chats, planPath: ownProjectPlanPathFor(chats, one.id) })
+    expect(two.planPath).toBe(ownProjectPlanPathFor(chats, two.id))
+    expect(two.planPath).not.toBe(one.planPath)
+    const chat = await registry.create({ scope: 'work', threadType: 'chat' })
+    await registry.retype(chat.id, 'project-plan')
+    expect(registry.get(chat.id)).toMatchObject({ scope: 'work', threadType: 'project-plan', cwd: chats, planPath: ownProjectPlanPathFor(chats, chat.id) })
+    // back to a chat the file is let go, as a project's is
+    await registry.retype(chat.id, 'chat')
+    expect(registry.get(chat.id)?.planPath ?? null).toBeNull()
+    // a code chat outside every workspace, whatever folder it names
+    const loose = await registry.create({ threadType: 'project-plan', workspaceId: null, cwd: root })
+    const other = await registry.create({ threadType: 'project-plan', workspaceId: null, cwd: root })
+    expect(loose).toMatchObject({ workspaceId: null, projectId: null, planPath: ownProjectPlanPathFor(root, loose.id) })
+    expect(other.planPath).not.toBe(loose.planPath)
+    expect(loose).not.toHaveProperty('scope', 'work')
+    // a job's plan and a project's stay the one file of their folder
+    const purdue = await workWorkspace('purdue')
+    expect((await registry.create({ threadType: 'project-plan', workspaceId: purdue.id })).planPath).toBe(projectPlanPathFor(purdue.path))
+    const { projectId } = await codeWorkspace()
+    const filed = await registry.create({ threadType: 'project-plan', projectId })
+    expect(filed.planPath).toBe(projectPlanPathFor(filed.cwd))
   })
 
   it('makes a Work thread of every type a new thread may take, refuses the retired one, and one on a harness with no fence', async () => {

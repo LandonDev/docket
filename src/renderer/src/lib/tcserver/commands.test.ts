@@ -479,7 +479,7 @@ describe("thread commands", () => {
     sessionStore.mutate([classic]);
     await send(classic, "run the job", [], undefined, undefined);
     expect(link.of("session.create")[0]).not.toHaveProperty("master");
-    const everyType = vi.fn((row: { workspaceId?: string | null }) => row.workspaceId === "job");
+    const everyType = vi.fn((row: { workspaceId?: string | null; scope?: string | null }) => row.workspaceId === "job");
     const stop = registerWorkspacePolicy({ job: () => undefined, heading: () => undefined, needsPress: () => false, place: () => undefined, origin: () => undefined, everyType });
     try {
       const job = draft();
@@ -493,6 +493,12 @@ describe("thread commands", () => {
       await send(elsewhere, "hello", [], undefined, undefined);
       await send(plan, "plan it", [], undefined, undefined);
       for (const n of [2, 3]) expect(link.of("session.create")[n]).not.toHaveProperty("master");
+      // A Work Chat's draft: pinned too, asking for Work as every Work Chat's draft does, in no workspace.
+      everyType.mockImplementation((row: { workspaceId?: string | null; scope?: string | null }) => row.workspaceId === "job" || (!row.workspaceId && row.scope === "work"));
+      const workChat = { ...newSession("local", "claude", "/work/chats"), scope: "work" as const, draftMaster: true };
+      sessionStore.mutate([workChat]);
+      await send(workChat, "run it from Work Chats", [], undefined, undefined);
+      expect(link.of("session.create")[4]).toMatchObject({ threadType: "chat", master: true, scope: "work", workspaceId: null, projectId: null });
     } finally {
       stop();
     }

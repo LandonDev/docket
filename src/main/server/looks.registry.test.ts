@@ -382,6 +382,23 @@ describe('a prototype in a job with no repo', () => {
     expect(brief).not.toContain('scratch branch')
     expect(await toolNames(build)).not.toContain('merge_branch')
   })
+
+  it('from a Work Chat, Build this starts a build that stays a Work Chat', async () => {
+    store.setSetting('workspace.root', root)
+    store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
+    const proto = await registry.create({ provider: 'claude', scope: 'work', threadType: 'prototype', title: 'Card looks' })
+    expect(proto).toMatchObject({ scope: 'work', workspaceId: null, projectId: null })
+    await registry.send(proto.id, 'Two looks of the card', { by: { kind: 'owner' } })
+    await settle()
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)])
+    await mkdir(proto.cwd, { recursive: true })
+    await writeFile(join(proto.cwd, 'card.png'), png)
+    expect(await looks.pin(registry.get(proto.id)!, { title: 'Card', note: 'Plain', picture: join(proto.cwd, 'card.png') })).toMatch(/^Pinned look A/)
+    finish(proto.id)
+    await settle(80)
+    const built = (await looks.build(registry.get(proto.id)!, saw(looks, registry.get(proto.id)!, { look: 'A' }), { kind: 'owner' })) as { threadId: string }
+    expect(registry.get(built.threadId)).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: null, projectId: null, cwd: proto.cwd, startedBy: proto.id })
+  })
 })
 
 describe('a build whose host exits before its first message', () => {

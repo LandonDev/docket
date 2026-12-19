@@ -18,6 +18,7 @@ import { Spinner } from "../../components/ui/spinner";
 import { loadToast } from "../../components/ui/toaster";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
+import { ACCESS_ICONS, accessTriggerClass } from "../../chrome/AccessPicker";
 import { ROW_CONTROL } from "../../chrome/composerRow";
 import { Check, ChevronDown, ChevronRight, SlidersHorizontal } from "../../chrome/icons";
 import { ModelPicker } from "../../chrome/ModelPicker";
@@ -48,7 +49,8 @@ import { filingOf, jobLabel, placeOf, type FilingProject } from "./filing";
  * at the right a thread's context meter, the model among Work's providers (the code row's own picker, ⌘. its key),
  * then one settings glyph whose popover holds Chat or Research (a draft) and access in Work's words. A thread whose
  * job approves everything automatically says so at the left, a press from that setting. No type picker, no Master
- * thread, no name field.
+ * thread, no name field. With `everyType` the composer draws the code draft row under this one (type, options, name),
+ * and this row ends in Access itself, in Work's words, with no glyph and no popover.
  */
 export type WorkComposerRowProps = {
   sessionId?: string;
@@ -62,6 +64,9 @@ export type WorkComposerRowProps = {
   hotkeys: boolean;
   threadType?: ThreadType | null;
   onThreadTypeChange?: (type: ThreadType) => void;
+  /** Where the draft row under this one holds the type and its options (lib/workspacePolicy.ts `everyType`): Access is
+   *  this row's last control, as in a repo draft's row, and there is no settings glyph. */
+  everyType?: boolean;
   onModelChange: (harness: HarnessId, model: string) => void;
   onModelSettingsChange: (settings: Record<string, string>) => void;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
@@ -102,7 +107,11 @@ export function WorkComposerRow(props: WorkComposerRowProps) {
           onClose={() => props.fieldOf()?.focus()}
           settings={{ values: props.modelSettings, onChange: props.onModelSettingsChange }}
         />
-        <WorkSettings {...props} auto={auto} />
+        {props.everyType ? (
+          props.harness === "fx" ? null : <WorkAccess runtimeMode={props.runtimeMode} auto={auto} onRuntimeModeChange={props.onRuntimeModeChange} bar />
+        ) : (
+          <WorkSettings {...props} auto={auto} />
+        )}
       </div>
     </div>
   );
@@ -280,7 +289,6 @@ function WorkSettings({
   auto,
 }: WorkComposerRowProps & { auto: boolean }) {
   const typed = draft && !!threadType && !!onThreadTypeChange && WORK_THREAD_TYPES.includes(threadType);
-  const access = shownRuntimeMode(runtimeMode);
   const accessed = harness !== "fx";
   // A research draft's per-run options, as a code draft's: the dialog sits outside the popover, which closes as it opens.
   const tunable = typed && !!sessionId && TUNABLE.has(threadType);
@@ -348,36 +356,62 @@ function WorkSettings({
           ) : null}
           {accessed ? (
             <SettingRow label="Access">
-              <Select
-                items={ACCESS_ITEMS}
-                value={access}
-                onValueChange={(next) => {
-                  if (next !== null && next !== access) onRuntimeModeChange(next as RuntimeMode);
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={`Access: ${WORK_ACCESS_LABEL[access]}`} className={ROW_SELECT_TRIGGER}>
-                  <SelectValue>{WORK_ACCESS_LABEL[access]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent side="top" align="end" alignItemWithTrigger={false} data-access-picker className="w-72 p-1">
-                  {PICKER_RUNTIME_MODES.map((mode) => (
-                    <SelectItem key={mode} value={mode} label={WORK_ACCESS_LABEL[mode]} className="items-start py-1.5">
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span>{WORK_ACCESS_LABEL[mode]}</span>
-                        <span className="whitespace-normal text-xs text-muted-foreground">{WORK_ACCESS_HINT[mode]}</span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                  <p data-access-hold className="px-2 pt-2 pb-1.5 text-xs text-muted-foreground">
-                    {auto ? WORK_ACCESS_AUTO : WORK_ACCESS_HOLD}
-                  </p>
-                </SelectContent>
-              </Select>
+              <WorkAccess runtimeMode={runtimeMode} auto={auto} onRuntimeModeChange={onRuntimeModeChange} />
             </SettingRow>
           ) : null}
         </PopoverContent>
       </Popover>
       {tuning && sessionId && threadType ? <DraftTune sessionId={sessionId} threadType={threadType} onClose={() => setTuning(false)} /> : null}
     </>
+  );
+}
+
+/**
+ * Access in Work's words: the code picker's three modes, each with what a Work thread does on its own, and the hold
+ * said once under them. In the settings popover it is a row's select; with `bar` it is the row's own last control, the
+ * code row's quiet trigger (the mode's glyph and, while the row has room, its words).
+ */
+function WorkAccess({ runtimeMode, auto, onRuntimeModeChange, bar = false }: Pick<WorkComposerRowProps, "runtimeMode" | "onRuntimeModeChange"> & { auto: boolean; bar?: boolean }) {
+  const access = shownRuntimeMode(runtimeMode);
+  const Icon = ACCESS_ICONS[access];
+  const name = `Access: ${WORK_ACCESS_LABEL[access]}`;
+  return (
+    <Select
+      items={ACCESS_ITEMS}
+      value={access}
+      onValueChange={(next) => {
+        if (next !== null && next !== access) onRuntimeModeChange(next as RuntimeMode);
+      }}
+    >
+      {bar ? (
+        <Tooltip>
+          <TooltipTrigger render={<SelectTrigger size="sm" aria-label={name} data-work-access className={accessTriggerClass(true)} />}>
+            <SelectValue>
+              <Icon className="size-3.5" />
+              <span className="@max-[20rem]/composer-bar:hidden">{WORK_ACCESS_LABEL[access]}</span>
+            </SelectValue>
+          </TooltipTrigger>
+          <TooltipContent>{name}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <SelectTrigger size="sm" aria-label={name} className={ROW_SELECT_TRIGGER}>
+          <SelectValue>{WORK_ACCESS_LABEL[access]}</SelectValue>
+        </SelectTrigger>
+      )}
+      <SelectContent side="top" align="end" alignItemWithTrigger={false} data-access-picker className="w-72 p-1">
+        {PICKER_RUNTIME_MODES.map((mode) => (
+          <SelectItem key={mode} value={mode} label={WORK_ACCESS_LABEL[mode]} className="items-start py-1.5">
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span>{WORK_ACCESS_LABEL[mode]}</span>
+              <span className="whitespace-normal text-xs text-muted-foreground">{WORK_ACCESS_HINT[mode]}</span>
+            </span>
+          </SelectItem>
+        ))}
+        <p data-access-hold className="px-2 pt-2 pb-1.5 text-xs text-muted-foreground">
+          {auto ? WORK_ACCESS_AUTO : WORK_ACCESS_HOLD}
+        </p>
+      </SelectContent>
+    </Select>
   );
 }
 

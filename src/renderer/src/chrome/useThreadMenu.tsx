@@ -172,7 +172,7 @@ export function useThreadMenu(handlers: ThreadMenuHandlers = {}): ThreadMenuApi 
         draft: sessionStore.isDraft(id),
         play: t.scope === "work" && !!t.workspaceId && !t.parentId && !!workPlayPort.get()?.maySave(environmentId),
         work: isWorkSession(t, workspaces),
-        everyType: everyTypeAt({ environmentId, workspaceId: t.workspaceId, projectId: t.projectId }),
+        everyType: everyTypeAt({ environmentId, workspaceId: t.workspaceId, projectId: t.projectId, scope: t.scope }),
         // Read when the menu opens (rows are built then): a row the key may not use is not drawn (D5, boards-03).
         may: (method) => linkMay(environmentId, method),
       },

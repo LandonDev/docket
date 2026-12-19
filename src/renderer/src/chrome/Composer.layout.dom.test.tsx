@@ -297,6 +297,10 @@ describe("the draft row", () => {
     expect([...job.querySelectorAll("[data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
     expect(job.querySelector("[data-thread-type-picker]")?.getAttribute("aria-label")).toBe("Other thread types");
     expect(job.querySelector("[data-composer-title]")).not.toBeNull();
+    // The pill leads the row: 8px in, a ghost control's own inset, so its edge sits on the `+`'s axis (docs/DESIGN.md "A Work draft").
+    expect(job.firstElementChild).toBe(job.querySelector("[data-draft-type]"));
+    expect(classes(job.querySelector("[data-draft-type]")!)).toContain("ms-2");
+    expect(job.querySelector("[data-draft-host-picker]")).toBeNull();
     expect(job.querySelector("[data-branch-picker]")).toBeNull();
     expect(job.querySelector("[data-cwd-picker], [aria-label^='Project']")).toBeNull();
     cleanup();
@@ -349,6 +353,8 @@ describe("the draft row", () => {
     const track = row.querySelector<HTMLElement>("[data-draft-type] [role=tablist]")!;
     expect(classes(track)).toEqual(expect.arrayContaining(["group-data-[orientation=horizontal]/tabs:h-6", "p-0.5"]));
     expect([...track.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
+    // A repo draft's pill follows its ghost controls, with no inset of its own (a Work draft's leads the row: 8px in).
+    expect(classes(row.querySelector("[data-draft-type]")!)).not.toContain("ms-2");
     for (const segment of track.querySelectorAll<HTMLElement>("[role=tab]")) expect(classes(segment)).toEqual(expect.arrayContaining(["h-full", "text-xs"]));
     const others = [...row.querySelectorAll<HTMLElement>("button:not([data-thread-type-picker]):not([role=tab]), input")];
     // Inset as the box's row and the row under the box are, so its glyphs sit on the model's and `+`'s axis.

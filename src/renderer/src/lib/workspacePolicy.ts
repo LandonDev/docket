@@ -14,12 +14,12 @@ export type WorkspacePolicy = {
   place(context: ResolvedContext, projects: readonly ProjectMeta[]): ResolvedContext | undefined;
   prepare?(draft: Session): Promise<Session> | undefined;
   origin(draft: Pick<Session, "id" | "projectId" | "workspaceId">, environmentId: string): { host: string; workspaceId: string } | undefined;
-  /** A job's own thread or draft takes every thread type and may be a master with no project. The host has the last word. */
+  /** A job's own thread or draft, or a Work Chat's, takes every thread type and may be a master with no project. The host has the last word. */
   everyType?(row: Place): boolean;
 };
 
 /** Where a thread or draft stands, as much as a policy needs to say whose it is. */
-export type Place = { environmentId: string; workspaceId?: string | null; projectId?: string | null };
+export type Place = { environmentId: string; workspaceId?: string | null; projectId?: string | null; scope?: string | null };
 
 const listeners = new Set<() => void>();
 export function onWorkspacePolicy(listener: () => void) {

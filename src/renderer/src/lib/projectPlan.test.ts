@@ -61,6 +61,16 @@ describe("startMilestoneBuild", () => {
     expect(calls.links).toEqual([]);
   });
 
+  it("a Work Chat's plan starts its milestone's thread as a Work Chat: it asks for Work, having no workspace to be stamped by", async () => {
+    const chat = { ...plan, scope: "work", projectId: null, workspaceId: null, cwd: "/work/Chats", planPath: "/work/Chats/.temp-code/plans/project-pp.md" } as unknown as Session;
+    await startMilestoneBuild(chat, { index: 1, title: "Draft", done: false } as never);
+    expect(calls.starts[0]![0]).toMatchObject({ threadType: "implementation", scope: "work", workspaceId: null, projectId: null });
+    expect(calls.links).toEqual([]);
+    // a job's plan names its workspace and no scope: the host stamps by the workspace
+    await startMilestoneBuild({ ...chat, workspaceId: "job" } as unknown as Session, { index: 1, title: "Draft", done: false } as never);
+    expect(calls.starts[1]![0]).not.toHaveProperty("scope");
+  });
+
   it("a code plan with no project still starts nothing", async () => {
     const loose = { ...plan, projectId: null } as unknown as Session;
     await expect(startMilestoneBuild(loose, { index: 1, title: "x", done: false } as never)).rejects.toThrow("no file or project");

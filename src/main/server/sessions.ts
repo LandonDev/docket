@@ -195,7 +195,7 @@ import {
   type AppshotSettings
 } from '@shared/appshots'
 import { CITE_CLAIM_MAX, type CiteSourceArgs } from '@shared/research'
-import { isProjectPlanPath, projectPlanPathFor } from '@shared/projectPlan'
+import { isProjectPlanPath, ownProjectPlanPathFor, projectPlanPathFor } from '@shared/projectPlan'
 import { inheritMilestoneLink } from './projectPlan'
 import {
   isReportPath,
@@ -5093,7 +5093,10 @@ export class SessionRegistry {
         params.threadType === 'planning'
           ? planPathFor(cwd, id)
           : params.threadType === 'project-plan'
-            ? projectPlanPathFor(cwd)
+            ? // One plan a project or a workspace; a thread outside both keeps its own (shared/projectPlan.ts).
+              project || workspace
+              ? projectPlanPathFor(cwd)
+              : ownProjectPlanPathFor(cwd, id)
             : params.threadType === 'research'
               ? reportPathFor(reportsRoot, id)
               : (params.planPath ?? null),
@@ -7780,8 +7783,8 @@ export class SessionRegistry {
     if (threadType === 'research') {
       patch.planPath = reportPathFor(this.reportsRootFor(meta), sessionId)
     } else if (threadType === 'project-plan') {
-      // The project plan is one file per project, whatever thread writes it.
-      patch.planPath = projectPlanPathFor(meta.cwd)
+      // The project plan is one file per project or workspace, whatever thread writes it; a thread outside both keeps its own.
+      patch.planPath = meta.projectId || meta.workspaceId ? projectPlanPathFor(meta.cwd) : ownProjectPlanPathFor(meta.cwd, sessionId)
     } else if (meta.planPath && (isReportPath(meta.planPath) || isProjectPlanPath(meta.planPath))) {
       patch.planPath = threadType === 'planning' ? planPathFor(meta.cwd, sessionId) : null
     } else if (threadType === 'planning' && !meta.planPath) {

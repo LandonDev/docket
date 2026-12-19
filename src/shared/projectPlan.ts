@@ -22,8 +22,15 @@ export const PROJECT_PLAN_RELATIVE = '.temp-code/plans/project.md'
 export const projectPlanPathFor = (cwd: string): string =>
   `${cwd.replace(/\/+$/, '')}/${PROJECT_PLAN_RELATIVE}`
 
+/**
+ * A thread outside every project and workspace (a Work Chat, a chat at home) shares its folder with every other
+ * one: its project plan is a file of its own there, never the folder's one plan, which two threads would overwrite.
+ */
+export const ownProjectPlanPathFor = (cwd: string, sessionId: string): string =>
+  `${cwd.replace(/\/+$/, '')}/.temp-code/plans/project-${sessionId}.md`
+
 export const isProjectPlanPath = (path: string | null | undefined): boolean =>
-  typeof path === 'string' && path.endsWith(`/${PROJECT_PLAN_RELATIVE}`)
+  typeof path === 'string' && /\/\.temp-code\/plans\/project(?:-[A-Za-z0-9_-]+)?\.md$/.test(path)
 
 /** A project plan is the one plan type that NEVER starts a build on its own,
  *  whatever the auto-implement setting says: its milestones are planned one

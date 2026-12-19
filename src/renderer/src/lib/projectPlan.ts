@@ -102,6 +102,8 @@ function inherited(plan: Session) {
     context1m: plan.modelSettings.context === "1m",
     projectId: plan.projectId ?? null,
     workspaceId: plan.workspaceId ?? null,
+    // A Work Chat's plan has no workspace for the host to stamp its threads by: they ask for Work, and stay Work Chats.
+    ...(isWorkThread(plan) && !plan.workspaceId && !plan.projectId ? { scope: "work" as const } : {}),
     cwd: plan.cwd,
   };
 }

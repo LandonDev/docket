@@ -84,3 +84,14 @@ describe("the type glyph guard", () => {
     expect(offenders(/\btypeTint\(|\btext-type-/)).toEqual([]);
   });
 });
+
+it("a Work picker says a plan and a project plan in a job's words, and the rest as code does", async () => {
+  const { THREAD_HINTS, threadHintFor } = await import("./threadTypes");
+  expect(threadHintFor("planning", true)).toBe("Lay out the steps of a job and what each needs from you");
+  expect(threadHintFor("project-plan", true)).toBe("Survey the whole job, lay out its milestones");
+  expect(threadHintFor("chat", true)).toBe("Ask questions, talk a task through");
+  for (const type of ["implementation", "research", "prototype"] as const) expect(threadHintFor(type, true)).toBe(THREAD_HINTS[type]);
+  for (const type of ["chat", "planning", "project-plan", "implementation", "research", "prototype"] as const) expect(threadHintFor(type, false)).toBe(THREAD_HINTS[type]);
+  // No Work hint speaks of code.
+  for (const type of ["chat", "planning", "project-plan"] as const) expect(threadHintFor(type, true)).not.toMatch(/code|implement|project,/i);
+});

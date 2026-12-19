@@ -120,10 +120,15 @@ export const draftChoiceOf = (type: ThreadType, master: boolean): DraftChoice["i
 /** The startable types no draft choice starts: the rare case, behind one control. */
 export const OTHER_THREAD_TYPES: readonly ThreadType[] = STARTABLE_THREAD_TYPES.filter((type) => !DRAFT_CHOICES.some((choice) => choice.type === type));
 
-const WORK_CHAT_HINT = "Ask questions, talk a task through";
+/** A Work thread's own hints, where code's speak of code: no code to explore, no project of code to survey or implement. */
+const WORK_HINTS: Partial<Record<ThreadType, string>> = {
+  chat: "Ask questions, talk a task through",
+  planning: "Lay out the steps of a job and what each needs from you",
+  "project-plan": "Survey the whole job, lay out its milestones",
+};
 
-/** A type's hint in a picker; a Work chat has no code to explore. */
-export const threadHintFor = (type: ThreadType, work: boolean): string => (work && type === "chat" ? WORK_CHAT_HINT : THREAD_HINTS[type]);
+/** A type's hint in a picker, in Work's words for a Work thread. */
+export const threadHintFor = (type: ThreadType, work: boolean): string => (work ? WORK_HINTS[type] : undefined) ?? THREAD_HINTS[type];
 
 export const THREAD_HINTS: Record<ThreadType, string> = {
   chat: "Ask questions, explore the code",

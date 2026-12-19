@@ -160,6 +160,24 @@ describe('a Work thread starts a master', () => {
     expect(far).not.toHaveBeenCalled()
   })
 
+  it('a master born in Work Chats starts every type, and each stays a Work Chat in its batch: no job, no repo, nothing lands', async () => {
+    const master = await registry.create({ scope: 'work', threadType: 'chat', master: true })
+    expect(master).toMatchObject({ scope: 'work', isMaster: true, workspaceId: null, projectId: null })
+    for (const threadType of ['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype'] as const) {
+      const child = await made(master.id, { master: false, threadType })
+      expect(child, threadType).toMatchObject({ scope: 'work', threadType, workspaceId: null, projectId: null, cwd: master.cwd, masterId: master.id, startedBy: master.id })
+      expect(child.linkFrom ?? null, threadType).toBeNull()
+      expect(toolNames(child), threadType).not.toContain('merge_branch')
+      // a Work Chat has no job to link from: no repo is opened and none is listed
+      expect(toolNames(child), threadType).not.toContain('repo_open')
+    }
+    // a Work Chat reaches into no job: a start naming one is refused
+    const job = await registry.createWorkspace(folder('Work/elsewhere'), 'Elsewhere', { kind: 'work', sector: 'cosmic' })
+    expect(await start(master.id, { master: false, workspaceId: job.id })).toMatch(/^refused: /)
+    expect(toolNames(registry.get(master.id)!)).toEqual(expect.arrayContaining(['batch_rules']))
+    expect(toolNames(registry.get(master.id)!)).not.toContain('batch_gate')
+  })
+
   it('a Work master in a job with no repo starts every type, each a Work thread of its job in its batch, and none lands', async () => {
     const job = await registry.createWorkspace(folder('Work/solo'), 'Solo', { kind: 'work', sector: 'cosmic' })
     const master = await registry.create({ threadType: 'chat', workspaceId: job.id, master: true })

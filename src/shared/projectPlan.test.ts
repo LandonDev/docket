@@ -12,7 +12,8 @@ import {
   projectPlanComplete,
   projectPlanPathFor,
   setMilestoneDone,
-  setPlanStatus
+  setPlanStatus,
+  ownProjectPlanPathFor
 } from './projectPlan'
 
 const DOC = `# Acme — project plan
@@ -166,5 +167,17 @@ describe('milestone briefs', () => {
     expect(done).toContain('Do milestone 2 of the project plan')
     expect(done).toContain('then do this one milestone')
     for (const text of [brief, done]) expect(text).not.toMatch(/\b(build|land|implementation)\b/i)
+  })
+})
+
+describe('the plan file', () => {
+  it('is one a project or workspace, and a thread\'s own where the folder is shared by threads of none', () => {
+    expect(projectPlanPathFor('/repo/')).toBe('/repo/.temp-code/plans/project.md')
+    const a = ownProjectPlanPathFor('/Work/Chats/', 'aB3_-x9')
+    expect(a).toBe('/Work/Chats/.temp-code/plans/project-aB3_-x9.md')
+    expect(ownProjectPlanPathFor('/Work/Chats', 'other')).not.toBe(a)
+    for (const path of ['/repo/.temp-code/plans/project.md', a]) expect(isProjectPlanPath(path), path).toBe(true)
+    for (const path of [null, undefined, '', '/repo/.temp-code/plan-abc.md', '/repo/.temp-code/plans/project-.md', '/repo/.temp-code/plans/project-a/b.md', '/repo/.temp-code/plans/projects.md', '/repo/plans/project.md'])
+      expect(isProjectPlanPath(path), String(path)).toBe(false)
   })
 })

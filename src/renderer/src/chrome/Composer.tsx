@@ -1313,7 +1313,8 @@ export function Composer({
               environmentId={environmentId}
               hotkeys={hotkeys && enabled}
               threadType={threadType}
-              // Where the draft row under it holds the type and its options, the popover keeps Access alone.
+              // Where the draft row under it holds the type and its options, Access is this row's own control.
+              everyType={everyType}
               onThreadTypeChange={everyType ? undefined : onThreadTypeChange}
               onModelChange={changeModel}
               onModelSettingsChange={changeModelSettings}
@@ -1551,10 +1552,11 @@ export function DraftRow({
               chevron
             />
           )}
-          {sessionId && enabled ? <DraftHostPicker sessionId={sessionId} onClose={onClose} /> : null}
+          {/* A Work draft has one home, a job's or Work Chats': no computer to pick. */}
+          {sessionId && enabled && !work ? <DraftHostPicker sessionId={sessionId} onClose={onClose} /> : null}
           {work || newFolder ? null : <BranchPicker cwd={cwd} branch={branch} enabled={enabled && !busy} needsRepo={needsBranch(threadType)} onChange={onBranchChange} onClose={onClose} />}
           {!threadType || !onThreadTypeChange ? null : (!work || everyType) && master !== undefined && onMasterChange ? (
-            <DraftType sessionId={sessionId} threadType={threadType} master={master} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
+            <DraftType sessionId={sessionId} threadType={threadType} master={master} lead={work} work={work} onThreadTypeChange={onThreadTypeChange} onMasterChange={onMasterChange} onClose={onClose} />
           ) : (
             <>
               <ThreadTypeChip value={threadType} onChange={onThreadTypeChange} onClose={onClose} work={work && !everyType} />

@@ -152,7 +152,7 @@ it.each([true, false])("fetches the linked checkout before creating on the home 
   } finally { stop(); }
 });
 
-it("says a job's own thread takes every type, with a repo or none, and leaves repos, Chats and the classic app their own rule", () => {
+it("says a job's own thread and a Work Chat take every type, and leaves repos, Chats and the classic app their own rule", () => {
   const filed = [...projects, { id: "filed", workspaceId: "lab", environmentId: "box", cwd: "/lab/x" }] as ProjectMeta[];
   vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces, projects: filed });
   const p = policy();
@@ -165,6 +165,12 @@ it("says a job's own thread takes every type, with a repo or none, and leaves re
   // a repo and its project, a chat outside every workspace, and a workspace no tab holds
   for (const row of [{ environmentId: "local", workspaceId: "site" }, { environmentId: "box", projectId: "q" }, { environmentId: "box" }, { environmentId: "box", workspaceId: null }, { environmentId: "box", workspaceId: "gone" }])
     expect(p.everyType!(row), JSON.stringify(row)).toBe(false);
+  // A Work Chat stands outside every workspace and takes every type too; a code chat there has its own list already.
+  expect(p.everyType!({ environmentId: "box", scope: "work" })).toBe(true);
+  expect(p.everyType!({ environmentId: "box", workspaceId: null, projectId: null, scope: "work" })).toBe(true);
+  expect(p.everyType!({ environmentId: "box", scope: "code" })).toBe(false);
+  // a stamped Work row whose workspace no tab holds is no Work Chat
+  expect(p.everyType!({ environmentId: "box", workspaceId: "gone", scope: "work" })).toBe(false);
   // The classic app registers no policy: a job there keeps Work's two types.
   expect(everyTypeAt(lab)).toBe(false);
   const stop = registerWorkspacePolicy(p);

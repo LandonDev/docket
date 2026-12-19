@@ -27,7 +27,10 @@ vi.mock("../../chrome/DraftTitleField", () => ({ DraftTitleField: () => <span da
 vi.mock("../../chrome/DraftHostPicker", () => ({ DraftHostPicker: () => <span data-testid="host-picker" /> }));
 vi.mock("../../chrome/CwdPicker", () => ({ CwdPicker: () => null }));
 vi.mock("../../chrome/BranchPicker", () => ({ BranchPicker: () => null }));
-vi.mock("../../chrome/AccessPicker", () => ({ AccessPicker: () => <span data-testid="code-access" /> }));
+vi.mock("../../chrome/AccessPicker", async (original) => ({
+  ...(await original<typeof import("../../chrome/AccessPicker")>()),
+  AccessPicker: () => <span data-testid="code-access" />,
+}));
 const opened = vi.hoisted(() => ({ calls: [] as string[], gate: null as Promise<void> | null, fail: null as Error | null }));
 vi.mock("../shell/actions", () => ({
   openLifeosProject: async (workspace: { id: string; environmentId: string }, lifeosProjectId: string) => {
@@ -318,6 +321,42 @@ describe("a Work draft's composer", () => {
       fireEvent.click(full);
     });
     expect(onRuntimeModeChange).toHaveBeenCalledWith("full-access");
+  });
+
+  // One set of thread controls in every workspace (lib/workspacePolicy.ts `everyType`): the type and its options are
+  // the draft row's, so this row ends in Access itself, as a repo draft's does, and hides nothing behind a glyph.
+  it("where the draft row holds the type, ends in Access in Work's words with no settings glyph and no popover", async () => {
+    seedDraft("d1");
+    const onRuntimeModeChange = vi.fn();
+    const { container } = mount("d1", { everyType: true, onRuntimeModeChange });
+    const access = await screen.findByRole("combobox", { name: "Access: Asks first" });
+    expect(access.closest("[data-work-row]")).not.toBeNull();
+    expect(access.hasAttribute("data-work-access")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Thread settings" })).toBeNull();
+    // Last in the row, after the model.
+    const row = container.querySelector("[data-work-row]")!;
+    expect(row.lastElementChild!.contains(access)).toBe(true);
+    expect(screen.getByTestId("model-picker").compareDocumentPosition(access) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => fireEvent.click(access));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      "Asks firstAsks before it changes a file or runs a program.",
+      "Edits on its ownChanges files on its own, asks before it runs a program.",
+      "Works on its ownChanges files and runs programs without asking.",
+    ]);
+    // The hold is still said once, under the modes.
+    expect(screen.getByText("Sending, posting and sharing always wait for your press.")).toBeTruthy();
+    const full = options[2]!;
+    await act(async () => {
+      fireEvent.pointerDown(full, { pointerType: "mouse" });
+      fireEvent.mouseDown(full);
+      fireEvent.pointerUp(full, { pointerType: "mouse" });
+      fireEvent.mouseUp(full);
+      fireEvent.click(full);
+    });
+    expect(onRuntimeModeChange).toHaveBeenCalledWith("full-access");
+    // The draft row under it holds the type choice.
+    expect([...container.querySelectorAll("[data-composer-draft-row] [data-draft-type] [role=tab]")].map((t) => t.textContent)).toEqual(["Chat", "Master", "Prototype"]);
   });
 
   it("a research draft's settings hold its per-run options, as a code draft's do; a chat draft's hold none", async () => {

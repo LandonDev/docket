@@ -900,6 +900,8 @@ export type StartThreadParams = {
   context1m?: boolean;
   projectId?: string | null;
   workspaceId?: string | null;
+  /** A Work Chat's own start (no workspace to stamp it by): asks for Work, as its draft does. */
+  scope?: "work";
   cwd?: string;
   planPath?: string;
   goal?: string;
