@@ -207,7 +207,7 @@ describe('a usage limit with no room anywhere', () => {
     expect(registry.get(id)?.failure?.resume).toBeUndefined()
     await registry.resumer.tick()
     expect(continues(id)).toHaveLength(0)
-    expect(registry.setLimitSettings({ resume: true })).toEqual({ resume: true, fableFallback: true, agySwitch: true })
+    expect(registry.setLimitSettings({ resume: true })).toEqual({ resume: true, fableFallback: true, fableReturn: true, agySwitch: true })
     await registry.resumer.tick()
     expect(continues(id)).toHaveLength(1)
   })

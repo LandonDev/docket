@@ -174,7 +174,7 @@ const ANSWERS: Record<string, unknown> = {
   "remote.sessions.list": [],
   "remote.environments.list": [],
   "attachment.settings": { maxBytes: 64 * 1024 * 1024 },
-  "limits.settings": { resume: true, fableFallback: true },
+  "limits.settings": { resume: true, fableFallback: true, fableReturn: true },
   "limits.settings.set": { resume: true, fableFallback: false },
   "keeper.get": { offered: true, on: false },
   "keeper.set": { offered: true, on: true },
@@ -438,7 +438,7 @@ Object.assign(ANSWERS, {
   },
   "env_box:host.name.get": { name: "The box", chosen: "The box", fallback: "box" },
   "env_box:attachment.settings": { maxBytes: 200 * 1024 * 1024 },
-  "env_box:limits.settings": { resume: true, fableFallback: true },
+  "env_box:limits.settings": { resume: true, fableFallback: true, fableReturn: true },
   // The box starts none until he says: one turned on for one workspace, one off, one whose program is a Mac's.
   "env_box:userServers.get": {
     servers: [
@@ -1051,7 +1051,7 @@ const PAGES: Record<
     environments: THREE_COMPUTERS,
     statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
     body: () => <AsMac><WithGemini environmentId="env_box"><OtherComputerPage environmentId="env_box" /></WithGemini></AsMac>,
-    answers: { "env_box:limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
+    answers: { "env_box:limits.settings": { resume: true, fableFallback: true, fableReturn: true, agySwitch: false } },
   },
   // The box with Work on and ten jobs of its own: its page lists them, with Find a job.
   "computer-box-jobs": {
@@ -1206,7 +1206,7 @@ const PAGES: Record<
     environments: THREE_COMPUTERS,
     statuses: { local: {} },
     body: () => <AsMac><WithGemini><ThreadsPage /></WithGemini></AsMac>,
-    answers: { "limits.settings": { resume: true, fableFallback: true, agySwitch: false } },
+    answers: { "limits.settings": { resume: true, fableFallback: true, fableReturn: true, agySwitch: false } },
   },
   publish: { title: "Publish", description: settingsSectionDescription("publish"), body: () => <AsMac><PublishPage /></AsMac> },
   "publish-running": {
