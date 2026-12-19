@@ -180,3 +180,14 @@ it('draws again only for a change of its own data', () => {
   view.rerender(<Batch item={items({ latestStep: 'Seven chapters are set.' }).items[0]} now={now} picked={[]} {...props} />)
   expect(devRenders.overviewBatch).toBe(before + 1)
 })
+
+it('names a thread’s repo on its row only where it is another than its master’s', () => {
+  const lead = { ...items().items[0], project: 'seed-catalogue' }
+  lead.children = lead.children.map((child) => ({ ...child, project: child.row.title === 'Slow' ? 'garden-site' : 'seed-catalogue' }))
+  const { block } = mount(lead)
+  const place = (name: string) => within(block).getByText(name).closest('.ov-chip')!.querySelector('.ov-space')?.textContent
+  // The master's own line says its repo once; a thread in that repo does not say it again.
+  expect(block.querySelector('.ov-batch-facts .ov-space')!.textContent).toBe('seed-catalogue')
+  expect(place('Quick')).toBeUndefined()
+  expect(place('Slow')).toBe('garden-site')
+})

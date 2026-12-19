@@ -27,7 +27,13 @@ type Acts = {
   inspect: (ref: ThreadRef) => void
 }
 
-function Chip({ thread, now, picked, pick, inspect }: { thread: BatchThread; now: number; picked: boolean } & Pick<Acts, 'pick' | 'inspect'>) {
+function Chip({ thread, now, picked, place, pick, inspect }: {
+  thread: BatchThread
+  now: number
+  picked: boolean
+  /** The place its master names: a thread in that same repo says it again nowhere. */
+  place?: string
+} & Pick<Acts, 'pick' | 'inspect'>) {
   const { item, ref, title } = thread
   const lines = item && facts(item)
   const step = lines && (lines.busy || lines.status)
@@ -47,7 +53,7 @@ function Chip({ thread, now, picked, pick, inspect }: { thread: BatchThread; now
           <>
             <Title item={item} />
             <Timing item={item} now={now} compact />
-            <Place item={item} grouped />
+            {item.project !== place && <Place item={item} grouped />}
             {lines?.shown ? (
               <span className="ov-chip-step">
                 <StatusMark {...lines.shown} detail={lines.reason} />
@@ -144,7 +150,7 @@ export const Batch = memo(function Batch({
       {shown.length > 0 && (
         <div className="ov-threads" role="list" aria-label={'Threads at work in ' + title}>
           {shown.map((thread) => (
-            <Chip key={thread.key} thread={thread} now={now} picked={picked.includes(thread.key)} pick={pick} inspect={inspect} />
+            <Chip key={thread.key} thread={thread} now={now} picked={picked.includes(thread.key)} place={item.project} pick={pick} inspect={inspect} />
           ))}
         </div>
       )}

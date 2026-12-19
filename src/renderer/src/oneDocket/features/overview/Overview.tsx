@@ -54,6 +54,7 @@ const sample = ['Preparing a report', 'Review the changes', 'Check the latest re
       pending: [],
       batch: { count: '', all: null },
       pass: { done: 0, total: 0 },
+      inPass: [],
       orphanResult: false,
       unseen: false,
       unread: false,
@@ -196,7 +197,13 @@ export function Overview({ ports }: { ports: FramePorts }) {
   })
   const explicit = peek.current && 'row' in peek.current ? peek.current : undefined
   const queued = peek.current && !('row' in peek.current) ? peek.current : undefined
-  const refs = visible ? rows.map((row) => ('row' in row ? row.row.ref : row.ref)).filter((r) => !provisional(r.host)) : []
+  // A master's block groups its threads as its board does, by where each one's job stands (review, landing): it
+  // asks times for every thread of the pass, drawn or not, or one in review would never read as at work.
+  const pass = view === 'Running'
+    ? places.flatMap((place) => place.masters.flatMap((master) => master.children.filter((child) => master.inPass.includes(child.key))))
+    : []
+  const wanted = new Map([...rows.map((row) => ('row' in row ? row.row.ref : row.ref)), ...pass.map((item) => item.row.ref)].map((r) => [threadKey(r), r]))
+  const refs = visible ? [...wanted.values()].filter((r) => !provisional(r.host)) : []
   const refKeys = JSON.stringify(refs.map(threadKey).sort())
   useEffect(() => {
     if (visible) return ports.interest(refs)

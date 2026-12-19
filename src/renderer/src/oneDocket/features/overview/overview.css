@@ -209,8 +209,20 @@
   margin: 8px 8px 0 32px;
 }
 .ov-chip-cell {
+  container: chip / inline-size;
   position: relative;
   min-width: 0;
+}
+/* In a narrow column the name takes the row whole: its time goes under the step, on the name's text edge. */
+@container chip (width < 400px) {
+  .ov .ov-chip {
+    grid-template-areas: 'title title' 'step place' 'time time';
+  }
+  .ov-chip .ov-time {
+    justify-content: flex-start;
+    margin-left: 24px;
+    min-height: 16px;
+  }
 }
 .ov .ov-chip {
   display: grid;
@@ -258,8 +270,10 @@
 .ov .ov-chip[aria-pressed='true'] {
   background: var(--sidebar-group-selected);
 }
+/* A block's head and a row take the hover fill; a panel is too large a surface to wash. */
 @media (hover: hover) and (pointer: fine) {
-  .ov-hit:hover,
+  .ov-batch-head .ov-hit:hover,
+  .ov-need .ov-hit:hover,
   .ov .ov-chip:not([aria-pressed='true']):hover {
     background: var(--hover-fill);
   }

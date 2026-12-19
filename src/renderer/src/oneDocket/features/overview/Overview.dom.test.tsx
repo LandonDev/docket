@@ -42,7 +42,8 @@ const asks = (id: string, extra: Partial<ActivityRow> = {}, workspaceId?: string
 const run = running('Compile', { estimatedPercent: 62, forecast: { at: Date.now() + 600000 } as ActivityRow['forecast'] })
 const done = item('Report')
 const lead = running('Lead', { isMaster: true })
-const batch = [lead, running('Build', { master: lead.ref }), asks('Ask', { master: lead.ref }), item('Landed', { master: lead.ref })]
+// Landed came to rest after the pass began (Build's start), so it is a thread of the pass.
+const batch = [lead, running('Build', { master: lead.ref, createdAt: 100 }), asks('Ask', { master: lead.ref }), item('Landed', { master: lead.ref })]
 
 function setup(rows: ActivityRow[] = [run, done], hosts = [host]) {
   let activity = { version: 1, revision: 3, rows, hosts }
@@ -174,7 +175,8 @@ it('makes a batch’s thread a live panel under its master on a press, names its
 
 it('opens a live panel’s thread on a press of its head, with the page’s order for Previous and Next', () => {
   const { openThread, ports, interest } = setup([...batch, running('Loose')])
-  expect(interest).toHaveBeenLastCalledWith([lead.ref, ref('Ask'), ref('Build'), ref('Loose')])
+  // It asks times for what it draws and for every thread of the pass, so one in review reads as at work.
+  expect(interest).toHaveBeenLastCalledWith([lead.ref, ref('Ask'), ref('Build'), ref('Loose'), ref('Landed')])
   fireEvent.click(hit('Loose'))
   expect(openThread).toHaveBeenCalledWith(ref('Loose'))
   expect(overviewPosition(ports)).toMatchObject({ view: 'Running', index: 3, total: 4 })

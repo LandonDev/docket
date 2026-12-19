@@ -28,7 +28,8 @@ function item(title: string, status = 'running'): Item {
     pending: [],
     working: true,
     batch: { count: '', all: null },
-    pass: { done: 0, total: 0 }
+    pass: { done: 0, total: 0 },
+    inPass: []
   } as unknown as Item
 }
 const props = { visible: true, now: 1234, open: vi.fn(), inspect: vi.fn() }

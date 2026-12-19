@@ -38,6 +38,7 @@ function Bar({ session, offline }: { session: Session; offline: boolean }) {
     onOpenSession: id => workOpenPort.get()?.(id)
   })
   const slots = chat.renderSlots()
+  const paused = session.status === 'paused' || (!session.parentId && !!session.treeHasPaused)
   return (
     <div className="ov-composer" ref={root} data-session-drop={session.id}
       onFocus={() => focus(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) focus(false) }}>
@@ -45,7 +46,9 @@ function Bar({ session, offline }: { session: Session; offline: boolean }) {
       <ChatFooter placement="hidden" slots={{
         ...slots,
         transcript: null,
-        strip: offline ? null : slots.strip,
+        // The panel's own line says the step, the time and the percent once. The strip stays only for its
+        // Stop and Continue while the thread or its tree is paused.
+        strip: !offline && paused ? slots.strip : null,
         composer: <div inert={offline} aria-disabled={offline || undefined}>{slots.composer}</div>
       }} />
     </div>

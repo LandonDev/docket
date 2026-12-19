@@ -37,6 +37,8 @@ export type Item = {
   batch: ReturnType<typeof passWords>
   /** The pass now on, counted: its threads at rest with their result, of its threads. Zero of zero with none on. */
   pass: { done: number; total: number }
+  /** The threads of the pass now on, by key: the ones a master's block asks times for. Empty with none on. */
+  inPass: readonly string[]
   group: ReturnType<typeof sidebarSection>
   /** Something of its family is at work, whatever else it asks of him (sidebar/scope.ts `working`). */
   working: boolean
@@ -112,7 +114,8 @@ export function dataset(
       pins: [...(pins.get(key)?.values() ?? [])].sort((a, b) => b.ts - a.ts),
       children: [],
       batch: passWords(pass),
-      pass: { done: pass.done, total: pass.total }
+      pass: { done: pass.done, total: pass.total },
+      inPass: pass.total ? [...pass.ids] : []
     }
     item.children = source.children.map((child) => build(child, item))
     return item
