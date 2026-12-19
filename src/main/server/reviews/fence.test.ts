@@ -14,6 +14,7 @@ const bridge = (await import(join(import.meta.dirname, '..', '..', '..', '..', '
   REVIEW_SEAT_TOOLS: Tool[]
   WORK_HIDDEN: Set<string>
   listedTools: (...args: unknown[]) => Tool[]
+  bridgeFor: (env: Record<string, string>, send: (method: string, params: unknown) => Promise<unknown>) => { reply(msg: unknown): Promise<{ result: { tools?: Tool[]; content?: { text: string }[] } } | null> }
   clientTimeoutMs: (name: string, args?: unknown) => number
 }
 
@@ -60,6 +61,26 @@ describe('a review seat is fenced on every harness', () => {
     // The call waits for the round: the app answers it, with no client deadline.
     expect(bridge.clientTimeoutMs('review_request')).toBe(0)
   })
+
+  for (const provider of ['codex', 'muse', 'antigravity']) {
+    it(`a ${provider} seat on the app's own HTTP door is listed report_review alone, and refused anything else without asking the app`, async () => {
+      const asked: string[] = []
+      const b = bridge.bridgeFor(
+        { TEMP_CODE_SESSION: 'rv-1-1-0-1', TEMP_CODE_APP_TOKEN: 't', TEMP_CODE_REVIEW_SEAT: '1', TEMP_CODE_PROVIDERS: 'claude,codex,muse,antigravity', TEMP_CODE_MASTER: '1', TEMP_CODE_ADDONS: '1' },
+        async (method) => {
+          asked.push(method)
+          return 'ok'
+        }
+      )
+      const names = (await b.reply({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))!.result.tools!.map((t) => t.name)
+      expect(names).toEqual(['report_review'])
+      for (const name of ['spawn_agent', 'app_start_thread', 'send_to_agent', 'html_render']) {
+        const out = await b.reply({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: {} } })
+        expect(out!.result.content![0]!.text).toBe(`refused: ${name} is not available to a reviewer`)
+      }
+      expect(asked).toEqual([])
+    })
+  }
 
   it("the bridge's review tools say what Claude's say", () => {
     const pairs: [Tool, string, Record<string, string>, Record<string, unknown>][] = [
