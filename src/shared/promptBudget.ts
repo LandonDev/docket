@@ -24,9 +24,17 @@ export const PROMPT_BUDGET = {
    * all four are deferred, so a first request carries their names alone until tool search loads them.
    */
   'claude.appTools': 22_528,
-  'claude.appTools.loaded': 99_999,
-  'claude.appTools.loaded.front': 99_999,
-  'claude.orchestratorTools.loaded': 99_999,
+  /**
+   * The part of that list a request carries whole: the tools not marked for tool search (addons/exposure.ts
+   * `deferredTool`). A thread that builds, plans or researches finds app_start_thread, html_preview, html_render and
+   * the link tools by search (measured 4,419 on 2026-12-19, from 12,389); a master and a root chat keep them loaded
+   * (`.front`). A new always-loaded tool is paid by every thread on every request: mark it for search unless most
+   * threads call it (docs/agents/prompt-overhead.md has the counts).
+   */
+  'claude.appTools.loaded': 5_120,
+  'claude.appTools.loaded.front': 14_336,
+  /** The orchestrator server's loaded tools (orchestration.ts): measured 6,479 once a batch entry stopped repeating the spawn's descriptions (8,403 before). */
+  'claude.orchestratorTools.loaded': 7_168,
   /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.
@@ -63,8 +71,15 @@ export const PROMPT_BUDGET = {
   /** What the host wraps around a codex thread's first message (threads.ts threadPreamble) and the house preamble (projectPreamble.ts). */
   // Raised from 5,120 on 2026-12-17: the brief on keeping its expected time true (eta/brief.ts, 611 bytes at its fullest) took the fullest message from 4,822 to 5,126.
   'firstMessage.codex.implementation': 5_632,
-  /** A claude build thread's first message with the brief at its fullest: measured 8,852 on 2026-12-17, plus 10%. */
-  'firstMessage.claude.implementation': 9_740,
+  /**
+   * A claude build thread's first message with the brief at its fullest. Lowered from 9,740 on 2026-12-19: it no longer
+   * repeats the spawnable models and the supervising words its system prompt holds (measured 6,233, plus 10%).
+   */
+  'firstMessage.claude.implementation': 6_860,
+  /** The one line under a message's skill pointers (slash.ts SKILL_NOTES_LINE): what keeps a skill's rules across a compaction. */
+  'message.skillNotesLine': 256,
+  /** The notes block a fresh window opens with after a compaction, at its fullest: `NOTES_AFTER_COMPACTION_MAX` of notes and the words around them. */
+  'afterCompaction.notes': 17_408,
   /** The line a subagent's task ends with (eta/brief.ts `subBrief`), at its fullest with four-digit minutes. */
   'firstMessage.subagentBrief': 320,
   'firstMessage.codex.chat': 3_072,
@@ -79,3 +94,23 @@ export const PROMPT_BUDGET = {
 } as const satisfies Record<string, number>
 
 export type PromptPart = keyof typeof PROMPT_BUDGET
+
+/**
+ * A real thread's first request by group of parts, in bytes, for a Claude build thread of this repo
+ * (scripts/lib/realFirstRequest.ts names the groups; `bun run script:measure-real-first-request -- --budget` reads a
+ * real thread's own record against them). These hold what the host does not write itself and so no unit test can
+ * measure: Claude Code's own prompt and tools, the skills listing it builds from his skills, his servers' names.
+ * Each is the measure of 2026-12-19 after the cut, plus about 15%.
+ */
+export const REAL_REQUEST_BUDGET = {
+  'System prompt': 24_576,
+  'Tool schemas': 49_152,
+  'Deferred tool names': 12_288,
+  'Skills listing': 14_336,
+  'Instruction files': 26_624,
+  Memory: 21_504,
+  'First message': 22_528
+} as const satisfies Record<string, number>
+
+/** The whole first request of a Claude build thread in this repo, in input tokens. */
+export const REAL_REQUEST_TOKENS = 60_000

@@ -109,18 +109,18 @@ export function environmentParts(text: string): RealPart[] {
   for (const cut of cuts) {
     if (cut.part === 'deferred') {
       const byServer = new Map<string, { n: number; bytes: number }>()
-      let lead = 0
+      let named = 0
       for (const line of cut.text.split('\n')) {
         const name = /^([A-Za-z][\w-]*)(?::.*)?$/.exec(line.trim())?.[1]
-        if (!name || line.startsWith(DEFERRED_LEAD)) {
-          lead += size(line) + 1
-          continue
-        }
+        if (!name || line.startsWith(DEFERRED_LEAD)) continue
         const key = serverOf(name)
         const at = byServer.get(key) ?? { n: 0, bytes: 0 }
         byServer.set(key, { n: at.n + 1, bytes: at.bytes + size(line) + 1 })
+        named += size(line) + 1
       }
-      if (lead) parts.push({ group: 'Deferred tool names', part: 'How to load one', bytes: lead })
+      // The words around the names are the rest of the cut, so every byte of it is counted once.
+      const lead = size(cut.text) - named
+      if (lead > 0) parts.push({ group: 'Deferred tool names', part: 'How to load one', bytes: lead })
       for (const [server, v] of byServer) parts.push({ group: 'Deferred tool names', part: `${server} (${v.n})`, bytes: v.bytes })
     } else if (cut.part === 'skills') {
       const n = cut.text.split('\n').filter((l) => /^- [\w:.-]+: /.test(l)).length
@@ -335,4 +335,14 @@ export function compareMarkdown(rows: { label: string; request: RealRequest }[])
   for (const g of groups) lines.push(`| ${g} | ${rows.map((r) => { const b = groupSums(r.request).get(g) ?? 0; const t = tokensOf(r.request, b); return t === null ? `${b.toLocaleString('en-US')} B` : k(t) }).join(' | ')} |`)
   lines.push(`| **Whole request** | ${rows.map((r) => (r.request.input === null ? `${r.request.bytes.toLocaleString('en-US')} B` : `**${k(r.request.input)}**`)).join(' | ')} |`)
   return `${lines.join('\n')}\n`
+}
+
+/** The groups of a request that pass their budget, and the whole request against its token budget: empty when it holds. */
+export function overBudget(r: RealRequest, budget: Readonly<Record<string, number>>, tokens: number): string[] {
+  const sums = groupSums(r)
+  const over = Object.entries(budget)
+    .filter(([group, max]) => (sums.get(group) ?? 0) > max)
+    .map(([group, max]) => `${group}: ${(sums.get(group) ?? 0).toLocaleString('en-US')} bytes of ${max.toLocaleString('en-US')}`)
+  if (r.input !== null && r.input > tokens) over.push(`the whole request: ${r.input.toLocaleString('en-US')} input tokens of ${tokens.toLocaleString('en-US')}`)
+  return over
 }

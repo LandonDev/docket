@@ -18,6 +18,9 @@ import { systemPromptMechanics, threadPreamble } from './threads'
 import { HOUSE_PREAMBLE } from './projectPreamble'
 import { bareBrief, jobBrief, roleWords, subBrief } from './eta/brief'
 import { cancelMirrors } from './mirror'
+import { SKILL_NOTES_LINE } from './slash'
+import { notesAfterCompaction } from './notesPrompts'
+import { boundNotes, NOTES_AFTER_COMPACTION_MAX } from '@shared/notes'
 import { listedTools } from '../../../scripts/app-mcp-bridge.mjs'
 import { loadClaudeSdk } from './claudeSdk'
 
@@ -163,6 +166,10 @@ beforeAll(async () => {
   }
   measured.set('firstMessage.codex.implementation', fullest(threadPreamble(codexImpl) ?? ''))
   measured.set('firstMessage.claude.implementation', fullest(threadPreamble(impl) ?? ''))
+  measured.set('message.skillNotesLine', bytes(SKILL_NOTES_LINE))
+  // The notes block after a compaction at its fullest: notes far past the bound, the file under a long path.
+  const longNotes = `## Decisions\n\n${Array.from({ length: 4000 }, (_, i) => `- decision ${i}: what was chosen and why`).join('\n')}\n\n## State\n\n${'s'.repeat(90_000)}`
+  measured.set('afterCompaction.notes', bytes(notesAfterCompaction(boundNotes(longNotes, NOTES_AFTER_COMPACTION_MAX, `/${'d'.repeat(180)}/notes.md`))))
   measured.set('firstMessage.subagentBrief', bytes(subBrief({ parent: 1440, past: { role: roleWords('orchestrator'), middle: 1440, low: 1440, high: 1440 } })))
   measured.set('firstMessage.codex.chat', bytes(threadPreamble(codexChat) ?? ''))
   measured.set('firstMessage.codex.prototype', bytes(threadPreamble(codexProto) ?? ''))
