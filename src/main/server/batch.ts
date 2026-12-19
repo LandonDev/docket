@@ -39,6 +39,7 @@ import { DEPLOY_HELPERS_HINT, type DeployStatus, type HostJobStatus, type HostLo
 import { StandingPatchSchema } from '@shared/rules'
 import { RULE_ROLES, hasStandingPatch, standingLine, type EffectiveRules, type RolePick, type StandingPatch } from '@shared/standingRules'
 import type { SessionMeta } from '@shared/events'
+import { passOf, passThread } from '@shared/batchPass'
 import { fencedSession, projectPressRequired, protectedBatchThread, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
@@ -138,6 +139,16 @@ class Holds {
     if (left > 0) this.n.set(key, left)
     else this.n.delete(key)
   }
+}
+
+/**
+ * A master's count for its Live Activity: the pass now on, as its card counts it (shared/batchPass.ts), so the lock
+ * screen and the side column say the same "1 of 5". With no pass on, the whole batch, as before.
+ */
+export function batchTally(kids: SessionMeta[], floor: number | null, turned: (id: string) => boolean): { done: number; total: number } {
+  const pass = passOf(kids.map((k) => passThread(k)), floor)
+  if (pass.total) return { done: pass.done, total: pass.total }
+  return { done: kids.filter((k) => k.status === 'done' || (k.status === 'idle' && turned(k.id))).length, total: kids.length }
 }
 
 /** The unarchived root threads of a master, oldest first: the registry's
@@ -982,7 +993,34 @@ export class Batches {
   private readonly floors = new Map<string, number | null>()
 
   /**
-   * The batch is all done with no end to run: note when, once a rest. A later review of the same rest moves the
+   * The threads this batch landed that are archived now, each dated by its landing. Not by `updatedAt`: every patch
+   * of a thread moves that to now, archiving too, so by it each thread of an Archive done would be work of the pass
+   * that follows. By the batch's own landing record, so a thread archived unfinished never stands for a landing; a
+   * landing on another host (`<host>:<id>`) names no thread here. A landing whose time was not kept takes the
+   * thread's start, which no landing comes before.
+   */
+  archivedLandings(masterId: string): { id: string; title: string; at: number }[] {
+    const { landed, landedAt } = this.peek(masterId)
+    return landed.flatMap((id) => {
+      const s = this.deps.registry.get(id)
+      return s?.archived && s.masterId === masterId && !s.parentId ? [{ id: s.id, title: s.title, at: landedAt?.[id] || s.createdAt }] : []
+    })
+  }
+
+  /** Nothing of the batch is live, as a pass counts it (shared/batchPass.ts): every thread done, or at rest failed or
+   *  stopped. A paused thread is live, and so is one on a host out of reach, which may work unseen. */
+  private atRest(masterId: string, members: BatchMember[]): boolean {
+    const down = this.unreachable.get(masterId)
+    return members.every((m) => {
+      if (m.remote && down?.has(m.remote.environmentId)) return false
+      if (this.memberDone(m)) return true
+      const why = blockOf(m, (x) => this.noTurn(x), (x) => this.interrupted(x))
+      return !!why && why !== 'paused'
+    })
+  }
+
+  /**
+   * The batch is at rest with no end to run now (all done, or held by a thread failed or stopped): note when, once a rest. A later review of the same rest moves the
    * time only when a thread here has worked since; never set behind a thread's own last work, so one rest asks once.
    */
   private restAt(row: StoredBatch, members: BatchMember[]): void {
@@ -2487,7 +2525,11 @@ export class Batches {
     this.forgetTold(masterId, members)
     const { blocked, who } = this.blockNow(masterId, members)
     this.sayBlocked(master, row, blocked, who)
-    if (blocked) return
+    if (blocked) {
+      // A pass ends when nothing is live, whatever holds the end: a thread failed or stopped at rest is in no later pass.
+      if (this.atRest(masterId, members)) this.restAt(row, members)
+      return
+    }
     if (members.length === 0 || !row.armed || this.gating.has(masterId)) {
       if (!this.open(masterId)) {
         if (master.status === 'watching') this.deps.registry.masterIdle?.(masterId)

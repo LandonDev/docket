@@ -398,7 +398,7 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, canLand, handleBatch, setBatches, stepRunKey } from './batch'
+import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, handleBatch, setBatches, stepRunKey } from './batch'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, looks as currentLooks, pressRefusal, previewCallsOf, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
@@ -3744,13 +3744,7 @@ export async function startServer(
     // A thread's subagents and a session's parents, from the index's own rows: no decoration for a status or a parent id.
     agents: (parentId) => registry.childRows(parentId),
     row: (id) => registry.rowOf(id),
-    // By the batch's own landing record, so a thread archived unfinished never stands for a landing; a landing on
-    // another host (`<host>:<id>`) names no thread here.
-    archived: (masterId) =>
-      batchRuns.peek(masterId).landed.flatMap((id) => {
-        const s = registry.get(id)
-        return s?.archived && s.masterId === masterId && !s.parentId ? [{ id: s.id, title: s.title, at: s.updatedAt }] : []
-      }),
+    archived: (masterId) => batchRuns.archivedLandings(masterId),
     passFloor: (masterId) => batchRuns.passFloor(masterId),
     done: (meta) => batchRuns.threadDone(meta),
     eachLanding: (masterId) => batchRuns.eachLanding(masterId),
@@ -7890,14 +7884,13 @@ export async function startServer(
       const kids = batchChildren(registry, id)
       if (!kids.length) return null
       const running = batchRuns.get(id).steps.find((s) => s.status === 'running')
-      const done = kids.filter((k) => k.status === 'done' || (k.status === 'idle' && registry.hasCompletedTurn(k.id))).length
       const status = boardDigests.statusNow(id)
       // Not read on this host yet (no board has asked): read its stored line, then the card says it.
       if (status === undefined && !cardLineReads.has(id)) {
         cardLineReads.add(id)
         void boardDigests.lineOf(id).then(() => activityFeed.poke(id), () => undefined).finally(() => cardLineReads.delete(id))
       }
-      return { done, total: kids.length, step: masterCardLine(status?.line, running?.name) }
+      return { ...batchTally(kids, batchRuns.passFloor(id), (kid) => registry.hasCompletedTurn(kid)), step: masterCardLine(status?.line, running?.name) }
     }
   })
   activityFeed.start()

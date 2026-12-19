@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_WATCH_MS, type BatchBoard, type BatchPushState, type BatchState } from '@shared/contract-batch'
 import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
-import { Batches, RELEASE_NOTES_MAX, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
+import { Batches, RELEASE_NOTES_MAX, batchTally, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
 import { FocusSet } from './focus'
@@ -16,6 +16,7 @@ import { MergeReviews, type Landed } from './mergeReview'
 import { MergeRefusal as MergeRefusalFor, ShuttingDown as ShuttingDownFor, branchOf as realBranchOf, fetchFastForward as realFetch, missingFrom as realMissing, revParse as realRevParse, treeAt as realTreeAt } from './mergeBranch'
 import { execFileSync } from 'node:child_process'
 import { MasterRules } from './masterRules'
+import { passOf, passThread } from '@shared/batchPass'
 import { patchStanding as applyPatch, type EffectiveRules, type StandingPatch } from '@shared/standingRules'
 
 const meta = (id: string, patch: Partial<SessionMeta> = {}): SessionMeta =>
@@ -1453,6 +1454,79 @@ describe('Batches: the end of the batch', () => {
     w.tick(300)
     await b.review('m')
     expect(b.passFloor('m')).toBe(1500)
+  })
+
+  it('notes the rest of a batch whose last thread failed, so the next pass starts after it', async () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', status: 'idle', updatedAt: 800 }), meta('b', { masterId: 'm', createdAt: 2, status: 'running', updatedAt: 900 })] })
+    const b = w.make()
+    await b.review('m')
+    expect(b.passFloor('m')).toBeNull()
+    // A paused thread is live: the batch is blocked on it and has not rested.
+    w.set('b', { status: 'paused', updatedAt: 940 })
+    await b.review('m')
+    expect(b.get('m').blocked).toMatchObject({ sessionId: 'b', why: 'paused' })
+    expect(b.passFloor('m')).toBeNull()
+    // It fails and stays there: nothing is live, so the pass has ended, though the end is held.
+    w.set('b', { status: 'error', updatedAt: 950 })
+    await b.review('m')
+    expect(b.get('m').blocked).toMatchObject({ sessionId: 'b', why: 'errored' })
+    expect(b.passFloor('m')).toBe(1000)
+    // Looked at again, the same rest keeps its time.
+    w.tick(200)
+    await b.review('m')
+    expect(b.passFloor('m')).toBe(1000)
+    // A new thread tomorrow: the pass is that thread alone, not the failed one with it.
+    w.tick(300)
+    w.set('c', meta('c', { masterId: 'm', createdAt: 1500, status: 'running', updatedAt: 1500 }))
+    await b.review('m')
+    expect(b.passFloor('m')).toBe(1000)
+    const kids = ['a', 'b', 'c'].map((id) => passThread(w.registry.get(id)!))
+    expect(passOf(kids, b.passFloor('m'))).toMatchObject({ done: 0, total: 1, all: 3 })
+  })
+
+  it('dates an archived landing by its landing, so an Archive done after the rest brings no thread into the next pass', async () => {
+    const w = world()
+    const b = w.make()
+    w.set('b', { status: 'idle', updatedAt: 950 })
+    b.landed(w.landed('a', 'feat-a', ['a: one']))
+    await b.review('m')
+    expect(b.passFloor('m')).toBe(1000)
+    expect(b.archivedLandings('m')).toEqual([])
+    // He presses Archive done later: the patch moves each thread's own time to now. b never landed.
+    w.tick(4000)
+    w.set('a', { archived: true, updatedAt: 5000 })
+    w.set('b', { archived: true, updatedAt: 5000 })
+    // A new pass: one thread at work.
+    w.tick(500)
+    w.set('c', meta('c', { masterId: 'm', createdAt: 5500, status: 'running', updatedAt: 5500 }))
+    await b.review('m')
+    const archived = b.archivedLandings('m')
+    expect(archived).toEqual([{ id: 'a', title: 'T a', at: 1000 }])
+    const pass = passOf([passThread(w.registry.get('c')!)], b.passFloor('m'))
+    expect(pass).toMatchObject({ since: 1000, done: 0, total: 1 })
+    // The percent's rule for an archived landing (eta/host.ts): work of this pass only when it landed after the pass began.
+    expect(archived.filter((x) => x.at > pass.since!)).toEqual([])
+  })
+
+  it('a landing whose time was not kept is dated by the start of its thread', () => {
+    const w = world()
+    w.store.setSetting('batch:m', JSON.stringify({ masterId: 'm', steps: [], landed: ['a'] }))
+    w.set('a', { archived: true, createdAt: 40, updatedAt: 9000 })
+    expect(w.make().archivedLandings('m')).toEqual([{ id: 'a', title: 'T a', at: 40 }])
+  })
+
+  it("counts a master's Live Activity by the pass now on, and by the whole batch with no pass on", () => {
+    const kids = [
+      meta('a', { masterId: 'm', status: 'done', updatedAt: 800 }),
+      meta('b', { masterId: 'm', status: 'idle', updatedAt: 900 }),
+      meta('c', { masterId: 'm', status: 'idle', createdAt: 1100, updatedAt: 1300 }),
+      meta('d', { masterId: 'm', status: 'running', createdAt: 1100, updatedAt: 1200 })
+    ]
+    // Two rested before the batch was last all done: the pass is the two since.
+    expect(batchTally(kids, 1000, () => true)).toEqual({ done: 1, total: 2 })
+    // Nothing live: no pass, so the whole batch, an idle thread done only once it has finished a turn.
+    const rest = kids.map((k) => (k.id === 'd' ? { ...k, status: 'idle' as const } : k))
+    expect(batchTally(rest, 1000, (id) => id !== 'd')).toEqual({ done: 3, total: 4 })
   })
 
   it('a landing after the end keeps what landed, reopens the steps after land, and runs them again on the new head', async () => {
