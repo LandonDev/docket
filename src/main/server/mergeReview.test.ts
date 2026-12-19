@@ -4104,11 +4104,13 @@ describe('landings that wait share one check', () => {
    * whatever merges. `clash`: a branch conflicts when rebased onto a commit that holds any of the named parts.
    * `red`: the step fails on a commit that holds any of these branches.
    */
-  function stackRepo(opts: { clash?: Record<string, string[]>; red?: string[]; branches?: Record<string, string>; git?: Partial<NonNullable<MergeReviewDeps['git']>>; deps?: Partial<MergeReviewDeps> } = {}) {
+  function stackRepo(opts: { clash?: Record<string, string[]>; red?: string[]; redGuards?: string[]; branches?: Record<string, string>; git?: Partial<NonNullable<MergeReviewDeps['git']>>; deps?: Partial<MergeReviewDeps> } = {}) {
     const target = { head: 'T0' }
     const heads = new Map<string, string>()
     const calls: string[] = []
     const gates: string[] = []
+    /** the commits the repo's guards ran on (`declaresGuards` is given only with `redGuards`) */
+    const guardRuns: string[] = []
     const landed: Landed[] = []
     const keyOf = (branch: string): string => Object.entries(opts.branches ?? {}).find(([, b]) => b === branch)?.[0] ?? branch
     const branchOfKey = (key: string): string => opts.branches?.[key] ?? key
@@ -4165,14 +4167,15 @@ describe('landings that wait share one check', () => {
     const held: { promise: Promise<void> | null } = { promise: null }
     const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
       const sha = fake.trees.get(o.cwd) ?? ''
-      gates.push(sha)
+      if (o.step === 'guards') guardRuns.push(sha)
+      else gates.push(sha)
       const { signal } = o
       await Promise.race([held.promise ?? Promise.resolve(), new Promise<void>((r) => signal?.addEventListener('abort', () => r(), { once: true }))])
-      const ok = !sha.split('+').some((part) => (opts.red ?? []).includes(part))
+      const ok = !sha.split('+').some((part) => ((o.step === 'guards' ? opts.redGuards : opts.red) ?? []).includes(part))
       return { ok, log: ok ? `ok ${sha}` : `error TS2322 in ${sha}`, ms: 3000, exitCode: ok ? 0 : 1 }
     }
     const queue = new GateQueue()
-    const make = (q: GateQueue = queue): MergeReviews => new MergeReviews({ registry: reg.registry, store: reg.store, git: fake.git, runGate, queue: q, onLanded: (l) => landed.push(l), ...(opts.deps ?? {}) })
+    const make = (q: GateQueue = queue): MergeReviews => new MergeReviews({ registry: reg.registry, store: reg.store, git: fake.git, runGate, queue: q, onLanded: (l) => landed.push(l), declaresGuards: () => !!opts.redGuards, ...(opts.deps ?? {}) })
     const reviews = make()
     const thread = (key: string, over: Partial<SessionMeta> = {}): SessionMeta => reg.add({ cwd: `/wt-${key}`, masterId: 'm', ...over })
     /** Something else holds the repo's line; each thread then calls in order, and each call answers that it waits. */
@@ -4187,7 +4190,7 @@ describe('landings that wait share one check', () => {
       await ticks()
     }
     const report = (t: SessionMeta): string => reg.reports.filter((r) => r.id === t.id).at(-1)?.text ?? ''
-    return { target, heads, calls, gates, landed, fake, held, queue, reviews, make, thread, lineUp, drained, report, runGate }
+    return { target, heads, calls, gates, guardRuns, landed, fake, held, queue, reviews, make, thread, lineUp, drained, report, runGate }
   }
 
   it.each([2, 3, 5])('%i waiting land on one check: each rebased onto the one before, the step run once on the top, the target moved once to it, and each answers its own commit', async (n) => {
@@ -4524,6 +4527,55 @@ describe('landings that wait share one check', () => {
     expect(STACK_MAX).toBe(8)
     expect(repo.gates.map((sha) => sha.split('+').length - 1)).toEqual([8, 10])
     expect(repo.calls.filter((x) => x.startsWith('merge'))).toHaveLength(2)
+  })
+
+  it("the repo's guards run once with the shared typecheck, on the top commit; each landing's own green row says so, and its line said both ran", async () => {
+    const repo = stackRepo({ redGuards: [] })
+    reg.watchLanding((id) => repo.reviews.landing(id))
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    const step = gate()
+    repo.held.promise = step.closed
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    for (const t of [a, b, c]) expect(repo.reviews.landing(t.id)).toMatch(/^running typecheck and the guards/)
+    repo.held.promise = null
+    step.open()
+    await repo.drained()
+    expect(repo.gates).toEqual(['c+b+a+T0'])
+    expect(repo.guardRuns).toEqual(['c+b+a+T0'])
+    for (const t of [a, b, c]) {
+      const rows = reg.notices(t.id, 'gate')
+      expect(rows.map((g) => g.gate!.ok)).toEqual([true])
+      expect(rows[0].gate!.log).toMatch(/\nguards passed in \d+s$/)
+      expect(repo.report(t)).toContain('LANDED')
+    }
+  })
+
+  it('a red guard in a shared check is no landing\'s verdict: no row lands on the one whose turn it was, each lands by itself, and the guard holds only the branch that breaks it', async () => {
+    const repo = stackRepo({ redGuards: ['b'] })
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    const step = gate()
+    repo.held.promise = step.closed
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    const alone = gate()
+    repo.held.promise = alone.closed
+    step.open()
+    for (let i = 0; i < 40 && repo.gates.length < 2; i++) await tick()
+    // The stack's red guard landed nothing anywhere: not on a, whose turn it was, though b broke it.
+    expect([a, b, c].flatMap((t) => reg.notices(t.id, 'gate'))).toEqual([])
+    repo.held.promise = null
+    alone.open()
+    await repo.drained()
+    expect(repo.guardRuns).toEqual(['c+b+a+T0', 'a+T0', 'b+a+T0', 'c+a+T0'])
+    expect(repo.report(a)).toContain('LANDED. Merged a into master')
+    expect(repo.report(b)).toMatch(/NOT LANDED\. HELD: guards failed on b/)
+    expect(repo.report(c)).toContain('LANDED. Merged c into master')
+    expect(reg.notices(a.id, 'gate').map((g) => g.gate!.ok)).toEqual([true])
+    expect(reg.notices(b.id, 'gate').map((g) => `${g.gate!.step}:${g.gate!.ok}`)).toEqual(['typecheck:true', 'gate:false'])
+    expect(repo.target.head).toBe('c+a+T0')
   })
 
   it('one landing waiting behind nothing of its kind lands by itself, exactly as before: its own rebase, its branch moved before its check', async () => {
