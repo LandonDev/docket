@@ -4,7 +4,7 @@ import { DialogFooter, ErrorLine, errorText } from "../../../chrome/ConfirmDialo
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
 import { ChoiceCombobox } from "../../../components/choice-combobox";
 import { ChoiceSelect } from "../../../components/choice-select";
-import { PageRow, PageRowsSkeleton } from "../../../components/page";
+import { PageEmpty, PageRow, PageRowsSkeleton } from "../../../components/page";
 import { Button } from "../../../components/ui/button";
 import { settingEntry } from "../../../lib/settings/map";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
@@ -40,7 +40,8 @@ export function ReviewKinds({ environmentId, blocked: pageBlocked, readOnly: pag
   const { state, error, retry, save } = useReviewBook(environmentId);
   // The book's own home and its own verb: the box out of reach holds it; a key that may not write it reads words.
   const blocked = pageBlocked || homeNote(state?.home).blocked;
-  const readOnly = pageReadOnly || !useLinkMay(environmentId, "reviewRecipes.set", { book: null });
+  const mayWrite = useLinkMay(environmentId, "reviewRecipes.set", { book: null });
+  const readOnly = pageReadOnly || !mayWrite;
   const draft = useDraft(state?.book);
   const saved: Record<Tabled, Saved> = { screens: useSaved(), plumbing: useSaved(), security: useSaved(), plan: useSaved(), docs: useSaved() };
   const [open, setOpen] = useState<{ book: ReviewBook; id: string; fresh: boolean } | null>(null);
@@ -176,7 +177,7 @@ function PlacesNone({ onClose }: { onClose: () => void }) {
   return (
     <>
       <ModalBody>
-        <p className="text-sm text-muted-foreground">No workspace or project is shared with the box yet.</p>
+        <PageEmpty>No workspace or project is shared with the box yet.</PageEmpty>
       </ModalBody>
       <DialogFooter confirmLabel="Done" closeOnConfirm onConfirm={onClose} />
     </>
