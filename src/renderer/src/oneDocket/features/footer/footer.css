@@ -1,162 +1,66 @@
-.od-chat-scope,
-.od-chat-strip {
+/* One Docket's status line (StatusLine.tsx): one 32px line and its hairline across the window, every word 12px.
+   Its facts lead from the left and give way first; its tools hold the right edge. Groups part by space alone. */
+.one-status {
   display: flex;
   align-items: center;
-  height: calc(36px + 1px);
   gap: 8px;
-  background: var(--sidebar);
+  min-width: 0;
+  height: calc(32px + 1px);
+  padding-inline: 4px;
   border-top: 1px solid var(--border);
-  font-size: 13px;
-  line-height: 20px;
+  background: var(--sidebar);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
   white-space: nowrap;
-  min-width: 0;
 }
-.od-chat-scope {
-  flex: none;
-  max-width: clamp(132px, 22%, 176px);
-  padding-inline: 8px;
-}
-.od-chat-strip {
+.one-status-facts {
+  display: flex;
   flex: 1;
-  padding-inline-end: 8px;
-}
-.od-chat-scope button,
-.od-chat-strip .od-chat-browse {
-  flex: none;
-  max-width: 100%;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  padding-inline: 8px;
-  height: 28px;
-  font: inherit;
+}
+.one-status-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
   gap: 4px;
 }
-.od-chat-strip .od-chat-browse {
-  color: var(--muted-foreground);
+/* A model's name on the line is the line's size, not the list's. */
+.one-status .one-usage-line [data-slot="line-name"] {
+  font-size: inherit;
 }
-.od-chat-scope button svg,
-.od-chat-strip .od-chat-browse svg {
-  color: var(--muted-foreground);
-  width: 12px;
-  height: 12px;
-}
-.od-chat-rail {
-  position: relative;
-  display: flex;
-  flex: 1;
-  height: 100%;
-  overflow: clip;
-  min-width: 0;
-}
-.od-chat-measure {
-  display: flex;
-  visibility: hidden;
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: max-content;
-  white-space: pre;
-  height: 0;
-  overflow: hidden;
-}
-.od-chat-slot {
-  display: flex;
-  align-items: center;
-  position: relative;
-  flex: none;
-  height: 100%;
-  min-width: 0;
-}
-.od-chat-strip .od-chat-tab {
-  flex: 1;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-  min-width: 0;
-  min-height: 0;
-  padding: 0 28px 0 12px;
-  font: inherit;
-  letter-spacing: normal;
-  background: transparent;
-  color: var(--muted-foreground);
-  box-shadow: none;
-  transition: none;
-}
-.od-chat-tab :is([data-tab-name], [data-middle-cut]) {
-  max-width: 100%;
-}
-.od-chat-strip .od-chat-tab[aria-current='true'] {
-  background: var(--sidebar-group-selected);
-  color: var(--foreground);
-}
-.od-chat-slot .od-chat-close {
-  position: absolute;
-  inset-inline-end: 4px;
-  height: 24px;
-  width: 24px;
-  padding: 0;
-  color: var(--muted-foreground);
-  opacity: 0;
-  pointer-events: none;
-  transition: none;
-}
-.od-chat-close svg {
-  width: 12px;
-  height: 12px;
-}
-.od-chat-slot:focus-within .od-chat-close {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) and (pointer: fine) {
-  .od-chat-slot:hover .od-chat-close {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  .od-chat-strip button:hover {
-    color: var(--foreground);
-    background: var(--hover-fill);
-  }
-}
-@media (hover: none) and (min-width: 680px) {
-  .od-chat-slot .od-chat-close {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@media (max-width: 679px) {
-  .od-chat-strip,
-  .od-chat-scope {
-    height: calc(42px + 1px);
-    gap: 4px;
-  }
-  .od-chat-scope {
-    max-width: min(132px, 38%);
-    padding-inline: 4px;
-  }
-  .od-chat-strip {
-    padding-inline-end: 4px;
-  }
-  .od-chat-scope button,
-  .od-chat-strip .od-chat-browse {
-    height: 36px;
-    padding-inline: 4px;
-  }
-  .od-chat-strip .od-chat-tab {
-    padding: 0 8px;
-    justify-content: center;
-  }
-  .od-chat-strip .od-chat-browse svg {
+/* As the window narrows the least fact goes first, and whole: Away's word and track, then (below) every word. */
+@media (max-width: 1100px) {
+  .one-status :is(.one-away-word, [data-slot="away-track"]) {
     display: none;
   }
 }
-@media (pointer: coarse) {
-  .od-chat-scope,
-  .od-chat-strip {
+@media (max-width: 760px) {
+  .one-status {
     height: calc(44px + 1px);
   }
-  .od-chat-scope button,
-  .od-chat-strip button {
+  .one-status button {
     min-height: 44px;
   }
+  /* A narrow window keeps each fact's mark and number, each model's mark and bar. */
+  .one-status :is(.one-status-word, .one-master, [data-slot="line-name"], [data-slot="line-words"]) {
+    display: none;
+  }
+  .one-status .one-usage-line {
+    grid-template-columns: 1rem 1.75rem;
+  }
+}
+@media (pointer: coarse) {
+  .one-status {
+    height: calc(44px + 1px);
+  }
+  .one-status button {
+    min-height: 44px;
+  }
+}
+/* All chats (Search.tsx), opened from the line on ⌘⇧J or from Pages. */
+@media (pointer: coarse) {
   .od-chat-picker .hover-reveal {
     opacity: 1;
     pointer-events: auto;

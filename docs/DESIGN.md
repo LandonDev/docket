@@ -6811,29 +6811,35 @@ batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a
 mixed list put Offline beside the computer glyph.
 
-Put Away, Usage and the thread menu at the foot of the list. While a
-thread is at work, Usage is one line per model at work, on any computer,
-above Away: the provider’s mark, the model’s short name (“Fable 5.2”), a
-bar, then the share left at the right edge. The bar is the tightest window
-that binds that model on the accounts its threads spend from: the
+Run one status line across the foot of the window on every route: 32px and
+its hairline on `sidebar`, 44px at 760px and below or under a coarse
+pointer, every word 12px, groups parted by space alone. Its left says,
+with no press, Needs you and its count, Working and its count (the tabs'
+counts summed), then one master: its title in foreground, its count, its
+percent and about-time in muted, the side column's words. Each is a press
+to where it is worked on. With nothing at work and nothing waiting it says
+Nothing running; before activity arrives, nothing. Its right holds usage,
+Away and the thread menu, in that order. Usage is one line per model at
+work, on any computer: the provider’s mark, the model’s short name
+(“Fable 5.2”), a short bar, then the share left. The bar is the tightest
+window that binds that model on the accounts its threads spend from: the
 account’s general windows and the model’s own cap. Name no account in the
 line; the tooltip and the label name them. Once the model is limited or
 under a tenth, say when room comes back in its place (“resets 3:10 PM”),
 bar and words in the warning tone. A limit on one model marks no other
-model’s line. Start the marks and names on Away’s edges and end the words
-on its switch’s. Draw three lines at most, else the two tightest and “+N”
-under the names; the view a press opens lists the folded lines first. The
-lines are one button. Usage shows once on a screen. Below 400px the lines
-sit one press behind Activity, until the bottom bar is redrawn. With no thread at work, keep the word Usage after Away. Usage opens
-a popover. Keep the thread menu in the title bar when the foot is out of
-view. Never show both triggers at once. Put Agents, Computer and Open
-beside in the thread footer. The draft picker leads with the project,
-then its code projects. Keep All chats distinct from the current choice.
-Leave room for notices above the controls. Show whole chat titles when
-they all fit. Otherwise cap each tab at 240px. All chats opens with the
-current workspace filter pressed. Below 420px of panel width, use one
-Filter picker. A resting chat shows its time under the model instead
-of a status mark. A draft keeps Draft.
+model’s line. Draw three lines at most, else the two tightest and “+N”;
+the view a press opens lists the folded lines first. The lines are one
+button. Usage shows once on a screen. With no thread at work, keep the
+word Usage. Usage opens a popover. Away is the moon, its word and the still
+track; below 1100px the moon alone. Below 760px each fact keeps its mark
+and number, each model its mark and bar, and the master gives way. The
+line does not repeat what the notice rows say (a limit, a computer out of
+reach). The thread menu is the line's on every route with a thread list;
+the pane's strip shows none while the line holds it. Put Agents, Computer
+and Open beside in the thread's own strip. All chats opens on ⌘⇧J or
+Pages → All chats, with the current workspace filter pressed. Below 420px
+of panel width, use one Filter picker. A resting chat shows its time under
+the model instead of a status mark. A draft keeps Draft.
 
 Keep the top edge of Pages and All chats fixed as results change.
 The Pages mark follows its label by 4px. When the label gives way, put

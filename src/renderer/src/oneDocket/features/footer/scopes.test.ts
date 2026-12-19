@@ -18,7 +18,7 @@ const identity = workspaceIdentity({
   links: [{ id: "link", madeAt: 1, workHost: "mac", workWorkspaceId: "w", workSector: null, workName: "Lab",
     codeHost: "box", codeWorkspaceId: "r", codeLinkId: "wl_repo", codeName: "Source" }],
 });
-const { scopeOf, choices } = scopeIndex(workspaces, projects, identity);
+const { scopeOf } = scopeIndex(workspaces, projects, identity);
 const loose = { environmentId: "box", workspaceId: null, projectId: null, cwd: "/src" };
 const filed = { ...loose, projectId: "a" };
 
@@ -41,61 +41,16 @@ it("keeps four native targets and draft keys separate even with the repo's cwd",
   expect(scopeOf({ ...loose, workspaceId: undefined })?.key).toBe("job:mac:w");
 });
 
-it("joins the copies of a repo, offers the job first, then its repos, and never guesses a missing copy", () => {
+it("joins the copies of a repo and never guesses a missing copy", () => {
   const active = scopeOf(filed)!;
   expect(scopeOf({ ...filed, environmentId: "mac", projectId: "b" })?.key).toBe(active.key);
   expect(scopeOf({ ...filed, environmentId: "mac" })).toBeUndefined();
   expect(scopeOf({ ...loose, workspaceId: "gone" })).toBeUndefined();
   const copy = scopeOf({ ...filed, environmentId: "mac", projectId: "b" })!;
-  expect(copy.choice).toBe(choices(active, true)[1].key);
+  expect(copy.choice).toBe("code:wl_repo");
   expect(scopeOf({ ...loose, environmentId: "mac", workspaceId: "w" })?.choice).toBe(active.key);
   // A thread of the repo checks the repo's row, whatever project it is filed in.
   expect(scopeOf({ ...loose, workspaceId: "r" })?.choice).toBe(copy.choice);
-  expect(choices(active, true).map(x => x.label)).toEqual(["Lab", "Source", "Chats", "Work Chats"]);
-  expect(choices(active, false).map(x => x.label)).toEqual(["Lab", "Source", "Chats"]);
-  expect(choices(active, true).slice(0, 2).map(x => x.route)).toEqual([
-    { version: 2, kind: "chats", workspaceKey: "job:mac:w" },
-    { version: 2, kind: "chats", workspaceKey: "code:wl_repo" },
-  ]);
-});
-
-it("lists no code project among the choices, however many a repo holds", () => {
-  const more = [...projects, { ...project, id: "c", name: "Beta", linkId: "second" }, { ...project, id: "d", name: "Tree", mode: "worktree", linkId: null }];
-  const many = scopeIndex(workspaces, more as ProjectMeta[], identity);
-  const rows = many.choices(many.scopeOf({ ...filed, projectId: "c" })!, true);
-  expect(rows.map(x => x.label)).toEqual(["Lab", "Source", "Chats", "Work Chats"]);
-  expect(JSON.stringify(rows)).not.toMatch(/projectId|Alpha|Beta|Tree/);
-  // A repo that is its own tab is one choice: the tab.
-  const alone = workspaceIdentity({ primary: "mac", box: "box", ownOrder: [], workOn: new Set(), reachable: new Set(["mac"]),
-    workspaces: workspaces.slice(0, 2), links: [] });
-  const solo = scopeIndex(workspaces.slice(0, 2), more as ProjectMeta[], alone);
-  const at = solo.scopeOf({ ...filed, projectId: "c" })!;
-  expect(solo.choices(at, false).map(x => x.label)).toEqual(["Source", "Chats"]);
-  expect(at.choice).toBe(solo.choices(at, false)[0].key);
-});
-
-it("makes the job's draft without a repo and hands the repo's draft to the shell with no project", async () => {
-  const { pick } = await import("./ScopeMenu");
-  const { workspaceStore } = await import("../../../lib/tcserver/workspaces");
-  const { registry } = await import("../../../lib/connection");
-  const { workStartPort } = await import("../../../lib/workSwitch");
-  const start = vi.fn(() => "draft");
-  const ports = { identity, navigate: vi.fn(), openThread: vi.fn() };
-  const [lab, site] = choices(scopeOf(filed)!, true);
-  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), ...catalog });
-  const link = vi.spyOn(registry, "link").mockReturnValue({ connected: true } as ReturnType<typeof registry.link>);
-  vi.spyOn(workStartPort, "get").mockReturnValue(start);
-  try {
-    pick(ports, lab);
-    pick(ports, site);
-    expect(start.mock.calls).toEqual([[null, "/lab"], [null, "/s"]]);
-    link.mockReturnValue(undefined);
-    pick(ports, site);
-    expect(start).toHaveBeenCalledTimes(2);
-    expect(ports.navigate).toHaveBeenCalledWith(site.route);
-  } finally {
-    vi.restoreAllMocks();
-  }
 });
 
 it("keeps a repo's actions linked, folds the archive under Earlier projects and skips unlinked computers", async () => {
@@ -146,11 +101,3 @@ it("keeps a repo's actions linked, folds the archive under Earlier projects and 
   }
 });
 
-it("names the repo on a choice inside a tab of several places, and on no other", () => {
-  const rows = choices(scopeOf(filed)!, true);
-  expect(rows.map(row => row.project?.key)).toEqual([undefined, identity.tabs[0].code[0].key, undefined, undefined]);
-  const alone = workspaceIdentity({ primary: "mac", box: "box", ownOrder: [], workOn: new Set(), reachable: new Set(["mac"]),
-    workspaces: workspaces.slice(0, 2), links: [] });
-  const solo = scopeIndex(workspaces.slice(0, 2), projects, alone);
-  expect(solo.choices(solo.scopeOf(filed)!, false).every(row => !row.project)).toBe(true);
-});

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { needWords, needsOf } from '@shared/mastersRules'
+import { needWords } from '@shared/mastersRules'
 import { Loaded } from '../../../components/bones'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../../components/ui/empty'
 import { Tabs, TabsList, TabsTrigger } from '../../../components/ui/tabs'
@@ -25,7 +25,7 @@ import { returnRow, type Identity, type Result } from '../returnControls/sequenc
 import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Batch } from './Batch'
-import { batchThreads, dataset, flatten, LIVE_MAX, livePanels, needing, pickedOf, running, views, watched, type Item, type Need, type Place, type View } from './model'
+import { batchThreads, flatten, LIVE_MAX, livePanels, needing, pickedOf, masterNeeds, running, sharedDataset, views, watched, type Item, type Need, type Place, type View } from './model'
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { NeedRow } from './Need'
 import { Panel } from './Panel'
@@ -161,7 +161,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
       : [])
   }, [ports.identity])
   const data = useMemo(
-    () => (activity ? dataset(activity, ports.identity, results, seen, floor, projects, waiting) : { items: [], spaces: [] }),
+    () => (activity ? sharedDataset(activity, ports.identity, results, seen, floor, projects, waiting) : { items: [], spaces: [] }),
     [activity, ports.identity, results, seen, floor, projects, waiting]
   )
   // A master's own needs are its board's to say: the brief the Masters page reads.
@@ -173,12 +173,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
     [data, layout.order]
   )
   const places = useMemo(() => running(data.items, spaces), [data, spaces])
-  const needs = useMemo(() => needing(data.items, spaces, (item) => {
-    if (!item.row.isMaster) return
-    const brief = briefOf(feed, item)
-    const cleared = item.row.clearedOfMaster
-    return brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })
-  }, needWords), [data, spaces, feed, now])
+  const needs = useMemo(() => needing(data.items, spaces, masterNeeds(feed, now), needWords), [data, spaces, feed, now])
   // A master's head says a need only when the need is its own row's.
   const ownNeed = useMemo(() => new Map(needs.map((need) => [need.item.key, need])), [needs])
   const live = useMemo(() => livePanels(picks, places, held), [picks, places, held])

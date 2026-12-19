@@ -1,4 +1,4 @@
-import type { MasterNeed } from '@shared/mastersRules'
+import { needsOf, type MasterNeed } from '@shared/mastersRules'
 import { SessionStatusSchema } from '@shared/events'
 import { activityRoots, batchPass, passCount, section as sidebarSection, working, type Item as ActivityItem } from '../sidebar/scope'
 import { boardGroupOf, type BoardGroupId } from '../../../surfaces/threads/master/boardModel'
@@ -123,6 +123,20 @@ export function dataset(
   }
   const items = [...roots.values()].map((root) => build(root))
   return { items, spaces: [...spaces.values()] }
+}
+
+type DatasetArgs = Parameters<typeof dataset>
+let last: { args: DatasetArgs; result: ReturnType<typeof dataset> } | null = null
+
+/**
+ * `dataset` for the window's current snapshots, worked out once for every reader: Overview and the status line
+ * (features/footer/StatusLine.tsx) read the same stores, so the second asks for what the first already made. One
+ * entry, compared argument by argument: a push of any store makes a new one.
+ */
+export function sharedDataset(...args: DatasetArgs): ReturnType<typeof dataset> {
+  if (last && last.args.length === args.length && last.args.every((arg, i) => arg === args[i])) return last.result
+  last = { args, result: dataset(...args) }
+  return last.result
 }
 
 export function flatten(items: Item[], expanded?: Set<string>): Item[] {
@@ -284,6 +298,20 @@ export function needing(
   const order = new Map(spaces.map((space, i) => [space.key as string, i]))
   const at = (need: Need) => order.get(need.item.space.key) ?? order.size
   return found.sort((a, b) => at(a) - at(b) || b.item.row.updatedAt - a.item.row.updatedAt || a.item.key.localeCompare(b.item.key))
+}
+
+type Briefs = { masters: readonly { hostId: string; brief: Parameters<typeof needsOf>[0] & { id: string } }[] }
+
+/** What a master's board raised that he has not cleared, read from the window's feed of briefs: the needs `needing`
+ *  lists for a master. Overview and the status line read it alike. */
+export function masterNeeds(feed: Briefs | undefined, now: number) {
+  return (item: Item): readonly MasterNeed[] | undefined => {
+    if (!item.row.isMaster) return
+    const { host, sessionId } = item.row.ref
+    const brief = feed?.masters.find((m) => m.hostId === host && m.brief.id === sessionId)?.brief
+    const cleared = item.row.clearedOfMaster
+    return brief && needsOf(brief, now, cleared && { ask: cleared.ask, thread: (t) => cleared.threads.includes(t.id), failure: cleared.failure })
+  }
 }
 
 /** The row's computer is in reach: its times and its percent are current. */

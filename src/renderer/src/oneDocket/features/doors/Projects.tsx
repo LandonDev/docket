@@ -37,7 +37,7 @@ function dormant(scope: BatchScope & { kind: "projects" }, active?: string) {
 const SETTINGS = ["project.setAccounts", "project.setStartOn", "plans.set", "turnpass.set", "review.set", "build.set"] as const;
 
 /**
- * The footer menu's rows under the draft choices, read when the menu opens: a submenu a repo, then
+ * The workspace tab menu's Manage rows (frame/WorkspaceRow.tsx), read when the menu opens: a submenu a repo, then
  * Folders and Earlier projects where there are any. A repo's own rows act on its home project, the
  * one a new thread is filed in, and New folder… is asked of the repo. Linked checkouts and linked projects collapse separately, as in the draft list. Each
  * row is offered only where this window may do it, so a window that may change nothing gets none.

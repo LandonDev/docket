@@ -58,7 +58,7 @@ export default function Search({
   ports: FooterPorts;
   close(chat: Chat): void;
   dismiss(): void;
-  trigger: RefObject<HTMLButtonElement | null>;
+  trigger: RefObject<HTMLElement | null>;
 }) {
   const [query, type] = useState("");
   const [filter, select] = useState<Filter>("Here");

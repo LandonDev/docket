@@ -80,9 +80,9 @@ export interface FramePorts extends Providers {
 }
 
 export const owners = {
-  doors: ["notices", "sideFoot"],
+  doors: ["notices"],
   settings: ["settings"],
-  footer: ["footer", "chatPicker"],
+  footer: ["footer"],
   pages: ["pages", "favorites"],
   sidebar: ["sidebar"],
   overview: ["overview"],
