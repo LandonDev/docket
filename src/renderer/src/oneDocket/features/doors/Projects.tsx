@@ -116,7 +116,9 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
     const place = copies.find(w => linkMay(w.environmentId, "project.create"));
     if (place) repo.push(action("New folder…", () => show({ kind: "new", workspace: place })));
     repo.push({ kind: "sep" }, ...threads({ kind: "projects", ids: roots.map(p => p.id), name: code.label }, roots.map(p => p.environmentId)));
-    if (tidy(repo).length) repos.push({ kind: "sub", id: "repo:" + code.key, label: code.label, items: tidy(repo) });
+    // A tab of one repo: its rows stand bare, with no level of their own.
+    if (tab!.code.length === 1) repos.push(...repo);
+    else if (tidy(repo).length) repos.push({ kind: "sub", id: "repo:" + code.key, label: code.label, items: tidy(repo) });
 
     const seen = new Set<string>(main ? [linkOf(main)] : []);
     const rest = own.filter(p => !seen.has(linkOf(p)) && !!seen.add(linkOf(p)));
@@ -147,9 +149,14 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
   };
   const folders = group(shelf => shelf.folders);
   const earlier = group(shelf => shelf.earlier);
-  const rows: MenuRow[] = [...repos];
-  if (folders.length) rows.push({ kind: "sub", id: "folders", label: "Folders", items: folders });
-  if (earlier.length) rows.push({ kind: "sub", id: "earlier", label: "Earlier projects", items: earlier });
+  const items: MenuRow[] = [...repos, { kind: "sep" }];
+  if (folders.length) items.push({ kind: "sub", id: "folders", label: "Folders", items: folders });
+  if (earlier.length) items.push({ kind: "sub", id: "earlier", label: "Earlier projects", items: earlier });
+  // The draft choices above the line name each repo already, so one row holds
+  // everything here. A lone row needs no level, unless it is a repo's name again.
+  const held = tidy(items);
+  const lone = held.length === 1 && !(held[0]!.kind === "sub" && held[0]!.id.startsWith("repo:"));
+  const rows: MenuRow[] = !held.length || lone ? held : [{ kind: "sub", id: "manage", label: "Manage", items: held }];
   return { rows, pick: (id: string) => picks.get(id)?.() };
 }
 

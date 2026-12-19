@@ -446,9 +446,12 @@ dialogs and menus in charge of their own keys.
 
 ### The repo's menu
 
-The footer's menu no longer says project. Below the draft choices it
-lists each repo of the tab by name (`projectRows`,
-features/doors/Projects.tsx):
+The footer's menu no longer says project. The draft choices name each
+repo once; below them one row, Manage, holds the rest (`projectRows`,
+features/doors/Projects.tsx). In a tab of several repos Manage lists a
+submenu a repo, then Folders and Earlier projects. In a tab of one repo
+the repo's rows stand in Manage itself, with no level of their own, and
+a lone row stands in the menu with no Manage at all.
 
 | Row | What it holds |
 | --- | --- |

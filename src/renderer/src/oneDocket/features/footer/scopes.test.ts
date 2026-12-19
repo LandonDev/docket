@@ -113,9 +113,10 @@ it("keeps a repo's actions linked, folds the archive under Earlier projects and 
     expect(projectRows(identity, key, undefined, show).rows).toEqual([]);
     link.mockReturnValue({ connected: true } as never);
     const { rows, pick } = projectRows(identity, key, undefined, show);
-    expect(rows.map(r => "label" in r && r.label)).toEqual(["Source", "Earlier projects"]);
-    const [manage, earlier] = rows;
-    if (manage.kind !== "sub" || earlier.kind !== "sub") throw Error("Missing actions");
+    expect(rows.map(r => "label" in r && r.label)).toEqual(["Manage"]);
+    const [manage] = rows;
+    const earlier = manage.kind === "sub" && manage.items.find(r => r.kind === "sub" && r.label === "Earlier projects");
+    if (manage.kind !== "sub" || !earlier || earlier.kind !== "sub") throw Error("Missing actions");
     const create = manage.items.find(r => r.kind === "item" && r.label === "New folder…");
     if (create?.kind !== "item") throw Error("Missing actions");
     // The linked copies are one project, and it is the repo's own: nothing lists it again.
