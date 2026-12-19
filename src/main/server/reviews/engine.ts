@@ -1,0 +1,609 @@
+import { randomBytes } from 'node:crypto'
+import { join } from 'node:path'
+import type { SessionMeta } from '@shared/events'
+import { ReviewRequestSchema, ReviewReadSchema, reviewOpen, summaryOf, type Review, type ReviewFinding, type ReviewRequest, type ReviewSeat, type ReviewsListParams, type ReviewSummary, type WorkKind } from '@shared/contract-reviews'
+import { fencedSession } from '@shared/work/ids'
+import { BUILT_IN_RECIPES, DEFAULT_RECIPE_ID, recipeNamed, recipeProblems, roundVerdict, seatLabel, type Recipe } from '@shared/reviewRecipe'
+import type { MergeBundle } from '../mergeBranch'
+import type { SessionRegistry } from '../sessions'
+import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
+import { seatCanRun, type CanRunDeps } from './canRun'
+import { applyEarlier, checkReport, findingLine, numberFindings, roundResult } from './report'
+import { setSeatCheck } from './seats'
+import type { ReviewStore } from './store'
+
+/*
+ * The reviews engine (docs/agents/reviews.md). A thread asks with
+ * `review_request`; the host builds each reviewer's brief, starts every seat
+ * the recipe names side by side as a read-only child of the thread in one
+ * checkout of the commit, skips and names a seat that cannot run, stores
+ * each reviewer's `report_review` as it came, and gives the round its
+ * verdict: it passes on the seats that ran. Only this file writes the rows.
+ */
+
+export const REVIEW_REQUEST_TOOL_NAME = 'review_request'
+export const REVIEW_READ_TOOL_NAME = 'review_read'
+/** The thread's first message is read from its first rows. */
+const TASK_ROWS = 500
+/** A timer can wait no longer than this; a later reset arms it again. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+/** A reviewer that ends without its report is asked once more. */
+const NUDGE = `You ended without calling ${REPORT_REVIEW_TOOL_NAME}, so your review counts for nothing. Call ${REPORT_REVIEW_TOOL_NAME} once now with your score, your line and your findings (an empty list if the change is sound), then stop.`
+
+type Git = {
+  branchOf(cwd: string): Promise<string | null>
+  defaultBranchOf(cwd: string): Promise<string | null>
+  worktreeOf(cwd: string, branch: string): Promise<string | null>
+  buildMergeBundle(cwd: string, branch: string, target: string): Promise<MergeBundle>
+  treesDirOf(root: string, cwd: string): Promise<string>
+  treeAt(cwd: string, dir: string, sha: string, modulesFrom?: string | null): Promise<void>
+  dropTree(cwd: string, dir: string): Promise<void>
+}
+
+export interface ReviewsDeps {
+  store: ReviewStore
+  registry: Pick<SessionRegistry, 'create' | 'send' | 'get' | 'eventsRange' | 'interrupt' | 'onMeta' | 'getProject' | 'nextSteer' | 'deliverAgentReport'>
+  git: Git
+  canRun: CanRunDeps
+  /** His recipes beside the built-in ones (slice 4); the built-in ones until then. */
+  recipes?: () => readonly Recipe[]
+  /** Where each round's checkout goes: this instance's own. */
+  treesRoot: string
+  now?: () => number
+  /** Rows changed: windows watching fetch again. */
+  changed?: (p: { ids: string[]; sessionId?: string; masterId?: string }) => void
+  /** A seat that ended on a limit: when the model is back (`opensRead`). */
+  setTimer?: (fn: () => void, ms: number) => { cancel(): void }
+}
+
+/** What a round needs while it runs: its checkout, the reports awaited, and whoever waits for its end. */
+interface Live {
+  reviewId: string
+  round: number
+  tree: { repo: string; trees: string; dir: string } | null
+  done: Promise<void>
+  finish: () => void
+  /** Calls of review_request waiting for this round now; at none, its end goes to the thread as a report. */
+  waiters: number
+  /** reviewer session id → the report's way in. */
+  reports: Map<string, (raw: unknown) => string>
+  stopped: boolean
+  /** Started by a call that has yet to wait on it: that call answers the round, so no report goes out. */
+  owedToCall: boolean
+}
+
+/** Why a thread may not ask for a review in this build, or null. */
+export function requestRefusal(caller: Pick<SessionMeta, 'agentType' | 'scope' | 'linkFrom'>, isSeat: boolean): string | null {
+  if (isSeat || caller.agentType === 'reviewer') return `refused: a reviewer does not ask for reviews; call ${REPORT_REVIEW_TOOL_NAME} with your own.`
+  // A Work or project thread's material needs a fenced reviewer and the Work rules around it: not in this build.
+  if (fencedSession(caller)) return 'refused: review_request does not review a Work or project thread yet; review it by hand as before.'
+  return null
+}
+
+/** The kind of work a change is, by the paths it touches. */
+export function workKindOf(files: readonly string[]): WorkKind {
+  if (files.length === 0) return 'other'
+  if (files.some((f) => f.startsWith('src/renderer/') || f.startsWith('ios/'))) return 'screens'
+  if (files.every((f) => f.startsWith('docs/') || f.endsWith('.md'))) return 'docs'
+  return 'plumbing'
+}
+
+/** The seats a second look asks: those not yet satisfied (below their mark, not scored, or with a finding still open), or all. */
+export function seatsAgain(review: Pick<Review, 'recipe' | 'rounds' | 'findings'>): number[] {
+  const last = review.rounds[review.rounds.length - 1]
+  const all = review.recipe.seats.map((_, i) => i)
+  if (!last || review.recipe.again.who === 'all') return all
+  return all.filter((i) => {
+    const s = last.seats.find((x) => x.seat === i)
+    if (!s || s.state !== 'scored') return true
+    if (s.passAt !== null && (s.score ?? -1) < s.passAt) return true
+    return review.findings.some((f) => f.state === 'open' && f.by.includes(i))
+  })
+}
+
+export class Reviews {
+  private readonly live = new Map<string, Live>()
+  private readonly timers = new Map<string, { cancel(): void }>()
+  private readonly seats = new Set<string>()
+  private readonly now: () => number
+  private readonly setTimer: NonNullable<ReviewsDeps['setTimer']>
+  private closed = false
+
+  constructor(private readonly deps: ReviewsDeps) {
+    this.now = deps.now ?? Date.now
+    this.setTimer =
+      deps.setTimer ??
+      ((fn, ms) => {
+        const t = setTimeout(fn, Math.min(ms, MAX_TIMER_MS))
+        t.unref?.()
+        return { cancel: () => clearTimeout(t) }
+      })
+  }
+
+  /** At boot: a round cut by a restart has no reviewers left; it closes on what was reported. A waiting review waits again. */
+  boot(): void {
+    for (const review of this.deps.store.openAll()) {
+      if (review.state === 'waiting') this.armWait(review)
+      if (review.state !== 'reading') continue
+      const round = review.rounds[review.rounds.length - 1]
+      if (!round) continue
+      for (const s of round.seats) if (s.state === 'reading' || s.state === 'queued') this.endSeat(review.id, s, { state: 'failed', why: 'stopped' })
+      this.closeRound(review.id, round.n)
+    }
+  }
+
+  /** Whether a session is a reviewer seat: it is offered `report_review` and nothing else. */
+  isSeat(sessionId: string): boolean {
+    return this.seats.has(sessionId) || this.deps.store.seatOf(sessionId) !== null
+  }
+
+  recipes(): readonly Recipe[] {
+    return this.deps.recipes?.() ?? BUILT_IN_RECIPES
+  }
+
+  get(id: string): Review | null {
+    return this.deps.store.get(id)
+  }
+
+  list(params: ReviewsListParams): ReviewSummary[] {
+    return this.deps.store.list(params).map(summaryOf)
+  }
+
+  /** `review_request`: start a review of the caller's branch, start the next round, or say where one stands. */
+  async request(caller: SessionMeta, raw: unknown, signal?: AbortSignal): Promise<string> {
+    const parsed = ReviewRequestSchema.safeParse(raw ?? {})
+    if (!parsed.success) return `refused: ${parsed.error.issues[0]?.message ?? 'bad arguments'}`
+    const args = parsed.data
+    const refused = requestRefusal(caller, this.isSeat(caller.id))
+    if (refused) return refused
+    let thread = caller
+    if (args.thread && args.thread !== caller.id) {
+      const child = this.deps.registry.get(args.thread)
+      if (!child || (child.masterId !== caller.id && child.parentId !== caller.id)) return `refused: ${args.thread} is not a thread of yours to review.`
+      const why = requestRefusal(child, this.isSeat(child.id))
+      if (why) return why
+      thread = child
+    }
+    const open = this.deps.store.openFor(thread.id)
+    if (args.cancel) {
+      if (!open) return 'Nothing to stop: this thread has no review open.'
+      this.stop(open.id)
+      return `Stopped review ${open.id}. Nothing it found is lost; call ${REVIEW_REQUEST_TOOL_NAME} again for a fresh one.`
+    }
+    if (open?.state === 'reading') return this.attend(thread, open.id, signal, true)
+    if (open?.state === 'waiting') return roundResult(open, this.now())
+    const started = open?.state === 'fixing' ? await this.again(thread, open, args) : await this.begin(caller, thread, args)
+    if (typeof started === 'string') return started
+    return this.attend(thread, started, signal, false)
+  }
+
+  /** `report_review`: a seat's whole answer, once a round, from its own reviewer session alone. */
+  report(caller: Pick<SessionMeta, 'id'>, raw: unknown): string {
+    const seat = this.deps.store.seatOf(caller.id)
+    if (!seat) return `refused: ${REPORT_REVIEW_TOOL_NAME} is for a reviewer of a review the host runs.`
+    const live = this.live.get(seat.reviewId)
+    const take = live?.round === seat.round ? live.reports.get(caller.id) : undefined
+    if (!take || seat.state !== 'reading') return 'refused: your report for this round is in, or the round is over. Stop now.'
+    return take(raw)
+  }
+
+  /** `review_read`: one finding in full, for the reviewed thread or its master. */
+  read(caller: SessionMeta, raw: unknown): string {
+    const parsed = ReviewReadSchema.safeParse(raw ?? {})
+    if (!parsed.success) return 'refused: give the finding\'s id, as `id` (M1, S2)'
+    const review = parsed.data.review ? this.deps.store.get(parsed.data.review) : this.deps.store.newestFor(caller.id)
+    if (!review || (review.sessionId !== caller.id && review.masterId !== caller.id)) return 'refused: no review of yours by that id.'
+    const f = review.findings.find((x) => x.id.toLowerCase() === parsed.data.id.toLowerCase())
+    if (!f) return `No finding ${parsed.data.id} in review ${review.id}. It has: ${review.findings.map((x) => x.id).join(', ') || 'none'}.`
+    const by = f.by.map((i) => review.rounds[0]?.seats.find((s) => s.seat === i)?.label ?? seatLabel(review.recipe.seats[i]?.model ?? '')).join(', ')
+    return [findingLine(f), '', f.body, '', `Raised in round ${f.round} by ${by}. ${f.state === 'open' ? 'Open.' : `${f.state} in round ${f.closedRound}.`}${f.category ? ` (${f.category})` : ''}`].join('\n')
+  }
+
+  /** Stop a review: its reviewers stop and it is over. */
+  stop(reviewId: string): void {
+    const review = this.deps.store.get(reviewId)
+    if (!review || !reviewOpen(review.state)) return
+    this.timers.get(reviewId)?.cancel()
+    this.timers.delete(reviewId)
+    const live = this.live.get(reviewId)
+    if (live) live.stopped = true
+    const round = review.rounds[review.rounds.length - 1]
+    for (const s of round?.seats ?? []) {
+      if (s.state !== 'reading' && s.state !== 'queued') continue
+      if (s.reviewerId) void this.deps.registry.interrupt(s.reviewerId).catch(() => {})
+      this.endSeat(reviewId, s, { state: 'failed', why: 'stopped' })
+    }
+    this.deps.store.setReview(reviewId, { state: 'stopped', endedAt: this.now() })
+    this.tell(reviewId)
+    live?.finish()
+  }
+
+  dispose(): void {
+    this.closed = true
+    for (const t of this.timers.values()) t.cancel()
+    this.timers.clear()
+  }
+
+  // ── starting ────────────────────────────────────────────────────────
+
+  private async subjectOf(thread: SessionMeta, branchAsked: string | undefined): Promise<{ repo: string; bundle: MergeBundle } | string> {
+    const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
+    const repo = project?.cwd ?? thread.cwd
+    const target = project?.branch ?? (await this.deps.git.defaultBranchOf(repo))
+    if (!target) return `refused: ${repo} has no project branch and no master or main to review against.`
+    const branch = branchAsked?.trim() || (await this.deps.git.branchOf(thread.cwd))
+    if (!branch) return `refused: ${thread.cwd} is not on a branch; pass \`branch\`.`
+    try {
+      const bundle = await this.deps.git.buildMergeBundle(repo, branch, target)
+      if (bundle.empty) return `Nothing to review: ${branch} has no commits that ${target} lacks. Commit your work first.`
+      return { repo, bundle }
+    } catch (err) {
+      return `refused: ${err instanceof Error ? err.message : String(err)}`
+    }
+  }
+
+  private async begin(caller: SessionMeta, thread: SessionMeta, args: ReviewRequest): Promise<string | { reviewId: string; round: number; bundle: MergeBundle; repo: string }> {
+    const recipe = recipeNamed(args.recipe ?? DEFAULT_RECIPE_ID, this.recipes())
+    if (!recipe) return `refused: no recipe named ${args.recipe}. Recipes here: ${this.recipes().map((r) => r.name).join(', ')}.`
+    const problems = recipeProblems(recipe)
+    if (problems.length) return `refused: the ${recipe.name} recipe cannot run: ${problems.join('; ')}.`
+    const subject = await this.subjectOf(thread, args.branch)
+    if (typeof subject === 'string') return subject
+    const { bundle, repo } = subject
+    const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
+    const id = `rv_${randomBytes(6).toString('hex')}`
+    this.deps.store.create({
+      id,
+      sessionId: thread.id,
+      masterId: thread.masterId ?? null,
+      projectId: thread.projectId ?? null,
+      workspaceId: project?.workspaceId ?? thread.workspaceId ?? null,
+      linkId: null,
+      subject: { kind: 'branch', repo, branch: bundle.branch, target: bundle.target, base: bundle.base, head: bundle.head, patchId: null },
+      askedBy: caller.id === thread.id ? 'thread' : 'master',
+      askerId: caller.id,
+      recipeId: recipe.id,
+      recipe,
+      skips: [],
+      workKind: args.kind ?? workKindOf(bundle.files),
+      builder: { provider: thread.provider, model: thread.model, effort: thread.reasoning ?? null },
+      state: 'reading',
+      until: null,
+      note: args.note?.slice(0, 4_000) ?? null,
+      createdAt: this.now(),
+      endedAt: null,
+      imported: false
+    })
+    await this.startRound(id, 1, recipe.seats.map((_, i) => i), bundle, repo, true)
+    return { reviewId: id, round: 1, bundle, repo }
+  }
+
+  /** The second look: the head moved, and the seats not yet satisfied read again. */
+  private async again(thread: SessionMeta, review: Review, args: ReviewRequest): Promise<string | { reviewId: string; round: number; bundle: MergeBundle; repo: string }> {
+    const last = review.rounds[review.rounds.length - 1]!
+    const subject = await this.subjectOf(thread, args.branch ?? (review.subject.kind === 'branch' ? review.subject.branch : undefined))
+    if (typeof subject === 'string') return subject
+    if (subject.bundle.head === last.head) return `Nothing new since round ${last.n} (${last.head.slice(0, 10)}): commit your fixes, then call ${REVIEW_REQUEST_TOOL_NAME} again.`
+    if (review.recipe.rounds !== null && last.n >= review.recipe.rounds) {
+      this.deps.store.setReview(review.id, { state: 'ended', endedAt: this.now() })
+      this.tellChanged(review.id)
+      return `The review ended at its cap of ${review.recipe.rounds} rounds.\n${roundResult({ ...review, state: 'ended' }, this.now())}`
+    }
+    this.deps.store.setRound(review.id, last.n, { fixedAt: this.now() })
+    this.deps.store.setReview(review.id, { state: 'reading' })
+    await this.startRound(review.id, last.n + 1, seatsAgain(review), subject.bundle, subject.repo, true)
+    return { reviewId: review.id, round: last.n + 1, bundle: subject.bundle, repo: subject.repo }
+  }
+
+  /** A round: each seat checked, the able ones started side by side in one checkout of the head, the rest skipped and named. */
+  private async startRound(reviewId: string, n: number, seatIds: number[], bundle: MergeBundle, repo: string, fromCall: boolean): Promise<void> {
+    let review = this.deps.store.get(reviewId)!
+    const thread = this.deps.registry.get(review.sessionId)
+    const needsFence = !!thread && fencedSession(thread)
+    const now = this.now()
+    if (!review.rounds.some((r) => r.n === n)) this.deps.store.addRound(reviewId, { n, head: bundle.head, beganAt: now, readEndedAt: null, fixedAt: null, verdict: null, given: { ...givenOf(bundle), pictures: [], files: review.recipe.given.files } })
+    else this.deps.store.setRound(reviewId, n, { beganAt: now })
+    const able: { seat: ReviewSeat }[] = []
+    for (const i of seatIds) {
+      const r = review.recipe.seats[i]!
+      const base: ReviewSeat = {
+        round: n, seat: i, provider: r.provider, model: r.model, effort: r.effort, context1m: r.context1m, label: seatLabel(r.model), state: 'queued', why: null, until: null,
+        fence: 'fenced', reviewerId: null, score: null, passAt: r.passAt, said: null, checked: [], unchecked: [], beganAt: null, endedAt: null, tokensIn: null, tokensOut: null
+      }
+      const check = review.skips.includes(i) ? ({ ok: false, why: 'his-skip', until: null, fence: base.fence } as const) : seatCanRun(this.deps.canRun, r.provider, r.model, needsFence)
+      const seat = { ...base, fence: check.fence }
+      if (!check.ok) this.deps.store.putSeat(reviewId, { ...seat, state: 'skipped', why: check.why, until: check.until, endedAt: now })
+      else {
+        this.deps.store.putSeat(reviewId, seat)
+        able.push({ seat })
+      }
+    }
+    let done!: () => void
+    const live: Live = { reviewId, round: n, tree: null, done: new Promise<void>((r) => (done = r)), finish: () => done(), waiters: 0, reports: new Map(), stopped: false, owedToCall: fromCall }
+    this.live.set(reviewId, live)
+    this.tellChanged(reviewId)
+    if (able.length === 0) return this.closeRound(reviewId, n)
+    try {
+      const trees = await this.deps.git.treesDirOf(this.deps.treesRoot, repo)
+      const dir = join(trees, `review-${reviewId}-r${n}`)
+      const modules = (await this.deps.git.worktreeOf(repo, bundle.branch)) ?? repo
+      await this.deps.git.treeAt(repo, dir, bundle.head, modules)
+      live.tree = { repo, trees, dir }
+    } catch (err) {
+      for (const { seat } of able) this.endSeat(reviewId, seat, { state: 'failed', why: 'no-report', said: `no checkout of ${bundle.head.slice(0, 10)} could be made: ${err instanceof Error ? err.message : String(err)}` })
+      return this.closeRound(reviewId, n)
+    }
+    review = this.deps.store.get(reviewId)!
+    const task = this.taskOf(review.sessionId)
+    const open = review.findings.filter((f) => f.state === 'open')
+    for (const { seat } of able) void this.runSeat(review, seat, live, reviewBrief({ recipe: review.recipe, seat: review.recipe.seats[seat.seat]!, round: n, repo, branch: bundle.branch, target: bundle.target, base: bundle.base, head: bundle.head, commits: bundle.commits, files: bundle.files, diff: bundle.diff, task, note: review.note, open, byRule: seat.fence === 'by-rule' }))
+  }
+
+  /** One seat: its reviewer started, its report taken, or how it ended without one. */
+  private async runSeat(review: Review, seat: ReviewSeat, live: Live, brief: string): Promise<void> {
+    const reviewerId = `rv-${review.id.slice(3)}-${seat.round}-${seat.seat}`
+    const thread = this.deps.registry.get(review.sessionId)
+    // Known as a seat before its harness boots: the driver fences it and the tools offer it report_review alone.
+    this.seats.add(reviewerId)
+    this.deps.store.putSeat(review.id, { ...seat, reviewerId, state: 'reading', beganAt: this.now() })
+    let reported!: (r: 'reported') => void
+    const report = new Promise<'reported'>((r) => (reported = r))
+    live.reports.set(reviewerId, (raw) => {
+      const checked = checkReport(raw, review.recipe)
+      if (!checked.ok) return `refused: ${checked.why}. Call ${REPORT_REVIEW_TOOL_NAME} again with the fixed report.`
+      const now = this.deps.store.get(review.id)!
+      const r = checked.report
+      const raised = numberFindings(now.findings, r, seat.round, seat.seat)
+      this.deps.store.addFindings(review.id, raised)
+      for (const f of applyEarlier(now.findings, r, seat.round, seat.seat)) this.putFinding(review.id, f)
+      this.endSeat(review.id, { ...seat, reviewerId }, { state: 'scored', score: r.score ?? null, said: r.said, checked: r.checked ?? [], unchecked: r.unchecked ?? [] })
+      live.reports.delete(reviewerId)
+      reported('reported')
+      return `Recorded: ${r.score !== undefined ? `${r.score}/10, ` : ''}${raised.length} finding${raised.length === 1 ? '' : 's'}. Your review is done; stop now.`
+    })
+    try {
+      await this.deps.registry.create(
+        {
+          id: reviewerId,
+          projectId: review.projectId,
+          provider: seat.provider,
+          model: seat.model,
+          reasoning: seat.effort,
+          context1m: seat.context1m,
+          agentType: 'reviewer',
+          // Never more than its thread: a reviewer at full access only where the thread is.
+          permission: thread?.permission === 'auto' ? 'auto' : (thread?.permission ?? 'safe'),
+          title: `Review: ${seat.label} · ${review.subject.kind === 'branch' ? review.subject.branch : review.id} · round ${seat.round}`,
+          parentId: review.sessionId
+        },
+        { cwd: live.tree!.dir }
+      )
+      await this.deps.registry.send(reviewerId, brief)
+    } catch (err) {
+      live.reports.delete(reviewerId)
+      this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'no-report', said: `could not start: ${err instanceof Error ? err.message : String(err)}` })
+      return this.seatDone(review.id, seat.round)
+    }
+    const minutes = review.recipe.seatMinutes
+    let nudged = false
+    for (;;) {
+      let timer: { cancel(): void } | null = null
+      const timeout = new Promise<'timeout'>((r) => {
+        if (minutes !== null) timer = this.setTimer(() => r('timeout'), minutes * 60_000)
+      })
+      const outcome = await Promise.race([report, this.settled(reviewerId), timeout])
+      ;(timer as { cancel(): void } | null)?.cancel()
+      if (outcome === 'reported' || live.stopped || this.closed) break
+      const meta = this.deps.registry.get(reviewerId)
+      if (outcome === 'timeout') {
+        void this.deps.registry.interrupt(reviewerId).catch(() => {})
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'timed-out' })
+        break
+      }
+      const kind = meta?.failure?.kind
+      if (kind === 'rate_limited' || kind === 'quota') {
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'skipped', why: 'limited', until: this.deps.canRun.opensAt(seat.provider, seat.model) })
+        break
+      }
+      if (meta?.status === 'paused' || meta?.archived) {
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'stopped' })
+        break
+      }
+      if (!nudged && meta && meta.status !== 'error') {
+        nudged = true
+        try {
+          await this.deps.registry.send(reviewerId, NUDGE)
+          continue
+        } catch {
+          /* falls to no-report */
+        }
+      }
+      this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'no-report' })
+      break
+    }
+    live.reports.delete(reviewerId)
+    this.seatDone(review.id, seat.round)
+  }
+
+  /** The reviewer's turn is over (idle, error, paused, archived): it may have reported in it. */
+  private settled(reviewerId: string): Promise<'settled'> {
+    const quiet = (s: string | undefined): boolean => s !== 'running' && s !== 'queued' && s !== 'starting'
+    return new Promise((resolve) => {
+      let off: () => void = () => {}
+      let ran = false
+      const look = (m: Pick<SessionMeta, 'status' | 'archived'> | null | undefined): void => {
+        if (!m) return
+        if (!quiet(m.status)) ran = true
+        // Settled once it ran and came to rest, or it was archived before it began.
+        if ((ran && quiet(m.status)) || m.archived) {
+          off()
+          resolve('settled')
+        }
+      }
+      off = this.deps.registry.onMeta((m) => {
+        if (m.id === reviewerId) look(this.deps.registry.get(reviewerId) ?? m)
+      })
+      look(this.deps.registry.get(reviewerId))
+    })
+  }
+
+  // ── ending ──────────────────────────────────────────────────────────
+
+  private endSeat(reviewId: string, seat: ReviewSeat, end: Partial<ReviewSeat>): void {
+    const stored = this.deps.store.get(reviewId)?.rounds.find((r) => r.n === seat.round)?.seats.find((s) => s.seat === seat.seat) ?? seat
+    // A seat ends once: a late settle never overwrites the report.
+    if (stored.state === 'scored' || stored.state === 'skipped' || stored.state === 'failed') return
+    this.deps.store.putSeat(reviewId, { ...stored, ...end, endedAt: this.now() })
+    this.tellChanged(reviewId)
+  }
+
+  private putFinding(reviewId: string, f: ReviewFinding): void {
+    this.deps.store.replaceFinding(reviewId, f)
+  }
+
+  private seatDone(reviewId: string, n: number): void {
+    const review = this.deps.store.get(reviewId)
+    const round = review?.rounds.find((r) => r.n === n)
+    if (!review || !round || round.verdict !== null || review.state !== 'reading') return
+    if (round.seats.some((s) => s.state === 'reading' || s.state === 'queued')) return
+    this.closeRound(reviewId, n)
+  }
+
+  /** Every seat answered: the verdict, the review's state, the checkout gone, the thread told. */
+  private closeRound(reviewId: string, n: number): void {
+    const review = this.deps.store.get(reviewId)
+    const round = review?.rounds.find((r) => r.n === n)
+    if (!review || !round || round.verdict !== null) return
+    const now = this.now()
+    const openMusts = review.findings.filter((f) => f.state === 'open' && f.kind === 'must').length
+    const verdict = roundVerdict(review.recipe, round.seats, openMusts)
+    if (verdict === 'none-ran') {
+      // No seat ran: wait for the soonest reset a limited seat named, or end when none will come back by itself.
+      const resets = round.seats.flatMap((s) => (s.why === 'limited' && s.until !== null && s.until > now ? [s.until] : []))
+      if (resets.length) {
+        const until = Math.min(...resets)
+        this.deps.store.setReview(reviewId, { state: 'waiting', until })
+        this.armWait({ ...review, until })
+        this.dropTree(reviewId)
+        this.tell(reviewId)
+        return
+      }
+    }
+    this.deps.store.setRound(reviewId, n, { readEndedAt: now, verdict })
+    const capped = review.recipe.rounds !== null && n >= review.recipe.rounds
+    const state = verdict === 'pass' ? 'passed' : verdict === 'none-ran' || capped ? 'ended' : 'fixing'
+    this.deps.store.setReview(reviewId, { state, until: null, ...(state !== 'fixing' ? { endedAt: now } : {}) })
+    this.dropTree(reviewId)
+    this.tell(reviewId)
+  }
+
+  private dropTree(reviewId: string): void {
+    const tree = this.live.get(reviewId)?.tree
+    if (!tree) return
+    this.live.get(reviewId)!.tree = null
+    void this.deps.git.dropTree(tree.repo, tree.dir).catch(() => {})
+  }
+
+  /** A waiting review starts again by itself at its reset. */
+  private armWait(review: Pick<Review, 'id' | 'until'>): void {
+    this.timers.get(review.id)?.cancel()
+    if (review.until === null) return
+    const ms = Math.max(0, review.until - this.now())
+    this.timers.set(
+      review.id,
+      this.setTimer(() => {
+        this.timers.delete(review.id)
+        if (this.closed) return
+        const now = this.deps.store.get(review.id)
+        if (now?.state !== 'waiting') return
+        if (now.until !== null && now.until > this.now()) return this.armWait(now)
+        void this.resume(now)
+      }, ms)
+    )
+  }
+
+  private async resume(review: Review): Promise<void> {
+    const thread = this.deps.registry.get(review.sessionId)
+    const last = review.rounds[review.rounds.length - 1]
+    if (!thread || !last) return
+    const subject = await this.subjectOf(thread, review.subject.kind === 'branch' ? review.subject.branch : undefined)
+    if (typeof subject === 'string') {
+      this.deps.store.setReview(review.id, { state: 'ended', endedAt: this.now() })
+      return this.tell(review.id)
+    }
+    this.deps.store.setReview(review.id, { state: 'reading', until: null })
+    const seats = last.seats.filter((s) => s.state !== 'scored').map((s) => s.seat)
+    await this.startRound(review.id, last.n, seats.length ? seats : review.recipe.seats.map((_, i) => i), subject.bundle, subject.repo, false)
+  }
+
+  // ── telling ─────────────────────────────────────────────────────────
+
+  private tellChanged(reviewId: string): void {
+    const review = this.deps.store.get(reviewId)
+    if (review) this.deps.changed?.({ ids: [reviewId], sessionId: review.sessionId, ...(review.masterId ? { masterId: review.masterId } : {}) })
+  }
+
+  /** A round is over: a waiting call answers it; with none, the thread gets it as a report. */
+  private tell(reviewId: string): void {
+    this.tellChanged(reviewId)
+    const live = this.live.get(reviewId)
+    const review = this.deps.store.get(reviewId)
+    if (!review) return
+    if (live && (live.waiters > 0 || live.owedToCall)) return live.finish()
+    live?.finish()
+    if (this.closed) return
+    this.deps.registry.deliverAgentReport(review.sessionId, {
+      agentId: `review:${reviewId}`,
+      title: `Review ${review.recipe.name}`,
+      status: review.state,
+      settle: true,
+      text: `<review-report id="${reviewId}">\n${roundResult(review, this.now())}\n</review-report>`
+    })
+  }
+
+  /** The call waits for the round; a steer or the turn's end lets it go, and the end comes as a report. */
+  private async attend(thread: SessionMeta, started: string | { reviewId: string }, signal: AbortSignal | undefined, joined: boolean): Promise<string> {
+    const reviewId = typeof started === 'string' ? started : started.reviewId
+    const live = this.live.get(reviewId)
+    const review = this.deps.store.get(reviewId)
+    if (live) live.owedToCall = false
+    if (!review) return 'refused: the review is gone.'
+    if (!live || !reviewOpen(review.state) || review.state !== 'reading') return roundResult(review, this.now())
+    live.waiters++
+    const steer = this.deps.registry.nextSteer(thread.id)
+    const aborted = new Promise<'let-go'>((r) => {
+      if (signal?.aborted) r('let-go')
+      signal?.addEventListener('abort', () => r('let-go'), { once: true })
+    })
+    try {
+      const first = await Promise.race([live.done.then(() => 'done' as const), steer.promise.then(() => 'let-go' as const), aborted])
+      if (first === 'done') return roundResult(this.deps.store.get(reviewId)!, this.now())
+      return this.letGo(reviewId, joined)
+    } finally {
+      live.waiters--
+      steer.cancel()
+    }
+  }
+
+  private letGo(reviewId: string, joined: boolean): string {
+    const review = this.deps.store.get(reviewId)!
+    const round = review.rounds[review.rounds.length - 1]
+    const seats = (round?.seats ?? []).map((s) => `${s.label} ${s.state === 'scored' ? s.score : s.state}`).join(', ')
+    return `NOT REVIEWED YET${joined ? ' (joined the review in flight)' : ''}: ${review.recipe.name} round ${round?.n ?? 1}, ${seats}. The review goes on; its result comes to you as a <review-report>.`
+  }
+
+  private taskOf(sessionId: string): string {
+    const rows = this.deps.registry.eventsRange(sessionId, 0, TASK_ROWS)
+    const first = rows.find((r) => r.event.type === 'user-text')
+    return first && first.event.type === 'user-text' ? first.event.text : ''
+  }
+}
+
+let current: Reviews | null = null
+export function setReviews(next: Reviews | null): void {
+  current = next
+  setSeatCheck(next ? (id) => next.isSeat(id) : null)
+}
+export function reviews(): Reviews | null {
+  return current
+}

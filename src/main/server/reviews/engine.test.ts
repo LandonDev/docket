@@ -1,0 +1,312 @@
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import type { SessionMeta } from '@shared/events'
+import { COUNCIL, type Recipe } from '@shared/reviewRecipe'
+import type { MergeBundle } from '../mergeBranch'
+import type { CanRunDeps } from './canRun'
+import { requestRefusal, Reviews, seatsAgain, workKindOf, type ReviewsDeps } from './engine'
+import { createReviewStore } from './store'
+
+type Act = 'report' | 'pass' | 'limit' | 'silent' | 'hang' | 'late'
+const flush = async (n = 8): Promise<void> => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r))
+}
+
+function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDeps>; recipe?: Recipe; head?: () => string; files?: string[] }) {
+  const db = new DatabaseSync(':memory:')
+  const store = createReviewStore(db)
+  const metas = new Map<string, SessionMeta>()
+  const listeners = new Set<(m: SessionMeta) => void>()
+  const sent: { id: string; text: string }[] = []
+  const reports: { sessionId: string; text: string }[] = []
+  const interrupted: string[] = []
+  const created: Record<string, unknown>[] = []
+  const timers: { at: number; fn: () => void; live: boolean }[] = []
+  let clock = 1_000_000
+  const set = (id: string, patch: Partial<SessionMeta>): void => {
+    const m = { ...metas.get(id)!, ...patch }
+    metas.set(id, m)
+    for (const l of listeners) l(m)
+  }
+  const thread = { id: 'T', provider: 'claude', model: 'claude-fable-5-2', reasoning: 'high', cwd: '/repo/wt', projectId: null, workspaceId: 'W', masterId: 'M', parentId: null, agentType: 'implementer', permission: 'auto', status: 'running' } as unknown as SessionMeta
+  metas.set('T', thread)
+  let engine!: Reviews
+  const behave = (id: string, act: Act | undefined, again: boolean): void => {
+    set(id, { status: 'running' })
+    const meta = metas.get(id)!
+    const score = act === 'pass' ? 9 : 7
+    setImmediate(() => {
+      if (act === 'hang') return
+      if (act === 'report' || act === 'pass' || (act === 'late' && again)) {
+        const answer = engine.report({ id }, { score, said: `${meta.model} read it.`, findings: act === 'pass' ? [] : [{ kind: 'must', title: `${meta.model} found a bug`, body: 'b', file: 'src/a.ts', line: 3 }] })
+        sent.push({ id: `${id}:answer`, text: answer })
+      }
+      set(id, act === 'limit' ? { status: 'error', failure: { kind: 'rate_limited' } as SessionMeta['failure'] } : { status: 'idle' })
+    })
+  }
+  const registry = {
+    async create(params: Record<string, unknown>) {
+      created.push(params)
+      const meta = { ...params, status: 'idle', cwd: '/tree' } as unknown as SessionMeta
+      metas.set(String(params.id), meta)
+      return meta
+    },
+    async send(id: string, text: string) {
+      const again = sent.some((s) => s.id === id)
+      sent.push({ id, text })
+      behave(id, opts.acts[metas.get(id)!.model], again)
+    },
+    get: (id: string) => metas.get(id),
+    eventsRange: () => [{ event: { type: 'user-text', text: 'Build the thing.' } }],
+    async interrupt(id: string) {
+      interrupted.push(id)
+    },
+    onMeta(l: (m: SessionMeta) => void) {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    getProject: () => null,
+    nextSteer: () => ({ promise: new Promise(() => {}), cancel: () => {} }),
+    deliverAgentReport(sessionId: string, report: { text: string }) {
+      reports.push({ sessionId, text: report.text })
+      return true
+    }
+  } as unknown as ReviewsDeps['registry']
+  const bundle = (): MergeBundle => ({ cwd: '/repo', branch: 'feature', target: 'master', base: 'base0', head: opts.head?.() ?? 'head1', diff: '+x\n', diffTruncated: false, commits: 'c', files: opts.files ?? ['src/main/a.ts'], empty: false })
+  const canRun: CanRunDeps = { offered: () => true, runs: () => true, approved: () => true, room: () => true, opensAt: () => clock + 3_600_000, now: (provider, model) => ({ provider, model, accounts: 1, room: 1, limited: false, until: null }), ...opts.can }
+  engine = new Reviews({
+    store,
+    registry,
+    canRun,
+    treesRoot: '/trees',
+    recipes: () => [opts.recipe ?? COUNCIL],
+    now: () => clock,
+    git: {
+      branchOf: async () => 'feature',
+      defaultBranchOf: async () => 'master',
+      worktreeOf: async () => null,
+      buildMergeBundle: async () => bundle(),
+      treesDirOf: async () => '/trees/repo',
+      treeAt: async () => {},
+      dropTree: async () => {}
+    },
+    setTimer(fn, ms) {
+      const t = { at: clock + ms, fn, live: true }
+      timers.push(t)
+      return { cancel: () => void (t.live = false) }
+    }
+  })
+  const advance = (ms: number): void => {
+    clock += ms
+    for (const t of timers) if (t.live && t.at <= clock) {
+      t.live = false
+      t.fn()
+    }
+  }
+  return { engine, store, sent, reports, interrupted, created, thread, advance, metas, set }
+}
+
+const OPUS = 'claude-opus-5-5'
+const ASTRA = 'gpt-6.3-astra'
+const MUSE = 'muse-wonder-full-1.0'
+const GEMINI = 'gemini-4-neon'
+
+describe('the reviews engine', () => {
+  it('runs every seat side by side and passes on the seats that ran, naming the ones that did not', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'pass', [MUSE]: 'limit' }, can: { offered: (p) => p !== 'antigravity' } })
+    const answer = await r.engine.request(r.thread, {})
+    const review = r.store.newestFor('T')!
+    expect(review.state).toBe('passed')
+    expect(review.rounds[0].seats.map((s) => [s.label, s.state, s.score, s.why])).toEqual([
+      ['Opus', 'scored', 9, null],
+      ['Astra', 'scored', 9, null],
+      ['Muse', 'skipped', null, 'limited'],
+      ['Gemini', 'skipped', null, 'not-installed']
+    ])
+    expect(review.rounds[0].verdict).toBe('pass')
+    expect(answer.split('\n')[0]).toBe('PASSED round 1 on Opus 9 and Astra 9.')
+    expect(answer).toContain('Muse skipped: limited until')
+    expect(answer).toContain('Gemini skipped: not on this computer.')
+    // Three reviewers started, each a read-only child of the thread at 200k and high, in the round's checkout.
+    expect(r.created.map((c) => [c.model, c.agentType, c.parentId, c.context1m, c.reasoning])).toEqual([
+      [OPUS, 'reviewer', 'T', false, 'high'],
+      [ASTRA, 'reviewer', 'T', false, 'high'],
+      [MUSE, 'reviewer', 'T', false, 'high']
+    ])
+    expect(review.rounds[0].seats.find((s) => s.label === 'Muse')!.fence).toBe('by-rule')
+  })
+
+  it('stores each score and finding exactly as reported and holds a round with an open MUST', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'report' }, can: { offered: (p) => p === 'claude' || p === 'codex' } })
+    const answer = await r.engine.request(r.thread, { note: 'my words' })
+    const review = r.store.newestFor('T')!
+    expect(review.state).toBe('fixing')
+    expect(review.rounds[0].verdict).toBe('not-yet')
+    expect(review.findings.map((f) => [f.id, f.kind, f.title, f.file, f.line, f.by])).toEqual([['M1', 'must', `${ASTRA} found a bug`, 'src/a.ts', 3, [1]]])
+    expect(answer).toContain('NOT YET, round 1: Opus 9 and Astra 7.')
+    expect(answer).toContain(`M1 MUST src/a.ts:3: ${ASTRA} found a bug`)
+    // The brief is the host's: the first message and the note as the builder's words.
+    const brief = r.sent.find((s) => s.id.endsWith('-1-0'))!.text
+    expect(brief).toContain('<brief>\nBuild the thing.\n</brief>')
+    expect(brief).toContain('<builder-note>\nmy words\n</builder-note>')
+  })
+
+  it('waits when no seat can run and starts by itself at the reset', async () => {
+    let limited = true
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] }, can: { room: () => !limited, opensAt: () => 1_000_000 + 600_000 } })
+    const first = await r.engine.request(r.thread, {})
+    expect(r.store.newestFor('T')).toMatchObject({ state: 'waiting', until: 1_600_000 })
+    expect(first).toContain('WAITING: no reviewer can run now; the review starts by itself at')
+    expect(r.created).toHaveLength(0)
+    limited = false
+    r.advance(600_000)
+    await flush()
+    expect(r.store.newestFor('T')!.state).toBe('passed')
+    expect(r.reports[0].text).toContain('PASSED round 1 on Opus 9.')
+  })
+
+  it('ends with no verdict when no seat can run and none will come back by itself', async () => {
+    const r = rig({ acts: {}, can: { approved: () => false } })
+    const answer = await r.engine.request(r.thread, {})
+    expect(r.store.newestFor('T')).toMatchObject({ state: 'ended' })
+    expect(r.store.newestFor('T')!.rounds[0].verdict).toBe('none-ran')
+    expect(answer).toContain('NOT REVIEWED: no reviewer ran in round 1.')
+    expect(answer).toContain('Opus skipped: not approved in your rules.')
+  })
+
+  it('skips a seat that stops on a limit mid-read and closes the round on the rest', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'limit' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    await r.engine.request(r.thread, {})
+    const seats = r.store.newestFor('T')!.rounds[0].seats
+    expect(seats[1]).toMatchObject({ state: 'skipped', why: 'limited', until: 1_000_000 + 3_600_000 })
+    expect(r.store.newestFor('T')!.state).toBe('passed')
+  })
+
+  it('asks a silent reviewer once more, then marks it as having given no report', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'silent' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    await r.engine.request(r.thread, {})
+    expect(r.sent.filter((s) => s.id.endsWith('-1-1')).map((s) => s.text.split('\n')[1]?.startsWith('You are Astra') ? 'brief' : s.text.slice(0, 20))).toEqual(['brief', 'You ended without ca'])
+    expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'failed', why: 'no-report' })
+  })
+
+  it('takes a report given after the nudge', async () => {
+    const r = rig({ acts: { [OPUS]: 'late' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    await r.engine.request(r.thread, {})
+    expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ state: 'scored', score: 7 })
+  })
+
+  it('times out a reviewer that never answers and stops it', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    r.advance(30 * 60_000)
+    expect(await answer).toContain('Opus failed: timed out.')
+    expect(r.interrupted).toHaveLength(1)
+  })
+
+  it('refuses a report from a session that holds no seat, a second report, and a report with no score', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    const seat = r.store.newestFor('T')!.rounds[0].seats[0].reviewerId!
+    expect(r.engine.report({ id: 'T' }, { score: 10, said: 'mine', findings: [] })).toMatch(/^refused: report_review is for a reviewer/)
+    expect(r.engine.report({ id: seat }, { said: 'no score', findings: [] })).toMatch(/^refused: this review is scored/)
+    expect(r.engine.report({ id: seat }, { score: 8, said: 'ok', findings: [] })).toMatch(/^Recorded: 8\/10/)
+    expect(r.engine.report({ id: seat }, { score: 10, said: 'again', findings: [] })).toMatch(/^refused: your report for this round is in/)
+    r.set(seat, { status: 'idle' })
+    await answer
+    expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ score: 8, said: 'ok' })
+  })
+
+  it('starts the second look only after the head moved, for the seats not yet satisfied, and closes what they found fixed', async () => {
+    let head = 'head1'
+    const acts: Partial<Record<string, Act>> = { [OPUS]: 'pass', [ASTRA]: 'report' }
+    const r = rig({ acts, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) }, head: () => head })
+    await r.engine.request(r.thread, {})
+    expect(await r.engine.request(r.thread, {})).toMatch(/^Nothing new since round 1/)
+    head = 'head2'
+    acts[ASTRA] = 'hang'
+    // Astra reads again and finds its MUST fixed.
+    const answerPromise = r.engine.request(r.thread, {})
+    await flush(2)
+    const astra = r.store.newestFor('T')!.rounds[1].seats.find((s) => s.seat === 1)!
+    r.engine.report({ id: astra.reviewerId! }, { score: 9, said: 'fixed', findings: [], earlier: [{ id: 'M1', state: 'fixed' }] })
+    await answerPromise
+    const review = r.store.newestFor('T')!
+    expect(review.rounds[1].seats.map((s) => s.seat)).toEqual([1])
+    expect(review.findings[0]).toMatchObject({ id: 'M1', state: 'fixed', closedRound: 2, closedBy: 1 })
+    expect(review.state).toBe('passed')
+  })
+
+  it('stops a review: its reviewers stop and it is over', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const answer = r.engine.request(r.thread, {})
+    await flush()
+    expect(await r.engine.request(r.thread, { cancel: true })).toMatch(/^Stopped review/)
+    expect(await answer).toContain('STOPPED in round 1.')
+    expect(r.interrupted).toHaveLength(1)
+    expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ state: 'failed', why: 'stopped' })
+  })
+
+  it('lets a master ask for its own thread, and nobody else\'s', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const master = { ...r.thread, id: 'M', masterId: null } as SessionMeta
+    r.metas.set('M', master)
+    expect(await r.engine.request({ ...master, id: 'X' } as SessionMeta, { thread: 'T' })).toMatch(/^refused: T is not a thread of yours/)
+    expect(await r.engine.request(master, { thread: 'T' })).toMatch(/^PASSED/)
+    expect(r.store.newestFor('T')).toMatchObject({ askedBy: 'master', askerId: 'M' })
+  })
+
+  it('refuses a reviewer asking for a review, and a recipe it does not know', async () => {
+    const r = rig({ acts: {} })
+    expect(await r.engine.request({ ...r.thread, agentType: 'reviewer' } as SessionMeta, {})).toMatch(/^refused: a reviewer does not ask/)
+    expect(await r.engine.request(r.thread, { recipe: 'Nope' })).toMatch(/^refused: no recipe named Nope/)
+  })
+
+  it('reads one finding in full for its thread alone', async () => {
+    const r = rig({ acts: { [ASTRA]: 'report' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[1]] } })
+    await r.engine.request(r.thread, {})
+    expect(r.engine.read(r.thread, { id: 'm1' })).toContain(`M1 MUST src/a.ts:3: ${ASTRA} found a bug`)
+    expect(r.engine.read({ ...r.thread, id: 'Z', masterId: null } as SessionMeta, { id: 'M1', review: r.store.newestFor('T')!.id })).toMatch(/^refused/)
+  })
+
+  it('tells the thread by a report when no call waits for the round', async () => {
+    const r = rig({ acts: { [OPUS]: 'hang' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    const controller = new AbortController()
+    const answer = r.engine.request(r.thread, {}, controller.signal)
+    await flush()
+    controller.abort()
+    expect(await answer).toMatch(/^NOT REVIEWED YET: Council round 1, Opus reading/)
+    const seat = r.store.newestFor('T')!.rounds[0].seats[0].reviewerId!
+    r.engine.report({ id: seat }, { score: 9, said: 'ok', findings: [] })
+    await flush()
+    expect(r.reports).toHaveLength(1)
+    expect(r.reports[0].text).toMatch(/^<review-report id="rv_[0-9a-f]+">\nPASSED round 1 on Opus 9\./)
+  })
+})
+
+describe('the engine\'s rules', () => {
+  it('refuses a Work or project thread\'s review in this build', () => {
+    expect(requestRefusal({ agentType: 'implementer', scope: 'work' } as SessionMeta, false)).toMatch(/Work or project thread/)
+    expect(requestRefusal({ agentType: 'implementer', linkFrom: { by: 'thread' } } as SessionMeta, false)).toMatch(/Work or project thread/)
+    expect(requestRefusal({ agentType: 'implementer' } as SessionMeta, true)).toMatch(/a reviewer does not ask/)
+    expect(requestRefusal({ agentType: 'implementer' } as SessionMeta, false)).toBeNull()
+  })
+
+  it('reads the kind of work from the paths', () => {
+    expect(workKindOf(['src/renderer/src/a.tsx', 'src/main/b.ts'])).toBe('screens')
+    expect(workKindOf(['docs/a.md', 'CLAUDE.md'])).toBe('docs')
+    expect(workKindOf(['src/main/b.ts'])).toBe('plumbing')
+  })
+
+  it('asks again the seats below their mark, unscored, or with a finding open', () => {
+    const seat = (i: number, state: string, score: number | null) => ({ seat: i, state, score, passAt: 8 })
+    const review = {
+      recipe: COUNCIL,
+      rounds: [{ seats: [seat(0, 'scored', 9), seat(1, 'scored', 7), seat(2, 'skipped', null), seat(3, 'scored', 10)] }],
+      findings: [{ state: 'open', by: [3] }]
+    } as unknown as Parameters<typeof seatsAgain>[0]
+    expect(seatsAgain(review)).toEqual([1, 2, 3])
+    expect(seatsAgain({ ...review, recipe: { ...COUNCIL, again: { who: 'all', memory: 'fresh' } } })).toEqual([0, 1, 2, 3])
+  })
+})
