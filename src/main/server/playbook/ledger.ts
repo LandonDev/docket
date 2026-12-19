@@ -30,8 +30,10 @@ export const FILLED_KEY = 'playbook.ledger.filled'
 const FILL_DAYS = 90
 /** How far back each later boot fills again. */
 const CATCH_UP_DAYS = 2
-/** Jobs per chunk of the fill, between event loop turns. */
+/** Jobs read per query of the fill. */
 const CHUNK = 50
+/** The most a turn of the fill works before it yields (a thread's long log can take a tenth of a second alone). */
+const SLICE_MS = 25
 /** How long after a job's end its row is written: the landing's round and notices land in the same breath. */
 const WRITE_AFTER_MS = 10_000
 /** A notice written just after the end it belongs to still counts. */
@@ -98,6 +100,15 @@ export interface HisChange {
   before: string | null
   after: string | null
   at: number
+}
+
+/** What a fill did: rows written, its work in ms, its longest chunk in ms, whether it was the full one, its error. */
+export interface FillResult {
+  rows: number
+  ms: number
+  longest: number
+  full: boolean
+  error?: string
 }
 
 export interface WorkspaceOpts {
@@ -189,6 +200,8 @@ export class Ledger {
 
   /** One job's row, written now; false when the job is no root batch thread's, not closed, or already has its row. */
   record(job: Job): boolean {
+    // A row already written stands: skip the reads (a boot's catch-up meets mostly these).
+    if (this.db.prepare('SELECT 1 FROM batch_ledger WHERE env_id=? AND session_id=? AND started_at=?').get(this.deps.environmentId, job.session_id, job.started_at)) return false
     const row = this.rowOf(job)
     if (!row) return false
     this.insert ??= this.db.prepare(
@@ -319,9 +332,10 @@ export class Ledger {
 
   /**
    * The boot's fill, off the hot path: the 90 days the ETA tables hold the first time (then FILLED_KEY says so), the
-   * last two days on each boot after. A chunk per event loop turn; `done` hears the rows written and the time taken.
+   * last two days on each boot after. At most SLICE_MS of work (or one job) per event loop turn; `done` hears the rows written, the time taken and
+   * the longest chunk, or the error that stopped it (the next boot tries again: no marker is written).
    */
-  fill(done?: (result: { rows: number; ms: number; full: boolean }) => void): void {
+  fill(done?: (result: FillResult) => void): void {
     if (this.filling) return
     this.filling = true
     const at = this.now()
@@ -329,6 +343,7 @@ export class Ledger {
     const since = at - (full ? FILL_DAYS : CATCH_UP_DAYS) * DAY
     let rows = 0
     let busy = 0
+    let longest = 0
     let after = 0
     const next = (): void => {
       if (!this.db.isOpen) return void (this.filling = false)
@@ -339,17 +354,23 @@ export class Ledger {
           this.filling = false
           const ms = Math.round(busy)
           if (full) this.db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(FILLED_KEY, JSON.stringify({ at, rows, ms }))
-          done?.({ rows, ms, full })
+          done?.({ rows, ms, longest: Math.round(longest), full })
           return
         }
-        for (const j of jobs) if (this.record(j)) rows++
-        after = jobs.at(-1)!.id
+        for (const j of jobs) {
+          if (this.record(j)) rows++
+          after = j.id
+          if (performance.now() - t >= SLICE_MS) break
+        }
       } catch (error) {
         this.filling = false
         console.warn('[playbook] ledger fill', error)
+        done?.({ rows, ms: Math.round(busy), longest: Math.round(longest), full, error: String(error) })
         return
       }
-      busy += performance.now() - t
+      const took = performance.now() - t
+      busy += took
+      longest = Math.max(longest, took)
       setImmediate(next).unref?.()
     }
     setImmediate(next).unref?.()
@@ -400,7 +421,9 @@ export class Ledger {
         )
         .all(masterId) as { step: string; status: 'passed' | 'failed' }[]
       for (const r of rows) {
-        const kind = kinds.get(r.step) ?? r.step
+        // A step its batch no longer names has no kind to say: left out, never guessed from its id.
+        const kind = kinds.get(r.step)
+        if (!kind) continue
         const name = kind === 'shell' ? 'shell step' : kind
         runs[name] ??= { passed: 0, failed: 0 }
         runs[name][r.status]++
@@ -434,8 +457,8 @@ export function startLedger(db: DatabaseSync, deps: LedgerDeps & { jobs: Pick<Jo
   deps.jobs.onClosed((job) => ledger.heard(job))
   const t = setTimeout(
     () =>
-      ledger.fill(({ rows, ms, full }) => {
-        if (full) console.log(`[playbook] ledger filled: ${rows} rows in ${ms} ms`)
+      ledger.fill(({ rows, ms, longest, full, error }) => {
+        if (full && !error) console.log(`[playbook] ledger filled: ${rows} rows in ${ms} ms, the longest chunk ${longest} ms`)
       }),
     deps.fillAfterMs ?? 30_000
   )
