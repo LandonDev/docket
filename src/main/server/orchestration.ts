@@ -1463,6 +1463,9 @@ async function waitForAgent(
   // 0 / omitted = sleep until settled — the default; a timeout is opt-in.
   const timeoutMs = (args.timeoutSeconds ?? 0) * 1000
   const release = holdAwaited(ids, parent.id)
+  // The parent holds no running slot while it waits (sessions.ts holdWait), so its queued helpers can start; it takes
+  // one back, first in line, before it reads what came (`raced`).
+  const slot = registry.holdWait?.(parent.id) ?? null
   // Agents on other hosts wait over their links (crossHostAgents.ts); a
   // wait over both kinds races them for 'any' and gathers them for 'all'.
   const stop = { stopped: false }
@@ -1482,10 +1485,18 @@ async function waitForAgent(
     onAbort = () => resolve({ [ABORTED]: true })
     signal.addEventListener('abort', onAbort, { once: true })
   })
-  const raced = <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> =>
-    Promise.race([p, steer.promise.then((heard) => ({ [STEERED]: heard })), aborted])
   const steered = (v: unknown): v is { [STEERED]: SteerHeard } => !!v && typeof v === 'object' && STEERED in v
   const wasAborted = (v: unknown): v is { [ABORTED]: true } => !!v && typeof v === 'object' && ABORTED in v
+  const ended = <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> =>
+    Promise.race([p, steer.promise.then((heard) => ({ [STEERED]: heard })), aborted])
+  // What the wait came to, read once the thread has its slot back. A message or the turn's end waits for no slot:
+  // it is answered at once, and what had settled stays uncollected for the next wait.
+  const raced = async <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> => {
+    const got = await ended(p)
+    if (!slot || steered(got) || wasAborted(got)) return got
+    const back = await ended(slot.back())
+    return steered(back) || wasAborted(back) ? back : got
+  }
   // A question (the composer's Ask) is answered, never acted on: the note says what its wrap says (notesPrompts.ts).
   // Whose message it is leads the answer: a master's order read as "the person sent" was once taken for a tool's text.
   // A board order's words have one route, the driver's handoff: the wait says one came, never what it says.
@@ -1562,6 +1573,7 @@ async function waitForAgent(
     steer.cancel()
     if (onAbort) signal?.removeEventListener('abort', onAbort)
     stop.stopped = true
+    slot?.release()
     release()
   }
 }

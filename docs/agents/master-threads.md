@@ -616,19 +616,49 @@ this is the short one.
   scheduler; `session.start { sessionId }`, operate, the strip's Start now,
   past `after` and past the cap) sends it through the same path; a focused
   send is admitted over the cap, up to two (`scheduler.focused`, wired
-  to the host's FocusSet). `tick` runs oldest-first (createdAt, then
-  the order the scheduler queued them in) on every meta change and removal and after boot once the BootResumer is done
-  (`holdUntil`); a pass reserves the slots of the starts it picks before
+  to the host's FocusSet). `tick` runs on every meta change and removal and after boot once the BootResumer is done
+  (`holdUntil`), in this order (`ranked`): first a thread held at the cap
+  20 minutes that no one waits for (`ROOT_FLOOR_MS`, so one busy tree
+  starves no other master's threads); then the helpers of a thread at work
+  (`helper`: its parent's row is live, a running thread's wait names it, or
+  another host's thread spawned it here), the deepest first; then the rest;
+  within each oldest first (createdAt, then the order the scheduler queued
+  them in). By age alone a batch's roots always went before the helpers they
+  spawn: on 2026-12-19 sixty research roots took all 36 slots, each then
+  waited on helpers still in line, and the box sat full and idle for 3.6
+  hours (helpers waited up to 167 min). A thread inside `wait_for_agent`
+  holds no slot while it waits on its helpers (sessions.ts `holdWait`,
+  scheduler.ts `slots`): its harness stays, its row running, and the queue
+  takes its slot. When the wait has its answer (a helper reported, a
+  timeout) it takes a slot back before any queued thread (`retake`, at once
+  when one is free, or when the person looks at it), saying "Waiting for a
+  free slot" meanwhile; a message into its turn or the turn's end returns
+  at once, waiting for nothing. Short memory holds no thread back from its
+  wait: it starts no process. A thread with a command of its own running
+  (`runsInFlight`, a background task) keeps its slot through a wait. This
+  cannot lock: a thread holding a slot never waits on one that has none.
+  Processes stay bounded: threads at work never pass the cap, and while as
+  many threads as the cap wait on helpers, no thread that no one waits for
+  starts (`waitingRoom`), so a batch of roots and helpers holds at most
+  twice the cap's harnesses (about 250 MB each on the box), and the
+  memory floor still holds every start; helpers deepest first keep each
+  level of a deeper tree within the cap. Nothing limits how many threads a
+  thread may start. A pass reserves the slots of the starts it picks before
   launching them, and while rows wait on the cap it puts down the
   longest-idle harnesses (`reclaimIdle`, 3 s grace, never one with a pass,
   queued messages or reports due), which is how a settle frees a slot. The
   BootResumer resumes up to the cap and leaves the rest `queued` with their
   nudge stored (`queueResume`; their ledger rows stay). A queued row's
   `statusDetail` reads "Waiting for <sibling>" ("(errored)" /
-  "(stopped)" / "(paused)" appended), "120 of 120 running" or "Waiting
+  "(stopped)" / "(paused)" appended), "54 of 54 running, 4 ahead" (its
+  place among the threads the next slots go to, threads back from a wait
+  counted; "next in line" first) or "Waiting
   for memory" (scheduler.ts `QueuedLine`), and its `activity` the legacy
   "Queued  waiting for memory" for old readers, pushed only when it
-  changes; `list_agents` says "queued: 120 of 120 running". RPCs
+  changes, a place that only moved at most every 15 s (`LINE_GAP_MS`). A
+  thread inside a wait says how many of the agents it waits on are still
+  queued ("Waiting on Review the payment flow and 5 more, 2 queued",
+  watch.ts `waitingOnLine`); `list_agents` says "queued: 120 of 120 running". RPCs
   `admission.get` (read: cap, pinned, default, running, queued, memory) and
   `admission.set { cap | null }` (admin); Threads at once on Settings →
   Threads and on each other computer's page shows it

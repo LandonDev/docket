@@ -237,6 +237,8 @@ describe('the running cap', () => {
     cap = n
     registry.admission = { cap: () => cap, memoryLow: () => false }
     registry.reclaimGraceMs = graceMs
+    // A place in line is pushed as it moves here; the app spaces those pushes (LINE_GAP_MS).
+    registry.scheduler.lineGapMs = 0
   }
   /** A thread created and sent like the composer does: no queue flag. */
   async function plain(text: string, extra: { title?: string } = {}): Promise<string> {
@@ -251,8 +253,8 @@ describe('the running cap', () => {
     const ids = [await plain('a'), await plain('b'), await plain('c')]
     expect(ids.map(status)).toEqual(['running', 'running', 'queued'])
     expect(boots).not.toContain(ids[2])
-    expect(line(ids[2]!)).toBe('Queued  2 of 2 running')
-    expect(detail(ids[2]!)).toBe('2 of 2 running')
+    expect(line(ids[2]!)).toBe('Queued  2 of 2 running, next in line')
+    expect(detail(ids[2]!)).toBe('2 of 2 running, next in line')
     expect(registry.scheduler.counts()).toEqual({ running: 2, queued: 1 })
   })
 
@@ -268,7 +270,7 @@ describe('the running cap', () => {
     expect(registry.liveIds().has(a)).toBe(false)
     expect([b, c].map(status)).toEqual(['running', 'queued'])
     expect(sends.get(b)).toEqual(['b'])
-    expect(line(c)).toBe('Queued  1 of 1 running')
+    expect(line(c)).toBe('Queued  1 of 1 running, next in line')
     idle(b)
     await settle()
     expect(status(c)).toBe('running')
@@ -311,7 +313,7 @@ describe('the running cap', () => {
     await settle()
     // After is met; the idle sibling still holds the one slot inside its grace.
     expect(status(waiter)).toBe('queued')
-    expect(line(waiter)).toBe('Queued  1 of 1 running')
+    expect(line(waiter)).toBe('Queued  1 of 1 running, next in line')
     registry.reclaimGraceMs = 0
     await registry.scheduler.tick()
     await settle()
@@ -329,7 +331,7 @@ describe('the running cap', () => {
     await registry.send(a, 'again')
     await settle()
     expect(status(a)).toBe('queued')
-    expect(line(a)).toBe('Queued  1 of 1 running')
+    expect(line(a)).toBe('Queued  1 of 1 running, next in line')
     idle(b)
     await settle()
     expect(status(a)).toBe('running')
@@ -418,7 +420,7 @@ describe('the scheduler alone', () => {
     await scheduler.tick()
     expect(started).toEqual(['a', 'b'])
     expect(scheduler.counts()).toEqual({ running: 2, queued: 5 })
-    expect(scheduler.lineOf('c')).toEqual({ line: 'Queued  2 of 2 running', detail: '2 of 2 running' })
+    expect(scheduler.lineOf('c')).toEqual({ line: 'Queued  2 of 2 running, next in line', detail: '2 of 2 running, next in line' })
   })
 
   it('a slot freed wakes the parked send once, on the change that freed it: never on a timer, never twice', async () => {

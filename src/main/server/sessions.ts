@@ -43,7 +43,7 @@ import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from
 import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, QUEUE_LEFT_BEHIND, runSessionBatch, type SessionBatchAction } from './sessionBatch'
-import { ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
+import { SLOT_WAIT_WORDS, ThreadScheduler, type CallerCap, type QueuedLine } from './scheduler'
 import { CallsInFlight, STEER_MOVE_FLOOR_MS } from './steerMove'
 import { EndedRuns, RunsInFlight, detached } from './runItems'
 import type { Admission } from './admission'
@@ -501,6 +501,9 @@ export const IDLE_DISPOSE_MS = (BOX_HOST ? 60 : 120) * 1000
 export const WATCH_PARK_MS = (BOX_HOST ? 60 : 90) * 1000
 /** How often the idle sweep looks. */
 export const IDLE_SWEEP_EVERY_MS = 20_000
+/** One wait_for_agent in flight (holdWait): `stale` once the turn that made it ended under it (a wait over the
+ *  bridge carries no abort and can outlive its turn); `back` while its answer waits for a slot, ending that wait. */
+type HelperWait = { stale: boolean; back: (() => void) | null }
 /** An idle harness holds its slot this long before a queued thread may take it (reclaimIdle). */
 const RECLAIM_GRACE_MS = 3000
 /** How long a running thread may stand with no harness behind it before it reads stopped. */
@@ -1269,6 +1272,9 @@ export class SessionRegistry {
   private providerTicker: NodeJS.Timeout | null = null
   /** The agent ids a live wait_for_agent of each thread covers, with how many waits name each (setAwaiting). */
   private readonly awaiting = new Map<string, Map<string, number>>()
+  /** Each thread's waits on its helpers in flight (holdWait), each with whether the turn that made it has ended
+   *  under it: a wait over the bridge carries no abort, and can outlive its turn. */
+  private readonly helperWaits = new Map<string, Set<HelperWait>>()
   /** A tool call held before it runs, per thread and per hold (computer/schedule.ts: "Waiting for another thread's turn on the Mac";
    *  Work's waiting.ts: "Waking the Windows VM"), newest last; setToolHold. */
   private readonly toolHolds = new Map<string, Map<ToolHoldSlot, string>>()
@@ -1677,6 +1683,8 @@ export class SessionRegistry {
       onMeta: (l) => this.onMeta(l),
       onRemoved: (l) => this.onRemoved(l),
       liveIds: () => this.liveIds(),
+      blocked: () => this.blockedOnHelpers(),
+      awaited: () => this.awaitedNow(),
       cap: () => this.admission?.cap() ?? Number.POSITIVE_INFINITY,
       reclaimIdle: (n) => this.reclaimIdle(n),
       parked: (id) => this.parked.has(id),
@@ -1704,6 +1712,100 @@ export class SessionRegistry {
     // row says; a running or watching row with no harness (a zombie the
     // sweep has not reached, a master Stop idled) holds none. No table read.
     return new Set<string>([...this.handles.keys(), ...this.starting.keys()])
+  }
+
+  /**
+   * A wait_for_agent of this thread begins. While it lasts the thread does nothing but wait on its helpers, so it
+   * holds no running slot (scheduler.ts `slots`) and the queue takes the one it had; its harness stays. `back` asks
+   * for a slot again once the wait has its answer and resolves when the scheduler gives one, ahead of everything
+   * queued (`retake`); `release` ends the hold whatever its state (a message, the turn's end), counting the thread
+   * again at once.
+   */
+  holdWait(parentId: string): { back(): Promise<void>; release(): void } {
+    const wait: HelperWait = { stale: false, back: null }
+    let set = this.helperWaits.get(parentId)
+    if (!set) this.helperWaits.set(parentId, (set = new Set()))
+    set.add(wait)
+    this.scheduler.schedule()
+    const drop = (): boolean => {
+      const held = this.helperWaits.get(parentId)
+      if (!held?.delete(wait)) return false
+      if (held.size === 0) this.helperWaits.delete(parentId)
+      return true
+    }
+    return {
+      back: () => {
+        // Still counted (a command of its own runs, another wait holds it, the turn ended under this one): no slot to take.
+        const others = [...(this.helperWaits.get(parentId) ?? [])].some((w) => w !== wait && !w.stale && !w.back)
+        if (wait.stale || others || !this.blockedOnHelpers().has(parentId)) {
+          if (drop()) this.scheduler.schedule()
+          return Promise.resolve()
+        }
+        return new Promise<void>((resolve) => {
+          const cancel = this.scheduler.retake(parentId, () => {
+            wait.back = null
+            drop()
+            resolve()
+            this.pushRow(parentId)
+          })
+          // Given at once: nothing to cancel and no line to show.
+          if (!this.helperWaits.get(parentId)?.has(wait)) return
+          wait.back = () => {
+            cancel()
+            resolve()
+          }
+          this.pushRow(parentId)
+        })
+      },
+      release: () => {
+        const waiting = wait.back
+        wait.back = null
+        waiting?.()
+        if (drop()) this.scheduler.schedule()
+        if (waiting) this.pushRow(parentId)
+      }
+    }
+  }
+
+  /** Push a thread's row again: its line changed with nothing written. */
+  private pushRow(sessionId: string): void {
+    const meta = this.row(sessionId)
+    if (meta) this.notifyMeta(meta)
+  }
+
+  /**
+   * The threads blocked on their own helpers now: a wait of the open turn in flight (or its answer waiting for a
+   * slot), the row running, and nothing of the thread's own at work under it (a shell command of the turn, a
+   * background task in its harness).
+   */
+  blockedOnHelpers(): Set<string> {
+    const out = new Set<string>()
+    const index = this.indexOf()
+    const now = Date.now()
+    for (const [id, waits] of this.helperWaits) {
+      if (index.byId.get(id)?.status !== 'running') continue
+      if (![...waits].some((w) => !w.stale)) continue
+      if (this.watching.get(id)?.length || this.runsInFlight.items(id, now, 0).length) continue
+      out.add(id)
+    }
+    return out
+  }
+
+  /** Is the thread's wait over and its answer held for a slot (holdWait `back`)? */
+  private waitsForSlot(sessionId: string): boolean {
+    for (const wait of this.helperWaits.get(sessionId) ?? []) if (wait.back) return true
+    return false
+  }
+
+  /** The ids a wait in flight of a running thread names: its queued ones start before the rest (scheduler.ts `helper`). */
+  awaitedNow(): Set<string> {
+    const out = new Set<string>()
+    const index = this.indexOf()
+    for (const [parentId, ids] of this.awaiting) {
+      if (index.byId.get(parentId)?.status !== 'running') continue
+      for (const id of ids.keys()) out.add(id)
+    }
+    return out
   }
 
   /** How long a thread sits idle before its harness may give its slot to the queue. */
@@ -9629,6 +9731,13 @@ export class SessionRegistry {
     if (event.type === 'status' && event.status !== 'running' && event.status !== 'waiting' && event.status !== 'starting') {
       this.landings.delete(sessionId)
       this.awaitSince.delete(sessionId)
+      // The turn ended under a wait still in flight: what the thread does next is not that wait's.
+      for (const wait of this.helperWaits.get(sessionId) ?? []) {
+        wait.stale = true
+        const waiting = wait.back
+        wait.back = null
+        waiting?.()
+      }
     }
     // A turn running again after an approval too: its command starts now (the row's status is written below).
     if (event.type === 'tool-call' && !event.parentCallId) this.armSteerMove(sessionId)
@@ -12676,8 +12785,16 @@ export class SessionRegistry {
       const said = held ? thenYourMessage(landing.line) : landing.line
       return { activity: said, statusDetail: said, busyWith: { line: said, since: landing.since } }
     }
+    // Its wait has its answer and the thread waits for the slot it gave up (holdWait): the queue's own words.
+    if (live && this.waitsForSlot(session.id)) {
+      const line = held ? thenYourMessage(SLOT_WAIT_WORDS) : SLOT_WAIT_WORDS
+      return { activity: line, statusDetail: line, busyWith: { line } }
+    }
     if (live && awaiting?.size) {
-      const line = waitingOnLine([...awaiting.keys()], titleOf)
+      // How many of them have not started, from the rows the scheduler reads.
+      const rows = this.indexOf().byId
+      const queued = [...awaiting.keys()].filter((id) => rows.get(id)?.status === 'queued').length
+      const line = waitingOnLine([...awaiting.keys()], titleOf, queued)
       const said = held ? thenYourMessage(line) : line
       const since = this.awaitSince.get(session.id)?.since
       return { activity: said, statusDetail: said, busyWith: { line: said, ...(since ? { since } : {}) } }
@@ -12740,6 +12857,13 @@ export class SessionRegistry {
       if (parent && this.awaiting.get(parent.id)?.has(session.id)) {
         const decoratedParent = this.decorate(parent, index)
         for (const l of this.metaListeners) l(decoratedParent, producer)
+      }
+    } else if (session.masterId && this.awaiting.get(session.masterId)?.has(session.id)) {
+      // A master waiting on this batch thread counts the ones still queued: a start re-words its line.
+      const master = index.byId.get(session.masterId)
+      if (master) {
+        const decoratedMaster = this.decorate(master, index)
+        for (const l of this.metaListeners) l(decoratedMaster, producer)
       }
     }
   }

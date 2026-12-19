@@ -111,13 +111,15 @@ it('the running cap counts from the index: queued roots and subagents, passes, s
   // This file's driver never reports running: a started thread reads starting.
   expect(ids.map((id) => store.getSession(id)?.status)).toEqual(['starting', 'queued', 'queued', 'queued'])
   expect(registry.scheduler.counts()).toEqual({ running: 2, queued: 3 })
-  expect(registry.get(ids[3]!)?.activity).toBe('Queued  2 of 2 running')
-  expect(registry.get(ids[3]!)?.statusDetail).toBe('2 of 2 running')
-  // A settle frees a slot: the idle harness is put down and the oldest waiting thread starts.
+  // The subagent's parent is at work: it is first in line, ahead of the older roots.
+  expect(registry.get(ids[3]!)?.activity).toBe('Queued  2 of 2 running, next in line')
+  expect(registry.get(ids[3]!)?.statusDetail).toBe('2 of 2 running, next in line')
+  // A settle frees a slot: the idle harness is put down and the helper of the thread at work starts.
   registry.append(ids[0]!, { type: 'status', status: 'idle' })
   await registry.scheduler.tick()
-  for (let i = 0; i < 50 && store.getSession(ids[1]!)?.status === 'queued'; i++) await new Promise((r) => setTimeout(r, 10))
-  expect(store.getSession(ids[1]!)?.status).toBe('starting')
+  for (let i = 0; i < 50 && store.getSession(ids[3]!)?.status === 'queued'; i++) await new Promise((r) => setTimeout(r, 10))
+  expect(store.getSession(ids[3]!)?.status).toBe('starting')
+  expect(store.getSession(ids[1]!)?.status).toBe('queued')
   expect(store.getSession(ids[2]!)?.status).toBe('queued')
   expect(registry.liveIds().has(ids[0]!)).toBe(false)
   expect(lists).not.toHaveBeenCalled()
