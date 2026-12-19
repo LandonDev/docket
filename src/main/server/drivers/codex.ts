@@ -32,7 +32,8 @@ import { harnessRoot } from '../skills/claudeRoots'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf } from '../work/narrowing'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
-import { userServersHeldBack } from '../userServers'
+import { userServerNames, userServersHeldBack } from '../userServers'
+import { harnessEnvFor, isTrial } from '../modelTests/fence'
 import { COMPUTER_PICTURES_TEXT, MAX_IMAGE_PARTS, parseShotLine } from '@shared/computer/tools'
 import { addonCallOf } from '@shared/addonNames'
 
@@ -808,7 +809,10 @@ export const codexDriver: HarnessDriver = {
     const workRefusal = work ? codexWorkRefusal() : null
     if (workRefusal) throw new Error(workRefusal)
     const workHome = work ? codexWorkHome()! : null
-    const env: NodeJS.ProcessEnv = { ...(await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}) }
+    // A model-test attempt runs inside its own fence (modelTests/fence.ts): no credential in its env, no plugin, app or
+    // hook of his, none of his servers, never a warm process.
+    const trial = isTrial(session.id)
+    const env: NodeJS.ProcessEnv = { ...harnessEnvFor(session.id, await harnessEnv()), [THREAD_MARK]: session.id, ...metaCodexEnv(session), ...(workHome ? { CODEX_HOME: workHome } : {}) }
     // Another variable would move the thread's databases out of the Work home, back beside the person's.
     if (workHome) delete env.CODEX_SQLITE_HOME
     // No sign-in file on this computer: the process is pointed at the gateway and signed in in memory (codexSignIn.ts).
@@ -1586,7 +1590,7 @@ export const codexDriver: HarnessDriver = {
       }
     }
     if (workHome) ensureCodexWorkHome(workHome)
-    const spec: WarmSpec = { command: binPath, args: [...(work ? codexWorkArgs() : codexPluginArgs()), ...disableHomeSkillsArgs(disabledHome), 'app-server'], cwd: session.cwd, env: env as Record<string, string | undefined> }
+    const spec: WarmSpec = { command: binPath, args: [...(work || trial ? codexWorkArgs() : codexPluginArgs()), ...disableHomeSkillsArgs(disabledHome), 'app-server'], cwd: session.cwd, env: env as Record<string, string | undefined> }
     const boot = async (attempt: number): Promise<void> => {
       let booted = false
       const onExit = (code: number | null): void => {
@@ -1607,7 +1611,7 @@ export const codexDriver: HarnessDriver = {
         routed = await routedEndpointFor('codex', { thread: session.id, route: ctx.route ?? null, model: session.model })
         if (!routed.url) throw new CodexSignInError(CODEX_NO_ACCOUNT)
       }
-      const warm = attempt === 1 && !work && !routedSignIn && process.env.TEMP_CODE_WARM_HARNESS !== '0' ? codexWarm.adopt(spec) : null
+      const warm = attempt === 1 && !work && !trial && !routedSignIn && process.env.TEMP_CODE_WARM_HARNESS !== '0' ? codexWarm.adopt(spec) : null
       if (warm?.proc.alive) {
         conn = warm.proc
         conn.attach(onNotify, onRequest, onExit)
@@ -1654,7 +1658,7 @@ export const codexDriver: HarnessDriver = {
         const narrow = work ? codexNarrowing(harnessDeniedOf(session.id)) : null
         // His own servers this thread is not to start (userServers.ts), turned off in the thread's config, which is
         // read over his config.toml. A fenced thread's home holds none of his.
-        const held = work ? [] : userServersHeldBack('codex', session)
+        const held = work ? [] : trial ? userServerNames('codex') : userServersHeldBack('codex', session)
         const threadParams = {
           cwd: session.cwd,
           model: session.model,
@@ -1677,6 +1681,7 @@ export const codexDriver: HarnessDriver = {
               multi_agent_v2: false,
               ...(codexPluginsOff() ? { plugins: false } : {}),
               ...(workConfig?.features ?? {}),
+              ...(trial ? workFeatures() : {}),
               ...(narrow?.features ?? {})
             },
             ...(narrow?.webSearch ? { web_search: narrow.webSearch } : {}),

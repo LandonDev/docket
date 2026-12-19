@@ -1,5 +1,6 @@
 import type { ClientRequest } from '@shared/contract'
 import type { Store } from './db'
+import { isTrial } from './modelTests/fence'
 import type { SessionRegistry } from './sessions'
 import type { Notes } from './notes'
 import type { ProjectLogos } from './projectLogos'
@@ -48,8 +49,11 @@ export async function handleM3a(
       return done(ctx.notes.search(req.params.query, req.params.limit))
     case 'search.project':
       return done(await searchProject(req.params.options))
-    case 'session.search':
-      return done(await ctx.store.searchEvents(req.params))
+    case 'session.search': {
+      // A model-test attempt's words are found by no search of his (modelTests/fence.ts).
+      const found = await ctx.store.searchEvents(req.params)
+      return done({ ...found, hits: found.hits.filter((h) => !isTrial(h.sessionId)) })
+    }
     case 'projectLogo.save':
       return done(await ctx.logos.save(req.params.projectPath, req.params.sourcePath))
     case 'projectLogo.remove':

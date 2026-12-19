@@ -3,6 +3,7 @@ import { accountSchema } from './work/sectors'
 import { M3aRequestSchemas } from './contract-m3a'
 import { FsGitRequestSchemas } from './contract-fsgit'
 import { CheckpointRequestSchemas } from './contract-checkpoint'
+import { ModelTestsRequestSchemas } from './contract-modelTests'
 import { LinearRequestSchemas } from './contract-linear'
 import { GithubRequestSchemas } from './contract-github'
 import { EnvironmentRequestSchemas, RemoteRequestSchemas } from './contract-remote'
@@ -310,6 +311,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...ReviewPinsRequestSchemas,
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the two bridge tools.
   ...LooksRequestSchemas,
+  // Model tests (contract-modelTests.ts): tasks, runs and their attempts, kept on the settings home.
+  ...ModelTestsRequestSchemas,
   // A workspace's design system (designSystem.ts): his setting, and what the repo says of its own.
   ...DesignSystemRequestSchemas,
   ...MacJobRequestSchemas,
@@ -1969,6 +1972,8 @@ export type ServerPush =
   // A prototype thread's looks changed (looks.ts: a look pinned or replaced, his pick). Every client gets it,
   // as it gets a thread's notes. Not in the phone's subset yet (lane P1).
   | { push: 'looks'; sessionId: string; looks: import('./looks').ThreadLooks }
+  // A model-test run moved (contract-modelTests.ts): his windows read it again. It names no thread.
+  | import('./contract-modelTests').ModelTestsPush
   | { push: 'session-removed'; sessionIds: string[] }
   // A thread (`id`, with its subagents `sessionIds`) moved to environment `to`
   // (contract-session-move.ts); sent ahead of the session-removed for it.

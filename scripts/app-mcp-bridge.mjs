@@ -89,6 +89,10 @@ const REVIEWER = process.env.TEMP_CODE_REVIEWER === '1'
 const PROTOTYPE = process.env.TEMP_CODE_PROTOTYPE === '1'
 // A harness with no question tool of its own (agy) is listed ask_user_question (apptools.ts asksThroughBridge).
 const ASK = process.env.TEMP_CODE_ASK === '1'
+/** A model-test attempt (src/main/server/modelTests/fence.ts): only TRIAL_TOOLS are listed; the app refuses every other call. */
+const TRIAL = process.env.TEMP_CODE_TRIAL === '1'
+/** The tools a model-test attempt is listed: copies of fence.ts `TRIAL_BRIDGE_TOOLS` (app-bridge.test.ts keeps them equal). */
+export const TRIAL_TOOLS = new Set(['update_notes', 'post_status', 'note_decision', 'cite_source', 'addon_find', 'addon_call', 'spawn_agent', 'send_to_agent', 'check_agent', 'wait_for_agent', 'interrupt_agent', 'answer_agent', 'list_agents'])
 
 // ── WS client to the app server ──────────────────────────────────────
 
@@ -1266,12 +1270,12 @@ export const ASK_TOOLS = [
  * the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread.
  * Every variant is held to the bridge budgets (promptBudget.test.ts).
  */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true) {
-  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose })
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED, master = MASTER, marked = MARKED_SCOPE, prototype = PROTOTYPE, mayPin = MAY_PIN, reviewer = REVIEWER, ask = ASK, propose = true, trial = TRIAL) {
+  return listFor({ tools: TOOLS, macTools: MAC_TOOLS, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, propose, trial })
 }
 
 /** listedTools over a thread's own tool table and Mac tools (bridgeFor). */
-function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose }) {
+function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, master, marked, prototype, mayPin, reviewer, ask, opened, propose, trial }) {
   const tools = [
     ...table.filter((t) => ((propose && !work && !marked) || t.name !== 'links_propose') && (linked || t.name !== 'app_linked_workspaces') && (reviewer || t.name !== 'report_findings')),
     ...(ask ? ASK_TOOLS : []),
@@ -1296,6 +1300,7 @@ function listFor({ tools: table, macTools: mac, macToken, addons, work, linked, 
       tools[at] = { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, linkedTask } } }
     }
   }
+  if (trial) return tools.filter((t) => TRIAL_TOOLS.has(t.name))
   if (marked) return tools.filter((t) => !MARKED_HIDDEN.has(t.name))
   return work ? tools.filter((t) => !workHides(t.name, { master, mayPin, reviewer, opened })) : tools
 }
@@ -1482,7 +1487,8 @@ export function bridgeFor(env, send, notify) {
     prototype: env.TEMP_CODE_PROTOTYPE === '1',
     mayPin: env.TEMP_CODE_MAY_PIN === '1',
     reviewer: env.TEMP_CODE_REVIEWER === '1',
-    ask: env.TEMP_CODE_ASK === '1'
+    ask: env.TEMP_CODE_ASK === '1',
+    trial: env.TEMP_CODE_TRIAL === '1'
   }
   const appRequest = (method, params, timeoutMs) => send(method, callParams(params, session, appToken), timeoutMs)
   const computerCalls = new Set()

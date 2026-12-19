@@ -1,0 +1,479 @@
+import { mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { nanoid } from 'nanoid'
+import type { EventRow, SessionMeta } from '@shared/events'
+import {
+  ATTEMPT_ENDS,
+  ATTEMPT_LIVE,
+  attemptsOf,
+  nextMove,
+  progressOf,
+  RUN_SETTINGS_KEY,
+  runSettingsOf,
+  seatKey,
+  taskProblem,
+  type QueueHold,
+  type RunSettings,
+  type Seat,
+  type SeatRoom,
+  type TestAttempt,
+  type TestRun,
+  type TestTask
+} from '@shared/modelTests'
+import type { RunAnswer, RunHold } from '@shared/contract-modelTests'
+import { capture } from './capture'
+import { isTrial, trialEnv, trialProviderRefusal } from './fence'
+import { dropScratch, emptyConfigOf, makeScratch, runSetup, scratchRootOf } from './scratch'
+import type { TestStore } from './store'
+
+/**
+ * The run (docs/agents/model-tests.md "A run"): it holds a run's attempts in
+ * its own table and creates an attempt's thread only when the queue's rule
+ * (shared/modelTests.ts `nextMove`) lets it start, so a run of 200 never puts
+ * 200 rows in the scheduler, and the scheduler does not change. It hears each
+ * attempt's thread through the registry's listeners that ask for attempts by
+ * name, captures its result when it ends, and takes up its table again after
+ * a restart.
+ */
+
+const LIVE_STATUS: ReadonlySet<SessionMeta['status']> = new Set(['starting', 'running', 'waiting', 'watching', 'queued'])
+
+export interface RunnerRegistry {
+  startWith(raw: Record<string, unknown>, text: string, opts: { trial: { attemptId: string; cwd: string } }): Promise<SessionMeta>
+  get(sessionId: string): SessionMeta | null
+  childRows(parentId: string): readonly SessionMeta[]
+  onMeta(listener: (meta: SessionMeta, producer: string) => void, opts: { trials: true }): () => void
+  stopSubtree(sessionId: string): Promise<void>
+  setArchived(sessionId: string, archived: boolean): Promise<void>
+  delete(sessionId: string): Promise<void>
+}
+
+export interface RunnerDeps {
+  store: TestStore
+  registry: RunnerRegistry
+  dataDir: string
+  rows(sessionId: string): Promise<EventRow[]>
+  /** This host's line: real threads waiting for a slot, free slots under the running cap, memory under the floor. */
+  queue(): { realQueued: number; freeSlots: number; memoryLow: boolean }
+  room(seat: Seat): SeatRoom
+  /** The house rules of the workspace a task names (its project's preamble), or null. */
+  houseRules(workspace: string | null): string | null
+  /** The host's own environment for a task's setup command (the repo at his commit, before any model touched it). */
+  hostEnv(): Promise<NodeJS.ProcessEnv>
+  getSetting(key: string): string | null
+  push(runId: string): void
+  now?: () => number
+  log?: (line: string) => void
+}
+
+export class RunRefused extends Error {}
+
+/** The words every attempt's brief opens with, the same for every model. */
+export function trialPreamble(cwd: string, file: string | undefined): string {
+  return [
+    '<model-test>',
+    `This thread is a model test. Nothing from it lands, is pushed or is sent, and no one watches it or answers its questions: decide for yourself. Work in this folder (${cwd}) and stop when the work is done.`,
+    'Where the rules below speak of landing, merging, pushing, releasing, publishing or handing off, skip those steps here.',
+    ...(file ? [`Leave your result in ${file}, inside this folder.`] : []),
+    '</model-test>'
+  ].join('\n')
+}
+
+export function briefOf(task: TestTask, cwd: string, house: string | null): string {
+  return [trialPreamble(cwd, task.result.file), ...(task.houseRules && house ? [`<house-rules>\n${house}\n</house-rules>`] : []), task.brief].join('\n\n')
+}
+
+export class Runner {
+  private ticking = false
+  private again = false
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly capturing = new Set<string>()
+  private readonly lastSeat = new Map<string, string>()
+  private readonly offs: (() => void)[] = []
+  private readonly now: () => number
+
+  constructor(private readonly deps: RunnerDeps) {
+    this.now = deps.now ?? Date.now
+  }
+
+  /** Follow the registry and take the table up again: an attempt whose thread ended while the host was down is captured now. */
+  boot(): void {
+    this.offs.push(this.deps.registry.onMeta((meta) => this.heard(meta), { trials: true }))
+    for (const a of this.deps.store.attemptsIn(['setup', 'running', 'capturing'])) {
+      // A setup cut by the restart starts again from a clean copy; a capture cut by it is taken again.
+      if (a.state === 'setup') this.deps.store.patchAttempt(a.id, { state: 'waiting', scratch: null, sessionId: null })
+      else if (a.sessionId) {
+        this.began.add(a.sessionId)
+        this.check(a.sessionId)
+      }
+      else this.deps.store.patchAttempt(a.id, { state: 'failed', error: 'its thread was never made', endedAt: this.now() })
+    }
+    this.tick()
+  }
+
+  stop(): void {
+    for (const off of this.offs.splice(0)) off()
+    for (const t of this.timers.values()) clearTimeout(t)
+    this.timers.clear()
+  }
+
+  settings(): RunSettings {
+    return runSettingsOf(this.deps.getSetting(RUN_SETTINGS_KEY))
+  }
+
+  /** A run of these tasks by this lineup; its attempts wait until the queue lets each start. */
+  start(input: { title?: string; taskIds: string[]; lineup: Seat[]; settings?: Partial<RunSettings> }): TestRun {
+    const tasks = input.taskIds.map((id) => {
+      const task = this.deps.store.task(id)
+      if (!task) throw new RunRefused(`no task ${id}`)
+      const problem = taskProblem(task)
+      if (problem) throw new RunRefused(`${task.title}: ${problem}`)
+      return task
+    })
+    for (const task of tasks) for (const seat of task.lineup ?? input.lineup) {
+      const refused = trialProviderRefusal(seat.provider)
+      if (refused) throw new RunRefused(refused)
+    }
+    const pairs = attemptsOf(tasks, input.lineup)
+    const roomAtStart: Record<string, number | null> = {}
+    for (const { seat } of pairs) roomAtStart[seatKey(seat)] ??= this.deps.room(seat).left
+    const run: TestRun = {
+      id: nanoid(12),
+      title: input.title?.trim() || `${tasks.length} task${tasks.length === 1 ? '' : 's'} by ${new Set(pairs.map((p) => seatKey(p.seat))).size} models`,
+      taskIds: tasks.map((t) => t.id),
+      lineup: input.lineup,
+      settings: { ...this.settings(), ...input.settings },
+      state: 'running',
+      skipped: [],
+      roomAtStart,
+      createdAt: this.now(),
+      endedAt: null
+    }
+    this.deps.store.putRun(run)
+    this.deps.store.addAttempts(run.id, pairs.map((p) => ({ id: nanoid(12), ...p })))
+    this.deps.push(run.id)
+    this.tick()
+    return run
+  }
+
+  /** The run with its attempts, how far it is, and why it starts nothing now. */
+  answer(runId: string): RunAnswer | null {
+    const run = this.deps.store.run(runId)
+    if (!run) return null
+    const attempts = this.deps.store.attempts(runId)
+    const { letters: _letters, ...shown } = run
+    const tasks = run.taskIds.map((taskId) => {
+      const mine = attempts.filter((a) => a.taskId === taskId)
+      return {
+        taskId,
+        title: this.deps.store.task(taskId)?.title ?? 'Removed task',
+        total: mine.length,
+        done: mine.filter((a) => a.state === 'done').length,
+        failed: mine.filter((a) => a.state === 'failed').length,
+        live: mine.filter((a) => ATTEMPT_LIVE.has(a.state)).length,
+        waiting: mine.filter((a) => a.state === 'waiting').length
+      }
+    })
+    return { run: shown, progress: progressOf(run, attempts, (s) => this.deps.room(s)), tasks, hold: run.state === 'running' ? this.holdOf(run, attempts) : null }
+  }
+
+  private holdOf(run: TestRun, attempts: TestAttempt[]): RunHold | null {
+    const move = this.moveFor(run, attempts)
+    if (!('hold' in move)) return null
+    const opens = (move.seats ?? []).map((key) => this.deps.room(attempts.find((a) => seatKey(a.seat) === key)!.seat).opensAt).filter((t): t is number => t !== null)
+    return { why: move.hold as QueueHold, ...(move.seats ? { seats: move.seats, opensAt: opens.length ? Math.min(...opens) : null } : {}) }
+  }
+
+  private liveCount(): number {
+    return this.deps.store.attemptsIn(['setup', 'running', 'capturing']).length
+  }
+
+  private moveFor(run: TestRun, attempts: TestAttempt[]) {
+    const q = this.deps.queue()
+    return nextMove({
+      settings: run.settings,
+      waiting: attempts.filter((a) => a.state === 'waiting'),
+      live: this.liveCount(),
+      lastSeat: this.lastSeat.get(run.id) ?? null,
+      skipped: new Set(run.skipped),
+      roomAtStart: run.roomAtStart,
+      room: (s) => this.deps.room(s),
+      realQueued: q.realQueued,
+      freeSlots: q.freeSlots,
+      memoryLow: q.memoryLow
+    })
+  }
+
+  /** Start what the rule lets start, run by run, oldest first; called on every change the runner hears and on a timer. */
+  tick(): void {
+    if (this.ticking) {
+      this.again = true
+      return
+    }
+    this.ticking = true
+    try {
+      do {
+        this.again = false
+        for (const run of this.deps.store.runs().reverse()) {
+          if (run.state !== 'running') continue
+          const attempts = this.deps.store.attempts(run.id)
+          if (attempts.every((a) => ATTEMPT_ENDS.has(a.state) || (a.state === 'waiting' && run.skipped.includes(seatKey(a.seat))))) {
+            this.finishRun(run, attempts)
+            continue
+          }
+          const move = this.moveFor(run, attempts)
+          if ('start' in move) {
+            const attempt = attempts.find((a) => a.id === move.start)!
+            this.lastSeat.set(run.id, seatKey(attempt.seat))
+            // Taken before the await, so the next pass counts it live.
+            this.deps.store.patchAttempt(attempt.id, { state: 'setup', startedAt: this.now() })
+            void this.launch(run, attempt)
+            this.again = true
+          }
+        }
+      } while (this.again)
+    } finally {
+      this.ticking = false
+    }
+  }
+
+  private finishRun(run: TestRun, attempts: TestAttempt[]): void {
+    for (const a of attempts) if (a.state === 'waiting') this.deps.store.patchAttempt(a.id, { state: 'skipped', endedAt: this.now() })
+    this.deps.store.putRun({ ...run, state: 'done', endedAt: this.now() })
+    this.deps.push(run.id)
+  }
+
+  private scratchOf(attemptId: string): string {
+    return join(scratchRootOf(this.deps.dataDir), attemptId)
+  }
+
+  outOf(runId: string, attemptId: string): string {
+    return join(this.deps.dataDir, 'trials', runId, attemptId)
+  }
+
+  private fail(attempt: TestAttempt, error: string): void {
+    this.deps.log?.(`[tests] ${attempt.id} failed: ${error}`)
+    if (attempt.scratch) dropScratch(attempt.scratch)
+    this.deps.store.patchAttempt(attempt.id, { state: 'failed', error, endedAt: this.now(), scratch: null })
+    this.deps.push(attempt.runId)
+    this.tick()
+  }
+
+  private async launch(run: TestRun, attempt: TestAttempt): Promise<void> {
+    const task = this.deps.store.task(attempt.taskId)
+    if (!task) return this.fail(attempt, 'its task was removed')
+    const dir = this.scratchOf(attempt.id)
+    this.deps.store.patchAttempt(attempt.id, { scratch: dir })
+    let base: string | null = null
+    try {
+      if (task.start.kind === 'repo') {
+        base = await makeScratch(task.start.repo, task.start.commit, dir)
+        if (task.setup) {
+          const setup = await runSetup(dir, task.setup, await this.deps.hostEnv())
+          if (setup.exit !== 0) throw new Error(`its setup command ended ${setup.exit ?? 'cut'}: ${setup.tail.split('\n').filter(Boolean).pop() ?? ''}`)
+        }
+      } else {
+        rmSync(dir, { recursive: true, force: true })
+        mkdirSync(dir, { recursive: true })
+      }
+    } catch (err) {
+      return this.fail({ ...attempt, scratch: dir }, err instanceof Error ? err.message : String(err))
+    }
+    // Stopped or removed while it set up.
+    const now = this.deps.store.attempt(attempt.id)
+    if (!now || now.state !== 'setup') {
+      dropScratch(dir)
+      return
+    }
+    const startedAt = this.now()
+    let meta: SessionMeta
+    try {
+      meta = await this.deps.registry.startWith(
+        {
+          // No project and no workspace: on no list, in no batch, mirrored nowhere, its folder the host's word.
+          workspaceId: null,
+          provider: attempt.seat.provider,
+          model: attempt.seat.model,
+          reasoning: attempt.seat.reasoning,
+          context1m: !!attempt.seat.context1m,
+          threadType: task.threadType,
+          // Full access: nothing waits on him, and the fence, not a prompt, holds it in.
+          permission: 'auto',
+          title: `Model test · ${task.title}`
+        },
+        briefOf(task, dir, this.deps.houseRules(task.workspace)),
+        { trial: { attemptId: attempt.id, cwd: dir } }
+      )
+    } catch (err) {
+      return this.fail({ ...attempt, scratch: dir }, err instanceof Error ? err.message : String(err))
+    }
+    this.deps.store.patchAttempt(attempt.id, { state: 'running', sessionId: meta.id, startedAt })
+    // It may have begun while startWith ran: look at it once now.
+    const live = this.deps.registry.get(meta.id)
+    if (live) this.heard(live)
+    this.bases.set(attempt.id, base)
+    const minutes = run.settings.minutes
+    if (minutes) this.timers.set(attempt.id, setTimeout(() => void this.cut(attempt.id), minutes * 60_000))
+    this.deps.push(run.id)
+  }
+
+  /** The commit each live attempt started at (null without a repo); read again from its folder after a restart. */
+  private readonly bases = new Map<string, string | null>()
+
+  private async baseOf(attempt: TestAttempt, task: TestTask): Promise<string | null> {
+    if (this.bases.has(attempt.id)) return this.bases.get(attempt.id) ?? null
+    return task.start.kind === 'repo' ? task.start.commit : null
+  }
+
+  /** A meta change of an attempt's thread, or of a helper under one: look again once it rests. */
+  private heard(meta: SessionMeta): void {
+    if (!isTrial(meta.id)) return
+    if (!meta.parentId && LIVE_STATUS.has(meta.status) && meta.status !== 'queued') this.began.add(meta.id)
+    if (meta.parentId) return this.check(this.rootOf(meta))
+    this.check(meta.id)
+  }
+
+  private rootOf(meta: SessionMeta): string {
+    let at = meta
+    for (let i = 0; at.parentId && i < 16; i++) {
+      const up = this.deps.registry.get(at.parentId)
+      if (!up) break
+      at = up
+    }
+    return at.id
+  }
+
+  private checks = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Attempts' threads seen at work: only one that began can be done. A restart counts every thread its table says ran. */
+  private readonly began = new Set<string>()
+
+  /** At rest (its turn over, no helper at work, nothing in the background) for two seconds: captured. Any start in between waits again. */
+  private check(sessionId: string): void {
+    clearTimeout(this.checks.get(sessionId))
+    this.checks.set(
+      sessionId,
+      setTimeout(() => {
+        this.checks.delete(sessionId)
+        const attempt = this.deps.store.attemptOfSession(sessionId)
+        if (!attempt || !(attempt.state === 'running' || attempt.state === 'capturing')) return
+        // Not begun: made, its first message not yet taken (a thread at rest before it ever ran is not done).
+        if (!this.began.has(sessionId)) return
+        if (this.busy(sessionId)) return
+        void this.finish(attempt, true)
+      }, 2_000)
+    )
+    ;(this.checks.get(sessionId) as { unref?: () => void } | undefined)?.unref?.()
+  }
+
+  private busy(sessionId: string): boolean {
+    const meta = this.deps.registry.get(sessionId)
+    if (!meta) return false
+    if (LIVE_STATUS.has(meta.status)) return true
+    return this.deps.registry.childRows(sessionId).some((c) => !c.archived && this.busy(c.id))
+  }
+
+  /** His time limit: the thread is stopped and what it did is kept. */
+  private async cut(attemptId: string): Promise<void> {
+    const attempt = this.deps.store.attempt(attemptId)
+    if (!attempt?.sessionId || attempt.state !== 'running') return
+    await this.deps.registry.stopSubtree(attempt.sessionId).catch(() => {})
+    await this.finish(attempt, false)
+  }
+
+  private async finish(attempt: TestAttempt, stoppedItself: boolean): Promise<void> {
+    if (this.capturing.has(attempt.id)) return
+    this.capturing.add(attempt.id)
+    clearTimeout(this.timers.get(attempt.id))
+    this.timers.delete(attempt.id)
+    try {
+      const task = this.deps.store.task(attempt.taskId)
+      this.deps.store.patchAttempt(attempt.id, { state: 'capturing' })
+      if (!task || !attempt.sessionId) return this.fail(attempt, 'its task was removed')
+      const rows = await this.deps.rows(attempt.sessionId)
+      const helpers = this.helpersOf(attempt.sessionId)
+      const helperRows = await Promise.all(helpers.map((id) => this.deps.rows(id)))
+      const meta = this.deps.registry.get(attempt.sessionId)
+      const endedAt = this.now()
+      const result = await capture({
+        task,
+        provider: meta?.provider ?? attempt.seat.provider,
+        rows,
+        helperRows,
+        dir: attempt.scratch,
+        base: await this.baseOf(attempt, task),
+        out: this.outOf(attempt.runId, attempt.id),
+        startedAt: attempt.startedAt ?? endedAt,
+        endedAt,
+        stoppedItself,
+        checkEnv: trialEnv(await this.deps.hostEnv(), emptyConfigOf(scratchRootOf(this.deps.dataDir)))
+      })
+      if (attempt.scratch) dropScratch(attempt.scratch)
+      const failed = meta?.status === 'error'
+      this.deps.store.patchAttempt(attempt.id, { state: failed ? 'failed' : 'done', result, endedAt, scratch: null, ...(failed ? { error: 'its thread ended on an error' } : {}) })
+      await this.deps.registry.setArchived(attempt.sessionId, true).catch(() => {})
+      this.deps.push(attempt.runId)
+    } catch (err) {
+      this.fail(attempt, `capture failed: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      this.capturing.delete(attempt.id)
+      this.bases.delete(attempt.id)
+      this.tick()
+    }
+  }
+
+  private helpersOf(rootId: string): string[] {
+    const out: string[] = []
+    const walk = (id: string, depth: number): void => {
+      if (depth > 8) return
+      for (const c of this.deps.registry.childRows(id)) {
+        out.push(c.id)
+        walk(c.id, depth + 1)
+      }
+    }
+    walk(rootId, 0)
+    return out
+  }
+
+  /** His Stop: the run's threads stop, what they did is kept, nothing waiting starts. */
+  async stopRun(runId: string): Promise<void> {
+    const run = this.deps.store.run(runId)
+    if (!run) throw new RunRefused(`no run ${runId}`)
+    this.deps.store.putRun({ ...run, state: 'stopped', endedAt: this.now() })
+    const attempts = this.deps.store.attempts(runId)
+    for (const a of attempts) if (a.state === 'waiting') this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now() })
+    await Promise.all(
+      attempts
+        .filter((a) => ATTEMPT_LIVE.has(a.state))
+        .map(async (a) => {
+          if (a.state === 'setup') return this.deps.store.patchAttempt(a.id, { state: 'stopped', endedAt: this.now() })
+          if (a.sessionId) await this.deps.registry.stopSubtree(a.sessionId).catch(() => {})
+          await this.finish({ ...a }, false)
+        })
+    )
+    // Captured ones read `stopped`: he stopped them.
+    for (const a of this.deps.store.attempts(runId)) if (a.state === 'done' && a.result && !a.result.stoppedItself) this.deps.store.patchAttempt(a.id, { state: 'stopped' })
+    this.deps.push(runId)
+  }
+
+  skip(runId: string, seat: Seat): void {
+    const run = this.deps.store.run(runId)
+    if (!run) throw new RunRefused(`no run ${runId}`)
+    const key = seatKey(seat)
+    if (!run.skipped.includes(key)) this.deps.store.putRun({ ...run, skipped: [...run.skipped, key] })
+    for (const a of this.deps.store.attempts(runId)) if (a.state === 'waiting' && seatKey(a.seat) === key) this.deps.store.patchAttempt(a.id, { state: 'skipped', endedAt: this.now() })
+    this.deps.push(runId)
+    this.tick()
+  }
+
+  /** The run, its threads, its scratch copies and its results go. */
+  async remove(runId: string): Promise<void> {
+    if (this.deps.store.run(runId)?.state === 'running') await this.stopRun(runId)
+    for (const a of this.deps.store.attempts(runId)) {
+      if (a.scratch) dropScratch(a.scratch)
+      if (a.sessionId) await this.deps.registry.delete(a.sessionId).catch(() => {})
+    }
+    rmSync(join(this.deps.dataDir, 'trials', runId), { recursive: true, force: true })
+    this.deps.store.removeRun(runId)
+    this.deps.push(runId)
+  }
+}

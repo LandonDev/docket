@@ -1,0 +1,161 @@
+import type { BlindResult, JudgeListAnswer, JudgeTask, RevealedSeat } from '@shared/contract-modelTests'
+import { CATALOG } from '@shared/catalog'
+import { judgmentComplete, judgmentProblem, lettersFor, scrub, type Judgment, type JudgmentInput, type TestAttempt, type TestRun } from '@shared/modelTests'
+import { readKept } from './capture'
+import type { TestStore } from './store'
+
+/**
+ * Judging, blind by construction (docs/agents/model-tests.md "Judging"). The
+ * host answers a task's results under letters, each a shuffle made once and
+ * kept on the run, every text scrubbed of the names of makers and models, and
+ * nothing else of an attempt: no model, provider, thread, attempt id, time or
+ * tokens, until he presses Reveal on that task. Each save is a revision.
+ */
+
+/** Every name the catalog knows: model ids and labels, provider labels. */
+export function catalogNames(): string[] {
+  return Object.values(CATALOG).flatMap((p) => [p.label, ...p.models.flatMap((m) => [m.id, m.label])])
+}
+
+/** The attempts a task's letters stand for: ended, with something captured. */
+const judgeable = (a: TestAttempt): boolean => (a.state === 'done' || a.state === 'stopped' || a.state === 'failed') && !!a.result
+
+export class Judge {
+  constructor(
+    private readonly store: TestStore,
+    private readonly outOf: (runId: string, attemptId: string) => string,
+    private readonly now: () => number = Date.now,
+    private readonly random: () => number = Math.random
+  ) {}
+
+  /** The task's letters, made once all its attempts ended; null before. */
+  lettersOf(run: TestRun, taskId: string): Record<string, string> | null {
+    const kept = run.letters?.[taskId]
+    if (kept) return kept
+    const attempts = this.store.attempts(run.id).filter((a) => a.taskId === taskId)
+    if (!attempts.length || attempts.some((a) => a.state === 'waiting' || a.state === 'setup' || a.state === 'running' || a.state === 'capturing')) return null
+    const letters = lettersFor(attempts.filter(judgeable).map((a) => a.id), this.random)
+    this.store.putRun({ ...run, letters: { ...run.letters, [taskId]: letters } })
+    return letters
+  }
+
+  private runOf(runId: string): TestRun {
+    const run = this.store.run(runId)
+    if (!run) throw new Error(`no run ${runId}`)
+    return run
+  }
+
+  list(runId: string): JudgeListAnswer {
+    const run = this.runOf(runId)
+    const tasks = run.taskIds.map((taskId) => {
+      const task = this.store.task(taskId)
+      const letters = this.lettersOf(this.runOf(runId), taskId)
+      const latest = this.store.latestJudgment(runId, taskId)
+      return {
+        taskId,
+        title: task?.title ?? 'Removed task',
+        kind: task?.kind ?? '',
+        letters: letters ? Object.keys(letters) : null,
+        judged: !latest ? ('none' as const) : latest.complete ? ('done' as const) : ('part' as const),
+        revealed: !!this.runOf(runId).revealed?.[taskId]
+      }
+    })
+    return { runId, tasks, judged: tasks.filter((t) => t.judged === 'done').length, total: tasks.length }
+  }
+
+  get(runId: string, taskId: string): JudgeTask {
+    const run = this.runOf(runId)
+    if (!run.taskIds.includes(taskId)) throw new Error(`no task ${taskId} in this run`)
+    const letters = this.lettersOf(run, taskId)
+    if (!letters) throw new Error('not ready: some of this task\'s attempts are still running')
+    const task = this.store.task(taskId)
+    const names = catalogNames()
+    const clean = (text: string | null): string | null => (text === null ? null : scrub(text, names))
+    const results: BlindResult[] = Object.entries(letters).map(([letter, attemptId]) => {
+      let cut = false
+      const a = this.store.attempt(attemptId)
+      const out = this.outOf(runId, attemptId)
+      const read = (name?: string): string | null => {
+        const kept = readKept(out, name)
+        if (kept?.cut) cut = true
+        return kept?.text ?? null
+      }
+      const files = a?.result?.files ?? {}
+      return {
+        letter,
+        reply: clean(read(files.reply)),
+        diff: clean(read(files.diff)),
+        file: clean(read(files.file)),
+        check: a?.result?.check ? { exit: a.result.check.exit, tail: scrub(a.result.check.tail, names) } : null,
+        diffStat: a?.result?.diff ? { files: a.result.diff.files, additions: a.result.diff.additions, deletions: a.result.diff.deletions } : null,
+        unfinished: a?.state !== 'done' || !a.result?.stoppedItself,
+        cut
+      }
+    })
+    const revealedAt = this.runOf(runId).revealed?.[taskId]
+    return {
+      runId,
+      taskId,
+      title: task?.title ?? 'Removed task',
+      kind: task?.kind ?? '',
+      brief: task?.brief ?? '',
+      results,
+      judgment: this.store.latestJudgment(runId, taskId),
+      revisions: this.store.judgments(runId, taskId).length,
+      revealed: revealedAt ? this.seatsOf(letters) : null
+    }
+  }
+
+  private seatsOf(letters: Record<string, string>): Record<string, RevealedSeat> {
+    return Object.fromEntries(
+      Object.entries(letters).map(([letter, attemptId]) => {
+        const a = this.store.attempt(attemptId)
+        const seat: RevealedSeat = {
+          provider: a?.seat.provider ?? '',
+          model: a?.seat.model ?? '',
+          reasoning: a?.seat.reasoning ?? '',
+          workedMs: a?.result?.workedMs ?? 0,
+          wallMs: a?.result?.wallMs ?? 0,
+          tokens: a?.result?.tokens ?? null
+        }
+        return [letter, seat]
+      })
+    )
+  }
+
+  set(runId: string, taskId: string, input: JudgmentInput): Judgment {
+    const run = this.runOf(runId)
+    const letters = this.lettersOf(run, taskId)
+    if (!letters) throw new Error('not ready: some of this task\'s attempts are still running')
+    const keys = Object.keys(letters)
+    const problem = judgmentProblem(input, keys)
+    if (problem) throw new Error(problem)
+    return this.store.addJudgment({
+      ...input,
+      runId,
+      taskId,
+      at: this.now(),
+      blind: !this.runOf(runId).revealed?.[taskId],
+      complete: judgmentComplete(input, keys)
+    })
+  }
+
+  history(runId: string, taskId: string): Judgment[] {
+    return this.store.judgments(runId, taskId)
+  }
+
+  /** His Reveal: one task, or every task whose attempts ended. Stamped once; a later judgement reads "not blind". */
+  reveal(runId: string, taskId?: string): JudgeListAnswer {
+    const run = this.runOf(runId)
+    const at = this.now()
+    const revealed = { ...run.revealed }
+    for (const id of taskId ? [taskId] : run.taskIds) if (this.lettersOf(this.runOf(runId), id)) revealed[id] ??= at
+    this.store.putRun({ ...this.runOf(runId), revealed })
+    return this.list(runId)
+  }
+
+  /** Whether an attempt's own read (its model with its words) may be answered: only after Reveal on its task. */
+  mayShow(attempt: TestAttempt): boolean {
+    return !!this.store.run(attempt.runId)?.revealed?.[attempt.taskId]
+  }
+}

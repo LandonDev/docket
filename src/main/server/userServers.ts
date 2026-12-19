@@ -119,6 +119,11 @@ export class UserServerRules {
     return this.list()
   }
 
+  /** Every server one app's config names: what a model-test attempt holds back whole (modelTests/fence.ts). */
+  names(app: UserServerApp): string[] {
+    return this.entries(app).map((e) => e.name)
+  }
+
   /** The servers one app is not to start for this thread, by name. */
   heldBack(app: UserServerApp, session: ThreadPlace): string[] {
     const entries = this.entries(app)
@@ -155,6 +160,15 @@ export function configureUserServers(next: UserServerRules | null): void {
 export function userServersHeldBack(app: UserServerApp, session: ThreadPlace): string[] {
   try {
     return configured?.heldBack(app, session) ?? []
+  } catch {
+    return []
+  }
+}
+
+/** Every server of his own config one app names; none when nothing is configured. */
+export function userServerNames(app: UserServerApp): string[] {
+  try {
+    return configured?.names(app) ?? []
   } catch {
     return []
   }

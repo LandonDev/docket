@@ -260,6 +260,7 @@ import { titleSeed } from '@shared/titleSeed'
 import type { HeldRoute } from './gatewayWire'
 import { quietMaster, quietWatchSettle, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
 import { PENDING_BUILD } from './looks'
+import { isTrial, markTrial, TRIAL_NO_ANSWER, trialAttemptOf, trialProviderRefusal, unmarkTrial } from './modelTests/fence'
 
 /** How far back `turnStartedBy` reads a turn's rows after a restart. */
 const TURN_LOG_ROWS = 400
@@ -539,6 +540,8 @@ export type StartWithOpts = RunSettings & {
   linkFrom?: LinkFrom
   /** Who wrote the first message; its user row carries it (events.ts UserTextBySchema). Absent: the app. */
   by?: UserTextBy
+  /** A model-test attempt (modelTests/runner.ts): the trial mark and the scratch folder it runs in. The host's word alone, never a client's. */
+  trial?: { attemptId: string; cwd: string }
   /** Run once the thread exists and before its message (a window's folded steps, createSteps.ts). A failure stops the
    *  message and keeps the thread, as the window's own step between its create and its send left it. */
   before?: (created: SessionMeta) => Promise<void>
@@ -1026,7 +1029,8 @@ export const REFRESH_SLICE = 100
 const PROVIDER_TICK_MS = 5_000
 
 /** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list). */
-export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work' }
+/** `trials`: the host's own read of model-test attempts too (modelTests/); never a client's. */
+export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; trials?: true }
 
 /** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
 const FIRST_NOTICE_MS = 3_000
@@ -1666,7 +1670,8 @@ export class SessionRegistry {
       },
       // Open, or stopped on a red end step: what the batch above and a successor read too (Batches.unfinished).
       batchOpen: (id) => batches()?.unfinished(id) ?? false,
-      onMeta: (l) => this.onMeta(l),
+      // An attempt holds a slot as any thread does: its end frees one for the queue (modelTests/fence.ts).
+      onMeta: (l) => this.onMeta(l, { trials: true }),
       onRemoved: (l) => this.onRemoved(l),
       liveIds: () => this.liveIds(),
       cap: () => this.admission?.cap() ?? Number.POSITIVE_INFINITY,
@@ -2251,7 +2256,7 @@ export class SessionRegistry {
       const meta = index.byId.get(fold.sessionId)
       if (!meta) continue
       const decorated = this.decorate(meta, index)
-      for (const l of this.metaListeners) l(decorated, 'folds')
+      this.emitMeta(decorated, 'folds')
     }
   }
 
@@ -2792,6 +2797,8 @@ export class SessionRegistry {
   listRaw(opts: ListOptions = { archived: false }, index: SessionIndex = this.indexOf()): SessionMeta[] {
     const rows: SessionMeta[] = []
     for (const s of index.byId.values()) {
+      // A model-test attempt is on no list of his (modelTests/fence.ts): the runner reads its own rows by id.
+      if (!opts.trials && isTrial(s.id)) continue
       if ((opts.archived === undefined || s.archived === opts.archived) && (opts.projectId === undefined || s.projectId === opts.projectId) && (opts.scope === undefined || s.scope === opts.scope)) rows.push(s)
     }
     return rows.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -2828,6 +2835,13 @@ export class SessionRegistry {
    *  tombstone or a landing still hidden (what `session.list` lists). */
   knows(sessionId: string): boolean {
     return this.indexOf().byId.has(sessionId)
+  }
+
+  /** Real threads waiting for a slot on this host: model-test attempts are never real work (modelTests/runner.ts yields to these). */
+  realQueued(): number {
+    let n = 0
+    for (const s of this.indexOf().queued.values()) if (!isTrial(s.id)) n++
+    return n
   }
 
   /** A parent's direct children, decorated. */
@@ -4917,11 +4931,11 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, kept, ...sendOpts } = opts
+    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, kept, trial, ...sendOpts } = opts
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}) })
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(trial ? { trial: trial.attemptId, cwd: trial.cwd } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) {
       try {
@@ -5025,7 +5039,7 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; farStarter?: SessionMeta['farStarter']; projectPress?: true; writer?: UserTextBy; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom; cwd?: string; owesBrief?: boolean; trial?: string } = {}): Promise<SessionMeta> {
     if (raw.id && this.store.getSession(raw.id)) throw new Error(`session id already taken: ${raw.id}`)
     // "New master from this…": pinned, in the old project or the next folder, with the old rules (masterSuccessor.ts).
     const successor = raw.successor ? await successorCreate(this.successorDeps(), SuccessorPickSchema.parse(raw.successor), raw) : null
@@ -5239,6 +5253,14 @@ export class SessionRegistry {
     const writer = internal.writer?.kind === 'thread' ? internal.writer : null
     const sources = writer?.environmentId || internal.farWork ? [] : [writer?.sessionId, meta.parentId, meta.startedBy]
     if (internal.projectPress || [...sources, planner?.id].some(key => key && this.store.getSession(key) && this.writerNeedsPress(key))) meta.projectPress = true
+    // A model-test attempt, and any thread under one (modelTests/fence.ts): marked before its row exists, so no
+    // list, push or notice ever carries it. Only on a harness the fence is proven on, never a Work thread or a batch's.
+    const trial = internal.trial ?? (params.parentId ? trialAttemptOf(params.parentId) : null) ?? (params.startedBy ? trialAttemptOf(params.startedBy) : null)
+    if (trial) {
+      const refused = trialProviderRefusal(meta.provider) ?? (stamp || linkFrom ? 'refused: a model-test attempt is never a Work thread or a linked one' : null) ?? (meta.isMaster || meta.masterId ? 'refused: a model-test attempt joins no batch' : null)
+      if (refused) throw new Error(refused)
+      markTrial(id, trial)
+    }
     this.store.insertSession(meta)
     if (params.quietAway) this.store.setSetting(QUIET_AWAY_PREFIX + id, '1')
     // Made with its first message (`startWith`): owed it from the row's write, so a host that exits before the brief
@@ -8042,6 +8064,8 @@ export class SessionRegistry {
       if (this.nudging.has(s.id) || this.resumer.resuming(this.rootSessionOf(s.id))) return `${who} is being resumed after a usage limit; try again in a moment`
       // A prototype's looks are a row and pictures of this host that no move carries: the thread stays where he can see them.
       if (this.store.getSetting(looksRowKey(s.id))) return `${who} has pinned looks, and looks stay on the computer that pinned them`
+      // An attempt and its scratch folder are this host's run's (modelTests/fence.ts).
+      if (isTrial(s.id)) return `${who} is a model-test attempt, which stays on the computer that runs it`
     }
     return null
   }
@@ -8264,6 +8288,7 @@ export class SessionRegistry {
       if (cwd) await appendJournal(cwd, `plan "${root.title}" thread deleted`)
     }
     for (const l of this.removedListeners) l(ids)
+    for (const id of ids) unmarkTrial(id)
   }
 
   /** Change approval policy; the harness restarts (with resume) on next send. */
@@ -9860,7 +9885,13 @@ export class SessionRegistry {
     // Every row moves the thread's clock: the meta's lastEventAt ("nothing for 3 h").
     this.lastActivity.set(sessionId, Math.max(this.lastActivity.get(sessionId) ?? 0, row.ts))
     for (const listener of this.subscribers.get(sessionId) ?? []) listener(row)
-    for (const listener of this.eventListeners) listener(row)
+    const trialRow = isTrial(sessionId)
+    for (const listener of this.eventListeners) if (!trialRow || this.trialSeers.has(listener)) listener(row)
+    // No one watches an attempt: its question is answered at once, never left waiting on him (modelTests/fence.ts).
+    if (trialRow && event.type === 'question-request') {
+      const answers = event.questions.map(() => [TRIAL_NO_ANSWER])
+      queueMicrotask(() => void this.answer(sessionId, event.requestId, answers).catch(() => {}))
+    }
     // A subagent stopped with its tree reports to no one: its parent was
     // stopped by the same Stop, and the report would wake it again.
     if (settleToReport && !this.quietSettles.delete(settleToReport.id)) notifyParentOfSettle(this, settleToReport, { hold: holdSettle })
@@ -10031,14 +10062,26 @@ export class SessionRegistry {
   private masterPostListeners = new Set<(masterId: string, line: string) => void>()
 
   /** Every persisted row, any session: one listener for the whole registry. */
-  onEvent(listener: SessionListener): () => void {
+  /** `trials`: this listener hears model-test attempts too (modelTests/fence.ts); every other one never does. */
+  onEvent(listener: SessionListener, opts: { trials?: true } = {}): () => void {
     this.eventListeners.add(listener)
+    if (opts.trials) this.trialSeers.add(listener)
     return () => this.eventListeners.delete(listener)
   }
 
-  onMeta(listener: MetaListener): () => void {
+  /** `trials`: as `onEvent`'s. The scheduler and the runner hear attempts; his lists, pushes and notices never do. */
+  onMeta(listener: MetaListener, opts: { trials?: true } = {}): () => void {
     this.metaListeners.add(listener)
+    if (opts.trials) this.trialSeers.add(listener)
     return () => this.metaListeners.delete(listener)
+  }
+
+  /** The listeners that hear model-test attempts: each asked for them by name. */
+  private trialSeers = new WeakSet<SessionListener | MetaListener>()
+
+  private emitMeta(decorated: SessionMeta, producer: string): void {
+    const trial = isTrial(decorated.id)
+    for (const l of this.metaListeners) if (!trial || this.trialSeers.has(l)) l(decorated, producer)
   }
 
   onRemoved(listener: RemovedListener): () => void {
@@ -12540,7 +12583,7 @@ export class SessionRegistry {
         continue
       }
       const decorated = this.decorate(session, index)
-      for (const l of this.metaListeners) l(decorated, 'work')
+      this.emitMeta(decorated, 'work')
     }
   }
 
@@ -12639,18 +12682,18 @@ export class SessionRegistry {
     }
     const index = this.indexOf()
     const decorated = this.decorate(session, index)
-    for (const l of this.metaListeners) l(decorated, producer)
+    this.emitMeta(decorated, producer)
     if (session.parentId) {
       const root = index.byId.get(this.rootSessionOf(session.id))
       if (root) {
         const decoratedRoot = this.decorate(root, index)
-        for (const l of this.metaListeners) l(decoratedRoot, producer)
+        this.emitMeta(decoratedRoot, producer)
       }
       // A parent below the root waiting on this child says it by title: a new title re-words it.
       const parent = root?.id === session.parentId ? null : index.byId.get(session.parentId)
       if (parent && this.awaiting.get(parent.id)?.has(session.id)) {
         const decoratedParent = this.decorate(parent, index)
-        for (const l of this.metaListeners) l(decoratedParent, producer)
+        this.emitMeta(decoratedParent, producer)
       }
     }
   }

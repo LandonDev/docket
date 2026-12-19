@@ -1,5 +1,6 @@
 import { LinkedTaskSchema, type LinkedTask, type LinkedTaskReceipt } from '@shared/contract-work-links'
 import type { TaskBinding } from './work/links/task'
+import { isTrial, TRIAL_APP_TOOLS, trialMethodRefusal } from './modelTests/fence'
 import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema, STATUS_MAX_CHARS } from '@shared/contract-batch'
@@ -382,9 +383,11 @@ export function reachesAppTools(provider: SessionMeta['provider']): boolean {
 export function bridgeCallRefusal(method: string, params: unknown, info: AppBridgeInfo | null = bridge, denied: (sessionId: string) => readonly string[] = harnessDeniedOf): string | null {
   const { sessionId, appToken } = (params ?? {}) as { sessionId?: unknown; appToken?: unknown }
   // The Mac bridge's calls (mac.run, mac.writeFile, …) are its own token's; a narrowed thread makes none of them.
-  if (method.startsWith('mac.')) return typeof sessionId === 'string' && denied(sessionId).length ? `forbidden: ${method} is not available to this thread` : null
+  if (method.startsWith('mac.')) return typeof sessionId === 'string' && (denied(sessionId).length || isTrial(sessionId)) ? `forbidden: ${method} is not available to this thread` : null
   if (!method.startsWith('app.')) return null
   if (typeof sessionId !== 'string' || !info?.tokens.check(sessionId, appToken)) return `forbidden: ${method} needs the calling thread's own app token`
+  // A model-test attempt makes only the calls its fence lists (modelTests/fence.ts), whatever its bridge lists.
+  if (isTrial(sessionId)) return trialMethodRefusal(method)
   // A thread a pillar narrowed (a mail chat) keeps only the calls narrowing.ts lists: no thread or agent of its own, no app or desktop change.
   return denied(sessionId).length ? narrowedMethodRefusal(method) : null
 }
@@ -412,6 +415,8 @@ export function offersComputerTools(
 ): boolean {
   // Never a marked code thread's (docs/agents/workspace-links.md): it is not given his desktop.
   if (session.id && markedId(session.id)) return false
+  // Nor a model-test attempt's: it drives no computer (modelTests/fence.ts).
+  if (session.id && isTrial(session.id)) return false
   if (!host?.available() && !bridged(session)) return false
   return reachesAppTools(session.provider)
 }
@@ -471,7 +476,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
   // Here where computer use runs, else a box thread whose Mac bridge offers it (computer/bridge.ts).
   const desktop = farDesktopOk(sessionId)
   // A marked code thread is given no desktop, here or on a Mac (docs/agents/workspace-links.md).
-  const computer = markedId(sessionId)
+  const trial = isTrial(sessionId)
+  const computer = markedId(sessionId) || trial
     ? null
     : computerHooks.current?.available()
     ? computerHooks.current
@@ -490,7 +496,9 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // The providers its tools may name, fixed at spawn: the catalog's, less any this host does not offer (offeredProviders).
       TEMP_CODE_PROVIDERS: providerIds(row).join(','),
       // The Mac bridge's per-thread token, only while the thread's bridge is on (macTools.ts).
-      ...(desktop ? (macToolsHooks.current?.bridgeEnv(sessionId) ?? {}) : {}),
+      ...(desktop && !trial ? (macToolsHooks.current?.bridgeEnv(sessionId) ?? {}) : {}),
+      // A model-test attempt is listed its few tools alone (the bridge's TRIAL_TOOLS); the server refuses the rest.
+      ...(trial ? { TEMP_CODE_TRIAL: '1' } : {}),
       // Fixed at spawn: a scope that gains its first add-on or loses its last reboots the harness at its next turn (addons/scopeFlip.ts).
       ...(addons?.hasAddons(sessionId) ? { TEMP_CODE_ADDONS: '1' } : {}),
       // Work's tools, fixed at spawn like the rest: only a thread whose scope has them carries the token (work/ctx.ts).
@@ -1838,7 +1846,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
     // Tool search is on for every claude thread (drivers/claude.ts): the app's own tools stay in every
     // prompt, while add-on tools, the add-on management tools and the skill tools are found by search (deferredTool).
     alwaysLoad: true,
-    tools: [
+    // A model-test attempt is listed its few tools alone (modelTests/fence.ts); its add-on tools join below as any thread's.
+    tools: trialListed(session, [
       ...(research
         ? [
             tool(CITE_TOOL_NAME, CITE_TOOL_DESCRIPTION, CITE_SHAPE, async (args) =>
@@ -2178,12 +2187,17 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
         })
       ),
       deferredTool(tool(ADDON_RECIPE_TOOL, ADDON_RECIPE_DESCRIPTION, ADDON_RECIPE_SHAPE, async (args) => text(addonRecipe(args.name))))
-    ]
+    ])
   })
   // The thread's add-on tools join the live server and follow the store (addons/exposure.ts).
   const release = addons?.exposure.attach(session, server.instance as unknown as McpServerLike)
   if (release) addonReleases.set(server, release)
   return server
+}
+
+/** A model-test attempt's app tools: its few by name; any other thread's, all of them. */
+function trialListed<T extends { name: string }>(session: Pick<SessionMeta, 'id'>, tools: T[]): T[] {
+  return isTrial(session.id) ? tools.filter((t) => TRIAL_APP_TOOLS.includes(t.name)) : tools
 }
 
 const ADDON_ADD_SHAPE = {
