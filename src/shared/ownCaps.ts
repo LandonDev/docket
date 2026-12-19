@@ -145,7 +145,7 @@ export const OWN_ALLOWED: ReadonlySet<string> = new Set([
   'plans.set', 'playbook.addLine', 'playbook.set', 'playbook.suggestions.list', 'playbook.suggestions.accept', 'playbook.suggestions.dismiss',
   'ports.bound', 'ports.close', 'ports.data', 'ports.offer', 'ports.open', 'project.setAccounts',
   'project.setPreamble', 'project.setStartOn', 'project.settings.set', 'relay.browserEndpoints', 'relay.closed',
-  'relay.frames', 'relay.notice', 'release.announce', 'review.set', 'rules.set', 'session.export.abort', 'session.export.begin',
+  'relay.frames', 'relay.notice', 'release.announce', 'review.set', 'reviewRecipes.set', 'rules.set', 'session.export.abort', 'session.export.begin',
   'session.export.branch.begin', 'session.export.branch.chunk', 'session.export.commit', 'session.export.part',
   'session.import.abort', 'session.import.begin', 'session.import.branch.chunk', 'session.import.branch.commit',
   'session.import.commit', 'session.import.part', 'session.import.release', 'session.move', 'session.move.preview',

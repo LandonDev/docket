@@ -244,6 +244,8 @@ describe('METHOD_CAPABILITY', () => {
         'host.log',
         'host.name.set',
         'hosts.set',
+        // His kinds of review (shared/reviewBook.ts): his own press past this row (server/reviews/recipes.ts).
+        'reviewRecipes.set',
         'limits.settings.set',
         // His own MCP servers (userServers.ts): which workspaces' threads start each.
         'userServers.set',

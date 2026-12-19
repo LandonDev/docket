@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import { LOCAL_PRINCIPAL, requiredCapability, type Capability, type Principal } from '@shared/capabilities'
+import { OWN_ALLOWED } from '@shared/ownCaps'
+import { SEED_BOOK, withRecipe, withSeat } from '@shared/reviewBook'
+import { RECIPE_NOT_HIM, bookRefusal, bookState, pressRefusal } from './recipes'
+
+const key = (caps: Capability[], more: Partial<Principal & { kind: 'remote' }> = {}): Principal => ({ kind: 'remote', keyId: 'k1', name: 'a key', audience: 'client', caps, ...more })
+const mac = { desktop: true, peer: false }
+const box = { desktop: false, peer: false }
+
+describe('who saves a kind of review', () => {
+  it('his window, on a computer with his desktop', () => {
+    expect(pressRefusal({ kind: 'local', ownWindow: true }, mac)).toBeNull()
+  })
+
+  it("never a thread's shell, a script, or anything on the box's own socket", () => {
+    expect(pressRefusal({ kind: 'local', thread: 's1' }, mac)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal({ kind: 'local' }, mac)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal(LOCAL_PRINCIPAL, mac)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal({ kind: 'local' }, box)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal({ kind: 'local', thread: 's1' }, box)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal({ kind: 'local', ownWindow: true }, box)).toBe(RECIPE_NOT_HIM)
+    // A local socket is never a computer's link, whatever it registered as.
+    expect(pressRefusal({ kind: 'local', thread: 's1' }, { desktop: false, peer: true })).toBe(RECIPE_NOT_HIM)
+  })
+
+  it('his phone or browser: a client key that may approve; never a key of the MCP facade or one waiting for Allow', () => {
+    expect(pressRefusal(key(['read', 'operate', 'approve', 'admin']), box)).toBeNull()
+    expect(pressRefusal(key(['read', 'operate', 'admin']), box)).toBeNull()
+    expect(pressRefusal(key(['read', 'operate']), box)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal(key(['read', 'operate', 'approve', 'admin'], { audience: 'mcp' }), box)).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal(key(['read', 'operate', 'approve', 'admin', 'pending']), box)).toBe(RECIPE_NOT_HIM)
+  })
+
+  it("his own computer's link, carrying the press its window made, and no link of the MCP facade", () => {
+    expect(pressRefusal(key(['read', 'operate']), { desktop: false, peer: true })).toBeNull()
+    expect(pressRefusal(key(['admin'], { audience: 'mcp' }), { desktop: false, peer: true })).toBe(RECIPE_NOT_HIM)
+    expect(pressRefusal(key(['admin', 'pending']), { desktop: false, peer: true })).toBe(RECIPE_NOT_HIM)
+  })
+
+  it('asks admin of a key first, which a computer of his own holds for this verb', () => {
+    expect(requiredCapability({ method: 'reviewRecipes.set', params: { book: null } } as never)).toBe('admin')
+    expect(requiredCapability({ method: 'reviewRecipes.get', params: {} } as never)).toBe('read')
+    expect(OWN_ALLOWED.has('reviewRecipes.set')).toBe(true)
+  })
+})
+
+describe('the book a host takes and answers', () => {
+  it('refuses a book that breaks a rule and takes a clear', () => {
+    expect(bookRefusal(withRecipe(SEED_BOOK, withSeat(SEED_BOOK.recipes[0]!, 0, { effort: 'medium' })))).toBe('refused: A reviewer runs at High or above')
+    expect(bookRefusal(SEED_BOOK)).toBeNull()
+    expect(bookRefusal(null)).toBeNull()
+  })
+
+  it("answers today's ways until he saves a book, and where it lives", () => {
+    expect(bookState(null, null)).toEqual({ book: SEED_BOOK, overridden: false })
+    expect(bookState(SEED_BOOK, { name: 'box', online: false })).toEqual({ book: SEED_BOOK, overridden: true, home: { name: 'box', online: false } })
+  })
+})
