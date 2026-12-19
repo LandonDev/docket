@@ -6774,9 +6774,13 @@ name, then at the right the place it names and the time. Give a master
 that is over no fold: its last status and its thread count under its name
 for two days, then one line with the count before the day. Under an open
 master list only the threads still out, with one Finished row for the
-rest. Fill every bar by the percent its card prints, never by a count,
-and leave it empty with no estimate; a master's progress line is the bar,
-the threads of the pass, the percent and the about-time. Use the same continuous
+rest. Hold a card at work to three lines: the name, one status line,
+one progress line. Fill every bar by the percent its card prints, never
+by a count, and draw no bar with no percent. A master's progress line is
+the bar, the threads of the pass, the percent and one about-time; a
+thread's is the bar, its tasks done or its time spent, the percent and
+one about-time. Say No finish yet where a batch has no time, and keep a
+range and a reason in the tip. Use the same continuous
 progress bar as Overview. Drop full bars on finished rows and keep the
 batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a

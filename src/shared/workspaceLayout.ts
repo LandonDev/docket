@@ -10,6 +10,9 @@ const localKey = z.string().max(512).regex(/^(?:(?:code|job):.+|chats|workChats)
 const key = localKey.refine(id => !isWindowKey(id))
 const page = z.string().min(1).max(256).refine(id => !Object.hasOwn(Object.prototype, id))
 const stamped = <T extends z.ZodType>(value: T) => z.object({ value, at: z.number().int().positive() })
+const FOLDS = ['open', 'running', 'closed'] as const
+const isPlace = (id: unknown): id is string => key.safeParse(id).success
+const isFold = (fold: unknown): boolean => (FOLDS as readonly unknown[]).includes(fold)
 const flag = stamped(z.boolean())
 // A link key alone cannot tell a new window which copies left the group.
 // These hints never override live identity. Null retires a former association.
@@ -26,8 +29,19 @@ const entry = z.object({
   // A tab's side column: the order of its places (the job and its repos), and how each is folded. A place absent
   // from either keeps the default. A computer that does not know these fields drops them from what it reads and
   // keeps working; the newer ones keep their own copy.
-  places: stamped(z.array(key).max(MAX_PLACES).refine(ids => new Set(ids).size === ids.length)).optional(),
-  folds: stamped(z.record(key, z.enum(['open', 'running', 'closed'])).refine(rows => Object.keys(rows).length <= MAX_PLACES)).optional(),
+  // Read leniently: a place this build cannot name (a key kind a newer computer added), a fold it does not know or
+  // a place listed twice is dropped alone, and a field that is no such thing at all is dropped alone. Neither
+  // refuses the row, or one new place would refuse every layout change of its tab.
+  places: stamped(z.preprocess(
+    ids => Array.isArray(ids) ? [...new Set(ids.filter(isPlace))].slice(0, MAX_PLACES) : ids,
+    z.array(z.string())
+  )).optional().catch(undefined),
+  folds: stamped(z.preprocess(
+    rows => rows && typeof rows === 'object' && !Array.isArray(rows)
+      ? Object.fromEntries(Object.entries(rows).filter(([id, fold]) => isPlace(id) && isFold(fold)).slice(0, MAX_PLACES))
+      : rows,
+    z.record(z.string(), z.enum(FOLDS))
+  )).optional().catch(undefined),
   favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
 // A limit line he closed (`limit:<provider>:<account>`) and what it showed then, so the close holds on his other

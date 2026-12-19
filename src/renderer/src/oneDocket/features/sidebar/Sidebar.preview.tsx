@@ -118,7 +118,7 @@ function masters(now: number, row: Row): ActivityRow[] {
     // Its batch has no finish while a thread of it has no estimate: the progress line says so in three words.
     ...made("Publish the spring atlas", 4, {
       ...running(now, 42, "Waiting on one thread"), createdAt: now - 500 * MINUTE,
-      heldBy: { why: "estimate", title: "Publish the spring atlas 1", more: 0 } as ActivityRow["heldBy"],
+      heldBy: { why: "no-time", title: "Publish the spring atlas 1", more: 0 } as ActivityRow["heldBy"],
     }),
     ...made("Winter corrections", 12, atRest(now, 95, "All twelve corrections landed and the reprint is ordered")),
     ...made("Index rebuild", 65, atRest(now, 700, "Index rebuilt; 3 entries left for review")),

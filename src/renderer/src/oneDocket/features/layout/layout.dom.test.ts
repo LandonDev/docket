@@ -521,3 +521,22 @@ it("keeps a side column choice in the window where it may not save: a follower, 
   expect(own.getSnapshot().side?.(job).order).toEqual([solo, job]);
   expect(writer.read().workspaces?.[job]?.places).toBeUndefined();
 });
+
+it("saves the folds of the places it can name and holds only the one no other computer knows", async () => {
+  const peer = host();
+  const store = createWorkspaceLayoutStore();
+  store.start(peer.link);
+  await flush();
+  store.setSide(job, { folds: { [wire]: "closed", [solo]: "running", [job]: "open" } });
+  await flush();
+  // One unsaved place does not keep the others from the host.
+  expect(peer.read().workspaces?.[job]?.folds?.value).toEqual({ [wire]: "closed", [job]: "open" });
+  expect(store.getSnapshot().side?.(job).folds).toEqual({ [wire]: "closed", [job]: "open", [solo]: "running" });
+  // The next change keeps the held one unless it names it again.
+  store.setSide(job, { folds: { [wire]: "open", [solo]: "running" } });
+  await flush();
+  expect(peer.read().workspaces?.[job]?.folds?.value).toEqual({ [wire]: "open" });
+  expect(store.getSnapshot().side?.(job).folds).toEqual({ [wire]: "open", [solo]: "running" });
+  store.setSide(job, { folds: { [wire]: "open" } });
+  expect(store.getSnapshot().side?.(job).folds).toEqual({ [wire]: "open" });
+});

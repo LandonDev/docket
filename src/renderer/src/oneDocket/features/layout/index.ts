@@ -194,16 +194,26 @@ export function createWorkspaceLayoutStore() {
       const key = wire(tab) as WorkspaceKey;
       const places = change.places?.map(wire);
       const folds = change.folds && Object.fromEntries(Object.entries(change.folds).map(([place, fold]) => [wire(place), fold]));
-      if (follow || [key, ...(places ?? []), ...Object.keys(folds ?? {})].some(isWindowKey)) {
-        held.set(key, { ...held.get(key), ...(places && { places }), ...(folds && { folds }) });
-        return update(record, { remap: true });
-      }
-      held.delete(key);
+      // What this window may not save stays here, and only that: a follower's whole choice, an order that names a
+      // place no other computer knows yet, and that one place's fold. The folds of the linked places are saved.
+      const local = follow || isWindowKey(key);
+      const stays = (place: string) => local || isWindowKey(place);
+      const before = held.get(key);
+      const keptOrder = places ? (local || places.some(isWindowKey) ? places : undefined) : before?.places;
+      const keptFolds = folds ? Object.fromEntries(Object.entries(folds).filter(([place]) => stays(place))) : before?.folds;
+      const holding = { ...(keptOrder ? { places: keptOrder } : {}), ...(keptFolds && Object.keys(keptFolds).length ? { folds: keptFolds } : {}) };
+      if (Object.keys(holding).length) held.set(key, holding);
+      else held.delete(key);
       const old = entries.get(key);
-      edit({ workspaces: { [key]: {
-        places: places && { value: places, at: stamp(old?.places) },
-        folds: folds && { value: folds, at: stamp(old?.folds) },
+      const sentFolds = folds && !local ? Object.fromEntries(Object.entries(folds).filter(([place]) => !stays(place))) : undefined;
+      const sentOrder = places && !keptOrder ? places : undefined;
+      const was = record;
+      if (sentOrder || sentFolds) edit({ workspaces: { [key]: {
+        places: sentOrder && { value: sentOrder, at: stamp(old?.places) },
+        folds: sentFolds && { value: sentFolds, at: stamp(old?.folds) },
       } } });
+      // A held choice changes no record: the list still has to hear it.
+      if (record === was) update(record, { remap: true });
     },
     /** He closed a limit line: his other computers hide it while it shows the same. */
     closeNotice(notice: string, shown: string) {

@@ -531,10 +531,11 @@ has no heading: the tab already names it, and nothing folds. A tab of
 several lists the job's own threads under the job's name, then each
 linked repo under its name, in the order he gave them and, for a place he
 never moved, the order the repos were linked (`orderPlaces`). That order
-never follows activity. He moves a place by dragging its heading
-(`useSortable`, as the tabs move) or with **Move up** and **Move down**
-in the heading's menu. A move swaps a place with the next one drawn, so
-it always shows.
+never follows activity. He moves a place with **Move up** and **Move
+down** in the heading's menu, or by dragging its heading with a mouse
+(`useSortable`, as the tabs move). A finger's press on a heading starts
+no drag, so it scrolls the list: on a touch screen the menu is the way.
+A move swaps a place with the next one drawn, so it always shows.
 
 In a place what is at work leads (`.local-working`): its masters, then
 its threads. A row is at work when it or a thread under it counts in the
@@ -550,7 +551,9 @@ tab's number in the top row.
 **A place has three folds** (`Fold`, `nextFold`): open, with everything;
 running only, with the heading, what is at work and one **Show N more**
 row that opens it; and closed, with the heading alone, which then also
-says how many threads under it are unread. A press on the heading steps
+carries the number of threads unread under it, before the working unit,
+as a tab's tail has them (the word is the number's label, not on the
+heading). A press on the heading steps
 through them, and its menu names the three. With nothing at work the
 middle fold shows what the closed one does, so a press there opens the
 place. A place folded to running only still shows the thread he has open.
@@ -565,9 +568,16 @@ and `folds` the fold of each place, each with one stamp, newest wins
 (src/shared/workspaceLayout.ts, `setSide` and `side` in features/layout).
 They reach his other computers with the tab order. A computer on an
 older build drops the two fields from what it reads and keeps working,
-and a record without them changes neither. A window that may not save (a
-follower, a read-only link, a place whose key no other computer knows
-yet) keeps the choice until it closes.
+and a record without them changes neither. The two fields are read
+leniently: a place this build cannot name (a kind of key a newer build
+added), a fold it does not know or a place listed twice is dropped alone,
+and never refuses the row's other choices. A follower or read-only
+window keeps its choices until it closes. A place whose key no other
+computer knows yet keeps its own fold in the window, and the folds of
+the other places are saved all the same; an order that names such a
+place waits in the window whole. All of a tab's folds share one stamp:
+folding one place on one computer and another on a second before they
+sync keeps the later change alone.
 
 A root runs under the project of its own workspace, else under the job.
 A master's threads stay under the master. A Work chat that starts a
@@ -591,8 +601,10 @@ fold**: its row says what it ended on, and its board holds its threads.
 One that holds the open thread keeps its fold, so the open row has a
 place.
 
-The 40 row page counts a place's threads that are not masters, those at
-work first, so no master waits behind Show more threads. A title search
+The 40 row page counts every row of a place but its masters at work:
+the threads at work, then the masters at rest, then the threads at rest.
+A master at work is always shown. A tab that keeps every master it ever
+had lists forty rows and Show more threads. A title search
 lists its hits flat under each place's heading, with no group and no
 fold but the heading's own. In Chats and Work Chats the two lists keep
 their order by last update and their one heading each; a folded master
@@ -690,18 +702,35 @@ a time where the Outbox is the better door for several.
 
 A master's card counts the pass now on, not the batch's whole history
 (`batchPass` in scope.ts, over `passOf` in src/shared/batchPass.ts;
-master-threads.md "A pass"). Its progress line is its fold's button and
-holds four things: the bar across, and under it the threads of the pass
-("1/5 threads", `passCount`), the percent and the about-time. The
-batch's whole count is not on it: it is the done master's summary and
-the Finished row's number. **The bar's fill is the percent the card
+master-threads.md "A pass"). A master at work is three lines: its name,
+one status line, and its progress line, which is its fold's button. The
+line holds four things: the bar across, and under it the threads of the
+pass ("1/5 threads", `passCount`), the percent and one about-time. It
+has no timer. The bar is drawn only with a percent: an empty one would
+read as nought. A batch with no finish, because a thread of it has no
+estimate, says **No finish yet** where the time would be, with which
+thread and why in that phrase's tip and on the board, never as a line of
+the row. Between passes the line says the whole count ("21 threads") and
+the time, with no percent and no bar: there is no pass for a percent to
+be of. The batch's whole count is otherwise not on the line: it is the
+done master's summary and the Finished row's number. **The bar's fill is the percent the card
 prints**, one number from one selector (`estimatedPercent`,
 features/activity/progress.tsx, which Overview reads too): the host's
 estimate of the work behind the batch over the work expected, each
 thread by its own expected work, for the pass now on (eta/host.ts
-`batchProgress`), never the count of threads done. A thread's checklist
-bar reads the same number. With no estimate the bar has no fill and the
-card prints no percent. At rest a master says the whole count alone
+`batchProgress`), never the count of threads done. With no estimate
+there is no bar and no percent.
+
+A thread at work is three lines too: its name, one status line, and one
+progress line with the bar across and under it the working mark, its
+checklist as "7/9 tasks" where it has one, the percent and one
+about-time. The status line is one thing: what holds the thread (a
+limit, a stall), else its newest step, else where its job stands; the
+others are in the line's tip. The time is one instant: a weak forecast's
+range is in its tip, never on the line. The time spent stands on the line
+only where there is no checklist and no finish to say. The checklist is
+words and the bar is the percent's, so the two never read as one
+measure. At rest a master says the whole count alone
 ("57 threads") and draws no bar. Overview's panel head says the
 same words. Its mini board leaves out the threads that finished before
 the pass began (`earlier` on the item); one of those that still needs

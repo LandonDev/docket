@@ -194,10 +194,19 @@ it("carries a tab's side column: the newest order and the newest folds, each alo
   expect(later.workspaces?.[job]).toMatchObject({ folds: { value: { [place]: 'closed', [job]: 'open' }, at: 30 }, places: { value: [place, job], at: 10 } })
   // A row that holds only these is kept through compaction.
   expect(row({ folds: { value: { [place]: 'closed' }, at: 1 } }).workspaces?.[job]?.folds?.value).toEqual({ [place]: 'closed' })
-  // What cannot be a fold, a place no other computer knows, a place listed twice: the row is refused whole.
-  expect(row({ folds: { value: { [place]: 'half' }, at: 1 } })).toEqual({})
-  expect(row({ places: { value: ['code:local:w'], at: 1 } })).toEqual({})
-  expect(row({ places: { value: [place, place], at: 1 } })).toEqual({})
+  // One bad entry is dropped alone: a fold this build does not know, a place no other computer can name, a kind
+  // of key a newer computer added, a place listed twice. The rest of the field stays, and the rest of the row.
+  const lenient = row({
+    hidden: { value: true, at: 3 },
+    folds: { value: { [place]: 'half', [job]: 'open', 'project:new': 'closed', 'code:local:w': 'closed' }, at: 1 },
+    places: { value: [place, 'project:new', place, 'code:local:w', job], at: 2 }
+  })
+  expect(lenient.workspaces?.[job]).toEqual({
+    hidden: { value: true, at: 3 }, folds: { value: { [job]: 'open' }, at: 1 }, places: { value: [place, job], at: 2 }
+  })
+  // A field that is no such thing at all is dropped alone too.
+  expect(row({ hidden: { value: true, at: 3 }, folds: { value: 'closed', at: 1 }, places: 7 }).workspaces?.[job]).toEqual({ hidden: { value: true, at: 3 } })
+  expect(row({ folds: 'x', places: { value: [place], at: 'now' } })).toEqual({})
   // A choice stamped later than the sender's clock allows is dropped, as any other field is.
   expect(parseWorkspaceLayout({ workspaces: { [job]: { folds: { value: { [place]: 'closed' }, at: 10 } } } }, false, 5)).toEqual({})
   expect(WorkspaceLayoutSchema.safeParse(later).success).toBe(true)

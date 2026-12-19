@@ -394,9 +394,8 @@ it("counts a master's current pass on its card and names the batch's whole count
   const line = screen.getByLabelText("Threads in Release");
   expect(screen.getByText("1/5 threads").closest("button")).toBe(line);
   expect(line.textContent).toBe("1/5 threads");
-  // The bar is the host's estimate, never the count: with none it has no fill.
-  expect(line.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("0%");
-  expect(line.querySelector(".local-progress")?.hasAttribute("data-progress")).toBe(false);
+  // The bar is the host's estimate, never the count: with none there is no bar, for an empty one reads as nought.
+  expect(line.querySelector(".local-progress")).toBeNull();
 
   // The pass ends when nothing is live: the whole count alone, no bar and no second number.
   const rested = { ...snap, rows: [{ ...master, status: "idle", atWork: 0 }, ...old, ...tonight.map((t) => ({ ...t, status: "done", atWork: 0 }))] };
@@ -1022,17 +1021,39 @@ it("steps with the arrow keys from what is at work across the gap to a resting m
   expect(document.querySelectorAll("section")[0].querySelectorAll("[tabindex='0']")).toHaveLength(1);
 });
 
-it("never cuts a master at the 40-row page: the page counts the other threads", () => {
+it("pages a place's masters at rest with its threads, and never a master at work", () => {
+  const live = row("Live master", { isMaster: true, createdAt: 99 });
+  const masters = Array.from({ length: 45 }, (_, i) => row("Master " + String(i).padStart(2, "0"), { isMaster: true, status: "idle", readAt: 300, updatedAt: 900 - i }));
+  const rows = Array.from({ length: 3 }, (_, i) => row("Rest " + i, { status: "queued" }));
+  const { ports, interest } = setup([...rows, ...masters, live]);
+  render(<Sidebar ports={ports} />);
+  // The master at work, then the first forty at rest: a tab that keeps every master it ever had stays short.
+  expect(titles(document.querySelector(".local-working")!)).toEqual(["Live master"]);
+  expect(titles(document.querySelector(".local-masters")!)).toHaveLength(40);
+  expect(titles()).toHaveLength(41);
+  expect(screen.queryByText("Master 40")).toBeNull();
+  expect(screen.queryByText("Rest 0")).toBeNull();
+  expect(interest).toHaveBeenLastCalledWith([live, ...masters.slice(0, 40)].map((item) => item.ref));
+  const more = screen.getByRole("button", { name: "Show more threads" });
+  more.focus();
+  fireEvent.click(more, { detail: 0 });
+  expect(titles()).toHaveLength(49);
+  expect(document.activeElement).toBe(screen.getByText("Master 40").closest("button"));
+  expect(screen.queryByText("Show more threads")).toBeNull();
+});
+
+it("pages the threads at work before the masters at rest", () => {
   const masters = Array.from({ length: 3 }, (_, i) => row("Master " + i, { isMaster: true, status: "idle", readAt: 300, createdAt: i }));
   const rows = Array.from({ length: 45 }, (_, i) => row(`Run ${10 + i}`, { busySince: i }));
   const { ports, interest } = setup([...rows, ...masters]);
   render(<Sidebar ports={ports} />);
-  expect(titles(document.querySelector(".local-masters")!)).toHaveLength(3);
-  expect(titles()).toHaveLength(43);
+  expect(titles()).toHaveLength(40);
+  expect(document.querySelector(".local-masters")).toBeNull();
   expect(screen.getByText("Run 49")).toBeTruthy();
   expect(screen.queryByText("Run 50")).toBeNull();
-  expect(interest).toHaveBeenLastCalledWith([...rows.slice(0, 40), ...masters].map((item) => item.ref));
+  expect(interest).toHaveBeenLastCalledWith(rows.slice(0, 40).map((item) => item.ref));
   fireEvent.click(screen.getByRole("button", { name: "Show more threads" }));
+  expect(titles(document.querySelector(".local-masters")!)).toHaveLength(3);
   expect(titles()).toHaveLength(48);
 });
 
@@ -1213,7 +1234,9 @@ it("starts a tab of many places on what is at work alone and a tab of few open, 
   expect(titles()).toEqual(["R1 run", "R3 run"]);
   const r1 = heading("R1");
   expect(r1.getAttribute("aria-expanded")).toBe("true");
-  expect(r1.querySelector(".local-marks")?.textContent).toBe("1 unread1");
+  // The unread number, then the working unit, as a tab's tail has them: the word is the label's.
+  expect(r1.querySelector(".local-unread")?.getAttribute("aria-label")).toBe("1 unread");
+  expect(r1.querySelector(".local-marks")?.textContent).toBe("11");
   expect(heading("R2").getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("button", { name: /more in R3/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show 2 more in R1" }));
@@ -1437,7 +1460,7 @@ it("holds a card at work to its name, one status line and one progress line", ()
   const forecast = { at, low: at - 10 * 60000, high: at + 30 * 60000, asOf: at } as ActivityRow["forecast"];
   const master = row("Release", {
     isMaster: true, passFloor: 1_000, latestStep: "Land running", activeSince: at - 60 * 60000,
-    heldBy: { why: "estimate", title: "How the app is used on his Mac", more: 0 } as ActivityRow["heldBy"],
+    heldBy: { why: "no-time", title: "How the app is used on his Mac", more: 0 } as ActivityRow["heldBy"],
   });
   const under = (id: string, partial: Partial<ActivityRow> = {}) => row(id, { master: master.ref, housed: true, createdAt: 2_000, ...partial });
   const { ports } = setup([
@@ -1447,6 +1470,11 @@ it("holds a card at work to its name, one status line and one progress line", ()
       activeSince: at - 45 * 60000, done: 7, total: 9, forecast, estimatedPercent: 61,
     }),
     row("Plain", { latestStep: "Reading the brief", activeSince: at - 42 * 60000 }),
+    ...(() => {
+      const sure = row("Sure", { isMaster: true, passFloor: 1_000, latestStep: "Waiting on one thread", activeSince: at - 50 * 60000, forecast, estimatedPercent: 37 });
+      const between = row("Between", { isMaster: true, latestStep: "Reading the results", activeSince: at - 50 * 60000, forecast, estimatedPercent: 98 });
+      return [sure, row("Sure out", { master: sure.ref, housed: true, createdAt: 2_000 }), between, row("Between done", { master: between.ref, housed: true, status: "done" })];
+    })(),
   ]);
   render(<Sidebar ports={ports} />);
   const card = (title: string) => screen.getByText(title).closest<HTMLElement>(".local-entry")!;
@@ -1458,7 +1486,7 @@ it("holds a card at work to its name, one status line and one progress line", ()
   expect(meter.textContent).toBe("7/9 tasks" + "Estimated progress 61%" + "Estimated finish ~3:40 PM");
   expect(meter.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("61%");
   // The range a weak forecast gives is the tip's: the line says one time.
-  expect(screen.getByText("~3:40 PM").getAttribute("aria-description")).toBe("3:30 to 4:10 PM");
+  expect(meter.querySelector("[aria-description]")?.getAttribute("aria-description")).toBe("3:30 to 4:10 PM");
   expect(card("Fix").textContent).not.toMatch(/ to |\d+m/);
   // With no checklist the time spent takes the count's place; with no estimate there is no bar.
   expect(lines("Plain")).toEqual(["truncate", "local-meter"]);
@@ -1472,5 +1500,75 @@ it("holds a card at work to its name, one status line and one progress line", ()
   expect(screen.getByText("No finish yet").getAttribute("aria-description")).toBe("No finish yet: How the app is used on his Mac has no estimate");
   expect(card("Release").textContent).not.toContain("has no estimate");
   expect(card("Release").textContent).not.toMatch(/\d+m/);
-  for (const title of ["Fix", "Plain", "Release"]) expect(card(title).querySelectorAll('[data-state="working"]'), title).toHaveLength(1);
+  expect(line.querySelector(".local-progress")).toBeNull();
+  // With an estimate: the bar and its percent, the threads of the pass, one time.
+  const sure = screen.getByLabelText("Threads in Sure");
+  expect(lines("Sure")).toEqual(["truncate"]);
+  expect(sure.querySelector<HTMLElement>(".local-progress")?.dataset.progress).toBe("37");
+  expect(sure.textContent).toBe("0/1 thread" + "Estimated progress 37%" + "Estimated finish ~3:40 PM");
+  // Between passes there is a count and no pass for a percent to be of: no percent and no bar, though the host
+  // still sends one.
+  const between = screen.getByLabelText("Threads in Between");
+  expect(lines("Between")).toEqual(["truncate"]);
+  expect(between.textContent).toBe("1 thread" + "Estimated finish ~3:40 PM");
+  expect(between.querySelector(".local-progress")).toBeNull();
+  // Each is its name, one line and its progress line, with one working mark.
+  for (const title of ["Release", "Sure", "Between"]) {
+    expect(card(title).querySelectorAll(":scope > button"), title).toHaveLength(2);
+    expect(card(title).textContent, title).not.toMatch(/has no estimate|\d+m/);
+  }
+  for (const title of ["Fix", "Plain", "Release", "Sure", "Between"]) expect(card(title).querySelectorAll('[data-state="working"]'), title).toHaveLength(1);
+});
+
+it("opens no empty menu from a heading under a title filter, where it has no fold or move to offer", async () => {
+  const { model, at } = linked();
+  const master = row("Api batch", { ...at("api"), isMaster: true });
+  const made = setup([master, row("Api build", { ...at("api"), master: master.ref, housed: true }), row("Web build", at("web"))]);
+  const workspaceLinks = { identity: model, links: [], state: () => "readonly" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  vi.spyOn(registry, "holds").mockReturnValue(true);
+  vi.spyOn(linkAccess, "linkMay").mockReturnValue(false);
+  render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "build" } });
+  expect(heads()).toEqual(["WEB1 of 1", "API1 of 2"]);
+  // The hits are a flat list: no fold, no order to change, and this computer may change nothing else.
+  fireEvent.contextMenu(heading("API"));
+  expect(screen.queryByRole("menu")).toBeNull();
+  // The heading's own press still folds its hits away while he filters.
+  fireEvent.click(heading("API"));
+  expect(titles()).toEqual(["Web build"]);
+});
+
+it("moves a place by a mouse drag of its heading, and leaves a finger's press to scroll the list", () => {
+  HTMLElement.prototype.setPointerCapture ??= () => {};
+  HTMLElement.prototype.releasePointerCapture ??= () => {};
+  HTMLElement.prototype.hasPointerCapture ??= () => false;
+  const { at, show } = wide();
+  show(["r1", "r2", "r3"].map(id => row(id.toUpperCase() + " run", at(id))));
+  // Three sections of 100 px, one under the other.
+  const sections = () => [...document.querySelectorAll<HTMLElement>("section[data-fold]")];
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const index = sections().indexOf(this.closest<HTMLElement>("section[data-fold]") ?? this);
+    const top = index < 0 ? 0 : index * 100;
+    return { top, bottom: top + 100, left: 0, right: 280, width: 280, height: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  const drag = (pointerType: string) => {
+    fireEvent.pointerDown(heading("R1"), { button: 0, pointerId: 1, pointerType, clientX: 40, clientY: 10 });
+    act(() => { window.dispatchEvent(new MouseEvent("pointermove", { clientX: 40, clientY: 160 })); });
+    const dragging = !!document.querySelector("section[data-fold].z-10");
+    act(() => { window.dispatchEvent(new MouseEvent("pointerup", { clientX: 40, clientY: 160 })); });
+    return dragging;
+  };
+  // A finger starts no drag: the list scrolls, and the heading's menu moves the place.
+  expect(drag("touch")).toBe(false);
+  expect(heads()).toEqual(["R11", "R21", "R31"]);
+  expect(drag("mouse")).toBe(true);
+  // R1 left the head of the column for a place below, and the order is saved with the workspace.
+  expect(heads()[0]).toBe("R21");
+  expect([...heads()].sort()).toEqual(["R11", "R21", "R31"]);
+  const saved = workspaceLayout.getSnapshot().side!("job:lab").order.filter(key => /r[123]$/.test(key));
+  expect(saved.map(key => key.slice(-2).toUpperCase() + "1")).toEqual(heads());
+  // The press that ended a drag folds nothing.
+  fireEvent.click(heading("R1"), { detail: 1 });
+  expect(folds().R1).toBe("running");
 });

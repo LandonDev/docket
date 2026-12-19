@@ -386,20 +386,22 @@ function List({
   for (let index = 0; index < drawn.length; index++) {
     const { name, home, headed, fold, working, rest, count, total, work } = drawn[index];
     const title = projects?.get(name) ?? (home ? name : "");
-    // Masters lead each band and are never paged: the page counts the other threads, those at work first.
+    // Masters lead each band. A master at work is never paged; the page counts every other row of the place:
+    // the threads at work, then the masters at rest, then the threads at rest.
     const leads = (item: Item) => !home && nested && item.row.isMaster;
     const workOthers = working.filter(item => !leads(item));
     const masters = rest.filter(leads);
     const others = masters.length ? rest.filter(item => !leads(item)) : rest;
     const project = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     const limit = limits[name] ?? PAGE_SIZE;
-    const paged = fold === "open" ? [...workOthers, ...others] : fold === "running" ? workOthers : [];
+    const paged = fold === "open" ? [...workOthers, ...masters, ...others] : fold === "running" ? workOthers : [];
     const holds = (item: Item) => threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref));
     // Keep a deep selection visible without subscribing to every page above it.
     const current = selected && paged.length > limit ? paged.find((item, at) => at >= limit && holds(item)) : undefined;
     const hasMore = paged.length > limit + (current ? 1 : 0);
     const pageWork = [...working.filter(leads), ...workOthers.slice(0, limit)];
-    const pageRest = fold === "open" ? others.slice(0, Math.max(0, limit - workOthers.length)) : [];
+    const pageMasters = fold === "open" ? masters.slice(0, Math.max(0, limit - workOthers.length)) : [];
+    const pageRest = fold === "open" ? others.slice(0, Math.max(0, limit - workOthers.length - masters.length)) : [];
     // Folded to what is at work, a place still shows the thread he has open.
     const kept = fold === "running" && selected ? rest.find(holds) : undefined;
     const veiled = fold === "open" ? 0 : rest.length - (kept ? 1 : 0);
@@ -420,7 +422,8 @@ function List({
             aria-expanded={home ? undefined : showing}
             aria-description={placed && fold === "running" ? "Running only" : undefined}
             aria-label={home && !count ? "Open " + title : undefined}
-            onPointerDown={placed ? event => sortable.onItemPointerDown(name, event) : undefined}
+            // A mouse drags a heading. A finger scrolls the list: its way to move a place is the heading's menu.
+            onPointerDown={placed ? event => { if (event.pointerType === "mouse") sortable.onItemPointerDown(name, event); } : undefined}
             onClick={event => {
               if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
               else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
@@ -448,7 +451,7 @@ function List({
             )}
             {(unread > 0 || work > 0) && (
               <span className="local-marks">
-                {unread > 0 && <span><span className="local-unread">{unread}</span> unread</span>}
+                {unread > 0 && <span className="local-unread" aria-label={unread + " unread"}>{unread}</span>}
                 {work > 0 && <Work count={work} />}
               </span>
             )}
@@ -456,7 +459,7 @@ function List({
           </ItemButton>
         )}
         {fold !== "closed" && pageWork.length > 0 && <div className="local-working">{pageWork.map((item) => line(item, title))}</div>}
-        {fold === "open" && masters.length > 0 && <div className="local-masters">{masters.map((item) => line(item, title))}</div>}
+        {pageMasters.length > 0 && <div className="local-masters">{pageMasters.map((item) => line(item, title))}</div>}
         {pageRest.map((item) => line(item, title))}
         {hasMore && (
           <ItemButton

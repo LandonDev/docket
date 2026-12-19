@@ -69,7 +69,8 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
       const own = held?.get(id);
       // A place saved under its own key answers under its link once it has one.
       const now = (place: string) => moves.get(place as WorkspaceKey) ?? place;
-      const folds = own?.folds ?? row?.folds?.value ?? {};
+      // What the window holds lies over what is saved, place by place.
+      const folds = { ...row?.folds?.value, ...own?.folds };
       return {
         order: (own?.places ?? row?.places?.value ?? []).map(now),
         folds: Object.fromEntries(Object.entries(folds).map(([place, fold]) => [now(place), fold])),

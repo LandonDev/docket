@@ -30,14 +30,16 @@ import { workOf } from "./column";
 const RECENT = 48 * 60 * 60 * 1000;
 
 /**
+ * The column draws its own bar, across the line and over its words, where Overview's `EstimatedProgress` draws the
+ * words then the bar. Both read the one number.
  * A bar's fill is the percent the card prints (`estimatedPercent`, activity/progress.tsx): the host's estimate of
  * the work behind it, for a master its batch's in the pass now on. It is never the count of threads or tasks
- * done, and with no estimate it has no fill.
+ * done. With no percent there is no bar: an empty track would read as nought.
  */
-function Bar({ percent }: { percent: number | null }) {
+function Bar({ percent }: { percent: number }) {
   return (
-    <span className="local-progress" data-progress={percent ?? undefined} aria-hidden>
-      <span style={{ width: (percent ?? 0) + "%" }} />
+    <span className="local-progress" data-progress={percent} aria-hidden>
+      <span style={{ width: percent + "%" }} />
     </span>
   );
 }
@@ -135,12 +137,14 @@ export const ActivityLine = memo(function ActivityLine({
   // progress line.
   const tasks = tasksOf(item);
   const range = eta ? weakRange(eta, row.job?.weak, Date.now()) : null;
+  // A master between passes has a count and no pass for a percent to be of: its line says no percent.
+  const measured = pass && batch && !pass.total ? null : percent;
   const finish = eta ? (
     <span className="ml-auto inline-flex shrink-0 gap-1">
-      {percent != null && (
+      {measured != null && (
         <strong className="text-foreground">
           <span className="sr-only">Estimated progress </span>
-          {percent}%
+          {measured}%
         </strong>
       )}
       {/* One time on the line. A weak forecast's range is the tip's. */}
@@ -236,7 +240,8 @@ export const ActivityLine = memo(function ActivityLine({
                 {percent != null && <Bar percent={percent} />}
                 <span className="local-pair">
                   {working && <RunningMark />}
-                  {tasks ? <span>{tasks}</span> : ticking ? <Elapsed row={row} /> : working ? <span>Working</span> : null}
+                  {/* The time spent stands only where the line has no checklist and no finish to say. */}
+                  {tasks ? <span>{tasks}</span> : ticking && !finish ? <Elapsed row={row} /> : working && !finish ? <span>Working</span> : null}
                   {ticking && finishTime}
                   {finish}
                 </span>
@@ -272,7 +277,7 @@ export const ActivityLine = memo(function ActivityLine({
         {batch && pass && (
           // A master's progress: the bar, then the threads of the pass, the percent and the about-time. Nothing else.
           <ItemButton className="local-batch" aria-label={`Threads in ${title}`} aria-expanded={expanded} onClick={() => toggle(item)}>
-            {pass.total > 0 && <Bar percent={percent} />}
+            {measured != null && <Bar percent={measured} />}
             <span className="local-pair">
               {working && <RunningMark />}
               <span>{passCount(pass)}</span>
