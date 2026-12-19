@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, openRoundPlan, smallPlan } from "./planFixture";
+import { GROUPED_OVER, planView, shownRows, type PlanRow } from "./planModel";
+import { afterWords, inSentence, reviewInSentence, reviewWords, startsWords } from "./planWords";
+
+const view = (...args: Parameters<typeof planView>) => planView(...args)!;
+const names = (rows: readonly PlanRow[]): string[] => rows.map((row) => (row.is === "group" ? `${row.group.kind} ${row.group.threads.length}` : row.thread.title));
+
+describe("planView", () => {
+  it("is null while no plan is proposed", () => {
+    expect(planView(answerOf(null), fixtureFacts())).toBeNull();
+    expect(planView(null, fixtureFacts())).toBeNull();
+  });
+
+  it("lists a 3-thread plan thread by thread under two headed rounds", () => {
+    const v = view(answerOf(smallPlan()), fixtureFacts());
+    expect(v.facts).toEqual(["3 threads", "2 rounds"]);
+    expect(v.headed).toBe(true);
+    expect(v.rounds.map((r) => [r.title, r.count, r.starts])).toEqual([
+      ["Round 1", "2 threads", "With Start"],
+      ["Round 2", "1 thread", "On your word"],
+    ]);
+    expect(names(v.rounds[0]!.rows)).toEqual(["The trail picker", "How other guides sell maps"]);
+    expect(v.rounds[0]!.kinds).toEqual(["1 look", "1 research"]);
+  });
+
+  it("reads a thread's model from its role's recipe row, its review from the batch's bar, its computer from the master", () => {
+    const v = view(answerOf(smallPlan()), fixtureFacts());
+    const [look, research] = v.rounds[0]!.rows.map((row) => (row.is === "thread" ? row.thread : null));
+    const build = v.rounds[1]!.rows[0]!;
+    expect(look?.model).toEqual(FABLE);
+    expect(research?.model).toEqual(OPUS);
+    expect(look?.review).toBe("No review");
+    expect(build.is === "thread" && build.thread.review).toBe("Opus at 9");
+    expect(look?.computer.name).toBe("The box");
+  });
+
+  it("folds the 86-thread plan into group rows: eleven rows, groups shut", () => {
+    const v = view(answerOf(largePlan()), fixtureFacts());
+    expect(v.facts).toEqual(["86 threads", "3 rounds"]);
+    expect(v.rounds.map((r) => r.threads)).toEqual([32, 42, 12]);
+    expect(names(v.rounds[0]!.rows)).toEqual(["prototype 10", "research 3", "planning 9", "implementation 10"]);
+    expect(names(v.rounds[1]!.rows)).toEqual(["implementation 18", "implementation 18", "implementation 6"]);
+    expect(names(v.rounds[2]!.rows)).toEqual(["implementation 12"]);
+    // Three round headings and the eight groups under them.
+    expect(v.rounds.reduce((n, r) => n + 1 + shownRows(r, new Set()), 0)).toBe(11);
+    expect(v.rounds[0]!.kinds).toEqual(["10 looks", "3 research", "9 plans", "10 builds"]);
+  });
+
+  it("groups by how threads run: a group shares its model, review and computer", () => {
+    const v = view(answerOf(largePlan()), fixtureFacts());
+    const groups = v.rounds[1]!.rows.flatMap((row) => (row.is === "group" ? [row.group] : []));
+    expect(groups.map((g) => [g.model, g.review, g.computer.name])).toEqual([
+      [FABLE, "Opus at 9", "The box"],
+      [FABLE, "Council", "The box"],
+      [ASTRA, "Opus at 9", "Studio Mac"],
+    ]);
+    for (const g of groups) for (const t of g.threads) expect([t.model, t.review, t.computer.key]).toEqual([g.model, g.review, g.computer.key]);
+  });
+
+  it("opens a group to its threads and says what one waits for after its name", () => {
+    const v = view(answerOf(largePlan()), fixtureFacts());
+    const council = v.rounds[1]!.rows[1]!;
+    expect(shownRows(v.rounds[1]!, new Set([council.key]))).toBe(3 + 18);
+    const threads = council.is === "group" ? council.group.threads : [];
+    expect(threads.find((t) => t.title === "Offline maps: updates")?.notes).toEqual(["after Offline maps: storage"]);
+    expect(threads.find((t) => t.title === "Hut bookings: mail")?.notes).toEqual(["after Hut bookings: payment and 1 more"]);
+  });
+
+  it("keeps a thread that runs its own way out of the groups", () => {
+    const plan = largePlan();
+    plan.threads.find((t) => t.title === "The cover page" && t.round === "r1")!.pick = OPUS;
+    const rows = view(answerOf(plan), fixtureFacts()).rounds[0]!.rows;
+    expect(names(rows)).toEqual(["prototype 9", "The cover page", "research 3", "planning 9", "implementation 10"]);
+  });
+
+  it(`lists a round of ${GROUPED_OVER} threads one by one and groups one more`, () => {
+    const plan = oneRoundPlan();
+    const extra = (n: number) => Array.from({ length: n }, (_, i) => ({ ...plan.threads[0]!, id: `x${i}`, title: `Extra ${i}` }));
+    expect(view(answerOf({ ...plan, threads: [...plan.threads, ...extra(3)] }), fixtureFacts()).rounds[0]!.rows.every((row) => row.is === "thread")).toBe(true);
+    expect(names(view(answerOf({ ...plan, threads: [...plan.threads, ...extra(4)] }), fixtureFacts()).rounds[0]!.rows)).toEqual(["planning 2", "implementation 7"]);
+  });
+
+  it("draws a one-round plan with no round heading and no count of rounds", () => {
+    const v = view(answerOf(oneRoundPlan()), fixtureFacts());
+    expect(v.headed).toBe(false);
+    expect(v.facts).toEqual(["5 threads"]);
+    expect(v.roundOnly).toBeNull();
+    const plan = v.rounds[0]!.rows.find((row) => row.is === "thread" && row.thread.kind === "planning");
+    expect(plan?.is === "thread" && plan.thread.notes).toEqual(["then its build"]);
+  });
+
+  it("keeps an empty round with its note", () => {
+    const v = view(answerOf(openRoundPlan()), fixtureFacts());
+    expect(v.rounds[1]).toMatchObject({ count: "0 threads", rows: [], note: "The builds, named after your picks from round 1", starts: "On your word" });
+    // Nothing of round 2 waits, so Start has no "round 1 only" beside it.
+    expect(v.roundOnly).toBeNull();
+  });
+
+  it("leaves a dropped thread out of the rows and the counts", () => {
+    const plan = smallPlan();
+    plan.threads[1]!.dropped = { by: "him", at: 1 };
+    const v = view(answerOf(plan), fixtureFacts());
+    expect(v.facts[0]).toBe("2 threads");
+    expect(names(v.rounds[0]!.rows)).toEqual(["The trail picker"]);
+  });
+
+  it("names the end steps as one sentence, the master's proposed end before the batch's own", () => {
+    expect(view(answerOf(smallPlan()), fixtureFacts()).end).toEqual(["Land", "check", "release", "update the box", "publish"]);
+    const proposed = { ...smallPlan(), end: { steps: [{ id: "gate", name: "Check", kind: "gate" as const }] } };
+    expect(view(answerOf(proposed), fixtureFacts()).end).toEqual(["Check"]);
+  });
+
+  it("passes the host's finish and warnings through", () => {
+    const v = view(answerOf(largePlan(), { finish: "about 11:40 PM", warnings: [{ id: "w", title: "Opus 5.5 is at its limit until 7:10 PM", detail: "3 threads in round 1 wait for it." }] }), fixtureFacts());
+    expect(v.facts).toEqual(["86 threads", "3 rounds", "done about 11:40 PM"]);
+    expect(v.warnings).toHaveLength(1);
+  });
+});
+
+describe("the press that is next", () => {
+  it("is Start for everything, with the first round alone beside it while several rounds wait", () => {
+    const v = view(answerOf(largePlan()), fixtureFacts());
+    expect(v.press).toEqual({ label: "Start", call: { do: "start", scope: "all" } });
+    expect(v.roundOnly).toEqual({ label: "Round 1 only", call: { do: "start", scope: { round: "r1" } } });
+  });
+
+  it("after Start is the round that waits on his word, and nothing once none does", () => {
+    const plan = largePlan(true);
+    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
+    expect(v.started).toBe(true);
+    expect(v.press).toEqual({ label: "Start round 2", call: { do: "release", round: "r2" } });
+    expect(v.roundOnly).toBeNull();
+    plan.rounds[1]!.releasedAt = 3;
+    const later = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
+    // Round 3 begins by its rule, not his word.
+    expect(later.press).toBeNull();
+  });
+
+  it("is Start again for threads the master added after Start", () => {
+    const plan = largePlan(true);
+    plan.threads.push({ id: "new", round: "r3", title: "One more page", threadType: "implementation" });
+    const v = view(answerOf(plan), fixtureFacts());
+    expect(v.press?.call).toEqual({ do: "start", scope: "all" });
+    expect(v.roundOnly).toBeNull();
+  });
+
+  it("counts a started round's states and says where the plan stands", () => {
+    const plan = largePlan(true);
+    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
+    expect(v.rounds[0]).toMatchObject({ started: true, tally: { needs: 1, working: 6, review: 4, done: 21, total: 32 } });
+    expect(v.rounds[1]!.started).toBe(false);
+    expect(v.facts).toEqual(["Round 1 of 3", "21 of 86 done"]);
+    expect(v.tally).toEqual({ needs: 1, working: 6, review: 4, done: 21, total: 32 });
+  });
+});
+
+describe("the words", () => {
+  it("says when a round starts", () => {
+    expect(startsWords("press", 0)).toBe("With Start");
+    expect(startsWords("landed", 1)).toBe("When round 1 is done");
+    expect(startsWords("rest", 2)).toBe("When round 2 is done");
+    expect(startsWords("press", 2)).toBe("On your word");
+  });
+
+  it("says the review a thread gets", () => {
+    const bar = { opus: 9, sol: 0, rounds: 10 };
+    expect(reviewWords(undefined, bar)).toBe("Opus at 9");
+    expect(reviewWords({ mode: "rules" }, { opus: 9, sol: 8, rounds: 3 })).toBe("Opus 9, Sol 8");
+    expect(reviewWords({ mode: "rules" }, { opus: 9, sol: 8, rounds: 0 })).toBe("No review");
+    expect(reviewWords({ mode: "none" }, bar)).toBe("No review");
+    expect(reviewWords({ mode: "own", recipe: "council" }, bar)).toBe("Council");
+    expect(reviewWords({ mode: "own", opus: 8.5 }, bar)).toBe("Opus at 8.5");
+    expect(reviewWords(undefined, null)).toBe("No review");
+  });
+
+  it("lowers a step's first letter inside the sentence, never an acronym's", () => {
+    expect(inSentence("Update the box")).toBe("update the box");
+    expect(inSentence("QA pass")).toBe("QA pass");
+    expect(inSentence("iOS build")).toBe("iOS build");
+  });
+
+  it("writes a review inside a row's sentence as the look does", () => {
+    expect(reviewInSentence("No review")).toBe("no review");
+    expect(reviewInSentence("Council")).toBe("council");
+    expect(reviewInSentence("Opus at 9")).toBe("Opus at 9");
+    expect(reviewInSentence("Sol at 8")).toBe("Sol at 8");
+  });
+
+  it("says what a thread waits for", () => {
+    expect(afterWords([])).toBeNull();
+    expect(afterWords(["A"])).toBe("after A");
+    expect(afterWords(["A", "B", "C"])).toBe("after A and 2 more");
+  });
+});

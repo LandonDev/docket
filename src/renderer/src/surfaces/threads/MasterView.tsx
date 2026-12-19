@@ -31,11 +31,12 @@ import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { useMetaById } from "../../lib/threads/agents";
 import { rightPanel } from "../../lib/rightPanel";
 import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
-import { COLUMN_GUTTER_CLASS, ChatColumn, chatOf, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
+import { COLUMN_GUTTER_CLASS, ChatColumn, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
 import { registerToastAnchor } from "../../lib/toastAnchor";
+import { MasterPlan, withPlanHead } from "./master/runPlan/MasterPlan";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
-import { updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
+import { DEFAULT_BATCH_STEPS, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
 import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsHim, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
@@ -1700,7 +1701,11 @@ function MasterBoardView(props: ThreadViewProps) {
   // The chat's slots only when the pane hands new render functions, or the board folds: a board push renders no chat column, footer, transcript or composer.
   const { renderSlots, renderChat } = props;
   const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} held={!!hostHeld} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard, hostHeld]);
-  const chat = useMemo(() => (faces ? null : chatOf({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined)), [faces, renderSlots, renderChat, strip]);
+  // The run plan card (master/runPlan/): Classic draws it at the head of the master's transcript; One Docket's page
+  // draws it in its own slot under the board's head (faces.RunPlan). Its steps are the batch's own.
+  const endSteps = useSyncExternalStore(batch.subscribe, () => batch.get().rules.steps);
+  const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} />), [faces, meta, masterHost, endSteps, hostHeld]);
+  const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
   // One Docket's page builds the chat's slots once: the field docks under the board column while the board shows, and
   // the whole chat (Transcript) takes the board's place while it is folded. Only one of them is mounted.
   const facesChat = useMemo(() => {

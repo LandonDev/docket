@@ -129,6 +129,16 @@ export function appView(block: Block, titleOf: TitleOf, live = isLive(block)): A
         phrase: `${tense("merged", "merging")} ${branch ? trim(branch, 24) : "the branch"}`,
       };
     }
+    case "plan_threads": {
+      // A whole plan is a proposal; `changes` alone adds to one or changes it (plans/r7-run-plan.md "The master's side").
+      const added = Array.isArray(i.changes) ? i.changes.filter((op) => !!op && typeof op === "object" && "add" in op).length : 0;
+      if (!Array.isArray(i.threads) && added > 0) {
+        const what = `${added} thread${added === 1 ? "" : "s"}`;
+        return { label: tense("Added", "Adding"), detail: what, phrase: `${tense("added", "adding")} ${what} to the plan` };
+      }
+      if (!Array.isArray(i.threads)) return { label: tense("Changed", "Changing"), detail: "the plan", phrase: `${tense("changed", "changing")} the plan` };
+      return { label: tense("Proposed", "Proposing"), detail: "a plan", phrase: `${tense("proposed", "proposing")} a plan` };
+    }
     case "plan_complete":
       return { label: tense("Marked", "Marking"), detail: "the plan complete", phrase: `${tense("marked", "marking")} the plan complete` };
     case "TaskCreate":
