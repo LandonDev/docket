@@ -2,7 +2,7 @@
 // (oneDocket/features/browser); Classic leaves it empty, and a thread draws as it always did and a port's Open goes to
 // the system browser.
 import type { ComponentType, ReactNode } from "react";
-import type { Session } from "./tcserver/types";
+import type { Session } from "./session";
 
 export type BrowserSeatProps = { session: Session; children: ReactNode };
 

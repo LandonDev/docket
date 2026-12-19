@@ -13,7 +13,7 @@ const PROBE = 'document.readyState + "|" + location.href + "|" + document.getEle
  * The smart wait (§7), for a page: until the document is complete and its address and element count have not moved
  * for `quietMs`, at most `maxMs`. Moved from the box service.
  */
-export async function settle(link: CdpLink, sid: string, w: WaitOptions, signal?: AbortSignal, now: () => number = performance.now.bind(performance)): Promise<WaitReport> {
+export async function settle(link: CdpLink, sid: string, w: Pick<WaitOptions, 'minMs' | 'quietMs' | 'maxMs'>, signal?: AbortSignal, now: () => number = performance.now.bind(performance)): Promise<WaitReport> {
   const start = now()
   const waited = (): number => Math.round(now() - start)
   await sleep(w.minMs, signal)

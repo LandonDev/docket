@@ -77,7 +77,7 @@ async function onNode<T>(p: ActPage, ref: number, fn: string, args: unknown[] = 
   if (!f) return refuse('stale_element', `stale: [${ref}] is gone; read again`, { element: ref, reason: 'gone' })
   const { object } = await p.link.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: node.backend }, f.sid)
   const r = await p.link.send<{ result: { value?: T }; exceptionDetails?: { text: string } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: fn, arguments: args.map((value) => ({ value })), returnByValue: true }, f.sid)
-  if (r.exceptionDetails) refuse('action_failed', `[${ref}]: ${r.exceptionDetails.text}`, { element: ref })
+  if (r.exceptionDetails) refuse('action_unsupported', `[${ref}]: ${r.exceptionDetails.text}`, { element: ref })
   return r.result.value as T
 }
 
@@ -131,7 +131,7 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       else if (s.x !== undefined && s.y !== undefined) {
         point = [Math.round(s.x), Math.round(s.y)]
         await landsOn(p.link, await pageFrames(p.link, p.sid, p.oopifs), point, null, undefined, 'the browser')
-      } else return refuse('invalid_argument', `${s.do} needs a ref, or x and y`)
+      } else return refuse('action_unsupported', `${s.do} needs a ref, or x and y`)
       const label = s.do === 'hover' ? 'Hovered' : s.do === 'right_click' ? 'Right-clicked' : 'Pressed'
       p.pointer?.(point[0], point[1], label)
       await mouse(p, point, s.do === 'hover' ? 'none' : s.do === 'right_click' ? 'right' : 'left', s.do === 'double_click' ? 2 : 1)
@@ -179,16 +179,16 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
         [s.values]
       )
       if (chosen === null) refuse('action_unsupported', `[${s.ref}] is not a native select; click it open, then click the option`, { element: s.ref })
-      if (!chosen!.length) refuse('action_failed', `[${s.ref}] has no option ${s.values.map((v) => quote(v)).join(', ')}`, { element: s.ref })
+      if (!chosen!.length) refuse('action_unsupported', `[${s.ref}] has no option ${s.values.map((v) => quote(v)).join(', ')}`, { element: s.ref })
       return `select [${s.ref}] ${chosen!.map((v) => quote(v)).join(', ')}`
     }
     case 'wait':
       return waitFor(p, s, signal)
     case 'back':
-      if (!p.history.back()) refuse('action_failed', 'there is no page to go back to')
+      if (!p.history.back()) refuse('action_unsupported', 'there is no page to go back to')
       return 'back'
     case 'forward':
-      if (!p.history.forward()) refuse('action_failed', 'there is no page to go forward to')
+      if (!p.history.forward()) refuse('action_unsupported', 'there is no page to go forward to')
       return 'forward'
     case 'reload':
       p.history.reload()

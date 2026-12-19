@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserPage } from "@server/shared/browserPane";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { browserPanePort } from "../../../lib/browserPanePort";
-import type { Session } from "../../../lib/tcserver/types";
+import type { Session } from "../../../lib/session";
 import { Bar, parseAddress } from "./Bar";
 import { BrowserSeat } from "./BrowserSeat";
 import { bindBrowserPane } from "./index";

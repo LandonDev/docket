@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { BrowserPage } from "@server/shared/browserPane";
 import { TooltipProvider } from "../../../components/ui/tooltip";
-import type { Session } from "../../../lib/tcserver/types";
+import type { Session } from "../../../lib/session";
 import { BrowserSeat } from "./BrowserSeat";
 import { browserStore } from "./store";
 import { SamplePage } from "./BrowserPane.preview.fixtures";
