@@ -473,3 +473,51 @@ it("keeps a close to this window on a computer that follows the layout", async (
   expect(store.getSnapshot().closed).toBeUndefined();
   expect(peer.read().notices).toBeUndefined();
 });
+
+it("saves a tab's side column on the host, reads it back after a restart and answers a place under its link", async () => {
+  const peer = host();
+  const store = createWorkspaceLayoutStore();
+  const stop = store.start(peer.link);
+  await flush();
+  expect(store.getSnapshot().side?.(job)).toEqual({ order: [], folds: {} });
+  store.setSide(job, { places: [wire, job] });
+  store.setSide(job, { folds: { [wire]: "running" } });
+  await flush();
+  expect(peer.read().workspaces?.[job]).toMatchObject({ places: { value: [wire, job] }, folds: { value: { [wire]: "running" } } });
+  // One choice leaves the other as it was.
+  store.setSide(job, { folds: { [wire]: "closed", [job]: "open" } });
+  await flush();
+  expect(store.getSnapshot().side?.(job)).toEqual({ order: [wire, job], folds: { [wire]: "closed", [job]: "open" } });
+  stop();
+  // A new window holds nothing of its own: the host's record is the memory.
+  const next = createWorkspaceLayoutStore();
+  next.start(peer.link);
+  await flush();
+  expect(next.getSnapshot().side?.(job)).toEqual({ order: [wire, job], folds: { [wire]: "closed", [job]: "open" } });
+  // The repo joins a link: its saved fold and its slot answer under the link's key.
+  next.moveKeys(new Map([[wire, linked]]));
+  expect(next.getSnapshot().side?.(job)).toEqual({ order: [linked, job], folds: { [linked]: "closed", [job]: "open" } });
+});
+
+it("keeps a side column choice in the window where it may not save: a follower, and a key no other computer knows", async () => {
+  const peer = host({}, true);
+  const store = createWorkspaceLayoutStore();
+  store.start(peer.link);
+  await flush();
+  expect(store.getSnapshot().follow).toBe(true);
+  const heard = vi.fn();
+  store.subscribe(heard);
+  store.setSide(job, { folds: { [wire]: "closed" } });
+  expect(heard).toHaveBeenCalled();
+  expect(store.getSnapshot().side?.(job)).toEqual({ order: [], folds: { [wire]: "closed" } });
+  expect(peer.request.mock.calls.some(([method]) => method === "workspaceLayout.set")).toBe(false);
+  // A place this window made a key for has no name elsewhere yet: the choice stays here and nothing is sent.
+  const own = createWorkspaceLayoutStore();
+  const writer = host();
+  own.start(writer.link);
+  await flush();
+  own.setSide(job, { places: [solo, job] });
+  await flush();
+  expect(own.getSnapshot().side?.(job).order).toEqual([solo, job]);
+  expect(writer.read().workspaces?.[job]?.places).toBeUndefined();
+});

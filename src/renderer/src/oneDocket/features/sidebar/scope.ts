@@ -41,8 +41,8 @@ export function finished(item: Item): boolean {
   );
 }
 
-/** Still at work, itself or below: what keeps its master's pass open. */
-const out = (item: Item): boolean =>
+/** Still at work, itself or below: what keeps its master's pass open, and what its fold lists. */
+export const out = (item: Item): boolean =>
   threadOut(item.row.status) || !!item.row.forecast || !!item.row.heldBy || item.pending.length > 0 || item.children.some(out);
 
 /** A master's pass over its own threads, by the one rule (src/shared/batchPass.ts). A sub-master is one thread. */
@@ -63,6 +63,10 @@ export function passWords(pass: Pick<Pass, "done" | "total" | "all">): { count: 
   if (!pass.total) return { count: threads(pass.all), all: null };
   return { count: pass.done + " of " + threads(pass.total), all: pass.all === pass.total ? null : pass.all + " total" };
 }
+
+/** A master's count on its progress line: "2/4 threads" while a pass runs, the whole count at rest. */
+export const passCount = (pass: Pick<Pass, "done" | "total" | "all">): string =>
+  pass.total ? pass.done + "/" + threads(pass.total) : threads(pass.all);
 
 export function section(item: Item): Section | undefined {
   const family = [item];

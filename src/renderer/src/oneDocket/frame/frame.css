@@ -26,6 +26,18 @@
     display: none;
   }
 }
+/* New thread stands at the head of the side column (sidebar/Sidebar.tsx `.local-new`). The top row keeps its own
+   only while that button is off screen: Overview, a page with no column, a folded column, a closed drawer. */
+@media (min-width: 761px) {
+  .one-window:has(> .one-side:not([data-folded]) .local-new) .one-new {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .one-window:has(> .one-side[data-open] .local-new) .one-new {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .one-window .one-top {
     flex-wrap: wrap;

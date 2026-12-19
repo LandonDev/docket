@@ -82,6 +82,13 @@ export function dayTime(ts: number, now = Date.now(), locale?: string, zone?: st
   return near ? `${fmt.format(ts)} ${clockTime(ts, locale, zone)}` : `${fmt.format(ts)}, ${clockTime(ts, locale, zone)}`;
 }
 
+/** The day a thing ended, where a row has no room for the hour too: the clock today, "Sun" this week, "Dec 5" before. */
+export function dayShort(ts: number, now = Date.now(), locale?: string, zone?: string): string {
+  const whole = dayTime(ts, now, locale, zone);
+  const ago = dayNumber(now, zone) - dayNumber(ts, zone);
+  return ago === 0 ? whole : whole.slice(0, whole.length - clockTime(ts, locale, zone).length).replace(/,? $/, "");
+}
+
 /** When a thing still going began, on his clock: "Since 3:40 PM", "Since Mon 11:50 PM" (the watching line's hover). */
 export const sinceWords = (ts: number, now = Date.now(), zone?: string): string => `Since ${dayTime(ts, now, undefined, zone)}`;
 

@@ -497,8 +497,20 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   useLayoutEffect(() => registerDrawer(() => {
     if (hasList) setActivityOpen(!activityOpen);
   }), [hasList, activityOpen, setActivityOpen]);
+  const newThread = () =>
+    overviewDoor(false, () => {
+      showOverview(false);
+      remember(null);
+      setActivityOpen(false);
+      choose();
+      cancelLookup();
+      clearFailure();
+      shell.closeOverlays();
+      actions.newThread();
+    });
   const ports: FramePorts = {
     ...providers,
+    newThread,
     rail,
     titleActions,
     identity,
@@ -734,23 +746,12 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
                 <Search />
               </IconButton>,
             )}
-            <IconButton
-              label="New thread"
-              onClick={() =>
-                overviewDoor(false, () => {
-                  showOverview(false);
-                  remember(null);
-                  setActivityOpen(false);
-                  choose();
-                  cancelLookup();
-                  clearFailure();
-                  shell.closeOverlays();
-                  actions.newThread();
-                })
-              }
-            >
-              <Plus />
-            </IconButton>
+            {/* The side column's head holds New thread. This one shows only while that column is off screen. */}
+            <span className="one-new contents">
+              <IconButton label="New thread" onClick={newThread}>
+                <Plus />
+              </IconButton>
+            </span>
           </div>
           </div>
           <WindowControls />

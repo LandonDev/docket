@@ -73,6 +73,8 @@ export interface FramePorts extends Providers {
   preview(ref: ThreadRef | null): void;
   previewed: ThreadRef | null;
   back(): void;
+  /** Start a thread in the workspace in front, as the top row's button does. Absent where the frame offers none. */
+  newThread?(): void;
   /** Register a visible list. Release on unmount or before replacing it. */
   interest(refs: readonly ThreadRef[]): () => void;
 }

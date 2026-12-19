@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { compactLayout, isWindowKey, MAX_LAYOUT_KEYS, MAX_NOTICES, MAX_PAGES } from './workspaceLayoutMerge'
+import { compactLayout, isWindowKey, MAX_LAYOUT_KEYS, MAX_NOTICES, MAX_PAGES, MAX_PLACES } from './workspaceLayoutMerge'
 
 // The record's schema. Its merge is zod-free (workspaceLayoutMerge.ts): the first paint folds a record.
 export { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout } from './workspaceLayoutMerge'
@@ -23,6 +23,11 @@ const entry = z.object({
   mascot: stamped(z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).nullable()).optional(),
   // Light or dark for this workspace. Absent means the rule's default.
   scheme: stamped(z.enum(['dark', 'light', 'system'])).optional(),
+  // A tab's side column: the order of its places (the job and its repos), and how each is folded. A place absent
+  // from either keeps the default. A computer that does not know these fields drops them from what it reads and
+  // keeps working; the newer ones keep their own copy.
+  places: stamped(z.array(key).max(MAX_PLACES).refine(ids => new Set(ids).size === ids.length)).optional(),
+  folds: stamped(z.record(key, z.enum(['open', 'running', 'closed'])).refine(rows => Object.keys(rows).length <= MAX_PLACES)).optional(),
   favorites: z.record(page, flag).refine(rows => Object.keys(rows).length <= MAX_PAGES).optional()
 })
 // A limit line he closed (`limit:<provider>:<account>`) and what it showed then, so the close holds on his other
@@ -67,7 +72,7 @@ export function parseWorkspaceLayout(raw: unknown, windowOnly = false, maxStamp 
       if (!row.success) continue
       // Reject future edits before they can move the removal cutoff. Zod
       // returns a copy, so filtering never changes the sender's record.
-      for (const field of ['hidden', 'color', 'mascot', 'scheme'] as const)
+      for (const field of ['hidden', 'color', 'mascot', 'scheme', 'places', 'folds'] as const)
         if (row.data[field] && row.data[field].at > maxStamp) delete row.data[field]
       if (row.data.favorites) {
         for (const [page, choice] of Object.entries(row.data.favorites))

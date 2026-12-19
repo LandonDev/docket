@@ -11,7 +11,7 @@ import { StatusMark, STATUS_WORD, threadStateOf } from "../../../components/ui/s
 import { reveal, yields } from "../../../components/ui/reveal";
 import { ClearNeed } from "../clearNeed";
 import { needMark } from "../needMark";
-import { dayTime } from "../../../lib/duration";
+import { dayShort, dayTime } from "../../../lib/duration";
 import { ModelMark } from "../../../surfaces/threads/ModelMark";
 import { TypeGlyph } from "../../../surfaces/threads/TypeGlyph";
 import { causeWords } from "../../../surfaces/threads/master/boardModel";
@@ -19,33 +19,38 @@ import { tallyRender } from "../../../lib/devRenders";
 import { sameData } from "../../../lib/keptValue";
 import { clocked, type ActivityHost, type NeedTarget } from "../activity/activity";
 import { Elapsed } from "../activity/Elapsed";
+import { estimatedPercent } from "../activity/progress";
 import { ProjectMark } from "../layout/ProjectMark";
-import { batchPass, dormant, finished, passWords, type Item } from "./scope";
+import type { WorkspaceGroup } from "../../identity";
+import { RunningMark } from "../../RunningMark";
+import { batchPass, dormant, finished, passCount, type Item } from "./scope";
+import { workOf } from "./column";
 
-function Counts({ item }: { item: Item }) {
-  const { row, children, pending } = item;
-  if (row.isMaster && children.length + pending.length > 0) {
-    const pass = batchPass(item);
-    const words = passWords(pass);
-    return (
-      <span className="local-pair">
-        {pass.total > 0 && <span className="local-progress" aria-hidden>
-          <span style={{ width: (100 * pass.done) / pass.total + "%" }} />
-        </span>}
-        <span>{words.count}</span>
-        {words.all && <span className="local-all">{words.all}</span>}
-      </span>
-    );
-  }
-  const { total, done } = row;
+/** A master's final status stays under its name this long after it rested; an older one is one line. */
+const RECENT = 48 * 60 * 60 * 1000;
+
+/**
+ * A bar's fill is the percent the card prints (`estimatedPercent`, activity/progress.tsx): the host's estimate of
+ * the work behind it, for a master its batch's in the pass now on. It is never the count of threads or tasks
+ * done, and with no estimate it has no fill.
+ */
+function Bar({ percent }: { percent: number | null }) {
+  return (
+    <span className="local-progress" data-progress={percent ?? undefined} aria-hidden>
+      <span style={{ width: (percent ?? 0) + "%" }} />
+    </span>
+  );
+}
+
+/** A thread's checklist in words, with its bar while the work is under way. */
+function Counts({ item, percent }: { item: Item; percent: number | null }) {
+  const { total, done } = item.row;
   const rested = finished(item);
-  if (total == null || total <= 0 || done == null || (done === total && rested)) return null;
+  if (item.row.isMaster || total == null || total <= 0 || done == null || (done === total && rested)) return null;
   // A bar is work under way: a thread that rested short of its list keeps the count alone.
   return (
     <span className="local-pair">
-      {!rested && <span className="local-progress" aria-hidden>
-        <span style={{ width: Math.min(100, (100 * done) / total) + "%" }} />
-      </span>}
+      {!rested && <Bar percent={percent} />}
       <span>
         {done} of {total} {total === 1 ? "task" : "tasks"}
       </span>
@@ -69,6 +74,9 @@ export const ActivityLine = memo(function ActivityLine({
   toggle,
   open,
   rename,
+  place,
+  under,
+  lifted,
 }: {
   item: Item;
   offline: boolean;
@@ -83,11 +91,20 @@ export const ActivityLine = memo(function ActivityLine({
   toggle?: (item: Item) => void;
   open: (item: Item, anchor?: number) => void;
   rename?: (id: string, title: string) => void;
+  /** The place the row is of, where no heading says so: the group at the top of a tab. */
+  place?: WorkspaceGroup;
+  /** Its master's name, on a batch thread listed by itself. */
+  under?: string;
+  /** The row stands in the group of what needs him: its heading says Needs you, and its right end keeps a slot
+   *  for Clear. */
+  lifted?: boolean;
 }) {
   const [editing, edit] = useState(false);
   const { row, unread, pins } = item;
   tallyRender("activityLine");
   const eta = !offline && !row.heldBy && row.forecast;
+  // One number for the words and the bar.
+  const percent = estimatedPercent(row, !offline);
   const title = row.title || "Untitled thread";
   const wait = row.wait && causeWords(row.wait, row.model ?? "");
   const batch = !!toggle && item.children.length + item.pending.length > 0;
@@ -107,8 +124,33 @@ export const ActivityLine = memo(function ActivityLine({
   const quiet = dormant(item);
   // A dormant row is its name and when it rested: no step, no model, no clock.
   const ticking = !quiet && clocked(row);
-  const besideTitle = done && !item.project && !showHost && !ticking;
-  const finishTime = done && <span className={cn("shrink-0 tabular-nums", (!showHost || ticking) && "ml-auto")}>{dayTime(row.updatedAt)}</span>;
+  // A row names the repo it runs in where that is not its heading's, else the place no heading gives it.
+  const mark = item.mark ?? place;
+  const project = item.project ?? place?.label;
+  const besideTitle = done && !project && !showHost && !ticking;
+  const working = !quiet && workOf(item) > 0;
+  // A master with no fold says how many threads it ran: beside its time, or under it with the status it ended on.
+  const pass = row.isMaster && item.children.length + item.pending.length > 0 ? batchPass(item) : null;
+  const ran = quiet && pass && !batch ? passCount(pass) : null;
+  const ended = ran && detail && Date.now() - row.updatedAt < RECENT ? detail : null;
+  // The percent and the about-time, from the one number the bar reads: on a thread's timer line, on a master's
+  // progress line.
+  const finish = eta && (
+    <span className="ml-auto inline-flex gap-1">
+      {percent != null && (
+        <strong className="text-foreground">
+          <span className="sr-only">Estimated progress </span>
+          {percent}%
+        </strong>
+      )}
+      <span>
+        <span className="sr-only">Estimated finish </span>
+        {weakRange(eta, row.job?.weak, Date.now()) || `~${dueClock(eta.at, Date.now())}`}
+      </span>
+    </span>
+  );
+  // Beside a count the line has room for the day alone.
+  const finishTime = done && <span className={cn("shrink-0 tabular-nums", !quiet && (!showHost || ticking) && "ml-auto")}>{(ran && !ended ? dayShort : dayTime)(row.updatedAt)}</span>;
   if (editing && rename) return (
     <div className="px-2 py-2" data-thread-row="">
       <InlineRename
@@ -121,9 +163,9 @@ export const ActivityLine = memo(function ActivityLine({
   );
   return (
     <>
-      <div className={cn("local-entry", clear && "group/row relative")} data-thread-row="" data-dormant={quiet || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
+      <div className={cn("local-entry", clear && "group/row relative")} data-thread-row="" data-dormant={quiet || undefined} data-lifted={lifted || undefined} data-current={current || undefined} data-offline={offline && !showHost || undefined}>
         <ItemButton className="local-thread" data-menu-id={row.ref.sessionId} aria-current={current || undefined} onDoubleClick={() => rename && edit(true)} onClick={() => open(item)}>
-          <span className="local-pair local-heading" data-resting={besideTitle || undefined}>
+          <span className="local-pair local-heading" data-resting={(!quiet && besideTitle) || undefined}>
             {row.isMaster ? (
               <Star aria-label="Master" className="size-4 shrink-0" />
             ) : (
@@ -132,14 +174,34 @@ export const ActivityLine = memo(function ActivityLine({
             <TruncateTip text={title}>
               <span className={cn("local-title", unread ? "font-semibold" : quiet ? "font-normal" : "font-medium")}>{title}</span>
             </TruncateTip>
-            {!quiet && <ModelMark meta={row} className={clear ? yields("row") : undefined} />}
-            {besideTitle && finishTime}
+            {!quiet && <ModelMark meta={row} className={clear && !lifted ? yields("row") : undefined} />}
+            {!quiet && besideTitle && finishTime}
+            {quiet && project && (
+              <span className="local-place">
+                {mark && <ProjectMark group={mark} size="sm" />}
+                <TruncateTip text={project}>
+                  <span className="truncate">{project}</span>
+                </TruncateTip>
+              </span>
+            )}
+            {ran && !ended && <span className="local-fact">{ran}</span>}
+            {quiet && finishTime}
+            {quiet && showHost && <HostGlyph environmentId={row.environmentId} />}
           </span>
           <span className="local-details">
             {needs && state !== "waiting" && <StatusMark state="waiting" />}
             {marked ? (
               <>
-                <StatusMark {...needMark(state, row.needCleared && !row.needsYou)} detail={status || detail} />
+                {lifted && state === "waiting" ? (status || detail) && (
+                  // Under the group's heading the mark and what it needs, whole: the words are the point of the row,
+                  // and a row with none adds nothing to its heading.
+                  <span className="local-pair local-need">
+                    <StatusMark state="waiting" word={false} />
+                    <span className="line-clamp-2">{status || detail}</span>
+                  </span>
+                ) : (
+                  <StatusMark {...needMark(state, row.needCleared && !row.needsYou)} detail={status || detail} />
+                )}
                 {status && detail && detail !== status && <span className="line-clamp-2">{detail}</span>}
               </>
             ) : quiet ? null : (
@@ -155,32 +217,38 @@ export const ActivityLine = memo(function ActivityLine({
                 );
               })
             )}
-            {(ticking || eta) && (
-              <span className="local-pair flex-wrap">
-                <Elapsed row={row} />
-                {finishTime}
-                {eta && (
-                  <span className="ml-auto inline-flex gap-1">
-                    {row.estimatedPercent != null && (
-                      <strong className="text-foreground">
-                        <span className="sr-only">Estimated progress </span>
-                        {row.estimatedPercent}%
-                      </strong>
-                    )}
-                    <span>
-                      <span className="sr-only">Estimated finish </span>
-                      {weakRange(eta, row.job?.weak, Date.now()) || `~${dueClock(eta.at, Date.now())}`}
-                    </span>
-                  </span>
-                )}
+            {ended && (
+              <span className="local-pair">
+                <TruncateTip text={ended}>
+                  <span className="truncate">{ended}</span>
+                </TruncateTip>
+                <span className="ml-auto shrink-0">{ran}</span>
               </span>
             )}
-            {(item.project || showHost) && (
+            {quiet && showHost && offline && <span>Offline</span>}
+            {working && !ticking && !eta && !batch && <span className="local-pair"><RunningMark />Working</span>}
+            {(ticking || (eta && !batch)) && (
+              <span className="local-pair flex-wrap">
+                {working && <RunningMark />}
+                <Elapsed row={row} />
+                {finishTime}
+                {!batch && finish}
+              </span>
+            )}
+            {under && (
               <span className="local-pair">
-                {item.mark && <ProjectMark group={item.mark} size="sm" />}
-                {item.project && (
-                  <TruncateTip text={item.project}>
-                    <span className={cn("truncate", !quiet && "text-foreground")}>{item.project}</span>
+                <Star aria-label="Master" className="size-3.5 shrink-0" />
+                <TruncateTip text={under}>
+                  <span className="truncate">{under}</span>
+                </TruncateTip>
+              </span>
+            )}
+            {!quiet && (project || showHost) && (
+              <span className="local-pair">
+                {mark && <ProjectMark group={mark} size="sm" />}
+                {project && (
+                  <TruncateTip text={project}>
+                    <span className="truncate text-foreground">{project}</span>
                   </TruncateTip>
                 )}
                 {showHost && (
@@ -192,13 +260,19 @@ export const ActivityLine = memo(function ActivityLine({
                 {!ticking && finishTime}
               </span>
             )}
-            {!batch && <Counts item={item} />}
+            {!batch && !ran && <Counts item={item} percent={percent} />}
           </span>
         </ItemButton>
-        {batch && (
+        {batch && pass && (
+          // A master's progress: the bar, then the threads of the pass, the percent and the about-time. Nothing else.
           <ItemButton className="local-batch" aria-label={`Threads in ${title}`} aria-expanded={expanded} onClick={() => toggle(item)}>
-            <Counts item={item} />
-            <ChevronRight className={cn(DISCLOSURE_CHEVRON, expanded && "rotate-90")} />
+            {pass.total > 0 && <Bar percent={percent} />}
+            <span className="local-pair">
+              {working && !ticking && <RunningMark />}
+              <span>{passCount(pass)}</span>
+              {finish}
+              <ChevronRight className={cn(DISCLOSURE_CHEVRON, !finish && "ml-auto", expanded && "rotate-90")} />
+            </span>
           </ItemButton>
         )}
         {clear && (

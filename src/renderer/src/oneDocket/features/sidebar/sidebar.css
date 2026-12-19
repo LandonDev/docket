@@ -30,8 +30,54 @@
   height: 14px;
   margin-left: auto;
 }
-.local-activity .local-section > [data-slot="status-mark"] + svg:last-child {
+/* A heading's marks stand at its right edge, before the chevron: what is unread under a fold, then the threads at
+   work, as a tab's tail has them in the top row. */
+.local-activity .local-marks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 16px;
+  flex: none;
+  color: var(--muted-foreground);
+}
+.local-activity .local-marks + svg:last-child {
   margin-left: 0;
+}
+.local-activity .local-unread {
+  font-weight: 500;
+  color: var(--foreground);
+}
+.local-activity .local-work {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+/* The group of what needs him has a heading and no fold: nothing hides it. */
+.local-activity .local-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 8px;
+  font: inherit;
+}
+.local-activity .local-head .local-work {
+  margin-left: auto;
+}
+.local-activity .local-done {
+  color: var(--muted-foreground);
+}
+.local-activity .local-done > svg:last-child {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
 }
 .local-activity .local-thread {
   display: block;
@@ -49,18 +95,31 @@
 .local-entry[data-dormant] .local-heading {
   align-items: center;
 }
-.local-entry[data-dormant] .local-heading[data-resting] {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
+/* One line holds everything a resting row says: its name, then at the right edge the place it names, a master's
+   count, the time and the computer. The name gives way first, down to a floor; then the place; the count and the
+   time never do. */
 .local-entry[data-dormant] .local-heading .local-title {
   display: block;
-  grid-area: auto;
+  flex: 1 1 0;
+  min-width: 96px;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--muted-foreground);
 }
-.local-entry[data-dormant] .local-heading[data-resting] .tabular-nums {
-  grid-area: auto;
+.local-entry[data-dormant] .local-heading > :is(.local-place, .local-fact, .tabular-nums) {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+.local-entry[data-dormant] .local-heading > :is(.local-fact, .tabular-nums) {
+  flex: none;
+}
+.local-place {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  max-width: 30%;
 }
 .local-details:empty {
   display: none;
@@ -74,7 +133,14 @@
 .local-activity div:has(> .local-entry[data-dormant]) + div:has(> .local-entry:not([data-dormant])) {
   margin-top: 8px;
 }
-/* A place's masters lead it. The other threads start a group's gap below them. */
+/* What is at work leads its place. What rests starts a group's gap below it, and so do the threads under the
+   masters at rest. */
+.local-activity .local-working + * {
+  margin-top: 16px;
+}
+.local-activity .local-working + .local-rest {
+  margin-top: 0;
+}
 .local-activity .local-masters + div {
   margin-top: 16px;
 }
@@ -108,6 +174,34 @@
   margin-left: auto;
   max-width: 48%;
   flex-shrink: 0;
+}
+/* The column is too narrow for a model's name beside a title: the mark alone, the name in its tip. The phone's
+   full-width list has the room. */
+@media (min-width: 761px) {
+  .local-heading [data-model] :is([data-model-name], [data-model-effort]) {
+    display: none;
+  }
+}
+/* With the mark alone a finished card's time shares the title's line, before the mark: no line holds a time alone. */
+@media (min-width: 761px) {
+  .local-entry:not([data-dormant]) .local-heading[data-resting] {
+    display: flex;
+  }
+  .local-entry:not([data-dormant]) .local-heading[data-resting] .tabular-nums {
+    order: 1;
+    margin-left: auto;
+  }
+  .local-entry:not([data-dormant]) .local-heading[data-resting] [data-model] {
+    order: 2;
+    margin-left: 0;
+  }
+}
+/* A row in the group of what needs him keeps a slot at its right end for Clear, so nothing moves when it shows. */
+.local-entry[data-lifted] .local-heading {
+  padding-right: 28px;
+}
+.local-need {
+  align-items: flex-start;
 }
 .local-heading[data-resting] {
   display: grid;
@@ -163,17 +257,23 @@
 .local-entry:has(.local-batch) .local-thread {
   padding-bottom: 0;
 }
+/* A master's progress line is also its fold's button: the bar across, and under it the threads of the pass at the
+   left edge, the percent and the about-time at the right, then the chevron. */
 .local-entry .local-batch {
+  flex-direction: column;
   flex-wrap: nowrap;
-  height: 28px;
+  align-items: stretch;
+  height: auto;
+  min-height: 28px;
   border: none;
-  padding: 4px 8px 4px 32px;
+  padding: 6px 8px 6px 32px;
   gap: 4px;
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted-foreground);
 }
-.local-batch .local-pair {
-  flex: 1;
+.local-batch .local-progress {
+  flex: none;
 }
 .local-batch svg {
   width: 14px;

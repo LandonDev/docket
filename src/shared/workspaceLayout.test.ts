@@ -176,3 +176,29 @@ it('carries a closed limit line by its newest close, bounds them and drops what 
   const old = { notices: { 'limit:claude:old': { at: 1, value: 'x' } }, order: { at: 91 * day, value: [job] } }
   expect(merge({}, old)).toEqual({ order: old.order })
 })
+
+it("carries a tab's side column: the newest order and the newest folds, each alone, and a record without them changes neither", () => {
+  const place = 'code:wl_1'
+  const row = (fields: object) => parseWorkspaceLayout({ workspaces: { [job]: fields } })
+  const mine = row({ places: { value: [place, job], at: 10 }, folds: { value: { [place]: 'running' }, at: 10 } })
+  expect(mine.workspaces?.[job]).toEqual({ places: { value: [place, job], at: 10 }, folds: { value: { [place]: 'running' }, at: 10 } })
+  // A computer that does not know the fields sends the row without them: its hidden flag joins, they stay.
+  const old = row({ hidden: { value: true, at: 20 } })
+  const merged = merge(mine, old)
+  expect(merged.workspaces?.[job]).toMatchObject({ hidden: { value: true, at: 20 }, places: { at: 10 }, folds: { value: { [place]: 'running' } } })
+  expect(merge(old, mine)).toEqual(merged)
+  // A replay is the same object, so neither a socket nor a window echoes it.
+  expect(merge(merged, mine)).toBe(merged)
+  // Each field has its own clock: a newer fold leaves the order, an older order loses.
+  const later = merge(merged, row({ folds: { value: { [place]: 'closed', [job]: 'open' }, at: 30 }, places: { value: [job], at: 5 } }))
+  expect(later.workspaces?.[job]).toMatchObject({ folds: { value: { [place]: 'closed', [job]: 'open' }, at: 30 }, places: { value: [place, job], at: 10 } })
+  // A row that holds only these is kept through compaction.
+  expect(row({ folds: { value: { [place]: 'closed' }, at: 1 } }).workspaces?.[job]?.folds?.value).toEqual({ [place]: 'closed' })
+  // What cannot be a fold, a place no other computer knows, a place listed twice: the row is refused whole.
+  expect(row({ folds: { value: { [place]: 'half' }, at: 1 } })).toEqual({})
+  expect(row({ places: { value: ['code:local:w'], at: 1 } })).toEqual({})
+  expect(row({ places: { value: [place, place], at: 1 } })).toEqual({})
+  // A choice stamped later than the sender's clock allows is dropped, as any other field is.
+  expect(parseWorkspaceLayout({ workspaces: { [job]: { folds: { value: { [place]: 'closed' }, at: 10 } } } }, false, 5)).toEqual({})
+  expect(WorkspaceLayoutSchema.safeParse(later).success).toBe(true)
+})

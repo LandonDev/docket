@@ -11,12 +11,16 @@ import type { LayoutEntry, WorkspaceLayout } from './workspaceLayout'
 export const MAX_LAYOUT_KEYS = 512
 export const MAX_PAGES = 128
 export const MAX_NOTICES = 32
+/** The places a tab's side column may order and fold: a job and its repos. */
+export const MAX_PLACES = 64
+/** How a place of a tab's side column is folded: everything, what is at work alone, its heading alone. */
+export type PlaceFold = 'open' | 'running' | 'closed'
 const RETENTION = 90 * 24 * 60 * 60 * 1000
 
 export const isWindowKey = (id: string): boolean => /^(code|job):(local|web):/.test(id)
 
 function latest(row: LayoutEntry): number {
-  let at = Math.max(row.hidden?.at ?? 0, row.color?.at ?? 0, row.mascot?.at ?? 0, row.scheme?.at ?? 0)
+  let at = Math.max(row.hidden?.at ?? 0, row.color?.at ?? 0, row.mascot?.at ?? 0, row.scheme?.at ?? 0, row.places?.at ?? 0, row.folds?.at ?? 0)
   for (const choice of Object.values(row.favorites ?? {})) at = Math.max(at, choice.at)
   return at
 }
@@ -68,7 +72,7 @@ export function compactLayout(layout: WorkspaceLayout): WorkspaceLayout {
       else if (active.length !== flags.length || flags.length > MAX_PAGES)
         favorites = limit(Object.fromEntries(active), MAX_PAGES, choice => choice.at)
     }
-    const keep = hidden || favorites || row.color || row.mascot || row.scheme
+    const keep = hidden || favorites || row.color || row.mascot || row.scheme || row.places || row.folds
     if (keep && hidden === row.hidden && favorites === row.favorites) continue
     if (kept === rows) kept = { ...rows }
     if (keep) kept[key] = { ...row, hidden, favorites }
@@ -91,14 +95,18 @@ export function mergeLayoutEntry(current: LayoutEntry, incoming: LayoutEntry): L
   const color = newest(current.color, incoming.color)
   const mascot = newest(current.mascot, incoming.mascot)
   const scheme = newest(current.scheme, incoming.scheme)
+  // The side column's order and folds are one choice apiece, as the tabs' order is. A record from a computer that
+  // does not know them carries neither, so it changes neither.
+  const places = newest(current.places, incoming.places)
+  const folds = newest(current.folds, incoming.folds)
   let favorites = current.favorites
   for (const [id, choice] of Object.entries(incoming.favorites ?? {})) {
     if (newest(favorites?.[id], choice) === favorites?.[id]) continue
     if (favorites === current.favorites) favorites = { ...favorites }
     favorites![id] = choice
   }
-  if (hidden === current.hidden && favorites === current.favorites && color === current.color && mascot === current.mascot && scheme === current.scheme) return current
-  return { hidden, favorites, color, mascot, scheme }
+  if (hidden === current.hidden && favorites === current.favorites && color === current.color && mascot === current.mascot && scheme === current.scheme && places === current.places && folds === current.folds) return current
+  return { hidden, favorites, color, mascot, scheme, places, folds }
 }
 
 /** Returns the same object on a replay, so neither sockets nor windows echo it. */

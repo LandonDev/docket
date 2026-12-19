@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronRight, MoreHorizontal } from "../../../chrome/icons";
+import { Activity, ChevronDown, ChevronRight, ChevronUp, FoldVertical, MoreHorizontal, Plus, UnfoldVertical } from "../../../chrome/icons";
 import { DISCLOSURE_CHEVRON } from "../../../components/ui/disclosure";
 import { saveFinished, showsFinished } from "../activity/reveal";
 import { visibleByDefault } from "../activity/membership";
@@ -16,28 +16,60 @@ import { awaySentence } from "@shared/hostState";
 import { spansHosts } from "../../../lib/hostSpan";
 import { Input } from "../../../components/ui/input";
 import { ItemButton } from "../../../components/ui/item";
-import { StatusMark } from "../../../components/ui/status";
 import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { provisional } from "../../navigation/host";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts, Store, ThreadRef } from "../../ports";
 import type { ActivitySnapshot } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
-import { scope, section as stateOf, type Item } from "./scope";
+import { dormant, scope, section as stateOf, type Item } from "./scope";
+import { batchRows, column, defaultFold, FOLD_WORDS, FOLDS, movePlace, nextFold, orderPlaces, type Fold } from "./column";
+import { RunningMark } from "../../RunningMark";
+import { useSortable } from "../../../hooks/useSortable";
+import { Tip } from "../../../components/tip";
 import { PendingStatus } from "../PendingStatus";
 import { ActivityLine, isOffline } from "./ActivityLine";
 import { ThreadActions } from "../doors/ThreadActions";
 import { clearTargets, useClearable } from "../clearNeed";
 import { Button } from "../../../components/ui/button";
-import { RowsMenu } from "../../../chrome/menuRows";
+import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { workspaceLayout } from "../layout";
 import { ProjectMark } from "../layout/ProjectMark";
 import { operatesThreads, projectMenu, runWorkspaceAction, threadRows, type Intent } from "../workspaceMenu/actions";
 import { WorkspaceDialog } from "../workspaceMenu/WorkspaceDialog";
-import type { WorkspaceGroup } from "../../identity";
+import type { WorkspaceGroup, WorkspaceKey } from "../../identity";
 import "./sidebar.css";
 
 const PAGE_SIZE = 40;
+const NONE: ReadonlySet<Item> = new Set();
+// Every place of the tab at once, in the menu beside the filter.
+const ALL_FOLDS: MenuRow[] = [
+  { kind: "item", id: "folds:running", label: "Show running only", icon: Activity },
+  { kind: "item", id: "folds:open", label: "Open all", icon: UnfoldVertical },
+  { kind: "item", id: "folds:closed", label: "Close all", icon: FoldVertical },
+];
+
+/** Threads at work under a heading: the tab's own mark and number, so the column and the top row count alike. */
+function Work({ count }: { count: number }) {
+  return (
+    <span className="local-work" aria-label={count + " working"}>
+      <RunningMark />
+      <span aria-hidden>{count}</span>
+    </span>
+  );
+}
+
+/** Start a thread in this workspace: the head of the column, on the rows' own mark axis. */
+function NewThread({ start }: { start?: () => void }) {
+  if (!start) return null;
+  return (
+    <Tip label="New thread">
+      <Button variant="outline" size="icon" className="local-new shrink-0" aria-label="New thread" onClick={start}>
+        <Plus />
+      </Button>
+    </Tip>
+  );
+}
 const absent = () => undefined;
 const noop = () => absent;
 // A project heading's menu never adds a repo: that stays with the tab.
@@ -57,9 +89,10 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
   const key = "workspaceKey" in route ? route.workspaceKey : undefined;
   if (!key) return null;
   if (!activity) return (
-    <aside className="local-activity p-4" aria-label="Workspace activity">
+    <aside className="local-activity p-2" aria-label="Workspace activity">
+      <div className="mb-2 flex"><NewThread start={ports.newThread} /></div>
       <Region loading label="Loading threads" snap bones={
-        <div className="grid gap-2">
+        <div className="grid gap-2 p-2">
           <span className="local-title">Thread title</span>
           <span className="local-details">Current step</span>
         </div>
@@ -103,16 +136,19 @@ function List({
   }
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [searchFolds, setSearchFolds] = useState<Record<string, boolean>>({});
+  // A master's Finished row: closed until he opens it, and closed again in a new window.
+  const [doneOpen, setDoneOpen] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const [limits, setLimits] = useState<Record<string, number>>({});
-  const focusNext = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    focusNext.current?.nextElementSibling?.querySelector<HTMLElement>(".local-thread")?.focus();
-    focusNext.current = null;
-  }, [limits]);
-  const toggle = (key: string) => (term && !chats ? setSearchFolds : setFolds)((old) => ({ ...old, [key]: !old[key] }));
+  // The first row a longer page adds takes the focus its Show more had.
+  const focusNext = useRef<string | null>(null);
   const container = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const id = focusNext.current;
+    focusNext.current = null;
+    if (id) Array.from(container.current?.querySelectorAll<HTMLElement>(".local-thread") ?? []).find(row => row.dataset.menuId === id)?.focus();
+  }, [limits]);
   const [visible, setVisible] = useState(typeof ResizeObserver === "undefined");
   useEffect(() => {
     if (!container.current || typeof ResizeObserver === "undefined") return;
@@ -144,7 +180,6 @@ function List({
   const listed = activity.hosts.filter(host => listHosts.has(host.host));
   const offline = listed.length === listHosts.size && listed.every(isOffline) ? awaySentence(listed) : null;
   const refs: ThreadRef[] = [];
-  const sections = [];
   const open = useRowAction((item: Item, anchor?: number) => {
     const thread = item.row.ref;
     const owner = threadWorkspace(ports.identity, item.row);
@@ -153,22 +188,37 @@ function List({
   });
   const rename = useRowAction((id: string, title: string) => ports.rail?.onRenameSession?.(id, title));
   const nested = !term || chats;
-  const expanded = (key: string) => nested && (folds[key] ?? ancestors.has(key));
+  // A tab is read as a column: what needs him first, then each place. Chats keep their two lists, and a
+  // title filter its flat list of hits.
+  const col = nested && !chats ? column(groups) : null;
+  const lifted = col?.lifted ?? NONE;
+  const tab = ports.identity.tabs.find(each => each.key === workspace);
+  // A master with nothing at work and nothing owed has no fold: its row says what it ended on, and its board
+  // holds its threads. One that holds the open thread keeps its fold, so the open row has a place.
+  const folds_ = (item: Item, key: string) =>
+    nested && item.children.length + item.pending.length > 0 && (!dormant(item) || ancestors.has(key));
+  const expanded = (item: Item, key: string) => folds_(item, key) && (folds[key] ?? ancestors.has(key));
   const toggleBatch = useRowAction((item: Item) => {
     const key = threadKey(item.row.ref);
-    setFolds(old => ({ ...old, [key]: !expanded(key) }));
+    setFolds(old => ({ ...old, [key]: !expanded(item, key) }));
   });
   const canClear = useClearable();
-  // Clear stands where the amber mark stands: a row's own need, or its family's while the row hides them.
+  // Clear stands where the amber mark stands: a row's own need, or its family's.
   const clears = new Map<string, ReturnType<typeof canClear>>();
-  function line(item: Item, section: string): React.ReactNode {
+  function line(item: Item, section: string, group?: { place?: WorkspaceGroup; under?: string }): React.ReactNode {
     const { ref } = item.row;
     const key = threadKey(ref);
-    const needs = !item.row.needsYou && !expanded(key) && stateOf(item) === "Needs you";
+    const shown = expanded(item, key);
+    // In a tab a thread that needs him stands in the group at the top and nowhere else: its master says Needs you
+    // only for itself. Chats have no group, so a folded master there still speaks for its batch.
+    const needs = !col && !item.row.needsYou && !shown && stateOf(item) === "Needs you";
     const clear = item.row.needsYou || needs ? canClear(clearTargets(item, needs)) : null;
     clears.set(ref.sessionId, clear);
     const env = hosts.get(ref.host)?.environmentId;
     if (!provisional(ref.host)) refs.push(ref);
+    const batch = shown ? batchRows(item, lifted, selected) : null;
+    const doneKey = "done:" + key;
+    const limit = limits[doneKey] ?? PAGE_SIZE;
     return (
       <div key={key}>
         <ActivityLine
@@ -181,13 +231,41 @@ function List({
           showHost={showHost}
           current={key === selected}
           open={open}
-          expanded={expanded(key)}
-          toggle={nested ? toggleBatch : undefined}
+          expanded={shown}
+          toggle={folds_(item, key) ? toggleBatch : undefined}
+          place={group?.place}
+          under={group?.under}
+          lifted={!!group}
         />
-        {expanded(key) && (
+        {batch && (
           <div className="local-children" data-children="">
-            {item.children.map((child) => line(child, section))}
-            {item.pending.map((c) => (
+            {batch.done.length > 0 && (
+              <ItemButton
+                className="local-toggle local-done"
+                aria-expanded={!!doneOpen[key]}
+                aria-label={`Finished threads in ${item.row.title || "Untitled thread"}`}
+                onClick={() => setDoneOpen(old => ({ ...old, [key]: !old[key] }))}
+              >
+                <span>Finished</span>
+                <span className="text-muted-foreground">{batch.done.length}</span>
+                <ChevronRight className={cn(DISCLOSURE_CHEVRON, doneOpen[key] && "rotate-90")} />
+              </ItemButton>
+            )}
+            {doneOpen[key] && batch.done.slice(0, limit).map((child) => line(child, section))}
+            {doneOpen[key] && batch.done.length > limit && (
+              <ItemButton
+                className="local-toggle"
+                aria-label={`Show more finished threads in ${item.row.title || "Untitled thread"}`}
+                onClick={() => {
+                  focusNext.current = batch.done[limit].row.ref.sessionId;
+                  setLimits((prev) => ({ ...prev, [doneKey]: limit + PAGE_SIZE }));
+                }}
+              >
+                Show more threads
+              </ItemButton>
+            )}
+            {batch.live.map((child) => line(child, section))}
+            {item.pending.map((c) => col && c.status === "waiting" ? null : (
               <ItemButton key={threadKey(c.ref)} className="local-toggle" onClick={() => ports.openThread(c.ref)}>
                 <span className="truncate">{c.title}</span>
                 <PendingStatus status={c.status} />
@@ -199,10 +277,52 @@ function List({
     );
   }
   let hidden = 0;
-  function all(items: Item[]): Item[] {
+  function all(items: readonly Item[]): Item[] {
     return items.flatMap(item => [item, ...all(item.children)]);
   }
-  const tab = ports.identity.tabs.find(each => each.key === workspace);
+  // His choices for this tab's column, saved with the workspace: the order of its places and each one's fold.
+  const layout = useSyncExternalStore(workspaceLayout.subscribe, workspaceLayout.getSnapshot);
+  const side = layout.side?.(workspace as WorkspaceKey);
+  const names = projects ? orderPlaces([...groups.keys()], side?.order ?? []) : [...groups.keys()];
+  const placed = !!projects && !!col;
+  const foldOf = (name: string): Fold => (placed ? side?.folds[name] ?? defaultFold(names.length) : "open");
+  function saveFolds(change: Record<string, Fold>) {
+    const kept = Object.fromEntries(names.flatMap(name => (side?.folds[name] ? [[name, side.folds[name]]] : [])));
+    workspaceLayout.setSide(workspace as WorkspaceKey, { folds: { ...kept, ...change } });
+  }
+  const saveOrder = (next: readonly string[]) => workspaceLayout.setSide(workspace as WorkspaceKey, { places: next as WorkspaceKey[] });
+  // First what each place lists, then its rows: the headings he may drag are the ones drawn.
+  const drawn = [];
+  for (const name of names) {
+    const roots = groups.get(name) ?? [];
+    const home = name === "Chats" ? "chats" as const : name === "Work Chats" ? "workChats" as const : null;
+    // A tab of one place has no heading: nothing names the place twice, and nothing folds it.
+    const headed = !!home || !!projects;
+    const at = col?.places.get(name);
+    const candidates = at ? [...at.working, ...at.resting] : nested ? roots : all(roots);
+    const working = at?.working ?? [];
+    let rest = at ? at.resting : candidates;
+    if (term) {
+      rest = candidates.filter(item => item.row.title.toLowerCase().includes(term));
+    } else if (!chats) {
+      // What is at work always shows: the column counts it with the tab.
+      const active = rest.filter(item => visibleByDefault(item, selected));
+      hidden += rest.length - active.length;
+      if (!showFinished) rest = active;
+    }
+    const count = working.length + rest.length;
+    if (!count && (!home || term)) continue;
+    const fold: Fold = placed ? foldOf(name) : headed && searchFolds[name] ? "closed" : "open";
+    drawn.push({ name, home, headed, fold, working, rest, count, total: candidates.length, work: at?.work ?? 0 });
+  }
+  const dragNames = placed ? drawn.map(place => place.name) : [];
+  // Only the places drawn take part in a move: one with nothing to show keeps its slot.
+  const reorder = (next: readonly string[]) => {
+    const slots = new Set(dragNames);
+    let index = 0;
+    saveOrder(names.map(name => (slots.has(name) ? next[index++] : name)));
+  };
+  const sortable = useSortable(dragNames, reorder, "y");
   // A project heading's menu opens as a tab's does: right-click, the menu key or Shift+F10.
   const [menu, setMenu] = useState<{ group: WorkspaceGroup; left: number; top: number; open: boolean } | null>(null);
   const [intent, setIntent] = useState<Intent | null>(null);
@@ -211,9 +331,19 @@ function List({
     const route = ports.getRoute();
     return route.kind === "thread" ? route.thread.sessionId : undefined;
   };
-  const rowsOf = (group: WorkspaceGroup) => {
-    const layout = workspaceLayout.getSnapshot();
-    return tab ? projectMenu(tab, group, ports.workspaceLinks, layout.confirmed && !layout.follow, current()) : [];
+  const rowsOf = (group: WorkspaceGroup): MenuRow[] => {
+    const customize = layout.confirmed && !layout.follow;
+    const own = tab ? projectMenu(tab, group, ports.workspaceLinks, customize, current()) : [];
+    if (!placed) return own;
+    const fold = foldOf(group.key);
+    const at = dragNames.indexOf(group.key);
+    return [
+      ...FOLDS.map((each): MenuRow => ({ kind: "item", id: "fold:" + each, label: FOLD_WORDS[each], checked: fold === each })),
+      { kind: "sep" },
+      { kind: "item", id: "place:up", label: "Move up", icon: ChevronUp, disabled: at <= 0 },
+      { kind: "item", id: "place:down", label: "Move down", icon: ChevronDown, disabled: at === dragNames.length - 1 },
+      ...(own.length ? [{ kind: "sep" } as MenuRow, ...own] : []),
+    ];
   };
   function options(group: WorkspaceGroup, origin: HTMLElement) {
     // A project this computer may change nothing about opens no empty menu.
@@ -223,40 +353,78 @@ function List({
     setMenu({ group, left, top: bottom, open: true });
   }
   const projectRows = () => menu ? rowsOf(menu.group) : [];
-  for (const [name, roots] of groups) {
-    const home = name === "Chats" ? "chats" : name === "Work Chats" ? "workChats" : null;
-    // A tab of one place has no heading: nothing names the place twice, and nothing folds it.
-    const headed = !!home || !!projects;
-    const folded = headed && (nested ? folds[name] : searchFolds[name]);
-    const candidates = nested ? roots : all(roots);
-    let items = candidates;
-    if (term) {
-      items = candidates.filter(item => item.row.title.toLowerCase().includes(term));
-    } else if (!chats) {
-      const active = roots.filter(item => visibleByDefault(item, selected));
-      hidden += roots.length - active.length;
-      if (!showFinished) items = active;
-    }
-    if (!items.length && (!home || term)) continue;
+  function pick(id: string, group?: WorkspaceGroup) {
+    if (id === "finished") reveal(!showFinished);
+    else if (id.startsWith("folds:")) saveFolds(Object.fromEntries(names.map(name => [name, id.slice(6) as Fold])));
+    else if (group && id.startsWith("fold:")) saveFolds({ [group.key]: id.slice(5) as Fold });
+    else if (group && id.startsWith("place:")) {
+      const next = movePlace(dragNames, group.key, id === "place:up" ? -1 : 1);
+      if (next) reorder(next);
+    } else if (tab) runWorkspaceAction(id, tab, ports.identity, setIntent, current());
+  }
+  const sections = [];
+  if (col && col.needs.length > 0) {
+    const master = (item?: Item) => item && (item.row.title || "Untitled thread");
+    sections.push(
+      <section key="needs-you" data-needs="">
+        <h2 className="local-head">
+          <span className="font-semibold">Needs you</span>
+          <span className="text-muted-foreground">{col.needs.length}</span>
+          {col.work > 0 && <Work count={col.work} />}
+        </h2>
+        {col.needs.map(need => need.item
+          ? line(need.item, "Needs you", { place: projects ? ports.identity.groups.get(need.place as WorkspaceGroup["key"]) : undefined, under: master(need.master) })
+          : (
+            <ItemButton key={need.key} className="local-toggle" onClick={() => ports.openThread(need.pending.ref)}>
+              <span className="truncate">{need.pending.title}</span>
+              <PendingStatus status={need.pending.status} />
+            </ItemButton>
+          ))}
+      </section>,
+    );
+  }
+  for (const [index, { name, home, headed, fold, working, rest, count, total, work }] of drawn.entries()) {
     const title = projects?.get(name) ?? (home ? name : "");
-    // Masters hold the head of their place and are never paged: the page counts the other threads.
-    const masters = !home && nested ? items.filter(item => item.row.isMaster) : [];
-    const others = masters.length ? items.filter(item => !item.row.isMaster) : items;
+    // Masters lead each band and are never paged: the page counts the other threads, those at work first.
+    const leads = (item: Item) => !home && nested && item.row.isMaster;
+    const workOthers = working.filter(item => !leads(item));
+    const masters = rest.filter(leads);
+    const others = masters.length ? rest.filter(item => !leads(item)) : rest;
     const project = projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     const limit = limits[name] ?? PAGE_SIZE;
+    const paged = fold === "open" ? [...workOthers, ...others] : fold === "running" ? workOthers : [];
+    const holds = (item: Item) => threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref));
     // Keep a deep selection visible without subscribing to every page above it.
-    const current = selected && others.length > limit
-      ? others.find((item, index) => index >= limit && (threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref))))
-      : undefined;
-    const hasMore = others.length > limit + (current ? 1 : 0);
+    const current = selected && paged.length > limit ? paged.find((item, at) => at >= limit && holds(item)) : undefined;
+    const hasMore = paged.length > limit + (current ? 1 : 0);
+    const pageWork = [...working.filter(leads), ...workOthers.slice(0, limit)];
+    const pageRest = fold === "open" ? others.slice(0, Math.max(0, limit - workOthers.length)) : [];
+    // Folded to what is at work, a place still shows the thread he has open.
+    const kept = fold === "running" && selected ? rest.find(holds) : undefined;
+    const veiled = fold === "open" ? 0 : rest.length - (kept ? 1 : 0);
+    const unread = fold === "open" ? 0
+      : rest.filter(item => item !== kept && item.unread).length + (fold === "closed" ? working.filter(item => item.unread).length : 0);
+    const showing = fold === "open" || (fold === "running" && working.length + (kept ? 1 : 0) > 0);
+    const drop = placed && sortable.toIndex === index && sortable.fromIndex !== null ? sortable.fromIndex - index : 0;
     sections.push(
-      <section key={name}>
+      <section
+        key={name}
+        ref={placed ? node => sortable.setItemRef(name, node) : undefined}
+        data-fold={placed ? fold : undefined}
+        className={cn(placed && "relative", sortable.draggingId === name && "z-10 bg-sidebar")}
+      >
         {headed && (
           <ItemButton
             className="local-toggle local-section"
-            aria-expanded={home ? undefined : !folded}
-            aria-label={home && !items.length ? "Open " + title : undefined}
-            onClick={() => home ? ports.navigate({ version: 2, kind: "chats", workspaceKey: home }) : toggle(name)}
+            aria-expanded={home ? undefined : showing}
+            aria-description={placed && fold === "running" ? "Running only" : undefined}
+            aria-label={home && !count ? "Open " + title : undefined}
+            onPointerDown={placed ? event => sortable.onItemPointerDown(name, event) : undefined}
+            onClick={event => {
+              if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
+              else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
+              else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
+            }}
             onContextMenu={project && (event => {
               event.preventDefault();
               event.stopPropagation();
@@ -269,35 +437,50 @@ function List({
             })}
           >
             {project && <ProjectMark group={project} />}
-            {items.length ? (
+            {count ? (
               <>
                 <span className="truncate font-semibold">{title}</span>
-                <span className="shrink-0 text-muted-foreground">{term ? `${items.length} of ${candidates.length}` : items.length}</span>
+                <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>
               </>
             ) : (
               <span className="text-muted-foreground">{home === "workChats" ? "No Work chats" : "No chats"}</span>
             )}
-            {folded && projects && items.some(item => stateOf(item) === "Needs you") && (
-              <StatusMark state="waiting" className="ml-auto shrink-0" />
+            {(unread > 0 || work > 0) && (
+              <span className="local-marks">
+                {unread > 0 && <span><span className="local-unread">{unread}</span> unread</span>}
+                {work > 0 && <Work count={work} />}
+              </span>
             )}
-            {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, !folded && "rotate-90")} />}
+            {!home && <ChevronRight className={cn(DISCLOSURE_CHEVRON, showing && "rotate-90")} />}
           </ItemButton>
         )}
-        {!folded && masters.length > 0 && <div className="local-masters">{masters.map((item) => line(item, title))}</div>}
-        {!folded && others.slice(0, limit).map((item) => line(item, title))}
-        {!folded && hasMore && (
+        {fold !== "closed" && pageWork.length > 0 && <div className="local-working">{pageWork.map((item) => line(item, title))}</div>}
+        {fold === "open" && masters.length > 0 && <div className="local-masters">{masters.map((item) => line(item, title))}</div>}
+        {pageRest.map((item) => line(item, title))}
+        {hasMore && (
           <ItemButton
             className="local-toggle"
             aria-label={headed ? `Show more threads in ${title}` : undefined}
-            onClick={(event) => {
-              focusNext.current = event.currentTarget.previousElementSibling;
+            onClick={() => {
+              focusNext.current = paged[limit].row.ref.sessionId;
               setLimits((prev) => ({ ...prev, [name]: limit + PAGE_SIZE }));
             }}
           >
             Show more threads
           </ItemButton>
         )}
-        {!folded && current && line(current, title)}
+        {current && line(current, title)}
+        {kept && line(kept, title)}
+        {fold === "running" && showing && veiled > 0 && (
+          <ItemButton
+            className="local-toggle local-rest text-muted-foreground"
+            aria-label={`Show ${veiled} more in ${title}`}
+            onClick={() => saveFolds({ [name]: "open" })}
+          >
+            Show {veiled} more
+          </ItemButton>
+        )}
+        {drop !== 0 && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-accent", drop > 0 ? "-top-px" : "-bottom-1")} />}
       </section>,
     );
   }
@@ -307,14 +490,25 @@ function List({
   const interest = ports.interest;
   const ids = JSON.stringify(visible ? refs : []);
   useEffect(() => interest(JSON.parse(ids)), [interest, ids]);
+  const actionRows = (): MenuRow[] => {
+    const threads = controls && tab ? threadRows(tab, ports.workspaceLinks, current()) : [];
+    // Finished threads are listed or not for the whole tab: one switch, here.
+    const finished: MenuRow[] = hidden > 0 || showFinished
+      ? [{ kind: "item", id: "finished", label: "Show finished threads", checked: showFinished, hint: hidden ? String(hidden) : undefined }]
+      : [];
+    const view = [...finished, ...(placed ? ALL_FOLDS : [])];
+    return [...threads, ...(threads.length && view.length ? [{ kind: "sep" } as MenuRow] : []), ...view];
+  };
+  const hasActions = controls || placed || hidden > 0 || showFinished;
   return (
     <aside ref={container} data-chat-lists={groups.has("Chats") || undefined} className="local-activity" aria-label="Workspace activity">
       <ThreadActions rail={ports.rail} clear={(id) => clears.get(id)}>
         <div ref={edges} {...keys} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
           <div className="p-2">
             {offline && <p className="p-2 text-xs text-muted-foreground">{offline}</p>}
-            {(searchable || controls) && (
-              <div className="mb-2 flex items-center justify-end gap-1">
+            {(searchable || hasActions || ports.newThread) && (
+              <div className="mb-2 flex items-center justify-between gap-1">
+                <NewThread start={ports.newThread} />
                 {searchable && (
                   <Input
                     type="search"
@@ -328,28 +522,24 @@ function List({
                     }}
                   />
                 )}
-                {controls && tab && (
+                {hasActions && tab && (
                   <RowsMenu
                     label={tab.label + " thread actions"}
                     align="end"
                     tip={{ label: "Thread actions" }}
-                    rows={() => threadRows(tab, ports.workspaceLinks, current())}
-                    trigger={<Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label="Thread actions"><MoreHorizontal /></Button>}
-                    onPick={id => runWorkspaceAction(id, tab, ports.identity, setIntent, current())}
+                    rows={actionRows}
+                    trigger={<Button variant="ghost" size="icon" className="ml-auto shrink-0 text-muted-foreground" aria-label="Thread actions"><MoreHorizontal /></Button>}
+                    onPick={id => pick(id)}
                   />
                 )}
               </div>
             )}
-            {hidden > 0 && (
-              <ItemButton
-                className="local-toggle mb-2 text-muted-foreground"
-                aria-expanded={showFinished}
-                onClick={() => reveal(!showFinished)}
-              >
-                {showFinished ? "Hide" : "Show"} {hidden} finished
+            {sections.length ? sections : hidden && !term ? (
+              // Nothing but finished threads: the list's one row is the way to them.
+              <ItemButton className="local-toggle text-muted-foreground" onClick={() => reveal(true)}>
+                Show {hidden} finished
               </ItemButton>
-            )}
-            {sections.length || hidden ? sections : (
+            ) : (
               <p className="p-2 text-muted-foreground">{term ? "No matching threads" : "No activity in this workspace"}</p>
             )}
           </div>
@@ -365,7 +555,7 @@ function List({
           onOpenChange={open => setMenu({ ...menu, open })}
           // A separate anchor leaves the heading's own press and arrow keys intact.
           trigger={<Button aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0 p-0 opacity-0" style={{ left: menu.left, top: menu.top }} />}
-          onPick={id => runWorkspaceAction(id, tab, ports.identity, setIntent, current())}
+          onPick={id => pick(id, menu.group)}
         />
       )}
       {intent && ports.rail && (

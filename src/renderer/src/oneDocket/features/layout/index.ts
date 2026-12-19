@@ -1,4 +1,5 @@
-import { mergeWorkspaceLayout, parseWorkspaceLayout, type WorkspaceLayout } from "@shared/workspaceLayout";
+import { isWindowKey, mergeWorkspaceLayout, parseWorkspaceLayout, type WorkspaceLayout } from "@shared/workspaceLayout";
+import type { PlaceFold } from "@shared/workspaceLayoutMerge";
 import type { WorkspaceLayoutPush } from "@shared/contract-workspaceLayout";
 import type { EnvLink } from "../../../lib/connection/link";
 import { moveSchemeKeys } from "../../../lib/workspaceScheme";
@@ -7,7 +8,7 @@ import type { WorkspaceKey } from "../../identity";
 import { takeStars } from "../pages/legacy";
 import { reconcileLinks, rememberLinks, resolveWindowKeys, snapshot, type KeyMoves, type Look } from "./snapshot";
 
-export type { LayoutSnapshot, Look } from "./snapshot";
+export type { LayoutSnapshot, Look, Side } from "./snapshot";
 type Answer = Omit<WorkspaceLayoutPush, "push">;
 type Link = Pick<EnvLink, "connected" | "request" | "onPush" | "onOpen">;
 // The host persists choices. A window cache would outlive a revoked grant.
@@ -22,6 +23,7 @@ export function createWorkspaceLayoutStore() {
   let seed: WorkspaceLayout | undefined;
   let identityReady = false;
   let moves: KeyMoves = new Map();
+  const held = new Map<WorkspaceKey, { places?: readonly string[]; folds?: Readonly<Record<string, PlaceFold>> }>();
   let { view, entries } = snapshot(record, moves, true);
   const listeners = new Set<() => void>();
   let send: (() => void) | undefined;
@@ -30,7 +32,7 @@ export function createWorkspaceLayoutStore() {
     if (next === record && follow === following && confirmed === view.confirmed && !remap) return;
     record = next;
     follow = following;
-    ({ view, entries } = snapshot(record, moves, !confirmed || follow, confirmed));
+    ({ view, entries } = snapshot(record, moves, !confirmed || follow, confirmed, held));
     for (const listener of listeners) listener();
   }
 
@@ -184,6 +186,24 @@ export function createWorkspaceLayoutStore() {
       const value = [...new Set(keys.map(key => moves.get(key) ?? key))];
       if (value.length === view.order.length && value.every((key, i) => view.order[i] === key)) return;
       edit({ order: { value, at: stamp(record.order) } });
+    },
+    /** A tab's side column: the order of its places, or how each is folded. Saved with the workspace where this
+     *  window may save; a follower, and a key no other computer knows yet, keep the choice until the window closes. */
+    setSide(tab: WorkspaceKey, change: { places?: readonly WorkspaceKey[]; folds?: Readonly<Record<string, PlaceFold>> }) {
+      const wire = (key: string) => moves.get(key as WorkspaceKey) ?? key;
+      const key = wire(tab) as WorkspaceKey;
+      const places = change.places?.map(wire);
+      const folds = change.folds && Object.fromEntries(Object.entries(change.folds).map(([place, fold]) => [wire(place), fold]));
+      if (follow || [key, ...(places ?? []), ...Object.keys(folds ?? {})].some(isWindowKey)) {
+        held.set(key, { ...held.get(key), ...(places && { places }), ...(folds && { folds }) });
+        return update(record, { remap: true });
+      }
+      held.delete(key);
+      const old = entries.get(key);
+      edit({ workspaces: { [key]: {
+        places: places && { value: places, at: stamp(old?.places) },
+        folds: folds && { value: folds, at: stamp(old?.folds) },
+      } } });
     },
     /** He closed a limit line: his other computers hide it while it shows the same. */
     closeNotice(notice: string, shown: string) {

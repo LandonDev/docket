@@ -1,10 +1,16 @@
 import { isWindowKey, MAX_LAYOUT_KEYS, mergeLayoutEntry, mergeWorkspaceLayout, type LayoutEntry, type WorkspaceLayout } from "@shared/workspaceLayout";
+import type { PlaceFold } from "@shared/workspaceLayoutMerge";
 import { moveSavedOrder, moveSavedState, type WorkspaceKey } from "../../identity";
 
 export type KeyMoves = ReadonlyMap<WorkspaceKey, WorkspaceKey>;
 
 /** `classic`: the colour came from Classic by import, not from a choice made here. */
 export type Look = { color?: number | string | null; mascot?: string | null; classic?: boolean };
+
+/** A tab's side column as he left it: the order of its places and each place's fold. */
+export type Side = { order: readonly string[]; folds: Readonly<Record<string, PlaceFold>> };
+/** Side column choices this window cannot save yet (a follower's, or of a key no other computer knows), by tab. */
+export type HeldSides = ReadonlyMap<WorkspaceKey, { places?: readonly string[]; folds?: Readonly<Record<string, PlaceFold>> }>;
 
 export interface LayoutSnapshot {
   readonly order: readonly WorkspaceKey[];
@@ -14,6 +20,8 @@ export interface LayoutSnapshot {
   /** The limit lines he closed on any of his computers, by notice: what each showed then. */
   readonly closed?: Readonly<Record<string, string>>;
   look?(key: WorkspaceKey): Look;
+  /** A place absent from the order keeps its linked place after the ordered ones; one absent from the folds keeps the default. */
+  side?(key: WorkspaceKey): Side;
   favorites(key: WorkspaceKey, defaults?: readonly string[]): readonly string[];
 }
 
@@ -40,7 +48,7 @@ export function resolveWindowKeys(record: WorkspaceLayout, moves: KeyMoves, wire
   };
 }
 
-export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boolean, confirmed = false) {
+export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boolean, confirmed = false, held?: HeldSides) {
   const rows = new Map(Object.entries(record.workspaces ?? {}) as [WorkspaceKey, LayoutEntry][]);
   const entries = moveSavedState(rows, moves, mergeLayoutEntry);
   const hidden = new Set<WorkspaceKey>();
@@ -54,6 +62,18 @@ export function snapshot(record: WorkspaceLayout, moves: KeyMoves, follow: boole
     look(key) {
       const row = entries.get(moves.get(key) ?? key);
       return { color: row?.color?.value, mascot: row?.mascot?.value, classic: row?.color?.at === 1 || undefined };
+    },
+    side(key) {
+      const id = moves.get(key) ?? key;
+      const row = entries.get(id);
+      const own = held?.get(id);
+      // A place saved under its own key answers under its link once it has one.
+      const now = (place: string) => moves.get(place as WorkspaceKey) ?? place;
+      const folds = own?.folds ?? row?.folds?.value ?? {};
+      return {
+        order: (own?.places ?? row?.places?.value ?? []).map(now),
+        folds: Object.fromEntries(Object.entries(folds).map(([place, fold]) => [now(place), fold])),
+      };
     },
     favorites(key, defaults = []) {
       const flags = entries.get(moves.get(key) ?? key)?.favorites ?? {};

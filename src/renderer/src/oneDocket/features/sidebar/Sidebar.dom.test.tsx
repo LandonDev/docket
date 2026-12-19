@@ -1,20 +1,22 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { unreadByTab, workspaceIdentity } from "../../identity";
+import { unreadByTab, workingByTab, workspaceIdentity } from "../../identity";
 import { workspaceLayout } from "../layout";
 import { registry } from "../../../lib/connection";
 import { sessionStore } from "../../../lib/tcserver/store";
 import * as linkAccess from "../../../lib/linkMay";
 import * as native from "../../../lib/native";
 import { devRenders } from "../../../lib/devRenders";
-import { dayTime } from "../../../lib/duration";
+import { dayShort, dayTime } from "../../../lib/duration";
 import { clockForTest } from "../../../lib/turnClock";
 import { setWorkOn, workSwitch } from "../../../lib/workSwitch";
 import { mixedWorkspaces } from "../activity/membership";
+import { saveFinished } from "../activity/reveal";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow } from "../activity/activity";
 import entry from "./entry";
+import { ownWork } from "@shared/mastersRules";
 import { PLACE, activityRoots, scope, section } from "./scope";
 
 beforeEach(() => {
@@ -22,6 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  for (const key of ["job:lab", "code:box:w", "code:mac:w"] as const) workspaceLayout.setSide(key, { folds: {}, places: [] });
   localStorage.clear();
   vi.restoreAllMocks();
   workSwitch.reset();
@@ -38,7 +41,7 @@ const copies = ["box", "mac"].map(environmentId => ({
 const identity = workspaceIdentity({ ...base, workspaces: copies, links: [] });
 
 function row(id: string, partial: Partial<ActivityRow> = {}) {
-  return {
+  const made = {
     ref: { host: "box", sessionId: id },
     environmentId: "box",
     title: id,
@@ -51,6 +54,8 @@ function row(id: string, partial: Partial<ActivityRow> = {}) {
     model: "gpt-6.3-astra",
     ...partial,
   } as ActivityRow;
+  // As the window's own rows are made (activity.ts): the threads at work a row stands for.
+  return { atWork: ownWork(made), ...made };
 }
 function setup(rows: ActivityRow[], pins: unknown[] = []) {
   const host = { host: "box", state: "online", name: "Box", environmentId: "box", asOf: 100 } as const;
@@ -180,17 +185,27 @@ it("turns each section and batch chevron in place with its expanded state", () =
   show([parent, row("Child", { ...at("api"), master: parent.ref, housed: true }), row("Web build", at("web"))]);
   const section = screen.getByRole("button", { name: /^API/ });
   const batch = screen.getByLabelText("Threads in Master");
-  for (const [button, expanded] of [[batch, false], [section, true]] as const) {
-    // The chevron is the heading's last glyph: a place's mark comes before its name.
-    const chevron = () => [...button.querySelectorAll("svg")].at(-1)!;
-    const glyph = chevron();
+  // The chevron is the control's last glyph: a place's mark comes before its name.
+  const chevron = (button: Element) => [...button.querySelectorAll("svg")].at(-1)!;
+  const glyphs = [chevron(batch), chevron(section)];
+  const reads = (button: Element, expanded: boolean) => {
     expect(button.getAttribute("aria-expanded")).toBe(String(expanded));
-    expect(glyph.classList.contains("rotate-90")).toBe(expanded);
-    fireEvent.click(button);
-    expect(chevron()).toBe(glyph);
-    expect(button.getAttribute("aria-expanded")).toBe(String(!expanded));
-    expect(glyph.classList.contains("rotate-90")).toBe(!expanded);
-  }
+    expect(chevron(button).classList.contains("rotate-90")).toBe(expanded);
+  };
+  reads(batch, false);
+  fireEvent.click(batch);
+  reads(batch, true);
+  // A place steps through three folds: everything, what is at work alone, its heading alone.
+  reads(section, true);
+  expect(section.getAttribute("aria-description")).toBeNull();
+  fireEvent.click(section);
+  reads(section, true);
+  expect(section.getAttribute("aria-description")).toBe("Running only");
+  fireEvent.click(section);
+  reads(section, false);
+  fireEvent.click(section);
+  reads(section, true);
+  expect([chevron(batch), chevron(section)]).toEqual(glyphs);
 });
 
 it("folds a remote child, replaces its pointer and keeps its saved anchors distinct", () => {
@@ -226,7 +241,7 @@ it("folds a remote child, replaces its pointer and keeps its saved anchors disti
   fireEvent.click(screen.getByLabelText("Threads in Master"));
   expect(interest).toHaveBeenLastCalledWith([master.ref]);
 });
-it("places the finish time beside a LifeOS project, and beside the title where the project is a code one", () => {
+it("puts a LifeOS project and the finish time on a resting row's one line, and no code project's name", () => {
   const { ports } = setup([
     row("Filed", { status: "done", projectName: "Pine", lifeosProject: true }),
     row("In code", { status: "idle", projectName: "Oak" }),
@@ -235,15 +250,18 @@ it("places the finish time beside a LifeOS project, and beside the title where t
   fireEvent.click(screen.getByText("Show 2 finished"));
   const times = screen.getAllByText(dayTime(200));
   expect(times).toHaveLength(2);
-  expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
+  // The place joins the name's line, before the time: no second line.
+  const filed = screen.getByText("Filed").closest("button")!;
+  expect(filed.querySelector(".local-heading")?.textContent).toBe("Filed" + "Pine" + dayTime(200));
+  expect(filed.querySelector(".local-details")?.textContent).toBe("");
   // A code project's name is on no row: the row at rest is its name and its time, one line.
   expect(screen.queryByText("Oak")).toBeNull();
   const alone = screen.getByText("In code").closest("button")!;
-  expect(alone.querySelector(".local-heading[data-resting] .tabular-nums")?.textContent).toBe(dayTime(200));
+  expect(alone.querySelector(".local-heading .tabular-nums")?.textContent).toBe(dayTime(200));
   expect(alone.querySelector(".local-details")?.textContent).toBe("");
 });
 
-it("drops only a finished checklist and keeps a completed batch fold", () => {
+it("drops only a finished checklist, and a done master says its count with no fold", () => {
   const parent = row("Release", { status: "done", isMaster: true });
   const { ports } = setup([
     row("Full", { status: "done", done: 7, total: 7 }),
@@ -251,15 +269,17 @@ it("drops only a finished checklist and keeps a completed batch fold", () => {
     parent,
     row("Child", { status: "done", master: parent.ref, housed: true }),
   ]);
+  saveFinished("sidebar", "code:box:w", true);
   render(<Sidebar ports={ports} />);
-  fireEvent.click(screen.getByText("Show 2 finished"));
   expect(screen.queryByText("7 of 7 tasks")).toBeNull();
   expect(screen.getByText("8 of 9 tasks")).toBeTruthy();
   // A list left short at rest keeps its count and loses the bar: a bar is work under way.
   expect(screen.getByText("8 of 9 tasks").parentElement?.querySelector(".local-progress")).toBeNull();
-  expect(screen.getByText("1 thread").parentElement?.querySelector(".local-progress")).toBeNull();
-  fireEvent.click(screen.getByText("1 thread"));
-  expect(screen.getByText("Child")).toBeTruthy();
+  // The master is over: its count stands on its one line, and nothing unfolds. Its board holds its threads.
+  const count = screen.getByText("1 thread");
+  expect(count.closest(".local-heading")).toBeTruthy();
+  expect(screen.queryByLabelText("Threads in Release")).toBeNull();
+  expect(screen.queryByText("Child")).toBeNull();
 });
 
 it("renders both models on one host and separates a closed checklist from a finishing forecast", () => {
@@ -366,24 +386,28 @@ it("counts a master's current pass on its card and names the batch's whole count
   ];
   const { ports, snap } = setup([master, ...old, ...tonight]);
   const view = render(<Sidebar ports={ports} />);
-  const count = screen.getByText("1 of 5 threads");
-  expect(count.parentElement?.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("20%");
-  expect(count.parentElement?.querySelector(".local-all")?.textContent).toBe("57 total");
-  expect(screen.queryByText("53 of 57 threads")).toBeNull();
+  // The pass in words: one landed of the five tonight. Yesterday's 52 are no part of the line.
+  const line = screen.getByLabelText("Threads in Release");
+  expect(screen.getByText("1/5 threads").closest("button")).toBe(line);
+  expect(line.textContent).toBe("1/5 threads");
+  // The bar is the host's estimate, never the count: with none it has no fill.
+  expect(line.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("0%");
+  expect(line.querySelector(".local-progress")?.hasAttribute("data-progress")).toBe(false);
 
   // The pass ends when nothing is live: the whole count alone, no bar and no second number.
-  const rested = { ...snap, rows: [{ ...master, status: "idle" }, ...old, ...tonight.map((t) => ({ ...t, status: "done" }))] };
+  const rested = { ...snap, rows: [{ ...master, status: "idle", atWork: 0 }, ...old, ...tonight.map((t) => ({ ...t, status: "done", atWork: 0 }))] };
   view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => rested } }} />);
+  saveFinished("sidebar", "code:box:w", true);
   const whole = screen.getByText("57 threads");
-  expect(whole.parentElement?.querySelector(".local-progress")).toBeNull();
-  expect(whole.parentElement?.querySelector(".local-all")).toBeNull();
+  expect(whole.closest("[data-thread-row]")?.querySelector(".local-progress")).toBeNull();
+  expect(screen.queryByLabelText("Threads in Release")).toBeNull();
 });
 it("gives a pass of the whole batch one number, and counts a thread to start as part of it", () => {
   const master = row("First", { isMaster: true, status: "running", pendingChildren: [{ ref: { host: "box", sessionId: "Queued" }, title: "Queued", status: "queued" }] });
   const done = row("Done", { master: master.ref, housed: true, status: "done", createdAt: 10, updatedAt: 40 });
   const live = row("Live", { master: master.ref, housed: true, createdAt: 10, updatedAt: 50 });
   render(<Sidebar ports={setup([master, done, live]).ports} />);
-  expect(screen.getByText("1 of 3 threads").parentElement?.querySelector(".local-all")).toBeNull();
+  expect(screen.getByLabelText("Threads in First").textContent).toBe("1/3 threads");
 });
 it("keeps nested batches reachable in reverse arrival order and counts only closed children", () => {
   const root = row("Root", { isMaster: true, status: "idle" });
@@ -391,7 +415,7 @@ it("keeps nested batches reachable in reverse arrival order and counts only clos
   const leaf = row("Leaf", { master: sub.ref, housed: true, latestStep: "Inspect output", currentTask: "Run checks" });
   const { ports, interest, openThread, snap } = setup([leaf, sub, root]);
   const view = render(<Sidebar ports={ports} />);
-  expect(screen.getByText("0 of 1 thread")).toBeTruthy();
+  expect(screen.getByText("0/1 thread")).toBeTruthy();
   const first = screen.getByText("Root").closest("button")!;
   first.focus();
   fireEvent.keyDown(first, { key: "ArrowRight" });
@@ -409,7 +433,10 @@ it("keeps nested batches reachable in reverse arrival order and counts only clos
   expect(ports.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: leaf.ref, workspaceKey: "code:box:w" }));
   const next = { ...snap, rows: [{ ...root, status: "running" }, { ...leaf, status: "done" }, sub] };
   view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => next } }} />);
-  expect(screen.getAllByText("1 thread")).toHaveLength(2);
+  // The sub-master is over with its thread: it folds under the root's Finished row.
+  expect(screen.getAllByText("1 thread")).toHaveLength(1);
+  expect(screen.queryByText("Sub")).toBeNull();
+  expect(screen.getByLabelText("Finished threads in Root").textContent).toBe("Finished1");
   fireEvent.click(screen.getByLabelText("Threads in Root"));
   expect(interest).toHaveBeenLastCalledWith([root.ref]);
 });
@@ -505,24 +532,29 @@ it("marks failures and requests with the cause, omits a lone computer and dates 
   ]);
   render(<Sidebar ports={ports} />);
   expect(screen.getByText("Usage cap").closest('[data-state="failed"]')?.textContent).toContain("Failed");
-  expect(screen.getByText("Approve Bash").closest('[data-state="waiting"]')?.textContent).toContain("Needs you");
+  // Under the group's heading a need is its mark and its words.
+  const need = screen.getByText("Approve Bash").closest(".local-need")!;
+  expect(need.querySelector('[data-state="waiting"]')).toBeTruthy();
+  expect(need.textContent).toBe("Approve Bash");
+  expect(need.closest("section")?.querySelector("h2")?.textContent).toBe("Needs you1");
   expect(screen.queryByText("Box")).toBeNull();
   expect(screen.getByText("Read this").closest("button")?.textContent).toMatch(/\d+:\d{2}/);
 });
 
-it("says what a held send needs after Needs you, and keeps the last task on the second line", () => {
+it("says what a held send needs beside the amber mark, and keeps the last task on the second line", () => {
   const { ports } = setup([row("Draft", { status: "idle", needsYou: true, actionPending: true, heldNeed: "2 mails to send", latestStep: "Wrote both replies" })]);
   render(<Sidebar ports={ports} />);
-  const mark = screen.getByText("2 mails to send").closest('[data-state="waiting"]');
-  expect(mark?.textContent).toBe("Needs you2 mails to send");
+  const need = screen.getByText("2 mails to send").closest(".local-need")!;
+  expect(need.querySelector('[data-state="waiting"]')).toBeTruthy();
+  expect(need.textContent).toBe("2 mails to send");
   expect(screen.getAllByText("2 mails to send")).toHaveLength(1);
+  expect(screen.getByText("Wrote both replies")).toBeTruthy();
 });
 
-it("says what a thread's agent waits on him for after Needs you, before any held send, while the thread works", () => {
+it("says what a thread's agent waits on him for, before any held send, while the thread works", () => {
   const { ports } = setup([row("Build", { status: "running", needsYou: true, actionPending: true, askNeed: "An agent has a question", heldNeed: "1 mail to send", latestStep: "Reading the brief" })]);
   render(<Sidebar ports={ports} />);
-  const mark = screen.getByText("An agent has a question").closest('[data-state="waiting"]');
-  expect(mark?.textContent).toBe("Needs youAn agent has a question");
+  expect(screen.getByText("An agent has a question").closest(".local-need")?.textContent).toBe("An agent has a question");
   expect(screen.queryByText("1 mail to send")).toBeNull();
 });
 
@@ -548,12 +580,13 @@ it("uses the rail rename handler on a double click while the thread’s computer
   }
 });
 
-it("remembers revealed rows by workspace and window, including a workspace with only history", () => {
+it("remembers revealed rows by workspace and window, including a workspace with only history", async () => {
   const slot = vi.spyOn(native, "windowSlot").mockReturnValue("first");
   const { ports, interest } = setup([
     row("Report", { status: "idle", readAt: 200 }),
     row("Earlier", { status: "done", readAt: 200, workspace: remote, ref: { host: "mac", sessionId: "old" } }),
   ]);
+  ports.workspaceLinks = { identity, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() } as never;
   const view = render(<Sidebar ports={ports} />);
   expect(interest).toHaveBeenLastCalledWith([]);
   fireEvent.click(screen.getByRole("button", { name: "Show 1 finished" }));
@@ -567,7 +600,12 @@ it("remembers revealed rows by workspace and window, including a workspace with 
   view.rerender(<Sidebar ports={other} />);
   slot.mockReturnValue("first");
   view.rerender(<Sidebar ports={ports} />);
-  fireEvent.click(screen.getByText("Hide 1 finished"));
+  // Shown, the switch is the one row of the head's menu that speaks of finished threads.
+  expect(screen.queryByText(/finished$/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Thread actions" }));
+  const hide = await screen.findByRole("menuitemcheckbox", { name: /Show finished threads/ });
+  expect(hide.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(hide);
   expect(screen.queryByText("Report")).toBeNull();
   view.unmount();
   render(<Sidebar ports={ports} />);
@@ -597,9 +635,9 @@ it("drops a newly read result without rendering its neighbor and uses the latest
   const { ports } = setup([first, second]);
   const view = render(<Sidebar ports={ports} />);
   const before = devRenders.activityLine;
-  const next = setup([{ ...first }, { ...second, status: "done", readAt: 200 }]);
+  const next = setup([{ ...first }, { ...second, status: "done", readAt: 200, atWork: 0 }]);
   view.rerender(<Sidebar ports={next.ports} />);
-  expect(screen.getByText("Show 1 finished")).toBeTruthy();
+  expect(screen.queryByText("Second")).toBeNull();
   expect(devRenders.activityLine).toBe(before);
   fireEvent.click(screen.getByText("First"));
   expect(next.navigate).toHaveBeenCalledWith(expect.objectContaining({ thread: first.ref }));
@@ -645,8 +683,8 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
     row("Later", { status: "queued", latestStep: "After Build" }),
     row("Rested", { status: "done", readAt: 300, updatedAt: 300, latestStep: "All checks pass", activeElapsed: 60_000 }),
   ]);
+  saveFinished("sidebar", "code:box:w", true);
   render(<Sidebar ports={ports} />);
-  fireEvent.click(screen.getByText("Show 1 finished"));
   const card = (title: string) => screen.getByText(title).closest(".local-entry")!;
   for (const title of ["Build", "Ask", "News", "Later"]) {
     expect(card(title).hasAttribute("data-dormant"), title).toBe(false);
@@ -654,7 +692,9 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
   }
   expect(card("Build").textContent).toContain("Run checks");
   expect(screen.getByText("3 of 5 tasks").parentElement?.querySelector(".local-progress")).toBeTruthy();
-  expect(card("Ask").textContent).toContain("Needs you");
+  // What needs him stands in the group at the top, with what it needs.
+  expect(card("Ask").closest("section")?.hasAttribute("data-needs")).toBe(true);
+  expect(card("Ask").textContent).toContain("Approve Bash");
   expect(card("Later").textContent).toContain("Queued");
   expect(card("News").textContent).toContain("Renamed the trails");
   expect(screen.getByText("News").className).toContain("font-semibold");
@@ -664,18 +704,21 @@ it("draws a read thread at rest as one quiet line and keeps the card of every ot
   expect(screen.getByText("Rested").className).toContain("font-normal");
 });
 
-it("keeps a resting master's threads, the open row's mark and a LifeOS project's name on a quiet line", () => {
+it("keeps a resting master's count, the open row's mark and a LifeOS project's name on one quiet line", () => {
   const lead = row("Lead", { isMaster: true, status: "idle", readAt: 300 });
   const far = row("Elsewhere", { status: "done", readAt: 300, projectName: "Pine", lifeosProject: true });
   const { ports } = setup([lead, row("Child", { status: "done", master: lead.ref, housed: true }), far]);
   const view = render(<Sidebar ports={{ ...ports, getRoute: () => ({ ...route, kind: "thread", thread: far.ref }) }} />);
   const master = screen.getByText("Lead").closest(".local-entry")!;
   expect(master.hasAttribute("data-dormant")).toBe(true);
-  expect(master.querySelector(".local-batch")?.textContent).toBe("1 thread");
+  // No fold and no second line: the count stands before the time, which is the day alone beside it.
+  expect(master.querySelector(".local-batch")).toBeNull();
+  expect(master.querySelector(".local-heading")?.textContent).toBe("Lead" + "1 thread" + dayShort(200));
+  expect(master.querySelector(".local-details")?.textContent).toBe("");
   const open = screen.getByText("Elsewhere").closest(".local-entry")!;
   expect(open.matches("[data-dormant][data-current]")).toBe(true);
   expect(screen.getByText("Pine").className).not.toContain("text-foreground");
-  expect(screen.getByText("Pine").closest(".local-pair")?.textContent).toBe("Pine" + dayTime(200));
+  expect(screen.getByText("Pine").closest(".local-heading")?.textContent).toBe("Elsewhere" + "Pine" + dayTime(200));
   // The same thread at work is a card again, its project in full ink.
   const busy = setup([{ ...far, status: "running" }]);
   view.rerender(<Sidebar ports={busy.ports} />);
@@ -691,6 +734,7 @@ it("shows an unread result when the master is missing without adding a tab badge
   expect(unreadByTab(identity, activityRoots(undefined, snap, undefined, {}, 0).values()).size).toBe(0);
   view.rerender(<Sidebar ports={setup([{ ...child, readAt: 200 }]).ports} />);
   expect(screen.queryByText("Report")).toBeNull();
+  // Nothing but finished threads: the list's one row is the way to them.
   expect(screen.getByText("Show 1 finished")).toBeTruthy();
 });
 
@@ -713,10 +757,21 @@ function linked() {
   };
   return { model, at, show };
 }
-const heads = () => [...document.querySelectorAll(".local-section")].map(el => el.textContent);
+/** Each place's heading: its name and its count. */
+const heads = () => [...document.querySelectorAll("button.local-section")].map(el =>
+  (el.querySelector(".font-semibold")?.textContent ?? "") + (el.querySelector(".font-semibold + span")?.textContent ?? ""));
+/** Step a place's heading until it is folded as asked. */
+const heading = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>("button.local-section")].find(el => el.querySelector(".font-semibold")?.textContent === name)!;
+function fold(name: RegExp | string, to: "open" | "running" | "closed") {
+  const head = () => typeof name === "string" ? heading(name) : screen.getByRole("button", { name });
+  for (let press = 0; press < 3 && head().closest("section")?.dataset.fold !== to; press++) fireEvent.click(head());
+  expect(head().closest("section")?.dataset.fold).toBe(to);
+}
+const needs = () => document.querySelector<HTMLElement>("section[data-needs]");
 const titles = (scopeEl: ParentNode = document) => [...scopeEl.querySelectorAll(".local-title")].map(el => el.textContent);
 
-it("divides a tab of several projects by project, the job first and repos in link order", () => {
+it("divides a tab of several projects by project under what needs him, the job first and repos in link order", () => {
   const { model, at, show } = linked();
   const rows = [
     row("Docs idle", { ...at("docs"), status: "queued", updatedAt: 900 }),
@@ -726,12 +781,16 @@ it("divides a tab of several projects by project, the job first and repos in lin
     row("Mail", { ...at("job"), scope: "work" }),
   ];
   const { snap } = show(rows);
-  expect(heads()).toEqual(["Lab1", "WEB2", "API1", "DOCS1"]);
-  // A thread's state orders it inside its project and stays on its own row.
-  expect(titles(document.querySelectorAll("section")[1])).toEqual(["Web ask", "Web build"]);
-  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Web ask");
-  // No row repeats the project its section already names.
-  for (const name of ["Lab", "WEB", "API", "DOCS"]) expect(screen.getAllByText(name)).toHaveLength(1);
+  expect(heads()).toEqual(["Lab1", "WEB1", "API1", "DOCS1"]);
+  // The thread that needs him leaves its project for the group at the top, which names the project it is of.
+  expect(document.querySelector("section")).toBe(needs());
+  expect(needs()!.querySelector("h2")?.textContent).toBe("Needs you1");
+  expect(titles(needs()!)).toEqual(["Web ask"]);
+  expect(needs()!.querySelector(".local-thread [data-project-mark]")?.parentElement?.textContent).toBe("WEB");
+  expect(titles(document.querySelectorAll("section")[2])).toEqual(["Web build"]);
+  // No row under a heading repeats the project that heading names.
+  for (const name of ["Lab", "API", "DOCS"]) expect(screen.getAllByText(name)).toHaveLength(1);
+  expect(screen.getAllByText("WEB")).toHaveLength(2);
   const view = scope("job:lab", model, snap, undefined, {}, 0, true);
   expect([...view.projects!.values()]).toEqual(["Lab", "WEB", "API", "DOCS"]);
   // An update moves a row inside its project and never moves a project.
@@ -739,11 +798,15 @@ it("divides a tab of several projects by project, the job first and repos in lin
   expect([...scope("job:lab", model, later, undefined, {}, 0, true).groups.keys()]).toEqual([...view.groups.keys()]);
 });
 
-it("gives a project with nothing to show no room and a single project no heading", () => {
-  const { at, show } = linked();
-  show([row("Api build", at("api")), row("Docs done", { ...at("docs"), status: "done", readAt: 200 })]);
+it("gives a project with nothing to show no room and a single project no heading", async () => {
+  const { model, at } = linked();
+  const made = setup([row("Api build", at("api")), row("Docs done", { ...at("docs"), status: "done", readAt: 200 })]);
+  const workspaceLinks = { identity: model, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
+    getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
   expect(heads()).toEqual(["API1"]);
-  fireEvent.click(screen.getByRole("button", { name: "Show 1 finished" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thread actions" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Show finished threads/ }));
   expect(heads()).toEqual(["API1", "DOCS1"]);
   cleanup();
   const { ports } = setup([row("Alone")]);
@@ -775,25 +838,32 @@ it("keeps a master's threads under it and names the other project they run in", 
   expect(titles()).toEqual(["Far child"]);
 });
 
-it("says Needs you on a folded master, and on a folded project, when a thread inside needs him", () => {
+it("lists a batch thread that needs him once, in the group at the top, naming its master and its place", () => {
   const { at, show } = linked();
   const master = row("Batch", { ...at("api"), isMaster: true, status: "idle" });
   show([
     master,
-    row("Asker", { ...at("web"), master: master.ref, housed: true, needsYou: true, status: "idle" }),
+    row("Asker", { ...at("web"), master: master.ref, housed: true, needsYou: true, status: "idle", latestStep: "Approve the plan" }),
     row("Web build", at("web")),
   ]);
-  // The batch starts folded: its master's line carries the mark its thread would.
-  expect(titles()).toEqual(["Web build", "Batch"]);
-  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Batch");
-  // Open, the thread says it itself and the master's line stops repeating it.
-  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
-  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Asker");
-  // Folding the project moves the one mark to its heading; a project with none shows none.
-  fireEvent.click(screen.getByRole("button", { name: /^API/ }));
-  expect(screen.getByText("Needs you").closest(".local-section")?.textContent).toContain("API");
-  fireEvent.click(screen.getByRole("button", { name: /^WEB/ }));
+  expect(titles()).toEqual(["Asker", "Web build", "Batch"]);
+  expect(titles(needs()!)).toEqual(["Asker"]);
+  const asker = screen.getByText("Asker").closest(".local-thread")!;
+  // By itself, with its master named and the repo it runs in.
+  expect(asker.querySelector("[aria-label='Master']")?.parentElement?.textContent).toBe("Batch");
+  expect(asker.querySelector("[data-project-mark]")?.parentElement?.textContent).toBe("WEB");
+  // The need is said once: the group's heading. Its master's row and its project's heading say nothing of it.
   expect(screen.getAllByText("Needs you")).toHaveLength(1);
+  const batch = [...document.querySelectorAll(".local-title")].find(el => el.textContent === "Batch")!.closest(".local-entry")!;
+  expect(batch.querySelector('[data-state="waiting"]')).toBeNull();
+  // Unfolded, the master lists it no second time.
+  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
+  expect(titles()).toEqual(["Asker", "Web build", "Batch"]);
+  // No fold hides it.
+  fold(/^API/, "closed");
+  fold(/^WEB/, "closed");
+  expect(titles()).toEqual(["Asker"]);
+  expect(document.querySelector(".local-section [data-state='waiting']")).toBeNull();
 });
 
 it("marks a failed thread once in a tab listed by project", () => {
@@ -801,7 +871,9 @@ it("marks a failed thread once in a tab listed by project", () => {
   // A failed thread needs him itself: its own mark says so, and no second one joins it.
   show([row("Broke", { ...at("web"), needsYou: true, status: "error", readAt: 0 }), row("Api one", at("api"))]);
   expect(screen.getByText("Failed").closest(".local-thread")?.textContent).toContain("Broke");
-  expect(screen.queryByText("Needs you")).toBeNull();
+  // The one Needs you is the heading of the group it stands in.
+  expect(screen.getAllByText("Needs you")).toHaveLength(1);
+  expect(screen.getByText("Broke").closest("section")).toBe(needs());
 });
 
 it("folds and pages one project at a time and steps through rows across projects", () => {
@@ -823,14 +895,14 @@ it("folds and pages one project at a time and steps through rows across projects
   fireEvent.keyDown(first, { key: "ArrowUp" });
   expect(document.activeElement?.textContent).toContain("Web 41");
   const docs = document.querySelectorAll("section")[2].querySelector<HTMLElement>(".local-thread")!;
-  fireEvent.click(screen.getByRole("button", { name: /^API/ }));
+  fold(/^API/, "closed");
   docs.focus();
   fireEvent.keyDown(docs, { key: "ArrowUp" });
   expect(document.activeElement?.textContent).toContain("Web 41");
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
   expect(document.activeElement).toBe(docs);
-  fireEvent.click(screen.getByRole("button", { name: /^API/ }));
-  fireEvent.click(screen.getByRole("button", { name: /^WEB/ }));
+  fold(/^API/, "open");
+  fold(/^WEB/, "closed");
   expect(titles()).toEqual(["Api one", "Api two", "Docs one"]);
   expect(screen.getByRole("button", { name: /^WEB/ }).getAttribute("aria-expanded")).toBe("false");
 });
@@ -868,21 +940,24 @@ it("marks each project heading with its own mark and opens that project's menu f
   layout.mockRestore();
 });
 
-it("opens no empty menu from the heading of a project this computer may not change", () => {
+it("offers the fold and the order, and nothing else, from the heading of a project this computer may not change", async () => {
   const { model, at } = linked();
-  const made = setup([row("Api build", at("api"))]);
+  const made = setup([row("Api build", at("api")), row("Docs build", at("docs"))]);
   const workspaceLinks = { identity: model, links: [], state: () => "readonly" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
   const holds = vi.spyOn(registry, "holds").mockReturnValue(true);
   const may = vi.spyOn(linkAccess, "linkMay").mockReturnValue(false);
   render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
     getRoute: () => ({ version: 2, kind: "workspace", workspaceKey: "job:lab" }) } as FramePorts} />);
-  fireEvent.contextMenu(document.querySelector(".local-section [data-project-mark]")!.closest(".local-section")!);
-  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.contextMenu(screen.getByRole("button", { name: /^API/ }));
+  expect(await screen.findByRole("menu", { name: "API project options" })).toBeTruthy();
+  expect(screen.getAllByRole("menuitemcheckbox").map(item => [item.textContent, item.getAttribute("aria-checked")]))
+    .toEqual([["Open", "true"], ["Show running only", "false"], ["Close", "false"]]);
+  expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Move up", "Move down"]);
   holds.mockRestore();
   may.mockRestore();
 });
 
-it("lists a tab of one place under no heading, its masters first and a gap before the other threads", () => {
+it("lists a tab of one place under no heading: what needs him, what is at work with its masters first, then what rests", () => {
   const live = row("Live master", { isMaster: true, createdAt: 10 });
   const newer = row("Newer master", { isMaster: true, status: "idle", needsYou: true, createdAt: 20 });
   const rested = row("Rested master", { isMaster: true, status: "idle", readAt: 300, createdAt: 30 });
@@ -895,29 +970,34 @@ it("lists a tab of one place under no heading, its masters first and a gap befor
     newer,
   ]);
   render(<Sidebar ports={ports} />);
-  // No heading says a state or names the place: each row says its own.
+  // No heading names the place, and none says a state but the group of what needs him.
   expect(heads()).toEqual([]);
   for (const word of ["Running", "Unread", "Recent", "Masters", "Threads"]) expect(screen.queryByText(word), word).toBeNull();
-  expect(titles()).toEqual(["Newer master", "Live master", "Rested master", "Ask", "Build", "News"]);
-  // The masters stand together; the first other thread is the row after them.
+  expect(titles()).toEqual(["Ask", "Newer master", "Live master", "Build", "Rested master", "News"]);
+  expect(titles(needs()!)).toEqual(["Ask", "Newer master"]);
+  // What is at work leads, its master first; the masters at rest stand together, then the other threads.
+  expect(titles(document.querySelector(".local-working")!)).toEqual(["Live master", "Build"]);
   const masters = document.querySelector(".local-masters")!;
-  expect(titles(masters)).toEqual(["Newer master", "Live master", "Rested master"]);
-  expect(titles(masters.nextElementSibling!)).toEqual(["Ask"]);
+  expect(titles(masters)).toEqual(["Rested master"]);
+  expect(titles(masters.nextElementSibling!)).toEqual(["News"]);
   expect(document.querySelectorAll(".local-masters")).toHaveLength(1);
 });
 
-it("says Needs you on a folded master in a tab of one place, and stops when the thread shows", () => {
+it("lists a batch thread that needs him in the group and not under its master, in a tab of one place", () => {
   const master = row("Batch", { isMaster: true, status: "idle" });
   const { ports } = setup([master, row("Asker", { master: master.ref, housed: true, needsYou: true, status: "idle" })]);
   render(<Sidebar ports={ports} />);
-  expect(titles()).toEqual(["Batch"]);
-  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Batch");
-  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
+  expect(titles()).toEqual(["Asker", "Batch"]);
+  expect(titles(needs()!)).toEqual(["Asker"]);
+  // One place: the tab names it, so the row names its master alone.
+  expect(needs()!.querySelector("[data-project-mark]")).toBeNull();
+  expect(needs()!.querySelector("[aria-label='Master']")?.parentElement?.textContent).toBe("Batch");
   expect(screen.getAllByText("Needs you")).toHaveLength(1);
-  expect(screen.getByText("Needs you").closest(".local-thread")?.textContent).toContain("Asker");
+  fireEvent.click(screen.getByRole("button", { name: "Threads in Batch" }));
+  expect(titles()).toEqual(["Asker", "Batch"]);
 });
 
-it("steps with the arrow keys from a master across the gap and on into the next place", () => {
+it("steps with the arrow keys from what is at work across the gap to a resting master and on into the next place", () => {
   const { at, show } = linked();
   show([
     row("Api thread", at("api")),
@@ -925,14 +1005,14 @@ it("steps with the arrow keys from a master across the gap and on into the next 
     row("Docs thread", at("docs")),
   ]);
   const stop = (title: string) => screen.getByText(title).closest<HTMLElement>(".local-thread")!;
-  stop("Api master").focus();
+  stop("Api thread").focus();
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-  expect(document.activeElement).toBe(stop("Api thread"));
+  expect(document.activeElement).toBe(stop("Api master"));
   fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
   expect(document.activeElement).toBe(stop("Docs thread"));
   fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
   fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
-  expect(document.activeElement).toBe(stop("Api master"));
+  expect(document.activeElement).toBe(stop("Api thread"));
   // One stop in a place, whichever side of the gap it is on.
   expect(document.querySelectorAll("section")[0].querySelectorAll("[tabindex='0']")).toHaveLength(1);
 });
@@ -946,7 +1026,7 @@ it("never cuts a master at the 40-row page: the page counts the other threads", 
   expect(titles()).toHaveLength(43);
   expect(screen.getByText("Run 49")).toBeTruthy();
   expect(screen.queryByText("Run 50")).toBeNull();
-  expect(interest).toHaveBeenLastCalledWith([...masters, ...rows.slice(0, 40)].map((item) => item.ref));
+  expect(interest).toHaveBeenLastCalledWith([...rows.slice(0, 40), ...masters].map((item) => item.ref));
   fireEvent.click(screen.getByRole("button", { name: "Show more threads" }));
   expect(titles()).toHaveLength(48);
 });
@@ -983,7 +1063,7 @@ it("offers no Clear for a need on a computer this window does not link to, or on
   expect(screen.queryByRole("button", { name: "Clear Needs you for Raised" })).toBeNull();
 });
 
-it("clears a folded batch's needs from the row that carries their mark, and leaves an open batch's to its own rows", async () => {
+it("clears a batch thread's need from its own row in the group, and offers none on its master", async () => {
   const request = vi.fn(async () => ({}));
   vi.spyOn(registry, "holds").mockReturnValue(true);
   vi.spyOn(registry, "link").mockReturnValue({ request } as never);
@@ -993,15 +1073,16 @@ it("clears a folded batch's needs from the row that carries their mark, and leav
   const child = row("Child ask", { ...at("api"), master: master.ref, housed: true, status: "waiting", needsYou: true });
   child.clear = [{ ref: child.ref, own: "waiting" }];
   show([master, child]);
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Release" }));
+  expect(screen.queryByRole("button", { name: "Clear Needs you for Release" })).toBeNull();
+  const clear = screen.getByRole("button", { name: "Clear Needs you for Child ask" });
+  // The row keeps a slot for it, so nothing moves when it shows.
+  expect(clear.closest(".local-entry")?.hasAttribute("data-lifted")).toBe(true);
+  fireEvent.click(clear);
   await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
   expect(request).toHaveBeenCalledWith("session.clearNeed", { items: [{ sessionId: "Child ask", own: "waiting" }] }, { retry: false });
-  fireEvent.click(screen.getByLabelText("Threads in Release"));
-  expect(screen.queryByRole("button", { name: "Clear Needs you for Release" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Clear Needs you for Child ask" })).toBeTruthy();
 });
 
-it("keeps Clear and the thread controls in a tab of one place: a master's own need among the masters, a folded master's, and the head", async () => {
+it("keeps Clear and the thread controls in a tab of one place: each need on its own row in the group, and the head", async () => {
   const request = vi.fn(async () => ({}));
   vi.spyOn(registry, "holds").mockReturnValue(true);
   vi.spyOn(registry, "link").mockReturnValue({ request } as never);
@@ -1015,16 +1096,14 @@ it("keeps Clear and the thread controls in a tab of one place: a master's own ne
   const workspaceLinks = { identity, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
   render(<Sidebar ports={{ ...made.ports, workspaceLinks } as FramePorts} />);
   expect(heads()).toEqual([]);
-  // Both masters carry the cross inside their block: one for its own need, one for the thread it hides.
-  const masters = document.querySelector(".local-masters")!;
-  expect(titles(masters)).toEqual(["Failed master", "Batch"]);
-  expect([...masters.querySelectorAll("button[aria-label^='Clear Needs you']")].map(el => el.getAttribute("aria-label")))
-    .toEqual(["Clear Needs you for Failed master", "Clear Needs you for Batch"]);
-  expect(screen.queryByRole("button", { name: "Clear Needs you for Build" })).toBeNull();
+  // A master's own need and a batch thread's stand in the group, each with its own cross; no other row has one.
+  expect(titles(needs()!)).toEqual(["Asker", "Failed master"]);
+  expect([...document.querySelectorAll("button[aria-label^='Clear Needs you']")].map(el => [el.getAttribute("aria-label"), !!el.closest("section[data-needs]")]))
+    .toEqual([["Clear Needs you for Asker", true], ["Clear Needs you for Failed master", true]]);
   fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Failed master" }));
   await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
   expect(request).toHaveBeenLastCalledWith("session.clearNeed", { items: [{ sessionId: "Failed master", own: "failed" }] }, { retry: false });
-  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Batch" }));
+  fireEvent.click(screen.getByRole("button", { name: "Clear Needs you for Asker" }));
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   expect(request).toHaveBeenLastCalledWith("session.clearNeed", { items: [{ sessionId: "Asker", own: "waiting" }] }, { retry: false });
   expect(made.openThread).not.toHaveBeenCalled();
@@ -1043,9 +1122,288 @@ it("holds the workspace's thread controls in one menu at its head, and none on t
   expect(await screen.findByRole("menu", { name: "Lab thread actions" })).toBeTruthy();
   expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual([
     "Mark all read", "Pause all…", "Resume all", "Stop all…", "Archive done…", "Archive dormant threads…",
+    // Every place of the tab at once.
+    "Show running only", "Open all", "Close all",
   ]);
   view.unmount();
   render(<Sidebar ports={{ ...made.ports, identity: model, workspaceLinks,
     getRoute: () => ({ version: 2, kind: "chats", workspaceKey: "chats" }) } as FramePorts} />);
   expect(screen.queryByRole("button", { name: "Thread actions" })).toBeNull();
+});
+
+// A job with six repos: a tab of seven places, more than a column lists open by default.
+function wide() {
+  const job = { ...copies[0], kind: "work" as const, sector: "lab", id: "job", name: "Lab", git: false };
+  const names = ["r1", "r2", "r3", "r4", "r5", "r6"];
+  const repos = names.map((id, index) => ({ ...copies[0], id, name: id.toUpperCase(), path: "/" + id, createdAt: index }));
+  const links = names.map((id, index) => ({
+    id, workHost: "box", workWorkspaceId: "job", workName: "Lab", workSector: "lab",
+    codeHost: "box", codeWorkspaceId: id, codeLinkId: null, codeName: id.toUpperCase(), madeAt: index + 1,
+  }));
+  const model = workspaceIdentity({ ...base, workspaces: [job, ...repos], links });
+  const workspaceLinks = { identity: model, links: [], state: () => "ready" as const, retry: vi.fn(), remove: vi.fn(), add: vi.fn() };
+  const at = (workspaceId: string) => ({ workspace: { host: "box", workspaceId } });
+  const show = (rows: ActivityRow[], selected?: string) => {
+    const made = setup(rows);
+    const getRoute = (): Route => selected
+      ? { version: 2, kind: "thread", workspaceKey: "job:lab", thread: { host: "box", sessionId: selected } }
+      : { version: 2, kind: "workspace", workspaceKey: "job:lab" };
+    const ports = { ...made.ports, identity: model, workspaceLinks, getRoute } as FramePorts;
+    return { ...made, ports, view: render(<Sidebar ports={ports} />) };
+  };
+  return { model, at, show };
+}
+const folds = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>("section[data-fold]")].map(el =>
+  [el.querySelector(".font-semibold")?.textContent, el.dataset.fold]));
+const rested = (partial: Partial<ActivityRow> = {}): Partial<ActivityRow> => ({ status: "queued", ...partial });
+
+it("adds the headings' working counts up to the tab's own number, whatever each place's fold", async () => {
+  const { model, at, show } = wide();
+  const master = row("Batch", { ...at("r2"), isMaster: true, status: "idle" });
+  const asking = row("Lead", { ...at("r3"), isMaster: true, status: "idle", needsYou: true });
+  const rows = [
+    row("R1 run", at("r1")),
+    master,
+    ...["a", "b"].map(id => row("Batch " + id, { ...at("r2"), master: master.ref, housed: true })),
+    row("Batch ask", { ...at("r2"), master: master.ref, housed: true, needsYou: true }),
+    asking,
+    row("Lead run", { ...at("r3"), master: asking.ref, housed: true }),
+    row("R4 rest", { ...at("r4"), ...rested() }),
+    row("Mail", { ...at("job"), scope: "work" }),
+  ];
+  const { snap } = show(rows);
+  const whole = workingByTab(model, activityRoots(undefined, snap, undefined, {}, 0).values()).get("job:lab");
+  expect(whole).toBe(6);
+  const shown = () => [...document.querySelectorAll(".local-work")].reduce((sum, el) => sum + Number(el.lastElementChild?.textContent), 0);
+  const marks = () => Object.fromEntries([...document.querySelectorAll(".local-work")].map(el =>
+    [el.closest("button, h2")?.querySelector(".font-semibold")?.textContent, el.getAttribute("aria-label")]));
+  // A thread at work that needs him, and a master that needs him with its thread at work, count under the group.
+  expect(marks()).toEqual({ "Needs you": "2 working", Lab: "1 working", R1: "1 working", R2: "2 working" });
+  expect(shown()).toBe(whole);
+  expect(needs()!.querySelector("h2")?.textContent).toBe("Needs you22");
+  for (const all of ["Close all", "Open all", "Show running only"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Thread actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: all }));
+    expect(shown(), all).toBe(whole);
+    // No fold hides what needs him.
+    expect(titles(needs()!)).toEqual(["Batch ask", "Lead"]);
+  }
+});
+
+it("starts a tab of many places on what is at work alone and a tab of few open, and remembers each place's fold", () => {
+  const few = linked();
+  few.show([row("Api run", few.at("api")), row("Api rest", { ...few.at("api"), ...rested() }), row("Web rest", { ...few.at("web"), ...rested() })]);
+  expect(folds()).toEqual({ WEB: "open", API: "open" });
+  cleanup();
+  const { at, show } = wide();
+  const rows = [
+    row("R1 run", at("r1")), row("R1 rest", { ...at("r1"), ...rested() }), row("R1 news", { ...at("r1"), status: "done", readAt: 0 }),
+    row("R2 rest", { ...at("r2"), ...rested() }),
+    row("R3 run", at("r3")),
+  ];
+  const first = show(rows);
+  expect(folds()).toEqual({ R1: "running", R2: "running", R3: "running" });
+  // What is at work, then one row for the rest of the place. A place with nothing at work is its heading alone,
+  // and says what is unread under it.
+  expect(titles()).toEqual(["R1 run", "R3 run"]);
+  const r1 = heading("R1");
+  expect(r1.getAttribute("aria-expanded")).toBe("true");
+  expect(r1.querySelector(".local-marks")?.textContent).toBe("1 unread1");
+  expect(heading("R2").getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: /more in R3/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show 2 more in R1" }));
+  expect(folds()).toEqual({ R1: "open", R2: "running", R3: "running" });
+  expect(titles()).toEqual(["R1 run", "R1 news", "R1 rest", "R3 run"]);
+  expect(r1.querySelector(".local-marks")?.textContent).toBe("1");
+  // With nothing at work the middle fold shows what the closed one does, so its press opens it.
+  fireEvent.click(heading("R2"));
+  expect(folds().R2).toBe("open");
+  fireEvent.click(heading("R3"));
+  expect(folds().R3).toBe("closed");
+  expect(titles()).toEqual(["R1 run", "R1 news", "R1 rest", "R2 rest"]);
+  // A new window reads the same choices: they are the workspace's, not this list's.
+  first.view.unmount();
+  show(rows);
+  expect(folds()).toEqual({ R1: "open", R2: "open", R3: "closed" });
+  expect(workspaceLayout.getSnapshot().side?.("job:lab").folds).toEqual({ "code:box:r1": "open", "code:box:r2": "open", "code:box:r3": "closed" });
+});
+
+it("keeps the open thread in sight in a place folded to what is at work, and hides it in a closed one", () => {
+  const { at, show } = wide();
+  show([row("R1 run", at("r1")), row("R1 rest", { ...at("r1"), ...rested() }), row("R1 other", { ...at("r1"), ...rested() })], "R1 rest");
+  expect(titles()).toEqual(["R1 run", "R1 rest"]);
+  expect(screen.getByRole("button", { name: "Show 1 more in R1" })).toBeTruthy();
+  fold("R1", "closed");
+  expect(titles()).toEqual([]);
+});
+
+it("names the three folds and moves a place from its heading's menu, and keeps the order across a restart", async () => {
+  const { at, show } = wide();
+  const rows = ["r1", "r2", "r3"].map(id => row(id.toUpperCase() + " run", at(id)));
+  const first = show(rows);
+  expect(heads()).toEqual(["R11", "R21", "R31"]);
+  const pick = async (place: string, item: string, role = "menuitem") => {
+    fireEvent.contextMenu(heading(place));
+    fireEvent.click(await screen.findByRole(role, { name: item }));
+    await vi.waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  };
+  await pick("R3", "Move up");
+  expect(heads()).toEqual(["R11", "R31", "R21"]);
+  await pick("R1", "Move down");
+  expect(heads()).toEqual(["R31", "R11", "R21"]);
+  // The first has nowhere up to go.
+  fireEvent.keyDown(heading("R3"), { key: "F10", shiftKey: true });
+  expect((await screen.findByRole("menuitem", { name: "Move up" })).matches("[aria-disabled='true'], [data-disabled], :disabled")).toBe(true);
+  expect(screen.getByRole("menuitem", { name: "Move down" }).matches("[aria-disabled='true'], [data-disabled], :disabled")).toBe(false);
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Close" }));
+  expect(folds()).toEqual({ R3: "closed", R1: "running", R2: "running" });
+  first.view.unmount();
+  // A place he never moved, and one that shows only now, keep the order they were linked in after his.
+  show([...rows, row("R5 run", at("r5")), row("R4 run", at("r4"))]);
+  expect(heads()).toEqual(["R31", "R11", "R21", "R41", "R51"]);
+  expect(folds().R3).toBe("closed");
+});
+
+it("lists under a master only its threads at work, the rest under one Finished row that pages", () => {
+  const master = row("Proof", { isMaster: true });
+  const under = (id: string, partial: Partial<ActivityRow> = {}) => row(id, { master: master.ref, housed: true, ...partial });
+  const done = Array.from({ length: 45 }, (_, index) => under("Done " + String(index).padStart(2, "0"), { status: "done", readAt: 300 }));
+  const live = ["Live a", "Live b", "Live c"].map(id => under(id));
+  const { ports, snap } = setup([master, ...done, ...live]);
+  const view = render(<Sidebar ports={ports} />);
+  fireEvent.click(screen.getByLabelText("Threads in Proof"));
+  const list = document.querySelector("[data-children]")!;
+  expect(titles(list)).toEqual(["Live a", "Live b", "Live c"]);
+  // One row holds everything over, closed, at the top of the list.
+  const finished = screen.getByLabelText("Finished threads in Proof");
+  expect(list.firstElementChild).toBe(finished);
+  expect(finished.textContent).toBe("Finished45");
+  expect(finished.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(finished);
+  expect(titles(list)).toHaveLength(43);
+  expect(titles(list).slice(0, 2)).toEqual(["Done 00", "Done 01"]);
+  const more = screen.getByRole("button", { name: "Show more finished threads in Proof" });
+  more.focus();
+  fireEvent.click(more, { detail: 0 });
+  expect(titles(list)).toHaveLength(48);
+  expect(document.activeElement).toBe(screen.getByText("Done 40").closest("button"));
+  // A thread settles: it leaves the list for Finished.
+  const next = { ...snap, rows: snap.rows.map(r => r.title === "Live b" ? { ...r, status: "done" as const, readAt: 300, atWork: 0 } : r) };
+  view.rerender(<Sidebar ports={{ ...ports, activity: { ...ports.activity!, getSnapshot: () => next } }} />);
+  expect(screen.getByLabelText("Finished threads in Proof").textContent).toBe("Finished46");
+  expect(titles(list).slice(-2)).toEqual(["Live a", "Live c"]);
+  // The arrow keys run through the fold in the order it reads: the master, its count, Finished, then the threads.
+  fireEvent.click(screen.getByLabelText("Finished threads in Proof"));
+  const lead = screen.getByText("Proof").closest<HTMLElement>("button")!;
+  lead.focus();
+  const walk = () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); return document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.querySelector(".local-title")?.textContent; };
+  expect([walk(), walk(), walk(), walk()]).toEqual(["Threads in Proof", "Finished threads in Proof", "Live a", "Live c"]);
+});
+
+it("unfolds a master whose batch is over but unread to its Finished row alone", () => {
+  const master = row("Proof", { isMaster: true, status: "idle", readAt: 0, updatedAt: 500 });
+  const { ports } = setup([master, row("Done", { master: master.ref, housed: true, status: "done", readAt: 300 })]);
+  render(<Sidebar ports={ports} />);
+  fireEvent.click(screen.getByLabelText("Threads in Proof"));
+  const list = document.querySelector("[data-children]")!;
+  expect(list.children).toHaveLength(1);
+  expect(list.textContent).toBe("Finished1");
+});
+
+it("draws a master that is over with no fold: its last status and count under its name while recent, one line after", () => {
+  const now = Date.now();
+  const made = (id: string, updatedAt: number, latestStep: string | null) => {
+    const master = row(id, { isMaster: true, status: "idle", updatedAt, readAt: now, latestStep });
+    return [master, ...["a", "b"].map(n => row(id + " " + n, { master: master.ref, housed: true, status: "done", readAt: now }))];
+  };
+  const { ports } = setup([...made("Fresh", now - 3_600_000, "All twelve landed"), ...made("Old", now - 6 * 86_400_000, "Reprint sent"), ...made("Quiet", now - 3_600_000, null)]);
+  render(<Sidebar ports={ports} />);
+  const card = (title: string) => screen.getByText(title).closest<HTMLElement>(".local-entry")!;
+  for (const title of ["Fresh", "Old", "Quiet"]) {
+    expect(card(title).hasAttribute("data-dormant"), title).toBe(true);
+    expect(card(title).querySelector("[aria-expanded]"), title).toBeNull();
+    expect(card(title).querySelector("svg.rotate-90, .local-batch"), title).toBeNull();
+  }
+  // Recent: the name and the time, then what it ended on with how many threads it ran.
+  expect(card("Fresh").querySelector(".local-heading")?.textContent).toBe("Fresh" + dayTime(now - 3_600_000));
+  expect(card("Fresh").querySelector(".local-details")?.textContent).toBe("All twelve landed" + "2 threads");
+  // Older, or with no status to show: one line, the count before the day.
+  expect(card("Old").querySelector(".local-heading")?.textContent).toBe("Old" + "2 threads" + dayShort(now - 6 * 86_400_000));
+  expect(card("Old").querySelector(".local-details")?.textContent).toBe("");
+  expect(card("Quiet").querySelector(".local-heading")?.textContent).toBe("Quiet" + "2 threads" + dayShort(now - 3_600_000));
+  // An unread one is not over for this: it keeps its card and its fold.
+  cleanup();
+  const news = setup(made("Fresh", now - 3_600_000, "All twelve landed").map((r, index) => index ? r : { ...r, readAt: 0 }));
+  render(<Sidebar ports={news.ports} />);
+  expect(card("Fresh").hasAttribute("data-dormant")).toBe(false);
+  expect(screen.getByLabelText("Threads in Fresh").textContent).toBe("2 threads");
+});
+
+it("fills a bar by the percent the card prints, for a master's pass of unequal threads and for a thread's checklist", () => {
+  const forecast = { at: Date.now() + 600_000 } as ActivityRow["forecast"];
+  const master = row("Release", { isMaster: true, passFloor: 1_000, forecast, estimatedPercent: 37 });
+  const under = (id: string, partial: Partial<ActivityRow>) => row(id, { master: master.ref, housed: true, createdAt: 2_000, ...partial });
+  const { ports } = setup([
+    master,
+    // One landed of four, a day's thread and three short ones: the count says a quarter, the estimate says 37.
+    under("Landed", { status: "done", updatedAt: 2_500 }), under("Day long", {}), under("Short a", {}), under("Short b", {}),
+    // Yesterday's threads are no part of the pass, in the words or the fill.
+    ...Array.from({ length: 9 }, (_, i) => under("Old " + i, { status: "done", createdAt: 100, updatedAt: 500 })),
+    row("Build", { done: 1, total: 5, forecast, estimatedPercent: 64 }),
+  ]);
+  render(<Sidebar ports={ports} />);
+  const line = screen.getByLabelText("Threads in Release");
+  const bar = line.querySelector<HTMLElement>(".local-progress")!;
+  expect(bar.dataset.progress).toBe("37");
+  expect(bar.querySelector<HTMLElement>("span")?.style.width).toBe("37%");
+  // The line is the bar, the threads of the pass, the percent and the about-time. No total, nothing else.
+  expect(line.textContent).toMatch(/^1\/4 threadsEstimated progress 37%Estimated finish ~\d+:\d{2}/);
+  expect(screen.queryByText(/total$/)).toBeNull();
+  expect(line.closest(".local-entry")?.querySelectorAll(".local-progress")).toHaveLength(1);
+  expect(line.closest(".local-entry")?.textContent?.match(/37%/g)).toHaveLength(1);
+  // A thread's bar reads the same number: one task of five done, an estimate of 64.
+  const tasks = screen.getByText("1 of 5 tasks").parentElement!;
+  expect(tasks.querySelector<HTMLElement>(".local-progress > span")?.style.width).toBe("64%");
+  expect(tasks.closest(".local-entry")?.textContent).toContain("64%");
+});
+
+it("starts a thread from the head of the column, on the chat lists and while the list loads", () => {
+  const newThread = vi.fn();
+  const { ports } = setup([row("Build")]);
+  const view = render(<Sidebar ports={{ ...ports, newThread }} />);
+  // The head reads New thread, the filter when there is one, then the tab's actions.
+  const start = screen.getByRole("button", { name: "New thread" });
+  expect(start.closest("aside")?.querySelector("button")).toBe(start);
+  expect(start.classList.contains("local-new")).toBe(true);
+  fireEvent.click(start);
+  expect(newThread).toHaveBeenCalledOnce();
+  view.rerender(<Sidebar ports={{ ...ports, newThread, getRoute: () => ({ kind: "chats", workspaceKey: "chats", version: 2 }) }} />);
+  fireEvent.click(screen.getByRole("button", { name: "New thread" }));
+  // The loading bones measure themselves.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  view.rerender(<Sidebar ports={{ ...ports, newThread, activity: null }} />);
+  fireEvent.click(screen.getByRole("button", { name: "New thread" }));
+  expect(newThread).toHaveBeenCalledTimes(3);
+  // A frame that offers none draws none.
+  view.rerender(<Sidebar ports={ports} />);
+  expect(screen.queryByRole("button", { name: "New thread" })).toBeNull();
+});
+
+it("steps with the arrow keys through the whole column in the order it reads", () => {
+  const { at, show } = linked();
+  show([
+    row("Web rest", { ...at("web"), ...rested() }),
+    row("Web run", at("web")),
+    row("Api ask", { ...at("api"), status: "waiting" }),
+    row("Api run", at("api")),
+  ]);
+  expect(titles()).toEqual(["Api ask", "Web run", "Web rest", "Api run"]);
+  const first = screen.getByText("Api ask").closest<HTMLElement>("button")!;
+  first.focus();
+  const seen = ["Api ask"];
+  for (let i = 0; i < 3; i++) {
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    seen.push(document.activeElement!.querySelector(".local-title")!.textContent!);
+  }
+  expect(seen).toEqual(titles());
 });

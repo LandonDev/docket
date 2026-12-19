@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTime, dayTime, minuteAge, sinceWords } from "./duration";
+import { clockTime, dayShort, dayTime, minuteAge, sinceWords } from "./duration";
 
 describe("minuteAge", () => {
   it("writes an age in whole minutes, never seconds", () => {
@@ -69,5 +69,15 @@ describe("sinceWords", () => {
     expect(plain(sinceWords(began, now, CT))).toBe("Since Mon 11:50 PM");
     // The same instants on the East coast are both past its midnight: today there, no day said.
     expect(plain(sinceWords(began, now, ET))).toBe("Since 12:50 AM");
+  });
+});
+
+describe("dayShort", () => {
+  const now = new Date(2026, 4, 20, 15, 0).getTime();
+  const plain = (t: number) => dayShort(t, now, "en-US").replace(/\u202f/g, " ");
+  it("says the clock today, the weekday this week and the date before, with no hour beside a day", () => {
+    expect(plain(new Date(2026, 4, 20, 9, 5).getTime())).toBe("9:05 AM");
+    expect(plain(new Date(2026, 4, 18, 9, 5).getTime())).toBe("Mon");
+    expect(plain(new Date(2026, 3, 2, 9, 5).getTime())).toBe("Apr 2");
   });
 });
