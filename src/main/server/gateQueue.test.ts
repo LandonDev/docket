@@ -573,3 +573,145 @@ describe('GateQueue: a place in line across a restart', () => {
     hold.resolve()
   })
 })
+
+describe("GateQueue: the line's holder takes the landings behind it into its turn", () => {
+  const memoryStore = () => {
+    const settings = new Map<string, string>()
+    return {
+      settings,
+      getSetting: (k: string) => settings.get(k) ?? null,
+      setSetting: (k: string, v: string | null) => void (v === null ? settings.delete(k) : settings.set(k, v)),
+      settingsWithPrefix: (p: string) => new Map([...settings].filter(([k]) => k.startsWith(p)))
+    }
+  }
+  /** A line `docket` with `a` running and the rest waiting, each run recording when it starts. */
+  const lined = async (q: GateQueue, owners: string[], signals: Record<string, AbortSignal> = {}) => {
+    const hold = deferred<string>()
+    const started: string[] = []
+    const waits = new Map<string, GateWait>()
+    const runs = new Map<string, Promise<unknown>>()
+    runs.set('a', q.run('land a', () => (started.push('a'), hold.promise), undefined, 'a', undefined, undefined, { what: 'land', line: 'docket' }))
+    for (const owner of owners) {
+      runs.set(owner, q.run(`land ${owner}`, async () => (started.push(owner), `${owner} ran`), (w) => waits.set(owner, w), owner, signals[owner], undefined, { what: 'land', line: 'docket' }))
+    }
+    await tick()
+    return { hold, started, waits, runs }
+  }
+
+  it('a run taken waits no more and never runs: it ends with the answer the holder gives it, and those behind move up', async () => {
+    const q = new GateQueue()
+    const ended: { owner?: string; label: string }[] = []
+    q.onRun((run) => ended.push({ owner: run.owner, label: run.label }))
+    const { hold, started, waits, runs } = await lined(q, ['b', 'c', 'd'])
+    expect(q.aheadOf('d')).toBe(3)
+    const [b, c] = q.take('docket', 'a', ['b', 'c'])
+    expect([b.owner, c.owner]).toEqual(['b', 'c'])
+    // In the holder's turn: not waiting, and its check has been running since it was taken.
+    expect(q.aheadOf('b')).toBeNull()
+    expect(q.runningFor('b')).not.toBeNull()
+    expect(q.labels).toEqual(['land a', 'land b', 'land c', 'land d'])
+    // The one left behind stands right behind the turn, and hears it.
+    expect(q.aheadOf('d')).toBe(1)
+    expect(waits.get('d')).toEqual({ position: 1, ahead: ['land a'] })
+    expect(q.line('docket').map((r) => r.owner)).toEqual(['a', 'd'])
+    b.done('landed with a')
+    c.done('landed with a too')
+    expect(await runs.get('b')).toBe('landed with a')
+    expect(await runs.get('c')).toBe('landed with a too')
+    expect(q.runningFor('b')).toBeNull()
+    expect(ended.map((e) => e.owner)).toEqual(['b', 'c'])
+    hold.resolve('a ran')
+    expect(await runs.get('a')).toBe('a ran')
+    expect(await runs.get('d')).toBe('d ran')
+    // Neither rider's own run ever started.
+    expect(started).toEqual(['a', 'd'])
+    expect(q.busy).toBe(false)
+  })
+
+  it('a run put back takes the place it had, ahead of one that joined after it, and runs at its own turn', async () => {
+    const q = new GateQueue()
+    const { hold, started, runs } = await lined(q, ['b', 'c', 'd'])
+    // c is passed over (it cannot share): b and d ride.
+    const [b, d] = q.take('docket', 'a', ['b', 'd'])
+    expect(q.line('docket').map((r) => r.owner)).toEqual(['a', 'c'])
+    d.back()
+    b.back()
+    // By when each joined: b, c, d, whatever order they came back in.
+    expect(q.line('docket').map((r) => r.owner)).toEqual(['a', 'b', 'c', 'd'])
+    expect(q.aheadOf('d')).toBe(3)
+    // Put back, an answer for it is no answer: its own turn gives one.
+    b.done('too late')
+    hold.resolve('a ran')
+    expect(await runs.get('b')).toBe('b ran')
+    expect(await runs.get('d')).toBe('d ran')
+    expect(started).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('a turn that ends with a run still taken loses none: it goes back to waiting and runs', async () => {
+    const q = new GateQueue()
+    const { hold, started, runs } = await lined(q, ['b', 'c'])
+    q.take('docket', 'a', ['b', 'c'])
+    hold.resolve('a ran')
+    expect(await runs.get('b')).toBe('b ran')
+    expect(await runs.get('c')).toBe('c ran')
+    expect(started).toEqual(['a', 'b', 'c'])
+  })
+
+  it('a run whose signal aborted while it was taken leaves when it is put back, and one put back can still leave the line', async () => {
+    const q = new GateQueue()
+    const [stopB, stopC] = [new AbortController(), new AbortController()]
+    const { hold, started, runs } = await lined(q, ['b', 'c'], { b: stopB.signal, c: stopC.signal })
+    const settled = { b: runs.get('b')!.catch((e: unknown) => e), c: runs.get('c')!.catch((e: unknown) => e) }
+    const [b, c] = q.take('docket', 'a', ['b', 'c'])
+    stopB.abort()
+    // Taken, the signal is the holder's to read: nothing leaves by itself.
+    expect(q.labels).toEqual(['land a', 'land b', 'land c'])
+    b.back()
+    expect(await settled.b).toBeInstanceOf(LeftQueue)
+    c.back()
+    expect(q.aheadOf('c')).toBe(1)
+    stopC.abort()
+    expect(await settled.c).toBeInstanceOf(LeftQueue)
+    expect(q.labels).toEqual(['land a'])
+    hold.resolve('a ran')
+    await runs.get('a')
+    expect(started).toEqual(['a'])
+  })
+
+  it("only the run that holds the line takes, only plain waiters are taken, and another repo's line is not reached", async () => {
+    const q = new GateQueue()
+    const { hold, runs } = await lined(q, ['b'])
+    const kept = new Kept()
+    const gate = q.run('gate Batch', async () => 'gate ran', undefined, 'g', undefined, undefined, { what: 'gate', keep: kept, line: 'docket' })
+    const release = q.run('release Batch', async () => 'release ran', undefined, 'r', undefined, undefined, { what: 'release', follow: kept, line: 'docket' })
+    const other = q.run('land z', async () => 'z ran', undefined, 'z', undefined, undefined, { line: 'sky' })
+    await tick()
+    expect(q.take('docket', 'b', ['a'])).toEqual([])
+    expect(q.take('sky', 'a', ['b'])).toEqual([])
+    expect(q.take('docket', 'a', ['g', 'r', 'z', 'nobody']).map((r) => r.owner)).toEqual([])
+    expect(q.take('docket', 'a', ['b']).map((r) => r.owner)).toEqual(['b'])
+    hold.resolve('a ran')
+    expect(await runs.get('b')).toBe('b ran')
+    expect(await gate).toBe('gate ran')
+    expect(await release).toBe('release ran')
+    expect(await other).toBe('z ran')
+  })
+
+  it("a taken run's place across a restart is kept until it is done: a host that stops mid-way finds it in line again", async () => {
+    const store = memoryStore()
+    const q = new GateQueue()
+    q.keepIn(store)
+    const { hold, runs } = await lined(q, ['b', 'c'])
+    expect([...store.settings.keys()].sort()).toEqual(['gate:waiting:b', 'gate:waiting:c'])
+    const [b, c] = q.take('docket', 'a', ['b', 'c'])
+    expect([...store.settings.keys()].sort()).toEqual(['gate:waiting:b', 'gate:waiting:c'])
+    b.done('landed')
+    expect([...store.settings.keys()]).toEqual(['gate:waiting:c'])
+    c.back()
+    expect([...store.settings.keys()]).toEqual(['gate:waiting:c'])
+    expect(await runs.get('b')).toBe('landed')
+    hold.resolve('a ran')
+    expect(await runs.get('c')).toBe('c ran')
+    expect([...store.settings.keys()]).toEqual([])
+  })
+})
