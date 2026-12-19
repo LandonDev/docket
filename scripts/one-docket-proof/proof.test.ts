@@ -9,7 +9,7 @@ import { belongs, skipSetup } from './window.mjs'
 import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
-import { awaySteps, steps } from './drive.mjs'
+import { awaySteps, kind, KINDS, steps } from './drive.mjs'
 import { awaySaid, invoke, scriptId } from './scripted.mjs'
 
 it('enables the layout switch only in the read-only window launch environment', () => {
@@ -298,6 +298,13 @@ describe('a second computer in the copy network', () => {
       Array(21).fill(list[0])
     ])
       expect(() => steps(input)).toThrow()
+  })
+
+  it('starts only a named thread type, a chat by default, and a master as a chat born pinned', () => {
+    expect(kind()).toBe('chat')
+    expect(KINDS).toEqual(['chat', 'research', 'planning', 'project-plan', 'implementation', 'prototype', 'master'])
+    for (const type of KINDS) expect(kind(type)).toBe(type)
+    for (const type of ['orchestration', 'Chat', '', 'chat; rm', null, {}, ['chat']]) expect(() => kind(type as never)).toThrow('Unsupported thread type')
   })
 
   it('lets Away cross as a read or one flip, on the copy or its paired computer, and nothing else of the host', () => {

@@ -221,6 +221,20 @@ start the thread on demand and slice 14 must return the marker from home.
 Only a successful start and a matching file prove the full path. Never
 seed a job on the peer to bypass the refusal.
 
+A fifth argument names the thread type: `chat` (the default), `research`,
+`planning`, `project-plan`, `implementation`, `prototype`, or `master` for a
+chat born pinned. A direct start also reports `row`, the thread as its host
+stored it: scope, type, the master flag, access, whether it runs in its
+job's folder and how many repos the job has. The type must change none of
+the rest.
+
+```bash
+for type in chat research planning project-plan implementation prototype master; do
+  "$P" drive "$NAME" box "$job" '[]' "$type" > "$E/type-$type.json"
+  jq -e '.scope=="work" and .servers==["app"] and .row.scope=="work" and .row.inJobFolder==1' "$E/type-$type.json"
+done
+```
+
 `drive` accepts `box` or `own` for a direct start and `far` for a start across
 the link. Use `-` for a Work Chat. Omit the script for `files_places`, or
 pass `'[]'` to inspect tools alone. A script can request up to 20 calls to
