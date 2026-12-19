@@ -3733,6 +3733,15 @@ export class SessionRegistry {
     return decideReturn({ fall, on: true, provider: meta.provider, model: meta.model, room }, Date.now()) ? fall : null
   }
 
+  /** A Fable thread the fallback moves to `model` keeps the Fable it had, to go back to once Fable has room
+   *  (fableReturn.ts): asked right before the row changes, while it still names the Fable. */
+  private recordFall(sessionId: string, model: string): void {
+    const was = this.store.getSession(sessionId)
+    if (!was || model !== FABLE_FALLBACK_MODEL || !isFableModel(was.provider, was.model)) return
+    const resetsAt = this.folds.get(sessionId)?.failure?.limit?.resetsAt ?? null
+    this.store.putFableFall(sessionId, nextFall(this.store.fableFall(sessionId), was.model!, Date.now(), resetsAt))
+  }
+
   /** A Fable thread while Opus 5.5 has room the host can vouch for: it could go on as Opus now. */
   private canFallBack(meta: SessionMeta): boolean {
     if (!isFableModel(meta.provider, meta.model)) return false
@@ -5747,6 +5756,8 @@ export class SessionRegistry {
     // The model his turn took and his row reach disk together: nothing is awaited between the two writes.
     if (!opts?.echoed) gate?.()
     if (taken) {
+      // His word took the fallback's Opus 5.5 while its nudge booted: the move is still the fallback's.
+      this.recordFall(sessionId, taken.model)
       const next = this.store.updateSession(sessionId, { model: taken.model })
       if (next) {
         meta = next
@@ -8959,12 +8970,7 @@ export class SessionRegistry {
       this.bootRefusals.delete(sessionId)
       // The nudge is in: a nudge on another model moves the row in this same step, before anyone is told it went.
       if (model) {
-        // A Fable thread the fallback moves keeps the Fable it had, to go back to once Fable has room (fableReturn.ts).
-        const was = this.store.getSession(sessionId)
-        if (was && model === FABLE_FALLBACK_MODEL && isFableModel(was.provider, was.model)) {
-          const resetsAt = this.folds.get(sessionId)?.failure?.limit?.resetsAt ?? null
-          this.store.putFableFall(sessionId, nextFall(this.store.fableFall(sessionId), was.model!, Date.now(), resetsAt))
-        }
+        this.recordFall(sessionId, model)
         const next = this.store.updateSession(sessionId, { model })
         if (next) this.notifyMeta(next)
       }
