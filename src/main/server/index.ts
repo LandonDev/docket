@@ -4076,6 +4076,8 @@ export async function startServer(
       },
       // A marked thread lands only while its code workspace is linked to the job that started it.
       linked: (s) => crossHostThreads.landingLink(s),
+      // A landing its batch may hold for its end shares no check with others (mergeReview.ts `landStack`).
+      mayHold: (s) => !!crossHostThreads.batchOwnerOf(s) || batchRuns.wouldHold(s),
       // landingHold pushes a batch thread's branch to origin before it asks the master's host.
       pushesFirst: (s) => !!crossHostThreads.batchOwnerOf(s),
       // The gate's checkout of each repo and each review's: this instance's own.

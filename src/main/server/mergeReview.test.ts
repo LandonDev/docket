@@ -9,7 +9,7 @@ import { NO_MERGE_PREFIX } from './landsNothing'
 import { MergeRefusal, ShuttingDown, type MergeBundle } from './mergeBranch'
 import { GateQueue, lineOf } from './gateQueue'
 import { runGateStep, type GateRunOptions, type GateRunResult } from './gateRun'
-import { MergeReviews, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
+import { MergeReviews, STACK_MAX, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
 import { settleSuppressed } from './orchestration'
 
 /** A gate runner that passes every step and records what it was asked. */
@@ -268,6 +268,7 @@ function fakeGit(over: Partial<NonNullable<MergeReviewDeps['git']>> = {}) {
       rebaseOnto: async () => ({ head: 'head0000000', base: 'base0000000', rebased: false }),
       // The rebase tried at the call: clean unless a test says the branch and the target conflict.
       tryRebase: async (_cwd: string, _tree: string, _branch: string, _target: string, from: string) => ({ head: from, base: 'base0000000', rebased: true }),
+      bringAlong: async () => {},
       headOf: async () => bundle.head,
       originHolds: async () => false,
       changedPaths: async () => [],
@@ -4093,5 +4094,444 @@ describe("a landing's report across a restart, by the landing's own id", () => {
     expect(reg.reports).toEqual([])
     expect(reg.whispers).toEqual([expect.objectContaining({ id: impl.id, held: true })])
     expect(reg.settings.has(key)).toBe(false)
+  })
+})
+
+describe('landings that wait share one check', () => {
+  /**
+   * One repo, several threads, each on its own branch in its own worktree (`/wt-<key>`). A commit's name says what it
+   * holds: `a+T0` is branch a on the target's first head, `b+a+T0` is b rebased onto that. The target moves to
+   * whatever merges. `clash`: a branch conflicts when rebased onto a commit that holds any of the named parts.
+   * `red`: the step fails on a commit that holds any of these branches.
+   */
+  function stackRepo(opts: { clash?: Record<string, string[]>; red?: string[]; branches?: Record<string, string>; git?: Partial<NonNullable<MergeReviewDeps['git']>>; deps?: Partial<MergeReviewDeps> } = {}) {
+    const target = { head: 'T0' }
+    const heads = new Map<string, string>()
+    const calls: string[] = []
+    const gates: string[] = []
+    const landed: Landed[] = []
+    const keyOf = (branch: string): string => Object.entries(opts.branches ?? {}).find(([, b]) => b === branch)?.[0] ?? branch
+    const branchOfKey = (key: string): string => opts.branches?.[key] ?? key
+    const headOf = (branch: string): string => heads.get(keyOf(branch)) ?? `${keyOf(branch)}+T0`
+    const clashes = (key: string, onto: string): string[] | null => {
+      const hit = (opts.clash?.[key] ?? []).filter((part) => onto.split('+').includes(part))
+      return hit.length ? hit.map((part) => `${part}.ts`) : null
+    }
+    const conflict = (key: string, files: string[]): MergeRefusal => {
+      const refusal = new MergeRefusal(`rebasing ${branchOfKey(key)} onto master (${target.head}) hit conflicts in ${files.join(', ')}; the branch is as it was. Rebase it by hand, resolve them, and merge again.`)
+      refusal.conflicts = files
+      return refusal
+    }
+    const rebased = (from: string, onto: string): { head: string; base: string; rebased: boolean } => {
+      const key = from.split('+')[0]
+      if (from.slice(key.length + 1) === onto) return { head: from, base: onto, rebased: false }
+      const files = clashes(key, onto)
+      if (files) throw conflict(key, files)
+      return { head: `${key}+${onto}`, base: onto, rebased: true }
+    }
+    const fake = fakeGit({
+      branchOf: async (cwd: string) => (cwd === '/repo' ? 'master' : branchOfKey(cwd.replace('/wt-', ''))),
+      worktreeOf: async (_cwd: string, branch: string) => `/wt-${keyOf(branch)}`,
+      buildMergeBundle: async (_cwd: string, branch: string) => ({ ...fakeGit().bundle, branch, head: headOf(branch), base: 'T0', commits: `abc123 ${branch}: its change\n` }),
+      targetMoved: async (_cwd: string, branch: string) => !headOf(branch).endsWith(`+${target.head}`),
+      headOf: async (_cwd: string, ref: string) => (ref === 'master' ? target.head : headOf(ref)),
+      tryRebase: async (_cwd: string, tree: string, _branch: string, _target: string, from: string, onto?: string) => {
+        if (tree.endsWith('/gate')) calls.push(`try ${from} onto ${onto ?? target.head}`)
+        return rebased(from, onto ?? target.head)
+      },
+      rebaseOnto: async (_wt: string, branch: string, _target: string, own: { from?: string }) => {
+        const from = own.from ?? headOf(branch)
+        const r = rebased(from, target.head)
+        if (r.rebased) {
+          calls.push(`rebase ${keyOf(branch)}`)
+          heads.set(keyOf(branch), r.head)
+        }
+        return { ...r, from }
+      },
+      bringAlong: async (_wt: string, branch: string, _target: string, _from: string, head: string) => {
+        calls.push(`bring ${keyOf(branch)} to ${head}`)
+        heads.set(keyOf(branch), head)
+      },
+      fastForwardMerge: async (_cwd: string, branch: string, _target: string, push: boolean, at?: string) => {
+        const commit = at ?? headOf(branch)
+        if (!commit.endsWith(`+${target.head}`)) throw new MergeRefusal(`the fast-forward of master to ${branch} failed: non-fast-forward`)
+        calls.push(`merge ${commit}${push ? ' push' : ''}`)
+        target.head = commit
+        return { sha: commit, merged: true, pushed: push }
+      },
+      ...(opts.git ?? {})
+    })
+    /** Each step waits here while a test holds it (`hold.promise`), and says which commit it ran on. */
+    const held: { promise: Promise<void> | null } = { promise: null }
+    const runGate = async (o: GateRunOptions): Promise<GateRunResult> => {
+      const sha = fake.trees.get(o.cwd) ?? ''
+      gates.push(sha)
+      const { signal } = o
+      await Promise.race([held.promise ?? Promise.resolve(), new Promise<void>((r) => signal?.addEventListener('abort', () => r(), { once: true }))])
+      const ok = !sha.split('+').some((part) => (opts.red ?? []).includes(part))
+      return { ok, log: ok ? `ok ${sha}` : `error TS2322 in ${sha}`, ms: 3000, exitCode: ok ? 0 : 1 }
+    }
+    const queue = new GateQueue()
+    const make = (q: GateQueue = queue): MergeReviews => new MergeReviews({ registry: reg.registry, store: reg.store, git: fake.git, runGate, queue: q, onLanded: (l) => landed.push(l), ...(opts.deps ?? {}) })
+    const reviews = make()
+    const thread = (key: string, over: Partial<SessionMeta> = {}): SessionMeta => reg.add({ cwd: `/wt-${key}`, masterId: 'm', ...over })
+    /** Something else holds the repo's line; each thread then calls in order, and each call answers that it waits. */
+    const lineUp = async (threads: SessionMeta[], on: MergeReviews = reviews, q: GateQueue = queue) => {
+      const ahead = gate()
+      const busy = q.run('gate Batch', () => ahead.closed, undefined, undefined, undefined, undefined, { what: 'gate', line: await lineOf('/repo') })
+      for (const t of threads) expect(await on.mergeBranch(t, {})).toMatch(/^NOT LANDED YET\. The landing of .* waits its turn/)
+      return { open: () => ahead.open(), busy }
+    }
+    const drained = async (q: GateQueue = queue): Promise<void> => {
+      for (let i = 0; i < 400 && q.busy; i++) await tick()
+      await ticks()
+    }
+    const report = (t: SessionMeta): string => reg.reports.filter((r) => r.id === t.id).at(-1)?.text ?? ''
+    return { target, heads, calls, gates, landed, fake, held, queue, reviews, make, thread, lineUp, drained, report, runGate }
+  }
+
+  it.each([2, 3, 5])('%i waiting land on one check: each rebased onto the one before, the step run once on the top, the target moved once to it, and each answers its own commit', async (n) => {
+    const repo = stackRepo()
+    const keys = ['a', 'b', 'c', 'd', 'e'].slice(0, n)
+    const threads = keys.map((k) => repo.thread(k))
+    const line = await repo.lineUp(threads)
+    line.open()
+    await repo.drained()
+    // What each landing's commit is: its branch on those ahead of it, the first on the target.
+    const commits = keys.map((_, i) => `${keys.slice(0, i + 1).reverse().join('+')}+T0`)
+    const top = commits[n - 1]
+    expect(repo.gates).toEqual([top])
+    expect(repo.calls.filter((c) => c.startsWith('merge'))).toEqual([`merge ${top} push`])
+    expect(repo.target.head).toBe(top)
+    // Rebased in the gate's checkout, in line order; the first stands on the target already.
+    expect(repo.calls.filter((c) => c.startsWith('try'))).toEqual(keys.map((k, i) => `try ${k}+T0 onto ${i ? commits[i - 1] : 'T0'}`))
+    // No branch moved before the merge: each is brought to its own commit after it.
+    const merged = repo.calls.findIndex((c) => c.startsWith('merge'))
+    expect(repo.calls.slice(merged + 1)).toEqual(keys.slice(1).map((k, i) => `bring ${k} to ${commits[i + 1]}`))
+    expect(repo.calls.slice(0, merged).some((c) => c.startsWith('bring') || c.startsWith('rebase'))).toBe(false)
+    threads.forEach((t, i) => {
+      const text = repo.report(t)
+      expect(text).toContain(`LANDED. Merged ${keys[i]} into master`)
+      expect(text).toContain(`${keys[i]} is in master as ${commits[i].slice(0, 10)}, pushed to origin: it landed with ${n - 1} other waiting ${n === 2 ? 'landing' : 'landings'} on one shared check`)
+      // Its own green gate row and its own review row, as a landing by itself leaves.
+      expect(reg.notices(t.id, 'gate').map((g) => g.message)).toEqual([`Typecheck passed on ${keys[i]}`])
+      expect(reg.notices(t.id).map((r) => r.review!.merged)).toEqual([true])
+      expect(repo.reviews.landing(t.id)).toBeNull()
+    })
+    // The batch hears each landing once, with its own commit.
+    expect(repo.landed.map((l) => `${l.branch}@${l.sha}`).sort()).toEqual(keys.map((k, i) => `${k}@${commits[i]}`).sort())
+    expect(repo.queue.busy).toBe(false)
+  })
+
+  it('a conflict in the middle: one that conflicts only with a landing ahead of it in the stack is left in line, the others go past it on one check, and its own turn then refuses it with the files', async () => {
+    const repo = stackRepo({ clash: { b: ['a'] } })
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    line.open()
+    await repo.drained()
+    expect(repo.gates).toEqual(['c+a+T0'])
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual(['merge c+a+T0 push'])
+    expect(repo.report(a)).toContain('LANDED. Merged a into master')
+    expect(repo.report(c)).toContain('it landed with 1 other waiting landing on one shared check')
+    expect(repo.report(b)).toMatch(/NOT LANDED\. refused: rebasing b onto master \(c\+a\+T0\) hit conflicts in a\.ts; the branch is as it was\./)
+    // b's own step never ran, and its branch never moved.
+    expect(reg.notices(b.id, 'gate')).toEqual([])
+    expect(repo.calls.some((x) => x.includes('bring b') || x === 'rebase b')).toBe(false)
+  })
+
+  it('a conflict with the target itself is refused the moment its turn comes, before the shared check runs, and the rest land without it', async () => {
+    const repo = stackRepo({ clash: { b: ['T1'] } })
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    // The run ahead landed something b conflicts with: the target moved while they waited.
+    repo.target.head = 'T1'
+    const step = gate()
+    repo.held.promise = step.closed
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    // The check is still running, and b has its answer already.
+    expect(repo.gates).toEqual(['c+a+T1'])
+    expect(repo.report(b)).toMatch(/NOT LANDED\. refused: rebasing b onto master \(T1\) hit conflicts in T1\.ts/)
+    expect(repo.report(a)).toBe('')
+    step.open()
+    await repo.drained()
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual(['merge c+a+T1 push'])
+    expect(repo.report(c)).toContain('LANDED. Merged c into master')
+  })
+
+  it('a failing check in the middle: nothing merges and no branch moves, then each lands by itself, so the bad branch alone is held, by its own check and its own row', async () => {
+    const repo = stackRepo({ red: ['b'] })
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    const step = gate()
+    repo.held.promise = step.closed
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    expect(repo.gates).toEqual(['c+b+a+T0'])
+    const alone = gate()
+    repo.held.promise = alone.closed
+    step.open()
+    for (let i = 0; i < 40 && repo.gates.length < 2; i++) await tick()
+    // The stack's red run is no landing's verdict: no row, nothing merged, no branch brought anywhere. The first
+    // is being checked by itself now, and the two behind it are back in line, in their order.
+    expect(repo.calls.filter((x) => !x.startsWith('try'))).toEqual([])
+    expect([a, b, c].flatMap((t) => reg.notices(t.id, 'gate'))).toEqual([])
+    expect(repo.queue.labels).toEqual(['land a', 'land b', 'land c'])
+    expect(repo.queue.aheadOf(c.id)).toBe(2)
+    expect(repo.reviews.landing(b.id)).toMatch(/^in the gate queue behind 1 \(land a\)/)
+    repo.held.promise = null
+    alone.open()
+    await repo.drained()
+    // One at a time from there: a on the target, b on a (red), c on a.
+    expect(repo.gates).toEqual(['c+b+a+T0', 'a+T0', 'b+a+T0', 'c+a+T0'])
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual(['merge a+T0 push', 'merge c+a+T0 push'])
+    expect(repo.report(a)).toContain('LANDED. Merged a into master')
+    expect(repo.report(a)).toContain('A check shared with 2 other waiting landings failed first, so this branch was then checked by itself.')
+    expect(repo.report(b)).toMatch(/NOT LANDED\. HELD: typecheck failed on b/)
+    expect(repo.report(c)).toContain('LANDED. Merged c into master')
+    expect(reg.notices(a.id, 'gate').map((g) => g.gate!.ok)).toEqual([true])
+    expect(reg.notices(b.id, 'gate').map((g) => g.gate!.ok)).toEqual([false])
+    expect(reg.notices(c.id, 'gate').map((g) => g.gate!.ok)).toEqual([true])
+    expect(repo.target.head).toBe('c+a+T0')
+    expect(repo.landed.map((l) => l.branch)).toEqual(['a', 'c'])
+  })
+
+  it('a restart mid-stack: nothing merged and no branch moved, each landing is kept with its place, and the next boot lands them all, each told once', async () => {
+    const repo = stackRepo()
+    repo.queue.keepIn(reg.store)
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    repo.held.promise = new Promise<void>(() => {})
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    expect(repo.gates).toEqual(['c+b+a+T0'])
+    // The host stops under the shared check (index.ts: the line is frozen, then the landings are closed).
+    repo.queue.freeze()
+    repo.reviews.dispose()
+    await ticks()
+    expect(repo.calls.filter((x) => !x.startsWith('try'))).toEqual([])
+    expect(repo.target.head).toBe('T0')
+    // Each is a landing to run again, and those the first took along still have their places in line.
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:rearm:')).sort()).toEqual([a, b, c].map((t) => `landing:rearm:${t.id}`).sort())
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('gate:waiting:')).sort()).toEqual([b, c].map((t) => `gate:waiting:${t.id}`).sort())
+    expect(reg.reports).toEqual([])
+    // The next boot.
+    repo.held.promise = null
+    const queue = new GateQueue()
+    queue.keepIn(reg.store)
+    const reviews = repo.make(queue)
+    expect(reviews.landing(b.id)).toMatch(/kept across the restart/)
+    expect(reviews.rearm()).toBe(3)
+    queue.settle(0)
+    await repo.drained(queue)
+    expect(repo.target.head.split('+').sort()).toEqual(['T0', 'a', 'b', 'c'])
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toHaveLength(1)
+    for (const t of [a, b, c]) {
+      expect(reg.reports.filter((r) => r.id === t.id)).toHaveLength(1)
+      expect(repo.report(t)).toContain('LANDED. Merged')
+    }
+    expect([...reg.settings.keys()].filter((k) => k.startsWith('landing:rearm:') || k.startsWith('gate:waiting:') || k.startsWith('landing:promised:'))).toEqual([])
+  })
+
+  describe('a marked thread in the stack', () => {
+    const marked = (repo: ReturnType<typeof stackRepo>, key: string): SessionMeta => repo.thread(key, { status: 'running', linkFrom: { host: 'h', workspaceId: 'job', by: 'thread' } } as Partial<SessionMeta>)
+    /** b is the marked one; its branch is the one its worktree was made on. */
+    const withMarked = (opts: Parameters<typeof stackRepo>[0] = {}, linked: (s: SessionMeta) => Promise<string | null> = async () => null) => {
+      const branches: Record<string, string> = {}
+      const reads: string[] = []
+      const repo = stackRepo({ ...opts, branches, deps: { linked: async (s) => (reads.push(s.id), linked(s)), ...(opts.deps ?? {}) } })
+      const a = repo.thread('a')
+      const b = marked(repo, 'b')
+      branches.b = `tc/link-${b.id}`
+      const c = repo.thread('c')
+      return { repo, a, b, c, reads, name: branches.b }
+    }
+
+    it('lands with the others, its link and access read at each point a landing by itself reads them: at the call, when its turn comes, before the step runs, and before the merge', async () => {
+      const { repo, a, b, c, reads, name } = withMarked()
+      const line = await repo.lineUp([a, b, c])
+      const atCall = reads.length
+      expect(atCall).toBe(1)
+      line.open()
+      await repo.drained()
+      expect(repo.gates).toEqual(['c+b+a+T0'])
+      expect(repo.report(b)).toContain(`LANDED. Merged ${name} into master`)
+      expect(repo.report(b)).toContain('it landed with 2 other waiting landings on one shared check')
+      // Its turn, the step, the merge: three more reads under the lock.
+      expect(reads.length - atCall).toBe(3)
+    })
+
+    it('what it may not land is read on its own change, against the landing below it, never on the whole stack', async () => {
+      const asked: string[] = []
+      const { repo, a, b, c } = withMarked({ git: { changedPaths: async (_cwd, base, head) => (asked.push(`${base}..${head}`), []) } })
+      const line = await repo.lineUp([a, b, c])
+      asked.length = 0
+      line.open()
+      await repo.drained()
+      expect(asked).toEqual(['a+T0..b+a+T0'])
+      expect(repo.report(b)).toContain('LANDED')
+    })
+
+    it('a harness file in its change: it is refused after the check, nothing of the stack merges on that check, and the others land without it', async () => {
+      let stacked = false
+      const { repo, a, b, c, name } = withMarked({ git: { changedPaths: async (_cwd, _base, head) => (head === 'b+a+T0' && (stacked = true) ? ['CLAUDE.md'] : []) } })
+      const line = await repo.lineUp([a, b, c])
+      line.open()
+      await repo.drained()
+      expect(stacked).toBe(true)
+      expect(repo.report(b)).toMatch(new RegExp(`NOT LANDED\\. refused: .*${name.replace('/', '\\/')}.*CLAUDE\\.md`, 's'))
+      // The shared check held b's change, so it lands no one: a by itself, then c.
+      expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual(['merge a+T0 push', 'merge c+a+T0 push'])
+      expect(repo.target.head.split('+')).not.toContain('b')
+    })
+
+    it('access lowered while the shared check runs: it is his to land, nothing of the stack merges on that check, and the others land without it', async () => {
+      const { repo, a, b, c } = withMarked()
+      const line = await repo.lineUp([a, b, c])
+      const step = gate()
+      repo.held.promise = step.closed
+      line.open()
+      for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+      reg.sessions.set(b.id, { ...reg.sessions.get(b.id)!, permission: 'ask' as SessionMeta['permission'] })
+      repo.held.promise = null
+      step.open()
+      await repo.drained()
+      expect(repo.report(b)).toMatch(/NOT LANDED\. refused: landing runs this branch's own typecheck and git hooks as the app/)
+      expect(repo.target.head.split('+').sort()).toEqual(['T0', 'a', 'c'])
+      expect(repo.report(a)).toContain('LANDED')
+      expect(repo.report(c)).toContain('LANDED')
+    })
+
+    it('his commits on the project branch that origin lacks: it pushes none of his, so it is refused when its turn comes and the others go on one check', async () => {
+      const { repo, a, b, c } = withMarked({ git: { unpushedOn: async () => 2 } })
+      const line = await repo.lineUp([a, b, c])
+      line.open()
+      await repo.drained()
+      expect(repo.report(b)).toMatch(/NOT LANDED\. refused: .*origin/s)
+      expect(repo.gates).toEqual(['c+a+T0'])
+      expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual(['merge c+a+T0 push'])
+    })
+  })
+
+  it('a landing cancelled while the shared check runs answers at once: the check stops, and the rest land without it', async () => {
+    const repo = stackRepo()
+    const [a, b, c] = ['a', 'b', 'c'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b, c])
+    repo.held.promise = new Promise<void>(() => {})
+    line.open()
+    for (let i = 0; i < 40 && !repo.gates.length; i++) await tick()
+    expect(repo.reviews.landing(b.id)).toMatch(/^running typecheck/)
+    repo.held.promise = null
+    expect(await repo.reviews.mergeBranch(b, { cancel: true })).toMatch(/^CANCELLED before the merge: merge_branch was called with cancel while it was running typecheck/)
+    await repo.drained()
+    // The stopped check landed no one: a went on by itself, and c after it.
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toEqual(['merge a+T0 push', 'merge c+a+T0 push'])
+    expect(repo.target.head.split('+')).not.toContain('b')
+    expect(reg.reports.filter((r) => r.id === b.id)).toEqual([])
+  })
+
+  it('a branch that cannot be brought along has landed all the same: its commit is in the target, and its answer says what to do', async () => {
+    const repo = stackRepo({
+      git: {
+        bringAlong: async (wt: string) => {
+          throw new MergeRefusal(`${wt} holds work that is not committed and is in the way of master's new commits (Entry 'x.ts' not uptodate. Cannot merge.). Commit it or move it aside, and merge again. Nothing was merged; b is as it was.`)
+        }
+      }
+    })
+    const [a, b] = ['a', 'b'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b])
+    line.open()
+    await repo.drained()
+    expect(repo.target.head).toBe('b+a+T0')
+    const text = repo.report(b)
+    expect(text).toContain('LANDED. Merged b into master')
+    expect(text).toContain("b itself was not moved to that commit (/wt-b holds work that is not committed and is in the way of master's new commits (Entry 'x.ts' not uptodate")
+    expect(text).toContain('Its work is in master: run git rebase master in its worktree before you go on there.')
+    expect(text).not.toContain('Nothing was merged')
+    expect(repo.landed.map((l) => l.branch).sort()).toEqual(['a', 'b'])
+  })
+
+  it('a merge that is refused is refused for each of them, and nothing is said to have landed', async () => {
+    const repo = stackRepo({
+      git: {
+        fastForwardMerge: async () => {
+          throw new MergeRefusal('the checkout at /repo has uncommitted changes to tracked files; commit or discard them before merging')
+        }
+      }
+    })
+    const [a, b] = ['a', 'b'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b])
+    line.open()
+    await repo.drained()
+    expect(repo.report(a)).toMatch(/NOT LANDED\. refused: the checkout at \/repo has uncommitted changes .* \(a was stacked under b and shares that merge: 2 waiting landings went as one\.\)/)
+    expect(repo.report(b)).toMatch(/NOT LANDED\. refused: the checkout at \/repo has uncommitted changes to tracked files; commit or discard them before merging$/m)
+    expect(repo.landed).toEqual([])
+    expect(repo.calls.some((x) => x.startsWith('bring'))).toBe(false)
+  })
+
+  it('a batch that lands all at once still holds: its landing shares no check, is held at its own checked commit, and the landings around it go as before', async () => {
+    const holds: string[] = []
+    const repo = stackRepo({
+      deps: {
+        mayHold: (s) => s.masterId === 'all-at-once',
+        hold: (s, l) => (s.masterId === 'all-at-once' ? (holds.push(`${l.branch}@${l.head}`), `HELD: the batch lands all at once; the master will merge ${l.branch} when every thread is done.`) : null)
+      }
+    })
+    const a = repo.thread('a')
+    const b = repo.thread('b', { masterId: 'all-at-once' })
+    const c = repo.thread('c')
+    const d = repo.thread('d')
+    const line = await repo.lineUp([a, b, c, d])
+    line.open()
+    await repo.drained()
+    // a by itself (the one behind it cannot share), b by itself and held on a's commit, then c and d on one check.
+    expect(repo.gates).toEqual(['a+T0', 'b+a+T0', 'd+c+a+T0'])
+    expect(holds).toEqual(['b@b+a+T0'])
+    expect(repo.report(b)).toMatch(/NOT LANDED\. HELD: the batch lands all at once/)
+    expect(repo.target.head).toBe('d+c+a+T0')
+  })
+
+  it('with no word on whether a batch holds, a batch thread is taken to be one it may hold: no check is shared', async () => {
+    const repo = stackRepo({ deps: { hold: () => null } })
+    const [a, b] = ['a', 'b'].map((k) => repo.thread(k))
+    const line = await repo.lineUp([a, b])
+    line.open()
+    await repo.drained()
+    expect(repo.gates).toEqual(['a+T0', 'b+a+T0'])
+  })
+
+  it("a batch's gate in the line ends the stack: nothing goes past it, and the landings behind it share the next check", async () => {
+    const repo = stackRepo()
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((k) => repo.thread(k))
+    const ahead = gate()
+    void repo.queue.run('gate One', () => ahead.closed, undefined, undefined, undefined, undefined, { what: 'gate', line: await lineOf('/repo') })
+    for (const t of [a, b]) await repo.reviews.mergeBranch(t, {})
+    const order: string[] = []
+    void repo.queue.run('gate Two', async () => void order.push(`gate Two at ${repo.target.head}`), undefined, undefined, undefined, undefined, { what: 'gate', line: await lineOf('/repo') })
+    for (const t of [c, d]) await repo.reviews.mergeBranch(t, {})
+    ahead.open()
+    await repo.drained()
+    expect(repo.gates).toEqual(['b+a+T0', 'd+c+b+a+T0'])
+    expect(order).toEqual(['gate Two at b+a+T0'])
+  })
+
+  it('a stack holds eight landings at most: the ninth and tenth share the next check', async () => {
+    const repo = stackRepo()
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']
+    const line = await repo.lineUp(keys.map((k) => repo.thread(k)))
+    line.open()
+    await repo.drained()
+    expect(STACK_MAX).toBe(8)
+    expect(repo.gates.map((sha) => sha.split('+').length - 1)).toEqual([8, 10])
+    expect(repo.calls.filter((x) => x.startsWith('merge'))).toHaveLength(2)
+  })
+
+  it('one landing waiting behind nothing of its kind lands by itself, exactly as before: its own rebase, its branch moved before its check', async () => {
+    const repo = stackRepo()
+    const a = repo.thread('a')
+    repo.target.head = 'T1'
+    expect(await repo.reviews.mergeBranch(a, {})).toMatch(/^Merged a into master.*rebased onto master first/s)
+    expect(repo.calls).toEqual(['rebase a', 'merge a+T1 push'])
+    expect(repo.gates).toEqual(['a+T1'])
   })
 })

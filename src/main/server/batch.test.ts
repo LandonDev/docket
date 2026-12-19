@@ -505,8 +505,13 @@ describe('Batches: land', () => {
     const w = world()
     const b = w.make()
     const a = w.sessions.get('a')!
+    // Asked with nothing recorded (mergeReview.ts: a landing its batch may hold shares no check with others).
+    expect(b.wouldHold(a)).toBe(false)
     expect(b.hold(a, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })).toBeNull()
     b.setRules('m', { land: 'all-at-once' })
+    expect(b.wouldHold(a)).toBe(true)
+    expect(b.wouldHold(meta('x'))).toBe(false)
+    expect(b.get('m').held).toEqual([])
     const text = b.hold(a, { cwd: '/repo', branch: 'feat-a', target: 'master', push: true, subjects: ['a: one'] })
     expect(text).toBe('HELD: the batch lands all at once; the master will merge feat-a when every thread is done. Your work is recorded; you are done with it.')
     const state = b.get('m')
