@@ -147,6 +147,7 @@ it('uses the same LifeOS key after a lost reply and a restart and creates one ro
   const first = await host.create(create)
   expect(first.projects[0].pending).toEqual(['lifeos'])
   expect(receipts.size).toBe(1)
+  await expect(host.propose(review)).rejects.toThrow('syncing')
   ports.add = add
   host = new WorkspaceProjects(db, ports)
   await host.retry()
@@ -234,4 +235,45 @@ it('keeps finished mirrors in Earlier and marks a numbered release with a unique
   expect(list.projects.filter(item => item.state === 'earlier')).toHaveLength(2)
   expect((await host.propose(review)).projects).toHaveLength(1)
   expect(ports.add).not.toHaveBeenCalled()
+})
+
+it('replays a lost filing transaction without losing the stamp or adding a second project', async () => {
+  online = false
+  await host.create(create)
+  online = true
+  const file = ports.file
+  ports.file = () => { throw new Error('interrupted') }
+  await host.retry()
+  expect((await host.list('job')).projects[0].pending).toEqual(['lifeos'])
+  expect(receipts.size).toBe(1)
+  ports.file = file
+  await new WorkspaceProjects(db, ports).retry()
+  expect(db.prepare('SELECT lifeos_project_id FROM projects').get()?.lifeos_project_id).toBe('life-0')
+  expect(receipts.size).toBe(1)
+})
+
+it('never sends a pending press to a different account', async () => {
+  const add = ports.add
+  ports.add = async () => { throw new Error('unavailable') }
+  await host.create(create)
+  ports.add = add
+  ports.account = () => 'different'
+  await host.retry()
+  expect(add).not.toHaveBeenCalled()
+  expect((await host.list('job')).projects[0].pending).toEqual(['lifeos'])
+})
+
+it('can undo a saved merge with the original LifeOS member and no new writes there', async () => {
+  row('a', 'One')
+  row('b', 'Two')
+  const first = await host.propose(review)
+  const saved = await host.apply({ ...review, revision: first.revision })
+  const [a, b] = saved.projects
+  const merged = await host.edit({ ...review, revision: saved.revision, edit: { op: 'merge', projectId: b.id, into: a.id } })
+  const undone = await host.edit({ ...review, revision: merged.revision, edit: {
+    op: 'moveOut', projectId: a.id, member: { kind: 'code', ref: b.members[0].ref },
+    with: [{ kind: 'lifeos', ref: b.lifeosProjectId! }], name: b.name
+  } })
+  expect(undone.projects[1].lifeosProjectId).toBe(b.lifeosProjectId)
+  expect(ports.add).toHaveBeenCalledTimes(2)
 })

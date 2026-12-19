@@ -1068,3 +1068,37 @@ it('reads the project list from the home and keeps both writes and copies off th
   kind = 'managed'
   await expect(read()).rejects.toThrow()
 })
+
+it('creates a real worktree offline, then files Work in that row through the checked job link', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const owner = box.store.listWorkspaces()[0]!
+    const tree = join(root, 'garden')
+    mkdirSync(tree)
+    localGit(tree, 'init', '-q', '-b', 'main')
+    localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+    const linkId = 'wl_us6SyCKUcKhm'
+    const repo = await box.registry.createWorkspace(tree, 'Garden', { linkId })
+    const link = addLink(box.db, { workHost: 'box', workWorkspaceId: owner.id, workSector: job.sector,
+      workName: owner.name, codeHost: 'box', codeWorkspaceId: repo.id, codeName: 'Garden', codeLinkId: linkId })
+    const params = { workspaceId: owner.id, name: 'Autumn', requestId: 'f9942378-c8da-4074-86af-2d4e33f5d123',
+      repo: { mode: 'worktree' as const, branch: 'autumn', homeLinkId: linkId } }
+    box.work.ctx.lifeos.connected = () => false
+    const result = await box.work.handle({ id: 'a', method: 'work.projects.create', params }, LOCAL_PRINCIPAL)
+    expect(result).toMatchObject({ result: { projects: [{ name: 'Autumn', branch: 'autumn', pending: ['lifeos'] }] } })
+    const row = box.registry.listProjects().find(p => p.workspaceId === repo.id)!
+    expect(row.linkId).toMatch(/^pl_[\w-]{12}$/)
+    expect(localGit(row.cwd, 'branch', '--show-current')).toBe('autumn')
+    // Simulate a confirmed LifeOS write. The service tests cover the retry itself.
+    box.work.ctx.lifeos.connected = () => true
+    box.registry.fileCodeProject(row.id, 'lp')
+    box.db.exec("INSERT INTO workspace_project_members SELECT id,'lifeos','lp' FROM workspace_projects")
+    const start = () => box.registry.create({ projectId: row.id, scope: 'work', threadType: 'chat' }, { eager: false })
+    const thread = await start()
+    expect(thread.linkFrom).toMatchObject({ workspaceId: owner.id, projectSector: job.sector, by: 'thread' })
+    expect(thread.projectId).toBe(row.id)
+    expect(thread.cwd).not.toBe(row.cwd)
+    dropLink(box.db, link)
+    await expect(start()).rejects.toThrow()
+  } finally { vi.unstubAllEnvs() }
+})

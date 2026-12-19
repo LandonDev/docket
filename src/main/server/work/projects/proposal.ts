@@ -51,13 +51,20 @@ export function editProjects(data: Inventory, projects: WorkspaceProject[], edit
         break
       }
       case 'moveOut': {
-        const m = p.members.find(row => row.kind === edit.member.kind && row.ref === edit.member.ref)
-        if (!m || p.members.length < 2) throw new Error('Choose a member of a merged project.')
-        p.members = p.members.filter(row => row !== m)
+        // On undo the code row and a LifeOS member can leave together.
+        const wanted = [edit.member, ...edit.with ?? []]
+        const moving = p.members.filter(m => wanted.some(k => k.kind === m.kind && k.ref === m.ref))
+        if (moving.length !== wanted.length || moving.length === p.members.length)
+          throw new Error('Choose a member of a merged project.')
+        p.members = p.members.filter(row => !moving.includes(row))
         p.lifeosProjectId = lifeId(p.members)
         p.threads = count(p)
+        const m = moving.find(row => row.kind === 'code') ?? moving[0]!
         const separate = draft(data.sector, edit.name, m)
-        separate.id = digest([p.id, 'move', m.kind, m.ref, p.updatedAt, projects.map(item => item.id)])
+        separate.members = moving
+        separate.threads = count(separate)
+        separate.lifeosProjectId = lifeId(moving)
+        separate.id = digest([p.id, 'move', wanted, p.updatedAt, projects.map(item => item.id)])
         projects.push(separate)
         break
       }

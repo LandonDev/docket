@@ -6,7 +6,9 @@ import { mustBePerson } from '../../ownerAccess'
 import type { WorkPartDeps } from '../ctx'
 import { standIns } from '../home/standIn'
 import { ownerTag } from '../lifeos/bindings'
-import { lifeosHostOf } from '../lifeos/ctx'
+import { isLifeosRow } from '../outbox/rules'
+import { localJobs } from '../home/store'
+import { lifeosAddress, lifeosHostOf } from '../lifeos/ctx'
 import type { Caller, WorkCtx } from '../modules'
 import { WorkspaceProjects } from './service'
 
@@ -30,8 +32,9 @@ export function projectsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
       const row = deps.registry.listWorkspaces().find(w => w.id === workspaceId)
       if (!row || row.kind !== 'work' || !row.sector || row.home) throw new Error('Open this workspace on its home computer.')
       const sector = row.sector
-      const sectorOwner = builtInSector(sector) ? undefined : ctx.lifeos.sectorGrant?.(row.id, sector)
-      if (!builtInSector(sector) && !sectorOwner) throw new Error('Check the LifeOS account for this workspace.')
+      const sectorOwner = builtInSector(sector) ? undefined : localJobs(ctx.db, ctx.host, [row])[0]?.sectorOwner
+      if (!builtInSector(sector) && (!sectorOwner || (ctx.lifeos.connected() && ctx.lifeos.sectorGrant?.(row.id, sector) !== sectorOwner)))
+        throw new Error('Check the LifeOS account for this workspace.')
       await standIns(ctx).checkProjectHome(row, { sector, sectorOwner })
       return { host: ctx.host, workspaceId, sector, sectorOwner }
     },
@@ -46,8 +49,10 @@ export function projectsPart(ctx: WorkCtx, deps: WorkPartDeps): void {
     async add({ workspaceId, sector }, name, key) {
       const ready = life()?.keys.list().find(row => row.workspaceId === workspaceId && row.state === 'ready')
       const id = ready?.addonId
-      if (!id || !ready.sectors.includes(sector) || ready.sectors.length !== 1 || !deps.addonHost ||
-          deps.addons?.get(id)?.workspaceId !== workspaceId || deps.addons.workMarks(id)?.role !== 'lifeos')
+      const addon = id && deps.addons?.get(id)
+      if (!id || !ready || !ready.sectors.includes(sector) || ready.sectors.length !== 1 || !deps.addonHost ||
+          !deps.addons || !addon || !addon.enabled || addon.workspaceId !== workspaceId ||
+          !isLifeosRow(deps.addons, addon, lifeosAddress().mcpUrl))
         throw new Error('The LifeOS connection is not ready.')
       return addedProject(await deps.addonHost.call(id, 'add_project', { sector, name, key }), sector)
     },
