@@ -93,12 +93,14 @@ describe('the Windows release file list', () => {
   it('is what release-publish-win.sh uploads, latest.yml after the installer', () => {
     const script = read('scripts/release-publish-win.sh')
     const files = winReleaseFiles('$VERSION')
-    for (const name of Object.values(files)) expect(script).toContain(`dist/${name}`)
-    const first = script.indexOf('gh release upload')
-    const second = script.indexOf('gh release upload', first + 1)
-    expect(script.slice(first, second)).toContain(files.installer)
-    expect(script.slice(first, second)).not.toContain('latest.yml')
-    expect(script.slice(second, script.indexOf('\n', second))).toContain('dist/latest.yml')
+    for (const name of Object.values(files)) expect(script).toContain(`"$DIST/${name}"`)
+    // One call of the uploader: latest.yml is its --feed, which it sends after every other file and checks
+    // (scripts/lib/releaseUpload.ts; the order and the retries are proved in scripts/releaseUpload.test.ts).
+    const put = script.indexOf('bun scripts/release-upload.ts put ')
+    const call = script.slice(put, script.indexOf('2>"$WHY"', put))
+    expect(call).toContain('--feed "$DIST/latest.yml"')
+    for (const name of [files.installer, files.blockmap, files.zip]) expect(call).toContain(`"$DIST/${name}"`)
+    expect(script).not.toContain('gh release upload')
   })
 
   it('refuses a missing or empty file and a feed that names another build', () => {

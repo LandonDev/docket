@@ -6,9 +6,27 @@
 # can hold back or fail the Mac's; by hand it adds the files to a release
 # that went out without them, from that release's own tag.
 #
-#   scripts/release-publish-win.sh [--built] [--dry-run]
-#     --built    out/ is already HEAD's build (release-publish.sh's own)
-#     --dry-run  build and check; nothing uploaded
+#   scripts/release-publish-win.sh [--built] [--dry-run] [--upload-only] [--dist DIR]
+#     --built        out/ is already HEAD's build (release-publish.sh's own)
+#     --dry-run      build and check; nothing uploaded, GitHub never asked
+#     --upload-only  DIR already holds this version's four files (a run whose
+#                    upload failed): they are checked against latest.yml and
+#                    uploaded; nothing is built
+#     --dist DIR     where the files are made and read (default dist)
+#
+# A release that already has its Windows files (the Mac's own pass got there
+# first, or a run before this one) is left as it is: nothing is built or
+# uploaded twice, and the script exits 0.
+#
+# The upload is scripts/release-upload.ts: one file at a time, a 408, a 429, a
+# 5xx or a dropped connection tried again after a wait that doubles, each file
+# checked by size and sha256 against what GitHub holds, latest.yml last, so a
+# Windows install never reads a feed whose installer is not there yet. The
+# box's publish step runs this script from a clean tree at the release's tag
+# when the Mac's pass left the release without its Windows files
+# (src/main/server/publishWin.ts). TEMP_CODE_RELEASE_API and
+# TEMP_CODE_RELEASE_WEB point it at a stand-in for GitHub (a proof's local
+# server): gh is then never asked for a token.
 #
 # Its lines are release-publish.sh's (src/shared/releasePhases.ts):
 #   phase › windows
@@ -28,11 +46,15 @@ export PATH="$HOME/.cargo/bin:$HOME/.bun/bin:/opt/homebrew/bin:$PATH"
 
 BUILT=0
 DRY=0
+UPLOAD_ONLY=0
+DIST=dist
 while [ $# -gt 0 ]; do
   case $1 in
     --built) BUILT=1 ;;
     --dry-run) DRY=1 ;;
-    *) echo "usage: $0 [--built] [--dry-run]" >&2; exit 2 ;;
+    --upload-only) UPLOAD_ONLY=1 ;;
+    --dist) DIST=$2; shift ;;
+    *) echo "usage: $0 [--built] [--dry-run] [--upload-only] [--dist DIR]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -58,52 +80,56 @@ fail() {
 
 [ -n "$VERSION" ] || fail "package.json version is not 1.0.N"
 if [ "$DRY" = 0 ]; then
-  gh auth token >/dev/null 2>&1 || fail "gh is not signed in"
-  [ "$(gh release view "v$VERSION" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" = false ] ||
-    fail "v$VERSION is not a published release"
+  if [ -n "$TEMP_CODE_RELEASE_API" ]; then
+    # A stand-in for GitHub: the real token never goes to it.
+    GH_TOKEN=${GH_TOKEN:-stand-in}
+  else
+    GH_TOKEN=${GH_TOKEN:-$(gh auth token 2>/dev/null || true)}
+    [ -n "$GH_TOKEN" ] || fail "gh is not signed in"
+  fi
+  export GH_TOKEN
+  bun scripts/release-upload.ts check --tag "v$VERSION" >>"$LOG" 2>"$WHY" || fail "$(tail -1 "$WHY")"
   # The release's own build: its files come from the commit its tag names.
   [ "$(git rev-parse -q --verify "v$VERSION^{commit}")" = "$SHA" ] ||
     fail "HEAD is not v$VERSION: check out the release's tag first"
+  if bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml >>"$LOG" 2>&1; then
+    echo "phase ✓ windows $(fmt $(( $(now) - T0 )))"
+    echo "windows: v$VERSION already has its Windows files; nothing built or uploaded"
+    exit 0
+  fi
 fi
 
-if [ "$BUILT" = 0 ]; then
-  bun install --frozen-lockfile >>"$LOG" 2>&1 || fail "bun install failed"
-  bunx electron-vite build >>"$LOG" 2>&1 || fail "electron-vite build failed"
+if [ "$UPLOAD_ONLY" = 1 ]; then
+  bun scripts/win-stage.ts check-files "$DIST" "$VERSION" >>"$LOG" 2>&1 ||
+    fail "--upload-only: $DIST does not hold $VERSION's four files as latest.yml names them"
+else
+  if [ "$BUILT" = 0 ]; then
+    bun install --frozen-lockfile >>"$LOG" 2>&1 || fail "bun install failed"
+    bunx electron-vite build >>"$LOG" 2>&1 || fail "electron-vite build failed"
+  fi
+  mkdir -p "$DIST"
+  bun scripts/release-win.ts --dist "$DIST" --sha "$SHA" --log "$LOG" >/dev/null 2>"$WHY" ||
+    fail "not built: $(tail -1 "$WHY")"
 fi
-mkdir -p dist
-bun scripts/release-win.ts --dist dist --sha "$SHA" --log "$LOG" >/dev/null 2>"$WHY" ||
-  fail "not built: $(tail -1 "$WHY")"
 
 if [ "$DRY" = 1 ]; then
   echo "phase ✓ windows $(fmt $(( $(now) - T0 )))"
-  echo "windows: $VERSION's installer, zip and latest.yml built and checked in dist/; nothing uploaded"
+  echo "windows: $VERSION's installer, zip and latest.yml built and checked in $DIST/; nothing uploaded"
   exit 0
 fi
 
-# latest.yml last, so a Windows install never reads a feed whose installer
-# is not there yet.
-LATEST=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
-gh release upload "v$VERSION" --repo "$REPO" --clobber \
-  "dist/temp-code-$VERSION-setup.exe" "dist/temp-code-$VERSION-setup.exe.blockmap" \
-  "dist/Docket-$VERSION-win-x64.zip" >>"$LOG" 2>&1 || fail "the upload failed"
-gh release upload "v$VERSION" --repo "$REPO" --clobber dist/latest.yml >>"$LOG" 2>&1 || fail "the upload of latest.yml failed"
-
-# What a Windows install will fetch, read back once a second for a minute.
-served() { curl -sL "$1" | sed -n 's/^version: //p'; }
-FEED="https://github.com/$REPO/releases/download/v$VERSION/latest.yml"
-[ "$LATEST" = "v$VERSION" ] && FEED="https://github.com/$REPO/releases/latest/download/latest.yml"
-tries=0
-until [ "$(served "$FEED")" = "$VERSION" ]; do
-  tries=$((tries + 1))
-  [ "$tries" -lt 300 ] || fail "$FEED serves '$(served "$FEED")', not $VERSION"
-  sleep 1
-done
-
-AFTER=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
-if [ -n "$LATEST" ] && [ "$AFTER" != "$LATEST" ]; then
-  gh release edit "$LATEST" --repo "$REPO" --latest >>"$LOG" 2>&1 || fail "Latest moved to $AFTER and could not be put back on $LATEST"
-  echo "windows: Latest moved to $AFTER; put back on $LATEST"
-fi
+# One file at a time, each tried again and checked; latest.yml last. Then the
+# feed read back, and Latest put back if adding files moved it.
+RC=$(mktemp "${TMPDIR:-/tmp}/tc-win-rc.XXXXXX")
+trap 'rm -f "$WHY" "$RC"' EXIT
+{
+  bun scripts/release-upload.ts put --tag "v$VERSION" --feed "$DIST/latest.yml" \
+    "$DIST/temp-code-$VERSION-setup.exe" "$DIST/temp-code-$VERSION-setup.exe.blockmap" \
+    "$DIST/Docket-$VERSION-win-x64.zip" 2>"$WHY"
+  echo $? >"$RC"
+} | tee -a "$LOG" | grep --line-buffered '^windows: ' || true
+cat "$WHY" >>"$LOG"
+[ "$(cat "$RC")" = 0 ] || fail "$(tail -1 "$WHY")"
 
 echo "phase ✓ windows $(fmt $(( $(now) - T0 )))"
 echo "windows: https://github.com/$REPO/releases/download/v$VERSION/temp-code-$VERSION-setup.exe"
