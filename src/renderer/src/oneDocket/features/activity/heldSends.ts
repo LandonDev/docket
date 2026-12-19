@@ -42,8 +42,20 @@ export function withHeldSends(
     items.set(key, [...(items.get(key) ?? []), item])
   }
   if (!held.size) return { activity, held }
+  // A send an agent wrote is its thread's to answer, as the host's head lists it: each
+  // writer's items count for every parent above it, so the row he opens says them.
+  const parents = new Map(activity.rows.map((row) => [threadKey(row.ref), row.parent && threadKey(row.parent)]))
+  const family = new Map(items)
+  for (const [writer, own] of items) {
+    const seen = new Set([writer])
+    for (let at = parents.get(writer); at && !seen.has(at); at = parents.get(at)) {
+      seen.add(at)
+      family.set(at, [...(family.get(at) ?? []), ...own])
+      held.set(at, (held.get(at) ?? 0) + own.length)
+    }
+  }
   const rows = activity.rows.map((row) => {
-    const own = items.get(threadKey(row.ref))
+    const own = family.get(threadKey(row.ref))
     return own ? { ...row, needsYou: true, actionPending: true, heldNeed: sendWords(own)?.words } : row
   })
   return { activity: { ...activity, rows }, held }

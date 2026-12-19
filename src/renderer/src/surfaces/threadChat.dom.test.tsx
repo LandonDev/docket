@@ -32,7 +32,7 @@ vi.mock("./threads/WorkingStrip", async (importOriginal) => {
   };
 });
 vi.mock("../lib/tcserver/store", () => ({
-  sessionStore: { isDraft: () => false, metaOf: (id: string) => h.metas[id] ?? null },
+  sessionStore: { isDraft: () => false, metaOf: (id: string) => h.metas[id] ?? null, onMetaChange: () => () => {}, childrenOf: () => [], ancestorsOf: (id: string) => [id] },
   useQueue: () => [],
   useSessionMetasWhen: () => [],
 }));

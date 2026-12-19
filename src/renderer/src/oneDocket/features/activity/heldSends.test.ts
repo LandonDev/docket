@@ -5,8 +5,8 @@ import { withHeldSends } from './heldSends'
 
 /** A row's waiting Outbox sends: what raises its Needs you, and the words that say which need it is. */
 
-const row = (sessionId: string): ActivityRow =>
-  ({ ref: { host: 'box', sessionId }, environmentId: 'box', title: sessionId, status: 'idle', updatedAt: 1, pendingChildren: [] }) as unknown as ActivityRow
+const row = (sessionId: string, parent?: string): ActivityRow =>
+  ({ ref: { host: 'box', sessionId }, parent: parent ? { host: 'box', sessionId: parent } : null, environmentId: 'box', title: sessionId, status: 'idle', updatedAt: 1, pendingChildren: [] }) as unknown as ActivityRow
 const snapshot = (...rows: ActivityRow[]): ActivitySnapshot => ({ version: 1, revision: 1, hosts: [], rows })
 const item = (over: Partial<HostItem>): HostItem => ({ sessionId: 'chat', kind: 'mail.send', state: 'held', environmentId: 'box', dismissedAt: null, ...over }) as HostItem
 const marked = (waiting: HostItem[], ...rows: ActivityRow[]) => withHeldSends(snapshot(...rows), undefined, waiting)
@@ -34,5 +34,24 @@ describe('withHeldSends', () => {
   it('keeps an out-of-date item he has not dismissed, and the last one sent ends the need', () => {
     expect(marked([item({ state: 'stale' })], row('chat')).activity.rows[0]).toMatchObject({ needsYou: true, heldNeed: '1 mail to send' })
     expect(marked([], row('chat')).activity.rows[0]!.needsYou).toBeUndefined()
+  })
+
+  it("counts an agent's send for every thread above it, so the row he opens says it", () => {
+    const waiting = [item({ sessionId: 'kid' }), item({ sessionId: 'grandkid', kind: 'file.act' }), item({})]
+    const { activity, held } = marked(waiting, row('chat'), row('kid', 'chat'), row('grandkid', 'kid'), row('other'))
+    const [root, kid, grandkid, other] = activity.rows
+    expect(root).toMatchObject({ needsYou: true, actionPending: true, heldNeed: '3 items to approve' })
+    expect(kid).toMatchObject({ needsYou: true, heldNeed: '2 items to approve' })
+    expect(grandkid).toMatchObject({ needsYou: true, heldNeed: '1 file change to approve' })
+    expect(other).toEqual(row('other'))
+    expect(['chat', 'kid', 'grandkid', 'other'].map((id) => held.get(JSON.stringify(['box', id])))).toEqual([3, 2, 1, undefined])
+  })
+
+  it("says only the agent's send on a thread that holds none of its own, and survives a loop of parents", () => {
+    const { activity } = marked([item({ sessionId: 'kid' })], row('chat'), row('kid', 'chat'))
+    expect(activity.rows[0]).toMatchObject({ needsYou: true, heldNeed: '1 mail to send' })
+    const loop = marked([item({ sessionId: 'a' })], row('a', 'b'), row('b', 'a'))
+    expect(loop.activity.rows.map((r) => r.heldNeed)).toEqual(['1 mail to send', '1 mail to send'])
+    expect([...loop.held.values()]).toEqual([1, 1])
   })
 })

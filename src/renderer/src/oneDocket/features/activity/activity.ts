@@ -8,6 +8,7 @@ import { isStaleWatch } from '@shared/watch'
 import { sessionScopeOf } from '@shared/work/ids'
 import type { ProjectMeta, SessionMeta } from '../../../lib/tcserver/types'
 import { displayStatus } from '../displayStatus'
+import { askWords } from '../../../lib/threads/askNeed'
 import { turnElapsed } from '../../../lib/turnClock'
 import { housedIds } from '../../../lib/workspaceSessions'
 import { boardGroupOf, waitOf } from '../../../surfaces/threads/master/boardModel'
@@ -76,7 +77,9 @@ export type ActivityRow = Pick<
   job?: EtaSummary['job']
   needsYou: boolean
   actionPending?: boolean
-  /** Its waiting Outbox sends as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
+  /** What the agents under it wait on him for ("An agent has a question"), unless the thread itself waits. */
+  askNeed?: string
+  /** Its waiting Outbox sends, its agents' too, as the row says them ("2 mails to send"); set by `withHeldSends` alone. */
   heldNeed?: string
   stalled: boolean
   activeElapsed: number | null
@@ -190,8 +193,15 @@ export function projectActivity(
     return target ? refOf(target) : null
   }
   const asks = new Set<string>()
+  // The agents under a thread that wait on him, by parent alone: a master's batch is its board's to say.
+  const askers = new Map<string, SessionMeta[]>()
   for (const m of metas) {
     if (m.status !== 'waiting') continue
+    const seen = new Set([m.id])
+    for (let up = m.parentId; up && !seen.has(up); up = byId.get(up)?.parentId) {
+      seen.add(up)
+      askers.set(up, [...(askers.get(up) ?? []), m])
+    }
     let at: SessionMeta | undefined = m
     for (let i = 0; at && i < 64; i++) {
       const owner: string | null | undefined = at.parentId ?? at.masterId
@@ -337,6 +347,7 @@ export function projectActivity(
         job: summary?.job ?? digest?.eta?.job,
         needsYou,
         actionPending: asks.has(m.id) || !!digest?.looks?.showing || blocksBatch,
+        askNeed: (m.status !== 'waiting' && askWords(askers.get(m.id) ?? [])) || undefined,
         treeHasLiveWork: m.treeHasLiveWork,
         treeHasPaused: m.treeHasPaused,
         stalled: false,

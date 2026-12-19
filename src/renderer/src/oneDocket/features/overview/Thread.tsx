@@ -39,7 +39,7 @@ export function Timing({ item, now, grouped = false, compact = false, showNoEsti
   const { row, state } = item
   const eta = liveForecast(item)
   const mark = attention(item)
-  if (!compact && grouped && item.group === 'Needs you' && item.held && mark === 'waiting') {
+  if (!compact && grouped && item.group === 'Needs you' && (item.held || row.askNeed) && mark === 'waiting') {
     return <span className="ov-time">{detail(item)}</span>
   }
   const status = timingStatus(item)

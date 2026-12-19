@@ -1,52 +1,138 @@
 // @vitest-environment jsdom
-/** The strip's empty slot names a Work thread's waiting sends: at rest alone, never for a code thread. */
-import { cleanup, render } from "@testing-library/react";
+/** The strip names what a thread needs from him whatever the slot holds: at rest a line with Open, in a turn's row a
+ *  quiet button before the turn's actions. An agent's ask comes first, else the tree's waiting sends, for any scope. */
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const scope = vi.hoisted(() => ({ work: true }));
-vi.mock("../../lib/workRow", () => ({ useWorkSession: () => scope.work }));
+const h = vi.hoisted(() => ({
+  waiting: 1,
+  ask: null as { words: string; ids: string[] } | null,
+  detail: null as ((id: string) => void) | null,
+  openChild: vi.fn(),
+}));
+vi.mock("../../lib/workSwitch", () => ({ useOutboxWaiting: () => h.waiting }));
+vi.mock("../../lib/threads/agents", () => ({ useAskNeed: (id: string | null) => (id ? h.ask : null) }));
+vi.mock("../../lib/subagentPort", () => ({ subagentPort: { openChild: h.openChild } }));
+vi.mock("../agentDetailContext", () => ({ useOpenAgentDetail: () => h.detail }));
 vi.mock("../chunks", () => ({
-  threadFinishChunk: { surface: (name: string) => () => (name === "StripPast" ? <span data-testid="past" /> : null) },
-  workHeadChunk: { surface: () => ({ sessionId, axis }: { sessionId: string; axis: string }) => <span data-held-need data-session={sessionId} data-axis={axis} /> },
+  threadFinishChunk: { surface: (name: string) => () => <span data-testid={name === "StripPast" ? "past" : "finish"} /> },
+  workHeadChunk: {
+    surface: (name: string) =>
+      name === "HeldNeedSheet"
+        ? ({ sessionId, openKey }: { sessionId: string; openKey: string | null }) => <span data-testid="sheet" data-session={sessionId} data-open={openKey ?? ""} />
+        : ({ sessionId, environmentId, axis, turn, onOpen }: { sessionId: string; environmentId: string; axis: string; turn: boolean; onOpen: (key: string) => void }) => (
+            <button data-need="held" data-session={sessionId} data-env={environmentId} data-axis={axis} data-turn={String(turn)} onClick={() => onOpen("box:host:a")}>
+              sends
+            </button>
+          ),
+  },
 }));
 
 import { newSession, type Session } from "../../lib/session";
 import { WorkingStrip } from "./WorkingStrip";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.waiting = 1;
+  h.ask = null;
+  h.detail = null;
+  h.openChild.mockClear();
+});
 
-const strip = (over: Partial<Session>) => render(<WorkingStrip session={{ ...newSession("box"), id: "chat", ...over } as Session} onStop={() => {}} onResume={() => {}} />);
-const need = () => document.querySelector("[data-held-need]");
+const strip = (over: Partial<Session>, onOpenSession?: (id: string) => void) =>
+  render(<WorkingStrip session={{ ...newSession("box"), id: "chat", ...over } as Session} onStop={() => {}} onResume={() => {}} onOpenSession={onOpenSession} />);
+const need = () => document.querySelector("[data-need]");
+const TURNS: Partial<Session>[] = [{ status: "running", busy: true, busySince: Date.now() }, { status: "paused", frozenActiveElapsed: 1000 }, { status: "queued" }];
 
-describe("WorkingStrip: a Work thread's waiting sends", () => {
-  it("are named in the empty slot of a thread at rest, on the strip's glyph axis", () => {
-    scope.work = true;
+describe("WorkingStrip: what the thread needs from him", () => {
+  it("names the tree's waiting sends in the empty slot of a thread at rest, on the strip's glyph axis", () => {
     strip({ status: "idle" });
     expect(need()?.getAttribute("data-session")).toBe("chat");
+    expect(need()?.getAttribute("data-env")).toBe("box");
+    expect(need()?.getAttribute("data-turn")).toBe("false");
     expect(need()?.getAttribute("data-axis")).toContain("w-7");
+    expect(need()?.closest(".group\\/rest")).not.toBeNull();
     expect(document.querySelector("[data-strip-past]")).toBeNull();
   });
 
-  it("stay out while a turn's own row holds the slot: working, paused, queued", () => {
-    scope.work = true;
-    for (const over of [{ status: "running", busy: true, busySince: Date.now() }, { status: "paused", frozenActiveElapsed: 1000 }, { status: "queued" }] as Partial<Session>[]) {
+  it("keeps the need in reach while a turn's row holds the slot: working, paused, queued", () => {
+    for (const over of TURNS) {
       strip(over);
-      expect(need()).toBeNull();
+      expect(need()?.getAttribute("data-turn")).toBe("true");
+      expect(need()?.closest(".group\\/rest")).toBeNull();
       cleanup();
     }
   });
 
-  it("are never asked for a code thread", () => {
-    scope.work = false;
-    strip({ status: "idle" });
-    expect(need()).toBeNull();
+  it("puts the need before Stop, and lets the expected finish give it the room when the strip is narrow", () => {
+    strip({ status: "running", busy: true, busySince: Date.now() - 5000 });
+    const stop = screen.getByRole("button", { name: /stop/i });
+    expect(need()!.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(need()!.parentElement).toBe(stop.parentElement);
+    expect(screen.getByTestId("finish").parentElement?.className).toContain("group-has-[[data-need]]/turn:@max-[36rem]/working:hidden");
+    expect(need()!.closest(".group\\/turn")).not.toBeNull();
   });
 
-  it("share the row with a batch thread's past times, which give way in the styles", () => {
-    scope.work = true;
+  it("asks for a code thread's sends too, and asks nothing while the Outbox waits on nothing", () => {
+    strip({ status: "idle", scope: undefined });
+    expect(need()).not.toBeNull();
+    cleanup();
+    h.waiting = 0;
+    strip({ status: "idle" });
+    expect(need()).toBeNull();
+    expect(screen.queryByTestId("sheet")).toBeNull();
+    expect(document.querySelector(".group\\/rest")).toBeNull();
+  });
+
+  it("holds the sheet's open item itself, through a turn starting under it", () => {
+    const view = strip({ status: "idle" });
+    expect(screen.getByTestId("sheet").getAttribute("data-open")).toBe("");
+    fireEvent.click(need()!);
+    expect(screen.getByTestId("sheet").getAttribute("data-open")).toBe("box:host:a");
+    view.rerender(<WorkingStrip session={{ ...newSession("box"), id: "chat", status: "running", busy: true, busySince: Date.now() } as Session} onStop={() => {}} onResume={() => {}} />);
+    expect(screen.getByTestId("sheet").getAttribute("data-open")).toBe("box:host:a");
+  });
+
+  it("shares the rest row with a batch thread's past times, which give way in the styles", () => {
     strip({ status: "done", masterId: "m" });
     const past = document.querySelector("[data-strip-past]")!;
-    expect(past.querySelector('[data-testid="past"]')?.parentElement?.className).toContain("group-has-[[data-held-need]]/rest:hidden");
+    expect(past.querySelector('[data-testid="past"]')?.parentElement?.className).toContain("group-has-[[data-need]]/rest:hidden");
     expect(past.contains(need())).toBe(true);
+  });
+});
+
+describe("WorkingStrip: an agent that waits on him", () => {
+  it("is said before any send, at rest with Open and in a turn's row as one button", () => {
+    h.ask = { words: "An agent has a question", ids: ["kid", "other"] };
+    strip({ status: "idle" });
+    expect(need()?.getAttribute("data-need")).toBe("asks");
+    expect(need()?.textContent).toBe("An agent has a questionOpen");
+    expect(document.querySelectorAll("[data-need]")).toHaveLength(1);
+    cleanup();
+    strip({ status: "running", busy: true, busySince: Date.now() });
+    expect(need()?.tagName).toBe("BUTTON");
+    expect(need()?.textContent).toBe("An agent has a question");
+    expect(need()?.getAttribute("aria-label")).toBe("Open the agent that waits");
+  });
+
+  it("is said with no send in the Outbox", () => {
+    h.waiting = 0;
+    h.ask = { words: "An agent needs approval", ids: ["kid"] };
+    strip({ status: "idle" });
+    expect(need()?.textContent).toBe("An agent needs approvalOpen");
+  });
+
+  it("opens the first agent that waits: in the view that places agents, else its own thread", () => {
+    h.ask = { words: "2 agents are waiting", ids: ["kid", "other"] };
+    const open = vi.fn();
+    strip({ status: "idle" }, open);
+    fireEvent.click(screen.getByRole("button", { name: "Open the agent that waits" }));
+    expect(h.openChild).toHaveBeenLastCalledWith("kid", open);
+    cleanup();
+    const detail = vi.fn();
+    h.detail = detail;
+    strip({ status: "idle" }, open);
+    fireEvent.click(screen.getByRole("button", { name: "Open the agent that waits" }));
+    expect(h.openChild).toHaveBeenLastCalledWith("kid", detail);
   });
 });

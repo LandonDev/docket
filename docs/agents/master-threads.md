@@ -1050,13 +1050,19 @@ this is the short one.
   page's `working` and `restWords` (Working, not "Waiting on its batch")
   and the menu bar read it. The phone's MastersPage.swift does not yet.
 - **A plain thread's Needs you says what it needs.** A thread outside any
-  batch has no board to state its need. Its question, approval and failure
-  are cards at the transcript's end. Its sends held in the Outbox raised
-  One Docket's Needs you with nothing in the open thread naming them (the
-  Work head lists them above the first message, off screen in a long
-  thread). The row now says them ("Needs you 2 mails to send") and the
-  thread's empty slot above the composer names them with Open
-  (surfaces/transcript/HeldNeed.tsx, drawn by WorkingStrip.tsx; one-docket.md).
+  batch has no board to state its need. Its own question, approval and
+  failure are cards at the transcript's end. Two needs had no place in the
+  open thread: sends held in the Outbox, its agents' included (the Work
+  head lists them above the first message, off screen in a long thread,
+  and a code thread has no head), and an agent's question, which sat on
+  its spawn row somewhere in the transcript. The row now says them
+  ("Needs you 2 mails to send", "Needs you An agent has a question") and
+  the slot above the composer names them with Open, at rest and beside
+  Stop while a turn runs (surfaces/threads/NeedLine.tsx, drawn by
+  WorkingStrip.tsx; `useAskNeed`, lib/threads/agents.ts; `HeldNeed`,
+  surfaces/transcript/HeldNeed.tsx; one-docket.md). A master shows the
+  same line; its board's Needs you does not count sends (one-docket.md
+  says why).
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
   paused, `queueAdd` whispers it into the live turn as a `<user-steer>`

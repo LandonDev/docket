@@ -25,7 +25,7 @@ import { KindGlyph, rowWords } from "../../work/outbox/parts";
 import { useOutbox, wantOutboxItem, type HostItem } from "../../work/outbox/store";
 import { heldWhen } from "../../work/outbox/when";
 import { useTranscriptHost } from "../transcriptSession";
-import { HeldItemSheet } from "./HeldNeed";
+import { HeldItemSheet, useHeldRowsInView } from "./HeldNeed";
 
 /**
  * The head of a Work thread's transcript: what waits on him (a question, a
@@ -50,7 +50,7 @@ export function WorkHead({ sessionId }: { sessionId: string }) {
   const head = useThreadRecord(env, sessionId);
   const now = useMinute();
   if (!env || !head) return null;
-  return <WorkHeadView record={head.record} environmentId={env} now={now} behind={head.behind ? head.at : null} />;
+  return <WorkHeadView record={head.record} environmentId={env} sessionId={sessionId} now={now} behind={head.behind ? head.at : null} />;
 }
 
 /** The record the head shows: when it was read, and whether a later refresh failed while it shows. */
@@ -248,7 +248,7 @@ function openMade(env: string, made: RecordMade): (() => void) | undefined {
   return () => openWorkView({ workspaceId: open.workspaceId, view: "projects", project: open.projectId });
 }
 
-export function WorkHeadView({ record, environmentId: env, now = Date.now(), behind = null }: { record: ThreadRecord; environmentId: string; now?: number; behind?: number | null }) {
+export function WorkHeadView({ record, environmentId: env, sessionId, now = Date.now(), behind = null }: { record: ThreadRecord; environmentId: string; sessionId?: string; now?: number; behind?: number | null }) {
   const [heldKey, setHeldKey] = useState<string | null>(null);
   const outbox = useOutbox().waiting;
   const tasks = record.works.filter((w) => w.table === "tasks");
@@ -265,6 +265,8 @@ export function WorkHeadView({ record, environmentId: env, now = Date.now(), beh
     return outbox.find((i) => i.environmentId === env && keyOf(i) === key) ?? { ...mine, environmentId: env };
   };
   const shownItem = heldKey ? itemOf(heldKey) : null;
+  // While these held rows are on screen the composer's line for the same items stays quiet (HeldNeed.tsx).
+  const section = useHeldRowsInView(sessionId, held.length > 0);
   const rows: ReactNode[] = [
     ...record.waits.map((wait) => <WaitRow key={waitKey(wait)} wait={wait} env={env} now={now} onOpenHeld={setHeldKey} />),
     ...tasks.filter((w) => w.state === "open").map((work) => {
@@ -286,7 +288,7 @@ export function WorkHeadView({ record, environmentId: env, now = Date.now(), beh
   return (
     <>
       {rows.length ? (
-        <section data-work-head aria-label="What this thread left you" className="mb-5 flex min-w-0 flex-col border-b border-border pb-3">
+        <section ref={section} data-work-head aria-label="What this thread left you" className="mb-5 flex min-w-0 flex-col border-b border-border pb-3">
           {rows}
           {behind !== null ? (
             <p data-head-behind className="pt-1 text-xs leading-4 text-muted-foreground">
@@ -398,4 +400,4 @@ function FromTask({ title, onOpen }: { title: string; onOpen?: () => void }) {
 /** The title bar's crumb rides this chunk too (chrome/ThreadHeader.tsx). */
 export { WorkCrumb } from "../../chrome/WorkCrumb";
 /** So does the composer's line for its waiting sends (threads/WorkingStrip.tsx). */
-export { HeldNeed } from "./HeldNeed";
+export { HeldNeed, HeldNeedSheet } from "./HeldNeed";

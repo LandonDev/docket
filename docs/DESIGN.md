@@ -922,16 +922,24 @@ minutes, `minuteAge`); nothing above the composer
 repeats the working line, and no banner repeats the slot. A person's Stop
 idles the thread, the slot empties and the transcript's Stopped line says
 so once; a steer the stop held then goes in as the next turn, its bubble
-already there. A Work thread at rest whose own sends wait in the Outbox
-says so in the empty slot, the one thing an empty slot may say
-(surfaces/transcript/HeldNeed.tsx): the Outbox glyph in the `+` box, the
-host's words in muted 12px ("2 mails to send", `sendWords`), and Open, the
-raised `secondary` at the row's end, over Send; a failed send takes the
-red mark and "Couldn't send". Open shows the item in the head's own 520px
-sheet, the failed one first, else the oldest; the slot adds no Send. A
-turn's row, a pause or a queue takes the slot and the line comes back at
-rest; a batch thread's past times give way to it, one row saying one
-thing. A first response is said in the transcript's working line, never
+already there. A thread with a need of its own that no card at the
+transcript's end states says it in the slot, the one thing an empty slot
+may say (surfaces/threads/NeedLine.tsx): first what its agents wait on
+him for ("An agent has a question", "An agent needs approval", "2 agents
+are waiting", `askWords`), else the sends that wait in the Outbox, its
+agents' too and whatever the thread's scope ("2 mails to send",
+`sendWords`, surfaces/transcript/HeldNeed.tsx). At rest it is the glyph
+in the `+` box, the words in muted 12px and Open, the raised `secondary`
+at the row's end, over Send; a failed send takes the red mark and
+"Couldn't send". While a turn's row holds the slot (a timer, a pause, a
+stop, a queue) the same need is one ghost button before Stop, glyph and
+words, so the row keeps its height; under 36rem the expected finish
+gives way to it. Open on a send shows the item in the head's own 520px
+sheet, the failed one first, else the oldest, and the slot adds no Send;
+Open on an agent's wait opens that agent. A batch thread's past times
+give way to the line, one row saying one thing, and the line is gone
+while the head's own held rows are on screen, since they name the same
+items. A first response is said in the transcript's working line, never
 above the composer: Sending from the click until the host echoes the
 message, then the host's word for the wait (Starting the CLI, Initializing,
 Waiting for the provider, a retry, "Waiting for the provider, 25s"), then

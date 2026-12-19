@@ -34,6 +34,20 @@ it('leaves the Needs you label to the group, and keeps the reason in Inspector',
   view.unmount()
 })
 
+it("says what a thread's agent waits on him for, before any held send, without Needs you twice under the group", () => {
+  const item = {
+    row: { status: 'running', askNeed: 'An agent has a question', heldNeed: '1 mail to send', latestStep: 'Reading the brief' },
+    host: { state: 'online' }, state: 'Needs you', group: 'Needs you'
+  } as Item
+  const view = render(<Timing item={item} now={0} grouped />)
+  expect(view.container.textContent).toBe('An agent has a question')
+  view.rerender(<Timing item={item} now={0} />)
+  expect(view.container.textContent).toContain('Needs you')
+  expect(view.container.textContent).toContain('An agent has a question')
+  expect(view.container.textContent).not.toContain('1 mail to send')
+  view.unmount()
+})
+
 it('keeps the forecast together and puts the progress track across the row', () => {
   const item = {
     key: 'work', state: 'Running', pins: [], space: { name: 'Home' }, host: { state: 'online' }, project: 'Garden',

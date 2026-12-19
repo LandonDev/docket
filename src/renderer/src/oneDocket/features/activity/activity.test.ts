@@ -232,6 +232,36 @@ it('attributes a subagent question to its root and keeps the paused clock when o
   ])
 })
 
+it("says what a thread's agents wait on him for, by parent alone, and leaves a thread's own wait to itself", () => {
+  const { rows } = snapshot([
+    meta('root'),
+    meta('kid', { parentId: 'root' }),
+    meta('asker', { parentId: 'kid', status: 'waiting', statusDetail: 'awaiting answer' }),
+    meta('master', { isMaster: true }),
+    meta('member', { masterId: 'master', status: 'waiting', statusDetail: 'awaiting approval' }),
+    meta('own', { status: 'waiting', statusDetail: 'awaiting approval' }),
+    meta('under', { parentId: 'own', status: 'waiting' })
+  ])
+  const said = Object.fromEntries(rows.map((r) => [r.title, r.askNeed]))
+  expect(said).toEqual({
+    root: 'An agent has a question',
+    kid: 'An agent has a question',
+    asker: undefined,
+    master: undefined,
+    member: undefined,
+    own: undefined,
+    under: undefined
+  })
+  expect(rows.find((r) => r.title === 'root')).toMatchObject({ needsYou: true, actionPending: true })
+  const two = snapshot([
+    meta('root'),
+    meta('a', { parentId: 'root', status: 'waiting', statusDetail: 'awaiting approval' }),
+    meta('b', { parentId: 'root', status: 'waiting' })
+  ])
+  expect(two.rows[0].askNeed).toBe('2 agents are waiting')
+  expect(snapshot([meta('root'), meta('a', { parentId: 'root' })]).rows[0].askNeed).toBeUndefined()
+})
+
 it('retains the host approval detail when the list has no live request', () => {
   const { rows } = snapshot([meta('request', { status: 'waiting', statusDetail: 'Approve Bash' })])
   expect(rows[0].latestStep).toBe('Approve Bash')

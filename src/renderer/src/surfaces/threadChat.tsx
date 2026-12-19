@@ -521,7 +521,7 @@ export function useThreadChat({
     // an orchestration parent's included; the transcript closes settled
     // turns and says Watching.
     strip: (
-      <WorkingStrip session={chrome} onStop={stop} onResume={resume} onStart={start} />
+      <WorkingStrip session={chrome} onStop={stop} onResume={resume} onStart={start} onOpenSession={onOpenSession} />
     ),
     composer: composerOf(opts),
     anchor: focused && visible ? sessionId : undefined,

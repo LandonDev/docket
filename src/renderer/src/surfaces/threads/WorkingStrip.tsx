@@ -13,19 +13,26 @@ import { COLUMN_MAX_CLASS } from "../transcriptOutlineModel";
 import { DUR } from "../../lib/ease";
 import { reducedMotion } from "../../lib/motion";
 import { useLinkMay } from "../../lib/linkMayCore";
-import { useWorkSession } from "../../lib/workRow";
+import { subagentPort } from "../../lib/subagentPort";
+import { useAskNeed } from "../../lib/threads/agents";
+import { useOutboxWaiting } from "../../lib/workSwitch";
 import { useHostHeld } from "../../lib/connection/degraded";
 import { HeldTip } from "@renderer/components/heldTip";
 import { threadFinishChunk, workHeadChunk } from "../chunks";
 import { TruncateTip } from "@renderer/components/tip";
+import { useOpenAgentDetail } from "../agentDetailContext";
+import { NeedLine } from "./NeedLine";
 
 /** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
  *  an extra: while it loads, and if its chunk cannot load, the strip is its time and Stop alone. */
 const StripFinish = threadFinishChunk.surface("StripFinish", null, () => null);
 /** The same place once a batch thread is at rest: when it finished against what was first said (ThreadFinish.tsx `StripPast`). */
 const StripPast = threadFinishChunk.surface("StripPast", null, () => null);
-/** A Work thread's waiting sends, named at rest with their one press (transcript/HeldNeed.tsx); it rides the head's chunk. */
+/** The waiting sends of a thread's tree, named with their one press (transcript/HeldNeed.tsx); it rides the head's chunk,
+ *  asked for only while the Outbox holds something for him. */
 const HeldNeed = workHeadChunk.surface("HeldNeed", null, () => null);
+/** The sheet that press opens, held by the strip so a turn starting or ending under it leaves it open. */
+const HeldNeedSheet = workHeadChunk.surface("HeldNeedSheet", null, () => null);
 
 /** The longest a Stop spins when nothing settles it: past this, the control takes a click again. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -62,15 +69,23 @@ function sameView(a: RowView | null, b: RowView): boolean {
  * gone) with Resume, queued with the host's reason and Start now. Watching,
  * failed, done and idle leave the slot empty; a watching thread says so in
  * the transcript's closing line. Only opacity animates in and out (120ms).
- * The one thing an empty slot may say: a Work thread whose sends wait in the
- * Outbox names them there with Open ("2 mails to send"), since that is what
- * its row's Needs you means and the head that lists them is a scroll away.
+ * One more thing the slot says, whatever else it holds: what the thread
+ * waits on him for that has no card of its own in sight (`NeedLine`). An
+ * agent of the thread that waits ("An agent has a question") comes first and
+ * opens that agent; else the sends of the thread's tree that wait in the
+ * Outbox ("2 mails to send"), which open the first to act on. With the slot
+ * empty it is the slot's row with Open, in place of a rested batch thread's
+ * past times; in a turn's row it is one quiet button before Stop, and under
+ * 36rem the expected finish gives it the room. That is what the row's Needs
+ * you means, and the agent's card or the head that lists the sends is a
+ * scroll away.
  */
 export const WorkingStrip = memo(function WorkingStrip({
   session,
   onStop,
   onResume,
   onStart,
+  onOpenSession,
 }: {
   session: Session;
   /** A promise settles the Stop's busy state; without one it ends when the slot changes or at `STOP_DEADLINE_MS`. */
@@ -78,6 +93,8 @@ export const WorkingStrip = memo(function WorkingStrip({
   onResume: () => Promise<void> | void;
   /** Start a queued thread now (session.start); absent, the row only says Queued. */
   onStart?: () => Promise<void> | void;
+  /** Open an agent's own thread: where the need's press goes when no view places the agent itself. */
+  onOpenSession?: (sessionId: string) => void;
 }) {
   const raw = session.status ?? (session.busy ? "running" : "idle");
   // A busy session whose row has not caught up still works, a send just
@@ -180,9 +197,19 @@ export const WorkingStrip = memo(function WorkingStrip({
   // A batch thread at rest: its finish and how its expected times went stand where its finish stood while it
   // worked. Asked of its host only then, and only for a thread of a batch (a subagent's time is its thread's).
   const rested = !view && shown && !session.parentId && !!session.masterId && !session.busy && (status === "idle" || status === "done");
-  // A Work thread with the slot empty: its waiting sends, if it has any, are said here. A turn's own row comes first.
-  const work = useWorkSession(session);
-  const needs = work && !view && shown;
+  // What the thread waits on him for, said in the slot whatever it holds: an agent's ask first, else its tree's
+  // waiting sends. A code thread may hold an act too, so the Outbox's count is the gate, never the thread's scope.
+  const ask = useAskNeed(shown ? session.id : null);
+  const sends = useOutboxWaiting() > 0 && shown;
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const openDetail = useOpenAgentDetail();
+  const need = (turn: boolean): ReactNode =>
+    ask ? (
+      <NeedLine tone="asks" words={ask.words} label="Open the agent that waits" onOpen={() => subagentPort.openChild(ask.ids[0], openDetail ?? onOpenSession)} turn={turn} axis={ON_PLUS_AXIS} />
+    ) : sends ? (
+      <HeldNeed sessionId={session.id} environmentId={session.environmentId} axis={ON_PLUS_AXIS} turn={turn} onOpen={setOpenKey} />
+    ) : null;
+  const needs = (!!ask || sends) && !view;
 
   // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it,
   // and stands in a column of its own (`TIME_COLUMN`), so what follows it starts on one edge whatever the time reads.
@@ -198,16 +225,20 @@ export const WorkingStrip = memo(function WorkingStrip({
       return (
         <>
           {elapsed >= 1000 ? time(elapsed) : null}
-          {elapsed >= 1000 && timed ? <StripFinish persistent={session.harness === "codex" && session.modelSettings.effort === "persistent"} closed={!!session.tasks?.total && session.tasks.done === session.tasks.total} sessionId={session.id} environmentId={session.environmentId} on={!held} tally={shownStatus.tally ?? ""} now={now} /> : null}
-          {may ? (
-            <Actions>
+          {elapsed >= 1000 && timed ? (
+            <span className={FINISH_YIELDS}>
+              <StripFinish persistent={session.harness === "codex" && session.modelSettings.effort === "persistent"} closed={!!session.tasks?.total && session.tasks.done === session.tasks.total} sessionId={session.id} environmentId={session.environmentId} on={!held} tally={shownStatus.tally ?? ""} now={now} />
+            </span>
+          ) : null}
+          <Actions need={need(true)}>
+            {may ? (
               <HeldTip held={held}>
                 <Button variant="ghost" size="xs" onClick={stopTurn} disabled={stopping || !!held}>
                   <BusyLabel busy={stopping} label="Stop" align="end" />
                 </Button>
               </HeldTip>
-            </Actions>
-          ) : null}
+            ) : null}
+          </Actions>
         </>
       );
     }
@@ -231,50 +262,52 @@ export const WorkingStrip = memo(function WorkingStrip({
                 ? { ...shownStatus, detail: `and ${batchPaused} batch thread${batchPaused === 1 ? "" : "s"} with it` }
                 : shownStatus,
             )}
-            {may ? (
-              <Actions>
-                <HeldTip held={held}>
-                  <Button variant="ghost" size="xs" onClick={stopTurn} disabled={stopping || !!held}>
-                    <BusyLabel busy={stopping} label="Stop" />
-                  </Button>
-                </HeldTip>
-                <HeldTip held={held}>
-                  <Button variant="secondary" size="xs" onClick={resume} disabled={resumeBusy || !!held}>
-                    <BusyLabel busy={resumeBusy} label="Continue" busyLabel="Continuing…" />
-                  </Button>
-                </HeldTip>
-              </Actions>
-            ) : null}
+            <Actions need={need(true)}>
+              {may ? (
+                <>
+                  <HeldTip held={held}>
+                    <Button variant="ghost" size="xs" onClick={stopTurn} disabled={stopping || !!held}>
+                      <BusyLabel busy={stopping} label="Stop" />
+                    </Button>
+                  </HeldTip>
+                  <HeldTip held={held}>
+                    <Button variant="secondary" size="xs" onClick={resume} disabled={resumeBusy || !!held}>
+                      <BusyLabel busy={resumeBusy} label="Continue" busyLabel="Continuing…" />
+                    </Button>
+                  </HeldTip>
+                </>
+              ) : null}
+            </Actions>
           </>
         );
       case "stopped":
         return (
           <>
             {heldMark(shownStatus)}
-            {may ? (
-              <Actions>
+            <Actions need={need(true)}>
+              {may ? (
                 <HeldTip held={held}>
                   <Button variant="secondary" size="xs" onClick={resume} disabled={resumeBusy || !!held}>
                     <BusyLabel busy={resumeBusy} label="Resume" busyLabel="Resuming…" />
                   </Button>
                 </HeldTip>
-              </Actions>
-            ) : null}
+              ) : null}
+            </Actions>
           </>
         );
       case "queued":
         return (
           <>
             {heldMark(shownStatus)}
-            {onStart && may ? (
-              <Actions>
+            <Actions need={need(true)}>
+              {onStart && may ? (
                 <HeldTip held={held}>
                   <Button variant="secondary" size="xs" onClick={start} disabled={startBusy || !!held}>
                     <BusyLabel busy={startBusy} label="Start now" busyLabel="Starting…" />
                   </Button>
                 </HeldTip>
-              </Actions>
-            ) : null}
+              ) : null}
+            </Actions>
           </>
         );
       default:
@@ -291,21 +324,22 @@ export const WorkingStrip = memo(function WorkingStrip({
       {/* Over the emptied row (unseen and inert then), so a turn's row still fades in and out under it. */}
       {rested || needs ? (
         <div className="group/rest absolute inset-0 flex items-center border-x border-transparent px-1.5 text-xs" data-strip-past={rested ? "" : undefined}>
-          {/* One row, one thing: a waiting send is said in place of how the times went. */}
+          {/* One row, one thing: what he is waited on for is said in place of how the times went. */}
           {rested ? (
-            <span className="contents group-has-[[data-held-need]]/rest:hidden">
+            <span className="contents group-has-[[data-need]]/rest:hidden">
               <StripPast sessionId={session.id} environmentId={session.environmentId} on={!held} />
             </span>
           ) : null}
-          {needs ? <HeldNeed sessionId={session.id} axis={ON_PLUS_AXIS} /> : null}
+          {needs ? need(false) : null}
         </div>
       ) : null}
+      {sends ? <HeldNeedSheet sessionId={session.id} environmentId={session.environmentId} openKey={openKey} onClose={() => setOpenKey(null)} /> : null}
       <div
         inert={!visible}
         data-leaving={!visible && leaving ? "" : undefined}
         className={cn(
           // The box's and the queue's 1px side borders, unseen, so the glyph sits on `+`'s axis.
-          "flex h-full items-center gap-1 border-x border-transparent px-1.5 text-xs transition-opacity duration-(--dur-fast) ease-(--ease-out) motion-reduce:transition-none",
+          "group/turn flex h-full items-center gap-1 border-x border-transparent px-1.5 text-xs transition-opacity duration-(--dur-fast) ease-(--ease-out) motion-reduce:transition-none",
           visible ? "opacity-100" : "opacity-0",
         )}
       >
@@ -359,7 +393,16 @@ const TIME_COLUMN = "min-w-[6.75rem] @max-[26rem]/working:min-w-0";
 /** The turn's time in the strip: muted tabular figures on the word column, in its own column. */
 export const STRIP_TIME = cn("shrink-0 tabular-nums text-muted-foreground", HELD_WORD, TIME_COLUMN);
 
-/** The row's actions, at its end. */
-function Actions({ children }: { children: ReactNode }) {
-  return <span className="ml-auto flex shrink-0 items-center gap-1">{children}</span>;
+/** The expected finish in a turn's row: under 36rem it gives its room to a need that shares the row (`data-need`). */
+const FINISH_YIELDS = "contents group-has-[[data-need]]/turn:@max-[36rem]/working:hidden";
+
+/** The row's actions, at its end, the thread's need before them: its words are cut before a press ever is. */
+function Actions({ need, children }: { need?: ReactNode; children: ReactNode }) {
+  if (!need && !children) return null;
+  return (
+    <span className="ml-auto flex min-w-0 items-center gap-1">
+      {need}
+      {children}
+    </span>
+  );
 }

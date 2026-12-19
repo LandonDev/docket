@@ -11,6 +11,7 @@ import type { SessionMeta, SessionStatus } from "../tcserver/types";
 import { detailText, legacyDetail, plainStatus } from "@shared/statusWords";
 import { olderWatchLine } from "@shared/runWords";
 import { GROUP_LABEL, GROUP_ORDER, groupOf, type MasterGroupId } from "../threadGroups";
+import { askWords, waitingUnder } from "./askNeed";
 
 /**
  * Fleet selectors: which children a thread has, how they rank, the status
@@ -569,6 +570,30 @@ export function useAgentsCue(rootId: string | null, agent = false): AgentsCue | 
     const next =
       root && (agent || !root.parentId) ? agentsCue(liveAgentCounts(sessionStore.childrenOf, root.id), threadStateOf(root.status) === "working") : null;
     if (!sameCue(cache.current, next)) cache.current = next;
+    return cache.current;
+  });
+}
+
+/** What a thread's agents wait on him for: the words and the agents to open, first in the tree's order. */
+export type AskNeed = { words: string; ids: readonly string[] };
+
+/** The agents under a thread on screen that wait on him (lib/threads/askNeed.ts), read as the cue is: it wakes
+ *  React only for a change in that thread's tree, and an equal answer is the same object. Null with none. */
+export function useAskNeed(rootId: string | null): AskNeed | null {
+  const cache = useRef<AskNeed | null>(null);
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      sessionStore.onMetaChange((changes) => {
+        if (rootId && changes.affected.has(rootId)) listener();
+      }),
+    [rootId],
+  );
+  return useSyncExternalStore(subscribe, () => {
+    const askers = rootId ? waitingUnder(sessionStore.childrenOf, rootId) : [];
+    const words = askWords(askers);
+    const old = cache.current;
+    const same = old ? old.words === words && old.ids.length === askers.length && old.ids.every((id, i) => id === askers[i].id) : !words;
+    if (!same) cache.current = words ? { words, ids: askers.map((m) => m.id) } : null;
     return cache.current;
   });
 }

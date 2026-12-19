@@ -477,6 +477,14 @@ it("says what a held send needs after Needs you, and keeps the last task on the 
   expect(screen.getAllByText("2 mails to send")).toHaveLength(1);
 });
 
+it("says what a thread's agent waits on him for after Needs you, before any held send, while the thread works", () => {
+  const { ports } = setup([row("Build", { status: "running", needsYou: true, actionPending: true, askNeed: "An agent has a question", heldNeed: "1 mail to send", latestStep: "Reading the brief" })]);
+  render(<Sidebar ports={ports} />);
+  const mark = screen.getByText("An agent has a question").closest('[data-state="waiting"]');
+  expect(mark?.textContent).toBe("Needs youAn agent has a question");
+  expect(screen.queryByText("1 mail to send")).toBeNull();
+});
+
 it("uses the rail rename handler on a double click while the thread’s computer is linked", async () => {
   const { registry } = await import("../../../lib/connection");
   const holds = vi.spyOn(registry, "holds").mockReturnValue(true);

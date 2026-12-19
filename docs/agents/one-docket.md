@@ -342,18 +342,42 @@ project's heading carries it beside the count. Neither says Running or
 any other state. The arrow keys step from a section's last row to the next
 section's first, over a folded one (`useRowKeys`, in every tab).
 
-A thread whose own sends wait in the Outbox reads Needs you, master or
-not (`withHeldSends`, `features/activity/heldSends.ts`; `needsHim` picks
-the items). Its row says what waits after the mark, in the host's words
-(`sendWords`, src/shared/work/threadRecord.ts: "2 mails to send", "3
-items to approve", "Couldn't send" once one failed), carried as
-`heldNeed`; the last task falls to the row's second line. Overview's
-panel, tile and Peek say the same words as the row's detail
-(`features/overview/facts.ts`), in place of a count of Outbox items. The
-open thread names them once above the composer with Open (`HeldNeed`,
-docs/DESIGN.md "The slot above the composer"), so a Needs you row of a
-plain thread leads to the thing it needs. The need ends when the last
-item is sent, discarded, scheduled or dismissed.
+A thread whose sends wait in the Outbox reads Needs you, master or not
+(`withHeldSends`, `features/activity/heldSends.ts`; `needsHim` picks the
+items). A send an agent wrote counts for every thread above it, as the
+host's head lists it (`rootOf`, work/threads/record.ts), so the row he
+opens is the row that says it; an agent whose meta the window has not
+loaded has no row to carry it up. The row says what waits after the
+mark, in the host's words (`sendWords`, src/shared/work/threadRecord.ts:
+"2 mails to send", "3 items to approve", "Couldn't send" once one
+failed), carried as `heldNeed`; the last task falls to the row's second
+line. A held send keeps the amber Needs you on the row, where DESIGN.md
+says held is not Needs you: he must act on it and no other surface
+raises it. The need ends when the last item is sent, discarded,
+scheduled or dismissed.
+
+A thread whose agent waits on him reads Needs you too (`asks`,
+`features/activity/activity.ts`), and its row says what for: `askNeed`,
+from `askWords` (lib/threads/askNeed.ts: "An agent has a question", "An
+agent needs approval", "An agent is waiting", "2 agents are waiting").
+The agents are counted by parent alone: a master's batch is its board's
+to state. A thread that itself waits says its own need, and the agents'
+words come before a held send's, one row saying one thing.
+
+Overview's panel, tile and Peek say the same words as the row's detail
+(`features/overview/facts.ts`), in place of a count of Outbox items;
+under the Needs you heading the words stand alone. The open thread names
+the need once above the composer with Open, at rest and while a turn
+runs (`NeedLine`, docs/DESIGN.md "The slot above the composer"), so a
+Needs you row of a plain thread leads to the thing it needs.
+
+Not done: a master's board counts no waiting send. Its needs are the
+host's (`needsOf`, src/shared/mastersRules.ts), read by the board, the
+Masters page, the menu bar and the phone, so a count in the window alone
+would make them disagree; the host's brief would have to read the Outbox
+by each thread's tree. Also open: a held draft never ages and a failed
+item whose writer has no row waits for ever, and Open shows one item at
+a time where the Outbox is the better door for several.
 
 Workspace lists and Overview share `visibleByDefault` in
 `features/activity/membership.ts`. Keep working, queued and waiting threads,

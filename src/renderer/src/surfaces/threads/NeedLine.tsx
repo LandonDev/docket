@@ -1,0 +1,67 @@
+// The one thing a thread waits on him for, said in the slot above its composer (docs/DESIGN.md "A thread's head").
+import { Outbox } from "../../chrome/icons";
+import { Button } from "../../components/ui/button";
+import { StatusMark } from "../../components/ui/status";
+import { TruncateTip } from "../../components/tip";
+
+/** Whose wait it is: an agent of the thread asks him, a send failed, or sends wait for his press. */
+export type NeedTone = "asks" | "failed" | "held";
+
+/**
+ * A need with its one press. With the slot empty it is the slot's whole row: the glyph on the `+` axis, the words,
+ * and Open at the row's end. While a turn's row holds the slot (`turn`) it is one quiet button before the turn's own
+ * actions, the words its label, so the need stays in reach and nothing moves. An agent's ask is amber and a failed
+ * send red, as their states are everywhere; sends that only wait for him are muted, since the row already says
+ * Needs you and nothing here went wrong.
+ */
+export function NeedLine({
+  tone,
+  words,
+  label,
+  onOpen,
+  turn = false,
+  axis,
+}: {
+  tone: NeedTone;
+  words: string;
+  /** The press, said whole for a screen reader: "Open 2 mails to send". */
+  label: string;
+  onOpen: () => void;
+  turn?: boolean;
+  /** The strip's class that puts a status glyph in the `+` button's box. */
+  axis?: string;
+}) {
+  const state = tone === "failed" ? "failed" : "waiting";
+  if (turn)
+    return (
+      <Button data-need={tone} variant="ghost" size="xs" className="min-w-0 shrink" aria-label={label} onClick={onOpen}>
+        {tone === "held" ? (
+          <>
+            <Outbox className="shrink-0 text-muted-foreground" />
+            <TruncateTip text={words}>
+              <span className="min-w-0 truncate">{words}</span>
+            </TruncateTip>
+          </>
+        ) : (
+          <StatusMark state={state} word={words} className="gap-1" />
+        )}
+      </Button>
+    );
+  return (
+    <div data-need={tone} className="flex min-w-0 flex-1 items-center gap-1">
+      {tone === "held" ? (
+        <span className="inline-flex min-w-0 items-center gap-2 text-muted-foreground">
+          <span className="grid w-7 shrink-0 place-items-center">
+            <Outbox className="size-3.5" />
+          </span>
+          <span className="truncate">{words}</span>
+        </span>
+      ) : (
+        <StatusMark state={state} word={words} className={axis} />
+      )}
+      <Button variant="secondary" size="xs" className="ml-auto shrink-0" aria-label={label} onClick={onOpen}>
+        Open
+      </Button>
+    </div>
+  );
+}

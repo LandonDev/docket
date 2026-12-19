@@ -7,6 +7,7 @@ import { causeWords } from '../../../surfaces/threads/master/boardModel'
 import { liveForecast, section, type Item } from './model'
 
 export function detail({ row, state }: Item) {
+  if (row.askNeed) return row.askNeed
   if (row.heldNeed) return row.heldNeed
   if (row.heldBy) return noFinishWords(row.heldBy)
   if (row.wait) return causeWords(row.wait, row.model ?? '')
