@@ -1677,7 +1677,7 @@ export const codexDriver: HarnessDriver = {
         const narrow = seat ? REVIEW_SEAT_NARROWING : work ? codexNarrowing(harnessDeniedOf(session.id)) : null
         // His own servers this thread is not to start (userServers.ts), turned off in the thread's config, which is
         // read over his config.toml. A fenced thread's home holds none of his.
-        const held = work ? [] : userServersHeldBack('codex', session)
+        const held = work || seat ? [] : userServersHeldBack('codex', session)
         const threadParams = {
           cwd: session.cwd,
           model: session.model,
