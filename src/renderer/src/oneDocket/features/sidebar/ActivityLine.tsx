@@ -1,4 +1,4 @@
-import { noFinishWords, stageWords } from "@shared/etaWords";
+import { stageWords } from "@shared/etaWords";
 import { memo, useState } from "react";
 import { InlineRename } from "../../../chrome/WorkspaceSessions";
 import { HostGlyph } from "../../../chrome/HostGlyph";
@@ -104,16 +104,15 @@ export const ActivityLine = memo(function ActivityLine({
   const own = threadStateOf(row.status);
   const state = row.needsYou && ["idle", "done", "working", "watching"].includes(own) ? "waiting" : own;
   const marked = ["paused", "stopped", "failed", "waiting", "queued"].includes(state);
-  const status = row.heldBy
-    ? noFinishWords(row.heldBy)
-    : wait || (state === "waiting" && (row.askNeed ?? row.heldNeed)) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : (eta && stageWords(row.job?.now)) || null);
+  // What it waits on or needs, else where its job stands. Why a batch has no finish is its progress line's to say
+  // (`finishOf`), never the words beside a need's mark: Overview's block reads the same for the same master.
+  const status = wait || (state === "waiting" && (row.askNeed ?? row.heldNeed)) || (row.stalled ? "Stalled" : row.phase === "finishing" || row.forecast?.finishing ? "Finishing" : (eta && stageWords(row.job?.now)) || null);
   const detail = [row.latestStep, row.currentTask].find(
     (line) => line && line !== title && line !== section && line !== STATUS_WORD[state],
   );
   // A card at work says one thing under its name: what holds it (a limit, a stall), else its newest step, else
   // where its job stands. The rest is in the line's tip, and a batch's missing finish is beside its percent.
-  const held = row.heldBy ? status : null;
-  const said = [wait || (row.stalled ? "Stalled" : null), detail, held ? null : status].filter(
+  const said = [wait || (row.stalled ? "Stalled" : null), detail, status].filter(
     (line): line is string => !!line && line !== title && line !== section,
   );
   const line = said[0];

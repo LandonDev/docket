@@ -7,7 +7,7 @@ import { clocked } from '../activity/activity'
 import { Elapsed } from '../activity/Elapsed'
 import { chordKey } from '../../../lib/keys'
 import { TypeGlyph } from '../../../surfaces/threads/TypeGlyph'
-import { attention, detail, timingStatus, quietNeed } from './facts'
+import { attention, needDetail, timingStatus, quietNeed } from './facts'
 import { needMark } from '../needMark'
 export { attention, detail } from './facts'
 import { estimatedPercent } from '../activity/progress'
@@ -50,12 +50,12 @@ export function Timing({ item, now, grouped = false, compact = false, showNoEsti
   const percent = estimatedPercent(row, reachable(item))
   const mark = attention(item)
   if (!compact && grouped && item.group === 'Needs you' && (item.held || row.askNeed) && mark === 'waiting') {
-    return <span className="ov-time">{detail(item)}</span>
+    return <span className="ov-time">{needDetail(item)}</span>
   }
   const status = timingStatus(item)
   const showElapsed = !compact || (!status && !eta && state !== 'Finished')
   const noEstimate = showNoEstimate && !eta && !status && !mark && state === 'Running'
-  const reason = row.status === 'error' ? row.latestStep || detail(item) : detail(item)
+  const reason = row.status === 'error' ? row.latestStep || needDetail(item) : needDetail(item)
   return (
     <span className="ov-time" data-held={item.held || undefined}>
       {!compact && mark && (

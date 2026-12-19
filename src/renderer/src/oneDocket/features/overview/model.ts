@@ -174,6 +174,17 @@ export function batchThreads(item: Item): { shown: BatchThread[]; waiting: numbe
   return { shown, waiting: rows.length - shown.length }
 }
 
+/** His picks of a batch as panels under its block, in the order of its rows: a panel stands where its row leads
+ *  the eye. A pick whose thread has come to rest keeps its panel, after the ones at work. */
+export function pickedOf(master: Item, picks: readonly string[]): Item[] {
+  const rows = batchThreads(master).shown
+  const at = new Map(rows.map((thread, index) => [thread.key, index]))
+  return master.children
+    .filter((child) => picks.includes(child.key))
+    .sort((a, b) => (at.get(a.key) ?? rows.length) - (at.get(b.key) ?? rows.length))
+    .map(alone)
+}
+
 /** A master drawn as its board: one whose batch has a thread out, at work, waiting its turn or asking him. With
  *  every thread at rest it is a thread at work like any other, with its own transcript and composer. */
 export function leads(item: Item) {

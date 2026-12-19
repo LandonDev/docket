@@ -8,11 +8,10 @@ import { linkMay } from '../../../lib/linkMayCore'
 import { actionFailed } from '../../../lib/threadActionToast'
 import { rowVerb, useBusy } from '../../../surfaces/threads/master/MasterRow'
 import type { ThreadRef } from '../../ports'
-import { HeldTip } from '../../../components/heldTip'
-import type { NeedTarget } from '../activity/activity'
-import { CLEAR_NEED, ClearNeed, clearHeld, clearTargets, useClearable } from '../clearNeed'
+import { clearTargets } from '../clearNeed'
+import { Clear } from './Clear'
 import { facts } from './facts'
-import type { Need } from './model'
+import { reachable, type Need } from './model'
 import { owner } from './owner'
 import { Place } from './Place'
 import { previewKeyDown, Title } from './Thread'
@@ -27,26 +26,14 @@ function useFix(need: Need) {
   return { verb, ...useBusy(verb ? () => verb.run().catch((error: unknown) => actionFailed(verb.failed, title, error)) : undefined) }
 }
 
-/** Clear where this window may not clear: drawn off, the reason its tip, so the row never jumps when it may. */
-function ClearOff({ targets, title }: { targets: readonly NeedTarget[]; title: string }) {
-  const why = clearHeld(targets) ?? 'This window may not clear it. Clear it from a computer that manages this one.'
-  return (
-    <HeldTip held={why}>
-      <Button variant="ghost" size="sm" disabled aria-label={`${CLEAR_NEED} for ${title}`} aria-description={why}>
-        {CLEAR_NEED}
-      </Button>
-    </HeldTip>
-  )
-}
-
 /**
  * One thread that waits on him, in the side column's shape at every width: its name, and under it on the name's
  * text edge its place and what it needs in words (the row's own line, as its tab says it); at the row's end the
  * one act and Clear, both at rest. The view is named Needs you, so a plain ask keeps its amber mark and its
  * words and drops the mark's word; Failed, Stopped and the rest keep theirs. A press on the row opens the
  * thread, where its question or its held item is; a held thread's way on is a press here. Clear puts away the
- * row's own need and performs nothing (features/clearNeed.tsx); where this window may not clear, it is drawn
- * off with the reason in its tip.
+ * row's own need and performs nothing; where this window may not clear, it is drawn off with the reason in its
+ * tip (Clear.tsx).
  */
 export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   need: Need
@@ -57,10 +44,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
   const { row } = item
   const id = useId()
   const title = row.title || 'Untitled thread'
-  // What it needs, never why its batch has no finish: that is its block's progress line to say.
-  const lines = facts(row.heldBy ? { ...item, row: { ...row, heldBy: null } } : item, words)
-  const targets = clearTargets(item, false)
-  const clear = useClearable()(targets)
+  const lines = facts(item, words)
   const fix = useFix(need)
   const asks = row.status === 'waiting' || !!row.askNeed
   const mark = lines.shown ?? { state: 'waiting' as const }
@@ -96,7 +80,7 @@ export const NeedRow = memo(function NeedRow({ need, open, inspect }: {
             {asks ? 'Answer' : 'Open'}
           </Button>
         )}
-        {clear ? <ClearNeed words targets={clear} title={title} /> : targets.length > 0 && <ClearOff targets={targets} title={title} />}
+        <Clear words targets={clearTargets(item, false)} title={title} online={reachable(item)} />
         <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
           <PanelRight />
         </Button>

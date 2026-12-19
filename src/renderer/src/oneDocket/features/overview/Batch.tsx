@@ -7,13 +7,15 @@ import { reveal } from '../../../components/ui/reveal'
 import { StatusMark } from '../../../components/ui/status'
 import { tallyRender } from '../../../lib/devRenders'
 import { sameData } from '../../../lib/keptValue'
+import { causeWords } from '../../../surfaces/threads/master/boardModel'
 import { StatusWords } from '../../../surfaces/threads/master/boardParts'
 import type { ThreadRef } from '../../ports'
 import { estimatedPercent, finishOf, FinishWords, passPercent } from '../activity/progress'
-import { ClearNeed, clearTargets, useClearable } from '../clearNeed'
+import { clearTargets } from '../clearNeed'
 import { PendingStatus } from '../PendingStatus'
 import { MasterBar } from './Bar'
-import { detail, facts, timingStatus } from './facts'
+import { Clear } from './Clear'
+import { facts, timingStatus } from './facts'
 import { batchThreads, reachable, type BatchThread, type Item, type Need } from './model'
 import { Place } from './Place'
 import { previewKeyDown, Timing, Title } from './Thread'
@@ -39,7 +41,7 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
   const lines = item && facts(item)
   const step = lines && (lines.busy || lines.status)
   // The need is said here, on the thread that has it, and cleared here.
-  const clear = useClearable()(item ? clearTargets(item, false) : [])
+  const targets = item ? clearTargets(item, false) : []
   return (
     <div className="ov-chip-cell group/row" role="listitem">
       <ItemButton
@@ -84,9 +86,9 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
           </>
         )}
       </ItemButton>
-      {clear && (
+      {item && targets.length > 0 && (
         <span className={'ov-chip-clear ' + reveal('row', { row: true, overlay: true })}>
-          <ClearNeed targets={clear} title={title || 'Untitled thread'} />
+          <Clear targets={targets} title={title || 'Untitled thread'} online={reachable(item)} />
         </span>
       )}
     </div>
@@ -100,7 +102,8 @@ function Chip({ thread, now, picked, place, pick, inspect }: {
  * for word: both take the count from `passCount` and the percent and finish from activity/progress.tsx
  * (`passPercent`, `finishOf`, `FinishWords`). The bar is drawn only with a percent, from that one number; a
  * batch with no finish says "No finish yet" with why in its tip. A thread that waits on him says so on its own
- * row, once; the head says a need only when it is the master's own (`own`). The threads that wait their turn
+ * row, once; the head says a need only when it is the master's own (`own`). Clear stands beside each need, drawn
+ * off with why where this window may not clear (Clear.tsx). The threads that wait their turn
  * and the ones at rest are the board's alone. One surface: no box in it.
  */
 export const Batch = memo(function Batch({
@@ -131,12 +134,15 @@ export const Batch = memo(function Batch({
   const id = useId()
   const title = row.title || 'Untitled thread'
   const [posted, setPosted] = useState<string>()
-  const lines = facts(item, own?.words)
+  // What the master itself needs, in the side column's words for it: its board's raised item, else its agents'
+  // question, else its held send.
+  const need = own ? own.words || row.askNeed || row.heldNeed : undefined
+  const lines = facts(item, need)
   // One status line, the side column's for the same master: what holds it (a limit), else its row's newest step.
   // Where the row has no words of the master's own (at rest over a working batch, with no post since its turn
   // began), its newest status line as its host holds it, else its newest post from its live session, as a panel
   // reads it. A need's words stand beside its mark.
-  const said = (row.wait && detail(item)) || lines.status || (own?.words ? undefined : lines.reason)
+  const said = (row.wait && causeWords(row.wait, row.model ?? '')) || lines.status || (need ? undefined : lines.reason)
   const status = said || [line, posted].find((words) => words && words !== title) || undefined
   const { shown } = batchThreads(item)
   const there = reachable(item)
@@ -144,7 +150,6 @@ export const Batch = memo(function Batch({
   const finish = finishOf(row, there, now)
   // The one word for a computer out of reach or a run gone quiet stands where the time would.
   const word = finish ? undefined : timingStatus(item)
-  const clear = useClearable()(own ? clearTargets(item, false) : [])
   return (
     <section className="ov-batch" aria-labelledby={id} data-batch={item.key}>
       <div className="ov-batch-head">
@@ -163,7 +168,7 @@ export const Batch = memo(function Batch({
           </div>
           <div className="ov-batch-facts" id={id + '-facts'}>
             <Place item={item} grouped />
-            {own && lines.shown && <StatusMark {...lines.shown} detail={own.words} />}
+            {own && lines.shown && <StatusMark {...lines.shown} detail={need} />}
             {status && <StatusWords text={status} size="line" className="line-clamp-2" data-master-line="" />}
             <div className="ov-batch-progress">
               {percent != null && (
@@ -177,7 +182,7 @@ export const Batch = memo(function Batch({
           </div>
         </div>
         <div className="ov-acts">
-          {clear && <ClearNeed targets={clear} title={title} />}
+          {own && <Clear targets={clearTargets(item, false)} title={title} online={there} />}
           <Button size="icon-sm" variant="ghost" tabIndex={-1} aria-label={'Preview ' + title} onClick={() => inspect(row.ref)}>
             <PanelRight />
           </Button>

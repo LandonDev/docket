@@ -143,6 +143,58 @@ it('reads its progress line as the side column’s card does for the same master
   }
 })
 
+it('says a waiting master with no finish as the side column’s card does: what it needs beside its mark, its step, and No finish yet on the progress line alone', () => {
+  const held = { title: 'Slow', more: 0, why: 'no-time' } as const
+  const mine = [{ ref: ref('Lead'), own: 'waiting' as const }]
+  const leads: Partial<ActivityRow>[] = [
+    // Its own turn waits on him.
+    { status: 'waiting', needsYou: true, clear: mine },
+    // An agent of its own asks.
+    { needsYou: true, askNeed: 'Reviewer asks: which licence?', clear: mine }
+  ]
+  for (const lead of leads.map((each) => ({ ...each, forecast: null, heldBy: held }))) {
+    const data = items(lead)
+    const master = data.items[0]
+    const own = needing(data.items, data.spaces).find((need) => need.item.key === master.key)!
+    const { block, unmount } = mount(master, { own })
+    const facts = block.querySelector('.ov-batch-facts')!
+    const said = facts.querySelector(':scope > [data-slot="status-mark"]')!.textContent! + facts.querySelector('[data-master-line]')!.textContent
+    const progress = block.querySelector('.ov-batch-progress')!.textContent
+    unmount()
+    expect(said).not.toContain('No finish yet')
+    expect(progress).toContain('No finish yet')
+    const side = activityRoots(undefined, snapshot(lead), undefined, {}, 0).get(master.key)!
+    for (const lifted of [false, true]) {
+      const card = render(
+        <TooltipProvider>
+          <ActivityLine item={side} offline={false} current={false} showHost={false} section="" expanded={false} toggle={() => {}} open={() => {}} lifted={lifted} />
+        </TooltipProvider>
+      )
+      const details = card.container.querySelector('.local-details')!
+      // Under the group's heading the mark stands with no word: the heading says Needs you.
+      const mark = lifted ? 'Needs you' + details.querySelector('.local-need')!.textContent : details.querySelector(':scope > [data-slot="status-mark"]')!.textContent!
+      const step = details.querySelector(':scope > .line-clamp-2')?.textContent ?? ''
+      expect(mark + step).toBe(said)
+      expect(card.container.querySelector('.local-batch .local-pair')!.textContent).toBe(progress)
+      card.unmount()
+    }
+  }
+})
+
+it('draws Clear off with why, on the master’s own need and on a thread’s row, where this window may not clear', () => {
+  // No link to the threads’ computer, which is online: this window’s key is what may not clear.
+  const data = items({ status: 'waiting', needsYou: true, clear: [{ ref: ref('Lead'), own: 'waiting' }] })
+  const lead = data.items[0]
+  const { block } = mount(lead, { own: needing(data.items, data.spaces).find((need) => need.item.key === lead.key)! })
+  for (const name of ['Lead', 'Asks']) {
+    const clear = within(block).getByRole('button', { name: 'Clear Needs you for ' + name }) as HTMLButtonElement
+    expect(clear.disabled).toBe(true)
+    expect(clear.getAttribute('aria-description')).toBe('This window may not clear it. Clear it from a computer that manages this one.')
+  }
+  // A thread with no need has no Clear, on or off.
+  expect(within(block).queryByRole('button', { name: 'Clear Needs you for Slow' })).toBeNull()
+})
+
 it('lists the threads at work as the board groups them, and none that wait their turn or are at rest', () => {
   const { block } = mount(items().items[0])
   const list = within(block).getByRole('list', { name: 'Threads at work in Lead' })

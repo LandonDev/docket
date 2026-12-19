@@ -4,7 +4,7 @@ import type { WorkspaceMeta, ProjectMeta } from '../../../lib/tcserver/types'
 import type { HostItem } from '../../../work/outbox/store'
 import type { ActivityRow } from '../activity/activity'
 import { threadKey } from '../../navigation/routes'
-import { batchThreads, dataset, leads, liveForecast, livePanels, needing, running, watched, WATCH_RESTED } from './model'
+import { batchThreads, dataset, leads, liveForecast, livePanels, needing, pickedOf, running, watched, WATCH_RESTED } from './model'
 
 const now = 5_000_000
 const box = { host: 'server', environmentId: 'server', name: 'Studio Box', state: 'online', asOf: now } as const
@@ -262,6 +262,16 @@ it('draws a master as its board only while its batch has threads out, and its th
   expect(waiting).toBe(2)
   const soon = shown.find((thread) => thread.title === 'soon')!
   expect([soon.item, soon.status]).toEqual([undefined, 'running'])
+})
+
+it('stands his picks of a batch under its block in the order of its rows, whatever order he picked them in', () => {
+  const lead = live().items.find((item) => item.row.title === 'Lead')!
+  const key = (title: string) => lead.children.find((child) => child.row.title === title)!.key
+  const rows = batchThreads(lead).shown.filter((thread) => thread.item).map((thread) => thread.title)
+  expect(rows).toEqual(['asks', 'slow', 'untimed', 'quick'])
+  expect(pickedOf(lead, [key('quick'), key('asks'), key('slow')]).map((item) => item.row.title)).toEqual(['asks', 'slow', 'quick'])
+  // A pick that has come to rest keeps its panel, after the ones at work.
+  expect(pickedOf(lead, [key('landed'), key('quick')]).map((item) => item.row.title)).toEqual(['quick', 'landed'])
 })
 
 it('orders Running by workspace in the tab bar’s order, masters newest first, then threads by when their runs began', () => {

@@ -7,12 +7,20 @@ import { causeWords } from '../../../surfaces/threads/master/boardModel'
 import { needMark } from '../needMark'
 import { liveForecast, section, type Item } from './model'
 
-export function detail({ row, state }: Item) {
+/**
+ * What a row needs or waits on, else its newest step: the words beside a mark. Never why its batch has no
+ * finish, which is its progress line's to say (activity/progress.tsx `finishOf`).
+ */
+export function needDetail({ row, state }: Item) {
   if (row.askNeed) return row.askNeed
   if (row.heldNeed) return row.heldNeed
-  if (row.heldBy) return noFinishWords(row.heldBy)
   if (row.wait) return causeWords(row.wait, row.model ?? '')
   return [row.latestStep, row.currentTask].find((line) => line && line !== row.title) || state
+}
+/** A row's one line where it has no progress line of its own (the list beside a peek): a batch with no finish says why. */
+export function detail(item: Item) {
+  const { row } = item
+  return !row.askNeed && !row.heldNeed && row.heldBy ? noFinishWords(row.heldBy) : needDetail(item)
 }
 export function attention({ row, state }: Item) {
   const own = threadStateOf(row.status)
@@ -57,7 +65,7 @@ export function facts(item: Item, need?: string, posted?: string) {
     seen.add(line)
     return line
   }
-  const reason = mark ? once(need || detail(item)) : undefined
+  const reason = mark ? once(need || needDetail(item)) : undefined
   // Keep the elapsed time beside the command when it also supplied latestStep.
   const busy = once(row.busyWith?.line)
   const status = once(posted || row.latestStep || (!mark && row.currentTask) || undefined)

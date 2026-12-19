@@ -25,7 +25,7 @@ import { returnRow, type Identity, type Result } from '../returnControls/sequenc
 import { useRowAction } from '../useRowAction'
 import { useRowKeys } from '../useRowKeys'
 import { Batch } from './Batch'
-import { alone, batchThreads, dataset, flatten, LIVE_MAX, livePanels, needing, running, views, watched, type Item, type Need, type Place, type View } from './model'
+import { batchThreads, dataset, flatten, LIVE_MAX, livePanels, needing, pickedOf, running, views, watched, type Item, type Need, type Place, type View } from './model'
 import { capturePlace, openFromOverview, overviewPosition } from './navigation'
 import { NeedRow } from './Need'
 import { Panel } from './Panel'
@@ -374,7 +374,7 @@ export function Overview({ ports }: { ports: FramePorts }) {
         <Heading space={place.space} />
         {place.masters.map((master) => {
           // His picks of the batch stand under its block: live while a slot is free, else as briefs.
-          const shown = master.children.filter((child) => picks.includes(child.key)).map(alone)
+          const shown = pickedOf(master, picks)
           return (
             <Fragment key={master.key}>
               <Batch item={master} own={ownNeed.get(master.key)} line={briefOf(feed, master)?.line} now={now} visible={visible}

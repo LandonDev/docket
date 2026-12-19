@@ -343,7 +343,8 @@ it('draws Clear off, with why in its tip, where this window may not clear, and k
   const row = document.querySelector<HTMLElement>('.ov-need')!
   const clear = within(row).getByRole('button', { name: 'Clear Needs you for Question' }) as HTMLButtonElement
   expect(clear.disabled).toBe(true)
-  expect(clear.getAttribute('aria-description')).toBeTruthy()
+  // The computer is online, so the reason is this window's, never the computer's "offline".
+  expect(clear.getAttribute('aria-description')).toBe('This window may not clear it. Clear it from a computer that manages this one.')
   // It stands where the live control stands: after the act, before the preview.
   const acts = [...row.querySelectorAll('.ov-acts button')].map((button) => button.getAttribute('aria-label'))
   expect(acts).toEqual(['Answer Question', 'Clear Needs you for Question', 'Preview Question'])

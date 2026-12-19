@@ -710,7 +710,9 @@ has no timer. The bar is drawn only with a percent: an empty one would
 read as nought. A batch with no finish, because a thread of it has no
 estimate, says **No finish yet** where the time would be, with which
 thread and why in that phrase's tip and on the board, never as a line of
-the row. Between passes the line says the whole count ("21 threads") and
+the row and never as what a waiting master needs: beside its amber mark
+the card says its agents' question or its held send, else its newest
+step, as Overview's block does for the same master. Between passes the line says the whole count ("21 threads") and
 the time, with no percent and no bar: there is no pass for a percent to
 be of. The batch's whole count is otherwise not on the line: it is the
 done master's summary and the Finished row's number. **The bar's fill is the percent the card
@@ -988,7 +990,8 @@ is one flat surface under a hairline, with no box inside it:
   whole in its tip), the step under it, the thread's own percent and
   time, and the repo it runs in with its mark where that is another than
   the master's. A thread that needs him comes first and says what it
-  needs; Clear is on that row. The rest hold the order their runs began
+  needs; Clear is on that row, drawn off with why where this window may
+  not clear (`Clear.tsx`). The rest hold the order their runs began
   in, never the order of their finish times, so no row moves when a
   finish does. The rows fit as many columns as hold 400px each: three at
   1440, two at 864. A thread he picked keeps its name alone on its row,
@@ -996,7 +999,9 @@ is one flat surface under a hairline, with no box inside it:
   Threads that wait their turn and threads at rest are the board's
   alone.
 - The master's own composer (`Bar.tsx` `MasterBar`), under the rows: the
-  one its page has, so he can write to a master from Running. It shows
+  one its page has, so he can write to a master from Running. Its box
+  starts on the title's text edge at every width and is the chat
+  column's width at most (768px). It shows
   no transcript: the rows are the block's body. It is one of the four
   live fields. Past four it is one line, "Message …", that a press makes
   live.
@@ -1004,11 +1009,16 @@ is one flat surface under a hairline, with no box inside it:
 A need is said once, on the thread that has it. The block's head says a
 need only when it is the master's own row in Needs you: an item or a
 failed step its board raised, its own question, or a thread this window
-holds no row of.
+holds no row of. The words beside the mark are the board's for a raised
+item, else the row's `askNeed` or `heldNeed`, the side column's words
+for the same master; why the batch has no finish is the progress line's
+alone (`needDetail` in facts.ts). Clear stands in the head beside that
+need, drawn off with why where this window may not clear.
 
 A press on the block opens the master. A press on a thread's row makes
 that thread a live panel right under the block; a second press puts it
-away. Space peeks, Enter opens.
+away. The panels stand in the order of their rows (`pickedOf`), whatever
+order he picked them in. Space peeks, Enter opens.
 
 **A thread at work with no master** is a panel (`Panel.tsx`): its title,
 the place it names beyond its workspace and its model, its step, what
@@ -1118,7 +1128,9 @@ the question or the held item is; a paused or stopped thread gets
 thread's own need (see "Clearing a Needs you"). Where his window may
 not clear it (no link to the thread's computer, or a key that may not),
 Clear is drawn off with the reason in its tip, in the same place, so the
-row never jumps. Below 560px of list width the act and Clear take a line
+row never jumps. The reason is the computer's own words only while the
+computer is out of reach; with it online the tip says this window may
+not clear it. Below 560px of list width the act and Clear take a line
 of their own. With nothing to list the view says “Nothing needs you”.
 
 ### Peek

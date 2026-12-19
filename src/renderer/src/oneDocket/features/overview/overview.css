@@ -215,9 +215,10 @@
 .ov-batch-head .ov-acts {
   color: var(--muted-foreground);
 }
-/* The master's own composer under its rows, on the title's text edge and the transcript's width. */
+/* The master's own composer under its rows. Its box starts on the title's text edge at every width: the bar is no
+   wider than the chat column (`COLUMN_MAX_CLASS`, 768px), which would centre its box in any room left over. */
 .ov-batch-bar {
-  max-width: 840px;
+  max-width: 768px;
   margin: 8px 16px 0 40px;
 }
 .ov-batch-bar:empty {

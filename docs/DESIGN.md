@@ -6780,7 +6780,8 @@ by a count, and draw no bar with no percent. A master's progress line is
 the bar, the threads of the pass, the percent and one about-time; a
 thread's is the bar, its tasks done or its time spent, the percent and
 one about-time. Say No finish yet where a batch has no time, and keep a
-range and a reason in the tip. Use the same continuous
+range and a reason in the tip: never beside a need's mark, which says
+what the thread needs. Use the same continuous
 progress bar as Overview. Drop full bars on finished rows and keep the
 batch count so the reader can expand it. If all threads share
 one offline computer, dim the rows and say so once above them. In a
@@ -6831,7 +6832,8 @@ are flat, parted by hairlines. Everything of a master hangs on its
 title's text edge (40px in): its place, a need of its own, one status
 line in its own words (13/20), one progress line (12/16: a bar up to
 200px, the pass's count as "2/11 threads", the percent, one about-time),
-its threads at work, then its own composer (840px at most). The
+its threads at work, then its own composer (its box on that same edge
+at every width, 768px at most). The
 progress line reads as the side column's card does for the same master,
 word for word. Draw the bar only with a percent, from that one number,
 the host's estimate for the pass and never the share of threads done: an
@@ -6844,9 +6846,11 @@ right, only where the repo is another than the master's. Rows keep the
 order their runs began in, in columns of 400px or more: no name wraps
 beside a one-line neighbour. A master's name is medium and a read
 thread's regular, so the master leads by weight. Say a need once, on the
-thread that has it; the master's head says one only when it is its own.
-A picked thread's row keeps the muted fill and its name alone: its
-panel under the block says the rest, once.
+thread that has it; the master's head says one only when it is its own,
+in the words its side column card says. Clear stands beside each need;
+one he may not press is drawn off with the reason in its tip. A picked
+thread's row keeps the muted fill and its name alone: its panel under
+the block says the rest, once, and the panels keep their rows' order.
 
 A panel is its title, then the place it names and its model on the
 title's text edge, its step, what it runs, one progress line and a
