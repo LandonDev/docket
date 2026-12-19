@@ -88,6 +88,6 @@
 .ov-reply-open {
   grid-column: 1 / -1;
   justify-self: start;
-  margin-block: 6px;
+  margin-block: 4px;
   margin-left: -8px;
 }
