@@ -6,6 +6,7 @@ const native = vi.hoisted(() => ({
   bound: [] as unknown[],
   portAsks: 0,
   portReady: null as Promise<number> | null,
+  secret: "s3cret" as string | null,
 }));
 vi.mock("../native", () => ({
   isWebMode: () => native.webMode,
@@ -13,6 +14,7 @@ vi.mock("../native", () => ({
     native.portAsks++;
     return native.portReady ?? Promise.resolve(native.port);
   },
+  getWindowSecret: () => Promise.resolve(native.secret),
   bindServer: (router: unknown) => native.bound.push(router),
   thisDesktopName: () => "This Mac",
 }));
@@ -29,7 +31,10 @@ class FakeSocket {
   constructor(public url: string) {
     FakeSocket.instances.push(this);
   }
-  send() {}
+  sent: string[] = [];
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {}
   hello(environmentId: string) {
     this.onmessage?.({ data: JSON.stringify({ push: "hello", environmentId, contract: 3, caps: ["read"] }) });
@@ -74,6 +79,8 @@ describe("initServerLink", () => {
     await flush();
     expect(registry.statusOf("local")).toMatchObject({ transport: "open", lastHello: { environmentId: "env_mac" } });
     expect(registry.primary().connected).toBe(true);
+    // this boot's secret, said on the window's own socket once the host has said hello (shared/windowProof.ts)
+    expect(FakeSocket.instances[0].sent).toContain("#window s3cret");
   });
 
   it("a window made before the server asks for the port once, and opens its local link when the server is up", async () => {

@@ -160,6 +160,7 @@ vi.mock("../native", async (original) => ({
   ...(await original<typeof import("../native")>()),
   isWebMode: () => false,
   getServerPort: () => Promise.resolve(native.port),
+  getWindowSecret: () => Promise.resolve(null),
   readLaunchMirror: () => Promise.resolve(null),
   writeLaunchMirror: () => undefined,
   thisDesktopName: () => "This Mac",
