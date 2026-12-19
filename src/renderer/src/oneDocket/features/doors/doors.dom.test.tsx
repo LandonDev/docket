@@ -227,6 +227,29 @@ it("draws a line for each account a thread spends from now, on any computer, and
   expect(screen.getByRole("button", { name: "Usage" })).toBeTruthy();
 });
 
+it("opens another computer's usage when the one in front reports no account", async () => {
+  vi.spyOn(registry, "primary").mockReturnValue({ environmentId: "local" } as never);
+  vi.spyOn(away, "startAway").mockImplementation(() => {});
+  await Promise.all([menuChunk.load(), tooltipChunk.load()]);
+  warmTooltips();
+  warmMenus();
+  const now = Date.now();
+  const far = emptyAccounts();
+  far.updatedAt = now;
+  far.providers.codex.profiles = [{ name: "second", email: "", createdAt: 1, active: true }];
+  far.providers.codex.reports = [{ profileName: "second", ok: true, fetchedAt: now, windows: [{ label: "5h", usedPercent: 40, resetsAt: now + 60 * 60_000 }] }] as never;
+  const states = new Map([["local", { snapshot: emptyAccounts(), loaded: true }], ["far", { snapshot: far, loaded: true }]]);
+  vi.spyOn(accounts.accountsStore, "all").mockReturnValue(states as never);
+  vi.spyOn(accounts, "useAccounts").mockReturnValue(states.get("local") as never);
+  sessionStore.hydrate([{ environmentId: "far", sessions: [{
+    id: "c", title: "c", cwd: "/repo", parentId: null, archived: false, createdAt: 1, updatedAt: 1,
+    provider: "codex", model: "gpt-6.3-astra", status: "running", account: "second",
+  } as never] }]);
+  render(<SideFoot ports={ports} />);
+  fireEvent.click(screen.getByRole("button", { name: /^Usage: Codex account second, 60% left$/ }));
+  expect((await screen.findByRole("dialog", { name: "Usage" })).textContent).toContain("60% left");
+});
+
 it("reserves computer destinations for the thread menu, away from navigation", () => {
   const actions = navigationRows([
     { kind: "item", id: "rename", label: "Rename" },

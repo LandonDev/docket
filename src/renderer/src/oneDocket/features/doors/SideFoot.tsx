@@ -1,4 +1,5 @@
-import { ACCOUNT_PROVIDERS, type AccountProvider } from "@server/shared/accounts";
+import { useSyncExternalStore } from "react";
+import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
 import { meterFor, type UsageMeter } from "@server/shared/usageMeter";
 import { AwayRow } from "../../../chrome/AwayRow";
 import { MeterDetails } from "../../../chrome/UsageMeter";
@@ -8,7 +9,7 @@ import { registry } from "../../../lib/connection";
 import { useLimitShown } from "../../../lib/limitShown";
 import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
-import { useAccounts } from "../../../stores/accounts";
+import { accountsStore, useAccounts } from "../../../stores/accounts";
 import { FootMenu } from "./FootMenu";
 import { RunningUsage, useRunningLines } from "./RunningUsage";
 import type { FramePorts } from "../../ports";
@@ -27,11 +28,21 @@ export function SideFoot({ ports }: { ports: FramePorts }) {
   const environment = (id && sessionStore.environmentOf(id)) || meta?.environmentId || registry.primary().environmentId;
   const { snapshot } = useAccounts(environment);
   const now = useSlowClock(true);
-  const meters = ACCOUNT_PROVIDERS.flatMap(provider => {
-    const meter = meterFor(provider, snapshot, now);
+  const lines = useRunningLines(now);
+  const every = useSyncExternalStore(accountsStore.subscribe, accountsStore.all, accountsStore.all);
+  const metersOf = (read: AccountsSnapshot) => ACCOUNT_PROVIDERS.flatMap(provider => {
+    const meter = meterFor(provider, read, now);
     return meter ? [{ provider, meter, now }] : [];
   });
-  const lines = useRunningLines(now);
+  // The computer in front reads first. When it reports no account and the lines came from another, the view is that one's, newest first: a press on a line never opens nothing.
+  let meters = metersOf(snapshot);
+  if (meters.length === 0 && lines.length > 0) {
+    const others = [...every.values()].map(state => state.snapshot).sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const other of others) {
+      meters = metersOf(other);
+      if (meters.length > 0) break;
+    }
+  }
   const usage = (trigger: React.ReactElement) => (
     <Popover>
       <PopoverTrigger render={trigger} />
