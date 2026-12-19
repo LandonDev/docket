@@ -13,6 +13,7 @@ import { browserStore } from "./store";
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "t1", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
 const bridge = () => ({
+  bind: vi.fn(async () => {}),
   state: vi.fn(async () => ({ refusal: null, pages: [page()], servers: [5173, 6006] })),
   open: vi.fn(async () => ({ ok: true as const, pageId: "p2" })),
   show: vi.fn(async () => {}),
@@ -173,7 +174,10 @@ describe("the port", () => {
     expect(bindBrowserPane()).toBeTypeOf("function");
     expect(browserPanePort.Seat).toBeNull();
     window.tcBrowser = bridge() as never;
+    const b = window.tcBrowser as unknown as ReturnType<typeof bridge>;
     const release = bindBrowserPane();
+    // main offers no page and no tool until a One Docket window says its pane is here
+    expect(b.bind).toHaveBeenCalledTimes(1);
     expect(browserPanePort.Seat).toBe(BrowserSeat);
     expect(browserPanePort.openPort?.("t1", 5173)).toBe(true);
     release();

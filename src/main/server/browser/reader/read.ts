@@ -1,7 +1,7 @@
 import { clipVisible } from '@shared/computer/diff'
 import type { ObservationLine } from '@shared/computer/observation'
 import { observationText, readTree, type IndexBook, type ReadTree } from '../../work/browser/box/ax'
-import { maskValues } from '../mask'
+import { capSecrets, maskValues, SECRET_MAX_CHARS, SECRETS_MAX } from '../mask'
 import { frameNodes, pageFrames, type PageFrames } from './frames'
 import type { CdpLink } from './link'
 
@@ -58,22 +58,27 @@ async function rectsOf(link: CdpLink, sid: string): Promise<Map<number, { y: num
 async function passwordValues(link: CdpLink, frames: PageFrames): Promise<string[]> {
   const values: string[] = []
   await Promise.all(
-    [...frames.passwords].map(async (key) => {
+    // the last fields of the page, and no more of each value than is kept: a page cannot make this read large
+    [...frames.passwords].slice(-SECRETS_MAX).map(async (key) => {
       const cut = key.lastIndexOf(':')
       const frame = frames.frames.find((f) => f.key === key.slice(0, cut))
       if (!frame) return
       try {
         const { object } = await link.send<{ object: { objectId?: string } }>('DOM.resolveNode', { backendNodeId: Number(key.slice(cut + 1)) }, frame.sid)
         if (!object.objectId) return
-        const r = await link.send<{ result: { value?: unknown } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function () { return this.value }', returnByValue: true }, frame.sid)
+        const r = await link.send<{ result: { value?: unknown } }>('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function () { return String(this.value).slice(0, ${SECRET_MAX_CHARS}) }`, returnByValue: true }, frame.sid)
         if (typeof r.result.value === 'string' && r.result.value) values.push(r.result.value)
       } catch {
         // gone since the walk: nothing to hide
       }
     })
   )
-  return values
+  return capSecrets(values)
 }
+
+/** A page's title as an answer carries it: a page cannot make a header long. */
+export const TITLE_MAX = 200
+export const cutTitle = (title: string): string => (title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX)}…` : title)
 
 /**
  * One read of a page into §4.1's lines: the frames walked once, the trees of every frame, the layout and the page's
@@ -91,7 +96,8 @@ export async function readPage(link: CdpLink, sid: string, oopifs: ReadonlyMap<s
     clip ? rectsOf(link, sid) : Promise.resolve(new Map<number, { y: number; h: number }>()),
     passwordValues(link, frames)
   ])
-  const facts = state.result.value ?? { ready: 'complete', title: '', url: '' }
+  const raw = state.result.value ?? { ready: 'complete', title: '', url: '' }
+  const facts = { ready: raw.ready, title: cutTitle(String(raw.title ?? '')), url: String(raw.url ?? '').slice(0, 2_000) }
   let tree = readTree(nodes, book, { page: o.page, passwords: frames.passwords, ...(o.root !== undefined ? { root: o.root } : {}) })
   const width = Math.max(1, Math.round(metrics.cssVisualViewport.clientWidth))
   const height = Math.max(1, Math.round(metrics.cssVisualViewport.clientHeight))

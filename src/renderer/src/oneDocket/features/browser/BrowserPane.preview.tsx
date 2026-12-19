@@ -14,6 +14,7 @@ type Scene = "beside" | "owner" | "pages" | "servers" | "failed" | "loading" | "
 const page = (more: Partial<BrowserPage> = {}): BrowserPage => ({ id: "p1", threadId: "preview", url: "http://localhost:5173/checkout", title: "Checkout", port: 5173, state: "live", driver: "agent", ...more });
 
 const fake = (pages: BrowserPage[]) => ({
+  bind: async () => {},
   state: async () => ({ refusal: null, pages, servers: [5173, 6006] }),
   open: async () => ({ ok: true as const, pageId: "p1" }),
   show: async () => {},

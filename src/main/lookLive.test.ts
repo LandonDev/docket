@@ -79,12 +79,15 @@ import {
   LOOK_REVOKE_MS,
   LOOK_TICKET_MS,
   LookTicketStore,
+  adoptLookView,
   attachLook,
   hardenLookAttach,
   issueLookTicket,
   lookAddress,
   lookAttached,
   lookNavigationAllowed,
+  lookServersOf,
+  lookViewGrant,
   lookPartition,
   lookProxy,
   lookRequestAllowed,
@@ -832,5 +835,77 @@ describe('the attach', () => {
 
   it("is no look's guest on any other session", () => {
     expect(lookAttached(win, new FakeGuest(new FakeSession()) as never)).toBe(false)
+  })
+})
+
+/** The in-app browser's pages (src/main/server/browser/): views, not guests, in the very same fence. */
+describe("a browser page in the look's fence", () => {
+  it("is granted only its own thread's dev server, at the listener's literal address, on a session already held to that origin", async () => {
+    const grant = await lookViewGrant('http://localhost:5173/a', 's1')
+    expect(grant).toEqual({ src: SRC, partition: PART, grant: GRANT })
+    expect(refresh).toHaveBeenCalled()
+    const ses = lookSessions.get(PART)!
+    expect(ses.proxy).toEqual(lookProxy(GRANT))
+    expect(ses.before!('http://127.0.0.1:5173/x.js')).toBe(false)
+    for (const url of ['https://example.com/', 'http://127.0.0.1:8787/', 'http://localhost:5173/', 'tempcode-app://renderer/', 'file:///etc/passwd']) expect(ses.before!(url), url).toBe(true)
+    expect(ses.request!('media')).toBe(false)
+    expect(ses.check!()).toBe(false)
+    let stopped = false
+    ses.emit('will-download', { preventDefault: () => (stopped = true) })
+    expect(stopped).toBe(true)
+  })
+
+  it("is refused another thread's server, a port no thread's server holds, the open web and a page of the app", async () => {
+    for (const [url, thread] of [['http://localhost:5173/', 's2'], ['http://localhost:9999/', 's1'], ['https://example.com/', 's1'], ['tempcode-app://renderer/', 's1'], ['http://localhost:5173/', '']] as const)
+      expect(typeof (await lookViewGrant(url, thread)), `${url} for ${thread}`).toBe('string')
+    expect(lookSessions.size).toBe(0)
+  })
+
+  it("lists a thread's own servers, never another thread's", async () => {
+    ports = [ROW, { ...ROW, port: 6006, key: 'row-r2-101' }, { ...ROW, port: 3000, key: 'row-r3-102', sessionId: 's2' }]
+    expect(await lookServersOf('s1')).toEqual([5173, 6006])
+    expect(await lookServersOf('s2')).toEqual([3000])
+    expect(await lookServersOf('nobody')).toEqual([])
+  })
+
+  it('is fenced as a guest is: no popup, no way off its origin, every file chooser taken, its debugger held', async () => {
+    const grant = (await lookViewGrant('http://localhost:5173/a', 's1')) as { partition: string }
+    const page = new FakeGuest(lookSessions.get(grant.partition)!)
+    expect(adoptLookView(page as never, GRANT, PART, 'dark')).toBe(true)
+    await flush()
+    expect(page.attached).toBe(true)
+    expect(page.policy).toBe('disable_non_proxied_udp')
+    expect(page.opens).toEqual({ action: 'deny' })
+    expect(page.stopped('will-navigate', 'https://example.com/')).toBe(true)
+    expect(page.stopped('will-redirect', 'http://127.0.0.1:8787/')).toBe(true)
+    expect(page.stopped('will-navigate', 'http://127.0.0.1:5173/next')).toBe(false)
+    expect(page.sent('Page.setInterceptFileChooserDialog')).toEqual([{ enabled: true }])
+    expect(page.sent('Emulation.setEmulatedMedia')).toEqual([{ features: [{ name: 'prefers-color-scheme', value: 'dark' }] }])
+    // another debugger on the page takes ours: the page is closed
+    page.debugger.emit('detach')
+    expect(page.closed).toBe(1)
+  })
+
+  it("is not adopted on a session that is no look's, on another grant's, or when its debugger cannot be held", async () => {
+    await lookViewGrant('http://localhost:5173/a', 's1')
+    expect(adoptLookView(new FakeGuest(new FakeSession()) as never, GRANT, PART, null)).toBe(false)
+    expect(adoptLookView(new FakeGuest(lookSessions.get(PART)!) as never, GRANT, 'look-live-9999-row_x-v4', null)).toBe(false)
+    const held = new FakeGuest(lookSessions.get(PART)!)
+    held.refuseAttach = true
+    expect(adoptLookView(held as never, GRANT, PART, null)).toBe(false)
+    expect(held.commands).toEqual([])
+  })
+
+  it('is closed by the sweep once its listener is not the one that vouched for it', async () => {
+    vi.useFakeTimers()
+    await lookViewGrant('http://localhost:5173/a', 's1')
+    const page = new FakeGuest(lookSessions.get(PART)!)
+    expect(adoptLookView(page as never, GRANT, PART, null)).toBe(true)
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
+    expect(page.closed).toBe(0)
+    nextPorts = [{ ...ROW, key: 'row-r1-200' }]
+    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS)
+    expect(page.closed).toBe(1)
+    expect(lookSessions.get(PART)!.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
   })
 })

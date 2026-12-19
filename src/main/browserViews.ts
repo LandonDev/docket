@@ -1,10 +1,11 @@
-import { app, BrowserWindow, ipcMain, session, WebContentsView, type IpcMainInvokeEvent, type Rectangle } from 'electron'
+import { app, BrowserWindow, ipcMain, session, WebContentsView, type IpcMainInvokeEvent, type Rectangle, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { BROWSER_VIEW, type BrowserBounds, type BrowserPointer, type BrowserViewState } from '@shared/browserPane'
 import type { DesktopBrowser } from './server/browser/desktop/engine'
 import { browserHooks } from './server/browser/hooks'
 import { BROWSER_WORDS } from './server/browser/words'
 import { browserRefusal, type BrowserViewsOptions } from './server/browser/refusal'
+import { ownPage } from './server/browser/sender'
 import { isLookScheme } from './lookLive'
 
 /**
@@ -19,12 +20,8 @@ const POINTER_MS = 1_400
 
 let engineP: Promise<DesktopBrowser> | null = null
 
-/** The window that asks, when the asker is that window's own page's top frame: never a frame inside it, a guest or an agent's page. */
-function fromWindow(event: IpcMainInvokeEvent): BrowserWindow | null {
-  if (event.senderFrame !== event.sender.mainFrame) return null
-  const win = BrowserWindow.fromWebContents(event.sender)
-  return win && win.webContents === event.sender ? win : null
-}
+/** The window that asks, when the asker is that window's own page's top frame (server/browser/sender.ts). */
+const fromWindow = (event: IpcMainInvokeEvent): BrowserWindow | null => ownPage(event, (sender) => BrowserWindow.fromWebContents(sender as WebContents))
 const viewer = (win: BrowserWindow): string => `window-${win.webContents.id}`
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 200
 const rect = (b: unknown): Rectangle | null => {
@@ -77,8 +74,10 @@ html,body{margin:0;background:transparent;overflow:hidden;font:500 11px/16px -ap
 </style><svg id="p" viewBox="0 0 24 24"><path d="M4 2l15 8.5-6.6 1.6L9.8 19z" fill="#f5f5f5" stroke="#1a1a1a" stroke-width="1.6" stroke-linejoin="round"/></svg><div id="l"></div>
 <script>function show(t){const l=document.getElementById('l');l.textContent=t;l.className='';void l.offsetWidth;l.className='on'}</script>`
 
-export function registerBrowserViews(o: BrowserViewsOptions): void {
-  const refusal = (): string | null => browserRefusal(o)
+export function registerBrowserViews(o: Pick<BrowserViewsOptions, 'headless' | 'debugPort'>): void {
+  // Kept for the launch: One Docket is a restart switch, so a launch that bound a pane has one until it quits.
+  let bound = false
+  const refusal = (): string | null => browserRefusal({ ...o, bound, hasSwitch: (name) => app.commandLine.hasSwitch(name) })
   const pointer = new Pointer()
   /** each shown page's rectangle in its window, for the pointer */
   const placed = new Map<string, { win: BrowserWindow; bounds: Rectangle }>()
@@ -98,9 +97,14 @@ export function registerBrowserViews(o: BrowserViewsOptions): void {
         const at = placed.get(pageId)
         if (!at || at.win.isDestroyed()) return
         at.win.webContents.send(BROWSER_VIEW.focus, pageId, focused)
-        // a click into a live page he does not hold is Take over; a focus an agent's act caused is not his click
+      })
+      // His pointer press on a live page he does not hold is Take over (the engine tells a real press from an agent's
+      // click and from a page that only took focus): only in the window that shows the page, while that window is his.
+      e.on('press', (pageId: string) => {
+        const at = placed.get(pageId)
         const page = e.book.get(pageId)
-        if (focused && page && !e.acting(pageId) && e.pagesOf(page.threadId).find((p) => p.id === pageId)?.driver === 'agent') void e.take(pageId, viewer(at.win)).catch(() => undefined)
+        if (!at || !page || at.win.isDestroyed() || !at.win.isFocused()) return
+        if (e.pagesOf(page.threadId).find((p) => p.id === pageId)?.driver === 'agent') void e.take(pageId, viewer(at.win)).catch(() => undefined)
       })
       e.on('handedBack', (threadId: string) => browserHooks.wake?.(threadId, BROWSER_WORDS.handedBack))
       browserHooks.closeThread = (threadId) => e.closeThread(threadId)
@@ -108,6 +112,9 @@ export function registerBrowserViews(o: BrowserViewsOptions): void {
     }))
   browserHooks.current = { refusal, engine }
 
+  ipcMain.handle(BROWSER_VIEW.bind, (event) => {
+    if (fromWindow(event)) bound = true
+  })
   ipcMain.handle(BROWSER_VIEW.state, async (event, threadId: unknown): Promise<BrowserViewState | null> => {
     if (!fromWindow(event) || !str(threadId)) return null
     const why = refusal()

@@ -26,6 +26,8 @@ export interface ActPage {
   page: string
   /** history, which the debugger does not drive as well as the page's own controller */
   history: { back(): boolean; forward(): boolean; reload(): void }
+  /** why a key combo is not this page's to be sent (his own chords), or null */
+  pressRefusal?: (combo: string) => string | null
   /** where the agent's pointer is drawn, in the page's CSS pixels */
   pointer?: (x: number, y: number, verb: string, ref?: number) => void
 }
@@ -149,10 +151,13 @@ export async function runStep(p: ActPage, s: Step, signal?: AbortSignal): Promis
       else if (s.do === 'fill') await press(p, 'Delete')
       return `${s.do} ${s.ref !== undefined ? `[${s.ref}] ` : ''}${quote(s.text)}`
     }
-    case 'press':
+    case 'press': {
+      const own = p.pressRefusal?.(s.key)
+      if (own) refuse('action_unsupported', own)
       if (s.ref !== undefined) await onNode(p, s.ref, `function () { ${ELEMENT} el.focus() }`)
       await press(p, s.key)
       return `press ${s.key}${s.ref !== undefined ? ` in [${s.ref}]` : ''}`
+    }
     case 'scroll': {
       const metrics = await p.link.send<{ cssVisualViewport: { clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, p.sid)
       const point: [number, number] = s.ref !== undefined ? await centreOf(p, s.ref) : [Math.round(metrics.cssVisualViewport.clientWidth / 2), Math.round(metrics.cssVisualViewport.clientHeight / 2)]
