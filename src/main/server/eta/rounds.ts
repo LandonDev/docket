@@ -12,6 +12,7 @@
  * counts by source, mark, cap and gap and the recording rules are in
  * .temp-code/reports/eta/2026-12-17/rounds.md.
  */
+import { isReviewSeat } from '../reviews/seats'
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_STANDING, passMark, type ReviewRule } from '@shared/standingRules'
@@ -381,7 +382,7 @@ export class Rounds {
       const parent = meta.parentId && this.meta(meta.parentId)
       const targets = parent && parent.isMaster ? this.deps?.children(parent.id) : undefined
       const msg = e.messageFacts ?? messageFacts(e.text ?? '', targets)
-      if (parent && !e.steerId) {
+      if (parent && !e.steerId && !isReviewSeat(meta.id)) {
         if (!spawn) this.spawned(parent, meta, meta.createdAt || ts, msg.review)
         const s = this.spawns.get(meta.id)!
         if (!s.first && !s.reviewer && msg.review && !s.merge) this.assign(parent, meta, s, s.at)
@@ -421,6 +422,8 @@ export class Rounds {
     const merge = !!t.track?.landing || (child.agentType === 'reviewer' && /^Review: .* → /.test(child.title))
     const s: Spawn = { at: ts, parent: parent.id, merge }
     this.spawns.set(child.id, s)
+    // A seat of a review the host runs is the engine's to record (reviews/store.ts), exactly: never guessed here as well.
+    if (isReviewSeat(child.id)) return
     if (merge) t.mergeSpawn = { at: ts, rule: this.deps?.reviewRule?.(parent) ?? null, cap: t.cap }
     else if (isReviewer({ agentType: child.agentType, ownWorktree: child.cwd !== parent.cwd, asks: t.track?.run?.asks, inReview: t.inReview, review }))
       this.assign(parent, child, s, ts)

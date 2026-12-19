@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 import { replayRounds, Rounds, type RoundRow } from './rounds'
 import { foldTrack, newTrack, type Track } from './track'
+import { setSeatCheck } from '../reviews/seats'
 
 const min = 60_000
 const at = (n: number) => (100 + n) * min
@@ -55,6 +56,20 @@ function rig() {
 }
 
 describe('review events', () => {
+  it('stands down for the seats of a review the host runs: the engine records those rounds itself', () => {
+    const r = rig()
+    setSeatCheck((id) => id.startsWith('rv-'))
+    try {
+      r.start('a', 0, 'Build it')
+      r.spawn('a', 'rv-1-1-0', 1, '<review>', { cwd: '/trees/review-1' })
+      r.reply('rv-1-1-0', 4, '9/10')
+      expect(r.all()).toEqual([])
+      expect(r.rounds.live('a')).toBeNull()
+    } finally {
+      setSeatCheck(null)
+    }
+  })
+
   it('joins untyped council seats, fills only missing scores and stops the fix clock on landing', () => {
     const r = rig()
     const events: RoundRow[] = []
