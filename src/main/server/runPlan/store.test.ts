@@ -22,7 +22,7 @@ describe('RunPlanStore', () => {
     const one = store.write('m', { by: 'master', via: 'tool', op: 'proposed 1 thread', briefs: a.briefs }, (p) => applyOps(p, a.ops, 'master', 1).plan)
     expect(one.rev).toBe(1)
     expect(one.masterSaw).toBe(1)
-    const two = store.write('m', { by: 'him', via: 'window', op: 'renamed A' }, (p) => applyOps(p, [{ op: 'set', id: 'a', fields: { title: 'Mine' } }], 'him', 2).plan)
+    const two = store.write('m', { by: 'him', via: 'window', op: 'renamed A', edit: true }, (p) => applyOps(p, [{ op: 'set', id: 'a', fields: { title: 'Mine' } }], 'him', 2).plan)
     expect([two.rev, two.hisRev, two.masterSaw]).toEqual([2, 2, 1])
     expect(store.changes('m')).toEqual([
       { rev: 1, at: 101, by: 'master', via: 'tool', op: 'proposed 1 thread' },

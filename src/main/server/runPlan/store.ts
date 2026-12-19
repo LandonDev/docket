@@ -32,6 +32,11 @@ export interface PlanWrite {
   op: string
   /** the rev the writer read; refused when the plan is past it */
   rev?: number
+  /**
+   * His edit of what the plan says (`runPlan.edit`, slice P4): the master must read it before it writes again
+   * (`hisRev`). A press (Start, a release, a go) is no edit: it changes what he approved, not what the master wrote.
+   */
+  edit?: true
   /** brief texts to keep with this change, by thread id: written in the same transaction */
   briefs?: { itemId: string; text: string }[]
 }
@@ -103,7 +108,7 @@ export class RunPlanStore {
         return before
       }
       const rev = before.rev + 1
-      next = { ...made, masterId, rev, ...(w.by === 'him' ? { hisRev: rev } : {}), ...(w.by === 'master' ? { masterSaw: rev } : {}) }
+      next = { ...made, masterId, rev, ...(w.by === 'him' && w.edit ? { hisRev: rev } : {}), ...(w.by === 'master' ? { masterSaw: rev } : {}) }
       this.db.prepare(`INSERT OR REPLACE INTO run_plans (master_id, rev, json, updated_at) VALUES (?, ?, ?, ?)`).run(masterId, rev, JSON.stringify(next), at)
       const put = this.db.prepare(`INSERT OR REPLACE INTO run_plan_briefs (master_id, item_id, text, sha, by, at) VALUES (?, ?, ?, ?, ?, ?)`)
       for (const b of w.briefs ?? []) put.run(masterId, b.itemId, b.text, briefSha(b.text), w.by, at)

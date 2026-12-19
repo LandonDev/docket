@@ -910,6 +910,11 @@ export interface StartThreadArgs {
   from?: string
   /** In a master's batch: the recipe row that picks the model when the call names none (standingRules.ts roleOfStart). */
   role?: RuleRole
+  /**
+   * A run plan's start (runPlan/runner.ts): the id the host named before the start, for the session made here or the
+   * `childId` of one on another host, so a restart can tell whether it happened. Never in a tool's schema.
+   */
+  plannedId?: string
 }
 
 /** app_start_thread's `role`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
@@ -1078,13 +1083,15 @@ function recipeFill(reg: SessionRegistry, caller: SessionMeta, asked: StartThrea
   }
 }
 
-async function startThread(
-  reg: SessionRegistry,
-  caller: SessionMeta,
-  args: StartThreadArgs,
-  view: Exclude<ReturnType<typeof hostCatalogView>, string>,
-  binding?: TaskBinding
-): Promise<StartedThread | string> {
+/**
+ * The checks a start makes before anything runs, in one place: a master's own `app_start_thread` and a run plan's
+ * proposal (runPlan/tool.ts) both ask it, so a plan that would fail at Start fails when proposed. The model as the
+ * catalog serves it, or the refusal in words.
+ */
+export function startRefusal(
+  args: Pick<StartThreadArgs, 'provider' | 'model' | 'reasoning' | 'context1m' | 'from' | 'master' | 'environmentId' | 'seedThreadIds' | 'after'>,
+  view: Exclude<ReturnType<typeof hostCatalogView>, string>
+): string | { provider: ProviderId; model: string; reasoning: SessionMeta['reasoning'] } {
   // A thread is a person's choice, whoever starts it: the model policy
   // (shared/rules.ts) governs subagents only. What is checked here is the
   // catalog: the model exists for some provider (a gpt model requested under
@@ -1108,12 +1115,25 @@ async function startThread(
   if (info.reasoning.length && !info.reasoning.includes(asked as (typeof info.reasoning)[number])) {
     return `refused: ${model} supports reasoning ${info.reasoning.join('|')}, not "${asked}".`
   }
-  const reasoning = asked as SessionMeta['reasoning']
   if (args.context1m && !supportsContext1m(provider, model, info)) {
     return `refused: ${model} does not offer the 1M context window — only Claude models do. Start the thread without context1m, or pick a Claude model.`
   }
   if (args.from && !args.master) return 'refused: from names the master this one follows; pass master: true with it.'
   if (args.master && args.environmentId?.trim()) return MASTER_HERE_ONLY
+  if (args.environmentId?.trim() && args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
+  return { provider, model, reasoning: asked as SessionMeta['reasoning'] }
+}
+
+async function startThread(
+  reg: SessionRegistry,
+  caller: SessionMeta,
+  args: StartThreadArgs,
+  view: Exclude<ReturnType<typeof hostCatalogView>, string>,
+  binding?: TaskBinding
+): Promise<StartedThread | string> {
+  const checked = startRefusal(args, view)
+  if (typeof checked === 'string') return checked
+  const { provider, model, reasoning } = checked
   if (args.from) {
     if (args.workspaceId) return 'refused: a successor starts where the master it follows ran; leave workspaceId out.'
     const found = reg.get(args.from)
@@ -1170,6 +1190,7 @@ async function startThread(
         reasoning,
         ...(args.context1m ? { context1m: true } : {}),
         ...(args.title ? { title: args.title } : {}),
+        ...(args.plannedId ? { childId: args.plannedId } : {}),
         ...(args.planPath && !work ? { planPath: args.planPath } : {}),
         cwd,
         // A Work start names its workspace and sector, and its message rides inside `work` with
@@ -1244,7 +1265,8 @@ async function startThread(
         ...('masterId' in membership && args.after ? { after: args.after } : {}),
         // A marked caller works in a worktree of its own, no workspace's folder: what it starts with no project is in its
         // workspace, where it gets its own worktree too (R1-O5).
-        ...(projectId ? {} : markedHome ? { workspaceId: markedHome } : { cwd: caller.cwd })
+        ...(projectId ? {} : markedHome ? { workspaceId: markedHome } : { cwd: caller.cwd }),
+        ...(args.plannedId ? { id: args.plannedId } : {})
       },
       args.firstMessage,
       {
