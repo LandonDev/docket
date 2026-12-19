@@ -287,20 +287,27 @@ it("keeps a pane in each job a repo is linked into", () => {
   const native = rail(thread("older", repo, 1), theirs, thread("own", job, 7));
   native.show("own");
   render(<Frame {...props} />);
+  const selected = () => document.querySelector(".one-choice[aria-current=true]")?.getAttribute("aria-label");
   press("Field");
   act(() => native.show("theirs"));
+  expect(selected()).toBe("Field");
   press("Operations");
   expect(native.shown()).toBe("own");
+  expect(selected()).toBe("Operations");
   press("Field");
   expect(native.shown()).toBe("theirs");
+  expect(selected()).toBe("Field");
 
   // The same repo's thread in the first job: each tab still returns to its own.
   press("Operations");
   act(() => native.show("older"));
+  expect(selected()).toBe("Operations");
   press("Field");
   expect(native.shown()).toBe("theirs");
+  expect(selected()).toBe("Field");
   press("Operations");
   expect(native.shown()).toBe("older");
+  expect(selected()).toBe("Operations");
 });
 
 it("returns to an unsent draft left in a tab", () => {
