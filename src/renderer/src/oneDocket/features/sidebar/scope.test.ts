@@ -171,6 +171,26 @@ it("leads each place with its masters: those at work newest made first, then tho
   expect(names(one, PLACE)).toEqual(["made last", "made first", "rested last", "rested first", "ask", "run"]);
 });
 
+it("leads a job's place with a Work chat that pinned itself, its starts folded under it and none left at the top", () => {
+  // The chat is in the job with no project, and so are the threads it started; one thread is nobody's.
+  const chat = thread("chat", { ...at("job"), scope: "work", threadType: "chat", createdAt: 10, updatedAt: 20, readAt: 20 });
+  const starts = ["one", "two", "three"].map((id) => thread(id, { ...at("job"), scope: "work" }));
+  const loose = thread("loose", { ...at("job"), scope: "work", status: "running" });
+  // Before the pin its starts fill the place, newest first, and the chat sits at the foot.
+  expect(names(list([chat, ...starts, loose]), "job:lab")).toEqual(["loose", "one", "three", "two", "chat"]);
+  // Pinned, with its starts in its batch: the master leads, they fold under it, and each shows once.
+  const pinned = list([{ ...chat, isMaster: true }, ...starts.map((r) => ({ ...r, master: chat.ref })), loose]);
+  expect(names(pinned, "job:lab")).toEqual(["chat", "loose"]);
+  const [head] = pinned.groups.get("job:lab")!;
+  expect(head.children.map((item) => item.row.title).sort()).toEqual(["one", "three", "two"]);
+  expect(passWords(batchPass(head))).toEqual({ count: "3 threads", all: null });
+  // In Work Chats, outside every job, a master holds its order among the chats; its starts still fold under it.
+  const out = (r: ActivityRow) => ({ ...r, workspace: undefined });
+  const chats = list([out({ ...chat, isMaster: true }), ...starts.map((r) => out({ ...r, master: chat.ref })), out({ ...loose, updatedAt: 900 })], "workChats");
+  expect(names(chats, "Work Chats")).toEqual(["loose", "chat"]);
+  expect(chats.groups.get("Work Chats")![1].children).toHaveLength(3);
+});
+
 it("moves no master when its state changes, or when he reads it", () => {
   const order = names(list(several), web);
   const change = (id: string, extra: Partial<ActivityRow>) => names(list(several.map((r) => (r.title === id ? { ...r, ...extra } : r))), web);

@@ -14,8 +14,8 @@ private func project(_ id: String, _ workspaceId: String, archived: Bool = false
     ProjectMeta(id: id, workspaceId: workspaceId, name: id, mode: .worktree, branch: "tc/\(id)", cwd: "/wt/\(id)", archived: archived, accountPins: nil, createdAt: createdAt)
 }
 
-private func meta(_ id: String, parentId: String? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String = "/repo/a", status: SessionStatus = .idle, archived: Bool = false, pinned: Bool = false, agentType: AgentType = .implementer, createdAt: Int = 1, updatedAt: Int = 100, pausedAt: Int? = nil, treeHasLiveWork: Bool? = nil) -> SessionMeta {
-    SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: agentType, title: id, cwd: cwd, status: status, pinned: pinned, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: pausedAt, frozenActiveElapsed: nil, nativeId: nil, account: nil, activity: nil, activityKind: nil, tasks: nil, goal: nil, context: nil, canContinue: nil, treeCanContinue: nil, treeHasLiveWork: treeHasLiveWork, treeHasPaused: nil, treeFrozenActiveElapsed: nil, threadRules: nil, createdAt: createdAt, updatedAt: updatedAt)
+private func meta(_ id: String, parentId: String? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String = "/repo/a", status: SessionStatus = .idle, archived: Bool = false, pinned: Bool = false, agentType: AgentType = .implementer, createdAt: Int = 1, updatedAt: Int = 100, pausedAt: Int? = nil, treeHasLiveWork: Bool? = nil, isMaster: Bool? = nil, masterId: String? = nil, scope: SessionScope? = nil) -> SessionMeta {
+    SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: agentType, title: id, cwd: cwd, status: status, pinned: pinned, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: pausedAt, frozenActiveElapsed: nil, nativeId: nil, account: nil, activity: nil, activityKind: nil, tasks: nil, goal: nil, context: nil, canContinue: nil, treeCanContinue: nil, treeHasLiveWork: treeHasLiveWork, treeHasPaused: nil, treeFrozenActiveElapsed: nil, threadRules: nil, isMaster: isMaster, masterId: masterId, scope: scope, createdAt: createdAt, updatedAt: updatedAt)
 }
 
 private let workspaces = [ws("wa", "/repo/a"), ws("wb", "/repo/b")]
@@ -69,6 +69,23 @@ private let projects = [project("p1", "wa"), project("p2", "wa"), project("pb", 
         #expect(root?.children.first?.meta.agentType == .implementer)
         #expect(out.chats.map(\.id) == ["loose"])
         #expect(out.chats.first?.children.map(\.id) == ["c-loose"])
+    }
+
+    @Test func `a Work chat pinned as a master, with no project, is one chat row with its starts under it`() {
+        let starts = [
+            meta("s-done", workspaceId: "wa", status: .idle, createdAt: 2, masterId: "chat", scope: .work),
+            meta("s-run", workspaceId: "wa", status: .running, createdAt: 3, masterId: "chat", scope: .work),
+            meta("s-gone", workspaceId: "wa", archived: true, masterId: "chat", scope: .work)
+        ]
+        let loose = meta("loose", workspaceId: "wa", updatedAt: 300, scope: .work)
+        let pinned = ThreadGroups.group([meta("chat", workspaceId: "wa", updatedAt: 200, isMaster: true, scope: .work), loose] + starts, projects: projects, workspaces: workspaces, workspaceId: "wa")
+        #expect(pinned.chats.map(\.id) == ["loose", "chat"])
+        #expect(pinned.chats.last?.children.map(\.id) == ["s-run", "s-done"])
+        #expect(pinned.projects.allSatisfy { $0.threads.isEmpty })
+        // Unpinned, the same rows are every one a root: the master's id on a row houses nothing by itself.
+        let plain = ThreadGroups.group([meta("chat", workspaceId: "wa", updatedAt: 200, scope: .work), loose] + starts, projects: projects, workspaces: workspaces, workspaceId: "wa")
+        #expect(plain.chats.map(\.id).sorted() == ["chat", "loose", "s-done", "s-run"])
+        #expect(plain.chats.allSatisfy { $0.children.isEmpty })
     }
 
     @Test func `treats a thread whose project is unknown as a loose chat`() {

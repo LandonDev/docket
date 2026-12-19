@@ -15,7 +15,7 @@ import {
 } from "./workspaceSessions";
 import { projectCardStatus } from "./projectCardModel";
 import { threadsToMarkRead, threadsToMarkReadOnHost } from "./markRead";
-import { workspaceMarks } from "./sidebarRows";
+import { workThreadItems, workspaceMarks } from "./sidebarRows";
 
 const ws = (id: string, path: string): WorkspaceMeta => ({
   environmentId: "local",
@@ -144,6 +144,26 @@ describe("groupWorkspaceSessions", () => {
     expect(master.batch?.[1].children?.map((c) => c.id)).toEqual(["sub"]);
     expect(master.children).toBeUndefined();
     expect(cardThreads(threads).map((t) => t.id)).toEqual(["plain", "master", "b-build", "b-run", "b-plan2"]);
+  });
+
+  it("a Work chat pinned as a master, in a job with no project, is one row of the job's threads with its starts under it", () => {
+    const work = { scope: "work", workspaceId: "wa", threadType: "research" } as Partial<SessionMeta>;
+    const metas = [
+      meta("chat", { scope: "work", workspaceId: "wa", isMaster: true, updatedAt: 50 } as Partial<SessionMeta>),
+      meta("s1", { ...work, masterId: "chat", startedBy: "chat", updatedAt: 300 } as Partial<SessionMeta>),
+      meta("s2", { ...work, masterId: "chat", startedBy: "chat", updatedAt: 200 } as Partial<SessionMeta>),
+      meta("loose", { ...work, updatedAt: 150 }),
+    ];
+    const out = groupWorkspaceSessions(metas, projects, workspaces, "wa", {});
+    // The Work column's Threads section: the master and the thread nobody holds, each once, no start at the top.
+    expect(workThreadItems(out).map((item) => [item.row.id, item.project])).toEqual([["loose", null], ["chat", null]]);
+    const master = out.chats.find((t) => t.id === "chat")!;
+    expect(master).toMatchObject({ isMaster: true, scope: "work" });
+    expect(master.batch?.map((c) => c.id).sort()).toEqual(["s1", "s2"]);
+    expect(master.batch?.every((c) => c.housed && !c.unread)).toBe(true);
+    // Unpinned, the same rows are roots of their own again: nothing is lost with the pin.
+    const plain = groupWorkspaceSessions(metas.map((m) => ({ ...m, isMaster: false })), projects, workspaces, "wa", {});
+    expect(workThreadItems(plain).map((item) => item.row.id)).toEqual(["s1", "s2", "loose", "chat"]);
   });
 
   it("keeps the master's own subagents apart from its batch", () => {

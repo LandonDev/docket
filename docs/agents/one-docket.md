@@ -498,6 +498,12 @@ state order: Needs you, Running, Unread, Waiting, Review later, Recent.
 Each row says its own state. No tab has a state heading, and nothing
 says "Masters" or "Threads". A root runs under the project of its own
 workspace, else under the job. A master's threads stay under the master.
+A Work chat that starts a thread is a master from that start, as a code
+chat is, so it leads its place with the threads it started under it and
+none of them stays at the top of the tab (master-threads.md "A Work
+chat's earlier starts"). A chat he pins with Make master thread takes
+in the threads it started the same way. In Work Chats the list keeps its
+order by last update and the threads still fold under their master.
 A project with nothing to show takes no room. Folding works one project at
 a time. The 40 row page counts a place's other threads alone, so no master
 waits behind Show more threads. Folds last as long as the window. A title
