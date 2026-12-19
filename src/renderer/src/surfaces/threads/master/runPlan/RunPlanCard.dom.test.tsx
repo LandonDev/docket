@@ -10,7 +10,10 @@ const h = vi.hoisted(() => ({
   caps: null as null | string[],
 }));
 
+const hello = () => ({ lastHello: h.caps ? { caps: h.caps, key: { id: "k", name: "Phone" } } : null });
 vi.mock("../../../../lib/connection", () => ({
+  useEnvironmentStatus: () => hello(),
+  useEnvironmentStatuses: () => new Map([["box", hello()]]),
   registry: {
     link: () => ({
       request: (method: string, params: unknown) => h.request(method, params),
@@ -25,9 +28,7 @@ vi.mock("../../../../lib/connection", () => ({
     }),
   },
 }));
-vi.mock("../../../../lib/connection/status", () => ({
-  useEnvironmentStatus: () => ({ lastHello: h.caps ? { caps: h.caps, key: { id: "k", name: "Phone" } } : null }),
-}));
+vi.mock("../../../../lib/connection/status", () => ({ useEnvironmentStatus: () => hello() }));
 // Base UI's panel unmounts only after its exit, which jsdom never runs: a stand-in that shows what it holds while open.
 vi.mock("../../../../components/ui/collapsible", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../../../components/ui/collapsible")>();

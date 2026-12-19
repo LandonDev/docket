@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registry } from "../../../../lib/connection";
-import { useEnvironmentStatus } from "../../../../lib/connection/status";
-import { capsMay } from "../../../../lib/linkMayCore";
+import { useLinkMay } from "../../../../lib/linkMay";
 import { failureReason } from "../../../../lib/threadActionFailure";
 import type { Press } from "./planModel";
 import { PLAN_MOVED, RUN_PLAN_GET, RUN_PLAN_RELEASE, RUN_PLAN_START, type PlanAnswer, type PlanPush } from "./planWire";
@@ -32,19 +31,15 @@ export type PlanStore = {
 /** The words a moved plan leaves in the card: the plan he sees now is not the one he pressed on. */
 export const MOVED_WORDS = "The plan changed while you looked. Check it and press again.";
 
-/** The `run-plan` push for this master, read off a push the window's contract does not name yet. */
-const planPush = (push: { push: string }, masterId: string): PlanPush | null => {
-  const plan = push as unknown as PlanPush;
-  return plan.push === "run-plan" && plan.masterId === masterId ? plan : null;
-};
+/** The `run-plan` push for this master. */
+const planPush = (push: { push: string }, masterId: string): PlanPush | null => (push.push === "run-plan" && (push as PlanPush).masterId === masterId ? (push as PlanPush) : null);
 
 /**
- * Whether this window may press, by the link's key. The host checks his press itself (server/hisPress.ts); this only
- * keeps a press off a key that would be refused. The host asks of Start what it asks of Clear a Needs you
- * (`approve`, as his press), so until its capability row lands the same row answers here.
+ * Whether this window may press, by the link's key (`runPlan.start`'s row: approve). The host checks his press itself
+ * (`hisPress`); this only keeps a press off a key that would be refused.
  */
 export function useMayPress(environmentId: string): boolean {
-  return capsMay(useEnvironmentStatus(environmentId).lastHello, "session.clearNeed");
+  return useLinkMay(environmentId, "runPlan.start");
 }
 
 export function usePlan(masterId: string, environmentId: string): PlanStore {

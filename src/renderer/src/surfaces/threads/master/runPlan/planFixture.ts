@@ -40,7 +40,19 @@ export function fixtureFacts(over: Partial<PlanFacts> = {}): PlanFacts {
 }
 
 let seq = 0;
-const thread = (round: string, title: string, threadType: ThreadType, rest: Partial<PlanThread> = {}): PlanThread => ({ id: `t${++seq}`, round, title, threadType, ...rest });
+/** A planned thread as the master's tool leaves it: its brief the host's copy, nothing approved, nothing run. */
+export const planThread = (id: string, round: string, title: string, threadType: ThreadType, rest: Partial<PlanThread> = {}): PlanThread => ({
+  id,
+  round,
+  title,
+  threadType,
+  brief: { sha: `sha-${id}`, chars: 1200, by: "master" },
+  by: "master",
+  at: 1,
+  runs: [],
+  ...rest,
+});
+const thread = (round: string, title: string, threadType: ThreadType, rest: Partial<PlanThread> = {}): PlanThread => planThread(`t${++seq}`, round, title, threadType, rest);
 const many = (round: string, titles: readonly string[], threadType: ThreadType, rest: Partial<PlanThread> = {}): PlanThread[] => titles.map((title) => thread(round, title, threadType, rest));
 
 const NONE = { review: { mode: "none" as const } };
@@ -102,8 +114,8 @@ export function largePlan(live = false): RunPlan {
   const third = many("r3", LAST_BUILDS, "implementation", COUNCIL);
   const threads = [...first, ...second, ...third];
   if (live) {
-    for (const t of threads) t.approved = { hash: `h-${t.id}`, at: 1 };
-    for (const t of first) t.runs = [{ sessionId: `s-${t.id}`, host: "box", at: 2 }];
+    for (const t of threads) t.approved = { hash: `h-${t.id}`, at: 1, by: "him" };
+    for (const t of first) t.runs = [{ sessionId: `s-${t.id}`, host: "box", at: 2, by: "host" }];
   }
   return {
     masterId: "m1",
