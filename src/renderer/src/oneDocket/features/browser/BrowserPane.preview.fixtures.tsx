@@ -31,4 +31,20 @@ export function SamplePage() {
 }
 
 
-export default ["beside", "owner", "pages", "servers", "failed", "loading", "float", "narrow"].map((scene) => ({ name: `Browser pane / ${scene}`, props: { scene } }));
+/** The float's picture in a preview: the sample page as a still (an SVG data address, drawn by the same page). */
+export const STILL = `data:image/svg+xml;utf8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="576" height="360"><rect width="576" height="360" fill="white"/><text x="24" y="44" font-family="Georgia,serif" font-size="20" fill="#1f2421">Fernhill</text><text x="24" y="96" font-family="Georgia,serif" font-size="28" fill="#1f2421">Checkout</text><text x="24" y="140" font-family="sans-serif" font-size="14" fill="#1f2421">Linen apron</text><text x="500" y="140" font-family="sans-serif" font-size="14" fill="#1f2421">$48.00</text><text x="24" y="172" font-family="sans-serif" font-size="14" fill="#1f2421">Oak spoon set</text><text x="500" y="172" font-family="sans-serif" font-size="14" fill="#1f2421">$32.00</text><rect x="24" y="200" width="420" height="32" rx="4" fill="none" stroke="#d5d8d4"/><text x="34" y="221" font-family="sans-serif" font-size="14" fill="#1f2421">SPRING20</text><rect x="456" y="200" width="96" height="32" rx="4" fill="none" stroke="#2f5d50"/><text x="484" y="221" font-family="sans-serif" font-size="14" fill="#2f5d50">Apply</text><text x="24" y="276" font-family="sans-serif" font-weight="600" font-size="14" fill="#1f2421">Total</text><text x="500" y="276" font-family="sans-serif" font-weight="600" font-size="14" fill="#1f2421">$64.00</text></svg>',
+)}`;
+
+const wide = ["beside", "owner", "pages", "servers", "failed", "loading", "float"].map((scene) => ({
+  name: `Browser pane / ${scene}`,
+  props: { scene },
+  prepare: async (container: HTMLElement) => {
+    if (scene !== "pages") return;
+    container.querySelector<HTMLButtonElement>('[aria-label="Pages"]')?.click();
+    await new Promise((done) => setTimeout(done, 200));
+  },
+}));
+const narrow = ["narrow", "narrowFloat"].map((scene) => ({ name: `Browser pane, narrow / ${scene}`, props: { scene } }));
+
+export const fixturesByExport = { BrowserPanePreview: wide, BrowserPaneNarrowPreview: narrow };

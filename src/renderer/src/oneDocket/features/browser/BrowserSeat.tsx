@@ -33,7 +33,7 @@ const SPLIT_START = 62;
  * under the same bar and the thread waits, parked, behind the bar's Thread press. The page itself is main's view, drawn
  * over the rectangle this reports.
  */
-export function BrowserSeat({ session, children }: BrowserSeatProps) {
+export function BrowserSeat({ session, children, narrow: fixed }: BrowserSeatProps & { /** A static render's (ui:preview): it has no width to measure. */ narrow?: boolean }) {
   const threadId = session.id;
   useThreadState(threadId);
   const pages = usePages(threadId);
@@ -46,7 +46,8 @@ export function BrowserSeat({ session, children }: BrowserSeatProps) {
   useEffect(() => {
     if (!split.dragging && Math.round(split.split) !== seat.split) browserStore.seat(threadId, { split: Math.round(split.split) });
   }, [split.dragging, split.split, seat.split, threadId]);
-  const [narrow, setNarrow] = useState(false);
+  const [measured, setNarrow] = useState(false);
+  const narrow = fixed ?? measured;
   useEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -160,11 +161,11 @@ function PageSurface({ page }: { page: BrowserPage }) {
       if (r.width > 0 && r.height > 0) void b.show(id, { x: r.left, y: r.top, width: r.width, height: r.height });
     };
     place();
-    const ro = new ResizeObserver(place);
-    ro.observe(el);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    ro?.observe(el);
     window.addEventListener("resize", place);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
       window.removeEventListener("resize", place);
     };
   }, [id, live]);
