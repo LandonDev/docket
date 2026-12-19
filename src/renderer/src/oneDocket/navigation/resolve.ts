@@ -173,9 +173,12 @@ export function openRoute(
     const projectId = route.kind === "workspace" ? route.projectId : undefined;
     if (projectId && !catalog.projects.some(p => p.id === projectId && !p.archived &&
       group.copies.some(w => w.id === p.workspaceId && w.environmentId === p.environmentId))) return missing;
-    if (route.kind === "page") {
-      const page = pageOf(route.page);
-      if (!page || !allowedPage(row, page.view)) return missing;
+    const page = route.kind === "page" ? pageOf(route.page) : undefined;
+    if (route.kind === "page" && (!page || !allowedPage(row, page.view))) return missing;
+    // The rail leaves Settings open and does nothing for the folder it is
+    // already in, so a tab pressed from Settings would show no workspace.
+    shell.closeOverlays();
+    if (page) {
       actions.onSelectProject(path, () => openWorkView({ ...page, workspaceId: row.id, view: WORK_VIEWS[page.view as WorkViewId].id }));
     } else if (projectId) {
       actions.onSelectProject(path, () => actions.onSelectProjectCard?.(projectId));

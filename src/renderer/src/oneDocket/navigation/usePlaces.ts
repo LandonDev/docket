@@ -1,10 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
+import { focusedFileTab, leafIds } from "../../lib/layout";
 import { sessionStore, useSessionShells } from "../../lib/tcserver/store";
-import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
+import type { WorkspaceMeta } from "../../lib/tcserver/types";
+import { workspaceByPath, workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
 import { useWorkView } from "../../lib/workSwitch";
 import { useProject, visitWorkspace } from "../../stores/project";
 import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
+import { provisional } from "./host";
+import { keepLast, placeKey, type LastPlace } from "./lastPlace";
 import { pageOf, type Route } from "./routes";
 import { utilityOf } from "./resolve";
 import { useWorkspaceLayout } from "./useWorkspaceLayout";
@@ -20,7 +24,8 @@ export function usePlaces() {
   const tabs = useWorkspaceTabs(s => s.tabs);
   const activeId = useWorkspaceTabs(s => s.activeTabId);
   const active = tabs.find(t => t.id === activeId);
-  const session = useSessionShells().find(s => s.id === active?.focusedId);
+  const shells = useSessionShells();
+  const session = shells.find(s => s.id === active?.focusedId);
   const view = useWorkView();
   const utility = useShell(utilityOf);
   const folder = visitWorkspace(cwd, pinned, native);
@@ -44,8 +49,35 @@ export function usePlaces() {
     : tab ? { version: 2, kind: "workspace", workspaceKey: tab.key }
     : { version: 2, kind: "chats", workspaceKey };
 
+  // The pane this workspace returns to. A pane counts only once it is the
+  // folder's own: between a tab press and its landing the folder is the new
+  // workspace's while the old pane still shows.
+  const groupOf = (w?: WorkspaceMeta | null | "") =>
+    w ? identity.groupFor({ host: host(w.environmentId), workspaceId: w.id })?.key : undefined;
+  const here = groupOf(folder);
+  let last: Omit<LastPlace, "at"> | undefined;
+  if (native.loaded && !utility && tab && target && here && !provisional(target.host)) {
+    if (route.kind === "page" || !active) last = {};
+    else if (route.kind === "thread") {
+      if (groupOf(owner) === here) last = { thread: route.thread, target: route.target };
+    } else if (!session) {
+      // A file or a terminal has the focus: its native tab is the place.
+      const lead = shells.find(s => leafIds(active.layout).includes(s.id));
+      const id = lead && workspaceIdOf(lead, projects, workspaces);
+      const row = lead ? workspaces.find(w => w.environmentId === lead.environmentId && w.id === id)
+        : workspaceByPath(workspaces, focusedFileTab(active)?.cwd);
+      if (groupOf(row) === here) last = { tabId: active.id };
+    }
+  }
+  const lastKey = last && tab && target ? placeKey(identity, tab, target) : undefined;
+  const lastText = JSON.stringify(last);
+  useLayoutEffect(() => {
+    if (lastKey && lastText) keepLast(lastKey, JSON.parse(lastText));
+  }, [lastKey, lastText]);
+
   useEffect(() => {
-    // Work return and the native visit trail own page state.
+    // Work return and the native visit trail own page state; the pane a tab
+    // returns to is in the return record (lastPlace.ts).
     try {
       localStorage.removeItem("docket.oneDocket.places.v1");
       localStorage.removeItem("docket.oneDocket.places.v2");

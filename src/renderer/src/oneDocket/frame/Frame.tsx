@@ -37,6 +37,7 @@ import { bringThreadForward } from "../../lib/openWorkChild";
 import { useShownSubagent } from "../../lib/shownSubagent";
 import { displayedRoute, overviewCaller } from "../navigation/overviewCaller";
 import { pendingVisit } from "../navigation/history";
+import { lastPlace } from "../navigation/lastPlace";
 import { allowedPage, loadThreadOwner, openRoute, type Failure } from "../navigation/resolve";
 import { provisional } from "../navigation/host";
 import { threadKey, validRoute, type Mode, type Route, type ThreadRef, type Utility } from "../navigation/routes";
@@ -345,8 +346,10 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     };
   }, [backRef]);
 
-  function navigate(next: Route, mode: Mode = "push") {
-    if (!validRoute(next)) return;
+  // `fallback` is where a remembered place leads once it has gone: there, and no failure shown.
+  function navigate(next: Route, mode: Mode = "push", fallback?: Route): void {
+    if (!validRoute(next)) return fallback && navigate(fallback);
+    const lost = (issue: Failure) => (fallback ? navigate(fallback) : fail({ ...issue, route: next, mode }));
     const mine = choose();
     if (overview && document.activeElement instanceof HTMLElement && directory.current?.contains(document.activeElement)) {
       if (!document.activeElement.closest("[data-thread-preview]")) focus.current = document.activeElement;
@@ -367,8 +370,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           if (lookup.current !== mine) return;
           cancelLookup();
           if (!stillChosen(mine, before, before?.workspaceId ?? "")) return;
-          if (found) navigate(next, mode);
-          else fail({ reason: "This thread is no longer available on this computer.", route: next, mode });
+          if (found) navigate(next, mode, fallback);
+          else lost({ reason: "This thread is no longer available on this computer." });
         });
         return;
       }
@@ -405,7 +408,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
           cancelLookup();
           pending.current = null;
           remember(!overview && returnTo ? displayedKey : null);
-          if (stillChosen(request, null, "")) fail({ reason: "This thread could not open on this computer.", route: next, mode });
+          if (stillChosen(request, null, "")) lost({ reason: "This thread could not open on this computer." });
           return;
         }
         if (lookup.current !== request) return;
@@ -424,7 +427,7 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
     const report = (issue: Failure) => {
       transition.current = null;
       pending.current = null;
-      fail({ ...issue, route: next, mode });
+      lost(issue);
     };
     const issue = openRoute(next, open, local, snapshot, report);
     transition.current = prior !== placeState.pending ? placeState.pending : null;
@@ -435,7 +438,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       setActivityOpen(false);
       showOverview(false);
     }
-    const result = (mode === "push" && overview) || (mode === "replace" && returnTo);
+    // A tab's own thread is no result of Overview: it offers no way back there.
+    const result = !fallback && ((mode === "push" && overview) || (mode === "replace" && returnTo));
     remember(result && next.kind === "thread" ? threadKey(next.thread) : null);
   }
 
@@ -525,7 +529,27 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
   const interestKeys = interests.map(threadKey).join(",");
   useEffect(() => providers.interest(interests), [providers.interest, interestKeys]);
 
-  const select = (row: Row) => navigate({ version: 2, kind: "workspace", workspaceKey: row.key });
+  // A tab press returns to the pane last shown in that workspace. A pane that
+  // has gone since opens the workspace's start, with no word of it.
+  const select = (row: Row) => {
+    const start: Route = { version: 2, kind: "workspace", workspaceKey: row.key };
+    const tab = identity.tabs.find((entry) => entry.key === row.key);
+    const last = tab && lastPlace(identity, tab);
+    if (last?.thread) return navigate({ version: 2, kind: "thread", thread: last.thread, workspaceKey: row.key, target: last.target }, "push", start);
+    const place = last?.tabId ? ({ kind: "tab", tabId: last.tabId } as const) : null;
+    if (!place || !placeAlive(place)) return navigate(start);
+    pending.current = null;
+    cancelLookup();
+    clearFailure();
+    preview(null);
+    const prior = placeState.pending;
+    void restorePlace(place, actions.activateTab);
+    transition.current = prior !== placeState.pending ? placeState.pending : null;
+    if (!transition.current) {
+      setActivityOpen(false);
+      showOverview(false);
+    }
+  };
   const openPage = (view: string) => active && navigate({ version: 2, kind: "page", workspaceKey: active, page: { view } });
   const pages = () => {
     const items: MenuRow[] = [];
