@@ -89,7 +89,7 @@ type Args = Record<string, unknown>
 export async function callBrowser(host: BrowserHost, threadId: string, name: string, args: Args, reviewer: boolean): Promise<string> {
   const why = host.refusal()
   if (why) return why
-  if (reviewer && name === 'browser_act') return `${BROWSER_WORDS.refused}: a reviewer reads pages and does not act on them`
+  if (reviewer && (name === 'browser_act' || (name === 'browser_pages' && args['close']))) return `${BROWSER_WORDS.refused}: a reviewer reads pages and does not act on them`
   used.add(threadId)
   const engine = await host.engine()
   switch (name) {

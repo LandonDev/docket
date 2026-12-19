@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { appendFile, mkdir } from 'node:fs/promises'
+import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { session, WebContentsView, type BrowserWindow, type Rectangle, type WebContents } from 'electron'
 import { diffObservation, MORE_BELOW } from '@shared/computer/diff'
@@ -23,6 +23,7 @@ const ACT_SETTLE = { minMs: 0, quietMs: 120, maxMs: 1_500 }
 /** The first read after an open waits for the page to load, at most this long. */
 const OPEN_SETTLE = { minMs: 0, quietMs: 150, maxMs: 8_000 }
 const SWEEP_MS = 30_000
+const TIMINGS_MAX_BYTES = 2_000_000
 /** A still that has not come in this long is not coming. */
 const FREEZE_MAX_MS = 1_000
 
@@ -38,9 +39,11 @@ interface Live {
   /** notes the next answer starts with: it navigated, was handed back, woke from sleep */
   notes: string[]
   secrets: string[]
-  /** the window showing it, by its webContents id */
+  /** the window showing it */
   window: BrowserWindow | null
   acting: boolean
+  /** the page's fenced origin: the listener's literal loopback address and port (`http://127.0.0.1:5173`) */
+  origin: string
 }
 
 export interface Timing {
@@ -56,6 +59,21 @@ export interface BrowserAnswer {
   text: string
   timing: Timing
 }
+
+/** The name the thread last read for a ref ("Apply"), for the pointer's words; '' when it had none. */
+function nameOf(read: string | null, ref: number): string {
+  const m = read ? new RegExp(`^\\s*\\[${ref}\\] [a-z ]+? ("(?:[^"\\\\]|\\\\.)*")`, 'm').exec(read) : null
+  if (!m) return ''
+  try {
+    const name = JSON.parse(m[1]!) as string
+    return name.length > 24 ? `${name.slice(0, 24)}…` : name
+  } catch {
+    return ''
+  }
+}
+
+/** A path as a page's address takes it: always under the server's own origin, whatever was typed. */
+const pathOf = (path: string | undefined): string => (!path ? '/' : path.startsWith('/') ? path : `/${path}`)
 
 const hostOf = (url: string): string => {
   try {
@@ -116,7 +134,7 @@ export class DesktopBrowser extends EventEmitter {
   async open(threadId: string, port: number, path = '/'): Promise<PageEntry | string> {
     const why = this.refusal()
     if (why) return why
-    const entry = this.book.add(threadId, `http://localhost:${port}${path.startsWith('/') ? path : `/${path}`}`, port)
+    const entry = this.book.add(threadId, `http://localhost:${port}${pathOf(path)}`, port)
     const live = await this.attach(entry)
     if (typeof live === 'string') {
       this.book.remove(entry.id)
@@ -153,7 +171,7 @@ export class DesktopBrowser extends EventEmitter {
       return BROWSER_WORDS.cannotHold
     }
     view.setBounds(HIDDEN_BOUNDS)
-    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book: new IndexBook(), control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false }
+    const live: Live = { view, link: debuggerLink(wc), oopifs: new Map(), book: new IndexBook(), control: new SessionControl(entry.threadId, () => this.changed(entry.threadId)), last: null, notes: [], secrets: [], window: null, acting: false, origin: new URL(grant.src).origin }
     this.live.set(entry.id, live)
     this.watch(entry, live, wc)
     entry.state = 'loading'
@@ -488,8 +506,10 @@ export class DesktopBrowser extends EventEmitter {
         entry = await this.open(threadId, port, args.path)
       } else {
         entry = reuse
+        // at the page's own fenced origin: the fence answers the listener's literal address and no name
         const live = this.live.get(reuse.id)
-        if (live) void live.view.webContents.loadURL(`http://localhost:${port}${args.path ?? '/'}`).catch(() => undefined)
+        if (live) void live.view.webContents.loadURL(`${live.origin}${pathOf(args.path)}`).catch(() => undefined)
+        else reuse.url = `http://localhost:${port}${pathOf(args.path)}`
       }
     } else entry = await this.open(threadId, port, args.path)
     if (typeof entry === 'string') return { text: `${BROWSER_WORDS.refused}: ${entry}`, timing: { tool: 'browser_open', queueMs: 0, engineMs: Math.round(performance.now() - started), settleMs: 0, readMs: 0, bytes: 0 } }
@@ -531,7 +551,7 @@ export class DesktopBrowser extends EventEmitter {
           book: live.book,
           page: entry.id,
           history: { back: () => (history.canGoBack() ? (history.goBack(), true) : false), forward: () => (history.canGoForward() ? (history.goForward(), true) : false), reload: () => live.view.webContents.reload() },
-          pointer: (x: number, y: number, label: string) => this.emit('pointer', entry.id, { x, y, label })
+          pointer: (x: number, y: number, verb: string, ref?: number) => this.emit('pointer', entry.id, { x, y, label: [verb, ref === undefined ? '' : nameOf(live.last, ref)].filter(Boolean).join(' ') })
         }
         for (const [i, step] of [...args.steps, ...(args.wait ? [{ do: 'wait' as const, ...args.wait }] : [])].entries()) {
           try {
@@ -568,9 +588,12 @@ export class DesktopBrowser extends EventEmitter {
     return { text, timing: { tool: 'browser_pages', queueMs: 0, engineMs: 0, settleMs: 0, readMs: 0, bytes: Buffer.byteLength(text) } }
   }
 
+  /** One line a call, for the bench and the speed pass; past 2 MB the file starts over, its last run kept beside it. */
   private async journal(threadId: string, t: Timing): Promise<void> {
     if (!this.timingsFile) return
     await mkdir(join(this.timingsFile, '..'), { recursive: true }).catch(() => undefined)
+    const size = await stat(this.timingsFile).then((f) => f.size, () => 0)
+    if (size > TIMINGS_MAX_BYTES) await rename(this.timingsFile, `${this.timingsFile}.1`).catch(() => undefined)
     await appendFile(this.timingsFile, `${JSON.stringify({ at: Date.now(), threadId, ...t })}\n`).catch(() => undefined)
   }
 }

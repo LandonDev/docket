@@ -19,7 +19,12 @@ const POINTER_MS = 1_400
 
 let engineP: Promise<DesktopBrowser> | null = null
 
-const fromWindow = (event: IpcMainInvokeEvent): BrowserWindow | null => (event.senderFrame === event.sender.mainFrame ? BrowserWindow.fromWebContents(event.sender) : null)
+/** The window that asks, when the asker is that window's own page's top frame: never a frame inside it, a guest or an agent's page. */
+function fromWindow(event: IpcMainInvokeEvent): BrowserWindow | null {
+  if (event.senderFrame !== event.sender.mainFrame) return null
+  const win = BrowserWindow.fromWebContents(event.sender)
+  return win && win.webContents === event.sender ? win : null
+}
 const viewer = (win: BrowserWindow): string => `window-${win.webContents.id}`
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length < 200
 const rect = (b: unknown): Rectangle | null => {
@@ -98,6 +103,7 @@ export function registerBrowserViews(o: BrowserViewsOptions): void {
         if (focused && page && !e.acting(pageId) && e.pagesOf(page.threadId).find((p) => p.id === pageId)?.driver === 'agent') void e.take(pageId, viewer(at.win)).catch(() => undefined)
       })
       e.on('handedBack', (threadId: string) => browserHooks.wake?.(threadId, BROWSER_WORDS.handedBack))
+      browserHooks.closeThread = (threadId) => e.closeThread(threadId)
       return e
     }))
   browserHooks.current = { refusal, engine }

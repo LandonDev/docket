@@ -29,7 +29,7 @@ diff after an act; ours does.
 - `pageBook.ts`: every page by id with its thread, address, state and when it was used and seen. A page outlives the
   pane, a window reload and a renderer crash. Hidden and unused 10 minutes: it sleeps (its view goes, its address
   stays; the next read or show opens it again and says `Reloaded: the page was asleep`). Unused and unseen an hour: it
-  closes. At most 8 awake; past that the least recently used hidden page sleeps. A shown page is never touched.
+  closes, as it does when its thread is archived (`browserHooks.closeThread`). At most 8 awake; past that the least recently used hidden page sleeps. A shown page is never touched.
 - `reader/`: the box browser's reader, moved out of `work/browser/box/` and shared: `link.ts` (`CdpLink`; the box's
   `Cdp` fits it as it is; `debuggerLink(webContents)` for a desktop page), `frames.ts` (`pageFrames`, `frameNodes`,
   `landsOn`), `settle.ts`, `keys.ts`; and new: `read.ts` (one read: frames, trees, layout and facts side by side, the
@@ -39,7 +39,7 @@ diff after an act; ours does.
   `src/main/server/computer/fixtures/diff/` (`DiffFixtureTests.swift` reads the same files). An act answers its step
   lines and the diff since the last read; full again on a navigation or past 60%.
 - `browserViews.ts` (src/main): the window's IPC (`browser-view:*`, `src/shared/browserPane.ts`), every channel
-  answered only to a window's own top frame; the pushes back; the agent's pointer, a small transparent view on its own
+  answered only to a window's own page's top frame (never a frame inside it, a guest or an agent's page); the pushes back; the agent's pointer, a small transparent view on its own
   in-memory session laid over the page where it acted. Keys of Docket's pressed in a page (⌘W, ⌃Tab, ⌘1–9, ⌘⇧K, ⌘,,
   ⌘L) are stopped there and replayed to the window; ⌃⌥ alone gives the keyboard back. Main reports the page's focus.
 
@@ -47,7 +47,8 @@ diff after an act; ours does.
 
 `browser_open {port?, path?, page?}`, `browser_read {page?, ref?, full?}`, `browser_act {page?, steps[1–20], wait?}`,
 `browser_pages {close?}` on the `app` server, Claude threads, every thread type. Deferred behind tool search unless
-the thread runs a dev server here or used the browser (`eagerBrowser`). A reviewer gets no `browser_act`. A subagent
+the thread runs a dev server here or used the browser (`eagerBrowser`). A reviewer gets no `browser_act` and cannot
+close a page. Only http dev servers open (an https one is B2's). A subagent
 reaches its root's pages. While he holds a page every call on it answers "He is driving this page now…"; Hand back
 wakes the thread with one line (`browserHooks.wake`, a report from `browser`). Budget row: `browser.tools` in
 src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, bytes) goes to
@@ -55,11 +56,14 @@ src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, by
 
 ## The pane (One Docket, src/renderer/src/oneDocket/features/browser/)
 
-Look A: the page left of the thread at the split he left (per thread), the thread never under 360px (`SplitShell`).
+Look A: the page left of the thread at the split he left (per thread), the thread never under 360px (`BrowserSeat`,
+on `useSplit` and `useSashKeys`). A thread with no page open is drawn as before, inside two plain boxes that clip and
+position nothing, and its box is the same element throughout, so opening a page never remounts the thread.
 Bar 36px: Back, Reload (Stop while loading), the address (host in foreground, path muted; pressed, a field that lists
 this thread's servers), the page count when there are several, ⋯ (Fold beside the thread, New page, Close page), and
 the one verb, Take over or Hand back. A 2px load line along the bar's foot. A failed page is the kit's empty state with
-Try again. Folded, a still of the page in the thread's corner with its title, its verb and the grow press. Under any
+Try again. Folded, a still of the page in the thread's corner with its title, its verb and the grow press. In a row
+under 680px the page takes the width and the bar gains Thread, which folds the page over the thread. Under any
 layer (menu, dialog, listbox, tooltip, toast) over its rectangle the page gives way to its still. Classic reaches none
 of it: `lib/browserPanePort.ts` stays empty there and a port's Open goes to the system browser (`openPort`,
 lib/devPorts.ts).

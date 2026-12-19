@@ -121,6 +121,36 @@ describe("the seat beside a thread", () => {
     expect(b.navigate).toHaveBeenCalledWith("p1", "reload");
   });
 
+  it("keeps the thread's own box mounted when a page opens beside it, and clips nothing while none is open", async () => {
+    window.tcBrowser = bridge() as never;
+    browserStore.setPages("t4", []);
+    browserStore.seat("t4", { open: false, float: false, page: null });
+    const { container } = render(
+      <TooltipProvider>
+        <BrowserSeat session={{ id: "t4" } as Session}>thread</BrowserSeat>
+      </TooltipProvider>,
+    );
+    const box = container.querySelector("[data-browser-thread]")!;
+    expect(box.className).not.toMatch(/overflow|relative|absolute/);
+    await act(async () => {
+      browserStore.setPages("t4", [page({ threadId: "t4" })]);
+      browserStore.seat("t4", { open: true, page: "p1" });
+    });
+    expect(container.querySelector("[data-slot=browser-bar]")).toBeTruthy();
+    expect(container.querySelector("[data-browser-thread]")).toBe(box);
+    expect(screen.getByRole("separator", { name: "Resize" })).toBeTruthy();
+  });
+
+  it("offers Thread in the bar only where the row holds the page alone", () => {
+    bar();
+    expect(screen.queryByRole("button", { name: "Thread" })).toBeNull();
+    cleanup();
+    const onFold = vi.fn();
+    bar({ narrow: true, onFold });
+    fireEvent.click(screen.getByRole("button", { name: "Thread" }));
+    expect(onFold).toHaveBeenCalled();
+  });
+
   it("folds to the float with its verb and grows back", async () => {
     window.tcBrowser = bridge() as never;
     browserStore.setPages("t3", [page({ threadId: "t3" })]);

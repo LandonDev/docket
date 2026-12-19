@@ -4,14 +4,15 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Tip } from "../../../components/tip";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
-import { ArrowLeft, Globe, Layers, MoreHorizontal, RefreshCw, X } from "../../../chrome/icons";
+import { ArrowLeft, Globe, Layers, MessageSquare, MoreHorizontal, RefreshCw, X } from "../../../chrome/icons";
 import { addressParts } from "./store";
 
 /**
  * The pane's bar, 36px (docs/DESIGN.md "The browser pane"): back, reload (Stop while the page loads), the address (the
  * page's host in foreground, its path muted; a press makes it a field that lists this thread's servers), the page menu
  * when there are several pages, the fold and ⋯, then the one verb: Take over while the agent drives, Hand back while he
- * holds the page. The load is a 2px line along the bar's foot.
+ * holds the page; in a row that holds the page alone, the Thread press before it. The load is a 2px line along the
+ * bar's foot.
  */
 export function Bar({
   page,
@@ -25,6 +26,7 @@ export function Bar({
   onFold,
   onClose,
   onDriver,
+  narrow = false,
 }: {
   page: BrowserPage | null;
   pages: BrowserPage[];
@@ -37,6 +39,8 @@ export function Bar({
   onFold: () => void;
   onClose: () => void;
   onDriver: (driver: "owner" | "agent") => void;
+  /** The row holds the page alone: the bar carries the press that brings the thread back, the page folded over it. */
+  narrow?: boolean;
 }) {
   const loading = page?.state === "loading";
   const owner = page?.driver === "owner";
@@ -107,6 +111,13 @@ export function Bar({
           </Button>
         }
       />
+      {narrow ? (
+        <Tip label="Thread">
+          <Button variant="ghost" size="icon-sm" aria-label="Thread" onClick={onFold}>
+            <MessageSquare />
+          </Button>
+        </Tip>
+      ) : null}
       {page ? (
         <Button variant={owner ? "default" : "secondary"} size="xs" onClick={() => onDriver(owner ? "agent" : "owner")}>
           {owner ? "Hand back" : "Take over"}

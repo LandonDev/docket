@@ -10,4 +10,9 @@ export interface BrowserHost {
   engine(): Promise<DesktopBrowser>
 }
 
-export const browserHooks: { current: BrowserHost | null; wake: ((threadId: string, text: string) => void) | null } = { current: null, wake: null }
+export const browserHooks: {
+  current: BrowserHost | null
+  wake: ((threadId: string, text: string) => void) | null
+  /** Set once the engine exists: an archived thread's pages close. Null while no page was ever opened here. */
+  closeThread: ((threadId: string) => void) | null
+} = { current: null, wake: null, closeThread: null }

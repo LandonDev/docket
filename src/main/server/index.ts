@@ -3294,6 +3294,10 @@ export async function startServer(
   configureScreenDriven((threadId) => screenDrive.refusal(threadId))
   // Hand back on a browser page wakes its thread with one line of the app's own (browser/hooks.ts).
   browserHooks.wake = (threadId, text) => void registry.deliverAgentReport(threadId, { agentId: 'browser', title: 'Browser', status: 'notice', text })
+  // An archived thread's pages close (the engine sets the hook once it has made a page).
+  registry.onMeta((m) => {
+    if (m.archived) browserHooks.closeThread?.(m.id)
+  })
   screenDriveRef = screenDrive
   const screenVideo = computer ? new ScreenVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote, envId: environmentId, drive: screenDrive }) : null
   const videoPublisher = new VideoPublisher({
