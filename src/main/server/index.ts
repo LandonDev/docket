@@ -288,11 +288,13 @@ import { SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
 import { markOwnWindow, needClearRefusal } from './needClear'
 import { doctorDoor, localRefusal, markOwnerKey, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type OperatorDoor } from './localCaller'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { hisPress } from './hisPress'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
 import type { PlanThread, RunFact } from '@shared/runPlan'
+import { playbookPressRefusal } from './playbook/press'
+import { addLine as addPlaybookLine } from '@shared/playbook/page'
 import { deliverOnRecord, deliverToMaster, forwardFilesLeft, forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -6711,6 +6713,28 @@ export async function startServer(
               registry.setOrchestrationRules(req.params.workspaceId, req.params.rules)
             sendFrame({ id: req.id, ok: true, result: null })
             break
+          // His playbook page (playbook/pages.ts): read by any caller that reads; written by his press alone.
+          case 'playbook.get': {
+            const page = registry.getPlaybook(req.params.workspaceId)
+            sendFrame({ id: req.id, ok: true, result: { page, overridden: page !== null, home: rulesSync.homeFor(req.params.workspaceId, 'playbook.get') } })
+            break
+          }
+          case 'playbook.set':
+          case 'playbook.addLine': {
+            const refusal = playbookPressRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null })
+            if (refusal) throw new Error(refusal)
+            const { workspaceId } = req.params
+            let page = req.method === 'playbook.set' ? req.params.page : null
+            if (req.method === 'playbook.addLine') {
+              const added = addPlaybookLine(registry.getPlaybook(workspaceId), req.params, { id: `pl_${randomBytes(6).toString('hex')}`, now: Date.now() })
+              if (typeof added === 'string') throw new Error(added)
+              page = added
+            }
+            // The box holds the one copy: a write here goes there first and is followed back (remote/rulesSync.ts).
+            if (!(await rulesSync.forward('playbook.set', workspaceId, page))) registry.setPlaybook(workspaceId, page)
+            sendFrame({ id: req.id, ok: true, result: { page: registry.getPlaybook(workspaceId) } })
+            break
+          }
           case 'defaults.get':
             sendFrame({ id: req.id, ok: true, result: defaultsScope(req.params.workspaceId) })
             break

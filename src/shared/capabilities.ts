@@ -78,7 +78,7 @@ export const CONTRACT_VERSION = 1
  *  that names the word, so one of his computers names it to another only where that one says this (PERSISTENT_FEATURE).
  *  `watch.own`: the giver judges an `own` computer's window itself (`viewerEnv`, giverDevices.ts `watchOpen`), so the box
  *  asks it for that cell of the watch rule; a giver without it is never asked (video/published.ts `turnedOn`). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'away.history', 'watch.own'] as const
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'rulesSync.hosts', 'rulesSync.playbook', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward', 'alsoSend', 'forwardFiles', 'queue.order', 'threads.startOnce', 'threads.reach', CROSS_HOST_PRESS, 'threads.forward', 'threads.startAgain', 'bridge.forward', 'threads.move', PROJECT_THREAD_FEATURE, PROJECT_MOVE_FEATURE, 'copy.there', 'resume.push', 'relay.rawFrames', 'effort.persistent', 'eta.summaries', 'eta.jobs', 'reviewPins', 'reviews', 'reviews.view', 'away.history', 'watch.own'] as const
 export const SECTOR_DIRECTORY_FEATURE = 'lifeos.sectors.v1'
 export type HostFeature = (typeof HOST_FEATURES)[number]
 /** The host knows the `persistent` effort. */
@@ -214,6 +214,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'build.detect': 'read',
   'build.status': 'read',
   'rules.get': 'read',
+  'playbook.get': 'read',
   'plans.get': 'read',
   'defaults.get': 'read',
   'defaults.list': 'read',
@@ -423,6 +424,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
 
   // admin
   'rules.set': 'admin',
+  'playbook.set': 'admin',
+  'playbook.addLine': 'admin',
   'defaults.set': 'admin',
   // the peer leg of the hosts' catalogs (server/peerCatalogs.ts)
   'catalog.exchange': 'admin',

@@ -1,6 +1,7 @@
 import { CATALOG, type ProviderId, type Reasoning } from './catalog'
 import { STANDING_HEADING } from './preamble'
 import { MASTER_WORD_RULE } from './threadWord'
+import { batchShare } from './playbook/share'
 
 export { STANDING_HEADING }
 
@@ -62,6 +63,11 @@ export interface EffectiveRules {
   tests: TestScope
   ask: AskSetting
   lines: string[]
+  /**
+   * His own lines from his playbook page (shared/playbook/page.ts) that reach batch threads: laid under the chain,
+   * never replaced by a master's `lines`. Absent in a word from a host older than the page.
+   */
+  his?: string[]
 }
 
 /** What `batch_rules` takes: a field sets, null puts it back to what the master above (or the default) says. */
@@ -83,7 +89,8 @@ export const DEFAULT_STANDING: EffectiveRules = {
   review: { opus: 9, sol: 8, rounds: 2 },
   tests: 'touched',
   ask: 'never',
-  lines: []
+  lines: [],
+  his: []
 }
 
 const trimLines = (lines: readonly string[] | undefined): string[] =>
@@ -125,7 +132,9 @@ export function overlayStanding(base: EffectiveRules, own: StandingRules | null 
     review: own.review ?? base.review,
     tests: own.tests ?? base.tests,
     ask: own.ask ?? base.ask,
-    lines: own.lines ?? base.lines
+    lines: own.lines ?? base.lines,
+    // His lines stand under every master: a master's own list never drops them.
+    his: base.his ?? []
   }
 }
 
@@ -142,7 +151,7 @@ const sameReview = (a: ReviewRule, b: ReviewRule): boolean => a.opus === b.opus 
 const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((l, i) => l === b[i])
 
 export function sameStanding(a: EffectiveRules, b: EffectiveRules): boolean {
-  return sameRecipe(a.recipe, b.recipe) && sameReview(a.review, b.review) && a.tests === b.tests && a.ask === b.ask && sameLines(a.lines, b.lines)
+  return sameRecipe(a.recipe, b.recipe) && sameReview(a.review, b.review) && a.tests === b.tests && a.ask === b.ask && sameLines(a.lines, b.lines) && sameLines(a.his ?? [], b.his ?? [])
 }
 
 /**
@@ -317,7 +326,7 @@ type Part = 'recipe' | 'review' | 'tests' | 'ask'
  * opening words, "Reviews (/council, /sol-loop)": the review skills read
  * the pass scores and the round cap from a line that starts so.
  */
-function sentences(rules: EffectiveRules, work: boolean, whole = false): Partial<Record<Part, string>> {
+export function standingSentences(rules: EffectiveRules, work: boolean, whole = false): Partial<Record<Part, string>> {
   const rows = RULE_ROLES.filter((r) => rules.recipe[r]).map((r) => `${ROLE_LABEL[r].toLowerCase()} ${pickWords(rules.recipe[r]!)}`)
   return {
     ...(rows.length
@@ -341,14 +350,17 @@ function sentences(rules: EffectiveRules, work: boolean, whole = false): Partial
 
 const PARTS: Part[] = ['recipe', 'review', 'tests', 'ask']
 
+/** His playbook's batch lines, printed first and held to their share of the block (playbook/page.ts). */
+const hisFirst = (rules: EffectiveRules): string[] => (rules.his?.length ? batchShare(rules.his) : [])
+
 /**
  * The block a batch thread's first message carries after the project's
  * rules (projectPreamble.ts): the heading, one line on whose they are, then
  * a line per rule and his own lines as written.
  */
 export function standingBlock(rules: EffectiveRules, opts: { work?: boolean; batch?: boolean } = {}): string {
-  const said = sentences(rules, !!opts.work)
-  const lines = [...PARTS.flatMap((p) => (said[p] ? [said[p]!] : [])), ...rules.lines]
+  const said = standingSentences(rules, !!opts.work)
+  const lines = [...hisFirst(rules), ...PARTS.flatMap((p) => (said[p] ? [said[p]!] : [])), ...rules.lines]
   // A batch thread itself is the one its master writes to (threadWord.ts): its subagents hear from their parent.
   const word = opts.batch ? `\n\n${MASTER_WORD_RULE}` : ''
   return `${STANDING_HEADING}\n\nYour batch's master thread holds these for the person. They bind you and every thread or subagent you start (the app gives them to each: never copy them into a brief), and win where the project's rules differ.\n${lines.map((l) => `- ${l}`).join('\n')}${word}`
@@ -361,20 +373,24 @@ export function standingBlock(rules: EffectiveRules, opts: { work?: boolean; bat
  * heard none (one adopted into the batch): it hears them all.
  */
 export function changeLine(before: EffectiveRules | null, after: EffectiveRules, opts: { work?: boolean } = {}): string {
-  const now = sentences(after, !!opts.work)
+  const now = standingSentences(after, !!opts.work)
   if (!before) {
-    const lines = [...PARTS.flatMap((p) => (now[p] ? [now[p]!] : [])), ...after.lines]
+    const lines = [...hisFirst(after), ...PARTS.flatMap((p) => (now[p] ? [now[p]!] : [])), ...after.lines]
     return `<master-rules>\nYou are in a master thread's batch. Its standing rules bind you and every subagent you start:\n${lines.map((l) => `- ${l}`).join('\n')}\n</master-rules>`
   }
-  const was = sentences(before, !!opts.work)
+  const was = standingSentences(before, !!opts.work)
   const out: string[] = []
   for (const p of PARTS) {
     if (now[p] === was[p]) continue
-    out.push(p === 'recipe' ? (sentences(after, !!opts.work, true).recipe ?? 'Models: the master names none now; pick by your brief.') : (now[p] ?? ''))
+    out.push(p === 'recipe' ? (standingSentences(after, !!opts.work, true).recipe ?? 'Models: the master names none now; pick by your brief.') : (now[p] ?? ''))
   }
   for (const l of after.lines) if (!before.lines.includes(l)) out.push(l)
   const dropped = before.lines.filter((l) => !after.lines.includes(l))
   for (const l of dropped) out.push(`No longer a rule: "${l}"`)
+  const hisNow = after.his ?? []
+  const hisWas = before.his ?? []
+  for (const l of hisNow) if (!hisWas.includes(l)) out.push(l)
+  for (const l of hisWas) if (!hisNow.includes(l)) out.push(`No longer a rule: "${l}"`)
   const changed = out.filter(Boolean)
   if (changed.length === 0) return ''
   return `<master-rules>\nThe master's standing rules changed. From here on:\n${changed.map((l) => `- ${l}`).join('\n')}\n</master-rules>`

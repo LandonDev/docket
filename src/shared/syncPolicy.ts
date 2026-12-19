@@ -95,6 +95,8 @@ export const POLICY_WRITES: Readonly<Record<string, SyncPolicyKind>> = {
   'addons.set': 'shared',
   'addons.remove': 'shared',
   'rules.set': 'shared',
+  'playbook.set': 'shared',
+  'playbook.addLine': 'shared',
   'defaults.set': 'shared',
   'plans.set': 'shared',
   'review.set': 'shared',

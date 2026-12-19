@@ -218,7 +218,7 @@ import {
 import { batchContext } from './batchContext'
 import { batchToolsFor, computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
-import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
+import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, linkWorktreeFor, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
 import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
@@ -247,6 +247,8 @@ import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { MasterRules } from './masterRules'
+import { PlaybookPages } from './playbook/pages'
+import { floorOf, type Floor, type PlaybookPage } from '@shared/playbook/page'
 import { fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
 import { notLinkedWords, unaskedWords } from './work/links/rule'
 import { batchMayHold, checkLinked, earlierStarts, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oneJob, reachConfirmed, readReach, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, type Reach, type ScopeFacts } from './work/scope'
@@ -1593,6 +1595,8 @@ export class SessionRegistry {
   readonly notes: ThreadNotes
   /** Each master's standing rules for its batch (masterRules.ts): who obeys which, and how an edit reaches a thread. */
   readonly masterRules: MasterRules
+  /** His playbook page, everywhere and per workspace (playbook/pages.ts): under every master's rules, read by every top master. */
+  readonly playbook: PlaybookPages
   /** Lines from the app to the harness outside any user message, waiting
    *  for the next message when no turn was live to take them (whisper). */
   private notices = new Map<string, string[]>()
@@ -1633,7 +1637,15 @@ export class SessionRegistry {
       flip: (id, archived, dormant) => this.flipArchive(id, archived, dormant),
       guard: (id, active) => { if (active) this.archiving.add(id); else this.archiving.delete(id) }
     })
+    this.playbook = new PlaybookPages({
+      getSetting: (key) => store.getSetting(key),
+      setSetting: (key, value) => store.setSetting(key, value),
+      setSynced: (key, value) => this.setSyncedSetting(key, value),
+      workspaceOf: (s) => this.workspaceIdOf(s),
+      isWork: (s) => sessionScopeOf(s) === 'work'
+    })
     this.masterRules = new MasterRules({
+      pageBase: (master) => this.playbook.base(master),
       getSession: (id) => store.getSession(id),
       getSetting: (key) => store.getSetting(key),
       setSetting: (key, value) => store.setSetting(key, value),
@@ -9725,6 +9737,9 @@ export class SessionRegistry {
       // Inside a bound: a master's notes had grown to 196 KB, sent back whole into every fresh window (shared/notes.ts boundNotes).
       const text = this.notes.textFor(sessionId)
       if (text) this.whisper(sessionId, notesAfterCompaction(boundNotes(text, NOTES_AFTER_COMPACTION_MAX, this.notes.pathOf(sessionId))))
+      // A Codex or Muse master read its playbook in its first message, which the squeeze took: it reads it whole next time.
+      const meta = this.store.getSession(sessionId)
+      if (meta && meta.provider !== 'claude' && meta.provider !== 'antigravity' && this.topMaster(sessionId)) this.playbook.forget(sessionId)
     }
     // What the running turn did, for the post-commit reminder: a shell
     // call that commits or merges, and whether update_notes ran.
@@ -10605,6 +10620,34 @@ export class SessionRegistry {
   }
 
   /** Is the thread a master (the pin on its row)? */
+  /** A master no master above holds: it reads his playbook as its own block. */
+  topMaster(sessionId: string): boolean {
+    const meta = this.store.getSession(sessionId)
+    return !!meta && isMasterSession(meta, null) && !isSubMaster(meta)
+  }
+
+  /** The `## His playbook` block a top master's prompt carries ('' for any other thread, or an empty page); building it marks it read. */
+  playbookBlockFor(session: SessionMeta): string {
+    const meta = this.store.getSession(session.id) ?? session
+    return isMasterSession(meta, null) && !isSubMaster(meta) ? this.playbook.block(meta) : ''
+  }
+
+  /** His playbook's lowest effort, read from the everywhere page (shared/playbook/floor.ts). */
+  playbookFloor(): Floor {
+    return floorOf(this.playbook.get(null))
+  }
+
+  /** His page for a scope as stored here (null: nothing set there). */
+  getPlaybook(workspaceId: string | null): PlaybookPage | null {
+    return this.playbook.get(workspaceId)
+  }
+
+  /** His page written here, and every master whose rules moved with it tells its batch, once (masterRules.ts pageChanged). */
+  setPlaybook(workspaceId: string | null, page: PlaybookPage | null): void {
+    const masters = this.store.listSessions().filter((s) => s.isMaster && !s.parentId && !s.archived).map((s) => s.id)
+    this.masterRules.pageChanged(() => this.playbook.set(workspaceId, page), masters)
+  }
+
   isMaster(sessionId: string): boolean {
     const meta = this.store.getSession(sessionId)
     return !!meta && isMasterSession(meta, null)
@@ -11383,19 +11426,21 @@ export class SessionRegistry {
     }
     // A batch thread whose master's standing rules changed since it last heard them hears what changed, once (masterRules.ts).
     const rules = this.masterRules.catchUp(sessionId)
+    // A top master whose playbook page moved since it last read it reads it again, once (playbook/pages.ts).
+    const page = this.topMaster(sessionId) ? this.playbook.catchUp(this.store.getSession(sessionId)!) : null
     // A master reads what its threads said and did since its last wake, once (batchTimeline.ts news).
     let news: string | null = null
-    let heard = (): void => {}
+    let heard = (): void => page?.heard()
     try {
       const read = this.batchNews?.(sessionId) ?? null
-      if (read) heard = read.heard
+      if (read) heard = () => (page?.heard(), read.heard())
       news = read?.text || null
     } catch {
       news = null
     }
     const list = this.notices.get(sessionId)
     if (list?.length) this.notices.delete(sessionId)
-    return { text: [away, tools, rules, news, ...(list ?? [])].filter(Boolean).join('\n\n'), heard }
+    return { text: [away, tools, rules, page?.text, news, ...(list ?? [])].filter(Boolean).join('\n\n'), heard }
   }
 
   /**

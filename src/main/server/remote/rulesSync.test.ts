@@ -132,6 +132,12 @@ function world(opts: { macLinked?: boolean; me?: string; platform?: string; head
       case 'hosts.set':
         expect(p).toEqual({ settings: p.settings })
         return b.setHostSettings(p.settings)
+      case 'playbook.get': {
+        const page = b.getPlaybook(p.workspaceId)
+        return { page, overridden: page !== null }
+      }
+      case 'playbook.set':
+        return b.setPlaybook(p.workspaceId, p.page)
     }
     throw new Error(`unexpected ${method}`)
   }
@@ -240,7 +246,7 @@ describe('one copy on the box', () => {
     w.mac.setOrchestrationRules(null, mine)
     await w.sync.syncWith(BOX)
     expect(w.box.getOrchestrationRules(null)).toEqual(mine)
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'global', WS_LINK])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
     // From then on the box's edit wins.
     const theirs = withModel(mine, 'muse:muse-spark-1.3', { approved: true })
     w.box.setOrchestrationRules(null, theirs)
@@ -260,8 +266,8 @@ describe('one copy on the box', () => {
     expect(w.box.getOrchestrationRules(null)).toBeNull()
     release()
     await pulling
-    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'rules.get', 'defaults.get', 'rules.set'])
-    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'global', WS_LINK])
+    expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'playbook.get', 'rules.get', 'defaults.get', 'rules.set', 'playbook.get'])
+    expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
   })
 
   it('a rule for a model only the Mac runs is stored on the box and read back here', async () => {
@@ -583,5 +589,44 @@ describe("his computers' marks in the hosts set", () => {
     } finally {
       db.close()
     }
+  })
+})
+
+describe('his playbook page', () => {
+  const page = (text: string) => ({ lines: [{ id: text, text, reach: 'batch' as const, addedAt: 1 }] })
+
+  it('follows the box everywhere and in a linked workspace, met by its link id', async () => {
+    w.box.setPlaybook(null, page('UI gets a look first.'))
+    w.box.setPlaybook(`w-${BOX}`, page('Run the guards before landing.'))
+    await w.sync.syncWith(BOX)
+    expect(w.mac.getPlaybook(null)).toEqual(page('UI gets a look first.'))
+    expect(w.mac.getPlaybook(`w-${MAC}`)).toEqual(page('Run the guards before landing.'))
+    expect(w.sync.homeFor(`w-${MAC}`, 'playbook.get')).toEqual({ name: 'box', online: true })
+  })
+
+  it('a write here goes to the box first and comes back; with the box out of reach it is refused and nothing changes', async () => {
+    await w.sync.syncWith(BOX)
+    expect(await w.sync.forward('playbook.set', `w-${MAC}`, page('Here only.'))).toBe(true)
+    expect(w.box.getPlaybook(`w-${BOX}`)).toEqual(page('Here only.'))
+    expect(w.mac.getPlaybook(`w-${MAC}`)).toEqual(page('Here only.'))
+    w.link.connected = false
+    await expect(w.sync.forward('playbook.set', null, page('Never.'))).rejects.toThrow(refusal('box', 'playbook.set'))
+    expect(w.mac.getPlaybook(null)).toBeNull()
+  })
+
+  it('a box older than the page is never asked for it, and the rest still syncs', async () => {
+    w.link.features = HOST_FEATURES.filter((f) => f !== 'rulesSync.playbook')
+    w.box.setPlaybook(null, page('UI gets a look first.'))
+    await w.sync.syncWith(BOX)
+    expect(w.link.calls).not.toContain('playbook.get')
+    expect(w.mac.getPlaybook(null)).toBeNull()
+    expect(await w.sync.forward('playbook.set', null, page('Mine.'))).toBe(false)
+  })
+
+  it('a managed computer\'s purge clears it', async () => {
+    w.box.setPlaybook(null, page('UI gets a look first.'))
+    await w.sync.syncWith(BOX)
+    w.sync.clearHere([null, `w-${MAC}`])
+    expect(w.mac.getPlaybook(null)).toBeNull()
   })
 })

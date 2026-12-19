@@ -52,6 +52,7 @@ let spawnSchema: unknown
 const widest = new Map<PromptPart, string>()
 /** The same parts with a saved rules row, which prints the Routing table. */
 const withRouting = new Map<PromptPart, number>()
+const withPlaybook = new Map<PromptPart, number>()
 /** The same with a design system at every cap the setting allows: the longest words a workspace can add. */
 const atCaps = new Map<PromptPart, number>()
 const FULLEST: DesignSystem = {
@@ -237,6 +238,16 @@ beforeAll(async () => {
   withRouting.set('claude.chat', bytes(chatSpawnPrompt(chat)))
   withRouting.set('claude.implementation', bytes(implementerSpawnPrompt(impl)))
   withRouting.set('claude.master', bytes(chatSpawnPrompt(registry.get(master.id)!)))
+  // His playbook full past its share, everywhere and here: a master reads at most MASTER_SHARE of it, with the table too.
+  const full = (n: number) => ({ recipe: { planner: { model: 'claude-fable-5-2', reasoning: 'high' as const, context1m: true }, implementer: { model: 'claude-opus-5-5', reasoning: 'high' as const, context1m: true } }, review: { opus: 9, sol: 0, rounds: 10 }, lines: Array.from({ length: 30 }, (_, i) => ({ id: `l${n}${i}`, text: `${'His way of working, said once. '.repeat(10)}${n}${i}`, reach: 'batch' as const, addedAt: 1 })) })
+  registry.setPlaybook(null, full(1))
+  registry.setPlaybook('ws1', full(2))
+  withPlaybook.set('claude.master', bytes(chatSpawnPrompt(registry.get(master.id)!)))
+  setAppBridge({ port: 1, scriptPath: '/bridge.mjs', command: 'node', env: {} })
+  withPlaybook.set('antigravity.master', bytes(systemPromptMechanics(registry.get(agyMaster.id)!) ?? ''))
+  setAppBridge(null)
+  registry.setPlaybook(null, null)
+  registry.setPlaybook('ws1', null)
   registry.setOrchestrationRules(null, null)
 })
 
@@ -314,6 +325,9 @@ describe('prompt budgets', () => {
 
   it('keeps the parts that carry a saved Routing table inside their budgets', () => {
     for (const [part, n] of withRouting) expect(n, `${part} with Routing`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
+    for (const [part, n] of withPlaybook) expect(n, `${part} with his playbook full`).toBeLessThanOrEqual(PROMPT_BUDGET[part])
+    // His page reaches a master: the full one reads more than an empty one, and an empty one adds nothing.
+    expect(withPlaybook.get('claude.master')).toBeGreaterThan(withRouting.get('claude.master')!)
     expect(withRouting.get('claude.implementation')).toBeGreaterThan(measured.get('claude.implementation')!)
   })
 })
