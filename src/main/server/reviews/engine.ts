@@ -27,6 +27,8 @@ export const REVIEW_READ_TOOL_NAME = 'review_read'
 const TASK_ROWS = 500
 /** A timer can wait no longer than this; a later reset arms it again. */
 const MAX_TIMER_MS = 2 ** 31 - 1
+/** The failures that mean no sign-in works for the model here (shared/events.ts FailureKind). */
+const SIGN_IN_FAILURES: ReadonlySet<string> = new Set(['account_unknown', 'oauth_expired', 'token_expired', 'key_invalid', 'model_not_on_plan'])
 /** A reviewer that ends without its report is asked once more. */
 const NUDGE = `You ended without calling ${REPORT_REVIEW_TOOL_NAME}, so your review counts for nothing. Call ${REPORT_REVIEW_TOOL_NAME} once now with your score, your line and your findings (an empty list if the change is sound), then stop.`
 
@@ -405,13 +407,24 @@ export class Reviews {
         this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'timed-out' })
         break
       }
-      const kind = meta?.failure?.kind
+      const failure = meta?.failure ?? null
+      const kind = failure?.kind
       if (kind === 'rate_limited' || kind === 'quota') {
         this.endSeat(review.id, { ...seat, reviewerId }, { state: 'skipped', why: 'limited', until: this.canRunFor(thread).opensAt(seat.provider, seat.model) })
         break
       }
+      // No sign-in that works for the model here: skipped and named, never asked again.
+      if (kind && SIGN_IN_FAILURES.has(kind)) {
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'skipped', why: 'not-signed-in', said: failure?.summary ?? null })
+        break
+      }
       if (meta?.status === 'paused' || meta?.archived) {
         this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'stopped' })
+        break
+      }
+      // A turn that failed is no reviewer forgetting its report: asking again would fail the same way.
+      if (failure) {
+        this.endSeat(review.id, { ...seat, reviewerId }, { state: 'failed', why: 'no-report', said: failure.summary ?? kind ?? null })
         break
       }
       if (!nudged && meta && meta.status !== 'error') {

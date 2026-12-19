@@ -7,7 +7,7 @@ import type { CanRunDeps } from './canRun'
 import { requestRefusal, Reviews, seatsAgain, workKindOf, type ReviewsDeps } from './engine'
 import { createReviewStore } from './store'
 
-type Act = 'report' | 'pass' | 'limit' | 'silent' | 'hang' | 'late'
+type Act = 'report' | 'pass' | 'limit' | 'silent' | 'hang' | 'late' | 'nosignin' | 'crash'
 const flush = async (n = 8): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r))
 }
@@ -41,7 +41,8 @@ function rig(opts: { acts: Partial<Record<string, Act>>; can?: Partial<CanRunDep
         const answer = engine.report({ id }, { score, said: `${meta.model} read it.`, findings: act === 'pass' ? [] : [{ kind: 'must', title: `${meta.model} found a bug`, body: 'b', file: 'src/a.ts', line: 3 }] })
         sent.push({ id: `${id}:answer`, text: answer })
       }
-      set(id, act === 'limit' ? { status: 'error', failure: { kind: 'rate_limited' } as SessionMeta['failure'] } : { status: 'idle' })
+      const failure = act === 'limit' ? 'rate_limited' : act === 'nosignin' ? 'account_unknown' : act === 'crash' ? 'unknown' : null
+      set(id, failure ? { status: act === 'limit' ? 'error' : 'idle', failure: { kind: failure, summary: `${failure} here` } as SessionMeta['failure'] } : { status: 'idle' })
     })
   }
   const registry = {
@@ -186,6 +187,22 @@ describe('the reviews engine', () => {
     await r.engine.request(r.thread, {})
     expect(r.sent.filter((s) => s.id.endsWith('-1-1')).map((s) => s.text.split('\n')[1]?.startsWith('You are Astra') ? 'brief' : s.text.slice(0, 20))).toEqual(['brief', 'You ended without ca'])
     expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'failed', why: 'no-report' })
+  })
+
+  it('skips a seat whose sign-in fails as not signed in, and never asks it again', async () => {
+    const r = rig({ acts: { [OPUS]: 'pass', [ASTRA]: 'nosignin' }, recipe: { ...COUNCIL, seats: COUNCIL.seats.slice(0, 2) } })
+    const answer = await r.engine.request(r.thread, {})
+    expect(r.store.newestFor('T')!.rounds[0].seats[1]).toMatchObject({ state: 'skipped', why: 'not-signed-in', said: 'account_unknown here' })
+    expect(r.sent.filter((s) => s.id.endsWith('-1-1'))).toHaveLength(1)
+    expect(answer).toContain('Astra skipped: not signed in on this computer.')
+    expect(r.store.newestFor('T')!.state).toBe('passed')
+  })
+
+  it('fails a seat whose turn failed without asking it again', async () => {
+    const r = rig({ acts: { [OPUS]: 'crash' }, recipe: { ...COUNCIL, seats: [COUNCIL.seats[0]] } })
+    await r.engine.request(r.thread, {})
+    expect(r.store.newestFor('T')!.rounds[0].seats[0]).toMatchObject({ state: 'failed', why: 'no-report', said: 'unknown here' })
+    expect(r.sent.filter((s) => s.id.endsWith('-1-0'))).toHaveLength(1)
   })
 
   it('takes a report given after the nudge', async () => {
