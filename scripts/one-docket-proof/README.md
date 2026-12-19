@@ -267,6 +267,25 @@ key="job:$job"
 "$P" drive "$NAME" own - '[]' | jq -e '.away != "on"'
 ```
 
+### A master's batch on the pair
+
+`batch` starts masters on the copy and reports what each of their threads
+was told: every scripted turn reports `said`, the `<batch-context>` and
+`<project-context>` blocks of its own text, whole, or null for none. The
+driver picks two repos and a job itself, so the command names nothing. It
+starts a code master's first thread, a later one (which reads the master with
+`app_read_thread`), one in a second repo and one a window starts under the
+master; a job master's two Work threads; a Work Chats master's thread on the
+paired computer; and it asks a plain thread into the job master's batch, which
+the host refuses. `projectNames` lists the other proof threads a thread's
+project block names: it must be empty. The answer holds his project and
+thread names: keep it with the evidence.
+
+```bash
+"$P" batch "$NAME" > "$E/batch.json"
+jq -e '[.results[] | select(.projectNames | length > 0)] | length == 0' "$E/batch.json"
+```
+
 Stop both hosts together, save the evidence and confirm that the audit skipped
 the live box. Start a fresh pair for each test that needs an empty peer.
 

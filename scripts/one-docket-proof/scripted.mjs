@@ -24,6 +24,13 @@ export function awaySaid(input) {
   return said
 }
 
+/** The blocks the host put before this turn's words, whole: `<batch-context>` and `<project-context>`, null where it sent none. */
+export function blocksSaid(input) {
+  const text = (input ?? []).map((item) => (item.type === 'text' && item.text) || '').join('\n')
+  const block = (tag) => text.match(new RegExp('<' + tag + '>[\\s\\S]*?</' + tag + '>'))?.[0] ?? null
+  return { batch: block('batch-context'), project: block('project-context') }
+}
+
 export async function invoke(entry, script) {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(entry?.url)) throw Error('Missing local app bridge')
   let id = 0
@@ -78,6 +85,7 @@ async function serve(folder) {
           sessionId: process.env.TEMP_CODE_THREAD,
           servers: Object.keys(servers),
           away: awaySaid(params.input),
+          said: blocksSaid(params.input),
           ...report
         }
         writeFileSync(path + '.tmp', JSON.stringify(result), { flag: 'wx', mode: 0o600 })

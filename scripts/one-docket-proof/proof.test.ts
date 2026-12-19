@@ -10,7 +10,7 @@ import { settle, space, verifyBoot } from './data.mjs'
 import { verify } from './bridge.mjs'
 import { jobFolder, verifyPeer } from './pair.mjs'
 import { awaySteps, kind, KINDS, steps } from './drive.mjs'
-import { awaySaid, invoke, scriptId } from './scripted.mjs'
+import { awaySaid, blocksSaid, invoke, scriptId } from './scripted.mjs'
 
 it('enables the layout switch only in the read-only window launch environment', () => {
   const launcher = readFileSync(new URL('./inside.mjs', import.meta.url), 'utf8')
@@ -349,6 +349,17 @@ describe('a second computer in the copy network', () => {
     expect(awaySaid([...text('<away state="on">a</away>'), ...text('<away state="off">b</away>')])).toBe('off')
     expect(awaySaid([{ type: 'image', text: '<away state="on">' }])).toBeNull()
     expect(awaySaid(undefined)).toBeNull()
+  })
+
+  it("reads the batch and project blocks from a turn's own text, whole, and null where the host sent none", () => {
+    const text = (value: string) => [{ type: 'text', text: value }]
+    expect(blocksSaid(text('proof-turn-x'))).toEqual({ batch: null, project: null })
+    expect(blocksSaid(text('<project-context>\nP\n</project-context>\n\n<batch-context>\nB\n</batch-context>\n\nproof-turn-x'))).toEqual({
+      batch: '<batch-context>\nB\n</batch-context>',
+      project: '<project-context>\nP\n</project-context>'
+    })
+    expect(blocksSaid([{ type: 'image', text: '<batch-context>B</batch-context>' }])).toEqual({ batch: null, project: null })
+    expect(blocksSaid(undefined)).toEqual({ batch: null, project: null })
   })
 
   it('calls only offered tools on the app bridge and stops on the first tool error', async () => {

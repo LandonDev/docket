@@ -187,6 +187,88 @@ async function drive(dir, peer, { target, sector, script, type }) {
   }
 }
 
+const resting = (base, id) => {
+  const db = new DatabaseSync(base + '/data/docket.db', { readOnly: true })
+  try {
+    return !['running', 'starting'].includes(db.prepare('SELECT status FROM sessions WHERE id = ?').get(id)?.status)
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Masters' batches on the copy, as their threads hear of them: each start reports the `<batch-context>` and
+ * `<project-context>` blocks of its own first message (`said`). The driver picks two repos and a job itself, so the
+ * command line names nothing: a code master's first thread, a later one, one in a second repo and one a window starts
+ * under it (`session.create { masterId }`); a job master's two Work threads; a Work Chats master's thread on the
+ * paired computer; and a plain thread asked into the job master's batch, which the host refuses.
+ */
+async function batch(dir, peer) {
+  const host = client(dir)
+  const base = { provider: 'codex', model: 'gpt-6.3-astra', threadType: 'chat' }
+  const spaces = await host('workspace.list')
+  const repos = (await host('project.list')).filter(
+    (p) => !p.archived && p.mode !== 'worktree' && existsSync(p.cwd) && spaces.some((w) => w.id === p.workspaceId && w.kind !== 'work')
+  )
+  const second = repos.find((p) => p.workspaceId !== repos[0]?.workspaceId)
+  const job = spaces.find((w) => w.kind === 'work' && w.sector)
+  if (!second || !job) throw Error('Expected two repos and a job')
+  const results = []
+  const heard = async (name, child, at = dir) => {
+    const report = await child.result()
+    results.push({ case: name, sessionId: report.sessionId, said: report.said, row: stored(at, report.sessionId), read: report.results })
+  }
+  const send = async (id, text) => {
+    await until('Thread at rest', () => resting(dir, id))
+    await host('session.send', { sessionId: id, text })
+  }
+  // One start a turn, each heard before the next: a thread's block is made before the next thread exists.
+  const master = async (name, where) => {
+    const session = await host('session.create', { ...base, master: true, permission: 'auto', title: 'Proof master: ' + name, ...where })
+    let first = true
+    return {
+      id: session.id,
+      start: async (label, args = {}, script = [], at) => {
+        const child = turn(dir, script)
+        const parent = turn(dir, [{ tool: 'app_start_thread', args: { ...base, title: 'Proof thread: ' + label, firstMessage: child.text, ...args } }])
+        await send(session.id, parent.text)
+        const report = await parent.result()
+        if (first) results.push({ case: name + ' master', sessionId: report.sessionId, said: report.said, row: stored(dir, session.id) })
+        first = false
+        const reply = report.results[0].result
+        if (reply.isError) throw Error('Start refused: ' + (reply.content?.map((c) => c.text).join(' ') ?? '').slice(0, 500))
+        await heard(label, child, at)
+      }
+    }
+  }
+  const code = await master('code', { projectId: repos[0].id })
+  await code.start('first')
+  await code.start('later', {}, [{ tool: 'app_read_thread', args: { threadId: code.id } }])
+  await code.start('second repo', { projectId: second.id })
+  const window = turn(dir, [])
+  const made = await host('session.create', { ...base, permission: 'auto', title: 'Proof thread: window', projectId: repos[0].id, masterId: code.id })
+  await send(made.id, window.text)
+  await heard('window', window)
+  const work = await master('job', { workspaceId: job.id })
+  await work.start('job first')
+  await work.start('job later')
+  try {
+    const plain = await host('session.create', { ...base, permission: 'auto', title: 'Proof thread: plain', projectId: repos[0].id, masterId: work.id })
+    const asked = turn(dir, [])
+    await send(plain.id, asked.text)
+    await heard('plain under the job master', asked)
+  } catch (e) {
+    results.push({ case: 'plain under the job master', refused: e.message })
+  }
+  const chats = await master('chats', { scope: 'work', workspaceId: null })
+  await chats.start('far', { environmentId: peer.envId }, [], dir + '/own')
+  // What a reader must not find in its project block: another thread of these batches, by id or by title.
+  for (const r of results)
+    r.projectNames = results.filter((o) => o.sessionId && o.sessionId !== r.sessionId && r.said?.project?.includes(o.sessionId)).map((o) => o.case)
+      .concat(/Proof (thread|master): /.test(r.said?.project ?? '') ? ['a proof title'] : [])
+  return { results }
+}
+
 // Only these proof operations cross the socket. The two admin ports stay private.
 export async function control(dir, peer) {
   const server = createServer(async (req, res) => {
@@ -194,7 +276,7 @@ export async function control(dir, peer) {
       let body = ''
       for await (const block of req) body += block
       const input = JSON.parse(body)
-      const output = input.away ? await away(dir, input.away) : await drive(dir, peer, input)
+      const output = input.away ? await away(dir, input.away) : input.batch === true ? await batch(dir, peer) : await drive(dir, peer, input)
       if (output.results.some((r) => r.result?.isError)) res.writeHead(422)
       res.end(JSON.stringify(output) + '\n')
     } catch (e) {
@@ -208,7 +290,8 @@ export async function control(dir, peer) {
 
 if (process.argv[1] === import.meta.filename) {
   const awayRun = process.argv[2] === 'away'
-  const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun ? 3 : 2)
+  const batchRun = process.argv[2] === 'batch'
+  const [name, target, sector, raw = '[{"tool":"files_places"}]', type] = process.argv.slice(awayRun || batchRun ? 3 : 2)
   if (ownedRun(name).mode !== 'pair') throw Error('Expected a named pair')
   const dir = root + '/' + name
   if (!read(dir + '/ready.json').peer) throw Error('Start proof pair first')
@@ -217,5 +300,6 @@ if (process.argv[1] === import.meta.filename) {
     if (res.statusCode !== 200) process.exitCode = 1
   })
   // `away NAME JSON`: the second argument is the steps.
-  req.end(JSON.stringify(awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
+  // `batch NAME`: no more arguments.
+  req.end(JSON.stringify(batchRun ? { batch: true } : awayRun ? { away: awaySteps(JSON.parse(target)) } : { target, sector, script: steps(JSON.parse(raw)), type: kind(type) }))
 }
