@@ -2160,3 +2160,9 @@ stuck. It is no second board.
   src/renderer/src/surfaces/MastersView.preview.tsx#MastersStates --shot
   --fresh`. Not run against a live host: the rows a real batch gives are
   the menu bar item's, which its own proof covers.
+
+## The sister
+
+A master may have a sister: a second session tied to it by `sessions.sister_of` that answers his questions about the
+batch from the board, the log and the batch's threads, and can do nothing to it. She is no thread of the batch: no
+board row, no count, no settle report, no list. The master cannot see or reach her. [sister.md](sister.md).

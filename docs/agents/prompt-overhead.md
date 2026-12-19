@@ -407,3 +407,12 @@ only as its notes hold them (the proof thread listed five from its notes after `
 The `<thread-notes>` block a fresh window opens with holds at most 16 KB of notes (shared/notes.ts `boundNotes`,
 `NOTES_AFTER_COMPACTION_MAX`; held by `afterCompaction.notes`). Nine notes files in ten were under 4.1 KB and go
 whole; two masters' had reached 196 KB and 490 KB, sent whole into every window a compaction had just emptied.
+
+## A master's sister
+
+Her request drops what a thread carries (docs/agents/sister.md): her own system prompt in place of the harness's
+(`sister.prompt`, 2,100 bytes), one server of five reads (`sister.tools`, 2,445 bytes) and tool search as her only
+built-in, no CLAUDE.md, memory, skills or settings (`settingSources: []`), and a lead block of at most 3,046 bytes
+(`firstMessage.sisterNow`), all held by src/main/server/promptBudget.test.ts. On the wire, on his data: 11,352 tokens
+for her first request (scripts/proof-sister.ts; .temp-code/reports/r7-sister-handoff.md).
+

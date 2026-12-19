@@ -194,6 +194,9 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Master threads** — batch, queue, cap, rules, steps (`batch_gate`, `deploy_watch`),
   board, Needs you. A master edits until a batch thread is live; a sub-master lands
   only. [master-threads.md](docs/agents/master-threads.md)
+- **The sister** — a master's second session that only answers, from host-run reads of
+  its batch; she starts, changes and sends nothing, and no list holds her.
+  [sister.md](docs/agents/sister.md)
 - **Work editors** — what the document, sheet and deck kinds share: keys, Print and
   Export, Preview, fonts. [work-editors.md](docs/agents/work-editors.md)
 - **Saved Excel details** — `src/shared/work/excelView/index.ts`; keep saved objects

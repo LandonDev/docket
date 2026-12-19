@@ -1361,6 +1361,9 @@ mount's `firstNotice`). Tests: sessions-watching.test.ts, health.test.ts.
 
 ### Narrowing a thread
 
+The same shape, a session whose harness the host builds with its own allow-lists, has a second user outside Work:
+a master's sister ([sister.md](sister.md)), which keeps no built-in but tool search and no server but her reads.
+
 A pillar may take powers from one thread (the mail chat is the first:
 [work-mail.md](work-mail.md) "The chat beside the mail"). Two seams on
 `WorkModule`, read through `work/narrowing.ts`:

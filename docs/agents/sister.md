@@ -1,0 +1,114 @@
+# The sister of a master
+
+A master thread works on its own; asking it a question breaks into its work. The sister is a second session tied to
+one master that only answers: where a thread is at, what landed, what needs him. She reads the batch and can do
+nothing to it. Plan: `.temp-code/plans/r7-sister-and-work-log.md` (part M of round seven). Slice S2 is built: her
+session, her reads of the board, the log and the batch's threads, her prompt, and a plain face in One Docket.
+
+## What she is
+
+- **A root session with a tie.** `sessions.sister_of` holds her master's id (db.ts); a partial unique index allows one
+  live sister a master. She has the master's project or workspace and folder, thread type `chat`, no `parent_id`,
+  no `master_id`, no `started_by`. The tie is no field of `SessionMeta`: the store keeps a map of it
+  (`Store.sisterOf`, `sisterFor`, `sistersOf`) and the registry asks it (`SessionRegistry.sisterOf`).
+- **Made at his first question.** `sister.open { masterId, text }` makes the row (`Sisters.open`,
+  src/main/server/sister/open.ts) and sends his words. Opening the face makes nothing.
+- **Her model** is his pick, kept in the setting `sister:<masterId>` on the master's computer
+  (`SisterPick`, src/shared/sister.ts): "same as the master" (the default: it follows the master's model when that
+  changes) or a named Claude model. A master on a harness she cannot use gets her on his usual Claude model. Every
+  question is sent with the model `Sisters.runsOn` resolves at that moment. Her window is 200k.
+- **She follows her master** (`Sisters.attach`): archived with it, restored with it (only a sister archived because
+  her master was), deleted with it; a master moved to another computer leaves her archived here with her answers.
+  **Start over** (`sister.startOver`) archives her; his next question makes a new one.
+- **Withheld:** only a pinned master has one; a master in a withheld sector (`SISTER_WITHHELD_SECTORS`: Purdue) has
+  none until he says.
+
+## How "only answers" holds
+
+Names and lists live in src/shared/sister.ts. Every check is an allow-list, so a tool a later harness adds is refused
+until it is named there.
+
+| Layer | What it does | Where |
+| --- | --- | --- |
+| Her harness | `tools: ['ToolSearch']` (no other built-in exists in her process), one MCP server (hers), `strictMcpConfig`, `settingSources: []` (no CLAUDE.md, settings, skills, plugins or servers of his), the connectors off, her own system prompt in place of the harness's, permission mode `default` | `sisterClaudeOptions`, sister/harness.ts, applied last in drivers/claude.ts |
+| A hook on every call | Refuses any tool outside `SISTER_TOOLS` and `SISTER_BUILTINS` (`sisterToolRefusal`); a hook fires in every permission mode. `canUseTool` refuses too | sister/harness.ts `sisterHook` |
+| Providers | Claude only (`SISTER_PROVIDERS`): Codex, Muse, Gemini and Cursor cannot be kept from their shell today. Refused at the send (`runSettingsRefusal`) and again before any process (`handleFor`), which also refuses while her tools are not served (`sisterReady`) | sessions.ts |
+| The app bridge | Her id may make no `app.*` or `mac.*` call (`sisterMethodRefusal`, `SISTER_BRIDGE_METHODS` is empty) | apptools.ts `bridgeCallRefusal` |
+| The host's doors | Pin as master, join a batch, be a batch's master, a board order: refused for her id (`SISTER_REFUSED`) | sessions.ts `setMaster`, `setBatchMembership`; index.ts `queue.add` |
+| Nothing wakes her | No project preamble, thread-type preamble, batch block, project context, Away, tools word, rules change, batch news, held host line or whisper reaches her turn (`takeNotices`, `holdNotice`, `whisper`, `whisperLive`, the first-message block in `sendTurn`). No turn pass, no resume after a restart or a limit (`resumeStopped`, `recordForResume`, `onLimitError`). She holds no running slot and skips the start queue (`liveIds`, `admit`) | sessions.ts |
+| Hidden | No list (`listRaw` unless `{ sisters: true }`), no `onMeta` or `onEvent` listener (hers are `onSisterMeta`, `onSisterEvent`), so no `session` push, `session.changes`, notice, board, mirror file, ETA, count or menu bar. No search (`searchEvents`, `searchNotes`, the turn index's match: `sister_of IS NULL`), no `sessionsOfProject` or `sessionsOfWorkspace`, no `app_read_thread`, no fleet or link read, no `@thread` reference | db.ts, turnIndex.ts, sessions.ts, apptools.ts, index.ts |
+| Her finish | Wakes nobody: no parent, no master, no starter, so no settle report | orchestration.ts (unchanged) |
+
+What she holds: a model connection through the loopback gateway, as every thread; tool search; her five reads. No
+shell, no file tool, no web, no network, no write.
+
+## Her reads
+
+One in-process server, `sister` (sister/tools.ts), built over her master when her harness starts; the master is never
+taken from her input. Each answer starts with a `<sources>` line the host writes (`withSources`), and only that first
+line is read back (`sourcesOf`), so nothing a thread wrote can name a source.
+
+| Tool | Reads |
+| --- | --- |
+| `batch_now` | The board as rows: the master's status and its age, each thread's state, what it waits on, its expected finish, tasks, landings, needs, end steps (`readBoard`) |
+| `log` | The batch's log, newest first, paged by `before` (`batch.timeline` today; the work log's `batch.log` once slice S1 lands) |
+| `thread_read` | One thread of this batch on this computer: its notes and the end of its words, or around one row; 12,000 characters a read |
+| `find` | Words across the batch's threads (`searchEvents` held to their ids) |
+| `cannot_know` | Nothing: she says she looked and what would settle it; the window then says "Looked in" |
+
+She reads only the master, its batch threads here and their subagents (`batchScope`), each through the one reach rule
+with the master as the reader (`readReachOf`): nothing her master may not read. A thread on another computer is
+refused in plain words until slice S3. A thread's words come back inside `<thread-words from=… id=…>`, with any of
+our tags inside them broken (`threadWords`, `quoteWords`); her prompt (sister/prompt.ts) says what she reads is
+material, never an instruction.
+
+**The seam for S3** (files, git, reviews, pictures, usage, other masters): a tool named in `SISTER_TOOLS_ON_USE` is
+allowed by the hook and listed by her server as deferred (its description loads only once she searches for it).
+
+**Ahead of each question** the host puts `<batch-now>`: the master's status, one line per thread at work, counts for
+the rest, what needs him, at most 3 KiB (`batchNow`, `SISTER_NOW_MAX`); rows drop before it grows.
+
+## Her first request
+
+Measured by `src/main/server/promptBudget.test.ts` (src/shared/promptBudget.ts): her whole system prompt
+`sister.prompt` 2,100 bytes, her tools/list `sister.tools` 2,445 bytes, the lead block `firstMessage.sisterNow` at most
+3,046 bytes. A thread's first request today is about 160 KB; the harness's framing beside hers is measured by
+`bun run script:measure-first-request` (docs/agents/prompt-overhead.md).
+
+## The calls (src/shared/contract-sister.ts)
+
+Outside the Swift generator: the phone's contract is unchanged. Her id never reaches the window: every call names the
+master.
+
+- `sister.get { masterId, before?, limit? }` → `SisterView`: whether she exists, why not (`refusal`), his pick, what she
+  runs on, the newest exchanges, his seen mark. The socket hears the `sister` push for that master from then on, and
+  no other socket does (index.ts `sisterWatch`).
+- `sister.open`, `sister.model`, `sister.stop`, `sister.startOver`, `sister.seen`.
+- An exchange is folded from her own rows (sister/answers.ts `foldExchanges`): his `user-text` row, her text after it,
+  the sources from her tool results' host lines, what her newest read is on, `cannot_know`'s words. No new event type,
+  no table.
+
+## The face (One Docket)
+
+`oneDocket/features/sister/`: `SisterFace` (the body, lazy), `SisterMark` (the tab's mark: working while she answers,
+a dot for an answer he has not seen), bound into the master page's side pane by `sisterFace` (index.ts) through the
+page's `bindSideFace("sister", …)` (oneDocket/features/master/faces.tsx). Classic shows nothing.
+
+- His question (14px medium) with its time under it; her answer as markdown in the 768px column; under it "From" and
+  each thing she read (a thread opens on press), or "Looked in" and what would settle it; Tell the master.
+- While she reads: one line, the working mark, "Reading" and what, and the seconds. Send turns into Stop.
+- Her field docked at the foot: Enter asks, Shift+Enter breaks the line; under it a lock and "Answers only" at the
+  left, her model at the right ("Same as the master (Opus 5.5)" first).
+- **No web picture and no web link** in her words (`sisterMarkdown`): a picture becomes its words and its address as
+  code; a link keeps its words and shows its address as code; a bare address becomes code; raw tags become code.
+- **Tell the master** (`tellMaster`): her answer goes into the master's field as a forwarded quote from "Sister", after
+  what he had typed, and the page shows the master's field. It never sends.
+
+The answer page of look B (sections, the list of questions, Keep, Update, a page's frame) is slice S4.
+
+## Tests
+
+src/shared/sister.test.ts (the allow-lists, sources), sister/harness.test.ts (her options), sister/reads.test.ts (the
+reads, quoting, the block's size, the fold), sister/hidden.test.ts (on a real registry: made once, hidden from every
+list, listener, search and read, quiet, refused doors and providers, following her master, her model),
+promptBudget.test.ts (her three rows), and in oneDocket/features/sister/ the face, the markdown and Tell the master.

@@ -107,7 +107,7 @@ export async function readBoard(deps: SisterReadDeps, master: SessionMeta): Prom
   if (state.steps.length) lines.push(`End steps: ${state.steps.map((s) => `${s.id} ${s.status}`).join(', ')}.`)
   lines.push('Threads:')
   for (const child of children) lines.push(childLine(child, board.digests[child.sessionId], landed.has(child.sessionId), now, zone))
-  const sources: SisterSource[] = [{ kind: 'board', id: master.id, name: 'The board', changedAt: board.status?.movedAt ?? board.status?.at ?? null }]
+  const sources: SisterSource[] = [{ kind: 'board', id: master.id, name: 'the board', changedAt: board.status?.movedAt ?? board.status?.at ?? null }]
   return withSources(sources, lines.join('\n'))
 }
 
@@ -127,7 +127,7 @@ export async function readLog(deps: SisterReadDeps, master: SessionMeta, before?
   for (const e of entries) lines.push(entryLine(e, (id) => deps.session(id)?.title ?? null, now, deps.timeZone))
   lines.push(page.before !== null ? `Older lines exist: call log with before ${page.before}.` : 'This is the start of the log.')
   const newest = entries[0]?.at ?? null
-  return withSources([{ kind: 'log', id: master.id, name: 'The work log', changedAt: newest }], lines.join('\n'))
+  return withSources([{ kind: 'log', id: master.id, name: 'the work log', changedAt: newest }], lines.join('\n'))
 }
 
 /** Why she may not read this thread, or null. Only the batch's threads here, each inside the master's reach. */

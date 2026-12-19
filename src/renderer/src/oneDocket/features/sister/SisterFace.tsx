@@ -39,7 +39,8 @@ export function SisterFace({ masterId, environmentId, onTold }: SisterFaceProps)
   return <Loaded view={state.view} masterId={masterId} environmentId={environmentId} onTold={onTold} />;
 }
 
-function Loaded({ view, masterId, environmentId, onTold }: { view: SisterView; masterId: string; environmentId: string; onTold?: () => void }) {
+/** The face over a view as the host gave it: what the preview draws, and the loaded face. */
+export function Loaded({ view, masterId, environmentId, onTold }: { view: SisterView; masterId: string; environmentId: string; onTold?: () => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   const last = view.exchanges.at(-1);
   const busy = !!last && (last.state === "queued" || last.state === "reading" || last.state === "answering");
@@ -220,9 +221,9 @@ function Field({ view, masterId, environmentId, busy }: { view: SisterView; mast
           )}
         </div>
         <div className="flex h-6 items-center justify-between gap-2 px-1.5 text-[12px] text-muted-foreground">
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex shrink-0 items-center gap-1.5">
             <Lock className="size-3.5 shrink-0" />
-            <span className="truncate">Answers only</span>
+            <span>Answers only</span>
           </span>
           <ModelPick view={view} masterId={masterId} environmentId={environmentId} />
         </div>
@@ -244,7 +245,7 @@ function ModelPick({ view, masterId, environmentId }: { view: SisterView; master
       size="sm"
       value={value}
       options={options}
-      className="h-6 max-w-[16rem] border-0 bg-transparent px-1.5 text-[12px] text-muted-foreground shadow-none"
+      className="h-6 min-w-0 max-w-[16rem] shrink border-0 bg-transparent px-1.5 text-[12px] text-muted-foreground shadow-none"
       onChange={(next) => {
         const was = pick;
         const chosen: SisterPick = next === SAME ? { same: true } : { same: false, model: next };
