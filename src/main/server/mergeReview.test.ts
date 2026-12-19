@@ -4623,7 +4623,9 @@ describe('landings that wait share one check', () => {
     repo.held.promise = null
     alone.open()
     await repo.drained()
-    expect(repo.guardRuns).toEqual(['c+b+a+T0', 'a+T0', 'b+a+T0', 'c+a+T0'])
+    // The shared check's red guard ran nowhere again; b's own red guard ran once more on the target (a+T0), which is
+    // green there, so the fault is b's.
+    expect(repo.guardRuns).toEqual(['c+b+a+T0', 'a+T0', 'b+a+T0', 'a+T0', 'c+a+T0'])
     expect(repo.report(a)).toContain('LANDED. Merged a into master')
     expect(repo.report(b)).toMatch(/NOT LANDED\. HELD: guards failed on b/)
     expect(repo.report(c)).toContain('LANDED. Merged c into master')
