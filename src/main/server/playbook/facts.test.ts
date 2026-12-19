@@ -63,11 +63,14 @@ describe('the facts', () => {
       ...many(9, { first_landing: 'clean' }),
       ...many(8, { born_model: null, born_reasoning: null, family: 'gpt', tier: 'high/gpt-6.3-astra', context_1m: 0, first_landing: 'held' }),
       ...many(8, { type: 'research', end: 'report', first_landing: 'none' }),
+      ...many(8, { end: 'report', first_landing: 'none', born_reasoning: 'xhigh' }),
       ...many(5, { born_model: 'claude-fable-5-2' })
     ]
     const fact = one(factsFor(rows, { at: AT }), 'models')!
-    expect(fact.text).toMatch(/^Opus 5\.5 High 1M built 9, 9 landed at the first try; .+ High built 8, 0 landed at the first try\. Research on Opus 5\.5 High 1M: 8\.$/)
-    expect(fact.cases).toBe(25)
+    expect(fact.text).toBe(
+      'Opus 5.5 High 1M built 9 (9 tried to land, 9 at the first try); GPT-6.3 Astra High built 8 (8 tried to land, 0 at the first try); Opus 5.5 Extra high 1M built 8. Research on Opus 5.5 High 1M: 8.'
+    )
+    expect(fact.cases).toBe(33)
     expect(one(factsFor(many(7), { at: AT }), 'models')).toBeUndefined()
     expect(modelLabel({ born_model: null, born_reasoning: null, born_provider: null, context_1m: 0, family: 'opus', tier: 'xhigh/opus-5-5' })).toBe('Opus 5.5 Extra high')
   })
@@ -93,7 +96,10 @@ describe('the facts', () => {
     )
     expect(one(facts, 'ends')!.cases).toBe(8)
     expect(one(facts, 'size')!.text).toBe('The last 5 batches had 10, 11, 12, 13 and 14 threads.')
-    expect(one(facts, 'time')!.text).toBe("First start to last landing: a median 5 hours (9 batches). Last landing to the end steps' finish: a median 30 minutes (9 batches).")
+    expect(one(facts, 'time')!.text).toBe("First start to last landing: a median 5 hours (9 batches). Last landing to the end steps' finish: a median 30 minutes (8 batches).")
+    // A batch that only lands has no tail to count.
+    const landOnly = masters.map((m) => ({ ...m, steps: ['as-they-finish'] }))
+    expect(one(factsFor(rows, { at: AT, masters: landOnly }), 'time')!.text).toBe('First start to last landing: a median 5 hours (9 batches).')
     // Seven batches whose steps are still known: no end fact, no size fact.
     const few = factsFor(rows, { at: AT, masters: masters.slice(0, 7) })
     expect(one(few, 'ends')).toBeUndefined()

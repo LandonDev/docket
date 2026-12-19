@@ -136,7 +136,15 @@ function models(threads: LedgerRow[], days: number): Fact | null {
   const other = big.filter(([k]) => !k.startsWith('build\u0000')).slice(0, 3)
   const parts: string[] = []
   if (builds.length)
-    parts.push(builds.map(([k, rs]) => `${k.split('\u0000')[1]} built ${rs.length}, ${clean(rs)} landed at the first try`).join('; '))
+    parts.push(
+      builds
+        .map(([k, rs]) => {
+          // A repo whose threads push a branch and never call merge_branch has no first landing to count.
+          const triedN = rs.filter(tried).length
+          return `${k.split('\u0000')[1]} built ${rs.length}${triedN ? ` (${triedN} tried to land, ${clean(rs)} at the first try)` : ''}`
+        })
+        .join('; ')
+    )
   if (other.length) parts.push(`${cap(other.map(([k, rs]) => `${k.split('\u0000')[0]} on ${k.split('\u0000')[1]}: ${rs.length}`).join('; '))}`)
   const cases = [...builds, ...other].reduce((n, [, rs]) => n + rs.length, 0)
   return { id: 'models', text: `${parts.join('. ')}.`, cases, days }
@@ -219,7 +227,8 @@ function limits(threads: LedgerRow[], days: number): Fact | null {
 function time(rows: readonly LedgerRow[], masters: MasterEnd[], days: number): Fact | null {
   const spans: number[] = []
   const tails: number[] = []
-  const finished = new Map(masters.map((m) => [m.masterId, m.finishedAt]))
+  // Only a batch with end steps past its landings has a tail: one that only lands is finished by its last landing.
+  const finished = new Map(masters.filter((m) => (m.steps?.length ?? 0) > 1).map((m) => [m.masterId, m.finishedAt]))
   for (const [masterId, rs] of groupBy(rows, (r) => r.master_id)) {
     const landed = rs.filter((r) => r.end === 'landed')
     if (!landed.length) continue
