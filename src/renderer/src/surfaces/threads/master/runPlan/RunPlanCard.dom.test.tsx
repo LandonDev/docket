@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+/** The run plan card on a master's page: what it reads from the host, what a press sends, and what a refusal says. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+
+const h = vi.hoisted(() => ({
+  request: vi.fn<(method: string, params: unknown) => Promise<unknown>>(),
+  push: null as null | ((push: unknown) => void),
+  open: null as null | (() => void),
+  caps: null as null | string[],
+}));
+
+vi.mock("../../../../lib/connection", () => ({
+  registry: {
+    link: () => ({
+      request: (method: string, params: unknown) => h.request(method, params),
+      onPush: (listener: (push: unknown) => void) => {
+        h.push = listener;
+        return () => undefined;
+      },
+      onOpen: (listener: () => void) => {
+        h.open = listener;
+        return () => undefined;
+      },
+    }),
+  },
+}));
+vi.mock("../../../../lib/connection/status", () => ({
+  useEnvironmentStatus: () => ({ lastHello: h.caps ? { caps: h.caps, key: { id: "k", name: "Phone" } } : null }),
+}));
+// Base UI's panel unmounts only after its exit, which jsdom never runs: a stand-in that shows what it holds while open.
+vi.mock("../../../../components/ui/collapsible", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../../components/ui/collapsible")>();
+  const { createContext, useContext } = await import("react");
+  const Open = createContext(false);
+  return {
+    ...real,
+    Collapsible: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => <Open.Provider value={!!open}>{children}</Open.Provider>,
+    CollapsibleContent: ({ children }: { children?: React.ReactNode }) => (useContext(Open) ? <div>{children}</div> : null),
+  };
+});
+
+import { TooltipProvider } from "../../../../components/ui/tooltip";
+import { answerOf, fixtureFacts, largePlan, oneRoundPlan, smallPlan } from "./planFixture";
+import { RunPlanCard } from "./RunPlanCard";
+import { MOVED_WORDS, usePlan } from "./usePlan";
+import type { PlanAnswer } from "./planWire";
+
+function Page({ expected }: { expected?: boolean }) {
+  const store = usePlan("m1", "box");
+  return <RunPlanCard store={store} facts={fixtureFacts()} held={null} expected={expected} />;
+}
+
+const draw = (expected?: boolean) => render(<TooltipProvider><Page expected={expected} /></TooltipProvider>);
+const settle = () => act(async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+});
+const answering = (answers: Record<string, unknown>) =>
+  h.request.mockImplementation((method) => {
+    const answer = answers[method];
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+  });
+
+beforeEach(() => {
+  h.request.mockReset();
+  h.push = null;
+  h.caps = null;
+});
+afterEach(cleanup);
+
+describe("the run plan card", () => {
+  it("draws nothing for a master with no plan", async () => {
+    answering({ "runPlan.get": answerOf(null) });
+    draw();
+    await settle();
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+  });
+
+  it("reads the plan from the master's host and draws look A's table", async () => {
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    draw();
+    await settle();
+    expect(h.request).toHaveBeenCalledWith("runPlan.get", { masterId: "m1" });
+    expect(screen.getByText("Run plan")).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Thread", "Model", "Review", "Computer"]);
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("With Start")).toBeTruthy();
+    expect(table.getByText("On your word")).toBeTruthy();
+    expect(table.getByText("How other guides sell maps")).toBeTruthy();
+  });
+
+  it("draws an 86-thread plan as group rows that open to their threads", async () => {
+    answering({ "runPlan.get": answerOf(largePlan()) });
+    draw();
+    await settle();
+    // The table's shape; the narrow list holds the same rows, and CSS shows one of the two by the card's width.
+    expect(document.querySelectorAll("table [data-plan-group]")).toHaveLength(8);
+    expect(document.querySelectorAll("[data-plan-thread]")).toHaveLength(0);
+    fireEvent.click(screen.getAllByRole("button", { name: /Looks/ })[0]!);
+    expect(document.querySelectorAll("table [data-plan-thread]")).toHaveLength(10);
+    // One fold for both shapes: the narrow list opened with it.
+    expect(document.querySelectorAll("[data-plan-thread]")).toHaveLength(20);
+  });
+
+  it("draws no round heading for a plan of one round", async () => {
+    answering({ "runPlan.get": answerOf(oneRoundPlan()) });
+    draw();
+    await settle();
+    expect(document.querySelector("[data-plan-round]")).toBeNull();
+    expect(screen.queryByRole("button", { name: /only$/ })).toBeNull();
+  });
+
+  it("presses Start with the rev he saw, and takes the host's answer", async () => {
+    const started = largePlan(true);
+    answering({ "runPlan.get": answerOf(largePlan()), "runPlan.start": { ...answerOf(started), approved: [] } });
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 7, scope: "all" });
+    await settle();
+    // Round 1 runs: its heading is its counts; round 2 waits on his word.
+    expect(document.querySelector('[data-plan-round="r1"] [data-round-started]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Start round 2" })).toBeTruthy();
+  });
+
+  it("presses one round alone", async () => {
+    answering({ "runPlan.get": answerOf(largePlan()), "runPlan.start": { ...answerOf(largePlan()), approved: [] } });
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Round 1 only" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 7, scope: { round: "r1" } });
+  });
+
+  it("lets a round that waits on his word go with release", async () => {
+    answering({ "runPlan.get": answerOf(largePlan(true)), "runPlan.release": { ...answerOf(largePlan(true)), approved: [] } });
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start round 2" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.release", { masterId: "m1", rev: 9, round: "r2" });
+  });
+
+  it("holds every press while one is out", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    h.request.mockImplementation((method) => (method === "runPlan.get" ? Promise.resolve(answerOf(largePlan())) : new Promise((resolve) => (answer = resolve))));
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect((screen.getByRole("button", { name: /Round 1 only/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Start/ }));
+    expect(h.request.mock.calls.filter(([method]) => method === "runPlan.start")).toHaveLength(1);
+    await act(async () => answer({ ...answerOf(largePlan(true)), approved: [] }));
+  });
+
+  it("reads the plan again when it moved since he looked, and says so", async () => {
+    const moved = smallPlan();
+    moved.rev = 5;
+    let reads = 0;
+    h.request.mockImplementation((method) => {
+      if (method === "runPlan.get") return Promise.resolve(answerOf(reads++ === 0 ? smallPlan() : moved));
+      return Promise.reject(new Error("moved: the plan is at rev 5"));
+    });
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(MOVED_WORDS);
+    expect(reads).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(h.request).toHaveBeenLastCalledWith("runPlan.start", { masterId: "m1", rev: 5, scope: "all" });
+  });
+
+  it("says in the card why the host refused a press", async () => {
+    answering({ "runPlan.get": answerOf(smallPlan()), "runPlan.start": new Error("refused: only his press starts a plan") });
+    draw();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("Refused: only his press starts a plan");
+  });
+
+  it("holds Start on a key that may not press", async () => {
+    h.caps = ["read", "operate"];
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    draw();
+    await settle();
+    expect((screen.getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("reads again on a push that names another rev, and not on one that names its own", async () => {
+    answering({ "runPlan.get": answerOf(smallPlan()) });
+    draw();
+    await settle();
+    const reads = () => h.request.mock.calls.filter(([method]) => method === "runPlan.get").length;
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 4, state: "proposed", toApprove: 3 }));
+    act(() => h.push?.({ push: "run-plan", masterId: "other", rev: 8, state: "proposed", toApprove: 3 }));
+    expect(reads()).toBe(1);
+    act(() => h.push?.({ push: "run-plan", masterId: "m1", rev: 5, state: "proposed", toApprove: 3 }));
+    expect(reads()).toBe(2);
+  });
+
+  it("folds to one line once nothing waits for him, and opens again on a press", async () => {
+    const plan = largePlan(true);
+    plan.rounds[1]!.releasedAt = 3;
+    answering({ "runPlan.get": answerOf(plan) satisfies PlanAnswer });
+    draw();
+    await settle();
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open the run plan" }));
+    expect(document.querySelector("[data-run-plan]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Fold the run plan" }));
+    expect(document.querySelector("[data-run-plan]")).toBeNull();
+  });
+
+  it("shows bones while the first read is out where a plan is known to be there", async () => {
+    h.request.mockImplementation(() => new Promise(() => undefined));
+    draw(true);
+    expect(document.querySelector("[aria-busy]")).not.toBeNull();
+  });
+});

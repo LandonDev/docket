@@ -1,0 +1,100 @@
+// bun run ui:preview src/renderer/src/surfaces/threads/master/runPlan/RunPlanCard.preview.tsx#RunPlanStates --shot --fresh
+// The run plan card (look A) in each state slice P2 draws: a 3-thread plan, the 86-thread plan the size of round
+// seven with its groups shut and one open, a warning from the host, a refused press, Start pressed (a spinner in
+// place), round 1 running, and the card folded to its line. Made-up names only.
+import { TooltipProvider } from "../../../../components/ui/tooltip";
+import { answerOf, fixtureFacts, largePlan, liveStates, smallPlan } from "./planFixture";
+import { planView, type PlanView } from "./planModel";
+import { PlanCard, PlanLine, type CardPresses } from "./RunPlanCard";
+import { MOVED_WORDS } from "./usePlan";
+
+const idle: CardPresses = { pressing: null, refused: null, press: () => undefined, held: null };
+
+function Moment({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+const small = planView(answerOf(smallPlan()), fixtureFacts())!;
+const large = planView(answerOf(largePlan(), { finish: "about 11:40 PM" }), fixtureFacts())!;
+const warned = planView(
+  answerOf(largePlan(), {
+    finish: "about 11:40 PM",
+    warnings: [{ id: "opus", title: "Opus 5.5 is at its limit until 7:10 PM", detail: "3 threads in round 1 wait for it." }],
+  }),
+  fixtureFacts(),
+)!;
+const live = largePlan(true);
+const running = planView(answerOf(live, { finish: "about 11:40 PM" }), fixtureFacts({ stateOf: liveStates(live) }))!;
+const settled = (() => {
+  const plan = largePlan(true);
+  plan.rounds[1]!.releasedAt = 3;
+  return planView(answerOf(plan, { finish: "about 11:40 PM" }), fixtureFacts({ stateOf: liveStates(plan) }))!;
+})();
+
+/** One group opened, as a press on it would. */
+function OpenGroup({ view }: { view: PlanView }) {
+  return (
+    <div
+      ref={(node) => {
+        const button = node?.querySelector<HTMLButtonElement>("[data-plan-group] button[aria-expanded='false']");
+        if (node && button && !node.dataset.opened) {
+          node.dataset.opened = "1";
+          button.click();
+        }
+      }}
+    >
+      <PlanCard view={view} presses={idle} />
+    </div>
+  );
+}
+
+export function RunPlanStates() {
+  return (
+    <TooltipProvider>
+      <div className="flex w-full max-w-[768px] flex-col gap-8 p-6">
+        <Moment label="3 threads in two rounds">
+          <PlanCard view={small} presses={idle} />
+        </Moment>
+        <Moment label="86 threads in three rounds, groups shut">
+          <PlanCard view={large} presses={idle} />
+        </Moment>
+        <Moment label="A group opened">
+          <OpenGroup view={large} />
+        </Moment>
+        <Moment label="A warning from the host">
+          <PlanCard view={warned} presses={idle} />
+        </Moment>
+        <Moment label="Start pressed, the host answering">
+          <PlanCard view={small} presses={{ ...idle, pressing: "Start" }} />
+        </Moment>
+        <Moment label="The plan moved while he looked">
+          <PlanCard view={small} presses={{ ...idle, refused: MOVED_WORDS }} />
+        </Moment>
+        <Moment label="Round 1 running, round 2 waits on his word">
+          <PlanCard view={running} presses={idle} />
+        </Moment>
+        <Moment label="Folded once nothing waits">
+          <PlanLine view={settled} onOpen={() => undefined} />
+        </Moment>
+      </div>
+    </TooltipProvider>
+  );
+}
+
+/** The same card in a narrow column: each row two lines. */
+export function RunPlanNarrow() {
+  return (
+    <TooltipProvider>
+      <div className="flex w-[390px] flex-col gap-8 p-4">
+        <PlanCard view={large} presses={idle} />
+        <PlanCard view={small} presses={idle} />
+        <PlanCard view={running} presses={idle} />
+      </div>
+    </TooltipProvider>
+  );
+}

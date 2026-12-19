@@ -2367,3 +2367,60 @@ notes. A master whose batch came from a job (a Work master, a marked code master
 
 `batchShip.test.ts` (the engine, on scratch git repos), `workspaceProjects.test.ts` "ship steps" (the store and the
 callers), `localCaller.test.ts` (the door).
+
+## The run plan card
+
+Slice P2 of plans/r7-run-plan.md, look A ("Table of rounds") of
+reports/r7-run-plan-card-looks.md. A master proposes a run plan with
+`plan_threads`; the card shows it on the master's page and carries the one
+press that starts it. The host keeps the plan and decides what starts
+(docs/agents/run-plan.md); the card reads and presses, nothing more.
+
+- **Where.** A shared part of the master's page, so Classic and One Docket
+  draw the same card: surfaces/threads/master/runPlan/, mounted by
+  MasterView through `MasterPlan` and `withPlanHead`. Until the work log's
+  head slot lands, it sits at the head of the master's transcript, on the
+  transcript's column. A pane that did not split its chat gives it the
+  composer's top edge instead. Nothing under oneDocket/ is imported.
+- **What it reads.** `runPlan.get` on mount and on each new link session,
+  again on a `run-plan` push that names another rev (usePlan.ts). The
+  answer's `view` holds the host's states; a host that sends none leaves
+  `readAlone` to read the same from the document. Beside it the window
+  lays what it knows of the batch: the recipe and review bar of the
+  master's standing rules (`effectiveOf`), the end steps, the computers'
+  names (planModel.ts, pure, under test).
+- **How it reads.** Columns Thread, Model, Review, Computer. A heading per
+  round, with its count and when it starts: With Start, When round N is
+  done, On your word; a plan of one round has no heading. A round of more
+  than eight threads lists threads that run the same way (kind, model,
+  review, computer) as one group row that opens. "At the end" in the foot
+  names the end steps. Under 560px of its own width each row is two lines,
+  the name over its facts as one sentence; a container query picks the
+  shape, so the first paint is right.
+- **The presses.** Start sends `runPlan.start` with the rev he saw and
+  scope `all`; while several rounds wait for him, "Round 1 only" beside it
+  sends `{round}`. Once all is approved, a later round that waits on his
+  word offers "Start round N" (`runPlan.release`). A press holds every
+  other until the host answers; a spinner takes the label's place. A plan
+  that moved since he looked (`moved:`) is read again and the card says
+  "The plan changed while you looked. Check it and press again." Any other
+  refusal is said in the card in the host's words. A key that may not
+  press sees Start held (`useMayPress`; the host's `hisPress` is the wall).
+- **After Start.** A round that began is one line of counts (Needs you,
+  Working, In review) and how many of its threads are done; its threads
+  are the board's to show. A round that begins while the card is open
+  lands its counts with `.step-land`. Once nothing waits for his press the
+  card folds to one line (`PlanLine`); a press opens it, and a new thing
+  to press opens it again.
+- **Loading.** Most masters have no plan, so the card arrives with its
+  answer and draws nothing while none is proposed. Where a plan is known
+  to be there (`expected`), the card's bones are drawn from the 86-thread
+  sample while the first read is out.
+- **Left for later slices.** Every value is words here; slice P4 makes each
+  the look's quiet picker, adds the card's menu and drag. Warnings are the
+  host's words above the plan, read-only; slice P5 fills them and adds each
+  one's fix. Slice P6 moves the folded line to the board's head.
+- **In the transcript.** A `plan_threads` call reads "Proposed a plan",
+  "Added 2 threads" or "Changed the plan" (surfaces/appTool.ts).
+- **Pictures.** `bun run ui:preview src/renderer/src/surfaces/threads/master/runPlan/RunPlanCard.preview.tsx#RunPlanStates --shot`
+  (and `#RunPlanNarrow`): each state on made-up plans of 3 and 86 threads.
