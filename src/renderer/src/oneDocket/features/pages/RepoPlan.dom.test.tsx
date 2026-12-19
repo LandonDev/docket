@@ -16,10 +16,13 @@ const project = (id: string, cwd: string, createdAt: number, over: Partial<Proje
 const plan = (projectId: string, sessionId: string | null): ProjectPlanState =>
   ({ projectId, path: "/src/PROJECT.md", exists: true, sessionId }) as ProjectPlanState;
 
-function mount(projects: ProjectMeta[], answers: Record<string, ProjectPlanState | null>) {
+function mount(projects: ProjectMeta[], answers: Record<string, ProjectPlanState | null | "fails">) {
   const workspaces = [{ id: "w", environmentId: "box", name: "Source", path: "/src", git: true, createdAt: 1 }] as WorkspaceMeta[];
   vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ workspaces, projects } as ReturnType<typeof workspaceStore.getSnapshot>);
-  const request = vi.fn(async (method: string, { projectId }: { projectId: string }) => method === "projectPlan.get" ? answers[projectId] ?? null : null);
+  const request = vi.fn(async (method: string, { projectId }: { projectId: string }) => {
+    if (answers[projectId] === "fails") throw new Error("gone");
+    return method === "projectPlan.get" ? answers[projectId] ?? null : null;
+  });
   const asked = () => request.mock.calls.filter(c => c[0] === "projectPlan.get").map(c => c[1].projectId);
   vi.spyOn(registry, "link").mockReturnValue({ connected: true, request } as unknown as ReturnType<typeof registry.link>);
   vi.spyOn(sessionStore, "get").mockImplementation(id => ({ id, createdAt: id === "new" ? 9 : 1 }) as ReturnType<typeof sessionStore.get>);
@@ -54,6 +57,15 @@ it("asks by folder, the repo first, only where folders differ", async () => {
 it("says so when no project of the folder has a plan", async () => {
   mount([project("alpha", "/src", 1), project("beta", "/src", 2)], {});
   expect(await screen.findByText("No project plan")).toBeTruthy();
+});
+
+it("opens the plan one project answers with though another's answer fails, and says so only when none answers", async () => {
+  const { open } = mount([project("alpha", "/src", 1), project("beta", "/src", 2)], { alpha: "fails", beta: plan("beta", "new") });
+  fireEvent.click(await screen.findByRole("button", { name: "Open the plan" }));
+  expect(open).toHaveBeenCalledWith("new");
+  cleanup();
+  mount([project("alpha", "/src", 1), project("beta", "/src", 2)], { alpha: "fails", beta: "fails" });
+  expect(await screen.findByText("Could not load the plan.")).toBeTruthy();
 });
 
 it("groups by folder and takes the newest plan thread of a folder", () => {

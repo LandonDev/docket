@@ -113,7 +113,8 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
 
     const repo = main ? doors(main, at(main)!) : [];
     if (look) repo.push(action("Customize…", look));
-    const place = copies.find(w => linkMay(w.environmentId, "project.create"));
+    // The dialog makes a folder of its own only as a worktree, which needs a git repo.
+    const place = copies.find(w => w.git && linkMay(w.environmentId, "project.create"));
     if (place) repo.push(action("New folder…", () => show({ kind: "new", workspace: place })));
     repo.push({ kind: "sep" }, ...threads({ kind: "projects", ids: roots.map(p => p.id), name: code.label }, roots.map(p => p.environmentId)));
     // A tab of one repo: its rows stand bare, with no level of their own.
@@ -123,11 +124,13 @@ export function projectRows(identity: WorkspaceIdentity, key: WorkspaceKey, acti
     const seen = new Set<string>(main ? [linkOf(main)] : []);
     const rest = own.filter(p => !seen.has(linkOf(p)) && !!seen.add(linkOf(p)));
     const folder = (p: ProjectMeta) => !atRepoRoot(p, at(p)!);
-    const names = rest.filter(folder).map(p => folderName(p.cwd));
+    // Twins are counted live against live and archived against archived: each list is read alone.
+    const twins = (archived: boolean, name: string) =>
+      rest.filter(p => folder(p) && !!p.archived === archived && folderName(p.cwd) === name).length > 1;
     const fold = (root: boolean, archived: boolean) => rest.flatMap(p => {
       if (folder(p) === root || !!p.archived !== archived) return [];
       const name = folderName(p.cwd);
-      return entry(p, at(p)!, root ? p.name : name, !root && names.indexOf(name) !== names.lastIndexOf(name)) ?? [];
+      return entry(p, at(p)!, root ? p.name : name, !root && twins(archived, name)) ?? [];
     });
     const shelf = (id: string, live: MenuRow[], archived: MenuRow[]) => tidy([
       ...live, { kind: "sep" },

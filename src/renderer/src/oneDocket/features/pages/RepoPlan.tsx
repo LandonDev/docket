@@ -4,21 +4,24 @@ import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
 import { usePlanFile } from "../../../hooks/usePlanFile";
 import { registry } from "../../../lib/connection";
-import { normalizeProjectPath } from "../../../lib/recents";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { dialogsChunk } from "../../../surfaces/chunks";
-import { folderName } from "../project/folders";
+import { folderName, folderPath } from "../project/folders";
 import type { Checkout } from "./RepoChanges";
 
 const ProjectPlanOptions = dialogsChunk.surface("ProjectPlanOptions");
 
-/** The folders that may hold a plan in a checkout: the repo's own first, each with every project in it. */
+/**
+ * The folders that may hold a plan in a checkout: the repo's own first, each with every project in it.
+ * A plan is its folder's file, so this groups by folder alone and asks no project's mode, where
+ * `atRepoRoot` does: any project standing in the repo's folder shares the repo's plan.
+ */
 export function planFolders(projects: readonly { id: string; cwd: string; createdAt?: number }[], repo?: { name: string; path: string }) {
   const folders = new Map<string, { key: string; label: string; ids: string[] }>();
-  const root = repo && normalizeProjectPath(repo.path);
+  const root = repo && folderPath(repo.path);
   for (const p of [...projects].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
-    const key = normalizeProjectPath(p.cwd);
+    const key = folderPath(p.cwd);
     const row = folders.get(key) ?? { key, label: key === root ? repo!.name : folderName(key), ids: [] };
     row.ids.push(p.id);
     folders.set(key, row);
@@ -57,8 +60,13 @@ function Plan({ projectIds, env, close }: { projectIds: readonly string[]; env: 
     let live = true;
     const link = registry.link(env);
     if (!link) { set("offline"); return; }
-    void Promise.all(ids.split("\n").map(projectId => link.request<ProjectPlanState | null>("projectPlan.get", { projectId })))
-      .then(all => { if (live) set(planOf(all, id => sessionStore.get(id)?.createdAt ?? 0)); }, () => { if (live) set("offline"); });
+    // One project's failed answer hides no other's plan: the error shows only when none came back.
+    void Promise.allSettled(ids.split("\n").map(projectId => link.request<ProjectPlanState | null>("projectPlan.get", { projectId })))
+      .then(all => {
+        if (!live) return;
+        const answers = all.flatMap(a => a.status === "fulfilled" ? [a.value] : []);
+        set(answers.length ? planOf(answers, id => sessionStore.get(id)?.createdAt ?? 0) : "offline");
+      });
     return () => { live = false; };
   }, [env, ids]);
   const plan = state === "offline" ? null : state;

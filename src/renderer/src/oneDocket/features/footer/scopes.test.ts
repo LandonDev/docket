@@ -6,7 +6,7 @@ import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
 import { scopeIndex } from "./scopes";
 
-const repo = { environmentId: "box", name: "Source", id: "r", path: "/src" } as WorkspaceMeta;
+const repo = { environmentId: "box", name: "Source", id: "r", path: "/src", git: true } as WorkspaceMeta;
 const job = { environmentId: "mac", name: "Lab", id: "w", path: "/lab", kind: "work" } as WorkspaceMeta;
 const project = { environmentId: "box", name: "Alpha", id: "a", workspaceId: "r", cwd: "/src", linkId: "shared" } as ProjectMeta;
 const linked = { ...project, id: "b", environmentId: "mac", workspaceId: "s" };

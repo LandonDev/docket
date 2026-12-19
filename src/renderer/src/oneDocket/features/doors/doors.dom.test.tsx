@@ -312,8 +312,8 @@ it("keeps Move and Open on in the foot menu and delegates a pick for the shown t
 });
 
 // The footer menu's rows for one repo: its checkout on the box, and the projects given.
-function repoMenu(projects: Partial<ProjectMeta>[], opts: { caps?: string[]; threads?: Partial<SessionMeta>[]; active?: string } = {}) {
-  const repo = { environmentId: "box", name: "Source", id: "r", path: "/src" } as WorkspaceMeta;
+function repoMenu(projects: Partial<ProjectMeta>[], opts: { caps?: string[]; threads?: Partial<SessionMeta>[]; active?: string; git?: boolean } = {}) {
+  const repo = { environmentId: "box", name: "Source", id: "r", path: "/src", git: opts.git ?? true } as WorkspaceMeta;
   const identity = workspaceIdentity({ primary: "mac", box: "box", ownOrder: [], workOn: new Set(), reachable: new Set(["box"]), workspaces: [repo], links: [] });
   const catalog = projects.map(p => ({ environmentId: "box", workspaceId: "r", cwd: "/src", mode: "local", linkId: null, ...p }) as ProjectMeta);
   vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces: [repo], projects: catalog });
@@ -401,7 +401,7 @@ it("gives a window that may change nothing no rows, and one that may only operat
 
 it("holds a tab of several repos under one Manage row: a submenu a repo, then its folders and earlier projects by repo, a line between them", () => {
   const repos = [
-    { environmentId: "box", name: "Source", id: "r", path: "/src" }, { environmentId: "box", name: "Site", id: "s", path: "/site" },
+    { environmentId: "box", name: "Source", id: "r", path: "/src", git: true }, { environmentId: "box", name: "Site", id: "s", path: "/site", git: true },
     { environmentId: "mac", name: "Lab", id: "w", path: "/lab", kind: "work" },
   ] as WorkspaceMeta[];
   const link = { madeAt: 1, workHost: "mac", workWorkspaceId: "w", workSector: null, workName: "Lab", codeHost: "box", codeLinkId: null };
@@ -421,6 +421,26 @@ it("holds a tab of several repos under one Manage row: a submenu a repo, then it
   expect(labels(under(rows, "Manage", "Source"))).toEqual(["Settings", "Preamble…", "New folder…", "-", "Pause all…", "Resume all", "Stop all…"]);
   expect(labels(under(rows, "Manage", "Folders"))).toEqual(["Source", "f", "-", "Site", "g"]);
   expect(labels(under(rows, "Manage", "Earlier projects"))).toEqual(["Source", "b", "-", "Site", "d"]);
+});
+
+it("offers New folder… only where the place is a git repo, the one kind that gets a folder of its own", () => {
+  const menu = repoMenu([{ id: "a", name: "Alpha" }], { git: false });
+  expect(labels(under(menu.rows, "Manage"))).toEqual(["Settings", "Preamble…", "-", "Pause all…", "Resume all", "Stop all…"]);
+  expect(repoMenu([], { git: false }).rows).toEqual([]);
+});
+
+it("counts two folders of one name live against live and archived against archived", () => {
+  const tree = { mode: "worktree" as const, branch: "b" };
+  const menu = repoMenu([
+    { id: "a", name: "Alpha" },
+    { id: "h", name: "Live", cwd: "/one/same", ...tree }, { id: "i", name: "Gone", cwd: "/two/same", archived: true, ...tree },
+    { id: "j", name: "Old one", cwd: "/one/twin", archived: true, ...tree }, { id: "k", name: "Old two", cwd: "/two/twin", archived: true, ...tree },
+  ]);
+  const trailing = (rows: MenuRow[]) => rows.map(r => r.kind === "sub" && r.trailing);
+  // One live "same" and one archived: neither list holds two, so neither says whose.
+  expect(trailing(under(menu.rows, "Manage", "Folders"))).toEqual([undefined, false, undefined]);
+  expect(labels(under(menu.rows, "Manage", "Folders", "Archived"))).toEqual(["same", "twin", "twin"]);
+  expect(trailing(under(menu.rows, "Manage", "Folders", "Archived"))).toEqual([undefined, "Old one", "Old two"]);
 });
 
 it("leaves a lone row bare: no level holds a single row", () => {

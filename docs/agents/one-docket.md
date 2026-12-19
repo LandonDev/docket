@@ -455,8 +455,8 @@ a lone row stands in the menu with no Manage at all.
 
 | Row | What it holds |
 | --- | --- |
-| The repo's name | Settings and Preamble… of the repo's home project, Customize…, New folder… (the New project dialog), then Pause all…, Resume all, Stop all… and Archive dormant threads… over every project at the repo's own folder. The home project has no Archive or Delete here. |
-| Folders | Each project in a folder of its own, by the folder's name, with the same rows and Archive and Delete…. Two folders of one name show the project's name at the row's end. Archived holds the archived folders, with Restore. A tab with no folder has no such row. |
+| The repo's name | Settings and Preamble… of the repo's home project, Customize…, New folder… (the New project dialog, on a git repo alone), then Pause all…, Resume all, Stop all… and Archive dormant threads… over every project at the repo's own folder. The home project has no Archive or Delete here. |
+| Folders | Each project in a folder of its own, by the folder's name, with the same rows and Archive and Delete…. Two folders of one name show the project's name at the row's end. Archived holds the archived folders, with Restore and Delete…. A tab with no folder has no such row. |
 | Earlier projects | The other projects at the repo's own folder, by their names, with their own rows; Archived holds the archived ones. Nothing merges them: each keeps its threads, settings and preamble, and Classic and the phone list them as before. |
 
 A tab of several repos heads the rows inside Folders and Earlier
